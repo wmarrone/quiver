@@ -331,7 +331,7 @@ function ProviderConfigDisplay({ authDomain }: { authDomain: AuthDomainResponse 
       ))}
       <div>
         <dt className="text-muted-foreground text-xs uppercase tracking-wide">client_secret</dt>
-        <dd className="font-mono text-xs">•••• (managed in AWS Secrets Manager)</dd>
+        <dd className="font-mono text-xs">•••• (stored encrypted; never displayed)</dd>
       </div>
     </dl>
   )

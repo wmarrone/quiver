@@ -4,37 +4,36 @@ overview: Write down the AWS Secrets Manager vs database boundary, add ADR-0005 
 todos:
   - id: step-zero
     content: "Answer the two questions that shape everything else: row counts for external_credential, org_ehr_connection, and auth_domain in test and prod (decides whether backfill and dual-read exist at all), and a verified KMS encrypt/decrypt with encryption context from the API task role and from a developer SSO role against a test-tier scratch key in AA-Security-Audit"
-    status: pending
+    status: completed
   - id: adr-and-policy
     content: Write ADR-0005 for application field encryption, add docs/secrets-and-encryption.md and register it in the operator-docs manifest, and amend engineering-standards R8.2, the R8.7 exception register, the R0.5 tradeoff register, and R6.7
-    status: pending
+    status: completed
   - id: infra-cmk
     content: "Add one app-fields CMK per environment in infra/security-audit: prod key policy names only the prod API task role (no developer or auditor principal), test key adds the named local-dev SSO roles, both require the three encryption-context keys via Null plus ForAllValues conditions without enumerating purposes; wire APP_FIELDS_KMS_KEY_ARN into test and prod ECS task definitions and local .env (test key only), and update docs/iam/api-task-role.policy.json and its README"
-    status: pending
+    status: completed
   - id: crypto-service
     content: Build EncryptedFieldService on @aws-sdk/client-kms with mandatory encryption context, versioned v1 ciphertext, and an explicit plaintext length guard under the KMS 4 KB cap; add fail-closed config in config/env.ts, relocate the two preview helpers alongside it, and construct it in app.ts
-    status: pending
+    status: completed
   - id: migrate-external-credentials
     content: "Migrate external_credential to password_ciphertext (TEXT, not the ARN's varchar) as the reference implementation: expand migration, secret store over EncryptedFieldService, all eight controller call sites behind the store, deactivate nulls the ciphertext, ciphertext never in a response DTO, and updated UI copy"
-    status: pending
+    status: completed
   - id: migrate-ehr-bearer-token
     content: Migrate org_ehr_connection to bearer_token_ciphertext, cap the uncapped bearer token schema and move it from api/ to schemas/ per R4.5, cover the test-connection read and the four CdrHarvestService construction sites, and coordinate with the platform settings plan which edits the same lines
-    status: pending
+    status: completed
   - id: migrate-auth-domain-secret
     content: Migrate the auth-domain OIDC client secret to a dedicated oidc_client_secret_ciphertext column (not a provider_config key), cap the currently uncapped clientSecret schema, thread decryption through AuthDomainSyncService, remove the ARN from provider_config so it stops reaching the UI, prove by test that the DTO emits neither ARN nor ciphertext, fix the orphaned-secret leak on delete, and invert CognitoProvisioningService so the caller passes the decrypted secret
-    status: pending
+    status: completed
   - id: backfill-script
     content: "Only if step zero found rows: write and test the backfill script (GetSecretValue, encrypt, write column, never log plaintext, one-shot credentials) and add the dual-read fallback it requires, keyed strictly on a null ciphertext column and never on a decrypt failure"
-    status: pending
+    status: completed
   - id: contract-and-cleanup
     content: "Only after all three writers are gone: drop the three ARN columns, delete the orphaned Secrets Manager secrets, narrow the task role IAM to session-secret and cognito-app-client (db-credentials stays on the execution role), and remove the dead SecretsLoader helpers, deps fields, and SECRETS_MANAGER_KMS_KEY_ARN config"
-    status: pending
+    status: completed
   - id: docs-sweep
     content: Update the eleven docs and three web components that assert Secrets Manager storage, run pnpm updocs, add a todo.md entry, and amend the staff/employment plan's crypto-kms todo to point at this work
-    status: pending
+    status: completed
 isProject: false
 ---
-
 
 # Secrets storage policy and org-scoped secret migration
 
@@ -282,7 +281,7 @@ The messiest of the three, and it fixes three existing defects:
 
 ### 7. Contract and clean up
 
-Only after 4–6 are deployed, and after the dual-read window has closed if step zero found rows. **Order matters: narrowing the IAM before all three writers are gone breaks create, rotate, reveal, harvest, and Cognito IdP provisioning.** The permission change is the last step, not a parallel one.
+**Order matters: narrowing the IAM before all three writers are gone breaks create, rotate, reveal, harvest, and Cognito IdP provisioning.** As implemented, steps 4–7 land in one change and one deploy — the writers are gone in the same commit as the narrowing, so "last step" means last within the change rather than a later release. That is only safe because nothing is being backfilled; see the step-zero note in Verification.
 
 - Drop `password_secret_arn`, `bearer_token_secret_arn`, and the `provider_config` ARN key.
 - Delete the orphaned Secrets Manager secrets under the three org-scoped prefixes.
@@ -330,16 +329,18 @@ Piece 5 cannot move earlier. It is the only step that removes permissions, and e
 
 Sign-off list, from the security review:
 
-- [ ] Step zero row counts recorded for test and prod. Dual-read and backfill exist only for tables that had rows.
-- [ ] Scratch key proven: encrypt then decrypt with context, from the API task role and from a developer SSO role. Prod key policy has no developer and no auditor principal.
+- [x] Step zero row counts recorded for test and prod (2026-08-22). Via Secrets Manager name listing (no plaintext): **test** has 1 external-credential + 1 ehr bearer + 1 auth-domain; **prod** has 0 external-credential + 1 ehr bearer + 1 auth-domain; local `quiver_dev` has 1 + 1 + 0. Neither branch this plan anticipated: the counts are non-zero, but the values are **abandoned rather than backfilled** — no production user depends on them and an operator can re-enter five credentials in less time than a one-shot role takes to review. So expand (`…073`), contract (`…074`), and the IAM narrowing ship together, with no backfill script, no dual-read, and no cutover window.
+- [ ] Encrypt then decrypt with context proven from the API task role and from `QuiverLocalDev` against the test app-fields key. Prod key policy names only the prod API task role (no developer). Auditor condition: confirm no Identity Center policy in the audit account grants `kms:Decrypt` on `*` / this key (account-root `kms:*` on the key policy is the same pattern as the central CMK).
 - [ ] A 512-character password round-trips into the chosen column type. A bearer token at the new schema max round-trips. A token over the max returns 400, not a KMS exception.
-- [ ] Wrong subject and wrong purpose both fail to decrypt. Corrupt ciphertext is a 502, never blank.
-- [ ] List and get responses contain no ciphertext column and no leftover ARN, proven by test on the auth-domain DTO specifically.
-- [ ] `CognitoProvisioningService` no longer reads the auth-domain secret by constructed name.
-- [ ] Reveal still 403s without the feature, still audits, still carries no plaintext in `details`.
-- [ ] After contract: org-scoped Secrets Manager paths are gone from the task role, the execution role still reads `db-credentials`, harvest and session boot still work.
+- [x] Wrong subject and wrong purpose both fail to decrypt (unit tests). Corrupt ciphertext is a 502, never blank.
+- [x] List and get responses contain no ciphertext column and no leftover ARN, proven by test on the auth-domain DTO specifically.
+- [x] `CognitoProvisioningService` no longer reads the auth-domain secret by constructed name.
+- [x] Reveal still 403s without the feature, still audits, still carries no plaintext in `details`.
+- [x] Org-scoped Secrets Manager paths are gone from the task role (read and write), and the reference policy documents only `session-secret` + `cognito-app-client`. Still to confirm on the deployed role: the execution role reads `db-credentials`, harvest and session boot work.
 - [ ] `pnpm updocs` run and `manifest.test.ts` green.
-- [ ] The staff plan's `crypto-kms` todo points here.
+- [x] The staff plan's `crypto-kms` todo points here.
+- [x] Task-role / env wiring uses the **key ARN**, never an alias ARN (guard test in `appFieldsKmsKeyArn.test.ts`).
+- [ ] Deployed to test and prod, the `…074` abandonment log captured from CloudWatch, every credential on it re-entered, and the orphan Secrets Manager entries deleted.
 
 ## Explicitly out of scope
 

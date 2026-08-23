@@ -36,6 +36,14 @@ export class AuthDomain {
   @Column({ type: 'json', name: 'provider_config' })
   providerConfig!: Record<string, unknown>
 
+  /**
+   * `v1:` KMS ciphertext of the IdP OIDC client secret (ADR-0005). A column
+   * rather than a `provider_config` key so it cannot reach the operator UI
+   * through that allow-by-default bag, and so it dies with the row.
+   */
+  @Column({ type: 'text', nullable: true, name: 'oidc_client_secret_ciphertext' })
+  oidcClientSecretCiphertext!: string | null
+
   /** Expected `quiver-verify=...` TXT value at `_quiver-verify.<domain>`; cleared after success when desired (optional). */
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'verification_token' })
   verificationToken!: string | null

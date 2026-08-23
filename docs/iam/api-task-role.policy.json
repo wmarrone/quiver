@@ -20,27 +20,8 @@
     "Effect": "Allow",
     "Action": ["secretsmanager:GetSecretValue"],
     "Resource": [
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/db-credentials-*",
       "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/session-secret-*",
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/cognito-app-client-*",
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/auth-domain/*",
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/ehr/*",
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/external-credential/*"
-    ]
-  },
-  {
-    "Effect": "Allow",
-    "Action": [
-      "secretsmanager:CreateSecret",
-      "secretsmanager:PutSecretValue",
-      "secretsmanager:DescribeSecret",
-      "secretsmanager:DeleteSecret",
-      "secretsmanager:TagResource"
-    ],
-    "Resource": [
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/auth-domain/*",
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/ehr/*",
-      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/org/*/external-credential/*"
+      "arn:aws:secretsmanager:us-east-2:<hipaa-prod-account-id>:secret:quiver/<env>/cognito-app-client-*"
     ]
   },
   {
@@ -62,5 +43,10 @@
     "Effect": "Allow",
     "Action": ["kms:Decrypt", "kms:GenerateDataKey"],
     "Resource": "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
+  },
+  {
+    "Effect": "Allow",
+    "Action": ["kms:Encrypt", "kms:Decrypt", "kms:DescribeKey"],
+    "Resource": "<app-fields-kms-key-arn>"
   }
 ]

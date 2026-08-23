@@ -111,6 +111,7 @@ Org-backed Actual metrics that still show "—" after hydration. (No lever is st
 
 AWS, GitHub Actions, Terraform, and operator runbooks.
 
+- [ ] **Org-scoped secrets → KMS-encrypted DB columns (ADR-0005)** — [plan](.cursor/plans/secrets_storage_policy_fe2e3337.plan.md). Done in code: app-fields keys applied, key ARNs wired (not aliases), expand + contract migrations, ciphertext-only writers and readers, API task role narrowed. The five pre-existing Secrets Manager values are **abandoned, not backfilled** — no one-shot role, no cutover window. Still open: deploy test then prod (one deploy each — both migrations run in the gated migrate task), re-enter the abandoned credentials from the `074` log, prove encrypt/decrypt from the task role and QuiverLocalDev, delete the orphan SM entries under `quiver/<env>/org/...` and `quiver/<env>/auth-domain/...`. Inspect audit-account Identity Center so no `kms:Decrypt` on `*` reaches the prod app-fields key.
 - [ ] **AWS / GitHub CI/CD** — partially complete [plan](.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md)
   - [ ] Author runbooks: `docs/runbooks/{deployment-rollforward-rollback,aurora-restore,incident-response-oncall,migration-release-contract}.md`
   - [ ] AWS: Open SES production access support case (us-east-2); verify recipient emails manually until granted

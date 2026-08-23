@@ -1,14 +1,12 @@
 import { Router } from 'express'
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import type { DataSource } from 'typeorm'
 import { createExternalCredentialController } from '../controllers/externalCredentialController'
 import { requireAnyFeature } from '../services/authz/featureGuards'
-import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 
 export type ExternalCredentialsRouterDeps = {
   dataSource: DataSource
-  secrets: SecretsLoader
-  secretsManagerClient: SecretsManagerClient
+  encryptedFields: EncryptedFieldService
 }
 
 export function createExternalCredentialsRouter(

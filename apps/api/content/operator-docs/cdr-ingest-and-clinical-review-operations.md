@@ -16,11 +16,9 @@ Operator runbook for per-practice Suno API credentials, on-demand sync, and revi
 3. Paste the Suno partner bearer token (minimum 16 characters).
 4. Save.
 
-The full token is stored in **AWS Secrets Manager** at:
+The full token is **encrypted into the `org_ehr_connection` row** (`bearer_token_ciphertext`) using the per-environment app-fields KMS key. Tokens are capped at 512 characters (measured Suno tokens are 42 characters; ~12× headroom), so an oversized paste is rejected as a `400` at the API edge rather than failing inside KMS. See [Secrets and encryption](secrets-and-encryption.md).
 
-`quiver/{env}/org/{orgSlug}/ehr/suno/bearer_token`
-
-Only a **preview** is stored in MySQL and shown in the UI, e.g. `abcd…wxyz` (first 4 + last 4 characters).
+Only a **preview** is stored in cleartext and shown in the UI, e.g. `abcd…wxyz` (first 4 + last 4 characters). There is **no reveal** for this token: harvest and **Test connection** are the only plaintext reads, and both stay on the server. Deleting the connection destroys the ciphertext with the row.
 
 ## Test connection
 
@@ -126,8 +124,8 @@ After deploying billing projection changes, **re-upload** the Line Items CSV (sa
 
 ## Rotate or delete token
 
-- **Rotate:** use **Rotate bearer token**; only the Secrets Manager value and preview change.
-- **Delete:** **Delete connection** removes the secret and `org_ehr_connection` row. Sync history (`cdr_ingestion_run`) is retained.
+- **Rotate:** use **Rotate bearer token**; only the stored ciphertext and preview change.
+- **Delete:** **Delete connection** removes the `org_ehr_connection` row (and its ciphertext with it). Sync history (`cdr_ingestion_run`) is retained.
 
 ## Stuck runs (`running`)
 

@@ -4,27 +4,34 @@
 
 This file is the **source-of-truth** JSON that Terraform/CDK should merge or attach to the **ECS Fargate API task role** in `AA-HIPAA-Production` (`us-east-2` only).
 
-- Replace the placeholders: `<hipaa-prod-account-id>`, `<pool-id>`, `<env>`.
+- Replace the placeholders: `<hipaa-prod-account-id>`, `<pool-id>`, `<env>`, `<app-fields-kms-key-arn>`.
 - Do not widen Cognito, Secrets Manager, or S3 `Resource` to `*`.
-- The KMS `Resource` is the org central CMK; keep it on that ARN.
+- The central KMS `Resource` stays on the org central CMK (`Decrypt` + `GenerateDataKey` only — no `Encrypt`). Do not add Encrypt there.
+- The app-fields KMS statement is **that environment's** app-fields **key ARN** only — never an alias ARN. IAM `Resource` matching ignores aliases (and `Decrypt` sends no `KeyId`), so an alias ARN makes every encrypt/decrypt AccessDenied. Prod never uses the test key.
 
 ### Statements
 
 | Area               | Actions (summary)                                                            | Resource scope                                           |
 | ------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------- |
 | Cognito IdP / user | Create/Update/Delete IdP, AdminGetUser, RevokeToken, …                       | User pool `<pool-id>`                                    |
-| Secrets (read)     | `GetSecretValue`                                                             | `quiver/<env>/…` env + org EHR secrets                   |
-| Secrets (write)    | Create/Put/Describe/Delete/Tag                                               | Auth-domain + org EHR paths only                         |
+| Secrets (read)     | `GetSecretValue`                                                             | `session-secret` + `cognito-app-client` only              |
 | SES                | `SendEmail`, `SendRawEmail`                                                  | Identities in the HIPAA-Prod account                     |
 | Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects    |
-| KMS                | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (covers Secrets Manager + documents SSE-KMS) |
+| Central KMS        | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (documents SSE-KMS)                          |
+| App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                          | Per-environment app-fields CMK (org-scoped DB fields)    |
+
+This role has **no** Secrets Manager write actions and no org-scoped paths. Org credentials live in KMS-encrypted database columns (ADR-0005), so the API never creates, reads, or deletes a Secrets Manager entry for an org — it only reads the two system-wide values above. `db-credentials` is read by the **execution** role at task start, not by the task role at runtime.
 
 `s3:GetObject` covers `HeadObject` used by the documents confirm flow. See [operational-documents-storage.md](../operational-documents-storage.md).
 
 > **Naming lockstep:** the Documents S3 `Resource` is the literal string `arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>` (and `/*`). This must stay in sync with the bucket name the module builds — `${name_prefix}-documents-${account_id}` in [`infra/modules/documents_bucket/main.tf`](../../infra/modules/documents_bucket/main.tf). If you ever change the bucket naming convention, update this policy string in the same change or the task role will silently lose access (AccessDenied on presign/HeadObject).
 
+### Local development (Identity Center)
+
+Developer SSO permission sets that create or reveal org-scoped credentials need `kms:Encrypt`, `kms:Decrypt`, and `kms:DescribeKey` on the **test** app-fields key ARN only (the key behind `alias/quiver-app-fields-test`). Grant those in Identity Center out of band, and list the same role ARNs in `infra/security-audit` as `app_fields_test_developer_role_arns` so the key policy allows them (same pattern as the documents bucket). Do **not** put developer or auditor principals on the prod app-fields key. Local `APP_FIELDS_KMS_KEY_ARN` must be the **test key ARN** (`…:key/<uuid>`), never an alias and never prod.
+
 Application code in `@quiver/api` only **documents** this policy; the running task must receive the real IAM role from infrastructure.
 
 ## Canonical reference
 
-The runtime expectations for this role — region lock, encryption, secrets paths, Cognito and KMS use — are documented in [identity-and-auth-architecture.md](../identity-and-auth-architecture.md) §10.4 (Identity (IAM)). Operator-facing prose lives in [identity-and-auth-operations.md](../identity-and-auth-operations.md) §10.5.
+The runtime expectations for this role — region lock, encryption, secrets paths, Cognito and KMS use — are documented in [identity-and-auth-architecture.md](../identity-and-auth-architecture.md) §10.4 (Identity (IAM)) and [secrets-and-encryption.md](../secrets-and-encryption.md). Operator-facing prose lives in [identity-and-auth-operations.md](../identity-and-auth-operations.md) §10.5.

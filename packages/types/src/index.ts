@@ -812,15 +812,16 @@ export type {
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
   PatientMeasuresHarvestStateResponse,
-  PutBearerTokenRequest,
   SyncAppointmentsFromRequest,
   SyncHarvestRequest,
 } from './api/orgEhrConnections.js'
+export { syncAppointmentsFromSchema, syncHarvestSchema } from './api/orgEhrConnections.js'
 export {
+  BEARER_TOKEN_MAX_BYTES,
+  BEARER_TOKEN_MAX_LENGTH,
   putBearerTokenSchema,
-  syncAppointmentsFromSchema,
-  syncHarvestSchema,
-} from './api/orgEhrConnections.js'
+  type PutBearerTokenRequest,
+} from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
 export type {
   OperatorDocDetailResponse,
@@ -857,6 +858,8 @@ export {
   AUTH_DOMAIN_PROVIDER_TYPES,
   AUTH_DOMAIN_SYNC_STATUSES,
   DEFAULT_OIDC_AUTHORIZE_SCOPES,
+  OIDC_CLIENT_SECRET_MAX_BYTES,
+  OIDC_CLIENT_SECRET_MAX_LENGTH,
   buildProviderConfig,
   createAuthDomainFormSchema,
   createAuthDomainRequestSchema,

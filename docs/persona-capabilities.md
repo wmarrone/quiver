@@ -274,7 +274,7 @@ support.
 
 | Capability                                                                         | Status         | Notes                                                                                  |
 | ---------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------- |
-| Connect a practice EHR (Suno)                                                      | Shipped        | Set/rotate bearer token (AWS Secrets Manager), test connection, verify practice id     |
+| Connect a practice EHR (Suno)                                                      | Shipped        | Set/rotate bearer token (KMS-encrypted DB column), test connection, verify practice id |
 | On-demand incremental & full sync                                                  | Shipped        | "Bring current" (incremental) and "Full resync"; per-kind watermarks and run summaries |
 | Ingest clinics, staff, appt types, patients, policies, visits, devices, line items | Shipped        | Ordered harvest so references resolve                                                  |
 | Backfill appointment history from a date                                           | Shipped        | Up to 10-year lookback, windowed background job                                        |

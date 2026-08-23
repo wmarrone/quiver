@@ -22,24 +22,9 @@ vi.mock('../../services/masterData/resolveMasterDataScope', () => ({
   resolveMasterDataScopeOrgIds: vi.fn(async () => [5]),
 }))
 
-vi.mock('../../services/externalCredentials/ExternalCredentialSecretWriter', () => ({
-  putExternalCredentialSecret: vi.fn(async () => ({
-    secretArn: 'arn:aws:secretsmanager:us-east-2:123:secret:test',
-    secretName: 'quiver/dev/org/practice/external-credential/slug',
-  })),
-  getExternalCredentialSecret: vi.fn(async () => ({
-    username: 'portal-user',
-    password: 'revealed-secret',
-  })),
-  deleteExternalCredentialSecret: vi.fn(async () => undefined),
-}))
-
 import { resolveMasterDataScopeOrgIds } from '../../services/masterData/resolveMasterDataScope'
-import {
-  deleteExternalCredentialSecret,
-  getExternalCredentialSecret,
-  putExternalCredentialSecret,
-} from '../../services/externalCredentials/ExternalCredentialSecretWriter'
+import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
+import { FieldDecryptFailedError } from '../../services/crypto/EncryptedFieldService'
 
 function mockRes() {
   const res = {
@@ -152,7 +137,7 @@ function activeCredential(overrides: Record<string, unknown> = {}) {
     label: 'Warranty portal',
     portalUrl: null,
     username: 'acme',
-    passwordSecretArn: 'arn:secret',
+    passwordCiphertext: 'v1:stored-ciphertext',
     passwordPreview: 'ab…12',
     passwordRotatedAt: new Date('2026-01-01T00:00:00.000Z'),
     notes: null,
@@ -171,11 +156,22 @@ describe('externalCredentialController', () => {
   let rotationRepo: RepoFns
   let userRepo: RepoFns
   let dataSource: { getRepository: ReturnType<typeof vi.fn> }
-  const secrets = { clearCache: vi.fn(), getSecretString: vi.fn() }
-  const secretsManagerClient = {} as never
+
+  /**
+   * Fake KMS. `encrypt` returns a marker so a test can assert the row stored the
+   * ciphertext rather than the plaintext, and `decrypt` returns the reveal value.
+   */
+  let encryptedFields: {
+    encrypt: ReturnType<typeof vi.fn>
+    decrypt: ReturnType<typeof vi.fn>
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
+    encryptedFields = {
+      encrypt: vi.fn(async () => 'v1:new-ciphertext'),
+      decrypt: vi.fn(async () => 'revealed-secret'),
+    }
     orgRepo = makeRepo({
       findOne: vi.fn().mockResolvedValue({
         id: 5,
@@ -228,12 +224,11 @@ describe('externalCredentialController', () => {
   function controller() {
     return createExternalCredentialController({
       dataSource: dataSource as never,
-      secrets: secrets as never,
-      secretsManagerClient,
+      encryptedFields: encryptedFields as unknown as EncryptedFieldService,
     })
   }
 
-  it('create stores secret, row, and initial rotation history', async () => {
+  it('create encrypts the password into the row and writes initial rotation history', async () => {
     const c = controller()
     const res = mockRes()
     const audit = { log: vi.fn() }
@@ -253,10 +248,13 @@ describe('externalCredentialController', () => {
     await c.create(req, res, vi.fn())
 
     expect(res.statusCode).toBe(201)
-    expect(putExternalCredentialSecret).toHaveBeenCalled()
-    const putArgs = vi.mocked(putExternalCredentialSecret).mock.calls[0]!
-    expect(putArgs[6]).toBeUndefined()
+    expect(encryptedFields.encrypt).toHaveBeenCalledWith(
+      'password12',
+      expect.objectContaining({ purpose: 'external_credential.password' }),
+    )
     expect(credRepo.save).toHaveBeenCalled()
+    const savedRow = credRepo.save.mock.calls[0]?.[0] as { passwordCiphertext: string }
+    expect(savedRow.passwordCiphertext).toBe('v1:new-ciphertext')
     expect(rotationRepo.save).toHaveBeenCalled()
     const rotationArg = rotationRepo.create.mock.calls[0]?.[0] as {
       note: string | null
@@ -316,10 +314,10 @@ describe('externalCredentialController', () => {
     await c.create(req, res, vi.fn())
 
     expect(res.statusCode).toBe(403)
-    expect(putExternalCredentialSecret).not.toHaveBeenCalled()
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
   })
 
-  it('rotateSecret appends a rotation history row with allowOverwrite', async () => {
+  it('rotateSecret re-encrypts and appends a rotation history row', async () => {
     credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
 
     const c = controller()
@@ -335,9 +333,12 @@ describe('externalCredentialController', () => {
     await c.rotateSecret(req, res, vi.fn())
 
     expect(res.statusCode).toBe(200)
-    expect(putExternalCredentialSecret).toHaveBeenCalled()
-    const putArgs = vi.mocked(putExternalCredentialSecret).mock.calls[0]!
-    expect(putArgs[6]).toEqual({ allowOverwrite: true })
+    expect(encryptedFields.encrypt).toHaveBeenCalledWith(
+      'rotatedpass1',
+      expect.objectContaining({ purpose: 'external_credential.password' }),
+    )
+    const savedRow = credRepo.save.mock.calls[0]?.[0] as { passwordCiphertext: string }
+    expect(savedRow.passwordCiphertext).toBe('v1:new-ciphertext')
     expect(rotationRepo.save).toHaveBeenCalled()
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'EXTERNAL_CREDENTIAL_ROTATED' }),
@@ -360,10 +361,10 @@ describe('externalCredentialController', () => {
     await c.rotateSecret(req, res, vi.fn())
 
     expect(res.statusCode).toBe(403)
-    expect(putExternalCredentialSecret).not.toHaveBeenCalled()
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
   })
 
-  it('update patches metadata and syncs username to SM', async () => {
+  it('update patches metadata without touching the password ciphertext', async () => {
     credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
 
     const c = controller()
@@ -379,11 +380,17 @@ describe('externalCredentialController', () => {
     await c.update(req, res, vi.fn())
 
     expect(res.statusCode).toBe(200)
-    expect(getExternalCredentialSecret).toHaveBeenCalled()
-    expect(putExternalCredentialSecret).toHaveBeenCalled()
-    const putArgs = vi.mocked(putExternalCredentialSecret).mock.calls[0]!
-    expect(putArgs[5]).toEqual({ username: 'new-user', password: 'revealed-secret' })
-    expect(putArgs[6]).toEqual({ allowOverwrite: true })
+    // The username is a plain column now, so renaming it must not read or
+    // rewrite the secret. The old Secrets Manager JSON payload forced a
+    // decrypt-and-rewrite here, which was a second source of truth.
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
+    const savedRow = credRepo.save.mock.calls[0]?.[0] as {
+      username: string
+      passwordCiphertext: string
+    }
+    expect(savedRow.username).toBe('new-user')
+    expect(savedRow.passwordCiphertext).toBe('v1:stored-ciphertext')
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'EXTERNAL_CREDENTIAL_UPDATED',
@@ -397,23 +404,27 @@ describe('externalCredentialController', () => {
     expect(body.label).toBe('Updated label')
   })
 
-  it('update returns 502 when SM username sync fails', async () => {
-    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
-    vi.mocked(putExternalCredentialSecret).mockRejectedValueOnce(new Error('SM down'))
+  it('create returns 502 and saves nothing when encryption fails', async () => {
+    encryptedFields.encrypt.mockRejectedValueOnce(new Error('kms unavailable'))
 
     const c = controller()
     const res = mockRes()
     const req = {
       principal: operatorPrincipal(),
-      params: { slug: 'credslug123456789012345' },
-      body: { username: 'new-user' },
+      body: {
+        hostType: 'vendor',
+        hostSlug: 'vendorslug123456789012',
+        label: 'Warranty portal',
+        password: 'password12',
+      },
       audit: { log: vi.fn() },
     } as unknown as Request
 
-    await c.update(req, res, vi.fn())
+    await c.create(req, res, vi.fn())
 
     expect(res.statusCode).toBe(502)
     expect(credRepo.save).not.toHaveBeenCalled()
+    expect(rotationRepo.save).not.toHaveBeenCalled()
   })
 
   it('listRotations returns newest first with user slugs', async () => {
@@ -473,7 +484,10 @@ describe('externalCredentialController', () => {
 
     expect(res.statusCode).toBe(200)
     expect(res.headers['Cache-Control']).toBe('no-store')
-    expect(getExternalCredentialSecret).toHaveBeenCalled()
+    expect(encryptedFields.decrypt).toHaveBeenCalledWith(
+      'v1:stored-ciphertext',
+      expect.objectContaining({ purpose: 'external_credential.password' }),
+    )
     expect(res.body).toEqual({ username: 'acme', password: 'revealed-secret' })
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'EXTERNAL_CREDENTIAL_REVEALED' }),
@@ -481,7 +495,42 @@ describe('externalCredentialController', () => {
     )
   })
 
-  it('remove deletes SM secret, soft-deactivates, nulls ARN', async () => {
+  it('reveal returns 502 rather than a blank password when decrypt fails', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
+    encryptedFields.decrypt.mockRejectedValueOnce(new FieldDecryptFailedError())
+
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: operatorPrincipal(),
+      params: { slug: 'credslug123456789012345' },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.reveal(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(502)
+    expect(res.body).not.toMatchObject({ password: expect.anything() })
+  })
+
+  it('reveal returns 502 when the row has no stored ciphertext', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential({ passwordCiphertext: null }))
+
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: operatorPrincipal(),
+      params: { slug: 'credslug123456789012345' },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.reveal(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(502)
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+  })
+
+  it('remove soft-deactivates and erases the password ciphertext', async () => {
     credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
 
     const c = controller()
@@ -496,14 +545,13 @@ describe('externalCredentialController', () => {
     await c.remove(req, res, vi.fn())
 
     expect(res.statusCode).toBe(204)
-    expect(deleteExternalCredentialSecret).toHaveBeenCalled()
     expect(credRepo.save).toHaveBeenCalled()
     const saved = credRepo.save.mock.calls[0]?.[0] as {
       deactivatedAt: Date | null
-      passwordSecretArn: string | null
+      passwordCiphertext: string | null
     }
     expect(saved.deactivatedAt).toBeInstanceOf(Date)
-    expect(saved.passwordSecretArn).toBeNull()
+    expect(saved.passwordCiphertext).toBeNull()
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'EXTERNAL_CREDENTIAL_DEACTIVATED' }),
       expect.anything(),
@@ -524,7 +572,7 @@ describe('externalCredentialController', () => {
     await c.remove(req, res, vi.fn())
 
     expect(res.statusCode).toBe(403)
-    expect(deleteExternalCredentialSecret).not.toHaveBeenCalled()
+    expect(credRepo.save).not.toHaveBeenCalled()
   })
 
   it('list without host returns org-wide registry across vendor and location hosts', async () => {

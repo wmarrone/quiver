@@ -6,7 +6,7 @@ todos:
     content: Add platformSettingsCatalog.ts (root) + api/platformSettings.ts DTOs + schemas/platformSettings.ts Zod, named re-exports in index.ts, schema test in __tests__
     status: pending
   - id: db-migration
-    content: Add PlatformSetting entity + entities/index.ts barrel export, migration 1745645100073 in src/migrations, register both in data-source.ts arrays
+    content: Add PlatformSetting entity + entities/index.ts barrel export, migration 1745645100075 in src/migrations (…073/…074 are the org-scoped secret migrations; confirm the number is still free before writing it), register both in data-source.ts arrays
     status: pending
   - id: resolver-service
     content: Implement PlatformSettingsService (env > DB > default, 60s TTL cache, clearCache, getSunoClientOptions) with unit tests
@@ -80,11 +80,13 @@ Two consequences worth stating so nobody re-derives them:
 - **`SecretsLoader` is not going away**, so §"Cache behavior" below still mirrors a live pattern.
   It shrinks to platform-scoped and one-per-org secrets, which is the same scope this feature
   occupies.
-- **No collision with the crypto migration.** §5 wires this service through `CdrHarvestService`
-  and `orgEhrConnectionController`, which are also the call sites for
-  `getOrgEhrBearerToken(deps.secrets, connection.bearerTokenSecretArn)`. Those bearer tokens are
-  explicitly staying in Secrets Manager, so the two changes touch adjacent lines but do not
-  contend for the same design.
+- **No collision with the crypto migration, but the call sites have moved.** §5 wires this
+  service through `CdrHarvestService` and `orgEhrConnectionController`, which are also where the
+  bearer token is read. ADR-0005 has since moved that token off Secrets Manager into
+  `org_ehr_connection.bearer_token_ciphertext`, so the call is now
+  `getOrgEhrBearerTokenPlaintext(encryptedFields, orgSlug, ciphertext)` and
+  `bearerTokenSecretArn` no longer exists. The two changes still touch adjacent lines without
+  contending for the same design — re-read those files before editing them.
 
 ## Architecture
 
@@ -173,16 +175,23 @@ captured in `audit_log`, so a delete here loses nothing.
 **Entity:** [`apps/api/src/entities/PlatformSetting.ts`](apps/api/src/entities/PlatformSetting.ts) (new).
 Export it from the barrel at [`apps/api/src/entities/index.ts`](apps/api/src/entities/index.ts).
 
-**Migration:** `apps/api/src/migrations/1745645100073-PlatformSetting.ts` — create table only,
+**Migration:** `apps/api/src/migrations/1745645100075-PlatformSetting.ts` — create table only,
 **no seed rows** (an empty table means catalog defaults, which avoids per-environment seed drift).
 
-Two facts about migrations that the previous revision of this plan got wrong:
+Three facts about migrations that earlier revisions of this plan got wrong:
 
 - Migrations live in **`apps/api/src/migrations/`**, not `apps/api/src/db/migrations/`.
-- The highest registered timestamp is **`1745645100072`** (`RetireAcquisitionsFeatures`), so
-  `…073` is the next free number. Note that `1745645100036-ArrowSpeechIndexViewerFeature.ts`
-  exists on disk but is **not** registered in `data-source.ts` — that is a pre-existing orphan,
-  unrelated to this work. Do not "fix" it here and do not let it confuse the numbering.
+- The next free number is **`1745645100075`**. `…073` (`AddOrgScopedSecretCiphertext`) is
+  registered and `…074` (`DropOrgScopedSecretArns`) sits on disk marked
+  `@migration-unregistered` pending the ADR-0005 backfill — the number is taken either way.
+- `1745645100075` is also what
+  [`staff_and_employment_module_a2d533fd.plan.md`](staff_and_employment_module_a2d533fd.plan.md)
+  claims. Whichever plan lands first takes it; check `src/migrations/` and update the loser
+  rather than assuming the number in either plan is still free.
+
+Note that `1745645100036-ArrowSpeechIndexViewerFeature.ts` also exists on disk unregistered —
+a pre-existing orphan unrelated to this work. Do not "fix" it here and do not let it confuse the
+numbering.
 
 [`apps/api/src/db/data-source.ts`](apps/api/src/db/data-source.ts) registers entities and
 migrations as **explicit imported arrays**, not globs. Add the entity to the `entities: [...]`
@@ -463,7 +472,7 @@ Vitest everywhere. `R10.1` is the bar: each test must fail against the current c
 ## Implementation order
 
 1. Types: catalog + DTOs + Zod schemas + tests
-2. Entity + migration `1745645100073` + both `data-source.ts` registrations
+2. Entity + migration `1745645100075` + both `data-source.ts` registrations
 3. `config/env.ts` `readSunoApi*Override()` helpers
 4. `PlatformSettingsService` + unit tests
 5. Internal controller + routes + audit actions + api-client

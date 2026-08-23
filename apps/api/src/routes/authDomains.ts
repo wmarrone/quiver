@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
-import { getCognitoOAuthBaseUrl, getEnvName } from '../config/env'
+import { getCognitoOAuthBaseUrl } from '../config/env'
 import {
   createAuthDomainController,
   type AuthDomainControllerDeps,
@@ -11,12 +11,19 @@ import { createFeatureAccessInternalController } from '../controllers/featureAcc
 import { requireOperator } from '../services/authz/operatorAccess'
 import { AuthDomainSyncService } from '../services/authDomainSync/AuthDomainSyncService'
 import type { CognitoProvisioningService } from '../services/cognito/CognitoProvisioningService'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 import type { SecretsLoader } from '../services/secrets/SecretsLoader'
 
+/**
+ * `secrets` / `secretsManagerClient` stay here for the system-wide session and
+ * Cognito app-client reads — not for org-scoped secrets, which are encrypted
+ * columns now (ADR-0005).
+ */
 export type MountAuthDomainRoutesDeps = {
   dataSource: DataSource
   secrets: SecretsLoader
   secretsManagerClient: SecretsManagerClient
+  encryptedFields: EncryptedFieldService
   cognito: CognitoProvisioningService
 }
 
@@ -25,10 +32,8 @@ export function buildAuthDomainControllerDeps(
 ): AuthDomainControllerDeps {
   return {
     dataSource: d.dataSource,
-    secrets: d.secrets,
-    secretsManagerClient: d.secretsManagerClient,
-    envName: getEnvName(),
-    sync: new AuthDomainSyncService(d.dataSource, d.cognito),
+    encryptedFields: d.encryptedFields,
+    sync: new AuthDomainSyncService(d.dataSource, d.cognito, d.encryptedFields),
   }
 }
 

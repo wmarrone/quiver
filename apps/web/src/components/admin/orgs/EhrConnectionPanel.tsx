@@ -610,8 +610,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               {connection?.bearerTokenConfigured ? 'Rotate' : 'Set'} bearer token
             </DialogTitle>
             <DialogDescription>
-              Stored encrypted in AWS Secrets Manager. Never displayed back. Only the first 4 and
-              last 4 characters are stored for identification.
+              Stored encrypted in the database. Never displayed back. Only the first 4 and last 4
+              characters are stored for identification.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

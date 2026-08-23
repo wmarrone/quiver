@@ -9,8 +9,14 @@ export type AuthDomainCognitoInput = {
   readonly providerType: string
   /** Cognito IdP `ProviderName` when already provisioned. */
   readonly cognitoIdpName: string | null
-  /** Non-secret config; `client_secret` is loaded from Secrets Manager (see docs/identity-and-auth-architecture.md §10.2). */
+  /** Non-secret config only. The client secret is never a `provider_config` key. */
   readonly providerConfig: Record<string, unknown>
+  /**
+   * Decrypted OIDC client secret, supplied by the caller. Null for SAML and
+   * cognito_native. The provisioning service does not reach into storage for it
+   * (see docs/adr/0005-application-field-encryption.md).
+   */
+  readonly oidcClientSecret: string | null
 }
 
 export class CognitoSyncError extends Error {

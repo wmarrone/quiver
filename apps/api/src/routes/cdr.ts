@@ -1,6 +1,5 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
-import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
 import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmentTypeController'
 import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingController'
@@ -10,12 +9,11 @@ import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { requireAnyFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
-import type { SecretsLoader } from '../services/secrets/SecretsLoader'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 
 export type MountCdrRoutesDeps = {
   dataSource: DataSource
-  secrets: SecretsLoader
-  secretsManagerClient: SecretsManagerClient
+  encryptedFields: EncryptedFieldService
 }
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {

@@ -32,3 +32,9 @@ variable "hipaa_prod_account_id" {
   type        = string
   default     = "419022575367"
 }
+
+variable "app_fields_test_developer_role_arns" {
+  description = "IAM role ARNs (Identity Center permission-set roles) allowed to Encrypt/Decrypt the test app-fields CMK for local create/reveal. Empty until named; never apply these ARNs to the prod key."
+  type        = list(string)
+  default     = []
+}

@@ -33,6 +33,11 @@ output "api_task_role_arn" {
   value       = module.ecs_service.task_role_arn
 }
 
+output "app_fields_kms_key_arn" {
+  description = "Per-env app-fields CMK key ARN (ADR-0005). Use it to check the value this composition put on the API task."
+  value       = local.app_fields_kms_key_arn
+}
+
 output "api_execution_role_arn" {
   description = "API execution role ARN; reused by the migration task definition."
   value       = module.ecs_service.execution_role_arn

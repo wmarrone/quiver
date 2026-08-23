@@ -3,3 +3,12 @@
 # active before plan/apply (`aws sso login --profile <name>`).
 
 audit_aws_profile = "REPLACE-ME-aa-security-audit-sso"
+
+# Identity Center permission-set role ARNs in AA-HIPAA-Production that create
+# or reveal org-scoped credentials during local development. They receive
+# kms:Encrypt / Decrypt / DescribeKey on the *test* app-fields key only —
+# never paste these into a prod key policy statement.
+# Look up in HIPAA-Prod: AWSReservedSSO_QuiverLocalDev_*
+# app_fields_test_developer_role_arns = [
+#   "arn:aws:iam::419022575367:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_QuiverLocalDev_<suffix>",
+# ]

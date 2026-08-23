@@ -33,25 +33,6 @@ export class SecretsLoader {
     return `quiver/${env}/cognito-app-client`
   }
 
-  /** Per-IdP client secret (see docs/identity-and-auth-architecture.md §10.2). */
-  static secretNameAuthDomainClientSecret(env: string, authDomainSlug: string): string {
-    return `quiver/${env}/auth-domain/${authDomainSlug}/client_secret`
-  }
-
-  /** Per-org EHR API bearer token (see docs/cdr-ingest-and-clinical-review-operations.md). */
-  static secretNameOrgEhrBearerToken(env: string, orgSlug: string, ehrKey: string): string {
-    return `quiver/${env}/org/${orgSlug}/ehr/${ehrKey}/bearer_token`
-  }
-
-  /** Per-org IWMS external credential (username/password JSON). */
-  static secretNameOrgExternalCredential(
-    env: string,
-    orgSlug: string,
-    credentialSlug: string,
-  ): string {
-    return `quiver/${env}/org/${orgSlug}/external-credential/${credentialSlug}`
-  }
-
   async getSecretString(
     secretId: string,
     options?: { forceRefresh?: boolean; ttlMs?: number },

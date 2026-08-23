@@ -39,12 +39,16 @@ export class ExternalCredential {
   @Column({ type: 'varchar', length: 2048, nullable: true, name: 'portal_url' })
   portalUrl!: string | null
 
-  /** Non-secret username for list/display (also stored in SM JSON). */
+  /** Non-secret username for list/display; the row is the source of truth. */
   @Column({ type: 'varchar', length: 255, nullable: true })
   username!: string | null
 
-  @Column({ type: 'varchar', length: 2048, nullable: true, name: 'password_secret_arn' })
-  passwordSecretArn!: string | null
+  /**
+   * `v1:` KMS ciphertext of the portal password (ADR-0005). Null once the
+   * credential is deactivated. Never selected into a response DTO.
+   */
+  @Column({ type: 'text', nullable: true, name: 'password_ciphertext' })
+  passwordCiphertext!: string | null
 
   /** Masked preview of the current password. */
   @Column({ type: 'varchar', length: 32, name: 'password_preview' })

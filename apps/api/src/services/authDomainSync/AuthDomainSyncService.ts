@@ -6,16 +6,16 @@ import { AuthDomain } from '../../entities/AuthDomain'
 import type { CognitoProvisioningService } from '../cognito/CognitoProvisioningService'
 import { CognitoSyncError, type AuthDomainCognitoInput } from '../cognito/types'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
+import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
+import { getAuthDomainClientSecret } from './AuthDomainSecretStore'
 import type { Principal } from '../../types/principal'
 
-function toCognitoInput(ad: AuthDomain): AuthDomainCognitoInput {
-  return {
-    slug: ad.slug,
-    domain: ad.domain,
-    providerType: ad.providerType,
-    cognitoIdpName: ad.cognitoIdpName,
-    providerConfig: ad.providerConfig,
-  }
+function isOidcLike(providerType: string): boolean {
+  return (
+    providerType === 'oidc_generic' ||
+    providerType === 'google_workspace' ||
+    providerType === 'microsoft_entra'
+  )
 }
 
 function providerNameFromCreate(
@@ -37,7 +37,32 @@ export class AuthDomainSyncService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly cognito: CognitoProvisioningService,
+    private readonly encryptedFields: EncryptedFieldService,
   ) {}
+
+  /**
+   * Builds the Cognito input, decrypting the OIDC client secret from the row.
+   * The provisioning service never reads storage itself, so a missing or
+   * unreadable ciphertext surfaces here as a `COGNITO_SYNC_FAILED` audit and a
+   * 502 to the caller rather than an IdP configured with an empty secret.
+   */
+  private async toCognitoInput(ad: AuthDomain): Promise<AuthDomainCognitoInput> {
+    const oidcClientSecret = isOidcLike(ad.providerType)
+      ? await getAuthDomainClientSecret(
+          this.encryptedFields,
+          ad.slug,
+          ad.oidcClientSecretCiphertext,
+        )
+      : null
+    return {
+      slug: ad.slug,
+      domain: ad.domain,
+      providerType: ad.providerType,
+      cognitoIdpName: ad.cognitoIdpName,
+      providerConfig: ad.providerConfig,
+      oidcClientSecret,
+    }
+  }
 
   /**
    * After DNS verification, creates the Cognito IdP and marks the row `active` (or `active` with no IdP for native).
@@ -63,10 +88,9 @@ export class AuthDomainSyncService {
       throw new Error('auth_domain is not in verified state; cannot provision')
     }
 
-    const input = toCognitoInput(row)
     await repo.update({ id: adId }, { syncStatus: 'provisioning' })
     try {
-      const out = await this.cognito.createIdentityProvider(input)
+      const out = await this.cognito.createIdentityProvider(await this.toCognitoInput(row))
       const pName = providerNameFromCreate(out)
       if (pName != null) {
         const attachErr = await this.tryAttachIdp(pName)
@@ -232,7 +256,7 @@ export class AuthDomainSyncService {
       return
     }
     try {
-      const out = await this.cognito.updateIdentityProvider(toCognitoInput(ad))
+      const out = await this.cognito.updateIdentityProvider(await this.toCognitoInput(ad))
       if (out && 'skipped' in out) {
         return
       }
