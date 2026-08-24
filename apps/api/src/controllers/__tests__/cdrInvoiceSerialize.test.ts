@@ -33,6 +33,13 @@ describe('cdrInvoiceSerialize', () => {
       lineAmountPaidCents: '10000',
       lineAmountAdjustedCents: '0',
       lineAmountReturnedCents: '0',
+      returnedAt: new Date('2026-04-01T00:00:00.000Z'),
+      exchangedAt: null,
+      deliveredAt: new Date('2026-03-20T00:00:00.000Z'),
+      serialNumber: 'SN-TEST-001',
+      tier: '1',
+      referralSource: 'Internet',
+      subReferralSource: 'Campaign A',
     } as CdrLineItem
 
     const result = serializeInvoiceItem({
@@ -47,7 +54,15 @@ describe('cdrInvoiceSerialize', () => {
     expect(result.clinicName).toBe('Springfield')
     expect(result.location?.slug).toBe('loc1')
     expect(result.staff?.fullName).toBe('Beth Gidman')
-    expect(serializeInvoiceLineItem(line).cptCode).toBe('92557')
-    expect(serializeInvoiceLineItem(line).lineAmountPaidCents).toBe('10000')
+    const serialized = serializeInvoiceLineItem(line)
+    expect(serialized.cptCode).toBe('92557')
+    expect(serialized.lineAmountPaidCents).toBe('10000')
+    expect(serialized.returnedAt).toBe('2026-04-01')
+    expect(serialized.exchangedAt).toBeNull()
+    expect(serialized.deliveredAt).toBe('2026-03-20')
+    expect(serialized.serialNumber).toBe('SN-TEST-001')
+    expect(serialized.tier).toBe('1')
+    expect(serialized.referralSource).toBe('Internet')
+    expect(serialized.subReferralSource).toBe('Campaign A')
   })
 })

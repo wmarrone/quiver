@@ -78,7 +78,7 @@ export function LineItemList({ basePath = '/clinical-review', contextLabel }: Li
         <Label htmlFor="line-item-search">Search</Label>
         <Input
           id="line-item-search"
-          placeholder="Description, CPT, patient…"
+          placeholder="Description, CPT, serial, patient…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -105,6 +105,10 @@ export function LineItemList({ basePath = '/clinical-review', contextLabel }: Li
                 <TableHead>Location</TableHead>
                 <TableHead>CPT</TableHead>
                 <TableHead>Description</TableHead>
+                <TableHead>Serial</TableHead>
+                <TableHead>Delivered</TableHead>
+                <TableHead>Returned</TableHead>
+                <TableHead>Exchanged</TableHead>
                 <TableHead className="text-right">Tax</TableHead>
                 <TableHead className="text-right">Cost</TableHead>
                 <TableHead className="text-right">Paid</TableHead>
@@ -129,11 +133,33 @@ export function LineItemList({ basePath = '/clinical-review', contextLabel }: Li
                     {row.invoice.location?.name ?? row.invoice.clinicName ?? '—'}
                   </TableCell>
                   <TableCell className="font-mono text-xs">{row.cptCode ?? '—'}</TableCell>
-                  <TableCell
-                    className="max-w-[220px] truncate text-sm"
-                    title={row.description ?? undefined}
-                  >
-                    {row.description ?? '—'}
+                  <TableCell className="max-w-[220px] text-sm">
+                    <div className="truncate" title={row.description ?? undefined}>
+                      {row.description ?? '—'}
+                    </div>
+                    {row.tier != null ||
+                    row.referralSource != null ||
+                    row.subReferralSource != null ? (
+                      <div className="text-muted-foreground mt-0.5 truncate text-xs">
+                        {[
+                          row.tier != null ? `Tier ${row.tier}` : null,
+                          row.referralSource,
+                          row.subReferralSource,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{row.serialNumber ?? '—'}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs">
+                    {formatBillingDate(row.deliveredAt)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-xs">
+                    {formatBillingDate(row.returnedAt)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-xs">
+                    {formatBillingDate(row.exchangedAt)}
                   </TableCell>
                   <TableCell className="text-right text-sm">
                     {formatBillingCents(row.lineTaxCents)}

@@ -1254,6 +1254,9 @@ export class CdrHarvestService {
               runId: run.id,
             })
 
+            // Fact upsert only when capture hash is new. Unchanged sale-items do not
+            // re-project; existing rows stay null on returned/exchanged/delivered until
+            // Suno changes the payload hash (do not bump SUNO_SALE_ITEM_V1_HASH_VERSION).
             if (!wasNew) {
               recordFactOutcome(counts, 'line_item', 'unchanged')
               return

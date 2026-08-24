@@ -215,6 +215,13 @@ export function InvoiceDetailView({
                   <TableHead>CPT</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead>Qty</TableHead>
+                  <TableHead>Serial</TableHead>
+                  <TableHead>Tier</TableHead>
+                  <TableHead>Referral</TableHead>
+                  <TableHead>Sub-referral</TableHead>
+                  <TableHead>Delivered</TableHead>
+                  <TableHead>Returned</TableHead>
+                  <TableHead>Exchanged</TableHead>
                   <TableHead className="text-right">Unit</TableHead>
                   <TableHead className="text-right">Tax</TableHead>
                   <TableHead className="text-right">Cost</TableHead>
@@ -228,6 +235,19 @@ export function InvoiceDetailView({
                     <TableCell className="font-mono text-xs">{line.cptCode ?? '—'}</TableCell>
                     <TableCell className="text-sm">{line.description ?? '—'}</TableCell>
                     <TableCell className="text-sm">{line.quantity ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-xs">{line.serialNumber ?? '—'}</TableCell>
+                    <TableCell className="text-sm">{line.tier ?? '—'}</TableCell>
+                    <TableCell className="text-sm">{line.referralSource ?? '—'}</TableCell>
+                    <TableCell className="text-sm">{line.subReferralSource ?? '—'}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">
+                      {formatBillingDate(line.deliveredAt)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">
+                      {formatBillingDate(line.returnedAt)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">
+                      {formatBillingDate(line.exchangedAt)}
+                    </TableCell>
                     <TableCell className="text-right text-sm">
                       {formatBillingCents(line.unitAmountCents)}
                     </TableCell>

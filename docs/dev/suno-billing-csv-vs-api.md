@@ -11,7 +11,7 @@
 > Companion: [noah-kb-export-vs-suno-api.md](noah-kb-export-vs-suno-api.md), which covers the NOAH
 > Knowledge Base XML import. That is a NOAH ES file, not a Suno one, and nothing here applies to it.
 >
-> Verified against the live tree and live API responses on 2026-08-21. If the code disagrees with
+> Verified against the live tree and live API responses on 2026-08-23. If the code disagrees with
 > this file, the code wins and this file is stale.
 
 ## Scope
@@ -106,9 +106,9 @@ v1, and where it lands in Quiver. "Capture only" means the value is parsed and r
 | `Taxable`                      | Yes — `taxable`            | `taxable`                    | 100% present, all false |
 | `Tax Rate (%)`                 | Yes — `tax_rate`           | `tax_rate`                   | 100% present, all zero  |
 | `Line Tax`                     | Yes — `tax_amount`         | `line_tax_cents`             | 0%                      |
-| `Returned At`                  | Yes — `returned_at`        | Capture only                 | 3.9%                    |
-| `Exchanged At`                 | Yes — `exchanged_at`       | Capture only                 | 2.8%                    |
-| `Delivered At`                 | Yes — `delivered_at`       | Capture only                 | 91.4%                   |
+| `Returned At`                  | Yes — `returned_at`        | `returned_at`                | 3.9%                    |
+| `Exchanged At`                 | Yes — `exchanged_at`       | `exchanged_at`               | 2.8%                    |
+| `Delivered At`                 | Yes — `delivered_at`       | `delivered_at`               | 91.4%                   |
 | `Unit Discount`                | Partly — single `discount` | Capture only                 | 1.7%                    |
 | `Discount Amount (Total)`      | Partly — single `discount` | Capture only                 | 1.7%                    |
 | `Line Total Before Discount`   | Derivable                  | Capture only                 | 34.2%                   |
@@ -120,21 +120,22 @@ v1, and where it lands in Quiver. "Capture only" means the value is parsed and r
 | **`Line Amount Paid`**         | **No**                     | `line_amount_paid_cents`     | 2.7%                    |
 | **`Line Amount Adjusted`**     | **No**                     | `line_amount_adjusted_cents` | 0%                      |
 | **`Line Returned Amount`**     | **No**                     | `line_amount_returned_cents` | 0.1%                    |
-| **`Serial Number`**            | **No**                     | Capture only                 | 29.7%                   |
+| **`Serial Number`**            | **No**                     | `serial_number` (CSV only)   | 29.7%                   |
 | **`Repair Warranty`**          | **No**                     | Capture only                 | 28.8%                   |
 | **`Loss and Damage Warranty`** | **No**                     | Capture only                 | 19.2%                   |
-| **`Tier`**                     | **No**                     | Capture only                 | 3.3%                    |
-| **`Referral Source`**          | **No**                     | Capture only                 | 75.2%                   |
-| **`Sub-Referral Source`**      | **No**                     | Capture only                 | 0.6%                    |
+| **`Tier`**                     | **No**                     | `tier` (CSV only)            | 3.3%                    |
+| **`Referral Source`**          | **No**                     | `referral_source` (CSV only) | 75.2%                   |
+| **`Sub-Referral Source`**      | **No**                     | `sub_referral_source` (CSV only) | 0.6%                |
 | **`Tags`**                     | **No**                     | Capture only                 | 3.5%                    |
 | **`External Account`**         | **No**                     | Capture only                 | 0%                      |
 
 Three notes on the rows that are not a clean yes or no:
 
-- **`Serial Number` is not stored, but it is load-bearing.** The CSV has no stable line-item id, so
-  Quiver synthesizes one as `{invoiceNo}:{occurrenceKey}`, and the serial is part of the content
-  hash that distinguishes otherwise-identical lines — the bilateral hearing-aid dispense being the
-  common case. Losing it would collapse two real lines into one.
+- **`Serial Number` is stored on `cdr_line_item.serial_number` (CSV path) and remains load-bearing
+  for identity.** The CSV has no stable line-item id, so Quiver synthesizes one as
+  `{invoiceNo}:{occurrenceKey}`, and the serial is part of the content hash that distinguishes
+  otherwise-identical lines — the bilateral hearing-aid dispense being the common case. Losing it
+  from the hash would collapse two real lines into one. Partner v1 still does not expose serial.
 - **The discount columns are one open question, not four missing fields.** The API returns a single
   `discount` where the CSV splits unit and total. Only 3 of 300 sampled rows carry a non-zero
   discount, and at quantity 1 the per-unit and line-total readings are indistinguishable. The one
@@ -202,13 +203,17 @@ remove the duplicate-identity problem at the root.
 
 ## Quiver-side follow-ups, not vendor asks
 
-Recorded here so they are not mistaken for gaps in Suno's API. All six fields are returned today and
-Quiver simply does not store them, which would require new `cdr_line_item` columns and a migration:
+Recorded here so they are not mistaken for gaps in Suno's API. Three fields are returned on
+`/v1/sale-items/` today and Quiver still does not store them as fact columns:
 
-`patient_responsibility`, `insurer_responsibility`, `billable`, `returned_at`, `exchanged_at`,
-`delivered_at`.
+`patient_responsibility`, `insurer_responsibility`, `billable`.
 
-The payer split is the most valuable of the six, precisely because no CSV column carries it.
+The payer split is the most valuable of the three, precisely because no CSV column carries it.
+
+`returned_at`, `exchanged_at`, and `delivered_at` are now projected onto `cdr_line_item` from both
+CSV import and sale-items harvest. Serial, tier, and referral fields are projected from CSV only.
+Existing API-sourced rows fill the three dates only when the sale-item capture hash changes (harvest
+does not re-project unchanged captures); re-upload the Line Items CSV to fill historical CSV rows.
 
 One measurement worth recording so nobody re-investigates it: `cpt_code` is non-null on 1.3% of
 sampled API rows while the CSV's `CPT Code` is populated on 2.9% of export rows. Both are sparse in

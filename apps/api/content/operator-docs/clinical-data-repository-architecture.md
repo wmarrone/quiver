@@ -1,6 +1,6 @@
 # Clinical Data Repository (CDR) — Architectural Reference
 
-> Last reviewed against code: 2026-08-17
+> Last reviewed against code: 2026-08-23
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the CDR schema and conventions.
 >
@@ -170,7 +170,7 @@ One row per **unique payload version** of a vendor record (dedup key includes `p
 | `cdr_ehr_user`        | **1** | int    | **NOT NULL**        | Vendor staff roster (Suno `/v1/staff/`); resolves `cdr_patient.preferred_provider_ehr_id`. Optional link from `user_org_membership.cdr_ehr_user_id` → Quiver login per org.                                                                                                                                                                                                                                                                                                                                               |
 | `cdr_visit`           | **2** | bigint | **NOT NULL**        | Optional `location_id` → `location` (manual or EHR-harvested clinic row)                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `cdr_invoice`         | **2** | bigint | **NOT NULL**        | Money in **signed cents** (`bigint`); `currency` default `USD`. Same signed integer-cents convention as IWMS operational money (`equipment.*_cents`, `vendor_contract.amount_cents`) — see [IWMS operations & portfolio scoping](iwms-operations-and-portfolio-scoping.md) §7. CDR alone carries an explicit `currency` column because the source EHR supplies it.                                                                                                                                                                      |
-| `cdr_line_item`       | **2** | bigint | nullable            | `quantity` decimal(12,3); cents columns; `type_code`, `subtype_code` (char 4; `PRODUCT_TYPES` / `PRODUCT_SUBTYPES`)                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `cdr_line_item`       | **2** | bigint | nullable            | `quantity` decimal(12,3); cents columns; `type_code`, `subtype_code` (char 4; `PRODUCT_TYPES` / `PRODUCT_SUBTYPES`); sale-context `returned_at` / `exchanged_at` / `delivered_at`; CSV-only `serial_number`, `tier`, `referral_source`, `sub_referral_source` (line display labels — not `cdr_patient.referral_source_name` / `sub_referral_source_name`)                                                                                                                                                                      |
 | `cdr_patient_device`  | **2** | int    | nullable            | `serial_number`, `model`, `ear`, `type_code`, `subtype_code` (char 4; `EAR_SIDES`, `PRODUCT_TYPES`, `PRODUCT_SUBTYPES` in `@quiver/types`)                                                                                                                                                                                                                                                                                                                                                                                |
 | `cdr_patient_measure` | **2** | bigint | nullable            | `class_code`, `type_code` (char 4); `data` json; `data_schema_version`                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
@@ -368,10 +368,11 @@ Implemented in [`CdrBillingCsvImportService`](../apps/api/src/services/cdr/CdrBi
 | **Source**        | Suno **Reports → Sales → Line Items** export, all filters off (42-column header, case-sensitive)                                                          |
 | **Capture kind**  | One `cdr_source_capture` row per **grouped invoice** (`ehr_record_kind = invoice`) with embedded `lines[]` in `raw_payload` — not one capture per CSV row |
 | **Hash**          | [`sunoInvoiceCsvHashRecipe`](../apps/api/src/cdr/adapters/suno/sunoInvoiceCsvHashRecipe.ts) v1 over header + canonical line fields + occurrence index     |
-| **Line `ehr_id`** | Synthetic `{invoiceNo}:{occurrenceKey}` — occurrence index disambiguates bilateral duplicate rows (same item/qty/price, no serial)                        |
+| **Line `ehr_id`** | Synthetic `{invoiceNo}:{occurrenceKey}` — `serial_number` is stored on the fact row and remains part of the occurrence hash; occurrence index disambiguates bilateral rows that still collide (same item/qty/price, no serial) |
+| **Line sale-context** | `returned_at` / `exchanged_at` / `delivered_at` from CSV and Partner sale-items; CSV-only `serial_number`, `tier`, `referral_source`, `sub_referral_source` (display labels, no EHR ids; distinct from `cdr_patient.referral_source_name` / `sub_referral_source_name`) |
 | **Patient gate**  | Skip whole invoice when `Patient ID` not in `cdr_patient` (no inline patient create)                                                                      |
 | **Transaction**   | One invoice group per DB transaction                                                                                                                      |
-| **Re-import**     | Unchanged hash → capture bump only; changed hash → re-project invoice + lines; lines removed from group → `deactivated_at` on stale `cdr_line_item` rows  |
+| **Re-import**     | Unchanged hash → capture bump (`last_seen_at` / `seen_count`); fact columns are still re-projected via `upsertFact` (idempotent). Changed hash → re-project invoice + lines; lines removed from group → `deactivated_at` on stale `cdr_line_item` rows |
 
 Dedup uses the same `cdr_source_capture` unique key as API harvest. Overlapping uploads with identical invoice content do not duplicate fact rows.
 
@@ -456,6 +457,9 @@ Implemented in [`CdrPaymentsCsvImportService`](../apps/api/src/services/cdr/CdrP
 | **`type_code`/`subtype_code` on API lines** | No products endpoint (`product` is bare id) |
 | **`cdr_payment`**                           | No payments partner endpoint                |
 | **Cost / paid / adjusted on API lines**     | Not in sale-items payload                   |
+| **Serial / tier / referral on API lines**   | Not in sale-items payload (CSV only)        |
+
+`returned_at` / `exchanged_at` / `delivered_at` are projected from sale-items when the capture hash is new. Unchanged API captures do not re-project existing rows.
 
 Full gap table: [Suno sync § Outstanding API billing gaps](./suno-cdr-patient-sync.md#outstanding-api-billing-gaps).
 

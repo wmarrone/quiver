@@ -207,7 +207,7 @@ Suno `GET /v1/sale-items/` requires **`after_service_date`** and **`before_servi
 
 **Line `ehr_id`:** the API's stable numeric `id` (not the CSV synthetic `{invoiceNo}:{occurrence}` scheme). Clinics using both CSV and API paths may have duplicate line rows until CSV is retired. **Payments CSV side effect:** when both CSV and API lines exist on the same invoice, `resolvePaymentLineItemId` may find multiple matches (same type/subtype/description) and leave `cdr_payment.line_item_id` null.
 
-**Projection gaps (API v1):** `type_code`/`subtype_code` (needs products endpoint), `cost_cents`, paid/adjusted/returned amounts. Full payload remains in `cdr_source_capture.raw_payload`.
+**Projection gaps (API v1):** `type_code`/`subtype_code` (needs products endpoint), `cost_cents`, paid/adjusted/returned amounts, and CSV-only fields (`serial_number`, `tier`, `referral_source`, `sub_referral_source`). `returned_at` / `exchanged_at` / `delivered_at` are projected when the capture is new; unchanged hashes do not re-project existing rows. Full payload remains in `cdr_source_capture.raw_payload`.
 
 ## Billing — Line Items CSV (v1)
 
@@ -227,6 +227,8 @@ Suno `GET /v1/sale-items/` requires **`after_service_date`** and **`before_servi
 | `Quantity`                                                         | `cdr_line_item.quantity`                                                                                                                                     |
 | `Unit Price`                                                       | `cdr_line_item.unit_amount_cents`                                                                                                                            |
 | `Line Total`                                                       | `cdr_line_item.total_amount_cents`                                                                                                                           |
+| `Returned At` / `Exchanged At` / `Delivered At`                    | `cdr_line_item.returned_at` / `exchanged_at` / `delivered_at`                                                                                                |
+| `Serial Number` / `Tier` / `Referral Source` / `Sub-Referral Source` | `cdr_line_item.serial_number` / `tier` / `referral_source` / `sub_referral_source`                                                                         |
 | CPT, Type, payment source, staff, clinic, tax, cost, paid/adjusted | Projected to `cdr_invoice` / `cdr_line_item` on import; full CSV row remains in `cdr_source_capture.raw_payload`                                             |
 
 Patient first/last name columns are **not** stored in slim capture (PHI minimization).
@@ -287,6 +289,6 @@ Even with sale-items API harvest live, the billing API path is **incomplete**. C
 | **No sales/invoices endpoint** | Cannot create or enrich `cdr_invoice` from API; no patient, clinic, staff, status, payment source on sale-items payload | Import Line Items CSV first; API sale-items attach lines to existing invoices only |
 | **No products endpoint**       | `product` is a bare integer id; `type_code`/`subtype_code` stay null on API-sourced lines                               | CSV import populates type/subtype from Type/Subtype columns                        |
 | **No payments endpoint**       | No API harvest for `cdr_payment`; payment→line linking unavailable via API                                              | Payments CSV import (`CdrPaymentsCsvImportService`)                                |
-| **Line-item column gaps**      | API omits cost, paid/adjusted/returned amounts vs CSV                                                                   | CSV import or wait for richer sale-items / invoice payloads                        |
+| **Line-item column gaps**      | API omits cost, paid/adjusted/returned amounts, serial, tier, referral vs CSV; dates are projected on new captures only | CSV import or wait for richer sale-items / invoice payloads                        |
 
 **Migration considerations:** new hash recipes at higher `hash_version` when invoice API lands; CSV rows with synthetic line ids remain valid; optional backfill to native API ids when endpoints ship. See [clinical-data-repository-architecture.md § Billing — path to API harvest](./clinical-data-repository-architecture.md#billing--path-to-api-harvest).
