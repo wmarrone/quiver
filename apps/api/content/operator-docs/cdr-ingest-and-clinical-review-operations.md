@@ -126,20 +126,33 @@ After deploying billing projection changes, **re-upload** the Line Items CSV (sa
 - **Rotate:** use **Rotate bearer token**; only the stored ciphertext and preview change.
 - **Delete:** **Delete connection** removes the `org_ehr_connection` row (and its ciphertext with it). Sync history (`cdr_ingestion_run`) is retained.
 
-## Stuck runs (`running`)
+## Stuck runs (`running`) and `interrupted`
 
-Harvest runs execute in-process on the API task. If the API restarts mid-run, the run may remain `running` with no `finished_at`. **Remediation (manual):** mark the run failed in the database or trigger a new sync after the API is healthy. A future startup sweeper is planned but not implemented in v1.
+Attended harvest still runs in-process on the API task. On graceful shutdown (`SIGTERM` / deploy), in-flight runs are marked **`interrupted`** before the database connection closes. On hard kill (OOM / `SIGKILL` after the 30s stop timeout), a **6-hour stale sweeper** on API boot and on each scheduled-harvest tick marks leftover `running` rows as `interrupted`.
 
-## Scheduled incremental sync (future)
+Do **not** hand-edit the database. Re-run **Bring current** (or wait for the next scheduled tick for opted-in orgs). A failed or interrupted **scheduled** run stays due until it succeeds, or until three consecutive scheduled failures **pause** auto-sync (clear the pause from the EHR connection panel after fixing the cause).
 
-No scheduler infra exists in v1 — all harvest runs are in-process on demand. Target design:
+## Scheduled incremental sync
 
-1. **EventBridge schedule** (nightly, optionally every few hours) in `us-east-2` or `us-west-2`
-2. Invokes an authenticated internal endpoint (IAM role, no long-lived keys)
-3. Endpoint calls `runHarvest(orgId, null, { mode: 'incremental' })` for each org with a configured `org_ehr_connection`
-4. Reuses the same per-kind watermark machinery as **Bring current**
+Opted-in practices receive unattended **Bring current** (incremental only) without an operator click.
 
-Until this ships, operators rely on **Bring current** on a cadence appropriate to the practice. The in-process **stuck running** caveat above applies to scheduled runs as well.
+**How it works**
+
+1. **EventBridge Scheduler** fires every **30 minutes** (`rate(30 minutes)`, `America/Chicago`) in the HIPAA region.
+2. It starts a **one-off Fargate task** (`node dist/jobs/cdr-harvest/run.js`) from the same API image — the same pattern as VCP Planner precompute. It does **not** call an HTTP endpoint on the API.
+3. The job takes a leased global lock, selects orgs with `auto_sync_enabled`, a successful last Test connection, and a due interval, then awaits incremental harvest for each org **sequentially** (same watermarks as **Bring current**).
+4. `source_ref = suno-scheduled-incremental`, `actor_user_id` null. Full resync, appointment history, clinical measures, and billing/payments CSV stay manual.
+
+**Operator setup**
+
+1. Configure bearer token and run **Test connection** successfully.
+2. On the org **EHR connection** panel, enable **Scheduled incremental sync**. Optionally override the interval (minutes); blank uses the platform default (`suno.autoSyncIntervalMinutes`, default 240).
+3. Rotating the bearer clears last-test status — auto-sync may stay enabled but scheduled runs **skip** until you re-test (“re-test required”). You can still change the interval while a re-test is outstanding; only turning auto-sync back on from off requires a successful test.
+4. Three consecutive scheduled failures **pause** auto-sync. Clear the pause after fixing the token or waiting out a Suno outage, either by running **Test connection** successfully or by switching auto-sync off and back on. Saving an interval does not clear a pause.
+
+**Observability:** Recent sync runs show scheduled vs operator via `source_ref`. Interrupted / failed scheduled runs also feed a CloudWatch alarm on the harvest log group.
+
+**Checking the schedule without running it:** a one-off task with `CDR_HARVEST_DRY_RUN=true` (via `scripts/cd/run-cdr-harvest-task.sh`) lists the orgs a real tick would harvest. A dry run is read-only: it takes no lock and writes nothing. `CDR_HARVEST_ORG=<slug>` forces one org, ignoring the due clock but still honoring pause, re-test, and the per-org run mutex.
 
 ## FAQ
 

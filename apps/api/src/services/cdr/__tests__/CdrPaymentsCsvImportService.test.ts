@@ -69,6 +69,8 @@ describe('CdrPaymentsCsvImportService', () => {
       create: vi.fn(() => run),
       save: vi.fn(async (r: unknown) => r),
       update: vi.fn(),
+      // No `running` row for the org: the per-org ingest mutex lets the import start.
+      findOne: vi.fn(async () => null),
     }
     const orgRepo = { findOneByOrFail: vi.fn(async () => org) }
 
@@ -169,6 +171,7 @@ describe('CdrPaymentsCsvImportService', () => {
     const dataSource = {
       getRepository: () => ({
         findOneByOrFail: vi.fn(async () => ({ id: 1, ehrSystem: 1 })),
+        findOne: vi.fn(async () => null),
       }),
     }
     vi.spyOn(await import('../../cdrAccess.js'), 'assertOrgEligibleForCdrWrite').mockResolvedValue(
@@ -340,6 +343,8 @@ describe('CdrPaymentsCsvImportService', () => {
       create: vi.fn(() => run),
       save: vi.fn(async (r: unknown) => r),
       update: vi.fn(),
+      // No `running` row for the org: the per-org ingest mutex lets the import start.
+      findOne: vi.fn(async () => null),
     }
 
     const dataSource = {

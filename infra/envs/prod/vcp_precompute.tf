@@ -5,7 +5,15 @@
 module "vcp_precompute" {
   source = "../../modules/ecs_scheduled_precompute"
 
-  name_prefix            = local.name_prefix
+  name_prefix = local.name_prefix
+  job_name    = "vcp-precompute"
+  # Historical family name (not api-vcp-precompute) — do not change without a state move.
+  task_family            = "${local.name_prefix}-api-precompute"
+  container_name         = "precompute"
+  log_stream_prefix      = "precompute"
+  scheduler_policy_name  = "ecs-run-precompute"
+  command                = ["node", "dist/jobs/precompute/run.js"]
+  schedule_description   = "Nightly VCP Planner hours + cohort precompute"
   aws_region             = local.aws_region
   aws_account_id         = local.hipaa_account_id
   cluster_arn            = module.ecs_service.cluster_arn

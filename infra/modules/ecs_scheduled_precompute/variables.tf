@@ -1,6 +1,64 @@
+# VCP Planner callers must pass explicit overrides so resource *names* stay
+# identical to the historical module (avoids replacing the live schedule).
+# Defaults use job_name = "vcp-precompute", which yields the same strings.
+
 variable "name_prefix" {
   description = "Resource name prefix, e.g. quiver-test."
   type        = string
+}
+
+variable "job_name" {
+  description = "Short job id used in default resource names (e.g. vcp-precompute, cdr-harvest)."
+  type        = string
+  default     = "vcp-precompute"
+}
+
+variable "schedule_name" {
+  description = "Override EventBridge schedule name. Null keeps ${name_prefix}-${job_name}."
+  type        = string
+  default     = null
+}
+
+variable "task_family" {
+  description = "Override ECS task definition family. Null keeps ${name_prefix}-api-${job_name}."
+  type        = string
+  default     = null
+}
+
+variable "scheduler_role_name" {
+  description = "Override scheduler IAM role name. Null keeps ${name_prefix}-${job_name}-scheduler."
+  type        = string
+  default     = null
+}
+
+variable "container_name" {
+  description = "Container name inside the task definition."
+  type        = string
+  default     = "precompute"
+}
+
+variable "log_stream_prefix" {
+  description = "awslogs stream prefix. Null uses job_name."
+  type        = string
+  default     = null
+}
+
+variable "command" {
+  description = "Container command."
+  type        = list(string)
+  default     = ["node", "dist/jobs/precompute/run.js"]
+}
+
+variable "schedule_description" {
+  description = "Human-readable schedule description."
+  type        = string
+  default     = "Nightly VCP Planner hours + cohort precompute"
+}
+
+variable "scheduler_policy_name" {
+  description = "Inline policy name on the scheduler role. Null keeps ecs-run-${job_name}."
+  type        = string
+  default     = null
 }
 
 variable "aws_region" {
@@ -25,7 +83,7 @@ variable "private_subnet_ids" {
 }
 
 variable "task_security_group_id" {
-  description = "Security group attached to the precompute task (same as API tasks)."
+  description = "Security group attached to the job task (same as API tasks)."
   type        = string
 }
 
@@ -69,12 +127,12 @@ variable "task_memory" {
 }
 
 variable "log_group_name" {
-  description = "CloudWatch log group for the precompute container."
+  description = "CloudWatch log group for the job container."
   type        = string
 }
 
 variable "environment" {
-  description = "Plain env vars for the container (QUIVER_ENV, trailing months, etc.)."
+  description = "Plain env vars for the container."
   type        = map(string)
   default     = {}
 }

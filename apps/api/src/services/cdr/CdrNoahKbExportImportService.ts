@@ -24,6 +24,11 @@ import {
   upsertNoahClinicalAction,
   type NoahClinicalUpsertCounters,
 } from './noahClinicalUpsert'
+import {
+  assertAcceptingNewIngest,
+  assertNoRunningIngestForOrg,
+  launchIngestWork,
+} from './ingestRunRegistry'
 
 export type NoahKbImportRunStats = NoahKbExportPatientResolveStats & {
   patientsEmpty: number
@@ -50,7 +55,9 @@ export class CdrNoahKbExportImportService {
     fileName: string
     xmlText: string
   }): Promise<{ runSlug: string }> {
+    assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, input.orgId)
+    await assertNoRunningIngestForOrg(this.deps.dataSource, input.orgId)
 
     const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: input.orgId })
     if (org.ehrSystem == null) {
@@ -71,8 +78,13 @@ export class CdrNoahKbExportImportService {
     })
     await runRepo.save(run)
 
-    void this.executeImportBackground(org, run, parsed).catch((err) => {
-      console.error('CDR NOAH KB export import background failed', err)
+    await launchIngestWork({
+      run,
+      awaitCompletion: false,
+      work: () => this.executeImportBackground(org, run, parsed),
+      onUnhandledError: (err) => {
+        console.error('CDR NOAH KB export import background failed', err)
+      },
     })
 
     return { runSlug: run.slug }

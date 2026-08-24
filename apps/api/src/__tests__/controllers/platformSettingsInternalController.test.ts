@@ -13,12 +13,14 @@ const defaultMeta = {
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
+    autoSyncIntervalMinutes: 240,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
     'suno.pageDelayMs': 'default' as const,
     'suno.maxRetries': 'default' as const,
     'suno.rateLimitMaxRetries': 'default' as const,
+    'suno.autoSyncIntervalMinutes': 'default' as const,
   },
 }
 
@@ -103,6 +105,7 @@ describe('platformSettingsInternalController', () => {
             pageDelayMs: 1500,
             maxRetries: 5,
             rateLimitMaxRetries: 12,
+            autoSyncIntervalMinutes: 240,
           },
         },
         audit,

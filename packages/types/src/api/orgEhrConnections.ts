@@ -5,7 +5,11 @@ export {
   BEARER_TOKEN_MAX_BYTES,
   BEARER_TOKEN_MAX_LENGTH,
   putBearerTokenSchema,
+  patchAutoSyncSchema,
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
+  AUTO_SYNC_INTERVAL_MAX_MINUTES,
   type PutBearerTokenRequest,
+  type PatchAutoSyncRequest,
 } from '../schemas/orgEhrConnections.js'
 
 export type OrgEhrConnectionTestResponse = {
@@ -46,6 +50,19 @@ export type PatientMeasuresHarvestStateResponse = {
   fullPassCompletedAt: string | null
 }
 
+export type OrgEhrConnectionAutoSyncResponse = {
+  enabled: boolean
+  intervalMinutes: number | null
+  effectiveIntervalMinutes: number
+  nextDueAt: string | null
+  pausedAt: string | null
+  pauseReason: string | null
+  lastScheduledSuccessAt: string | null
+  lastScheduledFinishedAt: string | null
+  /** True when auto-sync is enabled but last test is not success (token rotated). */
+  retestRequired: boolean
+}
+
 export type OrgEhrConnectionResponse = {
   bearerTokenConfigured: boolean
   bearerTokenPreview: string | null
@@ -61,6 +78,9 @@ export type OrgEhrConnectionResponse = {
   patientMeasuresHarvestState: PatientMeasuresHarvestStateResponse | null
   /** Per-kind `updated_at__gte` watermarks from the last incremental sync. */
   incrementalHarvestState: IncrementalHarvestStateResponse | null
+  autoSync: OrgEhrConnectionAutoSyncResponse | null
+  /** True when this org currently has a `running` ingestion run. */
+  ingestRunning: boolean
 }
 
 export const syncHarvestSchema = z.object({

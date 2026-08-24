@@ -15,6 +15,7 @@ import {
   readSunoApiMaxRetriesOverride,
   readSunoApiPageDelayMsOverride,
   readSunoApiRateLimitMaxRetriesOverride,
+  readSunoAutoSyncIntervalMinutesOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -25,7 +26,10 @@ export type SunoClientOptionsFromSettings = {
   pageDelayMs: number
 }
 
-export type PlatformSettingChange = { before: string | number | boolean; after: string | number | boolean }
+export type PlatformSettingChange = {
+  before: string | number | boolean
+  after: string | number | boolean
+}
 
 export type PlatformSettingsMutationResult = {
   /** Stored (DB or catalog-default) before/after — not the effective-value diff. */
@@ -51,6 +55,8 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
       return readSunoApiMaxRetriesOverride()
     case 'suno.rateLimitMaxRetries':
       return readSunoApiRateLimitMaxRetriesOverride()
+    case 'suno.autoSyncIntervalMinutes':
+      return readSunoAutoSyncIntervalMinutesOverride()
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -58,12 +64,15 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
   }
 }
 
-function payloadToFlat(payload: PlatformSettingsPayload): Record<PlatformSettingKey, string | number | boolean> {
+function payloadToFlat(
+  payload: PlatformSettingsPayload,
+): Record<PlatformSettingKey, string | number | boolean> {
   return {
     'suno.apiBaseUrl': payload.suno.apiBaseUrl.replace(/\/$/, ''),
     'suno.pageDelayMs': payload.suno.pageDelayMs,
     'suno.maxRetries': payload.suno.maxRetries,
     'suno.rateLimitMaxRetries': payload.suno.rateLimitMaxRetries,
+    'suno.autoSyncIntervalMinutes': payload.suno.autoSyncIntervalMinutes,
   }
 }
 
@@ -76,6 +85,7 @@ function flatToPayload(
       pageDelayMs: Number(values['suno.pageDelayMs']),
       maxRetries: Number(values['suno.maxRetries']),
       rateLimitMaxRetries: Number(values['suno.rateLimitMaxRetries']),
+      autoSyncIntervalMinutes: Number(values['suno.autoSyncIntervalMinutes']),
     },
   }
 }
@@ -131,6 +141,11 @@ export class PlatformSettingsService {
       maxRateLimitRetries: effective.suno.rateLimitMaxRetries,
       pageDelayMs: effective.suno.pageDelayMs,
     }
+  }
+
+  async getAutoSyncIntervalMinutes(): Promise<number> {
+    const effective = await this.getEffective()
+    return effective.suno.autoSyncIntervalMinutes
   }
 
   /**

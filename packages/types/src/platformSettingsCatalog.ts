@@ -72,6 +72,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 12,
     envVar: 'SUNO_API_RATE_LIMIT_MAX_RETRIES',
   },
+  {
+    key: 'suno.autoSyncIntervalMinutes',
+    group: 'suno',
+    field: 'autoSyncIntervalMinutes',
+    label: 'Auto-sync interval (minutes)',
+    helpText:
+      'Default interval between scheduled incremental harvests for orgs that enable auto-sync. Orgs may override per connection.',
+    valueKind: 'number',
+    defaultValue: 240,
+    envVar: 'SUNO_AUTO_SYNC_INTERVAL_MINUTES',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -79,6 +90,7 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.pageDelayMs',
   'suno.maxRetries',
   'suno.rateLimitMaxRetries',
+  'suno.autoSyncIntervalMinutes',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

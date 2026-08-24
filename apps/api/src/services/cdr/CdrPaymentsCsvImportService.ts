@@ -28,6 +28,11 @@ import { Org } from '../../entities/Org'
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import {
+  assertAcceptingNewIngest,
+  assertNoRunningIngestForOrg,
+  launchIngestWork,
+} from './ingestRunRegistry'
 
 export type PaymentsImportCounts = {
   payment: { seen: number; written: number; skipped: number }
@@ -52,7 +57,9 @@ export class CdrPaymentsCsvImportService {
     fileName: string
     csvText: string
   }): Promise<{ runSlug: string }> {
+    assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, input.orgId)
+    await assertNoRunningIngestForOrg(this.deps.dataSource, input.orgId)
 
     const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: input.orgId })
     if (org.ehrSystem == null) {
@@ -73,8 +80,13 @@ export class CdrPaymentsCsvImportService {
     })
     await runRepo.save(run)
 
-    void this.executeImportBackground(org, run, parsed).catch((err) => {
-      console.error('CDR payments CSV import background failed', err)
+    await launchIngestWork({
+      run,
+      awaitCompletion: false,
+      work: () => this.executeImportBackground(org, run, parsed),
+      onUnhandledError: (err) => {
+        console.error('CDR payments CSV import background failed', err)
+      },
     })
 
     return { runSlug: run.slug }

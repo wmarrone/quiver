@@ -20,12 +20,14 @@ const meta = {
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
+    autoSyncIntervalMinutes: 240,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
     'suno.pageDelayMs': 'default' as const,
     'suno.maxRetries': 'default' as const,
     'suno.rateLimitMaxRetries': 'default' as const,
+    'suno.autoSyncIntervalMinutes': 'default' as const,
   },
 }
 
@@ -87,6 +89,7 @@ describe('platform-settings internal routes requireOperator', () => {
           pageDelayMs: 1000,
           maxRetries: 5,
           rateLimitMaxRetries: 12,
+          autoSyncIntervalMinutes: 240,
         },
       })
       .timeout(3000)
@@ -135,6 +138,7 @@ describe('platform-settings internal routes requireOperator', () => {
           pageDelayMs: 1000,
           maxRetries: 5,
           rateLimitMaxRetries: 12,
+          autoSyncIntervalMinutes: 240,
         },
       })
       .timeout(3000)

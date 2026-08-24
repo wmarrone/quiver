@@ -56,6 +56,28 @@ export class OrgEhrConnection {
   @Column({ type: 'json', nullable: true, name: 'harvest_state' })
   harvestState!: Record<string, unknown> | null
 
+  @Column({ type: 'tinyint', width: 1, name: 'auto_sync_enabled', default: 0 })
+  autoSyncEnabled!: boolean
+
+  /** Null = use platform default `suno.autoSyncIntervalMinutes`. */
+  @Column({ type: 'int', nullable: true, name: 'auto_sync_interval_minutes' })
+  autoSyncIntervalMinutes!: number | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'last_scheduled_success_at' })
+  lastScheduledSuccessAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'last_scheduled_finished_at' })
+  lastScheduledFinishedAt!: Date | null
+
+  @Column({ type: 'int', name: 'scheduled_failure_streak', default: 0 })
+  scheduledFailureStreak!: number
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'auto_sync_paused_at' })
+  autoSyncPausedAt!: Date | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'auto_sync_pause_reason' })
+  autoSyncPauseReason!: string | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

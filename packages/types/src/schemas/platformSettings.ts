@@ -20,6 +20,7 @@ const sunoSettingsSchema = z
     pageDelayMs: z.number().int().min(0),
     maxRetries: z.number().int().positive(),
     rateLimitMaxRetries: z.number().int().positive(),
+    autoSyncIntervalMinutes: z.number().int().min(15).max(10080),
   })
   .strict()
 

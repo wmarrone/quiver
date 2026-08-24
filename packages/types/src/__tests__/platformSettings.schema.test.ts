@@ -18,6 +18,7 @@ describe('platformSettingsCatalog defaults', () => {
     expect(PLATFORM_SETTING_BY_KEY.get('suno.pageDelayMs')?.defaultValue).toBe(1000)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.maxRetries')?.defaultValue).toBe(5)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.rateLimitMaxRetries')?.defaultValue).toBe(12)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.autoSyncIntervalMinutes')?.defaultValue).toBe(240)
   })
 
   it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
@@ -37,6 +38,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       pageDelayMs: 1000,
       maxRetries: 5,
       rateLimitMaxRetries: 12,
+      autoSyncIntervalMinutes: 240,
     },
   }
 
@@ -100,12 +102,14 @@ describe('platformSettingsMetaPayloadSchema', () => {
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.pageDelayMs': 'env',
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'default',
+        'suno.autoSyncIntervalMinutes': 'default',
       },
     })
     expect(r.success).toBe(true)
@@ -118,12 +122,14 @@ describe('platformSettingsMetaPayloadSchema', () => {
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',
         'suno.pageDelayMs': 'default',
         'suno.maxRetries': 'default',
         'suno.rateLimitMaxRetries': 'default',
+        'suno.autoSyncIntervalMinutes': 'default',
       },
     })
     expect(r.success).toBe(false)

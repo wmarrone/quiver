@@ -9,6 +9,7 @@ export const CDR_AUDIT_ACTIONS = {
     deleted: 'org_ehr_connection.deleted',
     testSucceeded: 'org_ehr_connection.test_succeeded',
     testFailed: 'org_ehr_connection.test_failed',
+    autoSyncUpdated: 'org_ehr_connection.auto_sync_updated',
   },
   /** Phase 1 — tables in 1745645100001-CdrInitialSchema */
   patient: {

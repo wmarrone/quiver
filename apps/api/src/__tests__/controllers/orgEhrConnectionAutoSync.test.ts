@@ -1,0 +1,345 @@
+import type { Request, Response } from 'express'
+import type { DataSource } from 'typeorm'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import type * as SunoAdapterModule from '../../cdr/adapters/suno'
+import { createOrgEhrConnectionController } from '../../controllers/orgEhrConnectionController'
+import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { Org } from '../../entities/Org'
+import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
+import { OrgIngestBusyError } from '../../services/cdr/ingestRunRegistry'
+import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
+import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
+import { testPrincipal } from '../testPrincipal'
+
+const runHarvest = vi.fn()
+
+vi.mock('../../services/cdr/CdrHarvestService', () => ({
+  CdrHarvestService: class {
+    runHarvest = (...args: unknown[]) => runHarvest(...args)
+    runAppointmentBackfill = vi.fn()
+    runClinicalMeasuresHarvest = vi.fn()
+  },
+}))
+
+vi.mock('../../cdr/adapters/suno', async (importOriginal) => {
+  const actual = await importOriginal<typeof SunoAdapterModule>()
+  return {
+    ...actual,
+    SunoClient: class {
+      async verifyCredentials() {
+        return { practice: { id: 77, name: 'Acme' } }
+      }
+    },
+  }
+})
+
+vi.mock('../../services/cdr/CdrBillingCsvImportService', () => ({
+  CdrBillingCsvImportService: class {
+    runImport = vi.fn()
+  },
+}))
+vi.mock('../../services/cdr/CdrPaymentsCsvImportService', () => ({
+  CdrPaymentsCsvImportService: class {
+    runImport = vi.fn()
+  },
+}))
+vi.mock('../../services/cdr/CdrNoahKbExportImportService', () => ({
+  CdrNoahKbExportImportService: class {
+    runImport = vi.fn()
+  },
+}))
+
+const next = vi.fn()
+const audPracticeType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+
+function makeRes(): Response {
+  return {
+    status: vi.fn().mockReturnThis(),
+    send: vi.fn().mockReturnThis(),
+    type: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
+    end: vi.fn().mockReturnThis(),
+  } as unknown as Response
+}
+
+function makeReq(opts: {
+  slug?: string
+  body?: unknown
+  audit?: { log: ReturnType<typeof vi.fn> }
+}): Request {
+  return {
+    params: { slug: opts.slug ?? 'acme' },
+    body: opts.body ?? {},
+    audit: opts.audit ?? { log: vi.fn().mockResolvedValue(undefined) },
+    principal: testPrincipal({
+      userId: 1,
+      orgId: 1,
+      isAdmin: true,
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+    }),
+  } as unknown as Request
+}
+
+function baseConnection(overrides: Partial<OrgEhrConnection> = {}): OrgEhrConnection {
+  return Object.assign(new OrgEhrConnection(), {
+    id: 9,
+    slug: 'conn1',
+    orgId: 2,
+    bearerTokenCiphertext: 'v1:x',
+    bearerTokenPreview: 'abcd…wxyz',
+    bearerTokenRotatedAt: new Date('2026-08-01T00:00:00.000Z'),
+    lastTestAt: new Date('2026-08-20T00:00:00.000Z'),
+    lastTestStatus: 'success',
+    lastTestError: null,
+    lastSyncAt: null,
+    lastSyncRunId: null,
+    lastSyncStatus: null,
+    harvestState: null,
+    autoSyncEnabled: false,
+    autoSyncIntervalMinutes: null,
+    lastScheduledSuccessAt: null,
+    lastScheduledFinishedAt: null,
+    scheduledFailureStreak: 0,
+    autoSyncPausedAt: null,
+    autoSyncPauseReason: null,
+    ...overrides,
+  })
+}
+
+function practiceOrg() {
+  return {
+    id: 2,
+    slug: 'acme',
+    type: audPracticeType,
+    ehrSystem: 1,
+    ehrPracticeId: 'p',
+  }
+}
+
+function buildDs(opts: {
+  connection: OrgEhrConnection | null
+  save?: ReturnType<typeof vi.fn>
+  update?: ReturnType<typeof vi.fn>
+}): DataSource {
+  const save = opts.save ?? vi.fn(async (row: OrgEhrConnection) => row)
+  const update = opts.update ?? vi.fn(async () => ({ affected: 1 }))
+  return {
+    getRepository: (entity: unknown) => {
+      if (entity === Org) {
+        return { findOne: vi.fn().mockResolvedValue(practiceOrg()) }
+      }
+      if (entity === OrgEhrConnection) {
+        return {
+          findOne: vi.fn().mockResolvedValue(opts.connection),
+          create: (row: object) => Object.assign(new OrgEhrConnection(), row),
+          save,
+          update,
+        }
+      }
+      if (entity === CdrIngestionRun) {
+        return { findOne: vi.fn().mockResolvedValue(null), count: vi.fn().mockResolvedValue(0) }
+      }
+      throw new Error(`unexpected ${String(entity)}`)
+    },
+  } as unknown as DataSource
+}
+
+describe('orgEhrConnectionController auto-sync + busy mutex', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('rejects enable without a successful Test connection', async () => {
+    const connection = baseConnection({ lastTestStatus: 'failed' })
+    const save = vi.fn()
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, save }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchAutoSync(makeReq({ body: { enabled: true } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('allows an interval edit on an already-enabled connection whose token was rotated', async () => {
+    // Rotation cleared last_test_*; the job skips this org until re-test, but the
+    // operator must still be able to change the cadence.
+    const connection = baseConnection({ autoSyncEnabled: true, lastTestStatus: null })
+    const save = vi.fn(async (row: OrgEhrConnection) => row)
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, save }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchAutoSync(makeReq({ body: { enabled: true, intervalMinutes: 60 } }), res, next)
+    expect(res.status).not.toHaveBeenCalledWith(400)
+    expect(connection.autoSyncIntervalMinutes).toBe(60)
+    expect(save).toHaveBeenCalled()
+  })
+
+  it('an interval edit does not clear a consecutive-failure pause', async () => {
+    const pausedAt = new Date('2026-08-22T00:00:00.000Z')
+    const connection = baseConnection({
+      autoSyncEnabled: true,
+      autoSyncPausedAt: pausedAt,
+      autoSyncPauseReason: 'consecutive_failures',
+      scheduledFailureStreak: 3,
+    })
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    await c.patchAutoSync(
+      makeReq({ body: { enabled: true, intervalMinutes: 90 } }),
+      makeRes(),
+      next,
+    )
+    expect(connection.autoSyncIntervalMinutes).toBe(90)
+    expect(connection.autoSyncPausedAt).toEqual(pausedAt)
+    expect(connection.scheduledFailureStreak).toBe(3)
+  })
+
+  it('enabling after pause clears streak and pause', async () => {
+    const connection = baseConnection({
+      autoSyncPausedAt: new Date('2026-08-22T00:00:00.000Z'),
+      autoSyncPauseReason: 'consecutive_failures',
+      scheduledFailureStreak: 3,
+      lastTestStatus: 'success',
+    })
+    const save = vi.fn(async (row: OrgEhrConnection) => row)
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, save }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchAutoSync(makeReq({ body: { enabled: true }, audit }), res, next)
+    expect(connection.autoSyncPausedAt).toBeNull()
+    expect(connection.scheduledFailureStreak).toBe(0)
+    expect(save).toHaveBeenCalled()
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({ orgSlug: 'acme' }),
+      }),
+    )
+  })
+
+  it('bearer rotate clears last test so scheduled sync must re-test', async () => {
+    const connection = baseConnection({
+      lastTestStatus: 'success',
+      lastTestAt: new Date('2026-08-20T00:00:00.000Z'),
+      autoSyncEnabled: true,
+    })
+    const save = vi.fn(async (row: OrgEhrConnection) => row)
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, save }),
+      encryptedFields: {
+        encrypt: vi.fn().mockResolvedValue('v1:cipher'),
+      } as unknown as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.put(makeReq({ body: { bearerToken: 'abcdefghijklmnopqrstuvwxyz012345' } }), res, next)
+    expect(connection.lastTestStatus).toBeNull()
+    expect(connection.lastTestAt).toBeNull()
+    expect(connection.autoSyncEnabled).toBe(true)
+    expect(save).toHaveBeenCalled()
+  })
+
+  it('a successful Test connection clears a consecutive-failure pause', async () => {
+    const connection = baseConnection({
+      autoSyncEnabled: true,
+      autoSyncPausedAt: new Date('2026-08-22T00:00:00.000Z'),
+      autoSyncPauseReason: 'consecutive_failures',
+      scheduledFailureStreak: 3,
+    })
+    const update = vi.fn(async () => ({ affected: 1 }))
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {
+        decrypt: vi.fn().mockResolvedValue('plaintext-token'),
+      } as unknown as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+        getSunoClientOptions: async () => ({
+          baseUrl: 'https://suno.example',
+          maxRetries: 1,
+          maxRateLimitRetries: 1,
+          pageDelayMs: 0,
+        }),
+      } as unknown as PlatformSettingsService,
+    })
+    await c.test(makeReq({}), makeRes(), next)
+    expect(update).toHaveBeenCalledWith(
+      connection.id,
+      expect.objectContaining({
+        lastTestStatus: 'success',
+        autoSyncPausedAt: null,
+        autoSyncPauseReason: null,
+        scheduledFailureStreak: 0,
+      }),
+    )
+  })
+
+  it('a successful Test connection leaves an unpaused connection alone', async () => {
+    const connection = baseConnection({ autoSyncEnabled: true })
+    const update = vi.fn(async () => ({ affected: 1 }))
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {
+        decrypt: vi.fn().mockResolvedValue('plaintext-token'),
+      } as unknown as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+        getSunoClientOptions: async () => ({
+          baseUrl: 'https://suno.example',
+          maxRetries: 1,
+          maxRateLimitRetries: 1,
+          pageDelayMs: 0,
+        }),
+      } as unknown as PlatformSettingsService,
+    })
+    await c.test(makeReq({}), makeRes(), next)
+    const [, patch] = update.mock.calls[0] as unknown as [number, Record<string, unknown>]
+    expect(patch).not.toHaveProperty('autoSyncPausedAt')
+    expect(patch).not.toHaveProperty('scheduledFailureStreak')
+  })
+
+  it('operator sync returns 409 when org already has a running ingest', async () => {
+    runHarvest.mockRejectedValue(new OrgIngestBusyError(2))
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection: baseConnection() }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.sync(makeReq({ body: { mode: 'incremental' } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Ingest already running',
+        status: 409,
+      }),
+    )
+  })
+})

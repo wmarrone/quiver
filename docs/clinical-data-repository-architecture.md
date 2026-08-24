@@ -473,7 +473,7 @@ When Suno ships sales/invoices, products, and payments endpoints, follow-up slic
 
 ## 17. Known limitations
 
-- No scheduled / nightly harvest worker (on-demand button only; EventBridge deferred).
+- Scheduled incremental harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in; attended sync remains the on-demand button. Full resync, clinical measures, and billing CSV stay manual.
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).

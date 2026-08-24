@@ -83,6 +83,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       pageDelayMs: data.suno.pageDelayMs,
       maxRetries: data.suno.maxRetries,
       rateLimitMaxRetries: data.suno.rateLimitMaxRetries,
+      autoSyncIntervalMinutes: data.suno.autoSyncIntervalMinutes,
     },
   }
 }
@@ -116,6 +117,9 @@ export default function AdminPlatformSettingsRoute() {
         pageDelayMs: Number(platformSettingCatalogDefault('suno.pageDelayMs')),
         maxRetries: Number(platformSettingCatalogDefault('suno.maxRetries')),
         rateLimitMaxRetries: Number(platformSettingCatalogDefault('suno.rateLimitMaxRetries')),
+        autoSyncIntervalMinutes: Number(
+          platformSettingCatalogDefault('suno.autoSyncIntervalMinutes'),
+        ),
       },
     },
   })
@@ -199,12 +203,11 @@ export default function AdminPlatformSettingsRoute() {
                       const source = sources != null ? sourceForField(sources, key) : 'default'
                       const envOverridden = source === 'env'
                       const catalog = PLATFORM_SETTING_BY_KEY.get(key)!
-                      const fieldName =
-                        `suno.${def.field}` as
-                          | 'suno.apiBaseUrl'
-                          | 'suno.pageDelayMs'
-                          | 'suno.maxRetries'
-                          | 'suno.rateLimitMaxRetries'
+                      const fieldName = `suno.${def.field}` as
+                        | 'suno.apiBaseUrl'
+                        | 'suno.pageDelayMs'
+                        | 'suno.maxRetries'
+                        | 'suno.rateLimitMaxRetries'
                       const wide = catalog.field === 'apiBaseUrl'
 
                       return (
@@ -229,7 +232,7 @@ export default function AdminPlatformSettingsRoute() {
                               </div>
                               <FieldDescription>{catalog.helpText}</FieldDescription>
                               {envOverridden ? (
-                                <p className="text-amber-700 dark:text-amber-400 text-xs">
+                                <p className="text-xs text-amber-700 dark:text-amber-400">
                                   {catalog.envVar} is set on this API task, so a saved value will
                                   not take effect until the env var is cleared.
                                 </p>
@@ -286,8 +289,8 @@ export default function AdminPlatformSettingsRoute() {
           <AlertDialogHeader>
             <AlertDialogTitle>Reset platform settings?</AlertDialogTitle>
             <AlertDialogDescription>
-              This deletes all database overrides and reverts every catalog key to its env
-              override (if set) or catalog default. This cannot be undone from the UI.
+              This deletes all database overrides and reverts every catalog key to its env override
+              (if set) or catalog default. This cannot be undone from the UI.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

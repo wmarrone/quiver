@@ -28,6 +28,7 @@ import {
   CdrSourceCapture,
   CdrVisit,
   OrgEhrConnection,
+  CdrScheduledHarvestLock,
   ExpressSession,
   FeatureDefault,
   PlatformSetting,
@@ -127,6 +128,7 @@ import { AddOrgScopedSecretCiphertext1745645100073 } from '../migrations/1745645
 import { DropOrgScopedSecretArns1745645100074 } from '../migrations/1745645100074-DropOrgScopedSecretArns'
 import { PlatformSetting1745645100075 } from '../migrations/1745645100075-PlatformSetting'
 import { CdrLineItemSaleContextFields1745645100076 } from '../migrations/1745645100076-CdrLineItemSaleContextFields'
+import { OrgEhrConnectionAutoSync1745645100077 } from '../migrations/1745645100077-OrgEhrConnectionAutoSync'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -239,6 +241,7 @@ export const AppDataSource = new DataSource({
     CdrVisit,
     CdrFeeMapping,
     OrgEhrConnection,
+    CdrScheduledHarvestLock,
     PlatformSetting,
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
@@ -339,6 +342,7 @@ export const AppDataSource = new DataSource({
     DropOrgScopedSecretArns1745645100074,
     PlatformSetting1745645100075,
     CdrLineItemSaleContextFields1745645100076,
+    OrgEhrConnectionAutoSync1745645100077,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

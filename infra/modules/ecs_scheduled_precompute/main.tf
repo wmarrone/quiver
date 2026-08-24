@@ -1,14 +1,19 @@
-# Nightly VCP Planner precompute: EventBridge Scheduler → one-off ECS Fargate task.
-# Reuses the API task/execution roles and the same image digest as the API service
-# so terraform apply keeps the scheduled command on the current release.
+# EventBridge Scheduler → one-off ECS Fargate task from the API image.
+# Resource addresses stay `*.precompute` so existing VCP state is not replaced.
+# Defaults preserve historical VCP names; pass overrides for a second job
+# (CDR harvest) via a second module instance.
 
 locals {
-  container_image = var.image_digest != null ? "${var.image_repo_url}@${var.image_digest}" : "${var.image_repo_url}:${var.image_tag}"
-  schedule_name   = "${var.name_prefix}-vcp-precompute"
+  container_image   = var.image_digest != null ? "${var.image_repo_url}@${var.image_digest}" : "${var.image_repo_url}:${var.image_tag}"
+  schedule_name     = coalesce(var.schedule_name, "${var.name_prefix}-${var.job_name}")
+  task_family       = coalesce(var.task_family, "${var.name_prefix}-api-${var.job_name}")
+  scheduler_role    = coalesce(var.scheduler_role_name, "${var.name_prefix}-${var.job_name}-scheduler")
+  log_stream_prefix = coalesce(var.log_stream_prefix, var.job_name)
+  scheduler_policy  = coalesce(var.scheduler_policy_name, "ecs-run-${var.job_name}")
 }
 
 resource "aws_ecs_task_definition" "precompute" {
-  family                   = "${var.name_prefix}-api-precompute"
+  family                   = local.task_family
   cpu                      = var.task_cpu
   memory                   = var.task_memory
   network_mode             = "awsvpc"
@@ -25,10 +30,10 @@ resource "aws_ecs_task_definition" "precompute" {
   container_definitions = jsonencode([
     merge(
       {
-        name      = "precompute"
+        name      = var.container_name
         image     = local.container_image
         essential = true
-        command   = ["node", "dist/jobs/precompute/run.js"]
+        command   = var.command
 
         environment = [
           for k, v in var.environment : { name = k, value = v }
@@ -39,7 +44,7 @@ resource "aws_ecs_task_definition" "precompute" {
           options = {
             awslogs-group         = var.log_group_name
             awslogs-region        = var.aws_region
-            awslogs-stream-prefix = "precompute"
+            awslogs-stream-prefix = local.log_stream_prefix
             mode                  = "non-blocking"
             max-buffer-size       = "1m"
           }
@@ -54,7 +59,7 @@ resource "aws_ecs_task_definition" "precompute" {
   ])
 
   tags = {
-    Name = "${var.name_prefix}-api-precompute"
+    Name = local.task_family
   }
 }
 
@@ -70,11 +75,11 @@ data "aws_iam_policy_document" "scheduler_assume" {
 }
 
 resource "aws_iam_role" "scheduler" {
-  name               = "${var.name_prefix}-vcp-precompute-scheduler"
+  name               = local.scheduler_role
   assume_role_policy = data.aws_iam_policy_document.scheduler_assume.json
 
   tags = {
-    Name = "${var.name_prefix}-vcp-precompute-scheduler"
+    Name = local.scheduler_role
   }
 }
 
@@ -87,7 +92,6 @@ data "aws_iam_policy_document" "scheduler_run_task" {
     ]
     resources = [
       aws_ecs_task_definition.precompute.arn,
-      # Allow any revision of this family (terraform updates the TD on each apply).
       "arn:aws:ecs:${var.aws_region}:${var.aws_account_id}:task-definition/${aws_ecs_task_definition.precompute.family}:*",
     ]
     condition {
@@ -111,7 +115,7 @@ data "aws_iam_policy_document" "scheduler_run_task" {
 }
 
 resource "aws_iam_role_policy" "scheduler_run_task" {
-  name   = "ecs-run-precompute"
+  name   = local.scheduler_policy
   role   = aws_iam_role.scheduler.id
   policy = data.aws_iam_policy_document.scheduler_run_task.json
 }
@@ -119,7 +123,7 @@ resource "aws_iam_role_policy" "scheduler_run_task" {
 resource "aws_scheduler_schedule" "precompute" {
   name                         = local.schedule_name
   group_name                   = "default"
-  description                  = "Nightly VCP Planner hours + cohort precompute"
+  description                  = var.schedule_description
   schedule_expression          = var.schedule_expression
   schedule_expression_timezone = var.schedule_timezone
   state                        = var.enabled ? "ENABLED" : "DISABLED"

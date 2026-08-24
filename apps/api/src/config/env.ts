@@ -195,6 +195,20 @@ export function readSunoApiRateLimitMaxRetriesOverride(): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
+/**
+ * Explicit env override for `SUNO_AUTO_SYNC_INTERVAL_MINUTES`, or `undefined` when
+ * unset/empty. The effective value is read through `PlatformSettingsService`
+ * (catalog key `suno.autoSyncIntervalMinutes`), never from this module directly.
+ */
+export function readSunoAutoSyncIntervalMinutesOverride(): number | undefined {
+  const raw = process.env.SUNO_AUTO_SYNC_INTERVAL_MINUTES
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= 15 && n <= 10080 ? n : undefined
+}
+
 /** SPA origin for default `next` and relative `next` paths. */
 export function getSpaBaseUrl(): string {
   const u = process.env.SPA_BASE_URL

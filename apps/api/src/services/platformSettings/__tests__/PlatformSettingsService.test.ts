@@ -8,6 +8,7 @@ const ENV_KEYS = [
   'SUNO_API_PAGE_DELAY_MS',
   'SUNO_API_MAX_RETRIES',
   'SUNO_API_RATE_LIMIT_MAX_RETRIES',
+  'SUNO_AUTO_SYNC_INTERVAL_MINUTES',
 ] as const
 
 function clearSunoEnv(): void {
@@ -94,11 +95,13 @@ describe('PlatformSettingsService', () => {
       pageDelayMs: 1000,
       maxRetries: 5,
       rateLimitMaxRetries: 12,
+      autoSyncIntervalMinutes: 240,
     })
     expect(effective.sources['suno.apiBaseUrl']).toBe('default')
     expect(effective.sources['suno.pageDelayMs']).toBe('default')
     expect(effective.sources['suno.maxRetries']).toBe('default')
     expect(effective.sources['suno.rateLimitMaxRetries']).toBe('default')
+    expect(effective.sources['suno.autoSyncIntervalMinutes']).toBe('default')
   })
 
   it('prefers DB over catalog default', async () => {
@@ -189,6 +192,7 @@ describe('PlatformSettingsService', () => {
         { settingKey: 'suno.pageDelayMs', valueJson: 500 },
         { settingKey: 'suno.maxRetries', valueJson: 3 },
         { settingKey: 'suno.rateLimitMaxRetries', valueJson: 8 },
+        { settingKey: 'suno.autoSyncIntervalMinutes', valueJson: 120 },
       ])
     const svc = new PlatformSettingsService(ds)
     const result = await svc.replaceAll({
@@ -197,6 +201,7 @@ describe('PlatformSettingsService', () => {
         pageDelayMs: 500,
         maxRetries: 3,
         rateLimitMaxRetries: 8,
+        autoSyncIntervalMinutes: 120,
       },
     })
     expect(onDelete).toHaveBeenCalled()
@@ -204,6 +209,7 @@ describe('PlatformSettingsService', () => {
     const inserted = onInsert.mock.calls[0][0] as Array<{ settingKey: string; valueJson: unknown }>
     expect(inserted.map((r) => r.settingKey).sort()).toEqual([
       'suno.apiBaseUrl',
+      'suno.autoSyncIntervalMinutes',
       'suno.maxRetries',
       'suno.pageDelayMs',
       'suno.rateLimitMaxRetries',
@@ -225,6 +231,7 @@ describe('PlatformSettingsService', () => {
         pageDelayMs: 1500,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
       },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
@@ -242,8 +249,9 @@ describe('PlatformSettingsService', () => {
     })
     const svc = new PlatformSettingsService(ds)
     // First call loads DB; after clearAll the next find returns empty
-    const find = (ds as unknown as { getRepository: (c: unknown) => { find: ReturnType<typeof vi.fn> } })
-      .getRepository(PlatformSetting).find
+    const find = (
+      ds as unknown as { getRepository: (c: unknown) => { find: ReturnType<typeof vi.fn> } }
+    ).getRepository(PlatformSetting).find
     find
       .mockResolvedValueOnce([
         {

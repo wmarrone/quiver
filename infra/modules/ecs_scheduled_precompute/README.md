@@ -1,17 +1,16 @@
-# Nightly VCP Planner precompute (hours + cohort materialization).
+# Scheduled one-off ECS Fargate job (EventBridge Scheduler).
 
-#
+Originally built for nightly VCP Planner precompute; parameterized so CDR harvest
+(and future jobs) can share the same module without renaming existing VCP
+resources. Image tracks the API digest on each terraform apply.
 
-# EventBridge Scheduler → one-off ECS Fargate task running
+Manual / CI one-off runs:
 
-# `node dist/jobs/precompute/run.js`. Image tracks the API digest on each
+- VCP: `scripts/cd/run-precompute-task.sh`
+- CDR harvest: `scripts/cd/run-cdr-harvest-task.sh` (requires `APP_FIELDS_KMS_KEY_ARN`)
 
-# terraform apply. Manual / CI one-off runs can also use
+Inputs: cluster, API task/execution roles, private subnets, task SG, image,
+DB secret mappings, log group. Toggle with `enabled`.
 
-# `scripts/cd/run-precompute-task.sh` (sibling of the migrate runner).
-
-#
-
-# Inputs: cluster, API task/execution roles, private subnets, task SG, image,
-
-# DB secret mappings, log group. Toggle with `enabled`.
+VCP callers must pass historical `task_family` / `scheduler_policy_name` so
+Terraform does not replace the live schedule.
