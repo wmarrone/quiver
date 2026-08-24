@@ -273,7 +273,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
     }
     try {
       await autoSyncMutation.mutateAsync({
-        enabled: connection?.autoSync?.enabled ?? false,
+        enabled: Boolean(connection?.autoSync?.enabled),
         intervalMinutes,
       })
       toast.success('Auto-sync interval saved')

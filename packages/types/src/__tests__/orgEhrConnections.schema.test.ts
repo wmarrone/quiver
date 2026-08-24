@@ -2,8 +2,18 @@ import { describe, expect, it } from 'vitest'
 import {
   BEARER_TOKEN_MAX_BYTES,
   BEARER_TOKEN_MAX_LENGTH,
+  patchAutoSyncSchema,
   putBearerTokenSchema,
 } from '../schemas/orgEhrConnections'
+
+describe('patchAutoSyncSchema', () => {
+  it('requires a JSON boolean for enabled (rejects MySQL 0/1 and a missing field)', () => {
+    expect(patchAutoSyncSchema.parse({ enabled: true }).enabled).toBe(true)
+    expect(patchAutoSyncSchema.safeParse({ enabled: 1 }).success).toBe(false)
+    expect(patchAutoSyncSchema.safeParse({ enabled: 0 }).success).toBe(false)
+    expect(patchAutoSyncSchema.safeParse({}).success).toBe(false)
+  })
+})
 
 describe('putBearerTokenSchema', () => {
   it('accepts a token at the maximum character length', () => {

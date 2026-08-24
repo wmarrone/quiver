@@ -43,19 +43,21 @@ export function toAutoSyncResponse(
     platformDefaultMinutes,
   )
   const retestRequired = isAutoSyncRetestRequired(connection.lastTestStatus)
+  // MySQL tinyint(1) can arrive as 0/1 from TypeORM; JSON must be true/false for clients.
+  const enabled = Boolean(connection.autoSyncEnabled)
   return {
-    enabled: connection.autoSyncEnabled,
+    enabled,
     intervalMinutes: connection.autoSyncIntervalMinutes,
     effectiveIntervalMinutes,
     nextDueAt:
-      connection.autoSyncEnabled && connection.autoSyncPausedAt == null && !retestRequired
+      enabled && connection.autoSyncPausedAt == null && !retestRequired
         ? computeNextDueAt(connection.lastScheduledSuccessAt, effectiveIntervalMinutes, now)
         : null,
     pausedAt: connection.autoSyncPausedAt?.toISOString() ?? null,
     pauseReason: connection.autoSyncPauseReason,
     lastScheduledSuccessAt: connection.lastScheduledSuccessAt?.toISOString() ?? null,
     lastScheduledFinishedAt: connection.lastScheduledFinishedAt?.toISOString() ?? null,
-    retestRequired: connection.autoSyncEnabled && retestRequired,
+    retestRequired: enabled && retestRequired,
   }
 }
 

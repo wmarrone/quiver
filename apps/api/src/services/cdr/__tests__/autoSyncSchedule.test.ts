@@ -80,6 +80,29 @@ describe('autoSyncSchedule', () => {
     )
   })
 
+  it('toAutoSyncResponse coerces MySQL tinyint enabled to JSON boolean', () => {
+    const on = toAutoSyncResponse(
+      fields({ autoSyncEnabled: 1 as unknown as boolean, lastTestStatus: null }),
+      platformDefault,
+      now,
+    )
+    expect(on.enabled).toBe(true)
+    expect(typeof on.enabled).toBe('boolean')
+    expect(on.retestRequired).toBe(true)
+    expect(typeof on.retestRequired).toBe('boolean')
+
+    const off = toAutoSyncResponse(
+      fields({ autoSyncEnabled: 0 as unknown as boolean, lastTestStatus: null }),
+      platformDefault,
+      now,
+    )
+    expect(off.enabled).toBe(false)
+    expect(typeof off.enabled).toBe('boolean')
+    expect(off.retestRequired).toBe(false)
+    expect(typeof off.retestRequired).toBe('boolean')
+    expect(off.nextDueAt).toBeNull()
+  })
+
   it('toAutoSyncResponse hides nextDue when paused or re-test required', () => {
     const paused = toAutoSyncResponse(
       fields({

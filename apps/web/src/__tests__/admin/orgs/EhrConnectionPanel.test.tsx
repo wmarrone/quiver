@@ -1,5 +1,6 @@
 import { EhrConnectionPanel } from '@/components/admin/orgs/EhrConnectionPanel'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
+import userEvent from '@testing-library/user-event'
 import { screen, waitFor } from '@testing-library/react'
 import type { CdrIngestionRunSummary, OrgEhrConnectionResponse, OrgResponse } from '@quiver/types'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -130,6 +131,34 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
 
     const bringCurrent = await screen.findByRole('button', { name: /bring current/i })
     expect(bringCurrent).toBeDisabled()
+  })
+
+  it('Save interval PATCHes a boolean enabled even when GET returned MySQL 1', async () => {
+    connectionPayload = connection({
+      autoSync: {
+        ...connection().autoSync!,
+        enabled: 1 as unknown as true,
+      },
+    })
+    let patchBody: { enabled: unknown; intervalMinutes: unknown } | undefined
+    server.use(
+      http.patch(`${testApiBase}/api/orgs/acme/ehr-connection/auto-sync`, async ({ request }) => {
+        patchBody = (await request.json()) as { enabled: unknown; intervalMinutes: unknown }
+        return HttpResponse.json(connectionPayload)
+      }),
+    )
+
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    const user = userEvent.setup()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /save interval/i })).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: /save interval/i }))
+
+    await waitFor(() => {
+      expect(patchBody).toEqual({ enabled: true, intervalMinutes: null })
+    })
+    expect(typeof patchBody?.enabled).toBe('boolean')
   })
 
   it('labels scheduled vs operator runs and shows interrupted status', async () => {
