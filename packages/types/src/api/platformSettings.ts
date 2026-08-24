@@ -7,6 +7,7 @@ export type PlatformSettingsPayload = {
     pageDelayMs: number
     maxRetries: number
     rateLimitMaxRetries: number
+    autoSyncIntervalMinutes: number
   }
 }
 

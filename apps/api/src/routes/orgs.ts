@@ -32,6 +32,7 @@ export function createOrgsRouter(
     r.post('/:orgSlug/auth-domains', operator, adC.createForOrg)
     r.get('/:slug/ehr-connection', operator, ehrC.get)
     r.put('/:slug/ehr-connection', operator, ehrC.put)
+    r.patch('/:slug/ehr-connection/auto-sync', operator, ehrC.patchAutoSync)
     r.delete('/:slug/ehr-connection', operator, ehrC.remove)
     r.post('/:slug/ehr-connection/test', operator, ehrC.test)
     r.post('/:slug/ehr-connection/sync', operator, ehrC.sync)

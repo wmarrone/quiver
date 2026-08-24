@@ -814,6 +814,7 @@ export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js
 export type {
   AppointmentsHarvestStateResponse,
   IncrementalHarvestStateResponse,
+  OrgEhrConnectionAutoSyncResponse,
   OrgEhrConnectionCountsByKind,
   OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionImportNoahKbXmlResponse,
@@ -827,9 +828,13 @@ export type {
 } from './api/orgEhrConnections.js'
 export { syncAppointmentsFromSchema, syncHarvestSchema } from './api/orgEhrConnections.js'
 export {
+  AUTO_SYNC_INTERVAL_MAX_MINUTES,
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
   BEARER_TOKEN_MAX_BYTES,
   BEARER_TOKEN_MAX_LENGTH,
+  patchAutoSyncSchema,
   putBearerTokenSchema,
+  type PatchAutoSyncRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'

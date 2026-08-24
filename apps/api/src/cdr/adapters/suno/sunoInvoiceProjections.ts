@@ -63,6 +63,13 @@ export function projectCdrLineItemFromSunoCsv(
     lineAmountPaidCents: centsOrNull(line.line_amount_paid_cents),
     lineAmountAdjustedCents: centsOrNull(line.line_amount_adjusted_cents),
     lineAmountReturnedCents: centsOrNull(line.line_returned_amount_cents),
+    returnedAt: line.returned_at != null ? parseSunoCsvDateToUtcDate(line.returned_at) : null,
+    exchangedAt: line.exchanged_at != null ? parseSunoCsvDateToUtcDate(line.exchanged_at) : null,
+    deliveredAt: line.delivered_at != null ? parseSunoCsvDateToUtcDate(line.delivered_at) : null,
+    serialNumber: line.serial_number,
+    tier: line.tier,
+    referralSource: line.referral_source,
+    subReferralSource: line.sub_referral_source,
     deactivatedAt: null,
   }
 }

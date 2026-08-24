@@ -44,4 +44,29 @@ describe('projectCdrLineItemFromSunoSaleItemV1', () => {
     expect(line.unitAmountCents).toBe('10050')
     expect(line.totalAmountCents).toBe('20025')
   })
+
+  it('projects returned, exchanged, and delivered dates', () => {
+    const row = {
+      id: 55,
+      returned_at: '2025-06-01',
+      exchanged_at: '2025-06-15T12:00:00-05:00',
+      delivered_at: '2025-05-01T00:00:00.000Z',
+    }
+    const line = projectCdrLineItemFromSunoSaleItemV1(row)
+    expect(line.returnedAt?.toISOString()).toBe('2025-06-01T00:00:00.000Z')
+    expect(line.exchangedAt?.toISOString()).toBe('2025-06-15T17:00:00.000Z')
+    expect(line.deliveredAt?.toISOString()).toBe('2025-05-01T00:00:00.000Z')
+  })
+
+  it('omits CSV-only keys from the API partial', () => {
+    const line = projectCdrLineItemFromSunoSaleItemV1({
+      id: 1,
+      description: 'Item',
+      returned_at: null,
+    })
+    expect(line).not.toHaveProperty('serialNumber')
+    expect(line).not.toHaveProperty('tier')
+    expect(line).not.toHaveProperty('referralSource')
+    expect(line).not.toHaveProperty('subReferralSource')
+  })
 })

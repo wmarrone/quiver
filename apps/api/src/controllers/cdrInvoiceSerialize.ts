@@ -23,6 +23,15 @@ export function toCaptureSummary(
   }
 }
 
+/** UTC calendar date (`YYYY-MM-DD`) for date-only billing fields. */
+function toUtcDateOnly(d: Date | null | undefined): string | null {
+  if (d == null) return null
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 export function serializeInvoiceLineItem(line: CdrLineItem): CdrPatientInvoiceLineItem {
   return {
     slug: line.slug,
@@ -38,6 +47,13 @@ export function serializeInvoiceLineItem(line: CdrLineItem): CdrPatientInvoiceLi
     lineAmountReturnedCents: line.lineAmountReturnedCents,
     typeCode: line.typeCode,
     subtypeCode: line.subtypeCode,
+    returnedAt: toUtcDateOnly(line.returnedAt),
+    exchangedAt: toUtcDateOnly(line.exchangedAt),
+    deliveredAt: toUtcDateOnly(line.deliveredAt),
+    serialNumber: line.serialNumber,
+    tier: line.tier,
+    referralSource: line.referralSource,
+    subReferralSource: line.subReferralSource,
   }
 }
 

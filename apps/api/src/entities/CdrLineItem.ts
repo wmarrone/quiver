@@ -87,6 +87,29 @@ export class CdrLineItem {
   @Column({ type: 'bigint', nullable: true, name: 'line_amount_returned_cents' })
   lineAmountReturnedCents!: string | null
 
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'returned_at' })
+  returnedAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'exchanged_at' })
+  exchangedAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'delivered_at' })
+  deliveredAt!: Date | null
+
+  @Column({ type: 'varchar', length: 128, nullable: true, name: 'serial_number' })
+  serialNumber!: string | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  tier!: string | null
+
+  /** Line-level channel label from Line Items CSV — not `cdr_patient.referral_source_name`. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'referral_source' })
+  referralSource!: string | null
+
+  /** Line-level sub-channel label from Line Items CSV — not `cdr_patient.sub_referral_source_name`. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'sub_referral_source' })
+  subReferralSource!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

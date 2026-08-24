@@ -11,6 +11,7 @@ import type {
 } from '@quiver/types'
 import {
   putBearerTokenSchema,
+  patchAutoSyncSchema,
   syncAppointmentsFromSchema,
   syncHarvestSchema,
   CDR_IMPORT_MECHANISM_BY_CODE,
@@ -27,6 +28,7 @@ import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
 import { previewBearerToken } from '../services/crypto/bearerTokenPreview'
 import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
+import { IngestAcceptingClosedError, OrgIngestBusyError } from '../services/cdr/ingestRunRegistry'
 import {
   extractAppointmentWindows,
   extractKindErrors,
@@ -51,6 +53,7 @@ import {
 import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
 import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
+import { toAutoSyncResponse } from '../services/cdr/autoSyncSchedule'
 import {
   parseAppointmentRangeFromMoment,
   validateAppointmentRangeFromMoment,
@@ -76,6 +79,32 @@ function emptyCountsByKind() {
     line_item: 0,
     payment: 0,
   }
+}
+
+/** Returns true when the response was already sent for an ingest-launch gate error. */
+function sendIngestLaunchProblem(res: Response, e: unknown, fallbackTitle: string): boolean {
+  if (e instanceof OrgIngestBusyError) {
+    sendProblem(
+      res,
+      409,
+      PROBLEM_TYPES.conflict,
+      'Ingest already running',
+      'This organization already has an ingest run in progress',
+    )
+    return true
+  }
+  if (e instanceof IngestAcceptingClosedError) {
+    sendProblem(res, 503, PROBLEM_TYPES.internalError, 'Service shutting down', e.message)
+    return true
+  }
+  sendProblem(
+    res,
+    409,
+    PROBLEM_TYPES.conflict,
+    fallbackTitle,
+    e instanceof Error ? e.message : String(e),
+  )
+  return true
 }
 
 function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null): {
@@ -203,6 +232,7 @@ function extractIncrementalHarvestState(
 function connectionToResponse(
   connection: OrgEhrConnection | null,
   lastRun: CdrIngestionRun | null,
+  opts: { platformAutoSyncIntervalMinutes: number; ingestRunning: boolean },
 ): OrgEhrConnectionResponse {
   if (connection == null) {
     return {
@@ -214,6 +244,8 @@ function connectionToResponse(
       appointmentsHarvestState: null,
       patientMeasuresHarvestState: null,
       incrementalHarvestState: null,
+      autoSync: null,
+      ingestRunning: false,
     }
   }
 
@@ -256,12 +288,15 @@ function connectionToResponse(
       fullPassCompletedAt: patientMeasures?.fullPassCompletedAt ?? null,
     },
     incrementalHarvestState: extractIncrementalHarvestState(parsedHarvestState),
+    autoSync: toAutoSyncResponse(connection, opts.platformAutoSyncIntervalMinutes),
+    ingestRunning: opts.ingestRunning,
   }
 }
 
 export function createOrgEhrConnectionController(deps: OrgEhrConnectionControllerDeps): {
   get: RequestHandler
   put: RequestHandler
+  patchAutoSync: RequestHandler
   remove: RequestHandler
   test: RequestHandler
   sync: RequestHandler
@@ -297,6 +332,20 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
     return { connection, lastRun }
   }
 
+  async function responseOpts(orgId: number | null): Promise<{
+    platformAutoSyncIntervalMinutes: number
+    ingestRunning: boolean
+  }> {
+    const platformAutoSyncIntervalMinutes = await deps.platformSettings.getAutoSyncIntervalMinutes()
+    if (orgId == null) {
+      return { platformAutoSyncIntervalMinutes, ingestRunning: false }
+    }
+    const runningCount = await deps.dataSource.getRepository(CdrIngestionRun).count({
+      where: { orgId, status: 'running' },
+    })
+    return { platformAutoSyncIntervalMinutes, ingestRunning: runningCount > 0 }
+  }
+
   return {
     get: async (req: Request, res: Response) => {
       const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
@@ -307,7 +356,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
       const { connection, lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun))
+      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
     },
 
     put: async (req: Request, res: Response) => {
@@ -363,11 +412,18 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           bearerTokenCiphertext: ciphertext,
           bearerTokenPreview: preview,
           bearerTokenRotatedAt: now,
+          lastTestAt: null,
+          lastTestStatus: null,
+          lastTestError: null,
         })
       } else {
         connection.bearerTokenCiphertext = ciphertext
         connection.bearerTokenPreview = preview
         connection.bearerTokenRotatedAt = now
+        // Rotating the token invalidates the last successful test.
+        connection.lastTestAt = null
+        connection.lastTestStatus = null
+        connection.lastTestError = null
       }
       await repo.save(connection)
 
@@ -381,7 +437,80 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
 
       const { lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun))
+      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+    },
+
+    patchAutoSync: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const body = parseBody(req.body, patchAutoSyncSchema)
+      if (!body.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', body.message)
+        return
+      }
+
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+
+      const { connection, lastRun } = await loadConnection(org.id)
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      // Only an off → on transition is "enabling". Re-sending `enabled: true` on an
+      // already-enabled connection is an interval edit: it must not require a fresh
+      // test, and it must not silently clear a consecutive-failure pause.
+      const enabling = body.value.enabled && !connection.autoSyncEnabled
+      if (enabling && connection.lastTestStatus !== 'success') {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Test connection required',
+          'Enable auto-sync only after a successful Test connection.',
+        )
+        return
+      }
+
+      const before = {
+        enabled: connection.autoSyncEnabled,
+        intervalMinutes: connection.autoSyncIntervalMinutes,
+        pausedAt: connection.autoSyncPausedAt?.toISOString() ?? null,
+      }
+
+      connection.autoSyncEnabled = body.value.enabled
+      if (body.value.intervalMinutes !== undefined) {
+        connection.autoSyncIntervalMinutes = body.value.intervalMinutes
+      }
+      if (enabling) {
+        connection.autoSyncPausedAt = null
+        connection.autoSyncPauseReason = null
+        connection.scheduledFailureStreak = 0
+      }
+      await deps.dataSource.getRepository(OrgEhrConnection).save(connection)
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: CDR_AUDIT_ACTIONS.orgEhrConnection.autoSyncUpdated,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: {
+            orgSlug: org.slug,
+            before,
+            after: {
+              enabled: connection.autoSyncEnabled,
+              intervalMinutes: connection.autoSyncIntervalMinutes,
+              pausedAt: connection.autoSyncPausedAt?.toISOString() ?? null,
+            },
+          },
+        })
+      }
+
+      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
     },
 
     remove: async (req: Request, res: Response) => {
@@ -446,10 +575,16 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         })
         const result = await client.verifyCredentials()
         const now = new Date()
+        // A successful test is the other way out of a consecutive-failure pause: the
+        // token demonstrably works, so scheduled runs may resume without a toggle.
+        const clearsFailurePause = connection.autoSyncPauseReason === 'consecutive_failures'
         await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
           lastTestAt: now,
           lastTestStatus: 'success',
           lastTestError: null,
+          ...(clearsFailurePause
+            ? { autoSyncPausedAt: null, autoSyncPauseReason: null, scheduledFailureStreak: 0 }
+            : {}),
         })
         if (req.audit != null) {
           await req.audit.log({
@@ -513,13 +648,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Sync failed',
-          e instanceof Error ? e.message : String(e),
-        )
+        sendIngestLaunchProblem(res, e, 'Sync failed')
       }
     },
 
@@ -562,13 +691,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Appointment sync failed',
-          e instanceof Error ? e.message : String(e),
-        )
+        sendIngestLaunchProblem(res, e, 'Appointment sync failed')
       }
     },
 
@@ -596,13 +719,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Clinical measures sync failed',
-          e instanceof Error ? e.message : String(e),
-        )
+        sendIngestLaunchProblem(res, e, 'Clinical measures sync failed')
       }
     },
 
@@ -651,13 +768,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid CSV', e.message)
           return
         }
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Billing CSV import failed',
-          e instanceof Error ? e.message : String(e),
-        )
+        sendIngestLaunchProblem(res, e, 'Billing CSV import failed')
       }
     },
 
@@ -706,13 +817,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid CSV', e.message)
           return
         }
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'Payments CSV import failed',
-          e instanceof Error ? e.message : String(e),
-        )
+        sendIngestLaunchProblem(res, e, 'Payments CSV import failed')
       }
     },
 
@@ -761,13 +866,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid NOAH KB XML', e.message)
           return
         }
-        sendProblem(
-          res,
-          409,
-          PROBLEM_TYPES.conflict,
-          'NOAH KB import failed',
-          e instanceof Error ? e.message : String(e),
-        )
+        sendIngestLaunchProblem(res, e, 'NOAH KB import failed')
       }
     },
 

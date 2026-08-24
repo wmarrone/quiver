@@ -269,7 +269,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
       }
       if (q.length > 0) {
         qb.andWhere(
-          `(line.description LIKE :q OR line.cptCode LIKE :q OR patient.displayFullName LIKE :q OR patient.givenName LIKE :q OR patient.familyName LIKE :q OR patient.ehrId LIKE :q)`,
+          `(line.description LIKE :q OR line.cptCode LIKE :q OR line.serialNumber LIKE :q OR patient.displayFullName LIKE :q OR patient.givenName LIKE :q OR patient.familyName LIKE :q OR patient.ehrId LIKE :q)`,
           { q: `%${q}%` },
         )
       }

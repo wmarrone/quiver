@@ -1,95 +1,68 @@
-# ADR-0001 — CDR ingest runs in the API process, not a queue and worker
+# ADR-0001 — CDR ingest: attended in-process; unattended on a scheduled Fargate task
 
-**Status:** Accepted, with one condition unmet — see [Conditions](#conditions-this-decision-must-meet)  
+**Status:** Accepted (amended 2026-08-23 for scheduled incremental harvest)  
 **Date:** 2026-08-20  
 **Deciders:** mark.gidman@aa
 
 ## Context
 
-Clinical Data Repository ingest is the work of pulling patient, visit, device, and billing data out of an EHR and projecting it into the `cdr_*` tables. It is long-running, it moves PHI, and there are seven places that start it. All seven have the same shape:
+Clinical Data Repository ingest is the work of pulling patient, visit, device, and billing data out of an EHR and projecting it into the `cdr_*` tables. It is long-running and it moves PHI.
 
-| Trigger endpoint — every one a `POST`, every one operator-gated            | Launch site                                                                                                  |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `/api/orgs/:slug/ehr-connection/sync`                                      | [`CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) line 295                      |
-| `/api/orgs/:slug/ehr-connection/sync-appointments`                         | [`CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) line 333                      |
-| `/api/orgs/:slug/ehr-connection/sync-clinical-measures`                    | [`CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) line 372                      |
-| `/api/cdr/patients/:slug/sync-clinical-measures` (also `requirePhiAccess`) | [`CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) line 560                      |
-| `/api/orgs/:slug/ehr-connection/import-billing-csv`                        | [`CdrBillingCsvImportService.ts`](../../apps/api/src/services/cdr/CdrBillingCsvImportService.ts) line 78     |
-| `/api/orgs/:slug/ehr-connection/import-payments-csv`                       | [`CdrPaymentsCsvImportService.ts`](../../apps/api/src/services/cdr/CdrPaymentsCsvImportService.ts) line 76   |
-| `/api/orgs/:slug/ehr-connection/import-noah-kb-xml`                        | [`CdrNoahKbExportImportService.ts`](../../apps/api/src/services/cdr/CdrNoahKbExportImportService.ts) line 74 |
+**Attended triggers** (operator-gated `POST`s) still have the same shape: write a `cdr_ingestion_run` with `status = 'running'`, return `202` with the run slug, and continue work tracked by an in-process registry on the API Fargate task. The client polls for progress.
 
-Each one writes a `cdr_ingestion_run` row with `status = 'running'`, returns `202` with the run's slug, and then continues in a bare `void someAsyncWork().catch(…)` on the same Fargate task that is serving HTTP requests. The client polls the run for progress. There is no queue, no worker deployable, and no scheduled trigger — a nightly EventBridge harvest is explicitly deferred in [`clinical-data-repository-architecture.md`](../clinical-data-repository-architecture.md).
+**Unattended incremental harvest** is a separate process type: EventBridge Scheduler every 30 minutes starts a one-off Fargate task (`apps/api/src/jobs/cdr-harvest/run.ts`) that awaits incremental harvest for opted-in orgs. It does **not** call an HTTP endpoint on the API. Full resync, appointment backfill, clinical measures, and CSV imports remain attended-only.
 
-Four facts about the situation matter more than they first appear, because they are what make the cheap answer defensible:
+Four facts still make the cheap attended answer defensible:
 
-1. **Every trigger is attended.** All seven routes are operator-gated, so a human starts each run and can see the result. Nothing runs unwatched at 3 a.m.
-2. **A run record already exists.** `cdr_ingestion_run` gives every execution an identity, a status, counts, and an error summary — most of what a queue would be adopted to provide.
-3. **The stop budget is 30 seconds.** `stopTimeout = 30` in [`infra/modules/ecs_service/main.tf`](../../infra/modules/ecs_service/main.tf) line 46, so between `SIGTERM` and `SIGKILL` there is half a minute.
+1. **Attended triggers are watched.** Operators start each run and can see the result.
+2. **A run record already exists.** `cdr_ingestion_run` gives every execution an identity, a status, counts, and an error summary.
+3. **The stop budget is 30 seconds.** `stopTimeout = 30` in [`infra/modules/ecs_service/main.tf`](../../infra/modules/ecs_service/main.tf), so between `SIGTERM` and `SIGKILL` there is half a minute — enough to record interruption, not enough to drain.
 4. **The data is clinical.** A partially written patient record is not a degraded response; it is a record a clinician may read as complete.
 
 ## Decision
 
-**CDR ingest continues to run in the API process.** We are not adopting SQS, a dedicated worker service, Step Functions, or a scheduled trigger for it until one of the revisit triggers below fires.
+**Attended CDR ingest continues to run in the API process** with a tracked in-flight registry and shutdown that marks runs `interrupted` before destroying the database connection. We are not adopting SQS, a dedicated always-on worker service, or Step Functions for attended ingest.
 
-This is an **R0.1** decision under [`docs/dev/engineering-standards.md`](../dev/engineering-standards.md): prefer the cheapest option that satisfies the requirement and can be evolved. A queue plus a worker is the textbook answer and is roughly the right long-term shape, but the cost that decides it is not the infrastructure bill — it is **R0.2** total cost. A queue is cheap to run and expensive to own: dead-letter handling, retry and idempotency semantics, a second deployable in both environments, its own alarms, and one more system every engineer has to understand before they can debug an ingest. Against that, the coupling we accept today is understood by everyone on the team.
+**Unattended incremental harvest runs on a scheduled one-off Fargate task** (same image as the API), the pattern already used for VCP Planner precompute. Per-org opt-in, sequential orgs, incremental mode only. This is the ADR’s own “cheapest real migration” alternative, adopted when ingest went unattended — not an authenticated internal HTTP endpoint on the API (that sketch was incorrect contract text and has been removed from the ops docs).
 
-**R0.3** points the same way. Ingest volume today is a handful of operator-initiated runs; adopting queue infrastructure now would be buying for load the product does not have.
-
-The charter's accepted tradeoff register carries the one-line version of this decision and links here for the reasoning.
+This is an **R0.1** decision under [`docs/dev/engineering-standards.md`](../dev/engineering-standards.md): prefer the cheapest option that satisfies the requirement and can be evolved. A queue plus a worker remains the textbook answer if volume or retry/DLQ semantics grow beyond a leased lock and next-tick retry.
 
 ## Conditions this decision must meet
 
-**R0.4** is the boundary: a cheap design may be less scalable, less elegant, or more manual than the ideal, but it may not lose data quietly. These conditions are what make in-process execution acceptable rather than merely convenient.
+**R0.4** is the boundary: a cheap design may be less scalable, less elegant, or more manual than the ideal, but it may not lose data quietly.
 
-1. **In-flight work MUST be visible to the shutdown path** (**R7.3**). The prohibited thing is not the in-process choice, it is the _untracked_ one. A bare `void` with no handle means nothing can answer "is an ingest running right now."
-   **Status: not met.** All seven launch sites are untracked.
-
-2. **Every path MUST reach a terminal state, including interruption** (**R7.5**), and that state MUST be noticeable. An exception already lands the run in `failed`; being killed mid-flight does not, which leaves the run stuck in `running` forever with no distinction from progress.
-   **Status: not met for interruption.** Its visibility is weak for a second reason too — with no structured logger and no correlation ids (**CRAFT-025**), even a correctly recorded interruption is unlikely to be noticed without someone looking at the run list.
-
-3. **Shutdown MUST record in-flight runs before closing the database connection** (**R7.4**).
-   **Status: not met.** [`apps/api/src/index.ts`](../../apps/api/src/index.ts) lines 12–33 closes the HTTP server and calls `AppDataSource.destroy()` with no knowledge of ingest.
-
-4. **Duration and concurrency SHOULD be bounded**, so interruption stays occasional rather than routine (**R7.3**). Attended triggers do most of this work today, but nothing enforces it.
-
-Conditions 1 through 3 are one defect with one fix, tracked as **CRAFT-026** in [`craftsmanship-audit.md`](../dev/craftsmanship-audit.md). **Until it is closed, this ADR describes a decision that has not yet earned its safety argument.** That is stated plainly here rather than in a footnote, because an ADR that implies compliance it does not have is worse than no ADR.
+1. **In-flight work MUST be visible to the shutdown path** (**R7.3**). Met by [`ingestRunRegistry.ts`](../../apps/api/src/services/cdr/ingestRunRegistry.ts) at all seven attended launch sites and on the harvest job process.
+2. **Every path MUST reach a terminal state, including interruption** (**R7.5**). Graceful shutdown marks `interrupted`. Hard kill / OOM is covered by a 6-hour stale-`running` sweeper and lock takeover for leftover scheduled runs.
+3. **Shutdown MUST record in-flight runs before closing the database connection** (**R7.4**). Met in [`apps/api/src/index.ts`](../../apps/api/src/index.ts) and the harvest job entrypoint.
+4. **Duration and concurrency SHOULD be bounded.** Per-org mutex (409 if busy); one scheduled job at a time via a leased global lock; sequential orgs inside the job.
 
 ## Consequences
 
-**Shutdown cannot drain an ingest, and should not try.** Thirty seconds is nowhere near a harvest's runtime, so "wait for it to finish" is not on the table at any price. The obligation is much smaller: on `SIGTERM`, stop accepting new ingest, mark in-flight runs interrupted, _then_ close the connection. That is the whole of what R7.4 asks for here — a run registry, a handle at each of the seven launch sites, and the shutdown path. No new infrastructure.
+**Shutdown cannot drain an ingest, and should not try.** Recording `interrupted` is the obligation.
 
-**Today the failure is silent, which is the part that is not acceptable.** Because shutdown destroys the database connection while a harvest may be mid-write, an ECS deployment during an ingest does not merely stop it — it pulls the connection out from under it. The run stays `running`, no error is recorded, nothing retries, and no alert fires. The operator sees a run that looks in progress forever. Deploys are routine and harvests are long, so the overlap is a question of when, not if.
+**Attended ingest still competes with request serving** on the API task. Unattended incremental harvest does not — it runs on the scheduled task.
 
-**The remaining work is cheaper than it sounds, because the run table already models degraded outcomes.** Run status is `running` / `succeeded` / `partial` / `failed`, with `partial` assigned at [`CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) lines 472, 683, and 776 when some kinds wrote and others failed. (The `ok` / `failed` pair at lines 1110, 1123, 1196, and 1205 is the **per-kind** vocabulary in `CdrlnKindError`, not the run's — worth stating because the two are easy to conflate.) The column is a `varchar(16)` with no database enum, and the field is typed `status: string` in [`packages/types/src/api/cdrIngestionRuns.ts`](../../packages/types/src/api/cdrIngestionRuns.ts). So adding an interrupted state is a new label and a display case, not a migration and not a breaking type change.
+**Retry for scheduled runs is the next EventBridge tick** (due clock advances only on scheduled success/partial). Three consecutive scheduled failures pause auto-sync. Attended failed runs are still re-triggered by an operator.
 
-**Ingest competes with request serving.** CPU and memory used by a harvest are unavailable to HTTP handlers on the same task, and autoscaling cannot see that load — it sees request metrics. Two consequences follow: a large harvest can degrade API latency for that org's users, and a scale-in event can terminate a task mid-ingest for exactly the same reason a deploy can.
-
-**There is no automatic retry.** A failed or interrupted run must be re-triggered by an operator. This is acceptable only because every trigger is attended; it stops being acceptable the moment ingest runs on a schedule, which is why that appears below as a revisit trigger rather than as a small feature.
-
-**A partial ingest is not a corrupt one.** Worth stating, because it bounds the blast radius. Ingest is idempotent per record — `cdr_source_capture` dedupes by payload hash, and re-running upserts rather than duplicating — so the remedy for an interrupted run is to run it again. The damage is the interval during which a record is silently incomplete, not permanent corruption. That is precisely why _recording_ the interruption is most of the fix.
+**A partial ingest is not a corrupt one.** Capture hash dedupe and upserts make re-running the remedy.
 
 ## Alternatives considered
 
-**SQS plus a dedicated worker service.** The textbook answer, and the eventual one if volume grows. Declined on **R0.2** total cost: a second deployable, dead-letter and redrive policy, visibility-timeout tuning against a job whose duration we do not bound today, message-level idempotency on top of the record-level idempotency we already have, and a second set of alarms and dashboards. It would make ingest independently scalable, which nothing currently needs. It becomes the right answer when ingest must run unattended at volume, or when retry and dead-letter semantics become a product requirement rather than an operator clicking a button again.
+**SQS plus a dedicated worker service.** Declined on **R0.2** total cost for current volume. Revisit when unattended volume, DLQ, or independent scaling become requirements.
 
-**A one-off ECS task per run, or a scheduled task.** This is the cheapest real migration and deserves emphasis, because **the pattern already exists in production.** [`infra/modules/ecs_scheduled_precompute`](../../infra/modules/ecs_scheduled_precompute) runs the VCP planner nightly precompute as an EventBridge-Scheduler-triggered one-off Fargate task, using the same container image as the API and the entrypoint shape in [`apps/api/src/jobs/precompute/run.ts`](../../apps/api/src/jobs/precompute/run.ts) — initialize the data source, do the work, destroy it. **R1.5** is explicit that a second process type from the same codebase is not a microservice and needs no justification on those grounds. So the migration cost has largely been paid once already.
+**Authenticated internal HTTP endpoint on the API.** Rejected. It would contend with request serving, inherit silent-truncation risk, and need an internal auth story. It must not appear in operator docs as a future design.
 
-Not chosen now for two reasons. The smaller one is fit: the operator UX is an immediate `202` plus progress polling, and per-run task startup plus a cold connection pool sits awkwardly with that. The decisive one is that **it would not close the gap.** A task can be stopped mid-flight exactly like the API task can, so run-state hygiene — conditions 1 through 3 — is required either way. Extracting the process first would be doing the expensive half of the work and leaving the cheap half undone.
+**Step Functions.** Unnecessary orchestration for a linear harvest sequence already expressed in code.
 
-**Step Functions.** Orchestration for a workflow that does not need orchestrating: harvest is a linear sequence of kinds (`clinic` → `ehr_user` → `appointment_type` → `patient` → `patient_policy` → `visit` → `device` → `line_item`) already expressed in code. It would add a state machine to keep in sync with that code and a second place to look when an ingest misbehaves.
-
-**A nightly EventBridge schedule.** Already deferred in the CDR architecture page, and this ADR keeps it deferred, but for a sharper reason than "not yet." Unattended runs remove the attended-trigger assumption that conditions 1 through 4 lean on. Adopting a schedule before the shutdown work lands would convert a rare, observed failure into a frequent, unobserved one.
-
-**Do nothing.** Accepting silent truncation as the cost of a cheap design is the one option **R0.4** rules out by name. Cheap may not mean silently lossy, and clinical data is where that rule was written for.
+**Do nothing on shutdown hygiene.** Ruled out by **R0.4**.
 
 ## Revisit triggers
 
-Reopen this decision when any of these is observably true:
+Reopen when any of these is observably true:
 
-- **Ingest causes request-latency contention** — API p95 degrading during harvests for the affected org.
-- **Interruption becomes routine rather than occasional** — interrupted runs showing up in normal deploy weeks rather than rarely.
-- **Ingest goes unattended** — adopting a nightly schedule, or any trigger without a human watching the result. This one should be treated as reopening the decision by default, not as a small feature.
-- **Retry, backoff, or dead-letter semantics become a requirement** rather than an operator re-clicking a button.
-- **Ingest forces task sizing that request serving does not need** — paying for memory or CPU on every request-serving task to accommodate a job that runs a few times a day is the point where separation gets cheaper than sharing.
+- **Ingest causes request-latency contention** on the API during attended harvests.
+- **Interruption becomes routine** rather than occasional.
+- **Retry / DLQ / parallel org harvest** become product requirements beyond next-tick + pause-after-3.
+- **Ingest forces API task sizing** that request serving does not need (attended path only).
 
-Until then, in-process is the house answer, and the work that matters is closing **CRAFT-026** rather than changing the architecture.
+Until then: attended stays in-process; unattended incremental stays the scheduled Fargate job.

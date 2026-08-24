@@ -16,6 +16,43 @@ resource "aws_cloudwatch_log_group" "precompute" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_group" "cdr_harvest" {
+  name              = "/aws/ecs/${var.name_prefix}/cdr-harvest"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
+}
+
+resource "aws_cloudwatch_log_metric_filter" "cdr_harvest_failed" {
+  name           = "${var.name_prefix}-cdr-harvest-failed"
+  log_group_name = aws_cloudwatch_log_group.cdr_harvest.name
+  # OR-terms matching what the job actually prints: a top-level crash, a shutdown
+  # failure, and per-org terminal statuses from `runScheduledHarvestTick`.
+  pattern = "?\"[cdr-harvest] Failed\" ?\"[cdr-harvest] Shutdown error\" ?\"status=failed\" ?\"status=interrupted\""
+
+  metric_transformation {
+    name      = "CdrHarvestFailureEvents"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "cdr_harvest_failures" {
+  alarm_name          = "${var.name_prefix}-cdr-harvest-failures"
+  alarm_description   = "Scheduled CDR harvest reported failures or interrupted runs."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "CdrHarvestFailureEvents"
+  statistic           = "Sum"
+  period              = 1800
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 resource "aws_sns_topic" "oncall" {
   name              = "oncall-${var.env}"
   kms_master_key_id = var.log_kms_key_arn

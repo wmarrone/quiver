@@ -130,4 +130,35 @@ describe('sunoInvoiceProjections', () => {
     expect(projected.typeCode).toBe('HAID')
     expect(projected.subtypeCode).toBe('OTHR')
   })
+
+  it('projects sale-context dates, serial, tier, and referral fields', () => {
+    const projected = projectCdrLineItemFromSunoCsv('1001', {
+      ...payload.lines[0]!,
+      returned_at: '2026-04-01',
+      exchanged_at: '2026-04-15',
+      delivered_at: '2026-03-20',
+      serial_number: 'SN-TEST-001',
+      tier: '1',
+      referral_source: 'Internet',
+      sub_referral_source: 'Campaign A',
+    })
+    expect(projected.returnedAt?.toISOString()).toBe('2026-04-01T00:00:00.000Z')
+    expect(projected.exchangedAt?.toISOString()).toBe('2026-04-15T00:00:00.000Z')
+    expect(projected.deliveredAt?.toISOString()).toBe('2026-03-20T00:00:00.000Z')
+    expect(projected.serialNumber).toBe('SN-TEST-001')
+    expect(projected.tier).toBe('1')
+    expect(projected.referralSource).toBe('Internet')
+    expect(projected.subReferralSource).toBe('Campaign A')
+  })
+
+  it('leaves sale-context fields null when absent', () => {
+    const projected = projectCdrLineItemFromSunoCsv('1001', payload.lines[0]!)
+    expect(projected.returnedAt).toBeNull()
+    expect(projected.exchangedAt).toBeNull()
+    expect(projected.deliveredAt).toBeNull()
+    expect(projected.serialNumber).toBeNull()
+    expect(projected.tier).toBeNull()
+    expect(projected.referralSource).toBeNull()
+    expect(projected.subReferralSource).toBeNull()
+  })
 })

@@ -36,3 +36,21 @@ export const putBearerTokenSchema = z
   .strict()
 
 export type PutBearerTokenRequest = z.infer<typeof putBearerTokenSchema>
+
+export const AUTO_SYNC_INTERVAL_MIN_MINUTES = 15
+export const AUTO_SYNC_INTERVAL_MAX_MINUTES = 10080
+
+export const patchAutoSyncSchema = z
+  .object({
+    enabled: z.boolean(),
+    intervalMinutes: z
+      .number()
+      .int()
+      .min(AUTO_SYNC_INTERVAL_MIN_MINUTES)
+      .max(AUTO_SYNC_INTERVAL_MAX_MINUTES)
+      .nullable()
+      .optional(),
+  })
+  .strict()
+
+export type PatchAutoSyncRequest = z.infer<typeof patchAutoSyncSchema>

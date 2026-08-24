@@ -2,6 +2,7 @@ import {
   useDeleteOrgEhrConnectionMutation,
   useOrgEhrConnection,
   useOrgEhrConnectionRuns,
+  usePatchOrgEhrAutoSyncMutation,
   usePutOrgEhrConnectionMutation,
   useSyncOrgEhrAppointmentsFromMutation,
   useSyncOrgEhrClinicalMeasuresMutation,
@@ -39,6 +40,7 @@ import {
 } from '@quiver/core-ui/components/ui/dialog'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import {
   Table,
@@ -54,7 +56,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@quiver/core-ui/components/ui/tooltip'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
@@ -204,6 +206,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
     org.ehrSystem != null && connectionQuery.data?.bearerTokenConfigured,
   )
   const putMutation = usePutOrgEhrConnectionMutation(org.slug)
+  const autoSyncMutation = usePatchOrgEhrAutoSyncMutation(org.slug)
   const deleteMutation = useDeleteOrgEhrConnectionMutation(org.slug)
   const testMutation = useTestOrgEhrConnectionMutation(org.slug)
   const syncMutation = useSyncOrgEhrConnectionMutation(org.slug)
@@ -218,11 +221,20 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const [fullResyncDialogOpen, setFullResyncDialogOpen] = useState(false)
   const [appointmentSyncFromDate, setAppointmentSyncFromDate] = useState('')
   const [bearerToken, setBearerToken] = useState('')
+  const [autoSyncIntervalDraft, setAutoSyncIntervalDraft] = useState('')
 
   const bound = org.ehrSystem != null
   const connection = connectionQuery.data
-  const running = runsQuery.data?.items.some((r) => r.status === 'running') ?? false
+  const running =
+    (connection?.ingestRunning ?? false) ||
+    (runsQuery.data?.items.some((r) => r.status === 'running') ?? false)
   const showConnectionLoading = bound && connectionQuery.isLoading
+  const syncDisabled = !connection?.bearerTokenConfigured || running
+
+  useEffect(() => {
+    const minutes = connection?.autoSync?.intervalMinutes
+    setAutoSyncIntervalDraft(minutes != null ? String(minutes) : '')
+  }, [connection?.autoSync?.intervalMinutes])
 
   async function handleSaveToken() {
     if (bearerToken.length < 16) {
@@ -231,11 +243,42 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
     }
     try {
       await putMutation.mutateAsync({ bearerToken })
-      toast.success('Bearer token saved')
+      toast.success('Bearer token saved — re-test the connection before enabling auto-sync')
       setBearerToken('')
       setTokenDialogOpen(false)
     } catch {
       toast.error('Failed to save bearer token')
+    }
+  }
+
+  async function handleAutoSyncToggle(enabled: boolean) {
+    try {
+      await autoSyncMutation.mutateAsync({ enabled })
+      toast.success(enabled ? 'Scheduled auto-sync enabled' : 'Scheduled auto-sync disabled')
+    } catch {
+      toast.error(
+        enabled
+          ? 'Could not enable auto-sync (successful Test connection required)'
+          : 'Could not disable auto-sync',
+      )
+    }
+  }
+
+  async function handleAutoSyncIntervalSave() {
+    const raw = autoSyncIntervalDraft.trim()
+    const intervalMinutes = raw.length === 0 ? null : Number.parseInt(raw, 10)
+    if (raw.length > 0 && (!Number.isFinite(intervalMinutes) || intervalMinutes! < 15)) {
+      toast.error('Interval must be blank (platform default) or at least 15 minutes')
+      return
+    }
+    try {
+      await autoSyncMutation.mutateAsync({
+        enabled: connection?.autoSync?.enabled ?? false,
+        intervalMinutes,
+      })
+      toast.success('Auto-sync interval saved')
+    } catch {
+      toast.error('Failed to save auto-sync interval')
     }
   }
 
@@ -424,6 +467,79 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   </p>
                 ) : null}
 
+                {connection?.bearerTokenConfigured && connection.autoSync != null ? (
+                  <div className="bg-muted/40 space-y-3 rounded-md border p-3">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium">Scheduled incremental sync</p>
+                        <p className="text-muted-foreground text-xs">
+                          Platform tick every 30 minutes; this org harvests when due (default{' '}
+                          {connection.autoSync.effectiveIntervalMinutes} min). Incremental only —
+                          not full resync or clinical measures.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={connection.autoSync.enabled}
+                        disabled={autoSyncMutation.isPending}
+                        onCheckedChange={(checked) => void handleAutoSyncToggle(checked)}
+                      />
+                    </div>
+                    {connection.autoSync.retestRequired ? (
+                      <p className="text-destructive text-sm">
+                        Re-test required — bearer token was rotated. Auto-sync stays enabled but
+                        scheduled runs skip this org until Test connection succeeds.
+                      </p>
+                    ) : null}
+                    {connection.autoSync.pausedAt != null ? (
+                      <p className="text-destructive text-sm">
+                        Paused after consecutive scheduled failures
+                        {connection.autoSync.pauseReason != null
+                          ? ` (${connection.autoSync.pauseReason})`
+                          : ''}
+                        . Run Test connection, or switch auto-sync off and back on, to resume.
+                        Saving an interval does not clear a pause.
+                      </p>
+                    ) : null}
+                    {connection.autoSync.nextDueAt != null ? (
+                      <p className="text-muted-foreground text-sm">
+                        Next due: {formatDateTime(connection.autoSync.nextDueAt)} (
+                        {formatRelativeTime(connection.autoSync.nextDueAt)})
+                      </p>
+                    ) : null}
+                    {connection.autoSync.lastScheduledFinishedAt != null ? (
+                      <p className="text-muted-foreground text-sm">
+                        Last scheduled run:{' '}
+                        {formatDateTime(connection.autoSync.lastScheduledFinishedAt)}
+                        {connection.autoSync.lastScheduledSuccessAt != null
+                          ? ` · last success ${formatDateTime(connection.autoSync.lastScheduledSuccessAt)}`
+                          : ''}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="auto-sync-interval">Interval override (minutes)</Label>
+                        <Input
+                          id="auto-sync-interval"
+                          className="w-40"
+                          inputMode="numeric"
+                          placeholder={`Default ${connection.autoSync.effectiveIntervalMinutes}`}
+                          value={autoSyncIntervalDraft}
+                          onChange={(e) => setAutoSyncIntervalDraft(e.target.value)}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={autoSyncMutation.isPending}
+                        onClick={() => void handleAutoSyncIntervalSave()}
+                      >
+                        Save interval
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => setTokenDialogOpen(true)}>
                     {connection?.bearerTokenConfigured ? 'Rotate bearer token' : 'Set bearer token'}
@@ -462,7 +578,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               </div>
               <Button
                 size="sm"
-                disabled={!connection?.bearerTokenConfigured || running || syncMutation.isPending}
+                disabled={syncDisabled || syncMutation.isPending}
                 onClick={() => void handleSync('incremental')}
               >
                 {syncMutation.isPending || running ? <Spinner className="mr-2 size-4" /> : null}
@@ -471,7 +587,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!connection?.bearerTokenConfigured || running || syncMutation.isPending}
+                disabled={syncDisabled || syncMutation.isPending}
                 onClick={() => setFullResyncDialogOpen(true)}
               >
                 Full resync
@@ -480,8 +596,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 size="sm"
                 variant="outline"
                 disabled={
-                  !connection?.bearerTokenConfigured ||
-                  running ||
+                  syncDisabled ||
                   syncAppointmentsMutation.isPending ||
                   syncClinicalMeasuresMutation.isPending
                 }
@@ -494,8 +609,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 size="sm"
                 variant="outline"
                 disabled={
-                  !connection?.bearerTokenConfigured ||
-                  running ||
+                  syncDisabled ||
                   syncAppointmentsMutation.isPending ||
                   syncClinicalMeasuresMutation.isPending
                 }
@@ -519,6 +633,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Status</TableHead>
+                      <TableHead>Trigger</TableHead>
                       <TableHead>Started</TableHead>
                       <TableHead>Duration</TableHead>
                       <TableHead>Counts</TableHead>
@@ -533,13 +648,20 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                             variant={
                               run.status === 'running'
                                 ? 'secondary'
-                                : run.status === 'partial'
+                                : run.status === 'interrupted' ||
+                                    run.status === 'failed' ||
+                                    run.status === 'partial'
                                   ? 'destructive'
                                   : 'outline'
                             }
                           >
                             {run.status}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground text-xs">
+                          {run.sourceRef === 'suno-scheduled-incremental'
+                            ? 'Scheduled'
+                            : 'Operator'}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
                           {formatDateTime(run.startedAt)}

@@ -13,12 +13,14 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
+    autoSyncIntervalMinutes: 240,
   },
   sources: {
     'suno.apiBaseUrl': 'default',
     'suno.pageDelayMs': 'default',
     'suno.maxRetries': 'default',
     'suno.rateLimitMaxRetries': 'default',
+    'suno.autoSyncIntervalMinutes': 'default',
   },
 }
 
@@ -37,6 +39,7 @@ const server = setupServer(
         'suno.pageDelayMs': 'database',
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'database',
+        'suno.autoSyncIntervalMinutes': 'database',
       },
     }
     return new HttpResponse(null, { status: 204 })
@@ -82,6 +85,7 @@ describe('AdminPlatformSettingsRoute', () => {
         pageDelayMs: 1500,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
       },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))

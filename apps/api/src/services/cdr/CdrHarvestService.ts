@@ -69,6 +69,11 @@ import {
   parseHarvestState,
 } from './harvestState'
 import {
+  assertAcceptingNewIngest,
+  assertNoRunningIngestForOrg,
+  launchIngestWork,
+} from './ingestRunRegistry'
+import {
   harvestAllNoahClinicalPatients,
   harvestNoahClinicalBatch,
   type NoahClinicalPatientStats,
@@ -279,10 +284,17 @@ export class CdrHarvestService {
   async runHarvest(
     orgId: number,
     actorUserId: number | null,
-    options: { mode?: HarvestMode } = {},
+    options: {
+      mode?: HarvestMode
+      sourceRef?: string
+      awaitCompletion?: boolean
+    } = {},
   ): Promise<{ runSlug: string }> {
     const mode = options.mode ?? 'incremental'
+    const awaitCompletion = options.awaitCompletion === true
+    assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+    await assertNoRunningIngestForOrg(this.deps.dataSource, orgId)
 
     const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
     if (org.ehrSystem == null || org.ehrPracticeId == null) {
@@ -296,20 +308,28 @@ export class CdrHarvestService {
       throw new Error('Org EHR connection not configured')
     }
 
+    const sourceRef =
+      options.sourceRef ?? (mode === 'full' ? 'suno-full-resync' : 'suno-incremental-sync')
+
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
     const run = runRepo.create({
       orgId,
       ehrSystem: org.ehrSystem,
       importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
-      sourceRef: mode === 'full' ? 'suno-full-resync' : 'suno-incremental-sync',
+      sourceRef,
       actorUserId,
       startedAt: new Date(),
       status: 'running',
     })
     await runRepo.save(run)
 
-    void this.executeHarvestBackground(org, connection, run, mode).catch((err) => {
-      console.error('CDR harvest background failed', err)
+    await launchIngestWork({
+      run,
+      awaitCompletion,
+      work: () => this.executeHarvest(org, connection, run, mode),
+      onUnhandledError: (err) => {
+        console.error('CDR harvest background failed', err)
+      },
     })
 
     return { runSlug: run.slug }
@@ -320,7 +340,9 @@ export class CdrHarvestService {
     fromMoment: Date,
     actorUserId: number | null,
   ): Promise<{ runSlug: string }> {
+    assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+    await assertNoRunningIngestForOrg(this.deps.dataSource, orgId)
 
     const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
     if (org.ehrSystem == null || org.ehrPracticeId == null) {
@@ -346,11 +368,14 @@ export class CdrHarvestService {
     })
     await runRepo.save(run)
 
-    void this.executeAppointmentBackfillBackground(org, connection, run, fromMoment).catch(
-      (err) => {
+    await launchIngestWork({
+      run,
+      awaitCompletion: false,
+      work: () => this.executeAppointmentBackfillBackground(org, connection, run, fromMoment),
+      onUnhandledError: (err) => {
         console.error('CDR appointment backfill background failed', err)
       },
-    )
+    })
 
     return { runSlug: run.slug }
   }
@@ -359,7 +384,9 @@ export class CdrHarvestService {
     orgId: number,
     actorUserId: number | null,
   ): Promise<{ runSlug: string }> {
+    assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+    await assertNoRunningIngestForOrg(this.deps.dataSource, orgId)
 
     const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
     if (org.ehrSystem == null || org.ehrPracticeId == null) {
@@ -385,14 +412,19 @@ export class CdrHarvestService {
     })
     await runRepo.save(run)
 
-    void this.executeClinicalMeasuresBackfillBackground(org, connection, run).catch((err) => {
-      console.error('CDR clinical measures backfill background failed', err)
+    await launchIngestWork({
+      run,
+      awaitCompletion: false,
+      work: () => this.executeClinicalMeasuresBackfillBackground(org, connection, run),
+      onUnhandledError: (err) => {
+        console.error('CDR clinical measures backfill background failed', err)
+      },
     })
 
     return { runSlug: run.slug }
   }
 
-  private async executeHarvestBackground(
+  private async executeHarvest(
     org: Org,
     connection: OrgEhrConnection,
     run: CdrIngestionRun,
@@ -526,7 +558,9 @@ export class CdrHarvestService {
     patientId: number,
     actorUserId: number | null,
   ): Promise<{ runSlug: string }> {
+    assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
+    await assertNoRunningIngestForOrg(this.deps.dataSource, orgId)
 
     const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: orgId })
     if (org.ehrSystem == null || org.ehrPracticeId == null) {
@@ -563,11 +597,14 @@ export class CdrHarvestService {
     })
     await runRepo.save(run)
 
-    void this.executeClinicalMeasuresForPatientBackground(org, connection, run, patient).catch(
-      (err) => {
+    await launchIngestWork({
+      run,
+      awaitCompletion: false,
+      work: () => this.executeClinicalMeasuresForPatientBackground(org, connection, run, patient),
+      onUnhandledError: (err) => {
         console.error('CDR clinical measures patient sync background failed', err)
       },
-    )
+    })
 
     return { runSlug: run.slug }
   }
@@ -1254,6 +1291,9 @@ export class CdrHarvestService {
               runId: run.id,
             })
 
+            // Fact upsert only when capture hash is new. Unchanged sale-items do not
+            // re-project; existing rows stay null on returned/exchanged/delivered until
+            // Suno changes the payload hash (do not bump SUNO_SALE_ITEM_V1_HASH_VERSION).
             if (!wasNew) {
               recordFactOutcome(counts, 'line_item', 'unchanged')
               return

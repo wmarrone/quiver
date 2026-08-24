@@ -52,6 +52,13 @@ export type CdrLineItemListItem = {
   lineTaxCents: string | null
   costCents: string | null
   lineAmountPaidCents: string | null
+  returnedAt: string | null
+  exchangedAt: string | null
+  deliveredAt: string | null
+  serialNumber: string | null
+  tier: string | null
+  referralSource: string | null
+  subReferralSource: string | null
   invoice: {
     slug: string
     ehrId: string | null

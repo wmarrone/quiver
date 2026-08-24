@@ -17,6 +17,8 @@
     "seed:sample-data:verify": "node --import tsx src/db/sampleData/verify.ts",
     "precompute:run": "node --import tsx src/jobs/precompute/run.ts",
     "precompute:run:dist": "node dist/jobs/precompute/run.js",
+    "cdr-harvest:run": "node --import tsx src/jobs/cdr-harvest/run.ts",
+    "cdr-harvest:run:dist": "node dist/jobs/cdr-harvest/run.js",
     "docs:sync": "tsx scripts/syncOperatorDocs.ts",
     "migration:run": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:run",
     "migration:revert": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:revert",

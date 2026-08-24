@@ -114,6 +114,13 @@ export type CdrPatientInvoiceLineItem = {
   lineAmountReturnedCents: string | null
   typeCode: string | null
   subtypeCode: string | null
+  returnedAt: string | null
+  exchangedAt: string | null
+  deliveredAt: string | null
+  serialNumber: string | null
+  tier: string | null
+  referralSource: string | null
+  subReferralSource: string | null
 }
 
 export type CdrPatientInvoiceItem = {
