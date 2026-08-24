@@ -140,7 +140,7 @@ export function AddExternalCredentialDialog({
     switch (hostType) {
       case 'org':
         if (practiceContext) {
-          return currentOrgSlug.length > 0 ? [{ slug: currentOrgSlug, label: currentOrgSlug }] : []
+          return []
         }
         return (practicesQuery.data?.practices ?? []).map((p) => ({
           slug: p.orgSlug,

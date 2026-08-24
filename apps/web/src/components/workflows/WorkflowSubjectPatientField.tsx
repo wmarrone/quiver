@@ -30,6 +30,7 @@ export function WorkflowSubjectPatientField({
 }: WorkflowSubjectPatientFieldProps) {
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [cachedLabel, setCachedLabel] = useState<{ slug: string; label: string } | null>(null)
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300)
@@ -48,6 +49,24 @@ export function WorkflowSubjectPatientField({
   const selectedMissing =
     patientSlug != null && patientSlug.length > 0 && !patients.some((p) => p.slug === patientSlug)
 
+  const orphanLabel =
+    cachedLabel != null && cachedLabel.slug === patientSlug
+      ? cachedLabel.label
+      : 'Selected patient'
+
+  function handlePatientChange(next: string | null) {
+    if (next == null || next.length === 0) {
+      setCachedLabel(null)
+      onPatientSlugChange(null)
+      return
+    }
+    const match = patients.find((p) => p.slug === next)
+    if (match != null) {
+      setCachedLabel({ slug: next, label: displayName(match) })
+    }
+    onPatientSlugChange(next)
+  }
+
   return (
     <Field>
       <FieldLabel htmlFor="workflow-subject-patient-search">Patient search</FieldLabel>
@@ -62,10 +81,10 @@ export function WorkflowSubjectPatientField({
         id="workflow-subject-patient"
         className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
         value={patientSlug ?? ''}
-        onChange={(e) => onPatientSlugChange(e.target.value.length > 0 ? e.target.value : null)}
+        onChange={(e) => handlePatientChange(e.target.value.length > 0 ? e.target.value : null)}
       >
         <option value="">Select patient…</option>
-        {selectedMissing ? <option value={patientSlug}>{patientSlug}</option> : null}
+        {selectedMissing ? <option value={patientSlug}>{orphanLabel}</option> : null}
         {patients.map((p) => (
           <option key={p.slug} value={p.slug}>
             {displayName(p)}

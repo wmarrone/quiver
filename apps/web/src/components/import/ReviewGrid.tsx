@@ -131,12 +131,23 @@ export function ReviewGrid({
           const candidates = row.result?.duplicateCandidates ?? []
           const committed = row.result?.action
           if (readOnly) {
+            const targetSlug = choice?.targetSlug ?? row.result?.slug
+            const fromCandidate =
+              targetSlug != null
+                ? candidates.find((c) => c.slug === targetSlug)?.name
+                : undefined
+            const fromRowName =
+              typeof row.values.name === 'string' && row.values.name.trim().length > 0
+                ? row.values.name.trim()
+                : undefined
+            const updateSuffix =
+              committed === 'update' || choice?.action === 'update'
+                ? ` → ${fromCandidate ?? fromRowName ?? '—'}`
+                : ''
             return (
               <span className="text-muted-foreground text-xs">
                 {committed ?? choice?.action ?? '—'}
-                {committed === 'update' || choice?.action === 'update'
-                  ? ` → ${choice?.targetSlug ?? row.result?.slug ?? ''}`
-                  : ''}
+                {updateSuffix}
               </span>
             )
           }

@@ -349,6 +349,28 @@ describe('OrgCreateWizard', () => {
     expect(screen.getByRole('heading', { name: 'Member practices' })).toBeInTheDocument()
   })
 
+  it('pick-existing option and confirm show org name, not slug', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Advanced' }))
+    await user.click(screen.getAllByRole('combobox')[0]!)
+    await user.click(screen.getByRole('option', { name: 'Network' }))
+    await user.type(screen.getByLabelText(/^name$/i), 'Manual Network')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getAllByRole('button', { name: 'Pick existing' })[0]!)
+    await user.click(screen.getByRole('combobox'))
+    const hillsideOption = screen.getByRole('option', { name: 'Hillside Audiology' })
+    expect(hillsideOption).toBeInTheDocument()
+    expect(hillsideOption).not.toHaveTextContent('hillside')
+    await user.click(hillsideOption)
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText('Manual Network')).toBeInTheDocument()
+    expect(screen.queryByText(/· hillside/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/hillside audiology \(existing\)/i)).toBeInTheDocument()
+    expect(screen.queryByText(/hillside audiology.*hillside/i)).not.toBeInTheDocument()
+  })
+
   it('Advanced still reaches the create review', async () => {
     const user = userEvent.setup()
     const onSuccess = vi.fn()
