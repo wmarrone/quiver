@@ -3,6 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSessionKeepAlive } from '@/hooks/useSessionKeepAlive'
+import {
+  clinicalPracticeStorageKey,
+  writeClinicalPracticeSlug,
+} from '@/lib/clinicalPracticeStorage'
 
 const refresh = vi.fn()
 
@@ -29,6 +33,7 @@ describe('useSessionKeepAlive', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    sessionStorage.clear()
   })
 
   it('calls auth.refresh after the keep-alive delay and reschedules from expiresIn', async () => {
@@ -57,8 +62,9 @@ describe('useSessionKeepAlive', () => {
       new ApiError({ type: 'about:blank', title: 'Unauthorized', status: 401 }),
     )
     const qc = new QueryClient()
-    qc.setQueryData(['session', null], { principal: { userId: 1 } })
+    qc.setQueryData(['session', null], { principal: { slug: 'net-user' } })
     qc.setQueryData(['cdr', 'patients'], [{ id: 1 }])
+    writeClinicalPracticeSlug('net-user', 'arrow-network', 'hub')
 
     render(
       <QueryClientProvider client={qc}>
@@ -72,6 +78,7 @@ describe('useSessionKeepAlive', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(qc.getQueryData(['session', null])).toBeUndefined()
     expect(qc.getQueryData(['cdr', 'patients'])).toBeUndefined()
+    expect(sessionStorage.getItem(clinicalPracticeStorageKey('net-user', 'arrow-network'))).toBeNull()
   })
 
   it('does not schedule when disabled', async () => {

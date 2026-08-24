@@ -6,12 +6,39 @@ import {
   SelectItem,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
+import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import { useEffect, useRef } from 'react'
 
 const NETWORK_WIDE = '__network_wide__'
 const UNSET = '__unset__'
+
+/** True only when the user named a practice or explicitly chose Network-wide. */
+export function isExplicitOwnerChosen(opts: {
+  networkWide: boolean
+  ownerPracticeSlug: string | null | undefined
+}): boolean {
+  if (opts.networkWide) return true
+  return (opts.ownerPracticeSlug?.trim() ?? '').length > 0
+}
+
+/**
+ * Shared ops-scope read for create forms. When `noAttachableOwner`, hide the rest
+ * of the create form (zero practices and no Network-wide option).
+ */
+export function usePracticeOwnerAvailability(allowNetworkWide: boolean) {
+  const q = useOpsScopePracticesQuery()
+  const practices = q.data?.practices ?? []
+  const canNetwork = allowNetworkWide && (q.data?.canOwnNetworkScope ?? false)
+  return {
+    isLoading: q.isLoading,
+    practices,
+    canNetwork,
+    noAttachableOwner: !q.isLoading && practices.length === 0 && !canNetwork,
+  }
+}
 
 type OwnerPracticePickerProps = {
   /** Current selection: practice slug, or null for network-wide, or '' for unset. */
@@ -29,7 +56,8 @@ type OwnerPracticePickerProps = {
  * Leading picker for IWMS create/edit forms.
  * - Practice list from `/api/ops-scope/practices`
  * - Optional "Network-wide" when `allowNetworkWide` (from canOwnNetworkScope)
- * - Hidden when there is only one practice and network-wide is not allowed
+ * - Always visible for portfolio: zero → empty state; one → locked name; many → required select
+ * - Never hides a single practice (that hid Network owners and left creates looking Network-owned)
  */
 export function OwnerPracticePicker({
   value,
@@ -42,10 +70,54 @@ export function OwnerPracticePicker({
   const q = useOpsScopePracticesQuery()
   const practices = q.data?.practices ?? []
   const canNetwork = allowNetworkWide && (q.data?.canOwnNetworkScope ?? false)
+  const singlePractice = practices.length === 1 ? practices[0]! : null
+  const lockSingle = singlePractice != null && !canNetwork
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
 
-  // Single practice, no network option → nothing to pick.
-  if (!q.isLoading && practices.length <= 1 && !canNetwork) {
-    return null
+  // Auto-bind the only reachable practice so create POSTs include ownerPracticeSlug.
+  useEffect(() => {
+    if (q.isLoading || !lockSingle || singlePractice == null) return
+    if (value === singlePractice.orgSlug) return
+    onChangeRef.current({ practiceSlug: singlePractice.orgSlug, networkWide: false })
+  }, [q.isLoading, lockSingle, singlePractice, value])
+
+  if (q.isLoading) {
+    return (
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        <Input disabled value="Loading…" readOnly />
+      </Field>
+    )
+  }
+
+  if (practices.length === 0 && !canNetwork) {
+    return (
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        <p className="text-muted-foreground text-sm" role="status">
+          No practices in your portfolio to attach this record to. Link a practice under this
+          network first.
+        </p>
+      </Field>
+    )
+  }
+
+  if (lockSingle && singlePractice != null) {
+    return (
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        <Input
+          value={singlePractice.name}
+          readOnly
+          disabled={disabled}
+          aria-label={`${label}: ${singlePractice.name}`}
+        />
+        <FieldDescription>
+          This record will belong to {singlePractice.name}.
+        </FieldDescription>
+      </Field>
+    )
   }
 
   const selectValue =
@@ -56,7 +128,7 @@ export function OwnerPracticePicker({
       <FieldLabel>{label}</FieldLabel>
       <Select
         value={selectValue}
-        disabled={disabled || q.isLoading}
+        disabled={disabled}
         onValueChange={(v) => {
           if (v === NETWORK_WIDE) {
             onChange({ practiceSlug: null, networkWide: true })
@@ -68,7 +140,7 @@ export function OwnerPracticePicker({
         }}
       >
         <FieldSelectTrigger>
-          <SelectValue placeholder={q.isLoading ? 'Loading…' : 'Select owner'} />
+          <SelectValue placeholder="Select owner" />
         </FieldSelectTrigger>
         <SelectContent>
           <SelectItem value={UNSET}>Select owner</SelectItem>
@@ -80,6 +152,9 @@ export function OwnerPracticePicker({
           ))}
         </SelectContent>
       </Select>
+      {!canNetwork ? (
+        <FieldDescription>Choose which practice owns this record.</FieldDescription>
+      ) : null}
     </Field>
   )
 }

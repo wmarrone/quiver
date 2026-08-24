@@ -15,7 +15,6 @@ import {
   type AttentionItem,
   type AttentionSection,
 } from '@/components/operational/opsSignals'
-import { formatUsdCompactFromCents } from '@/lib/format'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationTagsList } from '@/hooks/useLocationTags'
 import { useLocationsList } from '@/hooks/useLocations'
@@ -133,27 +132,6 @@ export default function OperationalPracticeDetailRoute() {
     licensesQuery.isLoading ||
     equipmentQuery.isLoading
 
-  const contractPreview = signals.attention.filter((a) => a.section === 'contracts')
-  const licensePreview = signals.attention.filter((a) => a.section === 'licenses')
-  const equipmentPreview = signals.attention.filter((a) => a.section === 'equipment')
-  const autoRenewCount = input.contracts.filter(
-    (c) =>
-      c.deactivatedAt == null &&
-      c.autoRenew &&
-      (c.ownerOrgSlug === practice.orgSlug ||
-        (c.scope === 'network' &&
-          (c.appliesToPracticeSlugs.length === 0 ||
-            c.appliesToPracticeSlugs.includes(practice.orgSlug)))),
-  ).length
-  const audiologyCount = input.equipment.filter(
-    (e) =>
-      e.deactivatedAt == null && e.ownerOrgSlug === practice.orgSlug && e.category === 'audiology',
-  ).length
-  const businessCount = input.equipment.filter(
-    (e) =>
-      e.deactivatedAt == null && e.ownerOrgSlug === practice.orgSlug && e.category === 'business',
-  ).length
-
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
       {practice.isSelf !== true ? (
@@ -184,16 +162,7 @@ export default function OperationalPracticeDetailRoute() {
         ref={locationsSectionRef}
         id="section-locations"
         title="Locations"
-        description="Locations owned by this practice."
         count={signals.counts.locations}
-        stats={
-          <>
-            <span>
-              {signals.counts.locations} location{signals.counts.locations === 1 ? '' : 's'}
-            </span>
-            <span>{siteCards.filter((c) => c.signals.worst != null).length} with open items</span>
-          </>
-        }
       >
         <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
           {siteCards.map(({ loc, signals: locSignals, rentContracts }) => (
@@ -213,7 +182,6 @@ export default function OperationalPracticeDetailRoute() {
       <OpsSection
         id="section-operating-units"
         title="Operating units"
-        description="Non-overlapping partitions of this practice’s locations for IWMS and VCP Planner."
         count={
           (unitsQuery.data ?? []).filter((u) => u.ownerOrgSlug === practice.orgSlug).length
         }
@@ -224,7 +192,6 @@ export default function OperationalPracticeDetailRoute() {
       <OpsSection
         id="section-location-tags"
         title="Location tags"
-        description="Overlapping labels for filtering this practice’s locations. Tags are not reconciling rollups."
         count={(tagsQuery.data ?? []).filter((t) => t.ownerOrgSlug === practice.orgSlug).length}
       >
         <OperationalLocationTagsList ownerPracticeSlug={practice.orgSlug} />
@@ -234,23 +201,7 @@ export default function OperationalPracticeDetailRoute() {
         ref={contractsSectionRef}
         id="section-contracts"
         title="Contracts"
-        description="Vendor agreements scoped to this practice."
         count={signals.counts.contracts}
-        stats={
-          <>
-            <span>
-              Run-rate{' '}
-              <span className="text-foreground font-medium tabular-nums">
-                {formatUsdCompactFromCents(signals.annualSpendCents)}
-              </span>
-              /yr
-            </span>
-            <span>{signals.expiring.contracts90} ending in 90d</span>
-            <span>{signals.expiring.noticeWindows30} notice windows in 30d</span>
-            <span>{autoRenewCount} auto-renew</span>
-          </>
-        }
-        previewItems={contractPreview}
       >
         <VendorContractList context={context} />
       </OpsSection>
@@ -259,25 +210,7 @@ export default function OperationalPracticeDetailRoute() {
         ref={licensesSectionRef}
         id="section-licenses"
         title="Licenses"
-        description="Business and facility licenses for this practice."
         count={signals.counts.licenses}
-        stats={
-          <>
-            <span>
-              {licensePreview.filter((i) => i.severity === 'critical').length} expired / critical
-            </span>
-            <span>
-              {
-                licensePreview.filter(
-                  (i) => i.daysUntil != null && i.daysUntil >= 0 && i.daysUntil <= 30,
-                ).length
-              }{' '}
-              due in 30d
-            </span>
-            <span>{signals.expiring.licenses90} within 90d</span>
-          </>
-        }
-        previewItems={licensePreview}
       >
         <OpsLicenseList context={context} />
       </OpsSection>
@@ -286,44 +219,16 @@ export default function OperationalPracticeDetailRoute() {
         ref={equipmentSectionRef}
         id="section-equipment"
         title="Equipment"
-        description="Audiology and business equipment owned by this practice."
         count={signals.counts.equipment}
-        stats={
-          <>
-            <span>
-              {audiologyCount} audiology · {businessCount} business
-            </span>
-            <span>
-              Value{' '}
-              <span className="text-foreground font-medium tabular-nums">
-                {formatUsdCompactFromCents(signals.assetValueCents)}
-              </span>
-            </span>
-            <span>{signals.equipmentReadiness.calibrationOverdue} cal overdue</span>
-            <span>{signals.equipmentReadiness.calibrationDue30} cal due 30d</span>
-            <span>{signals.equipmentReadiness.warranty90} warranty 90d</span>
-          </>
-        }
-        previewItems={equipmentPreview}
       >
         <EquipmentManagementView context={context} embedded />
       </OpsSection>
 
-      <OpsSection
-        id="section-documents"
-        title="Documents"
-        description="Org-registry documents for this practice."
-        defaultOpen
-      >
+      <OpsSection id="section-documents" title="Documents" defaultOpen>
         <PracticeDocumentsView ownerPracticeSlug={practice.orgSlug} />
       </OpsSection>
 
-      <OpsSection
-        id="section-profile"
-        title="Practice profile"
-        description="Legal names, tax ID, HQ address, and owner contacts."
-        defaultOpen={false}
-      >
+      <OpsSection id="section-profile" title="Practice profile" defaultOpen={false}>
         <OrgProfileForm ownerPracticeSlug={practice.orgSlug} />
       </OpsSection>
     </div>

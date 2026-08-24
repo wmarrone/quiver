@@ -179,6 +179,20 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
       },
       auth: {
         logout: vi.fn(),
+        currentSession: vi.fn().mockResolvedValue({
+          principal: platformPrincipal,
+          impersonation: null,
+        }),
+      },
+      opsScope: {
+        listPractices: vi.fn().mockResolvedValue({
+          practices: [],
+          selfOrgId: 1,
+          selfOrgSlug: 'platform',
+          selfName: 'Platform',
+          canOwnNetworkScope: false,
+          operationalScopeOrgCount: 0,
+        }),
       },
     }),
   }

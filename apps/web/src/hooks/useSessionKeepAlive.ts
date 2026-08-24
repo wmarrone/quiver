@@ -1,6 +1,7 @@
 import { ApiError } from '@quiver/api-client'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
+import { clearAllClinicalPracticeStorage } from '@/lib/clinicalPracticeStorage'
 import { resetAllQueries } from '@/lib/resetAppState'
 import { DEFAULT_TOKEN_EXPIRES_IN_SECONDS, nextRefreshDelayMs } from '@/lib/sessionKeepAlive'
 import { useApiClient } from '@/providers/ApiClientProvider'
@@ -57,6 +58,7 @@ export function useSessionKeepAlive(enabled: boolean): void {
       } catch (e) {
         if (cancelled) return
         if (e instanceof ApiError && e.status === 401) {
+          clearAllClinicalPracticeStorage()
           await resetAllQueries(queryClient)
           return
         }

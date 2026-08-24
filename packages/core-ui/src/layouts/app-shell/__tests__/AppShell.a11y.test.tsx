@@ -53,7 +53,7 @@ describe('AppShell accessibility', () => {
     )
 
     expect(document.querySelector('[data-shell-tone="operator"]')).toBeTruthy()
-    expect(document.querySelector('[data-sidebar="content"]')).toHaveClass('pb-20')
+    expect(document.querySelector('[data-sidebar="content"]')).toHaveClass('pb-24')
   })
 
   it('does not mark the sidebar as operator by default', () => {
@@ -77,9 +77,10 @@ describe('AppShell accessibility', () => {
     )
 
     expect(document.querySelector('[data-shell-tone="operator"]')).toBeNull()
+    // Still clears the impersonation peeker when acting as a customer org.
+    expect(document.querySelector('[data-sidebar="content"]')).toHaveClass('pb-24')
   })
 })
-
 describe('SidebarMenuButton aria-current', () => {
   it('sets aria-current=page on active asChild links', () => {
     render(

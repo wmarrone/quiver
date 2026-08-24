@@ -364,7 +364,8 @@ export default function WorkflowAssignmentDetailRoute() {
                 <option value="">Select definition…</option>
                 {addableDefinitions.map((d) => (
                   <option key={`${d.slug}@${d.version}`} value={d.slug}>
-                    {d.title} ({d.slug})
+                    {d.title}
+                    {d.isPhi ? ', PHI' : ''}
                   </option>
                 ))}
               </select>

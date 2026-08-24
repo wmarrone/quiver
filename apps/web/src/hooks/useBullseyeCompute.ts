@@ -1,3 +1,7 @@
+import {
+  useClinicalPhiQueryEnabled,
+  useClinicalPracticeKey,
+} from '@/hooks/useClinicalPhiQueryEnabled'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
@@ -10,9 +14,11 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 export function useBullseyePreviewQuery(body: BullseyePreviewRequest | null, enabled: boolean) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
   return useQuery({
-    queryKey: ['bullseye', 'preview', xOrgContext, body],
-    enabled: enabled && body != null,
+    queryKey: ['bullseye', 'preview', xOrgContext, practiceKey, body],
+    enabled: enabled && phiEnabled && body != null,
     queryFn: () => client.bullseye.preview(body!, xOrgContext),
     staleTime: 30_000,
   })

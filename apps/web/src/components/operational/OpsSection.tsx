@@ -1,10 +1,6 @@
-import { OpsAttentionPanel } from '@/components/operational/OpsAttentionPanel'
-import type { AttentionItem } from '@/components/operational/opsSignals'
-import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@quiver/core-ui/components/ui/card'
@@ -24,27 +20,34 @@ export type OpsSectionHandle = {
 type OpsSectionProps = {
   id: string
   title: string
-  description?: string
   count?: number
-  stats?: ReactNode
-  previewItems?: AttentionItem[]
   actions?: ReactNode
-  /** When true, the manage-all collapsible starts open. */
+  /** When true, the collapsible starts open. */
   defaultOpen?: boolean
-  /** When false, children render in the section body (no Manage all). Default true. */
+  /** When false, children always render (no chevron / collapse). Default true. */
   collapsible?: boolean
   children?: ReactNode
   className?: string
+}
+
+function TitleBlock({ title, count }: { title: string; count?: number }) {
+  return (
+    <CardTitle className="text-base">
+      {title}
+      {count != null ? (
+        <span className="text-muted-foreground ml-2 text-sm font-normal tabular-nums">
+          ({count})
+        </span>
+      ) : null}
+    </CardTitle>
+  )
 }
 
 export const OpsSection = forwardRef<OpsSectionHandle, OpsSectionProps>(function OpsSection(
   {
     id,
     title,
-    description,
     count,
-    stats,
-    previewItems,
     actions,
     defaultOpen = false,
     collapsible = true,
@@ -63,57 +66,61 @@ export const OpsSection = forwardRef<OpsSectionHandle, OpsSectionProps>(function
     },
   }))
 
-  const hasManage = children != null
+  const hasBody = children != null
+
+  if (!collapsible || !hasBody) {
+    return (
+      <div ref={rootRef} id={id} className={cn('scroll-mt-4', className)}>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+            <TitleBlock title={title} count={count} />
+            {actions != null ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
+          </CardHeader>
+          {hasBody ? <CardContent>{children}</CardContent> : null}
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div ref={rootRef} id={id} className={cn('scroll-mt-4', className)}>
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
-          <div className="min-w-0 space-y-1">
-            <CardTitle className="text-base">
-              {title}
-              {count != null ? (
-                <span className="text-muted-foreground ml-2 text-sm font-normal tabular-nums">
-                  ({count})
-                </span>
-              ) : null}
-            </CardTitle>
-            {description != null ? <CardDescription>{description}</CardDescription> : null}
-          </div>
-          {actions != null ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {stats != null ? (
-            <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              {stats}
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <Card>
+          <CardHeader className="relative flex flex-row items-center gap-3 space-y-0 py-2">
+            {/*
+              One full-header hit target. Title + chevron are visual only
+              (pointer-events-none); actions sit above the trigger so Assign /
+              Upload remain real buttons and are not nested in the trigger.
+            */}
+            <CollapsibleTrigger
+              type="button"
+              className={cn(
+                'absolute inset-0 z-0 rounded-t-xl',
+                'hover:bg-muted/50',
+                'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
+              )}
+              aria-expanded={open}
+              aria-label={open ? `Collapse ${title}` : `Expand ${title}`}
+            />
+            <div className="relative z-10 flex min-w-0 flex-1 items-center pointer-events-none">
+              <TitleBlock title={title} count={count} />
             </div>
-          ) : null}
-
-          {previewItems != null && previewItems.length > 0 ? (
-            <OpsAttentionPanel items={previewItems} variant="compact" />
-          ) : null}
-
-          {hasManage ? (
-            collapsible ? (
-              <Collapsible open={open} onOpenChange={setOpen}>
-                <CollapsibleTrigger asChild>
-                  <Button type="button" variant="outline" size="sm" className="w-fit gap-1.5">
-                    {open ? 'Hide' : 'Manage all'}
-                    {count != null ? ` (${count})` : ''}
-                    <ChevronDown
-                      className={cn('size-3.5 transition-transform', open && 'rotate-180')}
-                      aria-hidden
-                    />
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="mt-4">{children}</CollapsibleContent>
-              </Collapsible>
-            ) : (
-              children
-            )
-          ) : null}
-        </CardContent>
-      </Card>
+            {actions != null ? (
+              <div className="relative z-10 flex shrink-0 flex-wrap gap-2">{actions}</div>
+            ) : null}
+            <ChevronDown
+              className={cn(
+                'text-muted-foreground relative z-10 size-4 shrink-0 transition-transform pointer-events-none',
+                open && 'rotate-180',
+              )}
+              aria-hidden
+            />
+          </CardHeader>
+          <CollapsibleContent>
+            <CardContent className="pt-0">{children}</CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
     </div>
   )
 })

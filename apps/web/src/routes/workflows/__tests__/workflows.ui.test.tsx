@@ -111,7 +111,15 @@ describe('workflows UI', () => {
     wrap(<WorkflowsAssignmentsRoute />)
 
     await user.type(screen.getByLabelText('Recipient name'), 'Jane Doe')
-    await user.selectOptions(screen.getByLabelText('Questionnaire definition'), 'intake-v1')
+    const definitionSelect = await screen.findByLabelText('Questionnaire definition')
+    await waitFor(() => {
+      const intakeOption = Array.from(definitionSelect.querySelectorAll('option')).find(
+        (o) => o.value === 'intake-v1',
+      )
+      expect(intakeOption?.textContent).toBe('Intake, PHI')
+      expect(intakeOption?.textContent).not.toContain('intake-v1')
+    })
+    await user.selectOptions(definitionSelect, 'intake-v1')
     await user.selectOptions(screen.getByLabelText('Verification policy'), 'knowledge_and_otp')
     await user.selectOptions(screen.getByLabelText('Subject patient'), 'patslug123456789012345')
     await user.click(screen.getByRole('button', { name: 'Create draft assignment' }))

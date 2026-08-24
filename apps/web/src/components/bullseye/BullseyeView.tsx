@@ -13,6 +13,7 @@ import {
 } from '@/components/bullseye/BullseyeConfigControls'
 import { toApiWeights } from '@/components/bullseye/bullseyeWeightUtils'
 import { BullseyePatientPicker } from '@/components/bullseye/BullseyePatientPicker'
+import { ClinicalPracticeGate } from '@/components/clinical/ClinicalPracticeGate'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { useArrowSpeechIndexComputeMutation } from '@/hooks/useArrowSpeechIndexCompute'
 import { useBullseyeComputeMutation, useBullseyePreviewQuery } from '@/hooks/useBullseyeCompute'
@@ -154,6 +155,7 @@ export function BullseyeView() {
     computeError instanceof ApiError ? computeError.title : 'Unable to compute bullseye score'
 
   return (
+    <ClinicalPracticeGate>
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -312,5 +314,6 @@ export function BullseyeView() {
         />
       ) : null}
     </div>
+    </ClinicalPracticeGate>
   )
 }

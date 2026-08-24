@@ -486,7 +486,7 @@ Returns the authenticated user's `principal` (per `SessionPrincipal` in [package
 
 The response includes `principal.canAccessPhi`. When the client sends optional header `X-Org-Context: <org-slug>`, the handler resolves cross-org access the same way as API middleware and sets `canAccessPhi` from the resulting grant (so the SPA can hide PHI navigation before calling `/api/*`). Without the header, `canAccessPhi` is `true` for the home org.
 
-**SPA wiring:** [`useSessionQuery`](../apps/web/src/hooks/useSession.ts) sends `X-Org-Context` when browsing `/admin/orgs/:slug/...` so hydrated `canAccessPhi` matches the effective org. PHI route trees are wrapped in [`RequirePhiAccess`](../apps/web/src/routes/RequirePhiAccess.tsx) (clinical review, Bullseye), and [`buildFeatureNavGroups`](../apps/web/src/shells/buildFeatureNavGroups.ts) hides PHI nav when `sessionCanAccessPhi` is false.
+**SPA wiring:** [`useSessionQuery`](../apps/web/src/hooks/useSession.ts) sends `X-Org-Context` only for operator `/admin/orgs/:slug/...` (`useAdminOrgContext`) so hydrated `canAccessPhi` matches that admin target. Customer clinical practice context does **not** rewrite the shell session. PHI route trees are wrapped in [`RequirePhiAccess`](../apps/web/src/routes/RequirePhiAccess.tsx) (clinical review, Bullseye), and [`buildFeatureNavGroups`](../apps/web/src/shells/buildFeatureNavGroups.ts) hides PHI nav when `sessionCanAccessPhi` is false.
 
 ### 5.4 `POST /auth/token/refresh`
 
@@ -557,13 +557,15 @@ The predicate is centralized in [isOperator](../apps/api/src/services/authz/oper
 
 ### 6.3 Controller-level scoping
 
-Controllers use `principal.effectiveOrgId` for "list mine / get mine / create here" queries:
+Controllers use `principal.effectiveOrgId` for "list mine / get mine / create here" queries **unless** a feature uses a broader resolver:
 
 - `GET /api/users` → `WHERE u.org_id = principal.effectiveOrgId` (then a **non-clinical** visibility filter — see below).
-- `GET /api/locations` → `WHERE l.org_id = principal.effectiveOrgId`, then `location_id IN` the granted set when `nonclinicalScope.kind === 'units'`.
+- `GET /api/locations` (and other IWMS portfolio lists) → `WHERE l.org_id IN` the org ids from [`resolveOpsScope`](../apps/api/src/services/operational/resolveOpsScope.ts) for the effective org (Network hat lists the whole portfolio). Practice-owned **creates** still bind `org_id` to a named practice via `ownerPracticeSlug` (or to `scope.self` when the hat is itself that practice). Controllers do **not** read `X-Org-Context` to pick the owner row.
 - `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
 
-This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data. When a platform admin sets `X-Org-Context: <other-slug>`, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Operator cross-org sessions are **unrestricted** at the operating-unit layer. A unit-scoped practice-group (or practice) home grant is intersected with the target org’s locations so downward drill-in cannot reveal sites outside the grant.
+This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data (or, for IWMS lists, their ops-scope). When a platform admin sets `X-Org-Context: <other-slug>`, or a **customer** Clinical Review / Bullseye Viewer sets it from the portfolio practice gate, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Operator cross-org sessions are **unrestricted** at the operating-unit layer. A unit-scoped practice-group (or practice) home grant is intersected with the target org’s locations so downward drill-in cannot reveal sites outside the grant.
+
+**Customer clinical practice gate.** On `/clinical-review/*` and `/bullseye` (not the simulator, not IWMS), a Network (or other non-practice) hat must select a reachable practice before PHI queries run. The SPA sends `X-Org-Context` for that practice only on those routes (`useOrgContext` + `ClinicalPracticeProvider`). Session / shell hydration uses **admin** URL context only (`useAdminOrgContext`) so the Network hat principal is not rewritten. Practice change calls `resetAllQueries` in the gate. Last practice is stored in `sessionStorage` keyed by user + hat and cleared on logout and hat switch (that user’s keys) and on 401 (every clinical-practice key in the tab). IWMS does **not** send the header (a global switch would collapse portfolio lists to one practice).
 
 **Non-clinical row filter.** Practice memberships carry an explicit operating-unit grant (`resolveNonclinicalScope`). IWMS, user admin, VCP planner actuals, Archimedes hydrate, and reporting hours consult `principal.nonclinicalScope`. Empty grant → `403 /problems/operating-unit-scope-required`. Writes to a location outside the set → **404**, not 403 (do not confirm the other unit’s sites). **CDR / charts / Bullseye / guest workflows stay practice-wide** and ignore this capability. `user_location` is not used as an access boundary.
 
@@ -961,7 +963,7 @@ These are factual gaps in the current implementation, not aspirational items.
 
 - **No audit-log read API.** The data is in `audit_log` and is queryable by SQL but no `GET /api/audit-logs` route exists yet. The four indexes are sized for the planned future surface.
 - **`GET /api/auth-domains` returns `[]`.** Per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface; a global list endpoint is reserved for future pagination.
-- **Cross-org context is URL-driven in the operator SPA.** `X-Org-Context` is honored by the API and audited on denial. Platform operators browsing `/admin/orgs/:slug/...` set the header via [`useOrgContext`](../apps/web/src/hooks/useOrgContext.ts) (including session hydration). There is no separate global “act as org” control outside that URL pattern and impersonation.
+- **Cross-org context senders.** `X-Org-Context` is honored by the API and audited on denial. Senders today: (1) platform operators browsing `/admin/orgs/:slug/...` (URL-driven; session hydration uses the same admin slug via `useAdminOrgContext`); (2) customer Clinical Review and Bullseye Viewer via the portfolio practice gate (`ClinicalPracticeProvider` → `useOrgContext`). There is **no** global customer act-as and **no** IWMS header — those surfaces keep the Network hat and use `ownerPracticeSlug` / `resolveOpsScope` instead. Impersonation remains separate.
 - **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.
 - **No retry on Cognito write failures.** A failed `CreateIdentityProvider` reverts the row to `verified` and audits `COGNITO_SYNC_FAILED`. The admin must call `POST /api/auth-domains/:slug/verify` again to retry.
 - **Per-relationship soft delete is only partial.** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record.

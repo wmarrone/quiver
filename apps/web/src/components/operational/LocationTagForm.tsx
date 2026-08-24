@@ -1,4 +1,7 @@
-import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
+import {
+  OwnerPracticePicker,
+  usePracticeOwnerAvailability,
+} from '@/components/operational/OwnerPracticePicker'
 import {
   useCreateLocationTagMutation,
   useUpdateLocationTagMutation,
@@ -6,7 +9,6 @@ import {
 import { PENDING_ACTION } from '@/lib/actionVerbs'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
-  CreateLocationTagRequest,
   LocationTagResponse,
   PatchLocationTagRequest,
 } from '@quiver/types'
@@ -53,14 +55,6 @@ function fromTag(tag: LocationTagResponse): FormInput {
   }
 }
 
-function toCreateBody(values: FormOutput): CreateLocationTagRequest {
-  const owner = values.ownerPracticeSlug?.trim()
-  return {
-    name: values.name,
-    ...(owner != null && owner.length > 0 ? { ownerPracticeSlug: owner } : {}),
-  }
-}
-
 function toPatchBody(values: FormOutput): PatchLocationTagRequest {
   return { name: values.name }
 }
@@ -75,6 +69,8 @@ export function LocationTagForm({
   const createMut = useCreateLocationTagMutation()
   const updateMut = useUpdateLocationTagMutation()
   const isEdit = tag != null
+  const ownerAvail = usePracticeOwnerAvailability(false)
+  const blockCreate = !isEdit && ownerAvail.noAttachableOwner
 
   const form = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(locationTagFormSchema) as Resolver<FormInput, unknown, FormOutput>,
@@ -91,7 +87,19 @@ export function LocationTagForm({
   async function onSubmit(values: FormOutput) {
     try {
       if (tag == null) {
-        const created = await createMut.mutateAsync(toCreateBody(values))
+        const owner = values.ownerPracticeSlug?.trim() ?? ''
+        if (owner.length === 0) {
+          form.setError('ownerPracticeSlug', {
+            type: 'manual',
+            message: 'Select the practice that owns this tag.',
+          })
+          toast.error('Select the practice that owns this tag.')
+          return
+        }
+        const created = await createMut.mutateAsync({
+          name: values.name,
+          ownerPracticeSlug: owner,
+        })
         toast.success('Location tag created.')
         onCreated?.(created)
       } else {
@@ -125,6 +133,7 @@ export function LocationTagForm({
               <OwnerPracticePicker
                 value={ownerPracticeSlug || undefined}
                 allowNetworkWide={false}
+                label="Practice"
                 disabled={pending}
                 onChange={({ practiceSlug }) => {
                   form.setValue(
@@ -135,6 +144,7 @@ export function LocationTagForm({
               />
             ) : null}
 
+            {blockCreate ? null : (
             <Controller
               name="name"
               control={form.control}
@@ -151,6 +161,7 @@ export function LocationTagForm({
                 </Field>
               )}
             />
+            )}
           </FieldGroup>
 
           <DialogFooter>
@@ -162,6 +173,7 @@ export function LocationTagForm({
             >
               Cancel
             </Button>
+            {blockCreate ? null : (
             <Button type="submit" disabled={pending}>
               {pending
                 ? isEdit
@@ -171,6 +183,7 @@ export function LocationTagForm({
                   ? 'Save changes'
                   : 'Create location tag'}
             </Button>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

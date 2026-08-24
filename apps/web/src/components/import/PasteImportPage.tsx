@@ -12,8 +12,10 @@ import type {
   RowActionChoice,
 } from '@/components/import/types'
 import { parseTsv } from '@/components/import/parseTsv'
-import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
-import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
+import {
+  OwnerPracticePicker,
+  usePracticeOwnerAvailability,
+} from '@/components/operational/OwnerPracticePicker'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { ApiError } from '@quiver/api-client'
@@ -133,9 +135,8 @@ export function PasteImportPage({
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const qc = useQueryClient()
-  const practicesQuery = useOpsScopePracticesQuery()
-  const practices = practicesQuery.data?.practices ?? []
-  const multiPractice = !practicesQuery.isLoading && practices.length > 1
+  const locationOwnerAvail = usePracticeOwnerAvailability(false)
+  const blockLocationImport = kind === 'locations' && locationOwnerAvail.noAttachableOwner
 
   const [step, setStep] = useState<WizardStep>('paste')
   const [pasteText, setPasteText] = useState('')
@@ -163,16 +164,17 @@ export function PasteImportPage({
     return fields.filter((f) => f.required && !mapped.has(f.key))
   }, [fields, mapping, lockedCategory])
 
+  // Locations always need a practice owner (picker lock-sets the single-practice case).
+  // Do not skip the owner requirement when practices.length === 1 — that hid Network bugs.
   const locationOwnerOk = useMemo(() => {
-    if (kind !== 'locations' || !multiPractice) return true
+    if (kind !== 'locations') return true
     if (ownerPracticeSlug != null && ownerPracticeSlug.length > 0) return true
     if (draftRows.length > 0 && rowsHavePracticeColumn(draftRows)) return true
-    // On map step, check mapped practice from current mapping preview if available
     return false
-  }, [kind, multiPractice, ownerPracticeSlug, draftRows])
+  }, [kind, ownerPracticeSlug, draftRows])
 
   const assertLocationOwner = (rows: Record<string, string>[]): string | null => {
-    if (kind !== 'locations' || !multiPractice) return null
+    if (kind !== 'locations') return null
     if (ownerPracticeSlug != null && ownerPracticeSlug.length > 0) return null
     if (rowsHavePracticeColumn(rows)) return null
     return 'Select a default owner practice (or map a Practice column).'
@@ -383,6 +385,17 @@ export function PasteImportPage({
         </Button>
       </div>
 
+      {step !== 'results' ? (
+        <OwnerPracticePicker
+          value={ownerPracticeSlug}
+          allowNetworkWide={false}
+          label="Default owner practice"
+          onChange={({ practiceSlug }) => setOwnerPracticeSlug(practiceSlug)}
+        />
+      ) : null}
+
+      {blockLocationImport ? null : (
+      <>
       <div className="text-muted-foreground flex flex-wrap gap-2 text-sm">
         {(['paste', 'map', 'review', 'results'] as WizardStep[]).map((s, i) => (
           <span key={s} className={step === s ? 'text-foreground font-medium' : undefined}>
@@ -392,14 +405,6 @@ export function PasteImportPage({
         ))}
       </div>
 
-      {step !== 'results' ? (
-        <OwnerPracticePicker
-          value={ownerPracticeSlug}
-          allowNetworkWide={false}
-          label="Default owner practice"
-          onChange={({ practiceSlug }) => setOwnerPracticeSlug(practiceSlug)}
-        />
-      ) : null}
 
       {error != null ? (
         <p className="text-destructive text-sm" role="alert">
@@ -579,6 +584,8 @@ export function PasteImportPage({
           </div>
         </div>
       ) : null}
+      </>
+      )}
 
       <CoworkSkillDownloadModal
         open={coworkOpen}

@@ -12,8 +12,9 @@ export function AppSidebar({ config, tone = 'default', ...props }: AppSidebarPro
   return (
     <Sidebar collapsible="icon" tone={tone} {...props}>
       <SidebarContent
-        // Clear the fixed Impersonate / PHI peeker that sits on the lower-left rail.
-        className={tone === 'operator' ? 'pb-20 scroll-pb-20' : undefined}
+        // Clear the fixed bottom-left Impersonate button / impersonation PHI peeker
+        // (operator shell and any shell while impersonating or PHI-elevated).
+        className="pb-24 scroll-pb-24"
       >
         <nav aria-label="Primary">
           <NavGroups groups={config.navGroups} />

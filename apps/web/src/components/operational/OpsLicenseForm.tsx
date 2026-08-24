@@ -2,6 +2,7 @@ import { ContactSelect } from '@/components/operational/ContactSelect'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
 import {
   AppliesToPracticesPicker,
+  isExplicitOwnerChosen,
   OwnerPracticePicker,
 } from '@/components/operational/OwnerPracticePicker'
 import { useLocationsList } from '@/hooks/useLocations'
@@ -230,6 +231,15 @@ export function OpsLicenseForm({
   async function onSubmit(values: FormValues) {
     try {
       if (license == null) {
+        if (
+          !isExplicitOwnerChosen({
+            networkWide: values.scope === 'network',
+            ownerPracticeSlug: values.ownerPracticeSlug,
+          })
+        ) {
+          toast.error('Select a practice owner, or choose Network-wide.')
+          return
+        }
         const body = toCreateBody(values)
         if (body == null) {
           toast.error('Scope, license type, and license number are required.')

@@ -1,10 +1,11 @@
 import express from 'express'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import { generateSlug, ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
+import { generateSlug, ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
+import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
@@ -16,6 +17,8 @@ const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
 
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+const portfolioContext = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 
 function makeTestApp(getPrincipal: () => Principal | undefined) {
   const app = express()
@@ -177,5 +180,43 @@ describeOrSkip('locations API enhancements (set QUIVER_INTEGRATION_DB=1)', () =>
       .post('/api/locations')
       .send({ name: 'Too many rooms', type: 'physical', treatmentRoomCount: 1000 })
       .expect(400)
+  })
+
+  it('Network create without ownerPracticeSlug is 400; reachable practice is 201 on that practice', async () => {
+    const network = await makeOrg('Loc Net Owner')
+    network.type = networkType
+    network.isHipaaCe = false
+    await AppDataSource.getRepository(Org).save(network)
+    await enableLocationsFeature(network.id)
+
+    const practice = await makeOrg('Loc Net Practice')
+    const rel = new OrgRelationship()
+    rel.sourceOrgId = network.id
+    rel.targetOrgId = practice.id
+    rel.context = portfolioContext
+    rel.isHipaaBa = false
+    rel.deactivatedAt = null
+    rel.metadata = null
+    await AppDataSource.getRepository(OrgRelationship).save(rel)
+
+    const user = await makeUser(network)
+    principal = adminPrincipal(user.id, network)
+    const app = makeTestApp(() => principal)
+
+    const denied = await request(app).post('/api/locations').send({
+      name: 'Orphan site',
+      type: 'physical',
+    })
+    expect(denied.status).toBe(400)
+    expect(String(denied.body.detail ?? denied.body.title ?? '')).toMatch(/owned by a practice/i)
+
+    const created = await request(app).post('/api/locations').send({
+      name: 'Hub site',
+      type: 'physical',
+      ownerPracticeSlug: practice.slug,
+    })
+    expect(created.status).toBe(201)
+    expect(created.body.orgId).toBe(practice.id)
+    expect(created.body.ownerOrgSlug).toBe(practice.slug)
   })
 })

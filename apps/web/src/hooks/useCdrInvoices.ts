@@ -1,4 +1,8 @@
 import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
+import {
+  useClinicalPhiQueryEnabled,
+  useClinicalPracticeKey,
+} from '@/hooks/useClinicalPhiQueryEnabled'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CdrInvoicesListQuery, CdrLineItemsListQuery } from '@quiver/api-client'
@@ -12,8 +16,10 @@ export function useCdrInvoices(query: CdrInvoicesInfiniteQuery) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
   return useInfiniteQuery({
-    queryKey: ['cdrInvoices', { ...query, xOrgContext: xOrgContext ?? null, orgSlug }],
+    queryKey: ['cdrInvoices', { ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey }],
     queryFn: ({ pageParam }) =>
       client.cdr.listInvoices(
         { ...query, ...(pageParam != null ? { cursor: pageParam } : {}) },
@@ -21,6 +27,7 @@ export function useCdrInvoices(query: CdrInvoicesInfiniteQuery) {
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: phiEnabled,
   })
 }
 
@@ -28,10 +35,12 @@ export function useCdrInvoice(slug: string | undefined) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
   return useQuery({
-    queryKey: ['cdrInvoice', slug, xOrgContext ?? null, orgSlug],
+    queryKey: ['cdrInvoice', slug, xOrgContext ?? null, orgSlug, practiceKey],
     queryFn: () => client.cdr.getInvoice(slug!, xOrgContext),
-    enabled: slug != null && slug.length > 0,
+    enabled: phiEnabled && slug != null && slug.length > 0,
   })
 }
 
@@ -40,8 +49,10 @@ export function useCdrLineItems(query: CdrLineItemsInfiniteQuery) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
   return useInfiniteQuery({
-    queryKey: ['cdrLineItems', { ...query, xOrgContext: xOrgContext ?? null, orgSlug }],
+    queryKey: ['cdrLineItems', { ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey }],
     queryFn: ({ pageParam }) =>
       client.cdr.listLineItems(
         { ...query, ...(pageParam != null ? { cursor: pageParam } : {}) },
@@ -49,5 +60,6 @@ export function useCdrLineItems(query: CdrLineItemsInfiniteQuery) {
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: phiEnabled,
   })
 }

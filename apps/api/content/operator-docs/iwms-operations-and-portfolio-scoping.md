@@ -153,8 +153,8 @@ Contracts, licenses, equipment, and locations list across the effective org **an
 
 The portfolio shell exposes facilities-manager dashboards (client-derived signals from the unpaginated list endpoints — no extra APIs):
 
-- **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes locations, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, expandable Locations / Contracts / Licenses / Equipment / Documents sections, collapsed Practice profile).
-- **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped sections.
+- **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes locations, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, and collapsible-header sections for Locations / Contracts / Licenses / Equipment / Documents / Practice profile — the header toggles the section; the body is the management table or form).
+- **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped collapsible-header sections. Operating-unit detail (`/operational/operating-units/:slug`) uses the same pattern; its Locations / Members section stays always expanded.
 
 Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses), and **needs assignment** for locations with no operating unit (including harvest-created locations). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
@@ -166,6 +166,17 @@ On create/edit, a leading **Owner** control offers:
 - Choosing a practice authors a **practice-owned** location/practice-scoped row (`org_id` = that practice), as if staff were acting inside that practice.
 - Choosing **Network-wide** authors a **network-scoped** row (`scope = network`, `org_id` = the Network) with optional applies-to-practices.
 - **Locations** never use Network-wide ownership; create requires a practice owner (`ownerPracticeSlug` when the session is a Network).
+
+The Owner control is **never hidden** for a Network / Support Service / multi-practice session:
+
+- **Zero practices** — empty copy (nothing to attach the record to); do not render the rest of the create form (name, address, submit).
+- **One practice** — locked field showing that practice’s **name**, and the create POST sends that practice’s slug (never the Network slug).
+- **Many practices** — required select, empty until chosen.
+- **Network-wide** (contracts, licenses, equipment) is only sent when the user **chooses** that option. An empty owner does not fall through to the Network hat.
+
+Do **not** prefill `ownerPracticeSlug` from `principal.orgSlug` when the hat is a Network (a single-practice portfolio still has `operationalScopeOrgCount === 1` but `orgSlug` is the Network). Auto-select only a reachable **practice** slug from `/api/ops-scope/practices`.
+
+**Location create field order:** Practice (Owner) → Operating unit (leaf units of that practice; enabled after practice; Unassigned allowed) → Name, address, and the rest.
 
 Cross-org writes into a practice from a **Network** require **full** access along the portfolio / holding path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
 

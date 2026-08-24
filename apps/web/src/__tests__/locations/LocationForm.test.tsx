@@ -57,7 +57,12 @@ const existing: LocationResponse = {
 const server = setupServer(
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
-      practices: [{ slug: 'org', name: 'Test Org', type: 2 }],
+      practices: [
+        { orgId: 1, orgSlug: 'org', name: 'Test Org', isSelf: true },
+      ],
+      selfOrgId: 1,
+      selfOrgSlug: 'org',
+      selfName: 'Test Org',
       canOwnNetworkScope: false,
       operationalScopeOrgCount: 1,
     }),
@@ -71,6 +76,8 @@ const server = setupServer(
         id: 9,
         slug: 'new-loc',
         orgId: 1,
+        ownerOrgSlug: 'org',
+        ownerName: 'Test Org',
         name: (postBody as { name: string }).name,
         type: (postBody as { type: string }).type,
         addressLine1: null,
@@ -147,7 +154,11 @@ describe('LocationForm', () => {
     await user.click(screen.getByRole('radio', { name: /^physical$/i }))
     await user.click(screen.getByRole('button', { name: /create location/i }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(postBody).toMatchObject({ name: 'North clinic', type: 'physical' })
+    expect(postBody).toMatchObject({
+      name: 'North clinic',
+      type: 'physical',
+      ownerPracticeSlug: 'org',
+    })
   })
 
   it('edits name on existing location', async () => {
@@ -212,7 +223,11 @@ describe('LocationForm', () => {
     await user.type(screen.getByLabelText(/name/i), 'Hub site')
     await user.click(screen.getByRole('button', { name: /create location/i }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(postBody).toMatchObject({ name: 'Hub site', type: 'physical' })
+    expect(postBody).toMatchObject({
+      name: 'Hub site',
+      type: 'physical',
+      ownerPracticeSlug: 'org',
+    })
     expect(postBody).not.toHaveProperty('hours')
     expect(postBody).not.toHaveProperty('openedOn')
     expect(postBody).not.toHaveProperty('timeZone')

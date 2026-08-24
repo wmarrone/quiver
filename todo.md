@@ -65,11 +65,21 @@ Org-backed Actual metrics that still show "—" after hydration. (No lever is st
 
 - [ ] SII-based delta weighting — proprietary algorithm in briefs; not in v1 code
 
+## Portfolio work surface (Network hat vs practice data)
+
+Diagnosis and IWMS + clinical fix: [plan](.cursor/plans/portfolio_work_surface_d564f9c3.plan.md). Hat stays Network. IWMS lists stay aggregated from the hat. Practice-owned writes name a child. Clinical sends `X-Org-Context` to **one** practice. Do not set that header globally (it would collapse IWMS portfolio lists).
+
+- [x] **IWMS + clinical** — shipped [plan](.cursor/plans/portfolio_work_surface_d564f9c3.plan.md). Owner picker always visible (zero practices: empty copy, no fake form; one: locked name; many: required select). Location create is Practice → OU → Name. Equipment / contracts / licenses do **not** Network-own unless the user chose Network-wide. Customer clinical practice gate on Clinical Review + Bullseye only (`sessionStorage` keyed by user+hat; cleared on logout, hat-switch, and 401; `resetAllQueries` on practice change including reconcile when the selected slug actually changes; PHI hooks `enabled` + practice in the query key).
+- [ ] **Users / Staff — next same-shaped hole.** `POST /api/users` (and staff create, when it ships) bind `org_id` to `effectiveOrgId`. A Network HR user inviting clinic staff creates a **Network member**, not practice staff. Corporate staff on the Network is the valid exception. Honor this in [staff & employment](.cursor/plans/staff_and_employment_module_a2d533fd.plan.md) (`resolveOpsWriteTarget` + practice owner; do not treat the IWMS/clinical plan as having fixed invites).
+- [ ] **Portfolio clinical union** — patients/invoices across PHI-reachable practices, row tagged with practice, no identity merge across EHRs. Pick-a-practice ships first; this is a follow-up.
+- [ ] **VCP / Archimedes portfolio work surface** — second effort. Aggregation is not the same as IWMS lists or clinical drill-in.
+- [ ] **Same-shaped CDR holes not on Clinical Review / Bullseye.** Fee-mapping admin, appointment-type mapping, and workflow patient pickers still query CDR as the Network hat (no practice gate, no customer `X-Org-Context`). Do not “fix” them by sending the header globally — give each surface its own practice context or wait for union. The clinical gate’s blast radius stays those two routes.
+
 ## Identity and authentication
 
 - [ ] Audit-log read API (`GET /api/audit-logs`)
 - [ ] Global `GET /api/auth-domains` (per-org route exists)
-- [ ] SPA UI for `X-Org-Context` org switching
+- [x] Customer `X-Org-Context` — **Clinical Review + Bullseye only** (first customer use of the header). Not a global act-as. Not IWMS. Operator `/admin/orgs/:slug` unchanged. See [portfolio work surface](.cursor/plans/portfolio_work_surface_d564f9c3.plan.md). **Do not reopen this as “put the header on every request.”** Shipped constraints (re-derive from the plan, not this checkbox): last-practice `sessionStorage` is user+hat and is cleared on logout, hat-switch, **and 401**; leftover `?practice=` / storage slugs are dropped if not reachable; the gate calls `resetAllQueries` on selected-practice change (picker and reconcile-away-from-a-prior-slug); portfolio PHI hooks stay `enabled: false` until a reachable practice is selected **and** that practice is in the query key. Do not expand CDR to `resolveOpsScope` `IN`.
 - [ ] Background Cognito sync queue / scheduled reconciler
 - [ ] Retry UX for failed Cognito IdP writes
 - [ ] Per-relationship soft delete for org relationships

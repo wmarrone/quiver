@@ -2,6 +2,7 @@ import { ContactSelect } from '@/components/operational/ContactSelect'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
 import {
   AppliesToPracticesPicker,
+  isExplicitOwnerChosen,
   OwnerPracticePicker,
 } from '@/components/operational/OwnerPracticePicker'
 import { VendorSelect } from '@/components/operational/VendorSelect'
@@ -290,6 +291,15 @@ export function VendorContractForm({
 
     try {
       if (contract == null) {
+        if (
+          !isExplicitOwnerChosen({
+            networkWide: values.scope === 'network',
+            ownerPracticeSlug: values.ownerPracticeSlug,
+          })
+        ) {
+          toast.error('Select a practice owner, or choose Network-wide.')
+          return
+        }
         const body = toCreateBody(values, amount.cents)
         if (body == null) {
           toast.error('Scope, vendor, and contract type are required.')

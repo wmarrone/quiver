@@ -32,10 +32,12 @@ export default function OperationalLocationsRoute() {
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">
-        <OperationalLocationsDashboard
-          hideOwnerLink={singlePractice}
-          initialOwnerPracticeSlug={singlePractice ? principal.orgSlug : undefined}
-        />
+        {/*
+          Do not prefill owner from principal.orgSlug — for a Network with one
+          portfolio practice that slug is the Network, not the practice.
+          OwnerPracticePicker lock-sets the reachable practice slug from ops-scope.
+        */}
+        <OperationalLocationsDashboard hideOwnerLink={singlePractice} />
       </div>
     </div>
   )

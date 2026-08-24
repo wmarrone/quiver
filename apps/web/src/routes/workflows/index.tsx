@@ -122,8 +122,8 @@ export default function WorkflowsAssignmentsRoute() {
           >
             {definitionOptions.map((d) => (
               <option key={`${d.slug}@${d.version}`} value={d.slug}>
-                {d.title} ({d.slug}
-                {d.isPhi ? ', PHI' : ''})
+                {d.title}
+                {d.isPhi ? ', PHI' : ''}
               </option>
             ))}
           </select>

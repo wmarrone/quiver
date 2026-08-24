@@ -1177,7 +1177,7 @@ function RelatedRow({
             <SelectContent>
               {options.map((o) => (
                 <SelectItem key={o.slug} value={o.slug}>
-                  {o.name} ({o.slug})
+                  {o.name}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1277,7 +1277,6 @@ function ReviewStep({
         <p className="text-muted-foreground">
           {typeName}
           {org.isPracticeGroup ? ' · practice group' : ''}
-          {org.slug ? ` · ${org.slug}` : ''}
         </p>
         <p className="text-muted-foreground mt-1">
           Access: {families.clinical ? 'Clinical' : null}

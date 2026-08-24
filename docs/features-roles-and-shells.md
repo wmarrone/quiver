@@ -114,7 +114,7 @@ Not every reason is enforcing:
 - **Enforcing** (`granted = false`): `not-granted`, `phi-restricted`, `org-type-not-applicable`. Route guards 403 on these.
 - **Advisory** (`visible = false`, `granted = true`): `scope-none`, `no-operational-scope`. Nav hides the item so a user with no locations or units can still create the first one.
 
-Networks may hold clinical grants (`cdr.clinical-review.read`, `bullseye.viewer`). `bullseye.simulator` stays platform-only. Support Service clinical still requires a HIPAA BA on every outgoing Support Service edge. There is **no parent “app”** gate.
+Networks may hold clinical grants (`cdr.clinical-review.read`, `bullseye.viewer`). `bullseye.simulator` stays platform-only. Support Service clinical still requires a HIPAA BA on every outgoing Support Service edge. There is **no parent “app”** gate. Regular Networks get Clinical nav when those grants are on, but CDR/Bullseye lists stay empty until the user selects a **practice** on the clinical practice gate (patients live on practices; the Network hat is not a clinic). Grants stay on the Network.
 
 ### 5.4 Platform operators and impersonation
 
@@ -167,7 +167,7 @@ Use **Impersonate user**, pick the org and user, then work in the **Practice** o
 Turn the key on in that org’s grant grid (or apply the template if every org of that type should get it). Clinical access also requires a HIPAA BA on every outgoing Support Service edge (and at least one client).
 
 **A network admin cannot see Clinical after opening a practice.**  
-Capability comes from the **Network** org’s checklist, not the practice’s. Grant `cdr.clinical-review.read` and/or `bullseye.viewer` on the Network (or apply the Network template). The simulator stays platform-only. If the grant is on but PHI is restricted, the decision reason is `phi-restricted`.
+Capability comes from the **Network** org’s checklist, not the practice’s. Grant `cdr.clinical-review.read` and/or `bullseye.viewer` on the Network (or apply the Network template). The simulator stays platform-only. If the grant is on but PHI is restricted, the decision reason is `phi-restricted`. With the grant on, Clinical Review / Bullseye still require selecting a reachable practice (portfolio practice gate / `X-Org-Context`); empty copy is “Select a practice…”, not “run EHR sync.”
 
 ---
 

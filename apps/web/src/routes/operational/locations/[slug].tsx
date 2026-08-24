@@ -12,7 +12,6 @@ import {
   type AttentionItem,
   type AttentionSection,
 } from '@/components/operational/opsSignals'
-import { formatUsdCompactFromCents } from '@/lib/format'
 import { useDocumentsForHost } from '@/hooks/useDocuments'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationGet, useLocationsList } from '@/hooks/useLocations'
@@ -136,15 +135,6 @@ export default function OperationalLocationDetailRoute() {
 
   const loading = contractsQuery.isLoading || licensesQuery.isLoading || equipmentQuery.isLoading
 
-  const contractPreview = signals.attention.filter((a) => a.section === 'contracts')
-  const licensePreview = signals.attention.filter((a) => a.section === 'licenses')
-  const equipmentPreview = signals.attention.filter((a) => a.section === 'equipment')
-  const autoRenewCount = input.contracts.filter(
-    (c) =>
-      c.deactivatedAt == null &&
-      c.autoRenew &&
-      (c.locationSlug === loc.slug || c.appliesToLocationSlugs.includes(loc.slug)),
-  ).length
   const documents = docsQuery.data ?? []
 
   return (
@@ -255,23 +245,7 @@ export default function OperationalLocationDetailRoute() {
         ref={contractsSectionRef}
         id="section-contracts"
         title="Contracts"
-        description="Vendor agreements that apply to this location."
         count={signals.counts.contracts}
-        stats={
-          <>
-            <span>
-              Run-rate{' '}
-              <span className="text-foreground font-medium tabular-nums">
-                {formatUsdCompactFromCents(signals.annualSpendCents)}
-              </span>
-              /yr
-            </span>
-            <span>{signals.expiring.contracts90} ending in 90d</span>
-            <span>{signals.expiring.noticeWindows30} notice windows in 30d</span>
-            <span>{autoRenewCount} auto-renew</span>
-          </>
-        }
-        previewItems={contractPreview}
       >
         <VendorContractList context={context} />
       </OpsSection>
@@ -280,17 +254,7 @@ export default function OperationalLocationDetailRoute() {
         ref={licensesSectionRef}
         id="section-licenses"
         title="Licenses"
-        description="Licenses that apply to this location."
         count={signals.counts.licenses}
-        stats={
-          <>
-            <span>
-              {licensePreview.filter((i) => i.severity === 'critical').length} expired / critical
-            </span>
-            <span>{signals.expiring.licenses90} within 90d</span>
-          </>
-        }
-        previewItems={licensePreview}
       >
         <OpsLicenseList context={context} />
       </OpsSection>
@@ -299,21 +263,7 @@ export default function OperationalLocationDetailRoute() {
         ref={equipmentSectionRef}
         id="section-equipment"
         title="Equipment"
-        description="Assets assigned to this location."
         count={signals.counts.equipment}
-        stats={
-          <>
-            <span>
-              Value{' '}
-              <span className="text-foreground font-medium tabular-nums">
-                {formatUsdCompactFromCents(signals.assetValueCents)}
-              </span>
-            </span>
-            <span>{signals.equipmentReadiness.calibrationOverdue} cal overdue</span>
-            <span>{signals.equipmentReadiness.warranty90} warranty 90d</span>
-          </>
-        }
-        previewItems={equipmentPreview}
       >
         <EquipmentManagementView context={context} embedded />
       </OpsSection>
@@ -321,7 +271,6 @@ export default function OperationalLocationDetailRoute() {
       <OpsSection
         id="section-documents"
         title="Documents"
-        description="Files attached to this location."
         count={documents.length}
         actions={
           <Button type="button" size="sm" onClick={() => setDocsOpen(true)}>
