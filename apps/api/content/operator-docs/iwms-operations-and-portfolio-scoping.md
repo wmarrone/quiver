@@ -167,6 +167,17 @@ On create/edit, a leading **Owner** control offers:
 - Choosing **Network-wide** authors a **network-scoped** row (`scope = network`, `org_id` = the Network) with optional applies-to-practices.
 - **Locations** never use Network-wide ownership; create requires a practice owner (`ownerPracticeSlug` when the session is a Network).
 
+The Owner control is **never hidden** for a Network / Support Service / multi-practice session:
+
+- **Zero practices** — empty copy (nothing to attach the record to); do not render the rest of the create form (name, address, submit).
+- **One practice** — locked field showing that practice’s **name**, and the create POST sends that practice’s slug (never the Network slug).
+- **Many practices** — required select, empty until chosen.
+- **Network-wide** (contracts, licenses, equipment) is only sent when the user **chooses** that option. An empty owner does not fall through to the Network hat.
+
+Do **not** prefill `ownerPracticeSlug` from `principal.orgSlug` when the hat is a Network (a single-practice portfolio still has `operationalScopeOrgCount === 1` but `orgSlug` is the Network). Auto-select only a reachable **practice** slug from `/api/ops-scope/practices`.
+
+**Location create field order:** Practice (Owner) → Operating unit (leaf units of that practice; enabled after practice; Unassigned allowed) → Name, address, and the rest.
+
 Cross-org writes into a practice from a **Network** require **full** access along the portfolio / holding path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
 
 ### Support Service partners

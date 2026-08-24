@@ -1,5 +1,7 @@
 import { ActAsUserDialog } from '@/components/impersonation/ActAsUserDialog'
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
+import { clearClinicalPracticeOnSessionTeardown } from '@/hooks/clinicalPracticeContext'
+import { ClinicalPracticeProvider } from '@/hooks/clinicalPracticeContext'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
 import { useOrg } from '@/hooks/useOrg'
@@ -147,10 +149,11 @@ export function ShellSelector() {
   }, [pageTitle])
 
   const onSignOut = useCallback(async () => {
+    clearClinicalPracticeOnSessionTeardown(principal?.slug)
     await client.auth.logout()
     await resetAllQueries(qc)
     window.location.assign('/auth/initiate')
-  }, [client, qc])
+  }, [client, qc, principal?.slug])
 
   if (sessionLoading || principal == null) {
     return (
@@ -171,7 +174,7 @@ export function ShellSelector() {
   }
 
   return (
-    <>
+    <ClinicalPracticeProvider>
       <ImpersonationBanner
         impersonation={impersonation}
         orgName={activeOrgName}
@@ -207,6 +210,6 @@ export function ShellSelector() {
         orgSwitcher={orgSwitcher}
         tone={shell === 'operator' ? 'operator' : 'default'}
       />
-    </>
+    </ClinicalPracticeProvider>
   )
 }

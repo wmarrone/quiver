@@ -1,4 +1,7 @@
-import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
+import {
+  OwnerPracticePicker,
+  usePracticeOwnerAvailability,
+} from '@/components/operational/OwnerPracticePicker'
 import {
   useCreateOperatingUnitMutation,
   useUpdateOperatingUnitMutation,
@@ -111,6 +114,17 @@ export function OperatingUnitForm({
   async function onSubmit(values: FormOutput) {
     try {
       if (unit == null) {
+        const owner = values.ownerPracticeSlug?.trim() ?? ''
+        // Practice-group Networks may own group units (omit ownerPracticeSlug = This practice group).
+        // Leaf units and non-group Networks must name a practice.
+        if (!isPracticeGroup && owner.length === 0) {
+          form.setError('ownerPracticeSlug', {
+            type: 'manual',
+            message: 'Select the practice that owns this operating unit.',
+          })
+          toast.error('Select the practice that owns this operating unit.')
+          return
+        }
         const created = await createMut.mutateAsync(toCreateBody(values))
         toast.success('Operating unit created.')
         onCreated?.(created)
@@ -127,6 +141,8 @@ export function OperatingUnitForm({
   }
 
   const pending = createMut.isPending || updateMut.isPending
+  const ownerAvail = usePracticeOwnerAvailability(isPracticeGroup)
+  const blockCreate = !isEdit && ownerAvail.noAttachableOwner
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -167,6 +183,8 @@ export function OperatingUnitForm({
               />
             ) : null}
 
+            {blockCreate ? null : (
+            <>
             <Controller
               name="name"
               control={form.control}
@@ -204,6 +222,8 @@ export function OperatingUnitForm({
                 </Field>
               )}
             />
+            </>
+            )}
           </FieldGroup>
 
           <DialogFooter>
@@ -215,6 +235,7 @@ export function OperatingUnitForm({
             >
               Cancel
             </Button>
+            {blockCreate ? null : (
             <Button type="submit" disabled={pending}>
               {pending
                 ? isEdit
@@ -224,6 +245,7 @@ export function OperatingUnitForm({
                   ? 'Save changes'
                   : 'Create operating unit'}
             </Button>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

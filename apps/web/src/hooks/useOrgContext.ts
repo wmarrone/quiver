@@ -1,16 +1,11 @@
+import { useClinicalPracticeOptional } from '@/hooks/clinicalPracticeContext'
 import { useLocation, useParams } from 'react-router-dom'
 
 /**
- * Resolves `X-Org-Context` for API calls.
- *
- * Platform operators get context from the URL when browsing `/admin/orgs/:slug/...`.
- * Customer users use their session active org (no header). To operate as another
- * customer, platform staff impersonate a user and may switch that user's Working as
- * hats; there is no global operator act-as-org control outside impersonation / URL context.
- *
- * Does **not** treat `/admin/users/:slug` or other `:slug` routes as org context.
+ * Operator `/admin/orgs/:slug/...` only — drives session and admin data.
+ * Customer clinical practice context must not rewrite the shell hat principal.
  */
-export function useOrgContext(): { xOrgContext: string | undefined } {
+export function useAdminOrgContext(): { xOrgContext: string | undefined } {
   const location = useLocation()
   const { slug } = useParams<{ slug?: string }>()
 
@@ -24,6 +19,32 @@ export function useOrgContext(): { xOrgContext: string | undefined } {
 
   if (slug != null && slug.length > 0 && location.pathname.startsWith('/admin/orgs/')) {
     return { xOrgContext: decodeURIComponent(slug) }
+  }
+
+  return { xOrgContext: undefined }
+}
+
+/**
+ * Resolves `X-Org-Context` for API calls.
+ *
+ * - Platform operators: URL when browsing `/admin/orgs/:slug/...`
+ * - Customer clinical (Clinical Review / Bullseye Viewer): portfolio practice gate
+ *   (`ClinicalPracticeProvider`) — first customer use of the header; not global
+ * - Everyone else: session active org (no header)
+ *
+ * Prefer {@link useAdminOrgContext} for session/shell so clinical practice does not
+ * change the hat principal.
+ */
+export function useOrgContext(): { xOrgContext: string | undefined } {
+  const admin = useAdminOrgContext()
+  const clinical = useClinicalPracticeOptional()
+
+  if (admin.xOrgContext != null && admin.xOrgContext.length > 0) {
+    return { xOrgContext: admin.xOrgContext }
+  }
+
+  if (clinical?.customerClinicalXOrg != null && clinical.customerClinicalXOrg.length > 0) {
+    return { xOrgContext: clinical.customerClinicalXOrg }
   }
 
   return { xOrgContext: undefined }

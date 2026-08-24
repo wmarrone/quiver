@@ -1,4 +1,8 @@
 import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
+import {
+  useClinicalPhiQueryEnabled,
+  useClinicalPracticeKey,
+} from '@/hooks/useClinicalPhiQueryEnabled'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CdrPaymentsListQuery } from '@quiver/api-client'
@@ -11,8 +15,10 @@ export function useCdrPayments(query: CdrPaymentsInfiniteQuery) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
   return useInfiniteQuery({
-    queryKey: ['cdrPayments', { ...query, xOrgContext: xOrgContext ?? null, orgSlug }],
+    queryKey: ['cdrPayments', { ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey }],
     queryFn: ({ pageParam }) =>
       client.cdr.listPayments(
         { ...query, ...(pageParam != null ? { cursor: pageParam } : {}) },
@@ -20,6 +26,7 @@ export function useCdrPayments(query: CdrPaymentsInfiniteQuery) {
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: phiEnabled,
   })
 }
 
@@ -27,9 +34,11 @@ export function useCdrPayment(slug: string | undefined) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
   return useQuery({
-    queryKey: ['cdrPayment', slug, xOrgContext ?? null, orgSlug],
+    queryKey: ['cdrPayment', slug, xOrgContext ?? null, orgSlug, practiceKey],
     queryFn: () => client.cdr.getPayment(slug!, xOrgContext),
-    enabled: slug != null && slug.length > 0,
+    enabled: phiEnabled && slug != null && slug.length > 0,
   })
 }

@@ -80,7 +80,7 @@ Use this as the spine; extend rather than replace.
 | Multi-EHR one business          | Network + `is_practice_group`                                               | [Org.ts](../apps/api/src/entities/Org.ts), ops guide §2.3                                                                                            |
 | Product surfacing               | Features + shells (operator / practice / portfolio)                         | [features-roles-and-shells.md](features-roles-and-shells.md)                                                                                         |
 | Product registry                | `a:ClinicalSuite`, `a:BusinessSuite`, `a:IWMS`                              | [registry/apps.md](registry/apps.md)                                                                                                                 |
-| Cross-org act-as                | `X-Org-Context` (API); SPA sets header from `/admin/orgs/:slug/...`         | Architecture §12 known limitations                                                                                                                   |
+| Cross-org act-as                | `X-Org-Context` (API); SPA: operator `/admin/orgs/:slug/...` + customer clinical practice gate | Architecture §6.3 / §12                                                                                                                               |
 
 **Allowed relationship pairings (enforced):**
 
@@ -262,6 +262,8 @@ Board / registry products already split Clinical Suite vs Business Suite (+ IWMS
 Prefer a **derived** `productFamilyForFeature()` helper over adding a stored `productFamily` field to each catalog entry. A stored field is a **third parallel taxonomy** that will drift from `navSection` on every new feature; deriving it keeps one source of truth. Add a stored override **only** if a feature ever needs a family that differs from its nav category (none does today: CDR review is clinical; IWMS/facilities is operational → business; dashboards are financial → business).
 
 Keep families as a **grouping for the Feature Access admin UI + a lens for seeding defaults**, not a new gate—access stays features-only. Defaults become thinkable as **org type × family** (practices: both; investors: business-read; support partners: business subset). Shells still frame the UI.
+
+Regular **Networks** may receive Clinical nav when `cdr.clinical-review.read` / `bullseye.viewer` are granted, but they do **not** own CDR rows — patients stay on member practices; Network users pick a practice context to read clinical data.
 
 IWMS sits under business tooling for Feature Access, with nav under Operational (facilities / equipment)—consistent with [registry/apps.md](registry/apps.md) and current `NAV_SECTIONS`.
 
@@ -561,4 +563,5 @@ Phases 5–6 can proceed in parallel with 3–4 once org-graph literacy (0–1) 
 | 2026-08-14 | List-launched org create has no upward parent. Children are created from the parent org (Overview / Relationships / Network) via `parentOrgSlug`. |
 | 2026-08-17 | §9.2: Support Service IWMS access is implemented (`resolveOpsScope` follows SS edges; writes need any grant, not `full`). |
 | 2026-08-17 | Practice-group operating units: group units on `is_practice_group` Networks compose leaf units across member EHRs. Waterloo-across-EHRs is a group unit + Network hat, not a shadow Network. |
-| 2026-08-17 | Group-unit membership cascade on portfolio/holding remove and practice deactivate (lossy on reactivate). Practice-group flip-on backfills `nonclinical_scope`. Support Service clinical nav on the portfolio shell; regular ownership Networks do not get Clinical there. Franchise/buying-group retirement migration writes no `audit_log` rows and `down()` is a no-op — compliance sign-off still required. |
+| 2026-08-17 | Group-unit membership cascade on portfolio/holding remove and practice deactivate (lossy on reactivate). Practice-group flip-on backfills `nonclinical_scope`. Support Service clinical nav on the portfolio shell; regular ownership Networks may get Clinical nav when grants are on, but CDR rows stay on member practices (pick-a-practice clinical gate — no Network-owned CDR). Franchise/buying-group retirement migration writes no `audit_log` rows and `down()` is a no-op — compliance sign-off still required. |
+| 2026-08-23 | Portfolio work surface: IWMS practice-owned creates always name a practice (Owner never hidden); customer Clinical Review / Bullseye send `X-Org-Context` via practice gate only (not IWMS, not global). |

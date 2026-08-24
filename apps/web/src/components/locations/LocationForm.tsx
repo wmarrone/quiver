@@ -1,5 +1,8 @@
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
-import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
+import {
+  OwnerPracticePicker,
+  usePracticeOwnerAvailability,
+} from '@/components/operational/OwnerPracticePicker'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useLocationTagsList } from '@/hooks/useLocationTags'
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
@@ -65,7 +68,7 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Controller, useFieldArray, useForm, useWatch, type Resolver } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 import { PENDING_ACTION } from '@/lib/actionVerbs'
 
@@ -252,6 +255,8 @@ export function LocationForm({
   const tagsQuery = useLocationTagsList({})
   const isEdit = location != null
   const isFacilities = variant === 'facilities'
+  const ownerAvail = usePracticeOwnerAvailability(false)
+  const blockCreate = !isEdit && ownerAvail.noAttachableOwner
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
 
@@ -395,7 +400,30 @@ export function LocationForm({
     }
   }, [isEdit, operatingUnitsForPractice, tagsForPractice, form])
 
+  const onOwnerPracticeChange = useCallback(
+    ({ practiceSlug }: { practiceSlug: string | null; networkWide: boolean }) => {
+      form.setValue(
+        'ownerPracticeSlug',
+        practiceSlug != null && practiceSlug.length > 0 ? practiceSlug : '',
+        { shouldDirty: true, shouldValidate: true },
+      )
+    },
+    [form],
+  )
+
   async function onSubmit(values: LocationFormOutput) {
+    if (!isEdit) {
+      const ownerSlug = values.ownerPracticeSlug?.trim() ?? ''
+      if (ownerSlug.length === 0) {
+        form.setError('ownerPracticeSlug', {
+          type: 'manual',
+          message: 'Select the practice that owns this location.',
+        })
+        toast.error('Select the practice that owns this location.')
+        return
+      }
+    }
+
     const hoursPayload: LocationHoursEntry[] = (values.hours ?? emptyHours()).map((h) => ({
       dayOfWeek: h.dayOfWeek,
       opensAt: h.isClosed ? null : h.opensAt || null,
@@ -461,10 +489,10 @@ export function LocationForm({
         })
         toast.success('Location updated.')
       } else {
-        const ownerSlug = values.ownerPracticeSlug?.trim()
+        const ownerSlug = values.ownerPracticeSlug!.trim()
         const created = await createMut.mutateAsync({
           ...bodyBase,
-          ...(ownerSlug != null && ownerSlug.length > 0 ? { ownerPracticeSlug: ownerSlug } : {}),
+          ownerPracticeSlug: ownerSlug,
         })
         if (staged.length > 0) {
           setUploadingDocs(true)
@@ -492,6 +520,40 @@ export function LocationForm({
 
   const pending = createMut.isPending || updateMut.isPending || uploadingDocs
 
+  const operatingUnitField = (
+    <Controller
+      name="operatingUnitSlug"
+      control={form.control}
+      render={({ field }) => (
+        <Field>
+          <FieldLabel>Operating unit</FieldLabel>
+          <Select
+            value={field.value && field.value.length > 0 ? field.value : UNSET}
+            onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+            disabled={pending || practiceSlugForGrouping.length === 0}
+          >
+            <FieldSelectTrigger className="w-full">
+              <SelectValue placeholder="Unassigned" />
+            </FieldSelectTrigger>
+            <SelectContent>
+              <SelectItem value={UNSET}>Unassigned</SelectItem>
+              {operatingUnitsForPractice.map((u) => (
+                <SelectItem key={u.slug} value={u.slug}>
+                  {u.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            {practiceSlugForGrouping.length === 0
+              ? 'Select a practice before assigning an operating unit.'
+              : 'Non-overlapping partition within the practice. Leave unassigned until membership is decided.'}
+          </FieldDescription>
+        </Field>
+      )}
+    />
+  )
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl sm:max-w-5xl">
@@ -513,15 +575,14 @@ export function LocationForm({
               <OwnerPracticePicker
                 value={ownerPracticeSlug || undefined}
                 allowNetworkWide={false}
+                label="Practice"
                 disabled={pending}
-                onChange={({ practiceSlug }) => {
-                  form.setValue(
-                    'ownerPracticeSlug',
-                    practiceSlug != null && practiceSlug.length > 0 ? practiceSlug : '',
-                  )
-                }}
+                onChange={onOwnerPracticeChange}
               />
             ) : null}
+            {blockCreate ? null : !isEdit ? operatingUnitField : null}
+            {blockCreate ? null : (
+            <>
             <Controller
               name="name"
               control={form.control}
@@ -878,36 +939,7 @@ export function LocationForm({
                   </Field>
                 )}
               />
-              <Controller
-                name="operatingUnitSlug"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Operating unit</FieldLabel>
-                    <Select
-                      value={field.value && field.value.length > 0 ? field.value : UNSET}
-                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                      disabled={pending || practiceSlugForGrouping.length === 0}
-                    >
-                      <FieldSelectTrigger className="w-full">
-                        <SelectValue placeholder="Unassigned" />
-                      </FieldSelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={UNSET}>Unassigned</SelectItem>
-                        {operatingUnitsForPractice.map((u) => (
-                          <SelectItem key={u.slug} value={u.slug}>
-                            {u.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FieldDescription>
-                      Non-overlapping partition within the practice. Leave unassigned until
-                      membership is decided.
-                    </FieldDescription>
-                  </Field>
-                )}
-              />
+              {isEdit ? operatingUnitField : null}
               <Field orientation="horizontal" className="items-center pt-6">
                 <Controller
                   name="hasMortgage"
@@ -1143,6 +1175,8 @@ export function LocationForm({
                 defaultDocumentType="other"
               />
             ) : null}
+            </>
+            )}
           </FieldGroup>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button
@@ -1153,6 +1187,7 @@ export function LocationForm({
             >
               Cancel
             </Button>
+            {blockCreate ? null : (
             <Button type="submit" disabled={pending}>
               {uploadingDocs
                 ? 'Uploading documents…'
@@ -1164,6 +1199,7 @@ export function LocationForm({
                     ? 'Save changes'
                     : 'Create location'}
             </Button>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

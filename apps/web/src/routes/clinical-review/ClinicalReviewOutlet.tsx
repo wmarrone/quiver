@@ -1,3 +1,5 @@
+import { ClinicalPracticeGate } from '@/components/clinical/ClinicalPracticeGate'
+import { useClinicalPracticeOptional } from '@/hooks/clinicalPracticeContext'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 
 function useClinicalReviewBasePath(): string {
@@ -16,26 +18,46 @@ function tabClass(isActive: boolean): string {
   ].join(' ')
 }
 
+function practiceSearch(practiceSlug: string | null | undefined): string {
+  if (practiceSlug == null || practiceSlug.length === 0) return ''
+  return `?practice=${encodeURIComponent(practiceSlug)}`
+}
+
 export function ClinicalReviewOutlet() {
   const basePath = useClinicalReviewBasePath()
+  const clinical = useClinicalPracticeOptional()
+  // Preserve practice on tab nav so Clinical ↔ tabs keep the same portfolio practice.
+  const search =
+    basePath === '/clinical-review' ? practiceSearch(clinical?.practiceSlug) : ''
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <nav className="flex flex-wrap gap-2" aria-label="Clinical data review sections">
-        <NavLink to={basePath} end className={({ isActive }) => tabClass(isActive)}>
-          Patients
-        </NavLink>
-        <NavLink to={`${basePath}/invoices`} className={({ isActive }) => tabClass(isActive)}>
-          Invoices
-        </NavLink>
-        <NavLink to={`${basePath}/line-items`} className={({ isActive }) => tabClass(isActive)}>
-          Line items
-        </NavLink>
-        <NavLink to={`${basePath}/payments`} className={({ isActive }) => tabClass(isActive)}>
-          Payments
-        </NavLink>
-      </nav>
-      <Outlet />
-    </div>
+    <ClinicalPracticeGate>
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <nav className="flex flex-wrap gap-2" aria-label="Clinical data review sections">
+          <NavLink to={`${basePath}${search}`} end className={({ isActive }) => tabClass(isActive)}>
+            Patients
+          </NavLink>
+          <NavLink
+            to={`${basePath}/invoices${search}`}
+            className={({ isActive }) => tabClass(isActive)}
+          >
+            Invoices
+          </NavLink>
+          <NavLink
+            to={`${basePath}/line-items${search}`}
+            className={({ isActive }) => tabClass(isActive)}
+          >
+            Line items
+          </NavLink>
+          <NavLink
+            to={`${basePath}/payments${search}`}
+            className={({ isActive }) => tabClass(isActive)}
+          >
+            Payments
+          </NavLink>
+        </nav>
+        <Outlet />
+      </div>
+    </ClinicalPracticeGate>
   )
 }

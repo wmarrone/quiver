@@ -1,6 +1,9 @@
 import { AssigneeSelect, parseAssigneeSelection } from '@/components/operational/AssigneeSelect'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
-import { OwnerPracticePicker } from '@/components/operational/OwnerPracticePicker'
+import {
+  isExplicitOwnerChosen,
+  OwnerPracticePicker,
+} from '@/components/operational/OwnerPracticePicker'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useCreateEquipmentMutation, useUpdateEquipmentMutation } from '@/hooks/useEquipment'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
@@ -335,6 +338,17 @@ export function EquipmentForm({
     }
 
     try {
+      if (equipment == null) {
+        if (
+          !isExplicitOwnerChosen({
+            networkWide: networkOwned,
+            ownerPracticeSlug: values.ownerPracticeSlug,
+          })
+        ) {
+          toast.error('Select a practice owner, or choose Network-wide.')
+          return
+        }
+      }
       const assignedToUserSlug = await resolveAssignedUserSlug(values.assignedToUserSlug)
       if (equipment == null) {
         const body = toCreateBody(values, networkOwned, money)
