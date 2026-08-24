@@ -14,7 +14,6 @@ import {
   type AttentionItem,
   type AttentionSection,
 } from '@/components/operational/opsSignals'
-import { formatUsdCompactFromCents } from '@/lib/format'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList, useUpdateLocationMutation } from '@/hooks/useLocations'
 import { useOperatingUnitGet } from '@/hooks/useOperatingUnits'
@@ -184,38 +183,6 @@ export default function OperationalOperatingUnitDetailRoute({
     licensesQuery.isLoading ||
     equipmentQuery.isLoading
 
-  const contractPreview = signals.attention.filter((a) => a.section === 'contracts')
-  const licensePreview = signals.attention.filter((a) => a.section === 'licenses')
-  const equipmentPreview = signals.attention.filter((a) => a.section === 'equipment')
-  const autoRenewCount = input.contracts.filter(
-    (c) =>
-      c.deactivatedAt == null &&
-      c.autoRenew &&
-      (c.locationSlug != null
-        ? input.locations.some(
-            (l) => l.slug === c.locationSlug && l.operatingUnitSlug === unit.slug,
-          )
-        : c.appliesToLocationSlugs.some((ls) =>
-            input.locations.some((l) => l.slug === ls && l.operatingUnitSlug === unit.slug),
-          )),
-  ).length
-  const audiologyCount = input.equipment.filter(
-    (e) =>
-      e.deactivatedAt == null &&
-      e.category === 'audiology' &&
-      e.locationSlugs.some((ls) =>
-        input.locations.some((l) => l.slug === ls && l.operatingUnitSlug === unit.slug),
-      ),
-  ).length
-  const businessCount = input.equipment.filter(
-    (e) =>
-      e.deactivatedAt == null &&
-      e.category === 'business' &&
-      e.locationSlugs.some((ls) =>
-        input.locations.some((l) => l.slug === ls && l.operatingUnitSlug === unit.slug),
-      ),
-  ).length
-
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
       <Breadcrumb className="w-full min-w-0">
@@ -273,11 +240,6 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={locationsSectionRef}
         id="section-locations"
         title={unit.kind === 'group' ? 'Members' : 'Locations'}
-        description={
-          unit.kind === 'group'
-            ? 'Leaf units (and optional unassigned locations) that make up this group unit.'
-            : 'Locations assigned to this operating unit.'
-        }
         count={signals.counts.locations}
         collapsible={false}
         actions={
@@ -286,14 +248,6 @@ export default function OperationalOperatingUnitDetailRoute({
               Assign locations
             </Button>
           )
-        }
-        stats={
-          <>
-            <span>
-              {signals.counts.locations} location{signals.counts.locations === 1 ? '' : 's'}
-            </span>
-            <span>{siteCards.filter((c) => c.signals.worst != null).length} with open items</span>
-          </>
         }
       >
         {unit.kind === 'group' ? (
@@ -313,23 +267,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={contractsSectionRef}
         id="section-contracts"
         title="Contracts"
-        description="Vendor agreements tied to locations in this operating unit."
         count={signals.counts.contracts}
-        stats={
-          <>
-            <span>
-              Run-rate{' '}
-              <span className="text-foreground font-medium tabular-nums">
-                {formatUsdCompactFromCents(signals.annualSpendCents)}
-              </span>
-              /yr
-            </span>
-            <span>{signals.expiring.contracts90} ending in 90d</span>
-            <span>{signals.expiring.noticeWindows30} notice windows in 30d</span>
-            <span>{autoRenewCount} auto-renew</span>
-          </>
-        }
-        previewItems={contractPreview}
       >
         <VendorContractList context={context} />
       </OpsSection>
@@ -338,25 +276,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={licensesSectionRef}
         id="section-licenses"
         title="Licenses"
-        description="Licenses tied to locations in this operating unit."
         count={signals.counts.licenses}
-        stats={
-          <>
-            <span>
-              {licensePreview.filter((i) => i.severity === 'critical').length} expired / critical
-            </span>
-            <span>
-              {
-                licensePreview.filter(
-                  (i) => i.daysUntil != null && i.daysUntil >= 0 && i.daysUntil <= 30,
-                ).length
-              }{' '}
-              due in 30d
-            </span>
-            <span>{signals.expiring.licenses90} within 90d</span>
-          </>
-        }
-        previewItems={licensePreview}
       >
         <OpsLicenseList context={context} />
       </OpsSection>
@@ -365,25 +285,7 @@ export default function OperationalOperatingUnitDetailRoute({
         ref={equipmentSectionRef}
         id="section-equipment"
         title="Equipment"
-        description="Equipment at locations in this operating unit."
         count={signals.counts.equipment}
-        stats={
-          <>
-            <span>
-              {audiologyCount} audiology · {businessCount} business
-            </span>
-            <span>
-              Value{' '}
-              <span className="text-foreground font-medium tabular-nums">
-                {formatUsdCompactFromCents(signals.assetValueCents)}
-              </span>
-            </span>
-            <span>{signals.equipmentReadiness.calibrationOverdue} cal overdue</span>
-            <span>{signals.equipmentReadiness.calibrationDue30} cal due 30d</span>
-            <span>{signals.equipmentReadiness.warranty90} warranty 90d</span>
-          </>
-        }
-        previewItems={equipmentPreview}
       >
         <EquipmentManagementView context={context} embedded />
       </OpsSection>

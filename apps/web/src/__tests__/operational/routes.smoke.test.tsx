@@ -423,6 +423,7 @@ describe('operational routes smoke', () => {
     const sites = document.getElementById('section-locations')
     expect(sites).toBeTruthy()
     expect(within(sites!).queryByRole('button', { name: /Add location/i })).not.toBeInTheDocument()
+    expect(within(sites!).queryByRole('button', { name: /Expand Locations/i })).not.toBeInTheDocument()
     expect(within(sites!).queryByRole('button', { name: /Manage all/i })).not.toBeInTheDocument()
     await waitFor(() =>
       expect(sites!.querySelector('[data-slug="hub-main"]')).not.toBeNull(),
@@ -465,14 +466,17 @@ describe('operational routes smoke', () => {
     expect(document.getElementById('section-documents')).toBeTruthy()
     expect(document.getElementById('section-profile')).toBeTruthy()
 
-    const manageButtons = screen.getAllByRole('button', { name: /Manage all/i })
-    expect(manageButtons.length).toBeGreaterThan(0)
-    const before = manageButtons.length
-    await user.click(manageButtons[0]!)
+    expect(screen.queryByRole('button', { name: /Manage all/i })).not.toBeInTheDocument()
+
+    const contracts = document.getElementById('section-contracts')
+    expect(contracts).toBeTruthy()
+    expect(within(contracts!).queryByRole('button', { name: /Add contract/i })).not.toBeInTheDocument()
+
+    await user.click(within(contracts!).getByRole('button', { name: /Expand Contracts/i }))
     await waitFor(() => {
-      const after = screen.getAllByRole('button', { name: /Manage all/i }).length
-      expect(after).toBeLessThan(before)
+      expect(within(contracts!).getByRole('button', { name: /Add contract/i })).toBeInTheDocument()
     })
+    expect(within(contracts!).getByRole('button', { name: /Collapse Contracts/i })).toBeInTheDocument()
   })
 
   it('renders self practice dashboard without Practices breadcrumb', async () => {
