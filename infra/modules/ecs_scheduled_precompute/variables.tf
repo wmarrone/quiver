@@ -14,19 +14,19 @@ variable "job_name" {
 }
 
 variable "schedule_name" {
-  description = "Override EventBridge schedule name. Null keeps ${name_prefix}-${job_name}."
+  description = "Override EventBridge schedule name. Null keeps $${name_prefix}-$${job_name}."
   type        = string
   default     = null
 }
 
 variable "task_family" {
-  description = "Override ECS task definition family. Null keeps ${name_prefix}-api-${job_name}."
+  description = "Override ECS task definition family. Null keeps $${name_prefix}-api-$${job_name}."
   type        = string
   default     = null
 }
 
 variable "scheduler_role_name" {
-  description = "Override scheduler IAM role name. Null keeps ${name_prefix}-${job_name}-scheduler."
+  description = "Override scheduler IAM role name. Null keeps $${name_prefix}-$${job_name}-scheduler."
   type        = string
   default     = null
 }
@@ -56,7 +56,7 @@ variable "schedule_description" {
 }
 
 variable "scheduler_policy_name" {
-  description = "Inline policy name on the scheduler role. Null keeps ecs-run-${job_name}."
+  description = "Inline policy name on the scheduler role. Null keeps ecs-run-$${job_name}."
   type        = string
   default     = null
 }
