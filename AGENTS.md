@@ -44,6 +44,7 @@ Read the page in the right-hand column **before** changing the area on the left.
 | Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                                      |
 | An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision             |
 | A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`                   |
+| Staff / clinic / end-user training                                             | `docs/training/` — persona-rooted nav from `docs/registry/personas.md`; not `/admin/docs` |
 
 ## Implementation done bar
 
@@ -91,7 +92,9 @@ When you change a page that the operator-docs manifest lists, run `pnpm updocs` 
 
 ## Training vs operator-docs
 
-Staff, clinic, and end-user training belongs under `docs/training/` (or a similar training tree). That material is **not** the `/admin/docs` pipeline. Operator docs are the plan-versus-implementation checksum for platform users. Do not mix clinic training into operator-docs. Do not add `AGENTS.md` to the operator-docs manifest.
+Staff, clinic, and end-user training belongs under `docs/training/`. That material is **not** the `/admin/docs` pipeline. Operator docs are the plan-versus-implementation checksum for platform users. Do not mix clinic training into operator-docs. Do not add `AGENTS.md` to the operator-docs manifest.
+
+Training **root nav is persona tracks**, not a shared Glossary or How-tos root. Personas come from [`docs/registry/personas.md`](docs/registry/personas.md). Each track folder has its own `glossary.md` written for that job. Nav contract: [`docs/training/nav.md`](docs/training/nav.md).
 
 ## What this file is not
 
