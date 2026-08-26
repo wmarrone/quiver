@@ -22,6 +22,22 @@ ArchimedesPlannerView
        → on miss/stale: live Promise.all of metric queries (source=live + toast)
 ```
 
+**Multi-location default (breakout tree):** when scope spans more than one location, the planner also calls `GET /api/archimedes/planner/breakout?horizon=T3|T12` and **does not** hydrate/simulate the flat workspace until the user drills in or switches to the scenario workspace.
+
+```text
+ArchimedesPlannerView (multi-location)
+  → useArchimedesPlannerBreakout(horizon)
+  → GET /api/archimedes/planner/breakout?horizon=T3|T12
+  → VcpPlannerBreakoutService.getBreakout(focusOrgId, horizon, grantedLocationIds?)
+       → resolvePracticeOrgs (membership) + resolveOpsContainmentGraph (arrangement)
+       → prune to granted location ids
+       → all-or-nothing per-location snapshot read (location_id >= 0); miss → gatherPlannerPrimitives per org
+       → mergePrimitives bottom-up; hydrateArchimedesFromPlannerActuals per node
+       → POST /api/archimedes/planner/simulate with entries[] (throughput pinned per node; includeMaxUtilization=false on tree)
+```
+
+Parent totals are **folded primitives**, not the sum of independently simulated children — simulation is for display; folding is for reconciliation with the flat rollup.
+
 **Scope (API):** [`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts) accepts at most one of `locationId`, `operatingUnitSlug`, or `tagSlug`. Absent → practice rollup. Present → every metric is scoped to the resolved location id set within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). The UI scope picker (Practice / operating unit / location / tag) lives in [`ArchimedesPlannerView`](../apps/web/src/components/vcp/ArchimedesPlannerView.tsx); incomplete secondary selection does not fetch practice totals.
 
 `locationId` / resolved sets are validated against the practice rollup and return **404** when out of scope or when an OU/tag resolves to zero locations; `0` (unattributed) is accepted only for explicit location scope because it is a bucket rather than a `location` row. Operating-unit and tag scopes **exclude** unattributed activity; the response `scope` block discloses that (`excludesUnattributed`).

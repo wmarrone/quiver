@@ -10,6 +10,7 @@ import {
   type ArchimedesLeverKey,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
+  type ArchimedesPlannerBreakoutResponse,
   type ArchimedesPlannerHydrateResponse,
   type ArchimedesPlannerSimulateResponse,
   type ArchimedesPulledKey,
@@ -17,7 +18,7 @@ import {
   type VcpPlannerActualsResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -279,10 +280,75 @@ const MOCK_ACTUALS: VcpPlannerActualsResponse = {
   minutesSpentTpaHelpedActual: null,
 }
 
+const PLANNER_BREAKOUT_SINGLE_SITE: ArchimedesPlannerBreakoutResponse = {
+  nodes: [
+    {
+      id: 'root',
+      kind: 'root',
+      name: 'Total',
+      parentId: null,
+      slug: null,
+      locationCount: 1,
+      hydratedBase: HYDRATED,
+      pulledKeys: PULLED_KEYS,
+      calibration: { method: 'residual', existingSeenRate: 0.4 },
+    },
+    {
+      id: 'loc:main',
+      kind: 'location',
+      name: 'Main',
+      parentId: 'practice:alpha',
+      slug: 'main',
+      locationCount: 1,
+      hydratedBase: HYDRATED,
+      pulledKeys: PULLED_KEYS,
+      calibration: { method: 'residual', existingSeenRate: 0.4 },
+    },
+  ],
+  periodStart: '2025-07-01',
+  periodEnd: '2026-06-30',
+  practiceOrgCount: 2,
+  actualsHorizon: 'T12',
+  source: 'snapshot',
+}
+
+const PLANNER_BREAKOUT_MULTI_SITE: ArchimedesPlannerBreakoutResponse = {
+  ...PLANNER_BREAKOUT_SINGLE_SITE,
+  nodes: [
+    PLANNER_BREAKOUT_SINGLE_SITE.nodes[0]!,
+    {
+      id: 'practice:alpha',
+      kind: 'practice',
+      name: 'Practice Alpha',
+      parentId: 'root',
+      slug: 'alpha-practice',
+      locationCount: 2,
+      hydratedBase: HYDRATED,
+      pulledKeys: PULLED_KEYS,
+      calibration: { method: 'residual', existingSeenRate: 0.4 },
+    },
+    {
+      ...PLANNER_BREAKOUT_SINGLE_SITE.nodes[1]!,
+      id: 'loc:alpha',
+      name: 'Alpha',
+      slug: 'alpha',
+      parentId: 'practice:alpha',
+    },
+    {
+      ...PLANNER_BREAKOUT_SINGLE_SITE.nodes[1]!,
+      id: 'loc:beta',
+      name: 'Beta',
+      slug: 'beta',
+      parentId: 'practice:alpha',
+    },
+  ],
+}
+
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
   plannerHydrate: vi.fn(),
+  plannerBreakout: vi.fn(),
   plannerSimulate: vi.fn(),
   getPlannerActuals: vi.fn(),
 }))
@@ -296,6 +362,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
         getMeta: archimedesMocks.getMeta,
         simulate: archimedesMocks.simulate,
         plannerHydrate: archimedesMocks.plannerHydrate,
+        plannerBreakout: archimedesMocks.plannerBreakout,
         plannerSimulate: archimedesMocks.plannerSimulate,
       },
       vcp: {
@@ -305,10 +372,37 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
   }
 })
 
-function renderPlanner() {
+function renderPlanner(opts?: { breakout?: ArchimedesPlannerBreakoutResponse }) {
+  archimedesMocks.getMeta.mockClear()
+  archimedesMocks.plannerHydrate.mockClear()
+  archimedesMocks.plannerBreakout.mockClear()
+  archimedesMocks.plannerSimulate.mockClear()
+  archimedesMocks.getPlannerActuals.mockClear()
+
   archimedesMocks.getMeta.mockResolvedValue(META)
   archimedesMocks.plannerHydrate.mockResolvedValue(PLANNER_HYDRATE)
-  archimedesMocks.plannerSimulate.mockResolvedValue(PLANNER_SIM)
+  archimedesMocks.plannerBreakout.mockResolvedValue(
+    opts?.breakout ?? PLANNER_BREAKOUT_SINGLE_SITE,
+  )
+  archimedesMocks.plannerSimulate.mockImplementation(
+    (body: {
+      entries?: Array<{ id: string }>
+      scenarios?: unknown[]
+    }) => {
+      if (body.entries != null && body.entries.length > 0) {
+        return Promise.resolve({
+          base: minimalSim(),
+          entries: body.entries.map((entry) => ({
+            id: entry.id,
+            sim: minimalSim(),
+          })),
+          scenarios: [],
+          difficulty: { ...DEFAULT_DIFFICULTY },
+        })
+      }
+      return Promise.resolve(PLANNER_SIM)
+    },
+  )
   archimedesMocks.getPlannerActuals.mockResolvedValue(MOCK_ACTUALS)
 
   const qc = new QueryClient({
@@ -589,5 +683,69 @@ describe('Archimedes planner smoke', () => {
       expect(hoursScenarios[0]?.vals?.usedHours).toBe(106)
       expect(demandScenarios.length).toBeGreaterThanOrEqual(2)
     })
+  })
+
+  it('shows the hierarchy breakout by default when multiple locations are in scope', async () => {
+    renderPlanner({ breakout: PLANNER_BREAKOUT_MULTI_SITE })
+
+    expect(await screen.findByRole('heading', { name: /Plan breakout/i })).toBeInTheDocument()
+    expect(await screen.findByText('Alpha')).toBeInTheDocument()
+    expect(await screen.findByText('Beta')).toBeInTheDocument()
+    expect(screen.queryByText('Compare scenarios')).not.toBeInTheDocument()
+    expect(archimedesMocks.plannerHydrate).not.toHaveBeenCalled()
+  })
+
+  it('switches from breakout to the flat scenario workspace', async () => {
+    const user = userEvent.setup()
+    renderPlanner({ breakout: PLANNER_BREAKOUT_MULTI_SITE })
+
+    await screen.findByRole('heading', { name: /Plan breakout/i })
+    await user.click(screen.getByRole('button', { name: /Scenario workspace/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+    expect(archimedesMocks.plannerHydrate).toHaveBeenCalled()
+  })
+
+  it('drills into a breakout node and opens the flat workspace for that slice', async () => {
+    const user = userEvent.setup()
+    renderPlanner({ breakout: PLANNER_BREAKOUT_MULTI_SITE })
+
+    await screen.findByText('Alpha')
+    await user.click(screen.getByRole('button', { name: /Drill into Alpha/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Compare scenarios')).toBeInTheDocument()
+    })
+    expect(screen.getByText(/· Alpha/i)).toBeInTheDocument()
+    expect(archimedesMocks.plannerHydrate).not.toHaveBeenCalled()
+  })
+
+  it('adds a max-utilization child row from the breakout tree action', async () => {
+    const user = userEvent.setup()
+    renderPlanner({ breakout: PLANNER_BREAKOUT_MULTI_SITE })
+
+    const alphaLabel = await screen.findByText('Alpha')
+    const alphaRow = alphaLabel.closest('tr')
+    expect(alphaRow).not.toBeNull()
+    await user.click(
+      within(alphaRow as HTMLElement).getByRole('button', { name: 'Show max utilization' }),
+    )
+
+    expect(await screen.findByText('Max utilization')).toBeInTheDocument()
+    await waitFor(
+      () => {
+        const body = archimedesMocks.plannerSimulate.mock.calls.at(-1)?.[0] as {
+          includeMaxUtilization?: boolean
+          entries?: Array<{ id: string; throughputSource: string }>
+        }
+        expect(body.includeMaxUtilization).toBe(false)
+        expect(
+          body.entries?.some((e) => e.id === 'loc:alpha:max' && e.throughputSource === 'hours'),
+        ).toBe(true)
+      },
+      { timeout: 5_000 },
+    )
   })
 })

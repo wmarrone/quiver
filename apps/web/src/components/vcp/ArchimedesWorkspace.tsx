@@ -31,6 +31,7 @@ import type {
   ArchimedesInputs,
   ArchimedesLeverKey,
   ArchimedesMetaResponse,
+  ArchimedesPlannerSimulateResponse,
   ArchimedesPulledKey,
   ArchimedesScenarioInput,
   ArchimedesSimulateResponse,
@@ -59,6 +60,8 @@ function readDockPinned(): boolean {
 export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
 const PLAN_HORIZONS = [12, 24, 36, 60] as const
+
+export type ArchimedesWorkspaceSimData = ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
 
 export type ArchimedesWorkspaceProps = {
   title: string
@@ -90,7 +93,7 @@ export type ArchimedesWorkspaceProps = {
   onChartModeChange: (mode: ArchimedesChartMode) => void
   showDifficulty: boolean
   onShowDifficultyChange: (open: boolean) => void
-  simData: ArchimedesSimulateResponse | undefined
+  simData: ArchimedesWorkspaceSimData | undefined
   simLoading: boolean
   simFetching: boolean
   simError: Error | null
@@ -155,7 +158,7 @@ export function ArchimedesWorkspace({
   const diffLabels = meta.diffLabels
 
   const maxUtilizationInputs = useMemo((): ArchimedesInputs | null => {
-    if (simData == null || !isPlanner) return null
+    if (simData == null || !isPlanner || simData.maxUtilization == null) return null
     return {
       ...base,
       availNew: simData.maxUtilization.availNewResolved,

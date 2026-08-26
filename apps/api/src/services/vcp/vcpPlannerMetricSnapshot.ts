@@ -316,3 +316,89 @@ export async function getActualsFromSnapshot(
     }),
   }
 }
+
+export type LocationSliceKey = `${number}:${number}`
+
+export function locationSliceKey(orgId: number, locationId: number): LocationSliceKey {
+  return `${orgId}:${locationId}`
+}
+
+export type LocationSlicesSnapshotHit = {
+  ok: true
+  slices: Map<LocationSliceKey, PlannerPrimitives>
+}
+
+export type LocationSlicesSnapshotResult = LocationSlicesSnapshotHit | SnapshotActualsMiss
+
+export type LocationSlicesSnapshotOptions = {
+  /** Location slices that must be present and fresh. */
+  neededKeys: readonly LocationSliceKey[]
+  /** Unattributed (`location_id = 0`) slices — absent is OK; present must be fresh. */
+  optionalKeys?: readonly LocationSliceKey[]
+}
+
+/**
+ * Read per-location snapshot slices (`location_id >= 0`) for the rollup orgs.
+ * Required keys are all-or-nothing; optional keys may be absent (empty bucket).
+ */
+export async function getLocationPrimitiveSlicesFromSnapshot(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+  horizon: VcpActualsHorizon,
+  opts: LocationSlicesSnapshotOptions,
+  asOf: Date = new Date(),
+): Promise<LocationSlicesSnapshotResult> {
+  const neededKeys = opts.neededKeys
+  const optionalKeys = opts.optionalKeys ?? []
+  if (orgIds.length === 0 || (neededKeys.length === 0 && optionalKeys.length === 0)) {
+    return { ok: false, missReason: 'missing' }
+  }
+
+  const window = trailingMonthWindow(horizon, asOf)
+  const expectedMonthKeys = monthKeysForWindow(window)
+  const repo = dataSource.getRepository(RptOrgPlannerMetricSnapshot)
+
+  const rows = await repo.find({
+    where: {
+      orgId: In([...orgIds]),
+      horizon,
+    },
+  })
+
+  const locationRows = rows.filter((row) => row.locationId >= 0)
+  const isFresh = (row: RptOrgPlannerMetricSnapshot): boolean =>
+    asOf.getTime() - row.computedAt.getTime() <= SNAPSHOT_MAX_AGE_MS
+  const monthKeysMatch = (primitives: PlannerPrimitives): boolean =>
+    primitives.monthKeys.length === expectedMonthKeys.length &&
+    primitives.monthKeys.every((key, i) => key === expectedMonthKeys[i])
+
+  const slices = new Map<LocationSliceKey, PlannerPrimitives>()
+  const requiredSet = new Set(neededKeys)
+  const optionalSet = new Set(optionalKeys)
+
+  const validateRow = (row: RptOrgPlannerMetricSnapshot): boolean =>
+    isFresh(row) && monthKeysMatch(row.primitives) && primitivesSchemaMatches(row.primitives)
+
+  for (const row of locationRows) {
+    const key = locationSliceKey(row.orgId, row.locationId)
+    if (!requiredSet.has(key) && !optionalSet.has(key)) continue
+    if (!validateRow(row)) {
+      return {
+        ok: false,
+        missReason: classifyMiss(locationRows, orgIds, asOf, expectedMonthKeys),
+      }
+    }
+    slices.set(key, row.primitives)
+  }
+
+  for (const key of neededKeys) {
+    if (!slices.has(key)) {
+      return {
+        ok: false,
+        missReason: classifyMiss(locationRows, orgIds, asOf, expectedMonthKeys),
+      }
+    }
+  }
+
+  return { ok: true, slices }
+}

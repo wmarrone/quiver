@@ -180,6 +180,42 @@ Operating units and location tags are authored in IWMS; the planner consumes the
 
 ---
 
+## Planner hierarchy breakout (multi-location scope)
+
+When the effective org context spans **more than one location** (including a non-empty **Unattributed** bucket), the VCP Planner opens on a **read-only hierarchy tree** instead of a single flat rollup row.
+
+### Tree levels
+
+| Level | Meaning |
+| ----- | ------- |
+| **Total** | Synthetic root. Named **Total**; omitted when exactly one top-level child would wrap it. |
+| **Network** | Portfolio / holding network org from directed containment (`resolveOpsScope`). |
+| **Practice** | Practice org in the rollup membership set. |
+| **Operating unit** | **Leaf** operating unit only — group operating units are excluded (they would double-count member practices). |
+| **Location** | One site slice. |
+| **Unattributed** | Per-practice bucket for activity with no location (`location_id = 0`), shown only when that slice has activity in the window (any non-zero additive metric — not used minutes alone). |
+
+**Not tree levels:** group operating units, location tags, or any overlapping cross-cut. Tags may still filter a flat read; they are not reconciling parents in the breakout.
+
+### Membership vs arrangement
+
+- **Membership** (which practices and locations count) still uses `resolvePracticeOrgs` — the same undirected rollup as today's flat planner — so the **root row reconciles with the existing planner total**.
+- **Arrangement** (parent/child edges) uses directed portfolio + holding containment only. A practice that is in the rollup set but not reachable by containment hangs directly under **Total**. That orphan placement is expected (for example sibling-network practices from a child network focus, or client practices under a Support Service focus) and is not a data bug.
+
+### Scoped access
+
+Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning.
+
+### Simulation on the tree
+
+Each node carries its own hydrated Archimedes inputs. The breakout simulates current nodes with `throughputSource: 'demand'`. **Parent simulated revenue is not the sum of child rows** — each node runs the Archimedes model on its own folded primitives. A future **save-as-plan** on Plan Details will **sum** child plan values instead. **Max utilization** is a per-node row action (not an always-on row on the tree). The flat scenario workspace keeps the existing always-on Max Utilization system row.
+
+### Audit posture
+
+Breakout and hydrate are informational planner reads — no PHI audit event beyond normal access logging. Save-as-plan and refresh-from-actuals are deferred.
+
+---
+
 ## Worked example
 
 **Alex** is a patient of River Hearing (two sites: North and South).

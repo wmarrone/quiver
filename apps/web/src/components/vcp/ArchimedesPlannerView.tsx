@@ -1,4 +1,5 @@
 import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/vcp/archimedesScenarioColors'
+import { ArchimedesPlannerBreakoutPanel } from '@/components/vcp/ArchimedesPlannerBreakoutPanel'
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/vcp/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/vcp/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/vcp/ArchimedesLeverRow'
@@ -9,8 +10,10 @@ import {
 import { toScenarioSimInputs } from '@/lib/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesPlannerActuals } from '@/hooks/useArchimedesPlannerActuals'
+import { useArchimedesPlannerBreakout } from '@/hooks/useArchimedesPlannerBreakout'
 import { useArchimedesPlannerHydrate } from '@/hooks/useArchimedesPlannerHydrate'
 import { useArchimedesPlannerSimulate } from '@/hooks/useArchimedesPlannerSimulate'
+import { countBreakoutLocationScope } from '@/lib/vcp/countBreakoutLocationScope'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
@@ -20,6 +23,7 @@ import {
   isLeverImprovementNoop,
   type ArchimedesInputs,
   type ArchimedesLeverKey,
+  type ArchimedesPlannerBreakoutNode,
   type ArchimedesPlannerSimulateRequest,
   type ArchimedesPulledKey,
   type ArchimedesScenarioInput,
@@ -57,22 +61,43 @@ export function ArchimedesPlannerView() {
   const [throughputSource, setThroughputSource] = useState<ArchimedesThroughputSource>('demand')
   const writingBack = useRef(false)
 
-  const hydrateQuery = useArchimedesPlannerHydrate(actualsHorizon)
-  const actualsQuery = useArchimedesPlannerActuals(actualsHorizon)
+  const [workspaceMode, setWorkspaceMode] = useState<'breakout' | 'flat'>('breakout')
+  const [drillNode, setDrillNode] = useState<ArchimedesPlannerBreakoutNode | null>(null)
+
+  const breakoutQuery = useArchimedesPlannerBreakout(actualsHorizon)
+  const locationScopeCount =
+    breakoutQuery.data != null ? countBreakoutLocationScope(breakoutQuery.data.nodes) : 0
+  const breakoutReady = breakoutQuery.isSuccess || breakoutQuery.isError
+  const showBreakout =
+    breakoutReady &&
+    workspaceMode === 'breakout' &&
+    drillNode == null &&
+    locationScopeCount > 1
+
+  const needsFlatHydrate = breakoutReady && !showBreakout && drillNode == null
+  const hydrateQuery = useArchimedesPlannerHydrate(actualsHorizon, needsFlatHydrate)
+  const actualsQuery = useArchimedesPlannerActuals(
+    actualsHorizon,
+    breakoutReady && !showBreakout && drillNode == null,
+  )
 
   useEffect(() => {
     if (meta == null || difficulty != null) return
     setDifficulty({ ...meta.defaultDifficulty })
   }, [meta, difficulty])
 
-  const hydratedBase = hydrateQuery.data?.hydratedBase ?? null
-  const pulledKeys = useMemo(
-    (): ArchimedesPulledKey[] => hydrateQuery.data?.pulledKeys ?? [],
-    [hydrateQuery.data?.pulledKeys],
-  )
-  const periodStart = hydrateQuery.data?.periodStart ?? null
-  const periodEnd = hydrateQuery.data?.periodEnd ?? null
-  const practiceOrgCount = hydrateQuery.data?.practiceOrgCount ?? null
+  const hydratedBase =
+    drillNode?.hydratedBase ?? hydrateQuery.data?.hydratedBase ?? null
+  const pulledKeys = useMemo((): ArchimedesPulledKey[] => {
+    if (drillNode != null) return drillNode.pulledKeys
+    return hydrateQuery.data?.pulledKeys ?? []
+  }, [drillNode, hydrateQuery.data?.pulledKeys])
+  const periodStart = drillNode != null ? breakoutQuery.data?.periodStart ?? null : hydrateQuery.data?.periodStart ?? null
+  const periodEnd = drillNode != null ? breakoutQuery.data?.periodEnd ?? null : hydrateQuery.data?.periodEnd ?? null
+  const practiceOrgCount =
+    drillNode != null
+      ? (breakoutQuery.data?.practiceOrgCount ?? null)
+      : (hydrateQuery.data?.practiceOrgCount ?? null)
 
   const base = useMemo((): ArchimedesInputs | null => {
     if (hydratedBase == null) return null
@@ -88,12 +113,13 @@ export function ArchimedesPlannerView() {
       tornadoPct,
       difficulty,
       includeSensitivity: true,
+      includeMaxUtilization: true,
       throughputSource,
       baseThroughputSource: 'demand',
     }
   }, [base, scenarios, projectionMonths, tornadoPct, difficulty, throughputSource])
 
-  const simQuery = useArchimedesPlannerSimulate(simulateRequest)
+  const simQuery = useArchimedesPlannerSimulate(showBreakout ? null : simulateRequest)
 
   const setLever = useCallback(
     (key: keyof ArchimedesInputs, value: number | boolean) => {
@@ -296,6 +322,8 @@ export function ArchimedesPlannerView() {
     setActualsHorizon(value)
     setOverrides({})
     setActiveId('base')
+    setDrillNode(null)
+    setWorkspaceMode('breakout')
   }, [])
 
   if (metaQuery.isLoading || difficulty == null) {
@@ -320,7 +348,65 @@ export function ArchimedesPlannerView() {
     )
   }
 
+  if (!breakoutReady && drillNode == null && workspaceMode === 'breakout') {
+    return (
+      <div className="flex flex-1 items-center justify-center gap-2 py-16">
+        <Spinner className="size-5" />
+        <span className="text-muted-foreground text-sm">Loading breakout…</span>
+      </div>
+    )
+  }
+
+  if (showBreakout) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">VCP Planner</h1>
+            <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
+              Hierarchy breakout from measured clinic actuals. Drill into a site or open the
+              scenario workspace to model levers.
+            </p>
+          </div>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={actualsHorizon}
+            onValueChange={onActualsHorizonChange}
+            aria-label="Actuals horizon"
+          >
+            <ToggleGroupItem value="T3">T3</ToggleGroupItem>
+            <ToggleGroupItem value="T12">T12</ToggleGroupItem>
+          </ToggleGroup>
+        </header>
+        <ArchimedesPlannerBreakoutPanel
+          actualsHorizon={actualsHorizon}
+          onDrillIn={(node) => {
+            setDrillNode(node)
+            setWorkspaceMode('flat')
+            setOverrides({})
+            setActiveId('base')
+          }}
+          onSwitchToFlat={() => setWorkspaceMode('flat')}
+        />
+      </div>
+    )
+  }
+
   if (base == null) {
+    if (drillNode != null && breakoutQuery.isError) {
+      return (
+        <Alert variant="destructive">
+          <AlertTitle>Could not load breakout</AlertTitle>
+          <AlertDescription>
+            {breakoutQuery.error instanceof Error
+              ? breakoutQuery.error.message
+              : 'Failed to load planner breakout.'}
+          </AlertDescription>
+        </Alert>
+      )
+    }
     if (hydrateQuery.isError) {
       return (
         <Alert variant="destructive">
@@ -343,7 +429,7 @@ export function ArchimedesPlannerView() {
 
   const subtitle =
     periodStart != null && periodEnd != null && practiceOrgCount != null
-      ? formatPeriodLabel(periodStart, periodEnd, practiceOrgCount)
+      ? `${formatPeriodLabel(periodStart, periodEnd, practiceOrgCount)}${drillNode != null ? ` · ${drillNode.name}` : ''}`
       : undefined
 
   return (
@@ -352,7 +438,21 @@ export function ArchimedesPlannerView() {
       description="Start from measured clinic actuals, see the same ratios at max utilization, then model scenarios by adjusting provider hours used and other levers."
       subtitle={subtitle}
       headerExtra={
-        <ToggleGroup
+        <>
+          {locationScopeCount > 1 ? (
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground text-sm underline-offset-4 hover:underline"
+              onClick={() => {
+                setWorkspaceMode('breakout')
+                setDrillNode(null)
+                setOverrides({})
+              }}
+            >
+              Plan breakout
+            </button>
+          ) : null}
+          <ToggleGroup
           type="single"
           variant="outline"
           size="sm"
@@ -363,6 +463,7 @@ export function ArchimedesPlannerView() {
           <ToggleGroupItem value="T3">T3</ToggleGroupItem>
           <ToggleGroupItem value="T12">T12</ToggleGroupItem>
         </ToggleGroup>
+        </>
       }
       meta={meta}
       base={base}

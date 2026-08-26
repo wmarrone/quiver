@@ -20,6 +20,7 @@ import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesLeverKey,
+  ArchimedesPlannerSimulateResponse,
   ArchimedesScenarioInput,
   ArchimedesSensitivityBundle,
   ArchimedesSimulateResponse,
@@ -60,7 +61,7 @@ type Column = {
 }
 
 export type ArchimedesLeverCompareMatrixProps = {
-  data: ArchimedesSimulateResponse
+  data: ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
   scenarios: ArchimedesScenarioInput[]
   tornadoPct: 5 | 10 | 20
   onTornadoPctChange: (pct: 5 | 10 | 20) => void
