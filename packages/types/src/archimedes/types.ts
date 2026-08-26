@@ -5,6 +5,7 @@ import type {
   ArchimedesLeverKey,
 } from './levers.js'
 import type { VcpPlannerActualsSource } from '../api/vcpPlanner.js'
+import type { VcpActualsHorizon } from '../vcp/metrics.js'
 
 export type ArchimedesScenarioInput = {
   id: string
@@ -154,6 +155,14 @@ export type ArchimedesSimulateResponse = {
   difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>
 }
 
+/** One additional simulated line in a planner request (breakout node or max-util row). */
+export type ArchimedesPlannerSimulateEntryInput = {
+  id: string
+  inputs: ArchimedesInputs
+  /** Pinned per entry — current nodes use `'demand'`, max-util rows use `'hours'`. */
+  throughputSource: ArchimedesThroughputSource
+}
+
 /**
  * Planner simulate: pure CPU given a hydrated `base`. Display chrome (name/color)
  * stays in the client; join response scenarios by `id`.
@@ -161,6 +170,8 @@ export type ArchimedesSimulateResponse = {
 export type ArchimedesPlannerSimulateRequest = {
   base: ArchimedesInputs
   scenarios?: ArchimedesScenarioSimInput[]
+  /** Additional lines (breakout nodes, optional max-util rows). Join by `id`. */
+  entries?: ArchimedesPlannerSimulateEntryInput[]
   /** Simulation projection length; @default 36 */
   projectionMonths?: 12 | 24 | 36 | 60
   /** @default 10 */
@@ -168,13 +179,65 @@ export type ArchimedesPlannerSimulateRequest = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   /** @default true */
   includeSensitivity?: boolean
+  /** @default true — tree overview sets false to skip max-util CPU. */
+  includeMaxUtilization?: boolean
   /** Default throughput source for scenarios; see ArchimedesSimulateRequest. */
   throughputSource?: ArchimedesThroughputSource
   /** Base/Current line throughput source; see ArchimedesSimulateRequest. */
   baseThroughputSource?: ArchimedesThroughputSource
 }
 
-export type ArchimedesPlannerSimulateResponse = ArchimedesSimulateResponse
+export type ArchimedesPlannerSimulateEntryResult = {
+  id: string
+  sim: ArchimedesSimResult
+  sensitivity: ArchimedesSensitivityBundle | null
+}
+
+/** Planner-only simulate response — `maxUtilization` is optional when skipped. */
+export type ArchimedesPlannerSimulateResponse = {
+  base: ArchimedesSimResult
+  maxUtilization?: ArchimedesSimResult
+  entries?: ArchimedesPlannerSimulateEntryResult[]
+  scenarios: Array<{
+    id: string
+    sim: ArchimedesSimResult
+    sensitivity: ArchimedesSensitivityBundle | null
+  }>
+  sensitivity: ArchimedesSensitivityBundle | null
+  difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>
+}
+
+export type ArchimedesPlannerBreakoutNodeKind =
+  | 'root'
+  | 'network'
+  | 'practice'
+  | 'operating_unit'
+  | 'location'
+  | 'unattributed'
+
+export type ArchimedesPlannerBreakoutNode = {
+  /** Opaque handle: `root`, `network:<slug>`, `practice:<slug>`, etc. */
+  id: string
+  kind: ArchimedesPlannerBreakoutNodeKind
+  name: string
+  parentId: string | null
+  /** Public slug of the org / unit / location; null for root and unattributed. */
+  slug: string | null
+  locationCount: number
+  hydratedBase: ArchimedesInputs
+  pulledKeys: ArchimedesPulledKey[]
+  calibration: ArchimedesHydrationCalibration
+}
+
+export type ArchimedesPlannerBreakoutResponse = {
+  nodes: ArchimedesPlannerBreakoutNode[]
+  periodStart: string
+  periodEnd: string
+  practiceOrgCount: number
+  actualsHorizon: VcpActualsHorizon
+  /** Snapshot vs live, all-or-nothing for the whole tree. */
+  source?: VcpPlannerActualsSource
+}
 
 /** Org-hydrated base for the Planner (cached; actuals change nightly). */
 export type ArchimedesPlannerHydrateResponse = {

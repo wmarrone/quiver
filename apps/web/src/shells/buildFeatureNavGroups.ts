@@ -41,10 +41,12 @@ export type BuildFeatureNavGroupsOptions = {
   shell: NavShellKey
   principal: SessionPrincipal
   features: FeatureAccessResponse
+  /** When org-detail already has VCP Plans, omit the standalone `/vcp/plans` link. */
+  omitStandaloneVcpPlans?: boolean
 }
 
 /** Sections whose links render as flat top-level items instead of a collapsed group. */
-const FLAT_SECTIONS = new Set<NavSectionKey>(['facilities', 'equipment', 'organizations'])
+const FLAT_SECTIONS = new Set<NavSectionKey>(['facilities', 'equipment', 'organizations', 'vcp'])
 
 const OPERATOR_CATEGORY_KEYS: readonly NavCategoryKey[] = ['admin', 'clinical', 'financial']
 
@@ -117,6 +119,9 @@ function buildSectionLinks(
 
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
+    if (feat.key === 'vcp.planner') {
+      continue
+    }
     if (!shouldIncludeFeature(feat.key, ac)) {
       continue
     }
@@ -161,7 +166,7 @@ function buildSectionLinks(
   }
   if (
     sectionKey === 'vcp' &&
-    shell !== 'operator' &&
+    opts.omitStandaloneVcpPlans !== true &&
     (isFeatureNavVisible(ac, 'vcp.calculator') || isFeatureNavVisible(ac, 'vcp.planner'))
   ) {
     // Insert Plans after Calculator / Planner feature links (once).

@@ -201,6 +201,58 @@ export function emptyPrimitives(monthKeys: string[]): PlannerPrimitives {
   }
 }
 
+/** True when any additive scalar or per-month series cell is non-zero. */
+export function primitivesHaveActivity(p: PlannerPrimitives): boolean {
+  if (p.revenueCents !== 0) return true
+  if (p.totalUnits !== 0) return true
+  if (p.tpaUnits !== 0) return true
+  if (p.atpInvoiceCount !== 0) return true
+  if (p.atpPrivateInvoiceCount !== 0) return true
+  if (p.tpaFitCount !== 0) return true
+  if (p.usedMinutes !== 0) return true
+  if (p.existingPatients !== 0) return true
+  if (p.newHelpedPatients !== 0) return true
+  if (p.newNotHelpedPatients !== 0) return true
+  if (p.tpaHelpedPatients !== 0) return true
+  if (p.newPatientCount !== 0) return true
+  if (p.repurchaseOppCount !== 0) return true
+  if (p.closeNewPatientCount !== 0) return true
+  if (p.closeClosedCount !== 0) return true
+  if (p.repurchasedCount !== 0) return true
+  if (p.tnsCount !== 0) return true
+  if (p.oppScheduledCount !== 0) return true
+  if (p.oppScheduledCompletedCount !== 0) return true
+  if (p.opportunityCount !== 0) return true
+  if (p.testApptScheduledCount !== 0) return true
+  if (p.testApptKeptCount !== 0) return true
+  if (p.testApptNoShowCount !== 0) return true
+  if (p.testApptCanceledCount !== 0) return true
+  if (p.opportunisticOppCount !== 0) return true
+  if (p.opportunisticOppClosedCount !== 0) return true
+
+  const seriesKeys = [
+    'revenueCentsSeries',
+    'hoursSeries',
+    'usedMinutesSeries',
+    'newCohortSeries',
+    'repurchaseCohortSeries',
+    'activeSeries',
+    'declineFellOutSeries',
+    'declinePriorActiveSeries',
+    'channelPrivateSeries',
+    'channelTpaSeries',
+    'oppScheduledSeries',
+    'opportunitySeries',
+  ] as const satisfies readonly (keyof PlannerPrimitives)[]
+
+  for (const key of seriesKeys) {
+    const series = p[key]
+    if (Array.isArray(series) && series.some((v) => v !== 0)) return true
+  }
+
+  return false
+}
+
 function addSeries(a: number[], b: number[]): number[] {
   return a.map((value, i) => value + (b[i] ?? 0))
 }

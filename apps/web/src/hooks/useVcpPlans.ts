@@ -1,12 +1,14 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
+  CreateVcpPlanFromBreakoutRequest,
   CreateVcpPlanGroupRequest,
   CreateVcpPlanRequest,
   CreateVcpPlanUnitRequest,
   PatchVcpPlanGroupRequest,
   PatchVcpPlanRequest,
   PatchVcpPlanUnitRequest,
+  RefreshVcpPlanFromActualsRequest,
   SetVcpPlanStatusRequest,
   VcpPlanStatus,
 } from '@quiver/types'
@@ -82,6 +84,11 @@ export function useVcpPlanMutations(slug?: string) {
       mutationFn: (body: CreateVcpPlanRequest) => client.vcp.createPlan(body, xOrgContext),
       onSuccess: invalidate,
     }),
+    createPlanFromBreakout: useMutation({
+      mutationFn: (body: CreateVcpPlanFromBreakoutRequest) =>
+        client.vcp.createPlanFromBreakout(body, xOrgContext),
+      onSuccess: invalidate,
+    }),
     patchPlan: useMutation({
       mutationFn: (body: PatchVcpPlanRequest) => {
         if (slug == null) throw new Error('slug required')
@@ -142,6 +149,13 @@ export function useVcpPlanMutations(slug?: string) {
       mutationFn: (unitSlug: string) => {
         if (slug == null) throw new Error('slug required')
         return client.vcp.deletePlanUnit(slug, unitSlug, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    refreshFromActuals: useMutation({
+      mutationFn: (body: RefreshVcpPlanFromActualsRequest) => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.refreshPlanFromActuals(slug, body, xOrgContext)
       },
       onSuccess: invalidate,
     }),

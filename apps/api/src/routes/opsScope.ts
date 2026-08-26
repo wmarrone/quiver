@@ -4,8 +4,8 @@ import { createOpsScopeController } from '../controllers/opsScopeController'
 import { requireAnyFeature } from '../services/authz/featureGuards'
 
 /**
- * Read-only IWMS scope helpers. Gated by either facilities or equipment manage
- * (same pattern as contacts/vendors).
+ * Read-only IWMS / VCP scope helpers. Gated by facilities, equipment, or VCP
+ * (from-actuals visibility uses the same practice count as IWMS lists).
  */
 export function createOpsScopeRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
@@ -14,6 +14,8 @@ export function createOpsScopeRouter(dataSource: DataSource): ReturnType<typeof 
     requireAnyFeature(dataSource, [
       'operational.facilities.manage',
       'operational.equipment.manage',
+      'vcp.calculator',
+      'vcp.planner',
     ]),
   )
   r.get('/practices', c.listPractices)

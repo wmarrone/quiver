@@ -1,31 +1,11 @@
 import type {
-  ArchimedesInputs,
   ArchimedesLeverKey,
-  ArchimedesSensitivityBundle,
   ArchimedesSimulateRequest,
   ArchimedesSimulateResponse,
   ArchimedesThroughputSource,
 } from '@quiver/types'
 import { DEFAULT_DIFFICULTY } from './defaults'
-import { resolveThroughputInputs } from './resolveThroughput'
-import { computeArchimedesSensitivity } from './sensitivity'
-import { simulateArchimedes } from './simulate'
-
-function mergeScenarioInputs(
-  base: ArchimedesInputs,
-  vals: Partial<Record<ArchimedesLeverKey | 'tpaEnabled' | 'usedHours', number | boolean>>,
-): ArchimedesInputs {
-  return { ...base, ...vals } as ArchimedesInputs
-}
-
-function simulateResolved(
-  inputs: ArchimedesInputs,
-  horizon: number,
-  throughputSource: ArchimedesThroughputSource,
-) {
-  const resolved = resolveThroughputInputs(inputs, horizon, throughputSource)
-  return simulateArchimedes(resolved, horizon)
-}
+import { mergeScenarioInputs, sensitivityFor, simulateResolved } from './simulateHelpers'
 
 export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateResponse {
   const horizon = req.horizon ?? 36
@@ -43,21 +23,6 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
     ...req.difficulty,
   }
 
-  // Freeze demand at the resolved mix so tornado trials measure lever impact
-  // without the throughput resolver undoing demand perturbations.
-  const sensitivityFor = (
-    raw: ArchimedesInputs,
-    source: ArchimedesThroughputSource,
-  ): ArchimedesSensitivityBundle => {
-    const resolved = resolveThroughputInputs(raw, horizon, source)
-    return computeArchimedesSensitivity(
-      { ...resolved, usedHours: 0 },
-      horizon,
-      tornadoPct,
-      difficulty,
-    )
-  }
-
   const baseSim = simulateResolved(req.base, horizon, baseThroughputSource)
   const maxUtilization = simulateResolved(
     { ...req.base, usedHours: Math.max(0, req.base.availableHours) },
@@ -70,11 +35,15 @@ export function runSimulate(req: ArchimedesSimulateRequest): ArchimedesSimulateR
     return {
       id: s.id,
       sim: simulateResolved(raw, horizon, scenarioSource),
-      sensitivity: includeSensitivity ? sensitivityFor(raw, scenarioSource) : null,
+      sensitivity: includeSensitivity
+        ? sensitivityFor(raw, scenarioSource, horizon, tornadoPct, difficulty)
+        : null,
     }
   })
 
-  const sensitivity = includeSensitivity ? sensitivityFor(req.base, baseThroughputSource) : null
+  const sensitivity = includeSensitivity
+    ? sensitivityFor(req.base, baseThroughputSource, horizon, tornadoPct, difficulty)
+    : null
 
   return {
     base: baseSim,

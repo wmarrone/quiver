@@ -1,10 +1,12 @@
 import type {
+  CreateVcpPlanFromBreakoutRequest,
   CreateVcpPlanGroupRequest,
   CreateVcpPlanRequest,
   CreateVcpPlanUnitRequest,
   PatchVcpPlanGroupRequest,
   PatchVcpPlanRequest,
   PatchVcpPlanUnitRequest,
+  RefreshVcpPlanFromActualsRequest,
   SetVcpPlanStatusRequest,
   VcpPlanDetailResponse,
   VcpPlanListResponse,
@@ -26,6 +28,10 @@ export type VcpApi = {
   ): Promise<VcpPlannerActualsResponse>
   listPlans(query?: { status?: VcpPlanStatus }, xOrgContext?: string): Promise<VcpPlanListResponse>
   createPlan(body: CreateVcpPlanRequest, xOrgContext?: string): Promise<VcpPlanDetailResponse>
+  createPlanFromBreakout(
+    body: CreateVcpPlanFromBreakoutRequest,
+    xOrgContext?: string,
+  ): Promise<VcpPlanDetailResponse>
   getPlan(slug: string, xOrgContext?: string): Promise<VcpPlanDetailResponse>
   patchPlan(
     slug: string,
@@ -75,6 +81,11 @@ export type VcpApi = {
     query?: { months?: 12 | 24 | 36 | 60 },
     xOrgContext?: string,
   ): Promise<VcpPlanProjectResponse>
+  refreshPlanFromActuals(
+    slug: string,
+    body: RefreshVcpPlanFromActualsRequest,
+    xOrgContext?: string,
+  ): Promise<VcpPlanDetailResponse>
 }
 
 export function createVcpApi(client: ApiRequester): VcpApi {
@@ -98,6 +109,12 @@ export function createVcpApi(client: ApiRequester): VcpApi {
     },
     createPlan(body, xOrgContext) {
       return client.request<VcpPlanDetailResponse>('POST', '/api/vcp/plans', {
+        ...ctx(xOrgContext),
+        body,
+      })
+    },
+    createPlanFromBreakout(body, xOrgContext) {
+      return client.request<VcpPlanDetailResponse>('POST', '/api/vcp/plans/from-breakout', {
         ...ctx(xOrgContext),
         body,
       })
@@ -178,6 +195,13 @@ export function createVcpApi(client: ApiRequester): VcpApi {
           ...ctx(xOrgContext),
           query: query?.months != null ? { months: query.months } : undefined,
         },
+      )
+    },
+    refreshPlanFromActuals(slug, body, xOrgContext) {
+      return client.request<VcpPlanDetailResponse>(
+        'POST',
+        `/api/vcp/plans/${encodeURIComponent(slug)}/refresh-from-actuals`,
+        { ...ctx(xOrgContext), body },
       )
     },
   }

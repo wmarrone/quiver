@@ -3,7 +3,10 @@ import { ArchimedesDifficultyDialog } from '@/components/vcp/ArchimedesDifficult
 import { ArchimedesDriverPanels } from '@/components/vcp/ArchimedesDriverPanels'
 import { type ArchimedesDifficulty } from '@/components/vcp/ArchimedesLeverRow'
 import { ArchimedesLeverCompareMatrix } from '@/components/vcp/ArchimedesLeverCompareMatrix'
-import { ArchimedesMethodDetails } from '@/components/vcp/ArchimedesMethodDetails'
+import {
+  ArchimedesHelpPane,
+  ArchimedesHelpToggle,
+} from '@/components/vcp/ArchimedesHelpPane'
 import {
   ArchimedesProjectionChart,
   type ArchimedesChartMode,
@@ -31,6 +34,7 @@ import type {
   ArchimedesInputs,
   ArchimedesLeverKey,
   ArchimedesMetaResponse,
+  ArchimedesPlannerSimulateResponse,
   ArchimedesPulledKey,
   ArchimedesScenarioInput,
   ArchimedesSimulateResponse,
@@ -59,6 +63,8 @@ function readDockPinned(): boolean {
 export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
 const PLAN_HORIZONS = [12, 24, 36, 60] as const
+
+export type ArchimedesWorkspaceSimData = ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
 
 export type ArchimedesWorkspaceProps = {
   title: string
@@ -90,7 +96,7 @@ export type ArchimedesWorkspaceProps = {
   onChartModeChange: (mode: ArchimedesChartMode) => void
   showDifficulty: boolean
   onShowDifficultyChange: (open: boolean) => void
-  simData: ArchimedesSimulateResponse | undefined
+  simData: ArchimedesWorkspaceSimData | undefined
   simLoading: boolean
   simFetching: boolean
   simError: Error | null
@@ -148,6 +154,8 @@ export function ArchimedesWorkspace({
   const [dockPeekHeight, setDockPeekHeight] = useState(0)
   const [scenarioDockLeft, setScenarioDockLeft] = useState(0)
   const [dockPinned, setDockPinned] = useState(readDockPinned)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [helpPaneWidth, setHelpPaneWidth] = useState(0)
 
   const isPlanner = mode === 'planner'
 
@@ -155,7 +163,7 @@ export function ArchimedesWorkspace({
   const diffLabels = meta.diffLabels
 
   const maxUtilizationInputs = useMemo((): ArchimedesInputs | null => {
-    if (simData == null || !isPlanner) return null
+    if (simData == null || !isPlanner || simData.maxUtilization == null) return null
     return {
       ...base,
       availNew: simData.maxUtilization.availNewResolved,
@@ -189,6 +197,44 @@ export function ArchimedesWorkspace({
     return () => ro.disconnect()
   }, [])
 
+  // Sit the dock flush against the measured help pane (the Sheet default
+  // data-[side=right]:sm:max-w-sm can beat a plain sm:max-w-xl override).
+  useLayoutEffect(() => {
+    if (!helpOpen) {
+      setHelpPaneWidth(0)
+      return
+    }
+    const mq = window.matchMedia('(min-width: 640px)')
+    let ro: ResizeObserver | null = null
+    let cancelled = false
+    const update = () => {
+      const pane = document.querySelector<HTMLElement>('[data-archimedes-help-pane]')
+      if (pane == null || !mq.matches) {
+        setHelpPaneWidth(0)
+        return
+      }
+      setHelpPaneWidth(pane.getBoundingClientRect().width)
+    }
+    const attach = () => {
+      if (cancelled) return
+      const pane = document.querySelector<HTMLElement>('[data-archimedes-help-pane]')
+      if (pane == null) {
+        requestAnimationFrame(attach)
+        return
+      }
+      update()
+      ro = new ResizeObserver(update)
+      ro.observe(pane)
+    }
+    attach()
+    mq.addEventListener('change', update)
+    return () => {
+      cancelled = true
+      ro?.disconnect()
+      mq.removeEventListener('change', update)
+    }
+  }, [helpOpen])
+
   useLayoutEffect(() => {
     const el = scenarioDockRef.current
     if (el == null) return
@@ -210,8 +256,11 @@ export function ArchimedesWorkspace({
   const dockHiddenOffset = Math.max(0, scenarioDockHeight - dockPeekHeight)
   const dockStyle = {
     left: scenarioDockLeft,
+    right: helpPaneWidth,
     '--dock-hidden-offset': `${dockHiddenOffset}px`,
   } as CSSProperties
+
+  const toggleHelp = () => setHelpOpen((open) => !open)
 
   return (
     <TooltipProvider>
@@ -228,12 +277,13 @@ export function ArchimedesWorkspace({
           onChange={onDifficultyChange}
           onReset={onDifficultyReset}
         />
+        <ArchimedesHelpPane open={helpOpen} onOpenChange={setHelpOpen} />
 
         <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-              <ArchimedesMethodDetails />
+              <ArchimedesHelpToggle pressed={helpOpen} onClick={toggleHelp} />
             </div>
             <p className="text-muted-foreground mt-1 max-w-2xl text-sm">{description}</p>
             {subtitle != null ? (
@@ -351,7 +401,7 @@ export function ArchimedesWorkspace({
             <div
               ref={scenarioDockRef}
               className={cn(
-                'bg-background/95 border-primary group fixed bottom-0 right-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm transition-transform duration-200 sm:px-6 sm:pb-6',
+                'bg-background/95 border-primary group fixed right-0 bottom-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm transition-[transform,right] duration-200 sm:px-6 sm:pb-6',
                 !dockPinned &&
                   'translate-y-(--dock-hidden-offset) focus-within:translate-y-0 hover:translate-y-0',
               )}
@@ -374,6 +424,7 @@ export function ArchimedesWorkspace({
                 actuals={plannerActuals}
                 onTrendOpen={setActiveTrendKey}
                 headerRef={dockHeaderRef}
+                titleHelp={<ArchimedesHelpToggle pressed={helpOpen} onClick={toggleHelp} />}
                 headerActions={
                   <>
                     <Tooltip>

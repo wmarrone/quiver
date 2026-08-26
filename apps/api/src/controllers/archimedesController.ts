@@ -10,8 +10,10 @@ import {
 } from '../services/authz/resolveNonclinicalScope'
 import { DEFAULT_INPUTS, getArchimedesMeta } from '../services/archimedes/defaults'
 import { hydrateArchimedesFromPlannerActuals } from '../services/archimedes/hydrateFromPlannerActuals'
+import { runPlannerSimulate } from '../services/archimedes/runPlannerSimulate'
 import { runSimulate } from '../services/archimedes/runSimulate'
 import { createVcpPlannerActualsService } from '../services/vcp/vcpPlannerActualsService'
+import { createVcpPlannerBreakoutService } from '../services/vcp/vcpPlannerBreakoutService'
 
 const leverKeys = ARCHIMEDES_LEVER_DEFINITIONS.map((d) => d.key) as [
   ArchimedesLeverKey,
@@ -77,14 +79,24 @@ const simulateBodySchema = z
   })
   .strict()
 
+const plannerSimulateEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    inputs: inputsSchema,
+    throughputSource: throughputSourceSchema,
+  })
+  .strict()
+
 const plannerSimulateBodySchema = z
   .object({
     base: inputsSchema,
     scenarios: z.array(scenarioSimSchema).optional(),
+    entries: z.array(plannerSimulateEntrySchema).optional(),
     projectionMonths: projectionMonthsSchema.optional(),
     tornadoPct: z.union([z.literal(5), z.literal(10), z.literal(20)]).optional(),
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     includeSensitivity: z.boolean().optional(),
+    includeMaxUtilization: z.boolean().optional(),
     throughputSource: throughputSourceSchema.optional(),
     baseThroughputSource: throughputSourceSchema.optional(),
   })
@@ -100,9 +112,11 @@ export function createArchimedesController(dataSource: DataSource): {
   meta: RequestHandler
   simulate: RequestHandler
   plannerHydrate: RequestHandler
+  plannerBreakout: RequestHandler
   plannerSimulate: RequestHandler
 } {
   const actualsService = createVcpPlannerActualsService(dataSource)
+  const breakoutService = createVcpPlannerBreakoutService(dataSource)
 
   return {
     meta: (_req, res) => {
@@ -159,6 +173,29 @@ export function createArchimedesController(dataSource: DataSource): {
       })
     },
 
+    plannerBreakout: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+
+      const parsed = plannerHydrateQuerySchema.safeParse(req.query)
+      if (!parsed.success) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query parameters')
+        return
+      }
+
+      const { horizon } = parsed.data
+      const granted = inScopeLocationIds(p.nonclinicalScope)
+      const result = await breakoutService.getBreakout(
+        p.effectiveOrgId,
+        horizon,
+        granted,
+      )
+      res.json(result)
+    },
+
     plannerSimulate: (req, res) => {
       if (req.principal == null) return
 
@@ -181,13 +218,15 @@ export function createArchimedesController(dataSource: DataSource): {
 
       // Pure CPU — no getActuals. Hydration is a separate cached GET.
       res.json(
-        runSimulate({
+        runPlannerSimulate({
           base,
           scenarios,
-          horizon: projectionMonths,
+          entries: parsed.data.entries,
+          projectionMonths,
           tornadoPct,
           difficulty,
           includeSensitivity,
+          includeMaxUtilization: parsed.data.includeMaxUtilization,
           throughputSource,
           // Current Actuals projects measured opportunity counts; residual
           // calibration of existingSeenRate reconciles modelled used hours.

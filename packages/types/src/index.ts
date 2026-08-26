@@ -776,12 +776,14 @@ export type {
   VcpRevenueMonthlySnapshot,
 } from './api/vcpPlanner.js'
 export type {
+  CreateVcpPlanFromBreakoutRequest,
   CreateVcpPlanGroupRequest,
   CreateVcpPlanRequest,
   CreateVcpPlanUnitRequest,
   PatchVcpPlanGroupRequest,
   PatchVcpPlanRequest,
   PatchVcpPlanUnitRequest,
+  RefreshVcpPlanFromActualsRequest,
   SetVcpPlanStatusRequest,
   VcpPlanDetailResponse,
   VcpPlanGroupResponse,
@@ -797,7 +799,10 @@ export type {
 } from './api/vcpPlan.js'
 export {
   effectiveUnitInputs,
+  isVcpPlanUnitUnattributed,
   normalizeVcpPlanActiveScenarioId,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
   vcpPlanUnitScopeKey,
 } from './api/vcpPlan.js'
 export {
@@ -1026,6 +1031,7 @@ export {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_LEVER_ROWS,
   ARCHIMEDES_TPA_LEVER_KEYS,
+  ARCHIMEDES_USED_HOURS_DEFINITION,
   improvedLeverValue,
   isLeverImprovementNoop,
   type ArchimedesInputs,
@@ -1033,11 +1039,17 @@ export {
   type ArchimedesLeverGroup,
   type ArchimedesLeverKey,
   type ArchimedesLeverRowSpec,
+  type ArchimedesUsedHoursDefinition,
   type ArchimedesHydrationCalibration,
   type ArchimedesHydrationCalibrationMethod,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
+  type ArchimedesPlannerBreakoutNode,
+  type ArchimedesPlannerBreakoutNodeKind,
+  type ArchimedesPlannerBreakoutResponse,
   type ArchimedesPlannerHydrateResponse,
+  type ArchimedesPlannerSimulateEntryInput,
+  type ArchimedesPlannerSimulateEntryResult,
   type ArchimedesPulledKey,
   type ArchimedesScenarioInput,
   type ArchimedesScenarioSimInput,

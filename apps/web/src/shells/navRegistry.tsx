@@ -126,7 +126,7 @@ export const EXTERNAL_CREDENTIALS_NAV_LINK: NavLinkDefinition = {
 }
 
 export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
-  title: 'Plans',
+  title: 'VCP Plans',
   url: '/vcp/plans',
   icon: <ClipboardList className="size-4" />,
 }
@@ -200,6 +200,7 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'VCP Calculator',
     url: '/vcp',
     icon: <Calculator className="size-4" />,
+    matchEnd: true,
   },
   'vcp.planner': {
     title: 'VCP Planner',

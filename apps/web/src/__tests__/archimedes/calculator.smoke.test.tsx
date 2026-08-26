@@ -14,7 +14,7 @@ import {
   type ArchimedesSimulateResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -193,9 +193,33 @@ async function waitForSimulateDebounce() {
   await new Promise((r) => setTimeout(r, 400))
 }
 
+const accessMocks = vi.hoisted(() => ({
+  features: ['vcp.calculator'] as string[],
+  nonclinicalScopeKind: 'unrestricted' as 'unrestricted' | 'none' | 'units' | undefined,
+}))
+
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
+}))
+
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({
+    data: { features: accessMocks.features },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useSession', () => ({
+  useSessionQuery: () => ({
+    data: {
+      principal: { nonclinicalScopeKind: accessMocks.nonclinicalScopeKind },
+      impersonation: null,
+    },
+    isLoading: false,
+    isError: false,
+  }),
 }))
 
 vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
@@ -237,6 +261,8 @@ describe('Archimedes calculator smoke', () => {
 
   beforeEach(() => {
     window.localStorage.removeItem('archimedes-scenario-dock-pinned')
+    accessMocks.features = ['vcp.calculator']
+    accessMocks.nonclinicalScopeKind = 'unrestricted'
   })
 
   it('renders metric cards, lever matrix, compare table, and horizon header', async () => {
@@ -576,5 +602,67 @@ describe('Archimedes calculator smoke', () => {
       expect(unpinned).toHaveAttribute('aria-pressed', 'false')
     })
     expect(window.localStorage.getItem('archimedes-scenario-dock-pinned')).toBe('0')
+  })
+
+  it('opens the help pane from either ? and keeps dock inputs editable', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+
+    const closeRateHelp = /Usually the hardest lever to move/i
+    expect(screen.queryByText(closeRateHelp)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Capacity is the constraint/i)).not.toBeInTheDocument()
+
+    const helpButtons = screen.getAllByRole('button', {
+      name: 'Inputs and how the engine works',
+    })
+    expect(helpButtons).toHaveLength(2)
+
+    await user.click(helpButtons[0]!)
+    expect(
+      screen.getByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Capacity is the constraint/i)).toBeInTheDocument()
+    expect(screen.getByText(closeRateHelp)).toBeInTheDocument()
+
+    await user.click(helpButtons[0]!)
+    expect(
+      screen.queryByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(helpButtons[1]!)
+    expect(
+      screen.getByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).toBeInTheDocument()
+
+    const closeRateInput = screen.getByLabelText(/Close rate for Baseline/i) as HTMLInputElement
+    await user.click(closeRateInput)
+    expect(closeRateInput).toHaveFocus()
+    fireEvent.change(closeRateInput, { target: { value: '42' } })
+    expect(closeRateInput).toHaveValue(42)
+    expect(
+      screen.getByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows Save as plan when the user can persist plans', async () => {
+    renderCalculator()
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: /Save as plan/i })).toBeInTheDocument()
+  })
+
+  it('hides Save as plan when nonclinical scope is units', async () => {
+    accessMocks.nonclinicalScopeKind = 'units'
+    renderCalculator()
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /Save as plan/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /Save as plan/i })).not.toBeInTheDocument()
   })
 })

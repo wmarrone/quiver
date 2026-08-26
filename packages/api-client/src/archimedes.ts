@@ -1,5 +1,6 @@
 import type {
   ArchimedesMetaResponse,
+  ArchimedesPlannerBreakoutResponse,
   ArchimedesPlannerHydrateResponse,
   ArchimedesPlannerSimulateRequest,
   ArchimedesPlannerSimulateResponse,
@@ -23,6 +24,10 @@ export type ArchimedesApi = {
     horizon: VcpActualsHorizon,
     xOrgContext?: string,
   ): Promise<ArchimedesPlannerHydrateResponse>
+  plannerBreakout(
+    horizon: VcpActualsHorizon,
+    xOrgContext?: string,
+  ): Promise<ArchimedesPlannerBreakoutResponse>
   plannerSimulate(
     body: ArchimedesPlannerSimulateRequest,
     xOrgContext?: string,
@@ -46,6 +51,16 @@ export function createArchimedesApi(client: ApiRequester): ArchimedesApi {
       return client.request<ArchimedesPlannerHydrateResponse>(
         'GET',
         '/api/archimedes/planner/hydrate',
+        {
+          ...ctx(xOrgContext),
+          query: { horizon },
+        },
+      )
+    },
+    plannerBreakout(horizon, xOrgContext) {
+      return client.request<ArchimedesPlannerBreakoutResponse>(
+        'GET',
+        '/api/archimedes/planner/breakout',
         {
           ...ctx(xOrgContext),
           query: { horizon },

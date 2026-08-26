@@ -132,6 +132,7 @@ export const createUnitSchema = z
     targetOrgId: z.number().int().nullable().optional(),
     locationId: z.number().int().nullable().optional(),
     operatingUnitId: z.number().int().nullable().optional(),
+    unattributed: z.boolean().optional(),
     model: unitModelSchema.optional(),
     sortOrder: z.number().int().optional(),
   })
@@ -145,8 +146,25 @@ export const patchUnitSchema = z
     targetOrgId: z.number().int().nullable().optional(),
     locationId: z.number().int().nullable().optional(),
     operatingUnitId: z.number().int().nullable().optional(),
+    unattributed: z.boolean().optional(),
     model: unitModelSchema.optional(),
     sortOrder: z.number().int().optional(),
+  })
+  .strict()
+
+const actualsHorizonSchema = z.union([z.literal('T3'), z.literal('T12')])
+
+const fromBreakoutSchema = z
+  .object({
+    name: z.string().min(1),
+    actualsHorizon: actualsHorizonSchema,
+    projectionMonths: projectionMonthsSchema.optional(),
+  })
+  .strict()
+
+const refreshFromActualsSchema = z
+  .object({
+    actualsHorizon: actualsHorizonSchema,
   })
   .strict()
 
@@ -160,13 +178,7 @@ function handleServiceError(res: Response, err: unknown): boolean {
     return true
   }
   if (err instanceof VcpPlanForbiddenError) {
-    sendProblem(
-      res,
-      403,
-      PROBLEM_TYPES.crossOrgDenied,
-      'Cross-organization access denied',
-      err.message,
-    )
+    sendProblem(res, 403, PROBLEM_TYPES.forbidden, err.message)
     return true
   }
   return false
@@ -186,6 +198,8 @@ export function createVcpPlanController(dataSource: DataSource): {
   patchUnit: RequestHandler
   deleteUnit: RequestHandler
   project: RequestHandler
+  fromBreakout: RequestHandler
+  refreshFromActuals: RequestHandler
 } {
   const service = createVcpPlanService(dataSource)
 
@@ -470,6 +484,47 @@ export function createVcpPlanController(dataSource: DataSource): {
       }
       try {
         res.json(await service.project(p.effectiveOrgId, slug, months))
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    fromBreakout: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
+      const parsed = fromBreakoutSchema.safeParse(req.body)
+      if (!parsed.success) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.error.message)
+        return
+      }
+      try {
+        res.status(201).json(await service.createFromBreakout(p, parsed.data))
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    refreshFromActuals: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
+      const slug = String(req.params.slug ?? '')
+      const parsed = refreshFromActualsSchema.safeParse(req.body)
+      if (!parsed.success) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.error.message)
+        return
+      }
+      try {
+        res.json(await service.refreshFromActuals(p, slug, parsed.data))
       } catch (err) {
         if (!handleServiceError(res, err)) throw err
       }

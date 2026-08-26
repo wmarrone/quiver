@@ -5,7 +5,10 @@ import type { VcpActualsHorizon } from '@quiver/types'
 import { useQuery } from '@tanstack/react-query'
 
 /** Cached hydration of org actuals into Archimedes base inputs (changes nightly). */
-export function useArchimedesPlannerHydrate(horizon: VcpActualsHorizon) {
+export function useArchimedesPlannerHydrate(
+  horizon: VcpActualsHorizon,
+  enabled = true,
+) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
 
@@ -16,6 +19,7 @@ export function useArchimedesPlannerHydrate(horizon: VcpActualsHorizon) {
       toastLiveFallbackIfNeeded(data.source)
       return data
     },
+    enabled,
     staleTime: 60_000,
     placeholderData: (previousData) => previousData,
   })
