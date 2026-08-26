@@ -253,6 +253,7 @@ River Hearing’s practice new-patient count still includes Alex once. North’s
 
 ## Related docs
 
+- Calculator lever definitions and engine overview live in the help pane next to **Scenario inputs** (and the page title). This page remains attribution and measurement.
 - [VCP Planner performance](./vcp-planner-performance.md) — engineering companion (latency, indexes, nightly precompute). Attribution is measured at location + month, but the precomputed snapshot is stored per trailing horizon, because window metrics classify a patient once over the whole window and so are not month-additive.
 - [Suno CDR patient sync](./suno-cdr-patient-sync.md) — how patient / visit / billing data lands in Quiver.
 - [Clinical data repository operations](./clinical-data-repository-operations.md) — operator runbook for the CDR.

@@ -4,11 +4,13 @@ export {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_LEVER_ROWS,
   ARCHIMEDES_TPA_LEVER_KEYS,
+  ARCHIMEDES_USED_HOURS_DEFINITION,
   type ArchimedesInputs,
   type ArchimedesLeverDefinition,
   type ArchimedesLeverGroup,
   type ArchimedesLeverKey,
   type ArchimedesLeverRowSpec,
+  type ArchimedesUsedHoursDefinition,
 } from './levers.js'
 export { improvedLeverValue, isLeverImprovementNoop } from './improvedLever.js'
 export type {

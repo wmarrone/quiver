@@ -14,7 +14,7 @@ import {
   type ArchimedesSimulateResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -602,6 +602,50 @@ describe('Archimedes calculator smoke', () => {
       expect(unpinned).toHaveAttribute('aria-pressed', 'false')
     })
     expect(window.localStorage.getItem('archimedes-scenario-dock-pinned')).toBe('0')
+  })
+
+  it('opens the help pane from either ? and keeps dock inputs editable', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+
+    const closeRateHelp = /Usually the hardest lever to move/i
+    expect(screen.queryByText(closeRateHelp)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Capacity is the constraint/i)).not.toBeInTheDocument()
+
+    const helpButtons = screen.getAllByRole('button', {
+      name: 'Inputs and how the engine works',
+    })
+    expect(helpButtons).toHaveLength(2)
+
+    await user.click(helpButtons[0]!)
+    expect(
+      screen.getByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Capacity is the constraint/i)).toBeInTheDocument()
+    expect(screen.getByText(closeRateHelp)).toBeInTheDocument()
+
+    await user.click(helpButtons[0]!)
+    expect(
+      screen.queryByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(helpButtons[1]!)
+    expect(
+      screen.getByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).toBeInTheDocument()
+
+    const closeRateInput = screen.getByLabelText(/Close rate for Baseline/i) as HTMLInputElement
+    await user.click(closeRateInput)
+    expect(closeRateInput).toHaveFocus()
+    fireEvent.change(closeRateInput, { target: { value: '42' } })
+    expect(closeRateInput).toHaveValue(42)
+    expect(
+      screen.getByRole('heading', { name: 'Inputs and how the engine works' }),
+    ).toBeInTheDocument()
   })
 
   it('shows Save as plan when the user can persist plans', async () => {
