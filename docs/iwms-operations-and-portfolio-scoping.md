@@ -215,7 +215,7 @@ Implementation: [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps
 - Collects practice-typed orgs; continues through Network→Network holdings.
 - Mirror of upward [`resolveMasterDataScopeOrgIds`](../apps/api/src/services/masterData/resolveMasterDataScope.ts) (practice-group contact/vendor elevation).
 
-API surface for the picker: `GET /api/ops-scope/practices` (gated by facilities or equipment manage).
+API surface for the picker: `GET /api/ops-scope/practices` (gated by facilities, equipment, `vcp.calculator`, or `vcp.planner` — VCP uses the count for From clinic actuals visibility).
 
 ---
 

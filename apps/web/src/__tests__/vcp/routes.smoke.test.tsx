@@ -212,6 +212,16 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
         getPlannerActuals: archimedesMocks.getPlannerActuals,
         listPlans: vi.fn(async () => ({ plans: [] })),
       },
+      opsScope: {
+        listPractices: vi.fn(async () => ({
+          practices: [],
+          selfOrgId: 10,
+          selfOrgSlug: 'practice',
+          selfName: 'Practice',
+          canOwnNetworkScope: false,
+          operationalScopeOrgCount: 1,
+        })),
+      },
       auth: {
         logout: vi.fn(),
       },

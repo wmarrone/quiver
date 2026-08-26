@@ -6,6 +6,7 @@ import { Org } from '../../../entities/Org'
 import { VcpPlan } from '../../../entities/VcpPlan'
 import { VcpPlanGroup } from '../../../entities/VcpPlanGroup'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
+import { resolveOpsScopeOrgIds } from '../../operational/resolveOpsScope'
 import {
   createVcpPlanService,
   VcpPlanNotFoundError,
@@ -33,13 +34,25 @@ vi.mock('../vcpPlannerBreakoutService', () => ({
 type LocRow = { id: number; slug: string; orgId: number; deactivatedAt: Date | null }
 type OrgRow = { id: number; slug: string; name: string; deactivatedAt: Date | null }
 
-function makeDataSource(seed: { orgId: number; orgSlug: string; locations: LocRow[] }) {
+function makeDataSource(seed: {
+  orgId: number
+  orgSlug: string
+  orgName?: string
+  locations: LocRow[]
+  extraOrgs?: OrgRow[]
+}) {
   let nextId = 1
   const plans: VcpPlan[] = []
   const groups: VcpPlanGroup[] = []
   const units: VcpPlanUnit[] = []
   const orgs: OrgRow[] = [
-    { id: seed.orgId, slug: seed.orgSlug, name: 'Practice A', deactivatedAt: null },
+    {
+      id: seed.orgId,
+      slug: seed.orgSlug,
+      name: seed.orgName ?? 'Practice A',
+      deactivatedAt: null,
+    },
+    ...(seed.extraOrgs ?? []),
   ]
   const locations = [...seed.locations]
 
@@ -314,6 +327,7 @@ function breakoutFixture(): ArchimedesPlannerBreakoutResponse {
 describe('VcpPlanService createFromBreakout', () => {
   beforeEach(() => {
     getBreakout.mockReset()
+    vi.mocked(resolveOpsScopeOrgIds).mockImplementation(async (_ds, orgId) => [orgId])
   })
 
   it('creates planner plan with location and unattributed units', async () => {
@@ -382,11 +396,177 @@ describe('VcpPlanService createFromBreakout', () => {
       }),
     ).rejects.toBeInstanceOf(VcpPlanValidationError)
   })
+
+  it('binds child-practice locations from a Network hat without CrossOrg full', async () => {
+    const networkId = 10
+    const practiceId = 42
+    vi.mocked(resolveOpsScopeOrgIds).mockResolvedValue([networkId, practiceId])
+    getBreakout.mockResolvedValue(breakoutFixture())
+    const networkPrincipal = testPrincipal({
+      userId: 1,
+      orgId: networkId,
+      effectiveOrgId: networkId,
+      isAdmin: false,
+    })
+    const { ds } = makeDataSource({
+      orgId: networkId,
+      orgSlug: 'acme-network',
+      orgName: 'Acme Network',
+      extraOrgs: [{ id: practiceId, slug: ORG_SLUG, name: 'Practice A', deactivatedAt: null }],
+      locations: [{ id: 101, slug: 'loc-a', orgId: practiceId, deactivatedAt: null }],
+    })
+    const service = createVcpPlanService(ds)
+
+    const detail = await service.createFromBreakout(networkPrincipal, {
+      name: 'Network from actuals',
+      actualsHorizon: 'T12',
+    })
+
+    expect(detail.kind).toBe('planner')
+    const planRow = await ds.getRepository(VcpPlan).findOne({ where: { slug: detail.slug } })
+    expect(planRow?.orgId).toBe(networkId)
+    const locUnit = detail.units.find((u) => u.locationSlug === 'loc-a')
+    expect(locUnit).toBeDefined()
+    expect(locUnit!.targetOrgId).toBe(practiceId)
+    expect(detail.units.some((u) => u.unattributed && u.scopeKey === `org:${practiceId}:unattributed`)).toBe(
+      true,
+    )
+  })
+
+  it('binds a Support Service client practice without a full CrossOrg grant', async () => {
+    const ssId = 8
+    const practiceId = 42
+    vi.mocked(resolveOpsScopeOrgIds).mockResolvedValue([ssId, practiceId])
+    getBreakout.mockResolvedValue(breakoutFixture())
+    const ssPrincipal = testPrincipal({
+      userId: 2,
+      orgId: ssId,
+      effectiveOrgId: ssId,
+      isAdmin: false,
+    })
+    const { ds } = makeDataSource({
+      orgId: ssId,
+      orgSlug: 'acme-ss',
+      orgName: 'Acme SS',
+      extraOrgs: [{ id: practiceId, slug: ORG_SLUG, name: 'Practice A', deactivatedAt: null }],
+      locations: [{ id: 101, slug: 'loc-a', orgId: practiceId, deactivatedAt: null }],
+    })
+    const service = createVcpPlanService(ds)
+
+    const detail = await service.createFromBreakout(ssPrincipal, {
+      name: 'SS from actuals',
+      actualsHorizon: 'T12',
+    })
+
+    expect(detail.units.some((u) => u.targetOrgId === practiceId && u.locationSlug === 'loc-a')).toBe(
+      true,
+    )
+  })
+
+  it('skips undirected-rollup orphan leaves instead of 403ing', async () => {
+    const networkId = 10
+    const practiceId = 42
+    const orphanId = 99
+    vi.mocked(resolveOpsScopeOrgIds).mockResolvedValue([networkId, practiceId])
+    getBreakout.mockResolvedValue({
+      actualsHorizon: 'T12',
+      periodStart: '2025-07-01',
+      periodEnd: '2026-06-30',
+      practiceOrgCount: 2,
+      nodes: [
+        ...breakoutFixture().nodes,
+        breakoutNode({
+          id: 'practice:orphan',
+          parentId: null,
+          kind: 'practice',
+          name: 'Orphan Practice',
+          slug: 'orphan',
+          hydratedBase: hydratedLoc,
+          locationCount: 1,
+        }),
+        breakoutNode({
+          id: 'loc:loc-orphan',
+          parentId: 'practice:orphan',
+          kind: 'location',
+          name: 'Orphan Site',
+          slug: 'loc-orphan',
+          hydratedBase: hydratedLoc,
+        }),
+        breakoutNode({
+          id: 'unattributed:orphan',
+          parentId: 'practice:orphan',
+          kind: 'unattributed',
+          name: 'Unattributed',
+          slug: null,
+          hydratedBase: hydratedUnattributed,
+        }),
+      ],
+    })
+    const networkPrincipal = testPrincipal({
+      userId: 1,
+      orgId: networkId,
+      effectiveOrgId: networkId,
+      isAdmin: false,
+    })
+    const { ds } = makeDataSource({
+      orgId: networkId,
+      orgSlug: 'acme-network',
+      orgName: 'Acme Network',
+      extraOrgs: [
+        { id: practiceId, slug: ORG_SLUG, name: 'Practice A', deactivatedAt: null },
+        { id: orphanId, slug: 'orphan', name: 'Orphan Practice', deactivatedAt: null },
+      ],
+      locations: [
+        { id: 101, slug: 'loc-a', orgId: practiceId, deactivatedAt: null },
+        { id: 202, slug: 'loc-orphan', orgId: orphanId, deactivatedAt: null },
+      ],
+    })
+    const service = createVcpPlanService(ds)
+
+    const detail = await service.createFromBreakout(networkPrincipal, {
+      name: 'Skip orphans',
+      actualsHorizon: 'T12',
+    })
+
+    expect(detail.units.some((u) => u.locationSlug === 'loc-a')).toBe(true)
+    expect(detail.units.some((u) => u.locationSlug === 'loc-orphan')).toBe(false)
+    expect(
+      detail.units.some((u) => u.unattributed && u.scopeKey === `org:${orphanId}:unattributed`),
+    ).toBe(false)
+    expect(detail.groups.some((g) => g.name === 'Practice A')).toBe(true)
+    expect(detail.groups.some((g) => g.name === 'Orphan Practice')).toBe(false)
+  })
+
+  it('422 when every breakout leaf is outside operational scope', async () => {
+    const networkId = 10
+    vi.mocked(resolveOpsScopeOrgIds).mockResolvedValue([networkId])
+    getBreakout.mockResolvedValue(breakoutFixture())
+    const networkPrincipal = testPrincipal({
+      userId: 1,
+      orgId: networkId,
+      effectiveOrgId: networkId,
+    })
+    const { ds } = makeDataSource({
+      orgId: networkId,
+      orgSlug: 'acme-network',
+      extraOrgs: [{ id: ORG_ID, slug: ORG_SLUG, name: 'Practice A', deactivatedAt: null }],
+      locations: [{ id: 101, slug: 'loc-a', orgId: ORG_ID, deactivatedAt: null }],
+    })
+    const service = createVcpPlanService(ds)
+
+    await expect(
+      service.createFromBreakout(networkPrincipal, {
+        name: 'None in scope',
+        actualsHorizon: 'T12',
+      }),
+    ).rejects.toBeInstanceOf(VcpPlanValidationError)
+  })
 })
 
 describe('VcpPlanService refreshFromActuals', () => {
   beforeEach(() => {
     getBreakout.mockReset()
+    vi.mocked(resolveOpsScopeOrgIds).mockImplementation(async (_ds, orgId) => [orgId])
   })
 
   it('404 for calculator kind', async () => {

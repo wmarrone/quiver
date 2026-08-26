@@ -21,7 +21,7 @@ import { ORG_TYPE_BY_CODE, roleKeyDisplayLabel, roleKeysForUser } from '@quiver/
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { useMemo, useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { buildOrgDetailNav } from './buildOrgDetailNav'
+import { buildOrgDetailNav, orgDetailNavHasVcpPlans } from './buildOrgDetailNav'
 import { buildShellNav } from './buildShellNav'
 import { pickShell } from './pickShell'
 
@@ -74,7 +74,6 @@ export function ShellSelector() {
     if (principal == null || shell == null) return null
     const displayName =
       [principal.firstName, principal.lastName].filter(Boolean).join(' ') || principal.email
-    const baseNav = buildShellNav({ shell, principal, features: featureAccess })
     const orgNav =
       orgDetailSlug != null
         ? buildOrgDetailNav({
@@ -84,6 +83,12 @@ export function ShellSelector() {
             features: featureList,
           })
         : []
+    const baseNav = buildShellNav({
+      shell,
+      principal,
+      features: featureAccess,
+      omitStandaloneVcpPlans: orgDetailNavHasVcpPlans(orgNav),
+    })
     const navGroups =
       orgNav.length > 0 && baseNav.length > 0
         ? [...orgNav, { ...baseNav[0]!, separatorBefore: true }, ...baseNav.slice(1)]
@@ -98,6 +103,7 @@ export function ShellSelector() {
     principal,
     shell,
     featureAccess,
+    featureList,
     orgDetailSlug,
     orgDetailQuery.data?.name,
     orgDetailQuery.data?.type,

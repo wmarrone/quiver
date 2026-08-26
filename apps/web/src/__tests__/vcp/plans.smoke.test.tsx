@@ -23,14 +23,54 @@ const LIST: VcpPlanListResponse = {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     },
+    {
+      slug: 'plan_actuals',
+      name: 'Clinic actuals plan',
+      status: 'draft',
+      kind: 'planner',
+      startDate: null,
+      endDate: null,
+      projectionMonths: 36,
+      unitCount: 4,
+      groupCount: 2,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
   ],
 }
 
+const accessMocks = vi.hoisted(() => ({
+  features: ['vcp.calculator', 'vcp.planner'] as string[],
+  nonclinicalScopeKind: 'unrestricted' as 'unrestricted' | 'none' | 'units' | undefined,
+  opsCount: 2,
+  opsSuccess: true,
+}))
+
 vi.mock('@/hooks/useFeatureAccess', () => ({
   useFeatureAccessQuery: () => ({
-    data: { features: ['vcp.calculator', 'vcp.planner'] },
+    data: { features: accessMocks.features },
     isLoading: false,
     isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useSession', () => ({
+  useSessionQuery: () => ({
+    data: {
+      principal: { nonclinicalScopeKind: accessMocks.nonclinicalScopeKind },
+      impersonation: null,
+    },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useOpsScopePractices', () => ({
+  useOpsScopePracticesQuery: () => ({
+    data: { operationalScopeOrgCount: accessMocks.opsCount },
+    isSuccess: accessMocks.opsSuccess,
+    isLoading: false,
+    isError: !accessMocks.opsSuccess,
   }),
 }))
 
@@ -83,13 +123,34 @@ function renderList() {
 
 describe('vcp plans list smoke', () => {
   it('renders plans list with a draft plan', async () => {
+    accessMocks.opsCount = 2
+    accessMocks.opsSuccess = true
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    accessMocks.nonclinicalScopeKind = 'unrestricted'
     renderList()
     expect(screen.getByRole('heading', { name: /Value Creation Plans/i })).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByRole('link', { name: 'Demo plan' })).toBeInTheDocument()
     })
+    expect(screen.getByRole('link', { name: 'Clinic actuals plan' })).toBeInTheDocument()
+    expect(screen.getByText('Virtual')).toBeInTheDocument()
+    expect(screen.getByText('From actuals')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Create from actuals/i })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /From clinic actuals/i })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Empty plan/i })).toBeInTheDocument()
+  })
+
+  it('hides From clinic actuals when ops scope is empty', async () => {
+    accessMocks.opsCount = 0
+    accessMocks.opsSuccess = true
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    accessMocks.nonclinicalScopeKind = 'unrestricted'
+    renderList()
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Demo plan' })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('radio', { name: /From clinic actuals/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Create empty plan/i })).toBeInTheDocument()
   })
 })

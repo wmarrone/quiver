@@ -178,13 +178,7 @@ function handleServiceError(res: Response, err: unknown): boolean {
     return true
   }
   if (err instanceof VcpPlanForbiddenError) {
-    sendProblem(
-      res,
-      403,
-      PROBLEM_TYPES.crossOrgDenied,
-      'Cross-organization access denied',
-      err.message,
-    )
+    sendProblem(res, 403, PROBLEM_TYPES.forbidden, err.message)
     return true
   }
   return false

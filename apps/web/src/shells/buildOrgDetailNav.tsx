@@ -46,6 +46,17 @@ function basePath(orgSlug: string): string {
   return `/admin/orgs/${encodeURIComponent(orgSlug)}`
 }
 
+/** True when org-detail already has a VCP Plans item (practice orgs only today). */
+export function orgDetailNavHasVcpPlans(groups: NavGroup[]): boolean {
+  return groups.some((g) =>
+    g.items.some(
+      (i) =>
+        i.url.endsWith('/vcp/plans') ||
+        (i.items?.some((s) => s.url.endsWith('/vcp/plans')) ?? false),
+    ),
+  )
+}
+
 /**
  * Org-scoped nav groups prepended above the global operator nav while a
  * platform operator is inside `/admin/orgs/:slug`.

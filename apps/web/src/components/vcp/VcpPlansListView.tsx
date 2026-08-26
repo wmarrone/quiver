@@ -1,6 +1,10 @@
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useVcpPlanMutations, useVcpPlansQuery } from '@/hooks/useVcpPlans'
-import { canAccessFeature } from '@/lib/featureAccess'
+import { canCreateVcpPlanFromActuals } from '@/lib/vcpPlanAccess'
+import { vcpPlanKindLabel } from '@/lib/vcpPlanKind'
+import { ApiError } from '@quiver/api-client'
 import { formatDateTime } from '@/lib/format'
 import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
@@ -50,7 +54,14 @@ export function VcpPlansListView() {
   const [actualsHorizon, setActualsHorizon] = useState<VcpActualsHorizon>('T12')
   const [projectionMonths, setProjectionMonths] = useState<12 | 24 | 36 | 60>(36)
   const featureAccess = useFeatureAccessQuery()
-  const canFromActuals = canAccessFeature(featureAccess.data, 'vcp.planner')
+  const session = useSessionQuery()
+  const opsScope = useOpsScopePracticesQuery()
+  const canFromActuals = canCreateVcpPlanFromActuals({
+    features: featureAccess.data,
+    nonclinicalScopeKind: session.data?.principal.nonclinicalScopeKind,
+    operationalScopeOrgCount: opsScope.data?.operationalScopeOrgCount,
+    opsScopeReady: opsScope.isSuccess,
+  })
   const query = useVcpPlansQuery(statusFilter === 'all' ? undefined : statusFilter)
   const { createPlan, createPlanFromBreakout } = useVcpPlanMutations()
   const navigate = useNavigate()
@@ -199,7 +210,11 @@ export function VcpPlansListView() {
         <Alert variant="destructive">
           <AlertTitle>Could not create plan</AlertTitle>
           <AlertDescription>
-            {createError instanceof Error ? createError.message : 'Unexpected error'}
+            {createError instanceof ApiError
+              ? (createError.detail ?? createError.message)
+              : createError instanceof Error
+                ? createError.message
+                : 'Unexpected error'}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -243,6 +258,7 @@ export function VcpPlansListView() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
+                  <TableHead>Type</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Sites</TableHead>
                   <TableHead className="text-right">Groups</TableHead>
@@ -252,7 +268,7 @@ export function VcpPlansListView() {
               <TableBody>
                 {(query.data?.plans ?? []).length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground text-sm">
+                    <TableCell colSpan={6} className="text-muted-foreground text-sm">
                       No plans yet. Create one above or save from the Calculator.
                     </TableCell>
                   </TableRow>
@@ -266,6 +282,11 @@ export function VcpPlansListView() {
                         >
                           {p.name}
                         </Link>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={p.kind === 'planner' ? 'default' : 'outline'}>
+                          {vcpPlanKindLabel(p.kind)}
+                        </Badge>
                       </TableCell>
                       <TableCell>
                         <Badge variant={statusBadgeVariant(p.status)}>

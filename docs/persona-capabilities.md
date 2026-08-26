@@ -1,6 +1,6 @@
 # Quiver — Capabilities by Persona
 
-> **As of:** 2026-07-20 · **Status:** Living reference — kept in sync with shipped capabilities.
+> **As of:** 2026-08-26 · **Status:** Living reference — kept in sync with shipped capabilities.
 
 > **Purpose:** Presentation source material describing what the Quiver platform (by Arrow Audiology)
 > can do today, organized by the people we build for. This is a capability catalog, not a technical
@@ -362,7 +362,7 @@ Defaults are enabled per org-type and role; every cell can be overridden per org
 | `bullseye.simulator`            | Bullseye Simulator    | Clinical             | platform (standalone)                              |
 | `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC                  |
 | `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) |
-| `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone                |
+| `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
 | `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page |
 | `org-admin.users.manage`        | Manage users          | Admin                | org admin / practice manager                       |
 | `org-admin.locations.manage`    | Manage locations      | Admin                | practice manager                                   |

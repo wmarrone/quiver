@@ -9,6 +9,41 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
+const accessMocks = vi.hoisted(() => ({
+  features: ['vcp.calculator', 'vcp.planner'] as string[],
+  nonclinicalScopeKind: 'unrestricted' as 'unrestricted' | 'none' | 'units' | undefined,
+  opsCount: 0,
+  opsSuccess: true,
+}))
+
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({
+    data: { features: accessMocks.features },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useSession', () => ({
+  useSessionQuery: () => ({
+    data: {
+      principal: { nonclinicalScopeKind: accessMocks.nonclinicalScopeKind },
+      impersonation: null,
+    },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useOpsScopePractices', () => ({
+  useOpsScopePracticesQuery: () => ({
+    data: { operationalScopeOrgCount: accessMocks.opsCount },
+    isSuccess: accessMocks.opsSuccess,
+    isLoading: false,
+    isError: !accessMocks.opsSuccess,
+  }),
+}))
+
 const PLAN: VcpPlanDetailResponse = {
   slug: 'plan_demo',
   name: 'Demo plan',
@@ -110,6 +145,8 @@ function projectionFor(months: 12 | 24 | 36 | 60): VcpPlanProjectResponse {
   }
 }
 
+let currentPlan: VcpPlanDetailResponse = PLAN
+
 const projectPlan = vi.fn(async (_slug: string, query?: { months?: 12 | 24 | 36 | 60 }) =>
   projectionFor(query?.months ?? 36),
 )
@@ -122,7 +159,7 @@ vi.mock('@/providers/ApiClientProvider', async () => {
     ...actual,
     useApiClient: () => ({
       vcp: {
-        getPlan: vi.fn(async () => PLAN),
+        getPlan: vi.fn(async () => currentPlan),
         patchPlan: vi.fn(async () => PLAN),
         setPlanStatus: vi.fn(async () => PLAN),
         deletePlan: vi.fn(async () => undefined),
@@ -161,6 +198,11 @@ function renderDetail() {
 describe('VcpPlanDetailView horizon', () => {
   beforeEach(() => {
     projectPlan.mockClear()
+    currentPlan = PLAN
+    accessMocks.opsCount = 0
+    accessMocks.opsSuccess = true
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    accessMocks.nonclinicalScopeKind = 'unrestricted'
   })
 
   it('seeds horizon from plan.projectionMonths and reprojects when horizon changes', async () => {
@@ -186,5 +228,15 @@ describe('VcpPlanDetailView horizon', () => {
     await waitFor(() => {
       expect(projectPlan).toHaveBeenCalledWith('plan_demo', { months: 12 }, undefined)
     })
+  })
+
+  it('hides Refresh from actuals on planner plans when ops scope is empty', async () => {
+    currentPlan = { ...PLAN, kind: 'planner' }
+    accessMocks.opsCount = 0
+    renderDetail()
+    await waitFor(() => {
+      expect(screen.getByText('Projection')).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /Refresh from actuals/i })).not.toBeInTheDocument()
   })
 })

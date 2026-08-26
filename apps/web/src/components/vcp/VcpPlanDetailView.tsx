@@ -1,3 +1,4 @@
+import { ApiError } from '@quiver/api-client'
 import { VcpPlanProjectionDashboard } from '@/components/vcp/VcpPlanProjectionDashboard'
 import { VcpPlanStructureTree } from '@/components/vcp/VcpPlanStructureTree'
 import {
@@ -25,6 +26,11 @@ import { VCP_PLAN_STATUS_TRANSITIONS, type VcpActualsHorizon, type VcpPlanStatus
 import { Pencil, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
+import { useSessionQuery } from '@/hooks/useSession'
+import { canCreateVcpPlanFromActuals } from '@/lib/vcpPlanAccess'
+import { vcpPlanKindLabel } from '@/lib/vcpPlanKind'
 import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 
 const PLAN_HORIZONS = [12, 24, 36, 60] as const
@@ -34,6 +40,12 @@ function nextStatuses(status: VcpPlanStatus): VcpPlanStatus[] {
   return [...VCP_PLAN_STATUS_TRANSITIONS[status]]
 }
 
+function mutationErrorText(err: unknown): string {
+  if (err instanceof ApiError) return err.detail ?? err.message
+  if (err instanceof Error) return err.message
+  return 'Unexpected error'
+}
+
 export function VcpPlanDetailView() {
   const { slug, planSlug } = useParams<{ slug?: string; planSlug?: string }>()
   const planKey = planSlug ?? slug
@@ -41,6 +53,15 @@ export function VcpPlanDetailView() {
   const { listPath } = vcpPlansPaths(pathname)
   const detailQuery = useVcpPlanDetailQuery(planKey)
   const mutations = useVcpPlanMutations(planKey)
+  const featureAccess = useFeatureAccessQuery()
+  const session = useSessionQuery()
+  const opsScope = useOpsScopePracticesQuery()
+  const canRefreshFromActuals = canCreateVcpPlanFromActuals({
+    features: featureAccess.data,
+    nonclinicalScopeKind: session.data?.principal.nonclinicalScopeKind,
+    operationalScopeOrgCount: opsScope.data?.operationalScopeOrgCount,
+    opsScopeReady: opsScope.isSuccess,
+  })
   const navigate = useNavigate()
   const plan = detailQuery.data
   const [horizonOverride, setHorizonOverride] = useState<PlanHorizon | null>(null)
@@ -99,7 +120,9 @@ export function VcpPlanDetailView() {
               }}
             />
             <Badge variant="secondary">{plan.status.replace('_', ' ')}</Badge>
-            <Badge variant="outline">{plan.kind}</Badge>
+            <Badge variant={plan.kind === 'planner' ? 'default' : 'outline'}>
+              {vcpPlanKindLabel(plan.kind)}
+            </Badge>
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
             {plan.units.length} site{plan.units.length === 1 ? '' : 's'}
@@ -109,7 +132,7 @@ export function VcpPlanDetailView() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {plan.kind === 'planner' ? (
+          {plan.kind === 'planner' && canRefreshFromActuals ? (
             <Button
               type="button"
               size="sm"
@@ -219,19 +242,22 @@ export function VcpPlanDetailView() {
       {mutations.setStatus.isError ||
       mutations.patchPlan.isError ||
       mutations.refreshFromActuals.isError ||
+      mutations.createUnit.isError ||
+      mutations.patchUnit.isError ||
+      mutations.createGroup.isError ||
       projectQuery.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Action failed</AlertTitle>
           <AlertDescription>
-            {mutations.setStatus.error instanceof Error
-              ? mutations.setStatus.error.message
-              : mutations.patchPlan.error instanceof Error
-                ? mutations.patchPlan.error.message
-                : mutations.refreshFromActuals.error instanceof Error
-                  ? mutations.refreshFromActuals.error.message
-                  : projectQuery.error instanceof Error
-                    ? projectQuery.error.message
-                    : 'Unexpected error'}
+            {mutationErrorText(
+              mutations.setStatus.error ??
+                mutations.patchPlan.error ??
+                mutations.refreshFromActuals.error ??
+                mutations.createUnit.error ??
+                mutations.patchUnit.error ??
+                mutations.createGroup.error ??
+                projectQuery.error,
+            )}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -282,7 +308,10 @@ export function VcpPlanDetailView() {
           {plan.kind === 'planner' ? (
             <p className="text-muted-foreground text-sm">
               Group totals sum child site projections. Parent rows in the live actuals tree each ran
-              their own model; saved plans roll up from sites instead.
+              their own model; saved plans roll up from sites instead. Saved sites match this
+              organization’s operational portfolio (the practices IWMS would list from here).
+              Practices that appear in the live actuals tree but are outside that portfolio are
+              omitted.
             </p>
           ) : null}
         </CardHeader>

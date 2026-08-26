@@ -168,7 +168,9 @@ Operating units and location tags are authored in IWMS; the planner consumes the
 
 **Workaround for a tag-shaped plan:** create one location-bound plan unit per member location under a `VcpPlanGroup`, and accept that membership is hand-maintained when the tag changes.
 
-**Access.** Operating-unit grants narrow planner **actuals** (and Archimedes hydrate) to the granted location set. Unit-scoped callers cannot request a practice rollup or an out-of-scope unit/location; the default with no scope param is the merge of granted units. Plan CRUD is practice-wide only. CDR clinical review and patient records stay practice-wide. Accepted residual: a unit manager with practice-wide chart access could reconstruct another unit’s activity record-by-record. See [IWMS §2a](./iwms-operations-and-portfolio-scoping.md).
+**Access.** Operating-unit grants narrow planner **actuals** (and Archimedes hydrate) to the granted location set. Unit-scoped callers cannot request a practice rollup or an out-of-scope unit/location; the default with no scope param is the merge of granted units. Plan **CRUD** is allowed only with an unrestricted nonclinical grant (practice-wide or Network / Support Service unrestricted). CDR clinical review and patient records stay practice-wide. Accepted residual: a unit manager with practice-wide chart access could reconstruct another unit’s activity record-by-record. See [IWMS §2a](./iwms-operations-and-portfolio-scoping.md).
+
+Network and Support Service hats stay on the effective org (no `X-Org-Context` practice switch — that would collapse a multi-practice plan). The plan row is owned by that hat. A unit’s `targetOrgId` is **attribution** to a practice in directed operational scope (the same membership IWMS uses for location lists — [IWMS §3–5](./iwms-operations-and-portfolio-scoping.md)), not a session switch and not a transfer of row ownership. Bind does not call cross-organization access resolution.
 
 ---
 
@@ -186,9 +188,10 @@ When the effective org context spans **more than one location** (including a non
 
 ### Creating and refreshing plans
 
-- **From clinic actuals** (Plans list, requires `vcp.planner`) calls `POST /api/vcp/plans/from-breakout`, materializes the tree into groups plus **location** and **unattributed** site units, seeds a **Max utilization** scenario per site, and opens **Plan Details** (`kind: 'planner'`).
-- **Empty plan** (`kind: 'calculator'`, no units) opens Plan Details with the zero-sites empty state; add structure in Breakout.
-- **Refresh from actuals** (Plan Details, planner kind only) re-hydrates bound units’ baselines in place; it does not add or remove sites.
+- **From clinic actuals** (Plans list) is shown only when `vcp.planner` is granted, the caller can persist plans (unrestricted nonclinical scope), and `GET /api/ops-scope/practices` reports `operationalScopeOrgCount > 0` for the effective org (the same header as plan CRUD). Empty Platform-hat scope hides the control; the API still 422s with *“No location or unattributed sites in scope…”* if called anyway. The POST materializes **ops-scope** location and unattributed leaves (and the groups that parent them) into a persisted plan, seeds a **Max utilization** scenario per site, and opens **Plan Details** (`kind: 'planner'`). Practices **not** in directed operational scope (`resolveOpsScopeOrgIds` — the same membership as IWMS location lists) are omitted. Hanging under Total is arrangement only and does not decide persistence (Support Service client practices that hang under Total **are** saved). Unattributed is still required for each **in-scope** practice whose breakout bucket has activity.
+- **Empty plan** (`kind: 'calculator'`, no units) opens Plan Details with the zero-sites empty state; add structure in Breakout. Calculator **Save as plan** is hidden unless the caller can persist plans (VCP grant + unrestricted nonclinical).
+- The Plans list **Type** column distinguishes origin: **From actuals** (`kind: 'planner'`, sites bound to clinic locations and Unattributed) versus **Virtual** (`kind: 'calculator'`, modeled sites that start unbound). Plan Details uses the same labels.
+- **Refresh from actuals** (Plan Details, planner kind only) uses the same UI gate as From clinic actuals. It re-hydrates bound units’ baselines in place; it does not add or remove sites.
 
 The standalone `/vcp/planner` destination is retired; redirects send users to the Plans list.
 
@@ -209,6 +212,7 @@ The standalone `/vcp/planner` destination is retired; redirects send users to th
 
 - **Membership** (which practices and locations count) still uses `resolvePracticeOrgs` — the same undirected rollup as today's flat planner — so the **root row reconciles with the existing planner total**.
 - **Arrangement** (parent/child edges) uses directed portfolio + holding containment only. A practice that is in the rollup set but not reachable by containment hangs directly under **Total**. That orphan placement is expected (for example sibling-network practices from a child network focus, or client practices under a Support Service focus) and is not a data bug.
+- **Save** persists only leaves (and their parent groups) whose owning practice is in directed operational scope — the same set as IWMS location lists. Hanging under Total is arrangement only and does not decide persistence: Support Service client practices that hang under Total are in ops scope and **are** written. Practices that appear in the live tree but are outside that portfolio (for example stakeholder or sibling-network rollup members) are omitted, and Plan Details states that for planner-kind plans.
 
 ### Scoped access
 

@@ -193,9 +193,33 @@ async function waitForSimulateDebounce() {
   await new Promise((r) => setTimeout(r, 400))
 }
 
+const accessMocks = vi.hoisted(() => ({
+  features: ['vcp.calculator'] as string[],
+  nonclinicalScopeKind: 'unrestricted' as 'unrestricted' | 'none' | 'units' | undefined,
+}))
+
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
+}))
+
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({
+    data: { features: accessMocks.features },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+vi.mock('@/hooks/useSession', () => ({
+  useSessionQuery: () => ({
+    data: {
+      principal: { nonclinicalScopeKind: accessMocks.nonclinicalScopeKind },
+      impersonation: null,
+    },
+    isLoading: false,
+    isError: false,
+  }),
 }))
 
 vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
@@ -237,6 +261,8 @@ describe('Archimedes calculator smoke', () => {
 
   beforeEach(() => {
     window.localStorage.removeItem('archimedes-scenario-dock-pinned')
+    accessMocks.features = ['vcp.calculator']
+    accessMocks.nonclinicalScopeKind = 'unrestricted'
   })
 
   it('renders metric cards, lever matrix, compare table, and horizon header', async () => {
@@ -576,5 +602,23 @@ describe('Archimedes calculator smoke', () => {
       expect(unpinned).toHaveAttribute('aria-pressed', 'false')
     })
     expect(window.localStorage.getItem('archimedes-scenario-dock-pinned')).toBe('0')
+  })
+
+  it('shows Save as plan when the user can persist plans', async () => {
+    renderCalculator()
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: /Save as plan/i })).toBeInTheDocument()
+  })
+
+  it('hides Save as plan when nonclinical scope is units', async () => {
+    accessMocks.nonclinicalScopeKind = 'units'
+    renderCalculator()
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: /Save as plan/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /Save as plan/i })).not.toBeInTheDocument()
   })
 })

@@ -14,7 +14,7 @@ The `vcp.planner` feature grants access to clinic actuals reads and plan creatio
 1. **Retire `/vcp/planner` as a destination.** Routes redirect to the Plans list. Remove the standalone planner nav item and web views (`ArchimedesPlannerView`, breakout panel, tree-only hooks used only there).
 
 2. **Creating a plan from clinic actuals is the planner workflow.**  
-   `POST /api/vcp/plans/from-breakout` (`requireFeature('vcp.planner')`) materializes the breakout hierarchy into a persisted plan (`kind: 'planner'`) and returns Plan Details. The Plans list offers an explicit **From clinic actuals** vs **Empty plan** choice.
+   `POST /api/vcp/plans/from-breakout` (`requireFeature('vcp.planner')`) materializes **ops-scope** location and unattributed leaves (and the groups that parent them) into a persisted plan (`kind: 'planner'`) and returns Plan Details. Practices not in directed `resolveOpsScope` are omitted (hanging under Total is arrangement only — Support Service clients in ops scope are saved). The Plans list offers an explicit **From clinic actuals** vs **Empty plan** choice.
 
 3. **Refresh in place on Plan Details.**  
    `POST /api/vcp/plans/:slug/refresh-from-actuals` (planner kind only) re-hydrates bound units’ `model.base` and updates the seeded `max-utilization` scenario’s `usedHours`. It does not add or remove units.
@@ -30,14 +30,16 @@ The `vcp.planner` feature grants access to clinic actuals reads and plan creatio
 | ---- | ------------ |
 | **No rollup lever modeling** on a flat org total in the old planner workspace. Plans are site-level models; bulk “apply scenario to all units” is deferred. | Product asks for org-wide lever edits without opening each site in Calculator. |
 | **Unit-scoped nonclinical users** lose the only actuals UI they had (the live tree). Plans remain practice-wide artifacts; `vcp.planner` still gates from-breakout. | A read-only actuals dashboard scoped to granted locations is specified. |
+| **Practices not in directed `resolveOpsScope`** (they may still appear in the undirected `resolvePracticeOrgs` live tree) are not persisted as plan units or groups. Hanging under Total is not the skip rule. Plan Details states this (R0.4). | Breakout membership itself moves onto directed ops scope (that would change planner totals). |
 
-Unattributed revenue is **not** an accepted loss. Plans created from actuals include an unattributed unit when the breakout bucket has activity.
+Unattributed revenue is **not** an accepted loss **for practices in operational scope**. Plans created from actuals include an unattributed unit when that in-scope practice’s breakout bucket has activity. Unattributed hanging off a practice that is out of operational scope is omitted with that practice.
 
 ## Consequences
 
 - `vcp.planner` feature copy: create a plan from hydrated clinic actuals (Plans → From clinic actuals).
 - Planner GET endpoints (`/archimedes/planner/breakout`, hydrate, actuals) remain for server-side use and Calculator-adjacent reads.
 - Calculator-only users see **Empty plan** only; they cannot call from-breakout.
+- Plan `org_id` is the effective hat. Unit `targetOrgId` is ops-scope **attribution**, not a CrossOrg session switch and not IWMS ownership transfer. See [VCP Planner data and attribution](../vcp-planner-data-and-attribution.md).
 - Docs: [VCP Planner data and attribution](../vcp-planner-data-and-attribution.md), [VCP Planner performance](../vcp-planner-performance.md), [Persona capabilities](../persona-capabilities.md).
 
 ## Related

@@ -280,12 +280,26 @@ describe('buildShellNav', () => {
     ).toEqual(['Administration', 'Clinical', 'Financial'])
 
     const financial = categoryGroup(groups, 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator'])
-    expect(flattenNavTitles(groups)).not.toContain('Plans')
-    expect(financial?.items[0]?.items).toBeUndefined()
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(financial?.items[0]?.matchEnd).toBe(true)
+    expect(financial?.items.every((i) => i.items == null)).toBe(true)
 
     const clinical = categoryGroup(groups, 'Clinical')
     expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
+  })
+
+  it('omits standalone Plans when org-detail already has VCP Plans', () => {
+    const groups = buildShellNav({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: access(['vcp.calculator']),
+      omitStandaloneVcpPlans: true,
+    })
+    const financial = categoryGroup(groups, 'Financial')
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator'])
+    expect(flattenNavTitles(groups)).not.toContain('VCP Plans')
+    expect(financial?.items[0]?.items).toBeUndefined()
   })
 
   it('omits org-scoped clinical tools from operator nav even when granted', () => {
@@ -395,22 +409,30 @@ describe('buildShellNav', () => {
     })
     expect(groups.map((g) => g.label)).toEqual(['Clinical', 'Financial'])
     expect(categoryGroup(groups, 'Clinical')?.items[0]?.title).toBe('Clinical Data Review')
-    const vcp = categoryGroup(groups, 'Financial')?.items[0]
-    expect(vcp?.title).toBe('VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'VCP Plans',
+    ])
+    expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.url)).toEqual([
+      '/vcp',
+      '/vcp/plans',
+    ])
   })
 
-  it('collapses calculator and planner under VCP', () => {
+  it('emits flat calculator and plans links when both VCP keys are granted', () => {
     const groups = buildShellNav({
       shell: 'practice',
       principal: principal({ orgType: 2, homeOrgType: 2 }),
       features: access(['vcp.calculator', 'vcp.planner']),
     })
-    const vcp = categoryGroup(groups, 'Financial')?.items[0]
-    expect(vcp?.title).toBe('VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'VCP Plans',
+    ])
+    expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.url)).toEqual([
+      '/vcp',
+      '/vcp/plans',
+    ])
   })
 
   it('shows practice dashboard only in practice shell and portfolio dashboard only in portfolio shell', () => {

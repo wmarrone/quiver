@@ -7,8 +7,12 @@ import { Org } from '../../../entities/Org'
 import { VcpPlan } from '../../../entities/VcpPlan'
 import { VcpPlanGroup } from '../../../entities/VcpPlanGroup'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
-import { createVcpPlanService, VcpPlanValidationError } from '../vcpPlanService'
-import type { ArchimedesInputs, VcpPlanUnitModel } from '@quiver/types'
+import {
+  createVcpPlanService,
+  VcpPlanForbiddenError,
+  VcpPlanValidationError,
+} from '../vcpPlanService'
+import { PLATFORM_ORG_TYPE_CODE, type ArchimedesInputs, type VcpPlanUnitModel } from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 
 vi.mock('../../operational/resolveOpsScope', () => ({
@@ -402,6 +406,38 @@ describe('VcpPlanService resolveBinding (via createUnit)', () => {
         unattributed: true,
       }),
     ).rejects.toThrow(/already exists/)
+  })
+
+  it('rejects a target org outside operational scope', async () => {
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Other practice',
+        targetOrgId: 999,
+      }),
+    ).rejects.toBeInstanceOf(VcpPlanForbiddenError)
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Other practice',
+        targetOrgId: 999,
+      }),
+    ).rejects.toThrow(/outside operational scope/)
+  })
+
+  it('rejects an out-of-scope target for an operator switched into the customer hat', async () => {
+    const operatorOnCustomer = testPrincipal({
+      userId: 99,
+      orgId: ORG_ID,
+      effectiveOrgId: ORG_ID,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      actingAsUserId: null,
+    })
+    await expect(
+      service.createUnit(operatorOnCustomer, planSlug, {
+        label: 'Other practice',
+        targetOrgId: 999,
+      }),
+    ).rejects.toBeInstanceOf(VcpPlanForbiddenError)
   })
 
   it('accepts a same-org operating unit binding', async () => {

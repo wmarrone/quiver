@@ -85,7 +85,7 @@ Capabilities are **feature keys** only (examples):
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
-Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only catalog features that appear in the operator-shell nav (for example **Bullseye Simulator**). Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav.
+Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only **catalog** features that appear in the operator-shell nav (for example **Bullseye Simulator**). **VCP Plans** is not a third standalone feature — it is a companion link next to Calculator when calculator (or planner) is visible. Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav.
 
 ---
 
@@ -138,7 +138,7 @@ Changes to the template and per-org grants emit audit rows with structured **fea
 
 The Operator sidebar uses **night-500** so platform chrome is distinct from the Nightfall Practice and Portfolio sidebars. While an operator is inside a specific organization (`/admin/orgs/:slug`), that org’s nav block uses **night-100** in the same gray family.
 
-Platform orgs have no locations or hours. Operator Admin therefore shows a flat **Platform Users** link (not the practice **Organization admin** collapsible, and not Locations). Operator Clinical is **Bullseye Simulator** and **Questionnaires** only. Operator Financial is **VCP Calculator** only; **VCP Planner** and **VCP Plans** live on the `/admin/orgs/:slug` nav and load that org’s plans.
+Platform orgs have no locations or hours. Operator Admin therefore shows a flat **Platform Users** link (not the practice **Organization admin** collapsible, and not Locations). Operator Clinical is **Bullseye Simulator** and **Questionnaires** only. Operator Financial is flat **VCP Calculator** and **VCP Plans**. Standalone Plans (`/vcp/plans`) are the Platform-hat sandbox: empty calculator plans, no clinic actuals. **From clinic actuals** appears only when the effective org has practices in operational scope and `vcp.planner` is granted. Practice org-detail still has **VCP Plans** at `/admin/orgs/:slug/vcp/plans` and loads that org’s plans; the standalone VCP Plans item is omitted only when that org-detail item is already present. Network and Support Service org-detail do not emit VCP Plans, so standalone VCP Plans stays their door.
 
 Within the **Operator** shell, **navigation items** depend on `homeIsAdmin` and resolved **features**; route and API guards are unchanged.
 
