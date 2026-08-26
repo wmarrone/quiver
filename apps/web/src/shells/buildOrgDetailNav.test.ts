@@ -36,7 +36,7 @@ describe('buildOrgDetailNav', () => {
     const analytics = groups.find((g) => g.label === 'Analytics')
     expect(clinical?.items.map((i) => i.title)).toContain('Bullseye Viewer')
     expect(clinical?.items.map((i) => i.title)).not.toContain('Bullseye')
-    expect(analytics?.items.map((i) => i.title)).toEqual(['VCP Planner', 'VCP Plans'])
+    expect(analytics?.items.map((i) => i.title)).toEqual(['VCP Plans'])
     expect(analytics?.items.map((i) => i.title)).not.toContain('Bullseye Viewer')
     expect(analytics?.items.find((i) => i.title === 'VCP Plans')?.url).toBe('/admin/orgs/acme/vcp/plans')
   })

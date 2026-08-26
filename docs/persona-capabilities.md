@@ -363,7 +363,7 @@ Defaults are enabled per org-type and role; every cell can be overridden per org
 | `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC                  |
 | `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) |
 | `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone                |
-| `vcp.planner`                   | VCP Planner           | Financial            | customer roles                                     |
+| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page |
 | `org-admin.users.manage`        | Manage users          | Admin                | org admin / practice manager                       |
 | `org-admin.locations.manage`    | Manage locations      | Admin                | practice manager                                   |
 | `operational.facilities.manage` | Facilities management | Operational          | practice manager / org admin / user                |

@@ -103,6 +103,7 @@ const PLAN: VcpPlanDetailResponse = {
       operatingUnitSlug: null,
       operatingUnitName: null,
       scopeKey: null,
+      unattributed: false,
       model: { base: {} as never },
       sortOrder: 0,
       createdAt: '',

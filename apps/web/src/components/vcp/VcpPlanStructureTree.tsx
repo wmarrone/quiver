@@ -119,6 +119,9 @@ export function buildPlanTree(plan: VcpPlanDetailResponse): {
 
 /** Bound-target subtitle only; unbound sites omit a subtitle for now. */
 function unitScopeLabel(u: VcpPlanUnitResponse): string | null {
+  if (u.unattributed && u.targetOrgName != null) {
+    return `${u.targetOrgName} · Unattributed`
+  }
   if (u.targetOrgName != null && u.locationName != null) {
     return `${u.targetOrgName} · ${u.locationName}`
   }
@@ -147,7 +150,7 @@ type AddDialogState =
   | { kind: 'group'; parentGroupSlug: string | null; parentLabel: string }
   | { kind: 'site'; groupSlug: string | null; parentLabel: string }
 
-type BindKind = 'none' | 'practice' | 'location' | 'operating_unit'
+type BindKind = 'none' | 'practice' | 'location' | 'operating_unit' | 'unattributed'
 
 type PracticeBindCandidate = { id: number; name: string }
 
@@ -215,6 +218,8 @@ export function VcpPlanStructureTree({
     bindKind === 'none' ||
     (bindKind === 'practice' &&
       (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
+    (bindKind === 'unattributed' &&
+      (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
     (bindKind === 'location' && bindLocationId !== '') ||
     (bindKind === 'operating_unit' && bindOperatingUnitId !== '')
 
@@ -228,8 +233,9 @@ export function VcpPlanStructureTree({
     targetOrgId?: number | null
     locationId?: number | null
     operatingUnitId?: number | null
+    unattributed?: boolean
   } {
-    if (bindKind === 'practice') {
+    if (bindKind === 'practice' || bindKind === 'unattributed') {
       const orgId =
         practiceCandidates.length === 1
           ? practiceCandidates[0]!.id
@@ -241,6 +247,7 @@ export function VcpPlanStructureTree({
         targetOrgId: orgId,
         locationId: null,
         operatingUnitId: null,
+        unattributed: bindKind === 'unattributed' ? true : undefined,
       }
     }
     if (bindKind === 'location' && bindLocationId !== '') {
@@ -265,7 +272,12 @@ export function VcpPlanStructureTree({
   }
 
   function hydrateBindFromUnit(unit: VcpPlanUnitResponse) {
-    if (unit.operatingUnitId != null) {
+    if (unit.unattributed && unit.targetOrgId != null) {
+      setBindKind('unattributed')
+      setBindPracticeOrgId(String(unit.targetOrgId))
+      setBindLocationId('')
+      setBindOperatingUnitId('')
+    } else if (unit.operatingUnitId != null) {
       setBindKind('operating_unit')
       setBindOperatingUnitId(String(unit.operatingUnitId))
       setBindLocationId('')
@@ -408,6 +420,7 @@ export function VcpPlanStructureTree({
         body.targetOrgId = bind.targetOrgId
         body.locationId = bind.locationId ?? null
         body.operatingUnitId = bind.operatingUnitId ?? null
+        if (bind.unattributed === true) body.unattributed = true
       }
       await onCreateUnit(body)
     }
@@ -425,6 +438,11 @@ export function VcpPlanStructureTree({
       targetOrgId: bind.targetOrgId ?? null,
       locationId: bind.locationId ?? null,
       operatingUnitId: bind.operatingUnitId ?? null,
+      ...(bindKind === 'unattributed'
+        ? { unattributed: true }
+        : bindKind === 'none'
+          ? {}
+          : { unattributed: false }),
     })
     setEditBindDialog(null)
     setBindKind('none')
@@ -597,12 +615,14 @@ export function VcpPlanStructureTree({
                   <SelectContent>
                     <SelectItem value="none">Unbound (virtual)</SelectItem>
                     <SelectItem value="practice">Practice</SelectItem>
+                    <SelectItem value="unattributed">Unattributed</SelectItem>
                     <SelectItem value="operating_unit">Operating unit</SelectItem>
                     <SelectItem value="location">Location</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              {bindKind === 'practice' && practiceCandidates.length > 1 ? (
+              {(bindKind === 'practice' || bindKind === 'unattributed') &&
+              practiceCandidates.length > 1 ? (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="bind-practice">Practice</Label>
                   <Select value={bindPracticeOrgId} onValueChange={setBindPracticeOrgId}>
@@ -716,12 +736,14 @@ export function VcpPlanStructureTree({
                 <SelectContent>
                   <SelectItem value="none">Unbound (virtual)</SelectItem>
                   <SelectItem value="practice">Practice</SelectItem>
+                  <SelectItem value="unattributed">Unattributed</SelectItem>
                   <SelectItem value="operating_unit">Operating unit</SelectItem>
                   <SelectItem value="location">Location</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            {bindKind === 'practice' && practiceCandidates.length > 1 ? (
+            {(bindKind === 'practice' || bindKind === 'unattributed') &&
+            practiceCandidates.length > 1 ? (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="edit-bind-practice">Practice</Label>
                 <Select value={bindPracticeOrgId} onValueChange={setBindPracticeOrgId}>

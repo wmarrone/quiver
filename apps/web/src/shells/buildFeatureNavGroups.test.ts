@@ -81,8 +81,8 @@ describe('buildFeatureNavGroups', () => {
     })
     const financial = groups.find((g) => g.label === 'Financial')
     const vcp = financial?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'Plans'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/plans'])
   })
 
   it('emits primary Calculator link for platform staff when only calculator is enabled', () => {

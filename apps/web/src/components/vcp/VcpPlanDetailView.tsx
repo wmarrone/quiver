@@ -21,8 +21,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/compon
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import { VCP_PLAN_STATUS_TRANSITIONS, type VcpPlanStatus } from '@quiver/types'
-import { Pencil } from 'lucide-react'
+import { VCP_PLAN_STATUS_TRANSITIONS, type VcpActualsHorizon, type VcpPlanStatus } from '@quiver/types'
+import { Pencil, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
@@ -45,6 +45,8 @@ export function VcpPlanDetailView() {
   const plan = detailQuery.data
   const [horizonOverride, setHorizonOverride] = useState<PlanHorizon | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [refreshOpen, setRefreshOpen] = useState(false)
+  const [refreshHorizon, setRefreshHorizon] = useState<VcpActualsHorizon>('T12')
   const horizon: PlanHorizon = horizonOverride ?? plan?.projectionMonths ?? 36
 
   const projectQuery = useVcpPlanProjectQuery(planKey, {
@@ -107,6 +109,18 @@ export function VcpPlanDetailView() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {plan.kind === 'planner' ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={mutations.refreshFromActuals.isPending}
+              onClick={() => setRefreshOpen(true)}
+            >
+              <RefreshCw className="size-3.5" />
+              Refresh from actuals
+            </Button>
+          ) : null}
           {nextStatuses(plan.status).map((s) => (
             <Button
               key={s}
@@ -157,7 +171,55 @@ export function VcpPlanDetailView() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {mutations.setStatus.isError || mutations.patchPlan.isError || projectQuery.isError ? (
+      <AlertDialog open={refreshOpen} onOpenChange={setRefreshOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Refresh from clinic actuals?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Overwrites each bound site&apos;s baseline model from the current breakout. Author
+              scenarios stay; Max utilization hours follow the new available hours. This does not
+              add or remove sites — use Breakout for structure changes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex flex-col gap-1.5 py-1">
+            <span className="text-sm font-medium">Actuals horizon</span>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={refreshHorizon}
+              onValueChange={(v) => {
+                if (v === 'T3' || v === 'T12') setRefreshHorizon(v)
+              }}
+              aria-label="Actuals horizon for refresh"
+            >
+              <ToggleGroupItem value="T3">T3</ToggleGroupItem>
+              <ToggleGroupItem value="T12">T12</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={mutations.refreshFromActuals.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              disabled={mutations.refreshFromActuals.isPending}
+              onClick={() => {
+                void mutations.refreshFromActuals
+                  .mutateAsync({ actualsHorizon: refreshHorizon })
+                  .then(() => setRefreshOpen(false))
+              }}
+            >
+              {mutations.refreshFromActuals.isPending ? 'Refreshing…' : 'Refresh baselines'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {mutations.setStatus.isError ||
+      mutations.patchPlan.isError ||
+      mutations.refreshFromActuals.isError ||
+      projectQuery.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Action failed</AlertTitle>
           <AlertDescription>
@@ -165,9 +227,11 @@ export function VcpPlanDetailView() {
               ? mutations.setStatus.error.message
               : mutations.patchPlan.error instanceof Error
                 ? mutations.patchPlan.error.message
-                : projectQuery.error instanceof Error
-                  ? projectQuery.error.message
-                  : 'Unexpected error'}
+                : mutations.refreshFromActuals.error instanceof Error
+                  ? mutations.refreshFromActuals.error.message
+                  : projectQuery.error instanceof Error
+                    ? projectQuery.error.message
+                    : 'Unexpected error'}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -215,6 +279,12 @@ export function VcpPlanDetailView() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Breakout</CardTitle>
+          {plan.kind === 'planner' ? (
+            <p className="text-muted-foreground text-sm">
+              Group totals sum child site projections. Parent rows in the live actuals tree each ran
+              their own model; saved plans roll up from sites instead.
+            </p>
+          ) : null}
         </CardHeader>
         <CardContent>
           <VcpPlanStructureTree

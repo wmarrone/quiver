@@ -3,7 +3,6 @@ import type { NavGroup, NavMainItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse } from '@quiver/types'
 import { ORG_TYPE_BY_CODE } from '@quiver/types'
 import {
-  Calculator,
   Calendar,
   CircleDollarSign,
   ClipboardList,
@@ -165,13 +164,6 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
     groups.push({ label: 'Clinical data', surface: 'org-context', items: clinicalItems })
 
     const analyticsItems: NavMainItem[] = []
-    if (canAccessFeature(ac, 'vcp.planner')) {
-      analyticsItems.push({
-        title: 'VCP Planner',
-        url: `${base}/vcp/planner`,
-        icon: <Calculator className="size-4" />,
-      })
-    }
     if (canAccessFeature(ac, 'vcp.planner') || canAccessFeature(ac, 'vcp.calculator')) {
       analyticsItems.push({
         title: 'VCP Plans',

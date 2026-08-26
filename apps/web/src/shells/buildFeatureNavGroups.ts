@@ -117,6 +117,9 @@ function buildSectionLinks(
 
   const links: NavLinkDefinition[] = []
   for (const feat of featuresInNavSection(sectionKey)) {
+    if (feat.key === 'vcp.planner') {
+      continue
+    }
     if (!shouldIncludeFeature(feat.key, ac)) {
       continue
     }

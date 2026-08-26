@@ -200,7 +200,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'vcp.planner',
     label: 'VCP Planner',
-    description: 'Org-scoped Value Creation Plan with hydrated actuals from billing data.',
+    description: 'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
     navSection: 'vcp',
   },
   {

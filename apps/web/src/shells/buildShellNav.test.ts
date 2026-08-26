@@ -409,8 +409,8 @@ describe('buildShellNav', () => {
     })
     const vcp = categoryGroup(groups, 'Financial')?.items[0]
     expect(vcp?.title).toBe('VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
+    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'Plans'])
+    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/plans'])
   })
 
   it('shows practice dashboard only in practice shell and portfolio dashboard only in portfolio shell', () => {

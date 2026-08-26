@@ -182,7 +182,15 @@ Operating units and location tags are authored in IWMS; the planner consumes the
 
 ## Planner hierarchy breakout (multi-location scope)
 
-When the effective org context spans **more than one location** (including a non-empty **Unattributed** bucket), the VCP Planner opens on a **read-only hierarchy tree** instead of a single flat rollup row.
+When the effective org context spans **more than one location** (including a non-empty **Unattributed** bucket), clinic actuals are organized as a **hierarchy tree** used to create and refresh planner-kind plans.
+
+### Creating and refreshing plans
+
+- **From clinic actuals** (Plans list, requires `vcp.planner`) calls `POST /api/vcp/plans/from-breakout`, materializes the tree into groups plus **location** and **unattributed** site units, seeds a **Max utilization** scenario per site, and opens **Plan Details** (`kind: 'planner'`).
+- **Empty plan** (`kind: 'calculator'`, no units) opens Plan Details with the zero-sites empty state; add structure in Breakout.
+- **Refresh from actuals** (Plan Details, planner kind only) re-hydrates bound units’ baselines in place; it does not add or remove sites.
+
+The standalone `/vcp/planner` destination is retired; redirects send users to the Plans list.
 
 ### Tree levels
 
@@ -208,11 +216,15 @@ Non-clinical operating-unit grants prune **location slices before** primitives a
 
 ### Simulation on the tree
 
-Each node carries its own hydrated Archimedes inputs. The breakout simulates current nodes with `throughputSource: 'demand'`. **Parent simulated revenue is not the sum of child rows** — each node runs the Archimedes model on its own folded primitives. A future **save-as-plan** on Plan Details will **sum** child plan values instead. **Max utilization** is a per-node row action (not an always-on row on the tree). The flat scenario workspace keeps the existing always-on Max Utilization system row.
+Each node carries its own hydrated Archimedes inputs. The breakout simulates current nodes with `throughputSource: 'demand'`. **Parent simulated revenue is not the sum of child rows** — each node runs the Archimedes model on its own folded primitives. **Saved plans sum child unit projections** in Plan Details groups instead. **Max utilization** is seeded as scenario id `max-utilization` on each site at create (not active until the user selects it).
+
+### Unattributed on plans
+
+Unattributed activity is persisted as a **site unit** with `unattributed: true` and `scopeKey = org:{practiceId}:unattributed`. It is never bound as `locationId: 0` (that sentinel is metrics-only).
 
 ### Audit posture
 
-Breakout and hydrate are informational planner reads — no PHI audit event beyond normal access logging. Save-as-plan and refresh-from-actuals are deferred.
+Breakout and hydrate are informational planner reads — no PHI audit event beyond normal access logging. Plan create from actuals and refresh-from-actuals follow standard plan CRUD audit (no PHI in `details`).
 
 ---
 

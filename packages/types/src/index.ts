@@ -776,12 +776,14 @@ export type {
   VcpRevenueMonthlySnapshot,
 } from './api/vcpPlanner.js'
 export type {
+  CreateVcpPlanFromBreakoutRequest,
   CreateVcpPlanGroupRequest,
   CreateVcpPlanRequest,
   CreateVcpPlanUnitRequest,
   PatchVcpPlanGroupRequest,
   PatchVcpPlanRequest,
   PatchVcpPlanUnitRequest,
+  RefreshVcpPlanFromActualsRequest,
   SetVcpPlanStatusRequest,
   VcpPlanDetailResponse,
   VcpPlanGroupResponse,
@@ -797,7 +799,10 @@ export type {
 } from './api/vcpPlan.js'
 export {
   effectiveUnitInputs,
+  isVcpPlanUnitUnattributed,
   normalizeVcpPlanActiveScenarioId,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
   vcpPlanUnitScopeKey,
 } from './api/vcpPlan.js'
 export {

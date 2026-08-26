@@ -70,6 +70,7 @@ const PLAN: VcpPlanDetailResponse = {
       operatingUnitSlug: null,
       operatingUnitName: null,
       scopeKey: null,
+      unattributed: false,
       model: {
         base: {
           closeRate: 55,

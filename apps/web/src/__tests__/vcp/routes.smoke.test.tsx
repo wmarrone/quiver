@@ -4,6 +4,7 @@ import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ShellSelector } from '@/shells/ShellSelector'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
+import VcpPlansRoute from '@/routes/vcp/plans'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_GROUPS,
@@ -209,6 +210,7 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
       },
       vcp: {
         getPlannerActuals: archimedesMocks.getPlannerActuals,
+        listPlans: vi.fn(async () => ({ plans: [] })),
       },
       auth: {
         logout: vi.fn(),
@@ -295,6 +297,7 @@ function renderAppAt(initialEntry: string) {
             <Route element={<ShellSelector />}>
               <Route path="/vcp" element={<VcpCalculatorRoute />} />
               <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+              <Route path="/vcp/plans" element={<VcpPlansRoute />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -311,10 +314,10 @@ describe('vcp routes smoke', () => {
     })
   })
 
-  it('renders Archimedes VCP Planner at /vcp/planner', async () => {
+  it('redirects /vcp/planner to the plans list', async () => {
     renderAppAt('/vcp/planner')
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /^VCP Planner$/i })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /Value Creation Plans/i })).toBeInTheDocument()
     })
   })
 })

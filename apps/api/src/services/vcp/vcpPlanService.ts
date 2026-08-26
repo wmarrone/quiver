@@ -2,14 +2,20 @@ import { In, IsNull, QueryFailedError, type DataSource, type EntityManager } fro
 import {
   canTransitionVcpPlanStatus,
   effectiveUnitInputs,
+  isVcpPlanUnitUnattributed,
   vcpPlanUnitScopeKey,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
+  type ArchimedesInputs,
   type ArchimedesLeverKey,
+  type CreateVcpPlanFromBreakoutRequest,
   type CreateVcpPlanGroupRequest,
   type CreateVcpPlanRequest,
   type CreateVcpPlanUnitRequest,
   type PatchVcpPlanGroupRequest,
   type PatchVcpPlanRequest,
   type PatchVcpPlanUnitRequest,
+  type RefreshVcpPlanFromActualsRequest,
   type VcpPlanDetailResponse,
   type VcpPlanGroupResponse,
   type VcpPlanGroupSubtotal,
@@ -36,6 +42,8 @@ import { resolveThroughputInputs } from '../archimedes/resolveThroughput'
 import { computeArchimedesSensitivity } from '../archimedes/sensitivity'
 import { simulateArchimedes } from '../archimedes/simulate'
 import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { createVcpPlannerBreakoutService } from './vcpPlannerBreakoutService'
+import { inScopeLocationIds } from '../authz/resolveNonclinicalScope'
 
 /** Per-site sensitivity rows kept for plan rollup / suggested actions. */
 const UNIT_TOP_LEVERS = 5
@@ -348,6 +356,7 @@ export class VcpPlanService {
           operatingUnitId: u.operatingUnitId,
           operatingUnitSlug: ou?.slug ?? null,
           operatingUnitName: ou?.name ?? null,
+          unattributed: isVcpPlanUnitUnattributed(u.scopeKey),
           scopeKey: u.scopeKey,
           model: u.model,
           sortOrder: u.sortOrder,
@@ -588,6 +597,7 @@ export class VcpPlanService {
       body.targetOrgId,
       body.locationId,
       body.operatingUnitId,
+      body.unattributed,
     )
 
     let groupId: number | null = null
@@ -649,13 +659,31 @@ export class VcpPlanService {
     if (
       body.targetOrgId !== undefined ||
       body.locationId !== undefined ||
-      body.operatingUnitId !== undefined
+      body.operatingUnitId !== undefined ||
+      body.unattributed !== undefined
     ) {
       const nextOrg = body.targetOrgId !== undefined ? body.targetOrgId : unit.targetOrgId
-      const nextLoc = body.locationId !== undefined ? body.locationId : unit.locationId
+      const nextLoc =
+        body.unattributed === true
+          ? null
+          : body.locationId !== undefined
+            ? body.locationId
+            : unit.locationId
       const nextOu =
-        body.operatingUnitId !== undefined ? body.operatingUnitId : unit.operatingUnitId
-      const binding = await this.resolveBinding(principal, nextOrg, nextLoc, nextOu)
+        body.unattributed === true
+          ? null
+          : body.operatingUnitId !== undefined
+            ? body.operatingUnitId
+            : unit.operatingUnitId
+      const nextUnattributed =
+        body.unattributed !== undefined ? body.unattributed : isVcpPlanUnitUnattributed(unit.scopeKey)
+      const binding = await this.resolveBinding(
+        principal,
+        nextOrg,
+        nextLoc,
+        nextOu,
+        nextUnattributed,
+      )
       try {
         await this.dataSource.transaction(async (em) => {
           await this.lockPlanRow(em, plan.id)
@@ -894,6 +922,7 @@ export class VcpPlanService {
     targetOrgId: number | null | undefined,
     locationId: number | null | undefined,
     operatingUnitId?: number | null | undefined,
+    unattributed?: boolean,
   ): Promise<{
     targetOrgId: number | null
     locationId: number | null
@@ -903,13 +932,26 @@ export class VcpPlanService {
     const orgId = targetOrgId ?? null
     const locId = locationId ?? null
     const ouId = operatingUnitId ?? null
+    const isUnattributed = unattributed === true
 
-    if (orgId == null && (locId != null || ouId != null)) {
-      throw new VcpPlanValidationError('locationId and operatingUnitId require targetOrgId')
+    if (orgId == null && (locId != null || ouId != null || isUnattributed)) {
+      throw new VcpPlanValidationError(
+        'locationId, operatingUnitId, and unattributed require targetOrgId',
+      )
+    }
+
+    if (isUnattributed && (locId != null || ouId != null)) {
+      throw new VcpPlanValidationError(
+        'unattributed is mutually exclusive with locationId and operatingUnitId',
+      )
     }
 
     if (locId != null && ouId != null) {
       throw new VcpPlanValidationError('locationId and operatingUnitId are mutually exclusive')
+    }
+
+    if (locId === 0) {
+      throw new VcpPlanValidationError('locationId not found on target organization')
     }
 
     if (orgId == null) {
@@ -963,11 +1005,266 @@ export class VcpPlanService {
 
     return {
       targetOrgId: orgId,
-      locationId: locId,
-      operatingUnitId: ouId,
-      scopeKey: vcpPlanUnitScopeKey(orgId, locId, ouId),
+      locationId: isUnattributed ? null : locId,
+      operatingUnitId: isUnattributed ? null : ouId,
+      scopeKey: vcpPlanUnitScopeKey(orgId, isUnattributed ? null : locId, isUnattributed ? null : ouId, isUnattributed),
     }
   }
+
+  async createFromBreakout(
+    principal: Principal,
+    body: CreateVcpPlanFromBreakoutRequest,
+  ): Promise<VcpPlanDetailResponse> {
+    const name = body.name.trim()
+    if (name.length === 0) {
+      throw new VcpPlanValidationError('name is required')
+    }
+    const projectionMonths = body.projectionMonths ?? 36
+    const grantedLocationIds = inScopeLocationIds(principal.nonclinicalScope)
+    const breakout = createVcpPlannerBreakoutService(this.dataSource)
+    const breakoutData = await breakout.getBreakout(
+      principal.effectiveOrgId,
+      body.actualsHorizon,
+      grantedLocationIds,
+    )
+
+    const nodeById = new Map(breakoutData.nodes.map((n) => [n.id, n]))
+    const leafNodes = breakoutData.nodes.filter(
+      (n) => n.kind === 'location' || n.kind === 'unattributed',
+    )
+    if (leafNodes.length === 0) {
+      throw new VcpPlanValidationError(
+        'No location or unattributed sites in scope to create a plan from actuals',
+      )
+    }
+
+    const groupKinds = new Set(['network', 'practice', 'operating_unit'])
+    const groupNodes = breakoutData.nodes.filter((n) => groupKinds.has(n.kind))
+    const depthOf = (nodeId: string): number => {
+      let depth = 0
+      let cur = nodeById.get(nodeId)
+      while (cur?.parentId != null) {
+        depth += 1
+        cur = nodeById.get(cur.parentId)
+      }
+      return depth
+    }
+    groupNodes.sort((a, b) => depthOf(a.id) - depthOf(b.id) || a.name.localeCompare(b.name))
+
+    const plan = await this.dataSource.transaction(async (em) => {
+      const row = em.create(VcpPlan, {
+        orgId: principal.effectiveOrgId,
+        name,
+        status: 'draft',
+        kind: 'planner',
+        startDate: null,
+        endDate: null,
+        projectionMonths,
+        defaultModel: null,
+        notes: null,
+      })
+      await em.save(row)
+      await this.lockPlanRow(em, row.id)
+
+      const breakoutGroupIdToSlug = new Map<string, string>()
+      const breakoutGroupIdToDbId = new Map<string, number>()
+      let groupSort = 0
+      for (const node of groupNodes) {
+        let parentGroupId: number | null = null
+        if (node.parentId != null) {
+          const parent = nodeById.get(node.parentId)
+          if (parent != null && groupKinds.has(parent.kind)) {
+            parentGroupId = breakoutGroupIdToDbId.get(parent.id) ?? null
+          }
+        }
+        const group = em.create(VcpPlanGroup, {
+          planId: row.id,
+          name: node.name,
+          parentGroupId,
+          sortOrder: groupSort++,
+        })
+        await em.save(group)
+        breakoutGroupIdToSlug.set(node.id, group.slug)
+        breakoutGroupIdToDbId.set(node.id, group.id)
+      }
+
+      const siblingUnitSort = new Map<number | null, number>()
+      const nextUnitSort = (gid: number | null): number => {
+        const n = siblingUnitSort.get(gid) ?? 0
+        siblingUnitSort.set(gid, n + 1)
+        return n
+      }
+
+      for (const node of leafNodes) {
+        let groupId: number | null = null
+        if (node.parentId != null) {
+          const parent = nodeById.get(node.parentId)
+          if (parent != null && groupKinds.has(parent.kind)) {
+            groupId = breakoutGroupIdToDbId.get(parent.id) ?? null
+          }
+        }
+        let targetOrgId: number | null = null
+        let locationId: number | null = null
+        let operatingUnitId: number | null = null
+        let unattributed = false
+
+        if (node.kind === 'location') {
+          if (node.slug == null) {
+            throw new VcpPlanValidationError('Breakout location node missing slug')
+          }
+          const loc = await em.getRepository(Location).findOne({
+            where: { slug: node.slug, deactivatedAt: IsNull() },
+            select: ['id', 'orgId'],
+          })
+          if (loc == null) {
+            throw new VcpPlanValidationError(`Location not found: ${node.slug}`)
+          }
+          targetOrgId = loc.orgId
+          locationId = loc.id
+        } else {
+          const prefix = 'unattributed:'
+          if (!node.id.startsWith(prefix)) {
+            throw new VcpPlanValidationError('Invalid unattributed breakout node id')
+          }
+          const practiceSlug = node.id.slice(prefix.length)
+          const org = await em.getRepository(Org).findOne({
+            where: { slug: practiceSlug, deactivatedAt: IsNull() },
+            select: ['id'],
+          })
+          if (org == null) {
+            throw new VcpPlanValidationError(`Practice org not found: ${practiceSlug}`)
+          }
+          targetOrgId = org.id
+          unattributed = true
+        }
+
+        const binding = await this.resolveBinding(
+          principal,
+          targetOrgId,
+          locationId,
+          operatingUnitId,
+          unattributed,
+        )
+        await this.assertScopeKeyAvailable(row.id, binding.scopeKey, undefined, em)
+
+        const unit = em.create(VcpPlanUnit, {
+          planId: row.id,
+          groupId,
+          label: node.name,
+          targetOrgId: binding.targetOrgId,
+          locationId: binding.locationId,
+          operatingUnitId: binding.operatingUnitId,
+          scopeKey: binding.scopeKey,
+          model: unitModelFromHydratedBase(node.hydratedBase),
+          sortOrder: nextUnitSort(groupId),
+        })
+        await em.save(unit)
+      }
+
+      return row
+    })
+
+    return this.getDetail(principal.effectiveOrgId, plan.slug)
+  }
+
+  async refreshFromActuals(
+    principal: Principal,
+    planSlug: string,
+    body: RefreshVcpPlanFromActualsRequest,
+  ): Promise<VcpPlanDetailResponse> {
+    const plan = await this.requirePlan(principal.effectiveOrgId, planSlug)
+    if (plan.kind !== 'planner') {
+      throw new VcpPlanNotFoundError()
+    }
+
+    const grantedLocationIds = inScopeLocationIds(principal.nonclinicalScope)
+    const breakout = createVcpPlannerBreakoutService(this.dataSource)
+    const breakoutData = await breakout.getBreakout(
+      principal.effectiveOrgId,
+      body.actualsHorizon,
+      grantedLocationIds,
+    )
+    const hydratedByNodeId = new Map(
+      breakoutData.nodes.map((n) => [n.id, n.hydratedBase] as const),
+    )
+
+    const detail = await this.getDetail(principal.effectiveOrgId, plan.slug)
+    await this.dataSource.transaction(async (em) => {
+      await this.lockPlanRow(em, plan.id)
+      for (const u of detail.units) {
+        const nodeId = breakoutNodeIdForUnit(u)
+        if (nodeId == null) continue
+        const hydrated = hydratedByNodeId.get(nodeId)
+        if (hydrated == null) continue
+        const unit = await em.getRepository(VcpPlanUnit).findOne({
+          where: { planId: plan.id, slug: u.slug, deactivatedAt: IsNull() },
+        })
+        if (unit == null) continue
+        unit.model = refreshUnitModelBase(unit.model, hydrated)
+        await em.save(unit)
+      }
+    })
+
+    return this.getDetail(principal.effectiveOrgId, plan.slug)
+  }
+}
+
+function unitModelFromHydratedBase(hydratedBase: ArchimedesInputs): VcpPlanUnitModel {
+  return {
+    base: hydratedBase,
+    throughputSource: 'demand',
+    scenarios: [
+      {
+        id: VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
+        name: 'Max utilization',
+        color: VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
+        throughputSource: 'hours',
+        vals: { usedHours: Math.max(0, hydratedBase.availableHours) },
+      },
+    ],
+  }
+}
+
+function refreshUnitModelBase(
+  model: VcpPlanUnitModel,
+  hydratedBase: ArchimedesInputs,
+): VcpPlanUnitModel {
+  const scenarios = model.scenarios?.map((s) => {
+    if (s.id !== VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID) return s
+    return {
+      ...s,
+      vals: {
+        ...s.vals,
+        usedHours: Math.max(0, hydratedBase.availableHours),
+      },
+    }
+  })
+  return {
+    ...model,
+    base: hydratedBase,
+    scenarios,
+  }
+}
+
+function breakoutNodeIdForUnit(unit: VcpPlanUnitResponse): string | null {
+  if (unit.unattributed && unit.targetOrgSlug != null) {
+    return `unattributed:${unit.targetOrgSlug}`
+  }
+  if (unit.locationSlug != null) {
+    return `loc:${unit.locationSlug}`
+  }
+  if (unit.operatingUnitSlug != null) {
+    return `ou:${unit.operatingUnitSlug}`
+  }
+  if (
+    unit.targetOrgSlug != null &&
+    unit.locationId == null &&
+    unit.operatingUnitId == null &&
+    !unit.unattributed
+  ) {
+    return `practice:${unit.targetOrgSlug}`
+  }
+  return null
 }
 
 export function createVcpPlanService(dataSource: DataSource): VcpPlanService {

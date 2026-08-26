@@ -26,6 +26,14 @@ const LIST: VcpPlanListResponse = {
   ],
 }
 
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({
+    data: { features: ['vcp.calculator', 'vcp.planner'] },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
 vi.mock('@/providers/ApiClientProvider', async () => {
   const actual = await vi.importActual<typeof ApiClientProviderModule>(
     '@/providers/ApiClientProvider',
@@ -47,6 +55,8 @@ vi.mock('@/providers/ApiClientProvider', async () => {
         patchPlanUnit: vi.fn(),
         deletePlanUnit: vi.fn(),
         projectPlan: vi.fn(),
+        createPlanFromBreakout: vi.fn(),
+        refreshPlanFromActuals: vi.fn(),
       },
     }),
   }
@@ -78,6 +88,8 @@ describe('vcp plans list smoke', () => {
     await waitFor(() => {
       expect(screen.getByRole('link', { name: 'Demo plan' })).toBeInTheDocument()
     })
-    expect(screen.getByRole('button', { name: /Create draft/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Create from actuals/i })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /From clinic actuals/i })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Empty plan/i })).toBeInTheDocument()
   })
 })

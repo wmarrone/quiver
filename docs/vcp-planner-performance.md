@@ -1,8 +1,8 @@
 # VCP Planner performance
 
-Audience: engineers working on `GET /planner/actuals` latency.
+Audience: engineers working on planner actuals and breakout latency (`GET /archimedes/planner/*`, `POST /api/vcp/plans/from-breakout`, refresh-from-actuals).
 
-The planner UI ([`ArchimedesPlannerView`](../apps/web/src/components/vcp/ArchimedesPlannerView.tsx)) loads actuals from [`VcpPlannerActualsService.getActuals()`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts) (informational panel) and hydrates Archimedes inputs separately. Nearly all perceived slowness is server-side query work for the trailing T3/T12 window across practice rollups.
+Plan Details loads projections from saved plan units; **from-breakout** and **refresh-from-actuals** call the breakout service server-side. Nearly all perceived slowness for large scopes is still server-side query work for the trailing T3/T12 window across practice rollups.
 
 **Base unit of measurement:** **location + month**. Practice and holding totals are rollups over locations (additive metrics sum; patient-distinct metrics use one attributed location per patient so `COUNT(DISTINCT patient)` is unchanged). Plain-language attribution rules for business readers: [VCP Planner — data sources and location attribution](./vcp-planner-data-and-attribution.md).
 
@@ -11,13 +11,10 @@ The planner UI ([`ArchimedesPlannerView`](../apps/web/src/components/vcp/Archime
 ## Request flow
 
 ```text
-ArchimedesPlannerView
-  → useArchimedesPlannerActuals(horizon) / useArchimedesPlannerHydrate(horizon)
-  → GET /vcp/planner/actuals?horizon=T3|T12
-       [&locationId=N | &operatingUnitSlug=… | &tagSlug=…]
-  → controller resolves OU/tag → location id set (mutually exclusive with locationId)
-  → VcpPlannerActualsService.getActuals(focusOrgId, horizon, { locationIds? })
-       → prefer rpt_org_planner_metric_snapshot; multi-location scopes merge N slices
+Plans list (From clinic actuals) / Plan Details (Refresh)
+  → POST /api/vcp/plans/from-breakout | refresh-from-actuals
+  → vcpPlannerBreakoutService.getBreakout (same primitives as GET /archimedes/planner/breakout)
+  → prefer rpt_org_planner_metric_snapshot; multi-location scopes merge N slices
          with mergePrimitives (source=snapshot)
        → on miss/stale: live Promise.all of metric queries (source=live + toast)
 ```
