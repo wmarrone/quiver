@@ -80,6 +80,7 @@ export function ShellSelector() {
             orgSlug: orgDetailSlug,
             orgName: orgDetailQuery.data?.name ?? '',
             orgType: orgDetailQuery.data?.type,
+            isPracticeGroup: orgDetailQuery.data?.isPracticeGroup === true,
             features: featureList,
           })
         : []

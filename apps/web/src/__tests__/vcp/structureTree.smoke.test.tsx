@@ -362,6 +362,7 @@ describe('VcpPlanStructureTree smoke', () => {
       targetOrgId: 1,
       locationId: null,
       operatingUnitId: null,
+      unattributed: false,
     })
   })
 

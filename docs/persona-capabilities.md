@@ -191,7 +191,7 @@ Same clinical residual as `p:HCP`: CDR stays practice-wide; unit grants only nar
 
 Oversees multiple clinic locations. **Organization admin** + optionally clinical provider. Practice
 shell (or Portfolio if managing a network org). **May be unit-scoped:** the same persona can hold
-`is_admin` for Waterloo only and never see AudHQ on IWMS, user admin, or planner actuals. Clinical
+`is_admin` for Riverton only and never see Lakeside on IWMS, user admin, or planner actuals. Clinical
 review stays practice-wide (accepted residual — see [IWMS §2a](iwms-operations-and-portfolio-scoping.md)).
 
 **Feature keys (default-on for practice manager):** all provider/PCC clinical features **plus**

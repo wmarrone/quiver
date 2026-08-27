@@ -482,7 +482,7 @@ The auth-domain detail page lists every user whose email is on that domain, incl
 **Go-live grant checklist (before the first cohort signs in):**
 
 1. For each practice, grant **Entire practice** to finance, exec, and practice-wide managers.
-2. Grant **Selected operating units** to unit managers (e.g. AudHQ / Waterloo) — including Organization admins who should not see the other unit.
+2. Grant **Selected operating units** to unit managers (e.g. Lakeside / Riverton) — including Organization admins who should not see the other unit.
 3. Optional operator cutover: `POST /api/users/grant-practice-wide` grants practice-wide to all current members of the org (`requireOperator`). Use this once when turning the filter on for an already-populated practice; new invites still start at `none`.
 
 The migration does **not** backfill. Existing members without a grant lose IWMS / planner / user-admin until granted. Clinical nav is unchanged.
@@ -536,7 +536,7 @@ Who may write grants on a practice or practice-group membership:
 - Unit-scoped admins: only `units` whose set is a **subset of their own units**. Cannot set `practice`. Cannot assign a unit they do not hold. Cannot change flags/grants on a practice-wide / entire-group user.
 - Non-admins: cannot write grants.
 
-A Waterloo manager can be Organization admin without seeing AudHQ. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Waterloo group grant does not reveal AudHQ. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out. The same upgrade runs when an operator later flips `is_practice_group` on. A home grant of `none` on a practice-typed org now stays `none` under `X-Org-Context` (it used to become unrestricted).
+A Riverton manager can be Organization admin without seeing Lakeside. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Riverton group grant does not reveal Lakeside. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out. The same upgrade runs when an operator later flips `is_practice_group` on. A home grant of `none` on a practice-typed org now stays `none` under `X-Org-Context` (it used to become unrestricted).
 
 ### 9.3 Deactivating a location
 
@@ -846,7 +846,7 @@ Use this table when you know the **business intent** but not which org types and
 | Intent                          | Create                                                                    | Relate                                                                                        | Memberships                                                                                                                         |
 | ------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Own a new clinic                | Aud/ENT practice via **Single EHR instance** from the owning Network (or list-create, then **Set parent**) | **Portfolio** from owning Network → practice (`parentOrgSlug` when created from the parent) | Clinic staff in the practice; network users per the families chosen at create                                                       |
-| Multi-EHR one legal practice    | Network via **Multiple EHR instances** (`is_practice_group`)              | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network. Create units on each member practice — not one unit across EHRs                                   |
+| Multi-EHR one legal practice    | Network via **Multiple EHR instances** (`is_practice_group`)              | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network. Leaf units on each member practice; **group units** on the Network compose those leaves (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)) |
 | Region / brand inside one practice | — (do not create a Network)                                            | —                                                                                             | Operating units or location tags on that practice after locations exist                                                             |
 | Region of practice orgs         | Child Network only if those practices need their own home org             | **Holding** from parent; **Portfolio** to the practices                                       | Regional president on the child Network                                                                                             |
 | RCM / HR / facilities vendor    | Support service org                                                       | **Support service** → Network or practice; **HIPAA BA required if the clinical family is on** | Vendor users in the Support service org only — not practice memberships                                                             |
@@ -872,7 +872,7 @@ Answer in order; stop at the first match.
 
 1. **Is this Quiver itself (platform operators)?** → **Platform** (seeded; not creatable in admin).
 2. **Is this a clinic / care delivery site that holds PHI and maps 1:1 to an EHR practice instance?** → **Audiology Practice** or **ENT Practice**. After create, slice locations with operating units or tags — do not add a Network for region/brand.
-3. **Is this one legal practice on multiple EHR instances?** → **Practice-group Network** (`is_practice_group`). Units stay per member practice.
+3. **Is this one legal practice on multiple EHR instances?** → **Practice-group Network** (`is_practice_group`). Leaf units stay per member practice; group units on the Network compose them.
 4. **Are these separate practice orgs that need a shared home org / ownership parent?** → **Network**. Holding only when the child is also a Network of practices.
 5. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide. Clinical family requires HIPAA BA on every outgoing client edge (and at least one client). With that in place, Clinical appears on the Support Service portfolio sidebar.
 6. **Is this a PE/VC fund that needs read-only financial visibility?** → **Investor** + Stakeholder edges (never practice home memberships).

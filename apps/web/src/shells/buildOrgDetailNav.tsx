@@ -26,6 +26,8 @@ export type BuildOrgDetailNavOptions = {
   orgSlug: string
   orgName: string
   orgType: number | undefined
+  /** Practice-group Network (`is_practice_group`); units live on this org. */
+  isPracticeGroup?: boolean
   features: string[]
 }
 
@@ -62,7 +64,7 @@ export function orgDetailNavHasVcpPlans(groups: NavGroup[]): boolean {
  * platform operator is inside `/admin/orgs/:slug`.
  */
 export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
-  const { orgSlug, orgName, orgType, features } = opts
+  const { orgSlug, orgName, orgType, isPracticeGroup = false, features } = opts
   const base = basePath(orgSlug)
   const practice = isPracticeOrg(orgType)
   const ac: FeatureAccessResponse = { features }
@@ -135,6 +137,12 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         icon: <Clock className="size-4" />,
       },
     )
+  } else if (isPracticeGroup) {
+    adminItems.push({
+      title: 'Operating units',
+      url: `${base}/operating-units`,
+      icon: <Layers className="size-4" />,
+    })
   }
 
   const groups: NavGroup[] = [
