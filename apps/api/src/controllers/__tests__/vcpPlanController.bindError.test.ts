@@ -2,6 +2,7 @@ import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../__tests__/testPrincipal'
+import type * as vcpPlanService from '../../services/vcp/vcpPlanService'
 import { VcpPlanForbiddenError } from '../../services/vcp/vcpPlanService'
 
 const createFromBreakout = vi.fn()
@@ -12,7 +13,7 @@ vi.mock('../../services/authz/resolveNonclinicalScope', () => ({
 }))
 
 vi.mock('../../services/vcp/vcpPlanService', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../services/vcp/vcpPlanService')>()
+  const actual = await importOriginal<typeof vcpPlanService>()
   return {
     ...actual,
     createVcpPlanService: () => ({
