@@ -54,3 +54,25 @@ export async function queryVcpPlannerHoursAvailableActuals(
     hoursAvailableMonthlySeries: series,
   }
 }
+
+export type HoursLocationMonthRow = {
+  locationId: number
+  year: number
+  month: number
+  hours: number
+}
+
+/** Location-month hours for completed-month assemble. One batch, then partition by unit. */
+export async function queryHoursByLocationMonthly(
+  dataSource: DataSource,
+  params: VcpPlannerHoursAvailableParams,
+): Promise<HoursLocationMonthRow[]> {
+  if (params.orgIds.length === 0) return []
+  const months = eachMonthInWindow(params.window).map(({ year, month }) =>
+    calendarMonthFromUtcMonthIndex(year, month),
+  )
+  const hoursService = createRptProviderHoursService(dataSource)
+  return hoursService.listRollupLocationMonthHours(params.orgIds, months, {
+    locationIds: params.locationIds,
+  })
+}

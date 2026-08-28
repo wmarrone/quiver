@@ -161,6 +161,7 @@ type EditBindDialogState = {
 export type VcpPlanStructureTreeProps = {
   plan: VcpPlanDetailResponse
   projection?: VcpPlanProjectResponse | null
+  departedUnitSlugs?: ReadonlySet<string>
   onCreateGroup: (body: CreateVcpPlanGroupRequest) => Promise<unknown>
   onCreateUnit: (body: CreateVcpPlanUnitRequest) => Promise<unknown>
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
@@ -175,6 +176,7 @@ export type VcpPlanStructureTreeProps = {
 export function VcpPlanStructureTree({
   plan,
   projection = null,
+  departedUnitSlugs,
   onCreateGroup,
   onCreateUnit,
   onPatchUnit,
@@ -510,6 +512,7 @@ export function VcpPlanStructureTree({
                 planSlug={plan.slug}
                 unit={u}
                 projection={unitProjBySlug.get(u.slug) ?? null}
+                departed={departedUnitSlugs?.has(u.slug) === true}
                 onPatchUnit={onPatchUnit}
                 patchUnitPending={patchUnitPending}
                 onEditBind={() => {
@@ -531,6 +534,7 @@ export function VcpPlanStructureTree({
                 groupRollupBySlug={groupRollupBySlug}
                 groupDriverBySlug={groupDriverBySlug}
                 unitProjBySlug={unitProjBySlug}
+                departedUnitSlugs={departedUnitSlugs}
                 onDeleteGroup={onDeleteGroup}
                 onDeleteUnit={onDeleteUnit}
                 onPatchUnit={onPatchUnit}
@@ -921,6 +925,7 @@ function GroupTreeItem({
   groupRollupBySlug,
   groupDriverBySlug,
   unitProjBySlug,
+  departedUnitSlugs,
   onDeleteGroup,
   onDeleteUnit,
   onPatchUnit,
@@ -938,6 +943,7 @@ function GroupTreeItem({
   groupRollupBySlug: Map<string, GroupBreakoutRollup>
   groupDriverBySlug: Map<string, BreakoutDriverMetrics>
   unitProjBySlug: Map<string, VcpPlanUnitProjection>
+  departedUnitSlugs?: ReadonlySet<string>
   onDeleteGroup: (groupSlug: string) => void
   onDeleteUnit: (unitSlug: string) => void
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
@@ -1001,6 +1007,7 @@ function GroupTreeItem({
           planSlug={planSlug}
           unit={u}
           projection={unitProjBySlug.get(u.slug) ?? null}
+          departed={departedUnitSlugs?.has(u.slug) === true}
           onPatchUnit={onPatchUnit}
           patchUnitPending={patchUnitPending}
           onEditBind={() => onEditBind(u)}
@@ -1019,6 +1026,7 @@ function GroupTreeItem({
           groupRollupBySlug={groupRollupBySlug}
           groupDriverBySlug={groupDriverBySlug}
           unitProjBySlug={unitProjBySlug}
+          departedUnitSlugs={departedUnitSlugs}
           onDeleteGroup={onDeleteGroup}
           onDeleteUnit={onDeleteUnit}
           onPatchUnit={onPatchUnit}
@@ -1037,6 +1045,7 @@ function UnitTreeItem({
   planSlug,
   unit,
   projection,
+  departed,
   onPatchUnit,
   patchUnitPending,
   onEditBind,
@@ -1046,6 +1055,7 @@ function UnitTreeItem({
   planSlug: string
   unit: VcpPlanUnitResponse
   projection: VcpPlanUnitProjection | null
+  departed?: boolean
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
   patchUnitPending: boolean
   onEditBind: () => void
@@ -1060,7 +1070,11 @@ function UnitTreeItem({
       label={
         <BreakoutNameLabel
           name={unit.label}
-          subtitle={unitScopeLabel(unit) ?? undefined}
+          subtitle={
+            departed
+              ? [unitScopeLabel(unit), 'Departed'].filter(Boolean).join(' · ')
+              : (unitScopeLabel(unit) ?? undefined)
+          }
           afterName={
             <UnitScenarioSelect
               unit={unit}

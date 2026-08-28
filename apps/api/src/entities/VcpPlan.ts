@@ -48,6 +48,9 @@ export class VcpPlan {
   @Column({ type: 'smallint', unsigned: true, name: 'projection_months', default: 36 })
   projectionMonths!: 12 | 24 | 36 | 60
 
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'published_revision_number' })
+  publishedRevisionNumber!: number | null
+
   @Column({ type: 'json', nullable: true, name: 'default_model' })
   defaultModel!: VcpPlanUnitModel | null
 

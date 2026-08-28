@@ -49,9 +49,11 @@ const PLAN: VcpPlanDetailResponse = {
   name: 'Demo plan',
   status: 'draft',
   kind: 'calculator',
-  startDate: null,
-  endDate: null,
+  startDate: '2027-03-01',
+  endDate: '2032-02-29',
   projectionMonths: 60,
+  publishedRevisionNumber: null,
+  draftRevisionNumber: null,
   defaultModel: null,
   notes: null,
   groups: [],
@@ -169,6 +171,10 @@ vi.mock('@/providers/ApiClientProvider', async () => {
         deletePlanGroup: vi.fn(async () => PLAN),
         deletePlanUnit: vi.fn(async () => PLAN),
         projectPlan,
+        getPlanRevision: vi.fn(async () => projectionFor(60)),
+        startPlanRevision: vi.fn(),
+        discardPlanDraftRevision: vi.fn(),
+        publishPlanRevision: vi.fn(),
       },
     }),
   }
@@ -238,5 +244,59 @@ describe('VcpPlanDetailView horizon', () => {
       expect(screen.getByText('Projection')).toBeInTheDocument()
     })
     expect(screen.queryByRole('button', { name: /Refresh from actuals/i })).not.toBeInTheDocument()
+  })
+
+  it('shows Amend and freeze copy on an active plan, and hides refresh', async () => {
+    currentPlan = {
+      ...PLAN,
+      status: 'active',
+      kind: 'planner',
+      publishedRevisionNumber: 1,
+      draftRevisionNumber: null,
+    }
+    accessMocks.opsCount = 2
+    renderDetail()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Amend' })).toBeInTheDocument()
+    })
+    expect(screen.getByText(/Frozen as revision 1/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Refresh from actuals/i })).not.toBeInTheDocument()
+    expect(projectPlan).not.toHaveBeenCalled()
+  })
+
+  it('shows virtual-plan copy and a start-month prompt when startDate is missing', async () => {
+    currentPlan = { ...PLAN, startDate: null }
+    renderDetail()
+    await waitFor(() => {
+      expect(screen.getByText(/virtual plan/i)).toBeInTheDocument()
+    })
+    expect(screen.getByText(/Start month required/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('Start month')).toBeInTheDocument()
+  })
+
+  it('slices the published series on a frozen plan without reprojecting', async () => {
+    const user = userEvent.setup()
+    currentPlan = {
+      ...PLAN,
+      status: 'active',
+      kind: 'planner',
+      publishedRevisionNumber: 1,
+      draftRevisionNumber: null,
+      units: [
+        {
+          ...PLAN.units[0]!,
+          targetOrgId: 9,
+          locationId: 3,
+          scopeKey: 'org:9:loc:3',
+        },
+      ],
+    }
+    renderDetail()
+    await waitFor(() => {
+      expect(screen.getByText(/Frozen as revision 1/i)).toBeInTheDocument()
+    })
+    const callsBefore = projectPlan.mock.calls.length
+    await user.click(screen.getByRole('radio', { name: '12 mo' }))
+    expect(projectPlan.mock.calls.length).toBe(callsBefore)
   })
 })

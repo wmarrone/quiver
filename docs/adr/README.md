@@ -14,6 +14,7 @@ A record of decisions that shaped this system, written while the decision was li
 | [0004](0004-feature-catalog-authorization.md)   | Feature catalog is authorization; org type is not               | Accepted                      |
 | [0005](0005-application-field-encryption.md)    | Org-scoped secrets live in KMS-encrypted database columns       | Accepted                      |
 | [0006](0006-vcp-planner-is-create-from-actuals.md) | VCP Planner workflow is create-from-actuals on Plan Details | Accepted                      |
+| [0007](0007-vcp-monthly-drivers-and-freeze.md) | Monthly drivers on the scenario; activate freezes the resolved series | Accepted                      |
 
 ## When an ADR is required
 

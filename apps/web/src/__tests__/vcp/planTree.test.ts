@@ -11,6 +11,8 @@ function plan(partial: Partial<VcpPlanDetailResponse>): VcpPlanDetailResponse {
     startDate: null,
     endDate: null,
     projectionMonths: 36,
+    publishedRevisionNumber: null,
+    draftRevisionNumber: null,
     defaultModel: null,
     notes: null,
     groups: [],

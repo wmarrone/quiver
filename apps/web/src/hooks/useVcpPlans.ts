@@ -22,6 +22,14 @@ export function vcpPlanDetailQueryKey(xOrgContext: string | undefined, slug: str
   return ['vcp', 'plans', 'detail', xOrgContext, slug] as const
 }
 
+export function vcpPlanRevisionQueryKey(
+  xOrgContext: string | undefined,
+  slug: string,
+  revisionNumber: number | null,
+) {
+  return ['vcp', 'plans', 'revision', xOrgContext, slug, revisionNumber] as const
+}
+
 export function vcpPlanProjectQueryKey(
   xOrgContext: string | undefined,
   slug: string,
@@ -53,7 +61,12 @@ export function useVcpPlanDetailQuery(slug: string | undefined) {
 /** Auto-refreshes whenever plan `updatedAt` or selected horizon changes. */
 export function useVcpPlanProjectQuery(
   slug: string | undefined,
-  opts?: { updatedAt?: string; unitCount?: number; months?: 12 | 24 | 36 | 60 },
+  opts?: {
+    updatedAt?: string
+    unitCount?: number
+    months?: 12 | 24 | 36 | 60
+    enabled?: boolean
+  },
 ) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
@@ -63,7 +76,20 @@ export function useVcpPlanProjectQuery(
     queryKey: vcpPlanProjectQueryKey(xOrgContext, slug ?? '', opts?.updatedAt, months),
     queryFn: () =>
       client.vcp.projectPlan(slug!, months != null ? { months } : undefined, xOrgContext),
-    enabled: slug != null && slug.length > 0 && unitCount > 0,
+    enabled: (opts?.enabled ?? true) && slug != null && slug.length > 0 && unitCount > 0,
+  })
+}
+
+export function useVcpPlanRevisionQuery(
+  slug: string | undefined,
+  revisionNumber: number | null | undefined,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: vcpPlanRevisionQueryKey(xOrgContext, slug ?? '', revisionNumber ?? null),
+    queryFn: () => client.vcp.getPlanRevision(slug!, revisionNumber!, xOrgContext),
+    enabled: slug != null && slug.length > 0 && revisionNumber != null && revisionNumber > 0,
   })
 }
 
@@ -149,6 +175,27 @@ export function useVcpPlanMutations(slug?: string) {
       mutationFn: (unitSlug: string) => {
         if (slug == null) throw new Error('slug required')
         return client.vcp.deletePlanUnit(slug, unitSlug, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    startRevision: useMutation({
+      mutationFn: () => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.startPlanRevision(slug, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    discardDraftRevision: useMutation({
+      mutationFn: () => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.discardPlanDraftRevision(slug, xOrgContext)
+      },
+      onSuccess: invalidate,
+    }),
+    publishRevision: useMutation({
+      mutationFn: () => {
+        if (slug == null) throw new Error('slug required')
+        return client.vcp.publishPlanRevision(slug, xOrgContext)
       },
       onSuccess: invalidate,
     }),

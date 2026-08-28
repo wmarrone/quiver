@@ -58,7 +58,7 @@ describe('vcpPlanController bind forbidden mapping', () => {
     const { res, bag } = makeRes()
     const req = {
       principal: testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 }),
-      body: { name: 'From actuals', actualsHorizon: 'T12' },
+      body: { name: 'From actuals', actualsHorizon: 'T12', startDate: '2027-03-01' },
     } as unknown as Request
 
     await controller.fromBreakout(req, res, vi.fn())
@@ -68,6 +68,20 @@ describe('vcpPlanController bind forbidden mapping', () => {
     expect(body.type).toBe('/problems/forbidden')
     expect(body.title).toBe('Target organization is outside operational scope')
     expect(body.type).not.toContain('cross-org-denied')
+  })
+
+  it('rejects from-breakout without startDate at the schema (400)', async () => {
+    const controller = createVcpPlanController({} as DataSource)
+    const { res, bag } = makeRes()
+    const req = {
+      principal: testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 }),
+      body: { name: 'From actuals', actualsHorizon: 'T12' },
+    } as unknown as Request
+
+    await controller.fromBreakout(req, res, vi.fn())
+
+    expect(bag.status).toBe(400)
+    expect(createFromBreakout).not.toHaveBeenCalled()
   })
 
   it('maps createUnit VcpPlanForbiddenError to /problems/forbidden, not cross-org-denied', async () => {

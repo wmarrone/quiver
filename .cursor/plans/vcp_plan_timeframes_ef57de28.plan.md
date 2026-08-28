@@ -4,22 +4,22 @@ overview: "Make VCP plans real on a calendar: per-location monthly drivers that 
 todos:
   - id: slice-a-timeframe
     content: "Slice A: start month required at create (backdating allowed) + derived end; named projection months; horizon selector becomes a view window; completed months come from their own actuals and the engine simulates forward only"
-    status: pending
+    status: completed
   - id: slice-a-monthly-drivers
     content: "Slice A: per-scenario monthly driver overrides in a modal; demand-led; activeDatabase measured not authored; DB carries forward; sparse storage; optional linear ramp wizard"
-    status: pending
+    status: completed
   - id: slice-a-output-targets
-    content: "Slice A: committed monthly revenue / units / new buyers / hours, private and TPA entered separately, defaulting from engine and editable"
-    status: pending
+    content: "Slice A: committed monthly revenue / units / new buyers (private and TPA separate) and a single hours-available number, defaulting from engine and editable until activate"
+    status: completed
   - id: slice-a-freeze
-    content: "Slice A: activate writes immutable (plan, revision, unit, year, month) rows; amend via revision drafted then published, never rewriting completed months; overlap allowed"
-    status: pending
+    content: "Slice A: activate writes immutable (plan, revision, unit, year, month) rows; amend via revision drafted then published, never rewriting completed months; closed plans cannot amend; overlap allowed"
+    status: completed
   - id: slice-a-lifecycle
-    content: "Slice A: scenario-scoped closure end month; baseline runs past close only in the single-site Calculator, excluded from every Plan Details rollup; reserve start month for deferred openings; departed sites keep frozen rows"
-    status: pending
+    content: "Slice A: scenario-scoped closure end month (not retroactive into completed history); baseline runs past close only in the single-site Calculator, excluded from every Plan Details rollup; reserve start month for deferred openings; departed sites keep frozen rows"
+    status: completed
   - id: slice-a-adr-docs
     content: "Slice A: ADR-0007 for per-month engine drivers + freeze; update vcp-planner-data-and-attribution.md and run pnpm updocs; audit activate/close"
-    status: pending
+    status: completed
   - id: slice-b-draft
     content: "After A: Slice B tracking — completed-month actuals vs that plan's committed outputs; no merge of overlapping plans"
     status: pending
@@ -31,11 +31,11 @@ isProject: false
 
 # VCP plan timeframes, monthly goals, and follow-ons
 
-This is a **product plan** for the next VCP slice and two follow-ons. It is not an implementation design. Existing architecture to honor: [docs/vcp-planner-data-and-attribution.md](docs/vcp-planner-data-and-attribution.md), [docs/adr/0006-vcp-planner-is-create-from-actuals.md](docs/adr/0006-vcp-planner-is-create-from-actuals.md), personas in [docs/registry/personas.md](docs/registry/personas.md).
+This is a **product plan**. **Slice A is implemented.** Slice B (tracking) and Slice C (export) remain drafted follow-ons, not built. It is not an implementation design. Existing architecture to honor: [docs/vcp-planner-data-and-attribution.md](docs/vcp-planner-data-and-attribution.md), [docs/adr/0006-vcp-planner-is-create-from-actuals.md](docs/adr/0006-vcp-planner-is-create-from-actuals.md), [docs/adr/0007-vcp-monthly-drivers-and-freeze.md](docs/adr/0007-vcp-monthly-drivers-and-freeze.md), personas in [docs/registry/personas.md](docs/registry/personas.md).
 
-## What is already true
+## What was already true before Slice A
 
-Plans already have unused calendar fields and a lifecycle that can carry this work:
+The following was the pre-A baseline the slice landed on. Calendar fields, named months, freeze, and per-scenario monthly schedules are now live — see Slice A.
 
 - `startDate` / `endDate` exist on the plan; **from-clinic-actuals currently writes them as null** ([vcpPlanService.ts](apps/api/src/services/vcp/vcpPlanService.ts)), and the UI does not treat them as the plan’s timeframe.
 - `projectionMonths` (12 / 24 / 36 / 60) is a **relative** horizon. Archimedes emits `series[month]` with `month` = 1…N, not January 2027.
@@ -88,12 +88,14 @@ Three different things in this plan would otherwise all be called "closed." Use 
 - **Later tracking / dashboards:** `p:Manager` (their locations), `p:Exec` (portfolio). Unit-scoped managers still only see granted locations — that rule does not change.
 - System configuration stays `p:SysAdmin`. Not in this slice.
 
-## Slice A — build now: calendar plan + monthly goals + freeze
+## Slice A — calendar plan + monthly goals + freeze
+
+**Status: done.** The six Slice A todos above are implemented. Slice B and Slice C remain drafts only.
 
 ### Goals
 
 1. A plan is anchored to a **specific start calendar month** and a horizon. Projection months are **named months** (Mar 2027, Apr 2027, …), not “month 1.”
-2. Authors set **realistic monthly numbers per location** (and Unattributed), including months that are **below the growth trend on purpose** (holidays, maternity leave, known closures). Not “% of target.”
+2. Authors set **realistic monthly numbers per location, Unattributed, or unbound (virtual) unit**, including months that are **below the growth trend on purpose** (holidays, maternity leave, known closures). Not “% of target.”
 3. **Drivers** for those months feed Archimedes, so financial projections change when a month is planned down (or up).
 4. **Output targets** (revenue, units, new buyers, hours — see A3) are the **committed scorecard**. They default from the engine for that month and can be edited.
 5. Activating a plan **remembers** that expected series. Later lever edits, refresh-from-actuals, or engine tweaks do not silently rewrite the committed forecast.
@@ -104,7 +106,7 @@ Three different things in this plan would otherwise all be called "closed." Use 
 - Role dashboards for progress (called out originally; not in this build; tracking will be the data source).
 - Stakeholder export document (Slice C — drafted below).
 - Combining overlapping plans into one “true” location goal.
-- Independent monthly goals on parent nodes (practice / OU / network). Parents **rollup** from location (and Unattributed) only.
+- Independent monthly goals on parent nodes (practice / OU / network). Parents **rollup** from location, Unattributed, and (when present) unbound child months only.
 - Tag-bound plan units (already forbidden in attribution docs).
 - Changing who may persist plans, or opening plan CRUD to unit-scoped callers.
 - **Planned new-location openings.** A plan cannot yet add a site that does not exist yet; only closures of existing sites are modeled (A5 reserves the field so this stays cheap later).
@@ -115,16 +117,16 @@ Three different things in this plan would otherwise all be called "closed." Use 
 
 - Author sets a **start month** (first day of a UTC calendar month). Horizon remains 12 / 24 / 36 / 60 months unless we later allow a free end month.
 - `endDate` is **derived** from start + horizon and is not independently editable. Today `PATCH /plans/:slug` accepts `startDate` and `endDate` separately; that must stop being a way to create a window that disagrees with `projectionMonths`.
-- **Start month is required at create**, for both from-actuals and empty plans. There is no meaningful population of existing plans to protect, so we do not need a lenient "set it before activate" path or a feature flag; any legacy null-dated row must acquire a start month before it can be activated.
+- **Start month is required at create**, for both from-actuals and empty plans. There is no feature flag and no invented backfill: a legacy null-dated or non-first-of-month row is **prompted** to set a real start month (`needsStartMonth`) and cannot be activated until it has one. That prompt is not a second product path — it is the same create-time rule applied to leftover rows.
 - **Backdating is allowed and expected.** A plan may start in a completed month (formalizing a year in progress). The UI shows which months are already complete, and tracking scores them as soon as Slice B ships. No block.
 - **Completed months are history, not simulation.** For a backdated plan, every month before the current one takes its numbers from **that month's own measured activity**, not from a trailing T3/T12 window ending today. Otherwise a plan backdated to January would be judged against a baseline partly composed of months inside its own window.
 - **The engine runs forward only**, starting at the current month, seeded by the state as of the last completed month — in particular the **measured active database at that point**, not as of the plan's start month. Simulating months whose outcome is already known would be both wasteful and less accurate than the record.
-- **Completed months' committed targets default to those months' actuals**, and remain editable. A backdated plan therefore starts truthful — past months score neutral unless the author deliberately commits a goal they know was missed.
+- **Completed months' committed targets default to those months' actuals.** They stay editable while the plan is `draft` / `in_review` / `approved`. **From `active` onward they are immutable**, including inside a draft revision (A4). A backdated plan therefore starts truthful — past months score neutral unless the author deliberately commits a goal they know was missed **before** activate.
 - The existing 12 / 24 / 36 / 60 selector (`monthsOverride` on `POST /plans/:slug/project`) becomes a **view window over a fixed anchor**, not a second timeframe. It may shorten what is displayed; it never moves the start month and never creates or drops committed months outside `plan.projectionMonths`.
 
 **A2. Monthly drivers (inputs to the engine)**
 
-- Grain: **each bound location unit and each Unattributed unit**. Groups do not have their own schedules.
+- Grain: **each location unit, each Unattributed unit, and each unbound (virtual / calculator) unit**. Groups, operating-unit binds, and practice/org-only binds do **not** have their own schedules. Those parent binds may still **sum** member-location actuals for completed-month history and freeze; they never store a monthly map. (Virtual plans are the same product as A8 — A2 does not refuse unbound authoring.)
 - **A schedule belongs to a scenario.** Each named scenario on a unit carries its own monthly shape, so a conservative and an aggressive scenario can differ in both ambition and seasonality; switching scenarios switches the whole schedule. `model.base` (Site Baseline) **never carries an authored schedule** — it remains the "nothing changes" comparison line, so Plan vs Baseline lift keeps its meaning. (For a backdated plan, base still varies across completed months because those months are measured history, per A1. Unauthored is not the same as flat.)
 - For each calendar month in the window, a scenario may override the drivers below. Unset months **inherit that scenario's constant goal-state** (today's behavior).
 - **`activeDatabase` is a starting condition, not a driver at all.** It seeds the engine's carried state (`let DB = p.activeDatabase`, then DB evolves), so a mid-window override would silently reset the database and contradict carry-forward. On plans hydrated from actuals it is **measured, never authored** — [hydrateFromPlannerActuals.ts](apps/api/src/services/archimedes/hydrateFromPlannerActuals.ts) already puts it in `pulledKeys`, which renders it read-only on the base line. It is a user-entered number **only** in the Calculator and in empty plans with no location binding. It is never a monthly value anywhere. The same reasoning excludes any other starting condition that is not a monthly rate.
@@ -143,13 +145,13 @@ Alongside the drivers, each scenario-month carries committed outputs:
 - **Revenue**
 - **Units sold** (HAID)
 - **New buyers** (new patients closed)
-- **Hours available** — staffing is a commitment a manager actually makes, so it is scored in its own right, not merely used to explain a revenue miss.
+- **Hours available** — staffing is a commitment a manager actually makes, so it is scored in its own right, not merely used to explain a revenue miss. Hours is **one number** for the month (`null` on Unattributed, never forced to `0`). It is **not** split private vs TPA.
 
-**Private and TPA are entered separately** wherever the unit has TPA enabled — the planner types a number for each, rather than one blended figure the system splits. Utilization stays **derived** (it is a ratio, so it pools rather than sums up the tree) and is never a committed number.
+**Private and TPA are entered separately** for **revenue, HAID units, and new buyers** wherever the unit has TPA enabled — the planner types a number for each, rather than one blended figure the system splits. Hours stays the single staffing figure above. Utilization stays **derived** (it is a ratio, so it pools rather than sums up the tree) and is never a committed number.
 
 These committed measures are all **month-additive**, which is why they work as the scorecard: they roll up to a practice or network by summing, and Slice B can compare them to a completed month without the window-cohort complications that rates and active-database figures carry. It is also what makes reconstructing a backdated plan's history cheap (see "Where this pushes on existing code").
 
-They default from the engine's series for that calendar month after drivers are applied — except in completed months of a backdated plan, which default to that month's actuals (A1). The author may then edit the numbers so the **goal is realistic** even if it disagrees with a naïve engine run (e.g. they believe close rate will hold but still want a lower revenue goal because of mix). Tracking (Slice B) compares **actuals to these committed outputs**, not to a live re-run.
+They default from the engine's series for that calendar month after drivers are applied — except in completed months of a backdated plan, which default to that month's actuals (A1). The author may then edit the numbers so the **goal is realistic** even if it disagrees with a naïve engine run (e.g. they believe close rate will hold but still want a lower revenue goal because of mix). After `active`, that edit is only allowed on the current month and later, and only inside a draft revision (A4). Tracking (Slice B) compares **actuals to these committed outputs**, not to a live re-run.
 
 Show both when they diverge: engine projection for the month vs committed target.
 
@@ -159,6 +161,7 @@ Show both when they diverge: engine projection for the month vs committed target
 - Transition to `active` writes **immutable rows addressable by (plan, revision, unit, calendar year, month)**: the drivers used, the engine series, the committed output targets, and the horizon. Slice B joins actuals to these rows, so the addressing matters more than the storage shape.
 - A unit still sitting on Site Baseline (no active scenario) freezes a **flat** series from `model.base` — "hold steady" is a legitimate plan and must not block activation. Authoring monthly numbers, however, requires being on a scenario (A2).
 - After `active`: refresh-from-actuals is refused, Calculator edits cannot rewrite the frozen rows, and structure cannot drift underneath the committed series.
+- **A closed plan is terminal.** It cannot start a new revision (no Amend). Close, then create a new plan if the initiative needs another scorecard.
 - **Amendment is a revision, not a clone.** Reality moves — a site opens late, a provider leaves, the board resets expectations — and forcing a close-and-recreate would scatter one initiative across several plans and break the continuity tracking depends on. Instead an active plan accepts a **new numbered revision**: it stays the same plan, keeps its slug and its history, and the newest published revision becomes the live scorecard. Superseded revisions are retained, never overwritten.
 - **A revision is drafted, then published.** Re-cutting the numbers a business is being measured against deserves the same deliberateness as approving the plan in the first place, and an author needs room to work through a re-forecast without the scorecard shifting under everyone mid-edit. So a revision is authored as a **draft**: the plan stays `active` throughout, the **currently published revision keeps scoring** while the draft is being built, and only **publish** swaps in the new committed numbers. A draft revision can be discarded with no trace on the scorecard. Publishing is the audited event (A4 audit note), not saving.
 - **A revision may not rewrite completed months.** Those months keep the numbers committed at the time. Otherwise a plan could be made to hit its targets retroactively, which would quietly destroy the record tracking exists to keep. A revision takes effect from the current month forward.
@@ -168,6 +171,7 @@ Show both when they diverge: engine projection for the month vs committed target
 **A5. Location lifecycle inside a plan**
 
 - A plan designer can **plan a location to close** partway through the window, by giving it an effective **end month**. That end month is a property of the **scenario**, not the unit — so "close in September" and "keep it open" are competing scenarios for the same site, consistent with monthly schedules living on scenarios (A2).
+- **The last operating month cannot be moved into already-completed history.** After `active`, a draft `endMonth` may not sit earlier than the current month. That is A4 (no retroactive rewrite) applied to closure: a revision cannot delete completed freeze months by backdating retirement.
 - **In the Calculator (a single site), the baseline keeps running past the closure month.** That is the whole point of the comparison on that screen: the author is weighing a closure scenario against carrying on, and needs to see what the site would have produced.
 - **In Plan Details rollups, a closed site contributes nothing after its end month.** If the chosen scenario closes the clinic, those months are absent from **plan totals, group subtotals, and the Baseline total alike**. The counterfactual belongs to the single-site comparison that created it; the moment it reaches an organization-level number it would overstate what the organization will actually operate.
 - Correspondingly, those months **commit nothing and score nothing** — no targets, no frozen rows, no tracking variance — so a shuttered site can never read as perpetually behind.
@@ -178,7 +182,7 @@ Show both when they diverge: engine projection for the month vs committed target
 
 **A6. Rollups of monthly rows**
 
-- Parents (operating unit, practice, network, Total) are **rollups only**. Money, units, and buyer counts **sum** across child location and Unattributed months.
+- Parents (operating unit, practice, network, Total) are **rollups only**. Money, units, and buyer counts **sum** across child location, Unattributed, and unbound months.
 - Rates and averages (close rate, ATP) are **pooled** — sum numerators ÷ sum denominators — never an average of per-site rates. This is the existing rule in [VCP Planner data and attribution](docs/vcp-planner-data-and-attribution.md) and monthly rows do not get to break it.
 - Unattributed keeps its own row and is never folded into a real site.
 
@@ -188,7 +192,7 @@ Show both when they diverge: engine projection for the month vs committed target
 
 **A8. Virtual (calculator) plans**
 
-- Same calendar + monthly drivers + freeze, and the same `requireAnyFeature(['vcp.calculator','vcp.planner'])` gate as other plan CRUD — a calculator-only author can anchor and activate a plan.
+- Same calendar + monthly drivers + freeze, and the same `requireAnyFeature(['vcp.calculator','vcp.planner'])` gate as other plan CRUD — a calculator-only author can anchor and activate a plan. Unbound units **author** those monthly drivers (A2); they are not a second, thinner calendar.
 - These are the plans where **`activeDatabase` is user-entered**, since there are no actuals to measure it from (A2).
 - No location bind means Slice B cannot compare clinic actuals; that is expected and should be stated in the UI.
 
@@ -210,14 +214,17 @@ Show both when they diverge: engine projection for the month vs committed target
 - Given a month with authored hours, the engine does **not** rescale the authored opportunity count to hit a `usedHours` figure (demand-led, per A2).
 - Given a plan created from actuals, `activeDatabase` is measured and cannot be typed; given an empty/calculator plan, it can.
 - Given the ramp wizard run over 6 months, real monthly numbers are written and each one is independently editable afterward.
-- Given a backdated plan (start = Jan of the current year) activated in August, each completed month takes its numbers from that month's own actuals — not the trailing window — its targets default to those actuals, and the UI marks those months complete. The engine simulates only August forward, seeded by the measured active database as of July.
+- Given a backdated plan (start = Jan of the current year) activated in August, each completed month takes its numbers from that month's own actuals — not the trailing window — its targets default to those actuals and were editable until activate, and the UI marks those months complete. The engine simulates only August forward, seeded by the measured active database as of July.
 - Given activate: refresh-from-actuals is refused, changing a lever on the working model does not change the frozen rows, and adding or removing a unit outside a revision is refused.
 - Given a revision of an active plan, the plan keeps its slug and the prior revision is retained; **an attempt to change a completed month is rejected**.
+- Given a **closed** plan, Amend / start a new revision is **rejected**.
+- Given a draft revision that sets `endMonth` to a month already completed, the change is **rejected**.
 - Given a revision still in draft, the previously published revision continues to score, and discarding the draft leaves the scorecard untouched. Publishing swaps in the new numbers and is audited.
+- Given an unbound (virtual) unit on a named scenario, that unit may author monthly drivers and committed outputs; an operating-unit or org-only bind may not.
 - Given a scenario that closes a site in September, the Calculator still shows that site's baseline running past September (the closure comparison), while Plan Details totals, group subtotals, and the Baseline total all **exclude** those months. Choosing the closure scenario lowers plan cumulative revenue rather than raising any rollup.
 - Given that same closure, months after September commit nothing and are not scored as misses.
 - Given two active plans that both include North Clinic in 2027, both may be active; neither is rejected.
-- Parent rows remain sums (money, units, buyers) and pooled rates over child location and Unattributed months — no separate practice-level monthly goal editor.
+- Parent rows remain sums (money, units, buyers) and pooled rates over child location, Unattributed, and unbound months — no separate practice-level monthly goal editor.
 - **Denial cases:** a caller with neither `vcp.calculator` nor `vcp.planner` cannot read, create, or activate; a unit-scoped nonclinical caller still cannot persist a plan; `refresh-from-actuals` still requires `vcp.planner` specifically. `canAccessPhi=false` is unaffected because no PHI enters this surface — a test should assert the frozen rows and any export carry no patient-level fields.
 - A test must fail if the freeze is skipped: mutate the working scenario after activate and assert the committed series is unchanged.
 
@@ -261,7 +268,7 @@ Once a plan is on a calendar with remembered targets, operations need to see whe
 
 ### Intent
 
-- For each **completed** calendar month in an `active` (or `closed`) plan, compare that location’s **planner actuals** (same attribution as today: invoice location for money/units, existing new-patient / close-rate rules) to the **committed output targets** for that plan-unit-month: revenue, units, new buyers, and hours available, split private vs TPA where the unit has TPA on.
+- For each **completed** calendar month in an `active` (or `closed`) plan, compare that location’s **planner actuals** (same attribution as today: invoice location for money/units, existing new-patient / close-rate rules) to the **committed output targets** for that plan-unit-month: revenue, units, and new buyers split private vs TPA where the unit has TPA on, plus the single committed hours-available number.
 - Score against the plan's **currently published revision**, while keeping completed months at the numbers committed when they finished (A4). A superseded revision stays readable so the shift in expectations is visible rather than silent.
 - Other drivers remain context; the **goal line is the committed outputs**.
 - **Revenue decides whether a month reads as on plan.** Units, new buyers, and hours are shown next to it as the explanation for where revenue landed — staffed short, saw fewer people, sold at a lower price. A clinic that hits revenue having missed its hours is still on plan for the month; the hours variance is how you learn it got there differently than expected.
@@ -315,12 +322,12 @@ Build **after** B (progress columns need B). A must already freeze a complete, s
 
 - Monthly goals are **absolute numbers**, including planned regressions, not % of target.
 - Authors set **both** monthly **drivers** (engine inputs) **and** monthly **output targets** (scorecard).
-- Authoring grain is **location (+ Unattributed) only**; parents roll up.
+- Authoring grain is **location, Unattributed, or unbound (virtual)**; parents roll up and have no monthly editor.
 - Overlapping active plans are allowed.
 - **Monthly schedules live per scenario.** Each scenario carries its own seasonality; `model.base` stays flat as the Baseline comparison.
 - **Backdated start months are allowed** without a block; a plan may be formalized mid-year, its completed months come from their own actuals, and the engine simulates only from the current month forward.
 - **`activeDatabase` is measured on from-actuals plans** and user-entered only in the Calculator / empty plans. Never monthly.
-- **Committed targets are revenue, units, new buyers, and hours available**, entered separately for private and TPA. Utilization is derived.
+- **Committed targets are revenue, units, new buyers, and hours available.** Revenue, units, and buyers are entered separately for private and TPA. Hours is one staffing number. Utilization is derived.
 - **Amendment is a revision**, drafted then published, and it cannot rewrite completed months.
 - **No feature flag**, and the start month is required at create.
 - **Build A now.** Draft B (tracking) and C (export) here. Dashboards wait until B exists.
@@ -330,18 +337,19 @@ Build **after** B (progress columns need B). A must already freeze a complete, s
 | #   | Decision                                                                                                                                              |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Hours available **is** a committed target (staffing is a real commitment). Utilization stays derived, never committed.                                 |
-| 2   | Private and TPA are entered as **separate numbers**, not one blended figure.                                                                           |
+| 2   | Private and TPA are entered as **separate numbers** for revenue, units, and new buyers. **Hours is one number**, not split by channel.                 |
 | 3   | Default is full goal from month 1 with **no stored overrides**; an optional wizard materializes a linear ramp over X months, editable afterward.       |
 | 4   | **No feature flag**; no existing plans need protecting, so a start month is required at create.                                                        |
-| 5   | Amendment uses the **revision** approach — same plan, numbered revisions, completed months immutable.                                                 |
-| 6   | Completed months come from **their own months' actuals**, not a trailing window; their targets default to those actuals and stay editable.             |
-| 7   | Planned **site retirement** is in scope (scenario end month); planned **openings** are deferred but the field is reserved.                             |
+| 5   | Amendment uses the **revision** approach — same plan, numbered revisions, completed months immutable. A **closed** plan cannot amend.                  |
+| 6   | Completed months come from **their own months' actuals**, not a trailing window; their targets default to those actuals and stay editable **until activate**, then they are immutable. |
+| 7   | Planned **site retirement** is in scope (scenario end month); after activate that end month **cannot be moved into completed history**. Planned **openings** are deferred but the field is reserved. |
 | 8   | Monthly per-lever editing happens in a **modal**, not an inline 60-month grid.                                                                         |
 | 9   | Slice C exports a **package with both** a spreadsheet and a PDF.                                                                                       |
 | 10  | Not written to the Requirements library by an agent; this plan is the working draft and gets copied there manually if wanted.                          |
 | 11  | A revision is **drafted then published**; the published revision keeps scoring until publish, and a draft can be discarded.                            |
 | 12  | A planned closure is **scenario-scoped**. Baseline keeps running in the single-site Calculator (that is the closure comparison); every Plan Details rollup, baseline included, excludes the site after its end month. |
 | 13  | **Revenue decides** whether a month is on plan; units, buyers, and hours explain how it got there.                                                     |
+| 14  | Authoring grain is **location, Unattributed, or unbound (virtual)**. OU / org-only binds may sum member-location actuals for history and freeze; they never store a monthly map. |
 
 ## Open questions
 

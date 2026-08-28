@@ -1,4 +1,7 @@
-import { ArchimedesDifficultyBadge } from '@/components/vcp/ArchimedesLeverRow'
+import {
+  ArchimedesDifficultyBadge,
+  ArchimedesLeverScheduleButton,
+} from '@/components/vcp/ArchimedesLeverRow'
 import { archimedesBaselineLabel } from '@/lib/archimedes/baselineLabel'
 import { fmt$k } from '@/lib/vcp/chartFormat'
 import {
@@ -69,6 +72,8 @@ export type ArchimedesLeverCompareMatrixProps = {
   onCreateScenarioFromLever: (key: ArchimedesLeverKey, sourceId: string) => void
   /** Per-source levers already at their bound — improving them would create a no-op scenario. */
   noopLeverKeysBySource?: ReadonlyMap<string, ReadonlySet<ArchimedesLeverKey>>
+  /** Opens the monthly schedule for this lever (plan units that can author months). */
+  onScheduleLever?: (key: ArchimedesLeverKey) => void
   /** Calculator labels Baseline; Planner labels Current Actuals. */
   mode?: 'calculator' | 'planner'
 }
@@ -81,6 +86,7 @@ export function ArchimedesLeverCompareMatrix({
   diffLabels,
   onCreateScenarioFromLever,
   noopLeverKeysBySource,
+  onScheduleLever,
   mode = 'calculator',
 }: ArchimedesLeverCompareMatrixProps) {
   const baselineName = archimedesBaselineLabel(mode)
@@ -215,6 +221,12 @@ export function ArchimedesLeverCompareMatrix({
                           <ArchimedesDifficultyBadge
                             difficulty={clampDifficulty(meta.diff)}
                             labels={diffLabels}
+                          />
+                        ) : null}
+                        {onScheduleLever != null && key !== 'activeDatabase' ? (
+                          <ArchimedesLeverScheduleButton
+                            label={meta?.label ?? key}
+                            onClick={() => onScheduleLever(key)}
                           />
                         ) : null}
                       </span>

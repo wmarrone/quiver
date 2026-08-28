@@ -6,6 +6,8 @@ Plan Details loads projections from saved plan units; **from-breakout** and **re
 
 **Base unit of measurement:** **location + month**. Practice and holding totals are rollups over locations (additive metrics sum; patient-distinct metrics use one attributed location per patient so `COUNT(DISTINCT patient)` is unchanged). Plain-language attribution rules for business readers: [VCP Planner — data sources and location attribution](./vcp-planner-data-and-attribution.md).
 
+**Completed-month reconstruction on a plan** uses those same additive location-month queries over the plan start → last completed month window. It does **not** read `rpt_org_planner_metric_snapshot`. The queries run once per `project()` while the plan is pre-activate; an activated plan reads completed months from freeze rows.
+
 ---
 
 ## Request flow

@@ -5,6 +5,7 @@ import {
   useVcpPlanDetailQuery,
   useVcpPlanMutations,
   useVcpPlanProjectQuery,
+  useVcpPlanRevisionQuery,
 } from '@/hooks/useVcpPlans'
 import {
   AlertDialog,
@@ -20,9 +21,18 @@ import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Input } from '@quiver/core-ui/components/ui/input'
+import { Label } from '@quiver/core-ui/components/ui/label'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import { VCP_PLAN_STATUS_TRANSITIONS, type VcpActualsHorizon, type VcpPlanStatus } from '@quiver/types'
+import { sliceProjectView } from '@/lib/vcp/sliceProjectView'
+import {
+  currentPlanMonth,
+  monthKey,
+  startDateFromPlanMonth,
+  VCP_PLAN_STATUS_TRANSITIONS,
+  type VcpActualsHorizon,
+  type VcpPlanStatus,
+} from '@quiver/types'
 import { Pencil, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -67,14 +77,25 @@ export function VcpPlanDetailView() {
   const [horizonOverride, setHorizonOverride] = useState<PlanHorizon | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [refreshOpen, setRefreshOpen] = useState(false)
+  const [activateOpen, setActivateOpen] = useState(false)
   const [refreshHorizon, setRefreshHorizon] = useState<VcpActualsHorizon>('T12')
   const horizon: PlanHorizon = horizonOverride ?? plan?.projectionMonths ?? 36
+  const isFrozenStatus = plan?.status === 'active' || plan?.status === 'closed'
+  const hasDraft = plan?.draftRevisionNumber != null
+  const showRefresh =
+    plan?.kind === 'planner' && canRefreshFromActuals && !isFrozenStatus
 
   const projectQuery = useVcpPlanProjectQuery(planKey, {
     updatedAt: plan?.updatedAt,
     unitCount: plan?.units.length ?? 0,
-    months: horizon,
+    months: isFrozenStatus && !hasDraft ? undefined : horizon,
+    enabled: !isFrozenStatus || hasDraft,
   })
+  const revisionQuery = useVcpPlanRevisionQuery(
+    planKey,
+    isFrozenStatus ? (plan?.publishedRevisionNumber ?? null) : null,
+  )
+  const [startMonthDraft, setStartMonthDraft] = useState(() => monthKey(currentPlanMonth()))
 
   if (detailQuery.isLoading) {
     return (
@@ -98,7 +119,44 @@ export function VcpPlanDetailView() {
     )
   }
 
-  const projection = projectQuery.data ?? null
+  const scorecardQuery = isFrozenStatus ? revisionQuery : projectQuery
+  const publishedProjection = revisionQuery.data ?? null
+  const liveProjection = projectQuery.data ?? null
+  const scorecardProjection =
+    isFrozenStatus && publishedProjection != null
+      ? sliceProjectView(publishedProjection, horizon)
+      : (liveProjection ?? null)
+  const breakoutProjection = hasDraft ? liveProjection : scorecardProjection
+  const needsStartMonth =
+    plan.startDate == null ||
+    liveProjection?.needsStartMonth === true ||
+    publishedProjection?.needsStartMonth === true
+  const isVirtualPlan =
+    plan.kind === 'calculator' ||
+    plan.units.every(
+      (u) =>
+        u.locationId == null &&
+        u.unattributed !== true &&
+        u.operatingUnitId == null &&
+        u.targetOrgId == null,
+    )
+  const departedUnitSlugs = (() => {
+    const slugs = new Set<string>()
+    if (plan.kind !== 'calculator') {
+      for (const u of plan.units) {
+        if (u.scopeKey == null && u.unattributed !== true) slugs.add(u.slug)
+      }
+    }
+    if (isFrozenStatus && publishedProjection != null) {
+      const live = new Set(plan.units.map((u) => u.slug))
+      for (const u of publishedProjection.units) {
+        if (!live.has(u.unitSlug)) slugs.add(u.unitSlug)
+      }
+    }
+    return slugs
+  })()
+  const scorecardFetching = scorecardQuery.isFetching
+  const projection = scorecardProjection
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5">
@@ -132,7 +190,7 @@ export function VcpPlanDetailView() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {plan.kind === 'planner' && canRefreshFromActuals ? (
+          {showRefresh ? (
             <Button
               type="button"
               size="sm"
@@ -151,11 +209,49 @@ export function VcpPlanDetailView() {
               size="sm"
               variant={s === 'approved' || s === 'active' ? 'default' : 'outline'}
               disabled={mutations.setStatus.isPending}
-              onClick={() => void mutations.setStatus.mutateAsync({ status: s })}
+              onClick={() => {
+                if (s === 'active') {
+                  setActivateOpen(true)
+                  return
+                }
+                void mutations.setStatus.mutateAsync({ status: s })
+              }}
             >
               Mark {s.replace('_', ' ')}
             </Button>
           ))}
+          {plan.status === 'active' && plan.draftRevisionNumber == null ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={mutations.startRevision.isPending}
+              onClick={() => void mutations.startRevision.mutateAsync()}
+            >
+              Amend
+            </Button>
+          ) : null}
+          {plan.draftRevisionNumber != null ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                disabled={mutations.publishRevision.isPending}
+                onClick={() => void mutations.publishRevision.mutateAsync()}
+              >
+                Publish revision
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={mutations.discardDraftRevision.isPending}
+                onClick={() => void mutations.discardDraftRevision.mutateAsync()}
+              >
+                Discard draft
+              </Button>
+            </>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -239,13 +335,105 @@ export function VcpPlanDetailView() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <AlertDialog open={activateOpen} onOpenChange={setActivateOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Activate this plan?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Activation freezes the current month-by-month series as revision 1. That freeze is
+              what later scorecards compare against. Start month and horizon cannot change after
+              this unless you amend.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={mutations.setStatus.isPending}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              disabled={mutations.setStatus.isPending}
+              onClick={() => {
+                void mutations.setStatus.mutateAsync({ status: 'active' }).then(() => {
+                  setActivateOpen(false)
+                })
+              }}
+            >
+              {mutations.setStatus.isPending ? 'Activating…' : 'Activate and freeze'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {plan.draftRevisionNumber != null ? (
+        <Alert>
+          <AlertTitle>Draft revision {plan.draftRevisionNumber} is open</AlertTitle>
+          <AlertDescription>
+            The published revision still scores. Publish to cut a new freeze from this month
+            forward, or discard to keep scoring on revision {plan.publishedRevisionNumber}.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {isFrozenStatus && plan.draftRevisionNumber == null ? (
+        <p className="text-muted-foreground text-sm">
+          Frozen as revision {plan.publishedRevisionNumber}. Use Amend to unlock the working
+          model and structure.
+        </p>
+      ) : null}
+
+      {isVirtualPlan ? (
+        <p className="text-muted-foreground text-sm">
+          This is a virtual plan. Later tracking cannot attach clinic actuals to unbound sites.
+        </p>
+      ) : null}
+
+      {needsStartMonth && !isFrozenStatus ? (
+        <Alert>
+          <AlertTitle>Start month required</AlertTitle>
+          <AlertDescription>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <p className="flex-1">
+                This plan has no valid start month, so the projection cannot be anchored. Set the
+                first calendar month to continue.
+              </p>
+              <div className="flex items-end gap-2">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="plan-start-month">Start month</Label>
+                  <Input
+                    id="plan-start-month"
+                    type="month"
+                    value={startMonthDraft}
+                    onChange={(e) => setStartMonthDraft(e.target.value)}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={mutations.patchPlan.isPending || startMonthDraft.length === 0}
+                  onClick={() => {
+                    const [y, m] = startMonthDraft.split('-').map(Number)
+                    if (y == null || m == null || !Number.isFinite(y) || m < 1 || m > 12) return
+                    void mutations.patchPlan.mutateAsync({
+                      startDate: startDateFromPlanMonth({ year: y, month: m }),
+                    })
+                  }}
+                >
+                  Save start month
+                </Button>
+              </div>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {mutations.setStatus.isError ||
       mutations.patchPlan.isError ||
       mutations.refreshFromActuals.isError ||
       mutations.createUnit.isError ||
       mutations.patchUnit.isError ||
       mutations.createGroup.isError ||
-      projectQuery.isError ? (
+      mutations.startRevision.isError ||
+      mutations.publishRevision.isError ||
+      mutations.discardDraftRevision.isError ||
+      scorecardQuery.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Action failed</AlertTitle>
           <AlertDescription>
@@ -256,7 +444,10 @@ export function VcpPlanDetailView() {
                 mutations.createUnit.error ??
                 mutations.patchUnit.error ??
                 mutations.createGroup.error ??
-                projectQuery.error,
+                mutations.startRevision.error ??
+                mutations.publishRevision.error ??
+                mutations.discardDraftRevision.error ??
+                scorecardQuery.error,
             )}
           </AlertDescription>
         </Alert>
@@ -283,7 +474,7 @@ export function VcpPlanDetailView() {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            {projectQuery.isFetching ? <Spinner className="size-4" /> : null}
+            {scorecardFetching ? <Spinner className="size-4" /> : null}
           </div>
         </CardHeader>
         <CardContent>
@@ -291,13 +482,17 @@ export function VcpPlanDetailView() {
             <p className="text-muted-foreground text-sm">
               Add sites in Breakout to see plan and group projections.
             </p>
-          ) : projection == null && projectQuery.isLoading ? (
+          ) : projection == null && scorecardQuery.isLoading ? (
             <div className="flex items-center gap-2 py-2">
               <Spinner className="size-4" />
               <span className="text-muted-foreground text-sm">Running projection…</span>
             </div>
           ) : projection != null ? (
-            <VcpPlanProjectionDashboard plan={plan} projection={projection} />
+            <VcpPlanProjectionDashboard
+              plan={plan}
+              projection={projection}
+              departedUnitSlugs={departedUnitSlugs}
+            />
           ) : null}
         </CardContent>
       </Card>
@@ -318,7 +513,8 @@ export function VcpPlanDetailView() {
         <CardContent>
           <VcpPlanStructureTree
             plan={plan}
-            projection={projection}
+            projection={breakoutProjection}
+            departedUnitSlugs={departedUnitSlugs}
             onCreateGroup={(body) => mutations.createGroup.mutateAsync(body)}
             onCreateUnit={(body) => mutations.createUnit.mutateAsync(body)}
             onPatchUnit={(unitSlug, body) => mutations.patchUnit.mutateAsync({ unitSlug, body })}

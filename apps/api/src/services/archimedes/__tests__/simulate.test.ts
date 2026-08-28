@@ -148,4 +148,27 @@ describe('runSimulate base line throughput anchoring', () => {
     expect(hoursPinned.base.usedHoursResolved).toBeCloseTo(underUtilized.usedHours, 0)
     expect(demandBase.base.usedHoursResolved).not.toBeCloseTo(underUtilized.usedHours, 0)
   })
+
+  it('applies a June hours override without resetting later months or starting DB', () => {
+    const base = { ...DEFAULT_INPUTS, availableHours: 160, tpaEnabled: false, tpaNew: 0 }
+    const monthly: Array<{ availableHours: number } | undefined> = Array.from(
+      { length: 12 },
+      () => undefined,
+    )
+    monthly[5] = { availableHours: 80 }
+    const sim = simulateArchimedes(base, 12, monthly)
+    const flat = simulateArchimedes(base, 12)
+
+    expect(sim.series[5]!.util).not.toBeCloseTo(flat.series[5]!.util)
+    expect(sim.series[4]!.util).not.toBeCloseTo(sim.series[5]!.util)
+    // July inherits the 160h goal-state; starting DB is June's carry-forward, not a reset.
+    expect(sim.series[6]!.DB).not.toBe(Math.round(base.activeDatabase))
+  })
+
+  it('never reassigns starting database from a monthly override', () => {
+    const base = { ...DEFAULT_INPUTS, activeDatabase: 800 }
+    const monthly = [{ activeDatabase: 10 } as never]
+    const sim = simulateArchimedes(base, 3, monthly)
+    expect(sim.series[0]!.DB).toBe(800)
+  })
 })
