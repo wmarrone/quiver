@@ -52,4 +52,33 @@ describe('buildOrgDetailNav', () => {
     expect(groups.find((g) => g.label === 'Analytics')).toBeUndefined()
     expect(orgDetailNavHasVcpPlans(groups)).toBe(false)
   })
+
+  it('adds Operating units but not Location tags on a practice-group Network', () => {
+    const groups = buildOrgDetailNav({
+      orgSlug: 'arrow-group',
+      orgName: 'Arrow Group',
+      orgType: NETWORK,
+      isPracticeGroup: true,
+      features: [],
+    })
+    const admin = groups.find((g) => g.label === 'Administration')
+    const titles = admin?.items.map((i) => i.title) ?? []
+    expect(titles).toContain('Operating units')
+    expect(titles).not.toContain('Location tags')
+    expect(admin?.items.find((i) => i.title === 'Operating units')?.url).toBe(
+      '/admin/orgs/arrow-group/operating-units',
+    )
+  })
+
+  it('does not add Operating units on a regular Network', () => {
+    const groups = buildOrgDetailNav({
+      orgSlug: 'net-1',
+      orgName: 'Network',
+      orgType: NETWORK,
+      isPracticeGroup: false,
+      features: [],
+    })
+    const admin = groups.find((g) => g.label === 'Administration')
+    expect(admin?.items.map((i) => i.title)).not.toContain('Operating units')
+  })
 })

@@ -151,7 +151,7 @@ export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
       'Create each EHR instance as its own Aud/ENT practice org, or add members below.',
       'Put owners / managers on this Network (not only on one practice).',
       'Attach a parent later from that ownership network’s Overview.',
-      'Create operating units on each member practice after locations exist. A unit cannot span two EHR practices; “Waterloo on Suno and CounselEAR” is two units today (or tags for filter-only). Group owners on the Network see every member’s units.',
+      'Create operating units on each member practice after locations exist. A unit cannot span two EHR practices; “Riverton on Suno and CounselEAR” is two units today (or tags for filter-only). Group owners on the Network see every member’s units.',
     ],
     useWhen:
       'One real-world practice business runs on more than one EHR vendor or instance and should be administered as one.',

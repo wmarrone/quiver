@@ -221,27 +221,27 @@ export function OrgOverviewPanel({
             <div className="text-muted-foreground">Updated</div>
             <div className="font-medium">{formatDateTime(org.updatedAt)}</div>
           </div>
+          {isPractice || org.isPracticeGroup ? (
+            <div>
+              <div className="text-muted-foreground">Operating units</div>
+              <Link
+                to={`/admin/orgs/${encodeURIComponent(org.slug)}/operating-units`}
+                className="font-medium underline-offset-2 hover:underline"
+              >
+                View and edit
+              </Link>
+            </div>
+          ) : null}
           {isPractice ? (
-            <>
-              <div>
-                <div className="text-muted-foreground">Operating units</div>
-                <Link
-                  to={`/admin/orgs/${encodeURIComponent(org.slug)}/operating-units`}
-                  className="font-medium underline-offset-2 hover:underline"
-                >
-                  View and edit
-                </Link>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Location tags</div>
-                <Link
-                  to={`/admin/orgs/${encodeURIComponent(org.slug)}/location-tags`}
-                  className="font-medium underline-offset-2 hover:underline"
-                >
-                  View and edit
-                </Link>
-              </div>
-            </>
+            <div>
+              <div className="text-muted-foreground">Location tags</div>
+              <Link
+                to={`/admin/orgs/${encodeURIComponent(org.slug)}/location-tags`}
+                className="font-medium underline-offset-2 hover:underline"
+              >
+                View and edit
+              </Link>
+            </div>
           ) : null}
         </CardContent>
       </Card>

@@ -131,7 +131,7 @@ Users may belong to more than one org. Each row is one membership; role flags ar
 
 Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org. New memberships stay `nonclinical_scope = none` until an admin grants practice-wide or selected units.
 
-When scope is `units`, rows in `user_operating_unit_grant` `(user_id, org_id, operating_unit_id)` name the units. The grant hangs off the **hat**, not the user row — the same person can be Waterloo-only in practice A and practice-wide in practice B. `user_location` remains “where they work” (scheduling / future staff roster) and is **not** an access boundary.
+When scope is `units`, rows in `user_operating_unit_grant` `(user_id, org_id, operating_unit_id)` name the units. The grant hangs off the **hat**, not the user row — the same person can be Riverton-only in practice A and practice-wide in practice B. `user_location` remains “where they work” (scheduling / future staff roster) and is **not** an access boundary.
 
 **Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts), [apps/api/src/entities/UserOperatingUnitGrant.ts](../apps/api/src/entities/UserOperatingUnitGrant.ts).
 

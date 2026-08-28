@@ -10,7 +10,7 @@ For engineering latency, indexes, and the nightly precompute, see [VCP Planner p
 
 Every VCP Planner metric is measured at a **location, per calendar month**.
 
-- An **operating unit** total is the sum of its member locations (for money and units) or a no-double-count rollup of its patients (for patient counts). **Leaf** units are a non-overlapping partition of one practice’s sites. **Group** units (practice-group Network only) are a cross-cut of member practices — they merge those practices’ member locations and do **not** sum to one practice total. See [IWMS operations & portfolio scoping](./iwms-operations-and-portfolio-scoping.md) §2a.
+- An **operating unit** total is the sum of its member locations (for money and units) or a no-double-count rollup of its patients (for patient counts). **Leaf** units are a non-overlapping partition of one practice’s sites. **Group** units (practice-group Network only) are a cross-cut of member practices — they merge those practices’ member locations and do **not** sum to one practice total. Diagram and leaf-vs-group comparison: [IWMS operations §2a](./iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags).
 - A **practice** total is the sum of its operating units **plus** the Unattributed bucket (for money and units), or the corresponding no-double-count patient rollup. Equivalently, practice = sum of all location slices including Unattributed.
 - A **holding group** total is the sum of its practices.
 

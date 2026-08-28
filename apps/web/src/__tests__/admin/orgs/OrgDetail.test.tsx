@@ -50,6 +50,29 @@ const server = setupServer(
       operationalScopeOrgCount: 1,
     }),
   ),
+  http.get(`${testApiBase}/auth/session`, () =>
+    HttpResponse.json({
+      principal: {
+        id: 1,
+        slug: 'op-1',
+        email: 'op@example.com',
+        firstName: 'Op',
+        lastName: 'erator',
+        orgId: 99,
+        orgSlug: 'platform',
+        orgType: 0,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 99,
+        homeOrgType: 0,
+        homeIsAdmin: true,
+      },
+      impersonation: null,
+    }),
+  ),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
@@ -75,6 +98,37 @@ describe('Admin org detail section routes', () => {
     expect(document.querySelector('#org-relationships')).toBeNull()
     expect(screen.queryByText('How this org connects')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /open users page/i })).not.toBeInTheDocument()
+  })
+
+  it('practice-group overview links operating units and does not add location tags', async () => {
+    const groupOrg = {
+      ...org,
+      slug: 'arrow-group',
+      name: 'Arrow Group',
+      type: 1,
+      isHipaaCe: true,
+      isPracticeGroup: true,
+    }
+    server.use(
+      http.get(`${testApiBase}/api/orgs/arrow-group`, () => HttpResponse.json(groupOrg)),
+      http.get(`${testApiBase}/api/orgs/arrow-group/relationships`, () => HttpResponse.json([])),
+      http.get(`${testApiBase}/api/orgs/arrow-group/network`, () =>
+        HttpResponse.json({ orgs: [groupOrg], relationships: [] }),
+      ),
+      http.get(`${testApiBase}/api/orgs/arrow-group/auth-domains`, () => HttpResponse.json([])),
+    )
+    renderWithProviders(<AdminOrgOverviewRoute />, {
+      path: '/admin/orgs/:slug',
+      initialEntries: ['/admin/orgs/arrow-group'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Arrow Group' })).toBeInTheDocument(),
+    )
+    expect(screen.getByText('Operating units')).toBeInTheDocument()
+    expect(screen.queryByText('Location tags')).not.toBeInTheDocument()
+    const groupingLinks = screen.getAllByRole('link', { name: 'View and edit' })
+    expect(groupingLinks).toHaveLength(1)
+    expect(groupingLinks[0]).toHaveAttribute('href', '/admin/orgs/arrow-group/operating-units')
   })
 
   it('relationships section shows relationship actions', async () => {

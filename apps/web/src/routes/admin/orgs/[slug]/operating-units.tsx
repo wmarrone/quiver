@@ -1,3 +1,8 @@
+import { OperatingUnitsHelpDialog } from '@/components/operational/OperatingUnitsHelpDialog'
+import {
+  OPERATING_UNIT_LIST_SUBTITLE,
+  type OperatingUnitHelpVariant,
+} from '@/components/operational/operatingUnitHelp'
 import { OperationalOperatingUnitsList } from '@/components/operational/OperationalOperatingUnitsList'
 import { useOrg } from '@/hooks/useOrg'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
@@ -19,6 +24,8 @@ export default function AdminOrgOperatingUnitsRoute() {
   }
 
   const org = orgQuery.data
+  const variant: OperatingUnitHelpVariant =
+    org?.isPracticeGroup === true ? 'practiceGroup' : 'practice'
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
@@ -26,15 +33,15 @@ export default function AdminOrgOperatingUnitsRoute() {
         orgSlug={slug}
         orgName={org?.name?.trim() || '—'}
         section="Operating units"
+        headingAccessory={
+          <OperatingUnitsHelpDialog variant={variant} showOperatorDocsLink />
+        }
       />
-      <p className="text-muted-foreground text-sm">
-        {org?.isPracticeGroup
-          ? 'Group units on this practice group compose leaf units across member EHR practices.'
-          : 'Non-overlapping partitions of this practice’s locations for IWMS and VCP Planner.'}
-      </p>
+      <p className="text-muted-foreground text-sm">{OPERATING_UNIT_LIST_SUBTITLE[variant]}</p>
       <OperationalOperatingUnitsList
         ownerPracticeSlug={slug}
         isPracticeGroup={org?.isPracticeGroup === true}
+        variant={variant}
         unitHref={(unitSlug) =>
           `/admin/orgs/${encodeURIComponent(slug)}/operating-units/${encodeURIComponent(unitSlug)}`
         }
