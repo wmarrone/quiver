@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
+import { formatLocationStreet } from '@/components/locations/formatLocationStreet'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
@@ -56,13 +57,6 @@ function operationalStatusLabel(key: string | null): string {
 function tenureLabel(key: string | null): string {
   if (key == null) return '—'
   return LOCATION_TENURE_BY_KEY.get(key)?.name ?? key
-}
-
-function formatStreet(loc: LocationResponse): string {
-  const street = [loc.addressLine1, loc.addressLine2]
-    .filter((p) => p != null && p.trim().length > 0)
-    .join(', ')
-  return street.length > 0 ? street : '—'
 }
 
 function formatPhone(loc: LocationResponse): string {
@@ -186,7 +180,7 @@ export function OperationalLocationList({
       })
       .map((loc) => ({
         ...loc,
-        streetDisplay: formatStreet(loc),
+        streetDisplay: formatLocationStreet(loc),
         phoneDisplay: formatPhone(loc),
         rollup: rollupsBySlug.get(loc.slug) ?? { contracts: 0, licenses: 0, equipment: 0 },
       }))

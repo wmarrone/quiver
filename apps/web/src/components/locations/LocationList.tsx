@@ -2,6 +2,7 @@ import { ClientPagination } from '@/components/common/ClientPagination'
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
+import { formatLocationStreet } from '@/components/locations/formatLocationStreet'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
@@ -247,6 +248,9 @@ export function LocationList({
               <TableRow>
                 <TableHead>Name</TableHead>
                 {showOwnerColumn ? <TableHead>Owner</TableHead> : null}
+                <TableHead>Address</TableHead>
+                <TableHead>City</TableHead>
+                <TableHead>State</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Clinic type</TableHead>
                 <TableHead>Ops status</TableHead>
@@ -267,6 +271,18 @@ export function LocationList({
                       <span data-slug={loc.ownerOrgSlug}>{loc.ownerName?.trim() || '—'}</span>
                     </TableCell>
                   ) : null}
+                  <TableCell
+                    className="text-muted-foreground max-w-56 truncate text-sm"
+                    title={formatLocationStreet(loc)}
+                  >
+                    {formatLocationStreet(loc)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm whitespace-nowrap">
+                    {loc.city?.trim() || '—'}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground text-sm whitespace-nowrap">
+                    {loc.state?.trim() || '—'}
+                  </TableCell>
                   <TableCell>
                     <Badge variant="secondary">{typeLabel(loc.type)}</Badge>
                   </TableCell>
