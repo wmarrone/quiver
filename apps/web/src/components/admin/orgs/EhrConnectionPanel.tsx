@@ -308,10 +308,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
         const name = result.practice.name != null ? ` — ${result.practice.name}` : ''
         const tz = result.practice.timezone != null ? ` (${result.practice.timezone})` : ''
         const warning = staffPatientWarning(result.probes)
-        toast.message(
-          `Suno practice ${result.practice.id}${name}${tz}. Enter this id as the org EHR practice id (Edit binding), then Test connection again.`,
-          warning != null ? { description: warning } : undefined,
-        )
+        const title = `Suno practice ${result.practice.id}${name}${tz}. Enter this id as the org EHR practice id (Edit binding), then Test connection again.`
+        if (warning != null) {
+          toast.message(title, { description: warning })
+        } else {
+          toast.message(title)
+        }
         return
       }
       const warning = staffPatientWarning(result.probes)
