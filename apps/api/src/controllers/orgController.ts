@@ -15,6 +15,7 @@ import {
 import { Location } from '../entities/Location'
 import { OperatingUnit } from '../entities/OperatingUnit'
 import { Org } from '../entities/Org'
+import { OrgEhrConnection } from '../entities/OrgEhrConnection'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -443,6 +444,8 @@ export function createOrgController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ehrCheck.message)
         return
       }
+      const ehrBindingChanged =
+        o.ehrSystem !== nextEhrSystem || o.ehrPracticeId !== nextEhrPracticeId
       o.ehrSystem = nextEhrSystem
       o.ehrPracticeId = nextEhrPracticeId
 
@@ -463,6 +466,12 @@ export function createOrgController(dataSource: DataSource): {
       try {
         await dataSource.transaction(async (manager) => {
           await manager.getRepository(Org).save(o)
+          if (ehrBindingChanged) {
+            await manager.getRepository(OrgEhrConnection).update(
+              { orgId: o.id },
+              { lastTestAt: null, lastTestStatus: null, lastTestError: null },
+            )
+          }
           if (enablingPracticeGroup) {
             const result = await manager
               .getRepository(UserOrgMembership)

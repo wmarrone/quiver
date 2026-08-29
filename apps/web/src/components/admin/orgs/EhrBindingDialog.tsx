@@ -80,6 +80,7 @@ export function EhrBindingDialog({ org, open, onOpenChange }: EhrBindingDialogPr
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['org', org.slug] })
       await qc.invalidateQueries({ queryKey: ['orgs'] })
+      await qc.invalidateQueries({ queryKey: ['orgEhrConnection', org.slug] })
       toast.success('EHR binding saved.')
       onOpenChange(false)
     },

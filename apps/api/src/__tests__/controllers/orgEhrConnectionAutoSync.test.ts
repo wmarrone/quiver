@@ -27,8 +27,15 @@ vi.mock('../../cdr/adapters/suno', async (importOriginal) => {
   return {
     ...actual,
     SunoClient: class {
-      async verifyCredentials() {
-        return { practice: { id: 77, name: 'Acme' } }
+      async probeConnection() {
+        return {
+          practice: { id: 'p', name: 'Acme' },
+          probes: {
+            clinic: { ok: true },
+            staff: { ok: true },
+            patient: { ok: true },
+          },
+        }
       }
     },
   }
@@ -150,6 +157,22 @@ function buildDs(opts: {
 describe('orgEhrConnectionController auto-sync + busy mutex', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('rejects enable when last test is unbound (practice id not set on the org)', async () => {
+    const connection = baseConnection({ lastTestStatus: 'unbound' })
+    const save = vi.fn()
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, save }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchAutoSync(makeReq({ body: { enabled: true } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('rejects enable without a successful Test connection', async () => {

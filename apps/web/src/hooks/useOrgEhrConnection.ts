@@ -65,7 +65,7 @@ export function useTestOrgEhrConnectionMutation(orgSlug: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => client.orgEhrConnections.test(orgSlug),
-    onSuccess: () => {
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
     },
   })

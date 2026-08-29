@@ -29,7 +29,7 @@ Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete 
 
 - [x] EHR staff list: `GET /v1/staff/` (was `/v1/users/`).
 - [ ] Confirm clinic list path and pagination with Suno (`/v1/clinics/` assumed).
-- [ ] Do clinic/user list responses embed a `practice` block for tenant validation?
+- [x] Do clinic/user list responses embed a `practice` block for tenant validation? Confirmed on `GET /v1/clinics/?limit=1` — `results[0].practice` is `{ id, name, timezone }`. Test connection gates success on that block matching `org.ehr_practice_id`.
 - [x] List pagination: `limit` / `offset` with absolute `next` / `previous` URLs (e.g. `http://prod.suno.tech/v1/staff/?limit=5&offset=10`). Client rewrites `next` to the configured Suno API base URL host (https).
 - [ ] Partner sync is **`/v1/`** list + **`/v1/patients/{id}/`** detail only, or is **`/api/patients`** + `query` supported for third parties?
 - [ ] Does patient **detail** on v1 expose Tier 1–4 fields from the plan (managed care, referral, comms, PCP/referring, tags) when the list does not?

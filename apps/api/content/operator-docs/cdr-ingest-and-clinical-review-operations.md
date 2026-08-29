@@ -5,7 +5,7 @@ Operator runbook for per-practice Suno API credentials, on-demand sync, and revi
 ## Prerequisites
 
 - Organization type: **Audiology Practice** or **ENT Practice**
-- `EHR system` and **EHR practice id** configured on the org (Platform admin → Organizations → org detail → Edit)
+- **EHR system** configured on the org (Platform admin → Organizations → org detail → **Edit binding**) so you can store a bearer token. **EHR practice id** is required for a *successful* test and for auto-sync. If it is still blank, run **Test connection** first — an unbound result shows the Suno practice id to copy into Edit binding, then re-test. Do not guess an id.
 - Suno partner API client settings administered at **Platform admin → Platform settings** (base URL, page delay, retries). Defaults: base URL `https://prod.suno.tech`, page delay `1000` ms, max retries `5`, rate-limit max retries `12`. Environment variables `SUNO_API_BASE_URL`, `SUNO_API_PAGE_DELAY_MS`, `SUNO_API_MAX_RETRIES`, and `SUNO_API_RATE_LIMIT_MAX_RETRIES` remain as break-glass overrides when explicitly set on the API task.
 
 ## Configure bearer token
@@ -21,7 +21,19 @@ Only a **preview** is stored in cleartext and shown in the UI, e.g. `abcd…wxyz
 
 ## Test connection
 
-Click **Test connection**. A successful test confirms the token works and returns the Suno `practice.id` embedded in the API response. Compare that id to the org’s configured **EHR practice id**.
+Click **Test connection**. The API probes Suno in parallel (`GET /v1/clinics/?limit=1`, `/v1/staff/`, `/v1/patients/`) with harvest retries turned off so the operator is not left hanging.
+
+**Success** (`lastTestStatus = success`) requires clinics HTTP 200, a first clinic row (`results[0]`, not `count`), a nested `practice.id`, and that id matching the org’s configured **EHR practice id**. Only then can you enable scheduled incremental sync.
+
+**Unbound** (HTTP 200, `lastTestStatus = unbound`): the token and clinics probe worked, but this org has no EHR practice id yet. The panel shows the Suno practice id, name, and timezone. Copy the id into **Edit binding** on this org, then Test again. Unbound is not success — auto-sync stays off.
+
+**Failure** (HTTP 502, `lastTestStatus = failed`): clinics 401/403, empty clinics, missing practice id, decrypt or network errors, or a **practice id mismatch** (the token is scoped to a different Hub practice). A mismatch blocks auto-sync. Staff and patient probes are diagnostics only; they never flip overall success or failure.
+
+Test connection never writes `org.ehr_practice_id`. Operators set that only on the org **Edit binding** form. Changing the EHR system or practice id on that form clears last-test so scheduled harvest skips until you re-test.
+
+Decrypt failure does not call Suno (`Failed to decrypt stored token; Suno was not called.`). Network errors include the request URL and `cause.code` when present (`ENOTFOUND`, `ETIMEDOUT`, …).
+
+The last-test error or warning string is shown on the panel. A success with staff or patient warnings still counts as success for auto-sync — key off status, not “an error string is present.”
 
 ## Run sync (on-demand)
 
@@ -145,9 +157,9 @@ Opted-in practices receive unattended **Bring current** (incremental only) witho
 
 **Operator setup**
 
-1. Configure bearer token and run **Test connection** successfully.
+1. Configure bearer token and run **Test connection** successfully (matching practice id — not unbound).
 2. On the org **EHR connection** panel, enable **Scheduled incremental sync**. Optionally override the interval (minutes); blank uses the platform default (`suno.autoSyncIntervalMinutes`, default 240).
-3. Rotating the bearer clears last-test status — auto-sync may stay enabled but scheduled runs **skip** until you re-test (“re-test required”). You can still change the interval while a re-test is outstanding; only turning auto-sync back on from off requires a successful test.
+3. Rotating the bearer, or changing the EHR system / practice id on **Edit binding**, clears last-test status — auto-sync may stay enabled but scheduled runs **skip** until you re-test (“re-test required”). Unbound and failed last tests are not success. You can still change the interval while a re-test is outstanding; only turning auto-sync back on from off requires a successful test.
 4. Three consecutive scheduled failures **pause** auto-sync. Clear the pause after fixing the token or waiting out a Suno outage, either by running **Test connection** successfully or by switching auto-sync off and back on. Saving an interval does not clear a pause.
 
 **Observability:** Recent sync runs show scheduled vs operator via `source_ref`. Interrupted / failed scheduled runs also feed a CloudWatch alarm on the harvest log group.

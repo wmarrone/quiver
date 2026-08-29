@@ -18,7 +18,7 @@ import {
   INCREMENTAL_HARVEST_KINDS,
 } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
-import { SunoClient, SunoAuthError } from '../cdr/adapters/suno'
+import { SunoClient } from '../cdr/adapters/suno'
 import { getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { Org } from '../entities/Org'
@@ -40,7 +40,11 @@ import {
   getOrgEhrBearerTokenPlaintext,
   putOrgEhrBearerTokenCiphertext,
 } from '../services/cdr/OrgEhrSecretStore'
-import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
+import {
+  CiphertextCorruptError,
+  FieldDecryptFailedError,
+  type EncryptedFieldService,
+} from '../services/crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 
@@ -53,6 +57,15 @@ import {
 import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
 import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
+import {
+  DECRYPT_TEST_ERROR,
+  classifyPracticeBinding,
+  formatMismatchError,
+  formatProbeSummary,
+  formatUnboundLastTestError,
+  parseUnboundPracticeFromError,
+  staffPatientWarning,
+} from '../services/cdr/ehrConnectionTest'
 import { toAutoSyncResponse } from '../services/cdr/autoSyncSchedule'
 import {
   parseAppointmentRangeFromMoment,
@@ -264,8 +277,18 @@ function connectionToResponse(
       connection.lastTestAt != null
         ? {
             at: connection.lastTestAt.toISOString(),
-            status: connection.lastTestStatus ?? 'unknown',
+            status: (connection.lastTestStatus ?? 'unknown') as
+              | 'success'
+              | 'failed'
+              | 'unbound'
+              | 'unknown',
             ...(connection.lastTestError != null ? { error: connection.lastTestError } : {}),
+            ...(connection.lastTestStatus === 'unbound'
+              ? (() => {
+                  const practice = parseUnboundPracticeFromError(connection.lastTestError)
+                  return practice != null ? { practice } : {}
+                })()
+              : {}),
           }
         : null,
     lastSync:
@@ -559,49 +582,9 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
 
-      try {
-        const token = await getOrgEhrBearerTokenPlaintext(
-          deps.encryptedFields,
-          org.slug,
-          connection.bearerTokenCiphertext,
-        )
-        const opts = await deps.platformSettings.getSunoClientOptions()
-        const client = new SunoClient({
-          baseUrl: opts.baseUrl,
-          token,
-          maxRetries: opts.maxRetries,
-          maxRateLimitRetries: opts.maxRateLimitRetries,
-          pageDelayMs: opts.pageDelayMs,
-        })
-        const result = await client.verifyCredentials()
-        const now = new Date()
-        // A successful test is the other way out of a consecutive-failure pause: the
-        // token demonstrably works, so scheduled runs may resume without a toggle.
-        const clearsFailurePause = connection.autoSyncPauseReason === 'consecutive_failures'
-        await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
-          lastTestAt: now,
-          lastTestStatus: 'success',
-          lastTestError: null,
-          ...(clearsFailurePause
-            ? { autoSyncPausedAt: null, autoSyncPauseReason: null, scheduledFailureStreak: 0 }
-            : {}),
-        })
-        if (req.audit != null) {
-          await req.audit.log({
-            action: CDR_AUDIT_ACTIONS.orgEhrConnection.testSucceeded,
-            resourceType: 'org_ehr_connection',
-            resourceId: connection.id,
-            details: { orgSlug: org.slug, practiceId: result.practice.id },
-          })
-        }
-        const payload: OrgEhrConnectionTestResponse = {
-          status: 'success',
-          practice: result.practice,
-        }
-        res.json(payload)
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e)
-        await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+      const repo = deps.dataSource.getRepository(OrgEhrConnection)
+      const failTest = async (message: string, auditDetails: Record<string, unknown>) => {
+        await repo.update(connection.id, {
           lastTestAt: new Date(),
           lastTestStatus: 'failed',
           lastTestError: message,
@@ -611,11 +594,114 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
             action: CDR_AUDIT_ACTIONS.orgEhrConnection.testFailed,
             resourceType: 'org_ehr_connection',
             resourceId: connection.id,
-            details: { orgSlug: org.slug, error: message },
+            details: { orgSlug: org.slug, ...auditDetails, error: message },
           })
         }
-        const status = e instanceof SunoAuthError ? 401 : 502
-        sendProblem(res, status, PROBLEM_TYPES.upstreamError, 'Connection test failed', message)
+        sendProblem(res, 502, PROBLEM_TYPES.upstreamError, 'Connection test failed', message)
+      }
+
+      let token: string
+      try {
+        token = await getOrgEhrBearerTokenPlaintext(
+          deps.encryptedFields,
+          org.slug,
+          connection.bearerTokenCiphertext,
+        )
+      } catch (e) {
+        if (!(e instanceof FieldDecryptFailedError || e instanceof CiphertextCorruptError)) {
+          throw e
+        }
+        await failTest(DECRYPT_TEST_ERROR, {})
+        return
+      }
+
+      try {
+        const opts = await deps.platformSettings.getSunoClientOptions()
+        const client = new SunoClient({
+          baseUrl: opts.baseUrl,
+          token,
+          maxRetries: 0,
+          maxRateLimitRetries: 0,
+          pageDelayMs: 0,
+        })
+        const result = await client.probeConnection()
+        const now = new Date()
+
+        if (!result.probes.clinic.ok || result.practice == null) {
+          await failTest(formatProbeSummary(result.probes), { probes: result.probes })
+          return
+        }
+
+        const binding = classifyPracticeBinding(result.practice.id, org.ehrPracticeId)
+        if (binding === 'mismatch') {
+          await failTest(
+            formatMismatchError(result.practice, org.ehrPracticeId!, result.probes),
+            {
+              probes: result.probes,
+              practiceMismatch: true,
+              practiceId: result.practice.id,
+              expectedPracticeId: org.ehrPracticeId!.trim(),
+            },
+          )
+          return
+        }
+
+        const warning = staffPatientWarning(result.probes)
+        if (binding === 'unbound') {
+          await repo.update(connection.id, {
+            lastTestAt: now,
+            lastTestStatus: 'unbound',
+            lastTestError: formatUnboundLastTestError(result.practice),
+          })
+          if (req.audit != null) {
+            await req.audit.log({
+              action: CDR_AUDIT_ACTIONS.orgEhrConnection.testSucceeded,
+              resourceType: 'org_ehr_connection',
+              resourceId: connection.id,
+              details: {
+                orgSlug: org.slug,
+                practiceId: result.practice.id,
+                unbound: true,
+                probes: result.probes,
+              },
+            })
+          }
+          const payload: OrgEhrConnectionTestResponse = {
+            status: 'unbound',
+            practice: result.practice,
+            probes: result.probes,
+          }
+          res.json(payload)
+          return
+        }
+
+        const clearsFailurePause = connection.autoSyncPauseReason === 'consecutive_failures'
+        await repo.update(connection.id, {
+          lastTestAt: now,
+          lastTestStatus: 'success',
+          lastTestError: warning,
+          ...(clearsFailurePause
+            ? { autoSyncPausedAt: null, autoSyncPauseReason: null, scheduledFailureStreak: 0 }
+            : {}),
+        })
+        if (req.audit != null) {
+          await req.audit.log({
+            action: CDR_AUDIT_ACTIONS.orgEhrConnection.testSucceeded,
+            resourceType: 'org_ehr_connection',
+            resourceId: connection.id,
+            details: { orgSlug: org.slug, practiceId: result.practice.id, probes: result.probes },
+          })
+        }
+        const payload: OrgEhrConnectionTestResponse = {
+          status: 'success',
+          practice: result.practice,
+          probes: result.probes,
+        }
+        res.json(payload)
+      } catch (e) {
+        if (res.headersSent) return
+        const message = e instanceof Error ? e.message : String(e)
+        await failTest(message, {})
       }
     },
 

@@ -3,9 +3,18 @@ import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
 import userEvent from '@testing-library/user-event'
 import { screen, waitFor } from '@testing-library/react'
 import type { CdrIngestionRunSummary, OrgEhrConnectionResponse, OrgResponse } from '@quiver/types'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    message: vi.fn(),
+  },
+}))
 
 const org: OrgResponse = {
   id: 2,
@@ -102,6 +111,9 @@ afterEach(() => {
   server.resetHandlers()
   connectionPayload = connection()
   runsPayload = []
+  vi.mocked(toast.success).mockClear()
+  vi.mocked(toast.error).mockClear()
+  vi.mocked(toast.message).mockClear()
 })
 afterAll(() => server.close())
 
@@ -181,5 +193,110 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
     expect(screen.getByText('Scheduled')).toBeInTheDocument()
     expect(screen.getByText('Operator')).toBeInTheDocument()
+  })
+})
+
+describe('EhrConnectionPanel last-test probes', () => {
+  it('shows lastTest.error when the last test failed', async () => {
+    connectionPayload = connection({
+      lastTest: {
+        at: '2026-08-20T00:00:00.000Z',
+        status: 'failed',
+        error: 'Suno returned 403 GET https://prod.suno.tech/v1/clinics/ (limit=1)',
+      },
+      autoSync: { ...connection().autoSync!, enabled: false, retestRequired: true },
+    })
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    await waitFor(() => {
+      expect(
+        screen.getByText('Suno returned 403 GET https://prod.suno.tech/v1/clinics/ (limit=1)'),
+      ).toBeInTheDocument()
+    })
+    expect(screen.getByText('failed')).toBeInTheDocument()
+  })
+
+  it('shows an unbound practice card and keeps enable auto-sync disabled', async () => {
+    connectionPayload = connection({
+      lastTest: {
+        at: '2026-08-20T00:00:00.000Z',
+        status: 'unbound',
+        error:
+          'Suno practice 1333 — Hub Hearing (us/central). Enter this id as the org EHR practice id, then Test connection again.',
+        practice: { id: '1333', name: 'Hub Hearing', timezone: 'us/central' },
+      },
+      autoSync: { ...connection().autoSync!, enabled: false, retestRequired: true },
+    })
+    renderWithProviders(<EhrConnectionPanel org={{ ...org, ehrPracticeId: null }} />)
+    await waitFor(() => {
+      expect(screen.getByText('1333')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Name: Hub Hearing')).toBeInTheDocument()
+    expect(screen.getByText('Timezone: us/central')).toBeInTheDocument()
+    const badge = screen.getByText('unbound')
+    expect(badge.className).toMatch(/bg-secondary/)
+    expect(badge.className).not.toMatch(/bg-destructive/)
+    expect(screen.getByRole('switch')).toBeDisabled()
+  })
+
+  it('toasts ApiError.detail on 502 and refreshes last test after settle', async () => {
+    connectionPayload = connection({ lastTest: null })
+    server.use(
+      http.post(`${testApiBase}/api/orgs/acme/ehr-connection/test`, () => {
+        connectionPayload = connection({
+          lastTest: {
+            at: '2026-08-29T00:00:00.000Z',
+            status: 'failed',
+            error: 'Suno returned 403 GET https://prod.suno.tech/v1/clinics/ (limit=1)',
+          },
+        })
+        return HttpResponse.json(
+          {
+            type: '/problems/upstream-error',
+            title: 'Connection test failed',
+            status: 502,
+            detail: 'Suno returned 403 GET https://prod.suno.tech/v1/clinics/ (limit=1)',
+          },
+          { status: 502, headers: { 'Content-Type': 'application/problem+json' } },
+        )
+      }),
+    )
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    const user = userEvent.setup()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /test connection/i })).toBeEnabled()
+    })
+    await user.click(screen.getByRole('button', { name: /test connection/i }))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        'Suno returned 403 GET https://prod.suno.tech/v1/clinics/ (limit=1)',
+      )
+    })
+    await waitFor(() => {
+      expect(
+        screen.getByText('Suno returned 403 GET https://prod.suno.tech/v1/clinics/ (limit=1)'),
+      ).toBeInTheDocument()
+    })
+  })
+
+  it('toasts the Suno practice card on unbound without treating it as an error', async () => {
+    server.use(
+      http.post(`${testApiBase}/api/orgs/acme/ehr-connection/test`, () =>
+        HttpResponse.json({
+          status: 'unbound',
+          practice: { id: '1333', name: 'Hub Hearing', timezone: 'us/central' },
+          probes: { clinic: { ok: true }, staff: { ok: true }, patient: { ok: true } },
+        }),
+      ),
+    )
+    renderWithProviders(<EhrConnectionPanel org={{ ...org, ehrPracticeId: null }} />)
+    const user = userEvent.setup()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /test connection/i })).toBeEnabled()
+    })
+    await user.click(screen.getByRole('button', { name: /test connection/i }))
+    await waitFor(() => {
+      expect(toast.message).toHaveBeenCalledWith(expect.stringContaining('1333'))
+    })
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })
