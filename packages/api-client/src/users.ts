@@ -34,6 +34,7 @@ export type UsersApi = {
   update(slug: string, body: PatchUserRequest, xOrgContext?: string): Promise<UserResponse>
   remove(slug: string, xOrgContext?: string): Promise<void>
   ensureFromEhrUser(body: EnsureUserFromEhrUserRequest, xOrgContext?: string): Promise<UserResponse>
+  inviteFromEhrUser(body: EnsureUserFromEhrUserRequest, xOrgContext?: string): Promise<UserResponse>
   inviteEligibleOrgs(email: string, xOrgContext?: string): Promise<AuthDomainEligibleOrgsResponse>
   inviteDomains(xOrgContext?: string): Promise<InviteAuthDomainsResponse>
   listMemberships(userSlug: string, xOrgContext?: string): Promise<UserOrgMembershipListResponse>
@@ -116,6 +117,13 @@ export function createUsersApi(client: ApiRequester): UsersApi {
 
     ensureFromEhrUser(body, xOrgContext) {
       return client.request<UserResponse>('POST', '/api/users/from-ehr-user', {
+        ...ctx(xOrgContext),
+        body,
+      })
+    },
+
+    inviteFromEhrUser(body, xOrgContext) {
+      return client.request<UserResponse>('POST', '/api/users/invite-from-ehr', {
         ...ctx(xOrgContext),
         body,
       })

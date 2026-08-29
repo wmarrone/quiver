@@ -20,6 +20,7 @@ function makeRepos(opts: {
       .fn()
       .mockResolvedValueOnce(opts.linkedMembership ?? null)
       .mockResolvedValue(opts.emailMembership ?? null),
+    create: vi.fn((v: Partial<UserOrgMembership>) => Object.assign(new UserOrgMembership(), v)),
     save: vi.fn(async (m: UserOrgMembership) => m),
   }
   const userRepo = {
@@ -113,5 +114,68 @@ describe('ensurePlatformUserForEhrUser', () => {
     expect(result).toMatchObject({ user: { id: 5 }, ehrUserSlug: 'ehr-1' })
     expect(membershipRepo.save).toHaveBeenCalled()
     expect(membership.cdrEhrUserId).toBe(7)
+  })
+
+  it('invite mode returns no_email when EHR staff has no email', async () => {
+    const ehr = Object.assign(new CdrEhrUser(), {
+      id: 7,
+      slug: 'ehr-1',
+      orgId: 1,
+      email: null,
+      deactivatedAt: null,
+    })
+    const { em } = makeRepos({ ehr })
+    const result = await ensurePlatformUserForEhrUser(em, 1, 'ehr-1', { invite: true })
+    expect(result).toEqual({ error: 'no_email' })
+  })
+
+  it('invite mode creates an invited user', async () => {
+    const ehr = Object.assign(new CdrEhrUser(), {
+      id: 7,
+      slug: 'ehr-1',
+      orgId: 1,
+      email: 'sam@clinic.example',
+      givenName: 'Sam',
+      familyName: 'Staff',
+      isProvider: true,
+      deactivatedAt: null,
+    })
+    const { em, userRepo } = makeRepos({ ehr, linkedMembership: null, emailUser: null })
+    const result = await ensurePlatformUserForEhrUser(em, 1, 'ehr-1', { invite: true })
+    expect(result).toMatchObject({
+      ehrUserSlug: 'ehr-1',
+      user: { firstName: 'Sam', lastName: 'Staff', provisioningStatus: 2 },
+    })
+    expect(userRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ provisioningStatus: 2, email: 'sam@clinic.example' }),
+    )
+  })
+
+  it('invite mode promotes an ehr_imported linked user to invited', async () => {
+    const ehr = Object.assign(new CdrEhrUser(), {
+      id: 7,
+      slug: 'ehr-1',
+      orgId: 1,
+      email: 'sam@clinic.example',
+      deactivatedAt: null,
+    })
+    const user = Object.assign(new User(), {
+      id: 3,
+      slug: 'u-1',
+      email: 'sam@clinic.example',
+      provisioningStatus: 1,
+      deactivatedAt: null,
+    })
+    const membership = Object.assign(new UserOrgMembership(), {
+      userId: 3,
+      orgId: 1,
+      cdrEhrUserId: 7,
+      deactivatedAt: null,
+    })
+    const { em, userRepo } = makeRepos({ ehr, linkedMembership: membership, linkedUser: user })
+    const result = await ensurePlatformUserForEhrUser(em, 1, 'ehr-1', { invite: true })
+    expect('user' in result && result.user.provisioningStatus === 2).toBe(true)
+    expect(user.provisioningStatus).toBe(2)
+    expect(userRepo.save).toHaveBeenCalled()
   })
 })

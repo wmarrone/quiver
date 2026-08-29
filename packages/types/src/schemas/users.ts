@@ -75,6 +75,7 @@ export const patchUserRequestSchema = patchUserFields
 
 /**
  * POST /api/users/from-ehr-user — materialize/link a platform User for an EHR staff row.
+ * Also the body for POST /api/users/invite-from-ehr.
  */
 export const ensureUserFromEhrUserRequestSchema = z
   .object({
