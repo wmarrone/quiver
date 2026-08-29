@@ -654,8 +654,10 @@ export type {
   CdrPatientListResponse,
   CdrPatientPolicyItem,
   CdrPatientVisitItem,
+  CdrPatientVisitListResponse,
   CdrPatientMeasureItem,
   CdrPatientDeviceItem,
+  CdrPatientDeviceListResponse,
   CdrPatientInvoiceItem,
   CdrPatientInvoiceLineItem,
   CdrPatientPaymentItem,
@@ -668,6 +670,28 @@ export {
   CDR_PATIENT_DETAIL_MEASURES_LIMIT,
   CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
 } from './api/cdrPatients.js'
+export type {
+  CdrDeviceListSortKey,
+  CdrInvoiceListSortKey,
+  CdrLineItemListSortKey,
+  CdrPatientListSortKey,
+  CdrPaymentListSortKey,
+  CdrVisitListSortKey,
+  ListSortOrder,
+  OffsetPageMeta,
+  OffsetPageResponse,
+} from './api/offsetPage.js'
+export {
+  CDR_DEVICE_LIST_SORT_KEYS,
+  CDR_INVOICE_LIST_SORT_KEYS,
+  CDR_LINE_ITEM_LIST_SORT_KEYS,
+  CDR_LIST_DEFAULT_PAGE_SIZE,
+  CDR_LIST_MAX_PAGE_SIZE,
+  CDR_LIST_MIN_SEARCH_LENGTH,
+  CDR_PATIENT_LIST_SORT_KEYS,
+  CDR_PAYMENT_LIST_SORT_KEYS,
+  CDR_VISIT_LIST_SORT_KEYS,
+} from './api/offsetPage.js'
 export type {
   CdrInvoiceDetailResponse,
   CdrInvoiceListItem,
@@ -754,10 +778,14 @@ export {
 export {
   cdrInvoiceDetailResponseSchema,
   cdrInvoiceListResponseSchema,
+  cdrLineItemListResponseSchema,
   cdrPatientDetailResponseSchema,
+  cdrPatientDeviceListResponseSchema,
   cdrPatientListResponseSchema,
+  cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  offsetPageMetaSchema,
 } from './schemas/cdrResponses.js'
 export type {
   CdrAppointmentTypeMappingListResponse,

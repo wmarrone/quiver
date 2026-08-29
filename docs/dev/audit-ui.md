@@ -18,7 +18,7 @@
 
 The 2026-08-05 audit raised 32 findings, of which 30 were subsequently marked remediated. The 2026-08-20 re-verification confirmed **21 of those fixes are complete** and deleted them. **Nine were marked remediated but are only partially so**, and they remain below with corrected scope and severity.
 
-All five original high-severity findings are genuinely closed. The focus indicator is now night-700 at full opacity on an `outline` (11.48:1 on light backgrounds, up from ~1.27:1), `--muted-foreground` clears AA in both themes (5.25:1 light, 6.35:1 dark), the clinical CDR lists paginate through cursors with a `CursorListFooter` and a truncation disclosure, and wayfinding is complete — skip link, runtime document title, real breadcrumb, route focus and scroll reset, and `aria-current` on sidebar links.
+All five original high-severity findings are genuinely closed. The focus indicator is now night-700 at full opacity on an `outline` (11.48:1 on light backgrounds, up from ~1.27:1), `--muted-foreground` clears AA in both themes (5.25:1 light, 6.35:1 dark), the clinical CDR lists use the shared DataTable pager against a server-side `page` / `pageSize` / `total` contract, and wayfinding is complete — skip link, runtime document title, real breadcrumb, route focus and scroll reset, and `aria-current` on sidebar links.
 
 The residual pattern is consistent and worth stating plainly: **the primitives were fixed and the adoption was not finished.** `Field` now wires `aria-invalid` and `aria-describedby` correctly through `useFieldControl`, but 53 raw `<p className="text-destructive">` error renderings remain and the `FieldInput` wrapper reaches only 19 files (UI-003). `Table` accepts an `accessibleName` that becomes an sr-only caption, and 15 of the roughly 30 data tables pass it (UI-016). A shared `QueryError` with Retry exists and 43 components still hand-roll their error branch (UI-023). Client-side pagination shipped for three admin lists and five operational lists remain unbounded (UI-019). The remaining token gap is narrower but real: `--accent-foreground` on the accent tint sits at 3.53:1, and `--warning-foreground` fails on the solid `--warning` fill while passing on the tint (UI-007).
 
@@ -44,7 +44,7 @@ flowchart TD
   Focus --> Gates["ProtectedRoute / RequireFeature / RequirePhiAccess / AdminGate"]
   Gates --> Page["Route view"]
   Page --> Forms["RHF + Field / useFieldControl"]
-  Page --> Tables["Table accessibleName / CursorListFooter"]
+  Page --> Tables["Table accessibleName / DataTable pager"]
   Page --> Charts["Audiogram / Bullseye / ASI with sr-only data tables"]
   Forms --> Toast[Sonner]
   Forms --> Inline[FieldError role=alert]
@@ -210,7 +210,7 @@ Findings are ordered by severity, then by category. IDs are `UI-0NN` so they nev
   - `Field` + `useFieldControl` + `FieldError`: correct `aria-invalid` / `aria-describedby` / `role="alert"` wiring — the template for UI-003
   - `Table` with `accessibleName`: sr-only caption, focusable scroll region, default `scope="col"` — the template for UI-016
   - `useClientPagination` + `ClientPagination`: the template for UI-019
-  - `CursorListFooter`: forward-only cursor paging with an explicit truncation disclosure
+  - Clinical Review DataTable in server mode: `page` / `pageSize` / `total` with a real “N rows · Page X of Y” pager
   - `QueryError`: shared error surface with a working Retry
   - Audiogram, trend-line, and Bullseye charts: `role="img"` + `aria-label` + an sr-only data table
   - `OrgList` / `AuthDomainList`: clickable rows with `tabIndex={0}`, `role="link"`, Enter/Space handling
@@ -248,7 +248,7 @@ Findings are ordered by severity, then by category. IDs are `UI-0NN` so they nev
 
 4. **Some tokens cannot be fixed, only constrained.** No text colour clears 4.5:1 on the solid `--warning` amber. The correct output is a rule about where the token may be used, not a new value — which is why UI-007's recommendation is partly a charter rule.
 
-5. **Data volume policy is now half-defined.** Clinical lists paginate through cursors and admin lists paginate client-side, but the operational family does neither. The inversion the original audit found is fixed; the coverage gap replaced it.
+5. **Data volume policy is now half-defined.** Clinical lists paginate server-side (offset + COUNT) and admin lists paginate client-side, but the operational family does neither. The inversion the original audit found is fixed; the coverage gap replaced it.
 
 ---
 
@@ -289,7 +289,7 @@ Verified present as of 2026-08-20.
 
 **Components and data**
 
-- Clinical CDR lists use `useInfiniteQuery` with `CursorListFooter`, giving a Load more control and an explicit "more available" disclosure — the honest solution given a forward-only cursor API with no total.
+- Clinical CDR lists use the shared DataTable in server mode against `{ items, page, pageSize, total }`, so the pager can state the real row count and jump to first/last page.
 - `Skeleton` announces itself with `role="status"`, so the loading gates are no longer silent.
 - Audiogram and trend charts expose `role="img"` with an `aria-label` and a paired sr-only data table; the audiogram's disabled Recharts accessibility layer is now a documented decision rather than an oversight.
 - Touch targets meet SC 2.5.8: button `xs` is 28px with a 24px floor, tree expand controls are 24×24, and the sidebar action's `after:-inset-2` hit slop is no longer removed at desktop breakpoints.

@@ -1,24 +1,28 @@
-import { CursorListFooter } from '@/components/common/CursorListFooter'
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
+import {
+  CDR_TABLE_PAGE_SIZE_OPTIONS,
+  useCdrListPaging,
+  useClampCdrPageToTotal,
+  useResetCdrPageWhenFiltersChange,
+} from '@/hooks/useCdrListPaging'
 import { useCdrPatients } from '@/hooks/useCdrPatients'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { canAccessFeature } from '@/lib/featureAccess'
 import { formatDate, formatDateTime } from '@/lib/format'
+import type { CdrPatientListItem, CdrPatientListSortKey, ListSortOrder } from '@quiver/types'
+import { CDR_LIST_MIN_SEARCH_LENGTH, CDR_PATIENT_LIST_SORT_KEYS } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+  type PaginationState,
+  type SortingState,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
-import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { Target, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
@@ -26,7 +30,6 @@ import { useEffect, useMemo, useState } from 'react'
 type PatientListProps = {
   basePath?: string
   contextLabel?: string
-  /** Base path for Bullseye deep links; defaults to /bullseye */
   bullseyeBasePath?: string
 }
 
@@ -40,6 +43,10 @@ function displayName(row: {
   return parts.length > 0 ? parts.join(' ') : '—'
 }
 
+function isPatientSort(value: string): value is CdrPatientListSortKey {
+  return (CDR_PATIENT_LIST_SORT_KEYS as readonly string[]).includes(value)
+}
+
 export function PatientList({
   basePath = '/clinical-review',
   contextLabel,
@@ -50,6 +57,7 @@ export function PatientList({
   const [includeDeactivated, setIncludeDeactivated] = useState(false)
   const [hasInsurancePolicy, setHasInsurancePolicy] = useState(false)
   const [hasRemsMeasures, setHasRemsMeasures] = useState(false)
+  const { paging, setPaging } = useCdrListPaging({ sort: 'familyName', order: 'ASC' })
 
   const featureAccess = useFeatureAccessQuery()
   const canOpenBullseye = canAccessFeature(featureAccess.data, 'bullseye.viewer')
@@ -60,27 +68,113 @@ export function PatientList({
     return () => clearTimeout(t)
   }, [search])
 
+  useResetCdrPageWhenFiltersChange(setPaging, {
+    debouncedSearch,
+    includeDeactivated,
+    hasInsurancePolicy,
+    hasRemsMeasures,
+  })
+
+  const q = debouncedSearch.length >= CDR_LIST_MIN_SEARCH_LENGTH ? debouncedSearch : undefined
+  const sort = isPatientSort(paging.sort) ? paging.sort : 'familyName'
+
   const listQuery = useCdrPatients({
-    q: debouncedSearch.length > 0 ? debouncedSearch : undefined,
+    q,
     includeDeactivated,
     ...(hasInsurancePolicy ? { hasInsurancePolicy: true } : {}),
     ...(hasRemsMeasures ? { hasRemsMeasures: true } : {}),
-    limit: 50,
+    page: paging.page,
+    limit: paging.pageSize,
+    sort,
+    order: paging.order,
   })
 
-  const rows = useMemo(() => listQuery.data?.pages.flatMap((p) => p.items) ?? [], [listQuery.data])
+  const rows = listQuery.data?.items ?? []
+  const total = listQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / paging.pageSize))
+  useClampCdrPageToTotal(paging, setPaging, listQuery.data?.total)
 
   const filtersActive =
-    debouncedSearch.length > 0 || hasInsurancePolicy || hasRemsMeasures || includeDeactivated
+    (q != null && q.length > 0) || hasInsurancePolicy || hasRemsMeasures || includeDeactivated
 
-  if (listQuery.isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    )
-  }
+  const columns = useMemo((): ColumnDef<CdrPatientListItem>[] => {
+    const cols: ColumnDef<CdrPatientListItem>[] = [
+      {
+        id: 'familyName',
+        accessorFn: (row) => displayName(row),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
+        cell: ({ row }) => (
+          <Link
+            className="text-primary font-medium hover:underline"
+            to={`${basePath}/${encodeURIComponent(row.original.slug)}`}
+          >
+            {displayName(row.original)}
+          </Link>
+        ),
+        meta: { label: 'Name' },
+      },
+      {
+        id: 'dateOfBirth',
+        accessorKey: 'dateOfBirth',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="DOB" />,
+        cell: ({ row }) => formatDate(row.original.dateOfBirth),
+        meta: { label: 'DOB' },
+      },
+      {
+        id: 'ehrId',
+        accessorKey: 'ehrId',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="EHR id" />,
+        cell: ({ row }) => <span className="font-mono text-xs">{row.original.ehrId ?? '—'}</span>,
+        meta: { label: 'EHR id' },
+      },
+      {
+        id: 'ehrUpdatedAt',
+        accessorKey: 'ehrUpdatedAt',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Updated" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground text-xs">
+            {formatDateTime(row.original.ehrUpdatedAt)}
+          </span>
+        ),
+        meta: { label: 'Updated' },
+      },
+      {
+        id: 'status',
+        accessorFn: (row) => (row.deactivatedAt != null ? 'Deactivated' : 'Active'),
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+        cell: ({ row }) =>
+          row.original.deactivatedAt != null ? (
+            <Badge variant="secondary">Deactivated</Badge>
+          ) : (
+            <Badge variant="outline">Active</Badge>
+          ),
+        meta: { label: 'Status' },
+      },
+    ]
+    if (showBullseyeActions) {
+      cols.push({
+        id: 'actions',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Actions" />,
+        cell: ({ row }) => (
+          <Button variant="outline" size="sm" asChild>
+            <Link to={`${bullseyeBasePath}?patient=${encodeURIComponent(row.original.slug)}`}>
+              <Target className="mr-2 size-4" />
+              Bullseye
+            </Link>
+          </Button>
+        ),
+        meta: { label: 'Actions' },
+      })
+    }
+    return cols
+  }, [basePath, bullseyeBasePath, showBullseyeActions])
+
+  const pagination: PaginationState = { pageIndex: paging.page - 1, pageSize: paging.pageSize }
+  const sorting: SortingState = [{ id: sort, desc: paging.order === 'DESC' }]
 
   if (listQuery.isError) {
     return (
@@ -97,118 +191,86 @@ export function PatientList({
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-2 sm:max-w-md sm:flex-1">
-          <Label htmlFor="patient-search">Search</Label>
-          <Input
-            id="patient-search"
-            placeholder="Name or EHR id…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <div className="flex items-center gap-2">
-            <Switch
-              id="has-insurance-policy"
-              checked={hasInsurancePolicy}
-              onCheckedChange={setHasInsurancePolicy}
-            />
-            <Label htmlFor="has-insurance-policy">Has insurance policy</Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              id="has-rems-measures"
-              checked={hasRemsMeasures}
-              onCheckedChange={setHasRemsMeasures}
-            />
-            <Label htmlFor="has-rems-measures">Has REM data</Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              id="include-deactivated"
-              checked={includeDeactivated}
-              onCheckedChange={setIncludeDeactivated}
-            />
-            <Label htmlFor="include-deactivated">Show deactivated</Label>
-          </div>
-        </div>
-      </div>
-
-      {rows.length === 0 ? (
-        <EmptyState
-          icon={Users}
-          noFilterMatches={filtersActive}
-          title={filtersActive ? 'No patients match' : 'No patients yet'}
-          description={
-            hasRemsMeasures
-              ? 'No patients with REM data match your filters.'
-              : hasInsurancePolicy
-                ? 'No patients with an active insurance policy match your filters.'
-                : filtersActive
-                  ? 'Try changing search or filters.'
-                  : 'Run an EHR sync from the org admin panel first.'
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.slug}
+        accessibleName="Patients"
+        searchPlaceholder="Name or EHR id…"
+        globalFilter={search}
+        onGlobalFilterChange={setSearch}
+        manualFiltering
+        manualPagination
+        manualSorting
+        pageCount={pageCount}
+        rowCount={total}
+        pagination={pagination}
+        onPaginationChange={(updater) => {
+          const next = typeof updater === 'function' ? updater(pagination) : updater
+          setPaging({ page: next.pageIndex + 1, pageSize: next.pageSize })
+        }}
+        sorting={sorting}
+        onSortingChange={(updater) => {
+          const next = typeof updater === 'function' ? updater(sorting) : updater
+          const first = next[0]
+          if (first == null || !isPatientSort(first.id)) {
+            setPaging({ page: 1, sort: 'familyName', order: 'ASC' })
+            return
           }
-        />
-      ) : (
-        <>
-          <Table accessibleName="Patients">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>DOB</TableHead>
-                <TableHead>EHR id</TableHead>
-                <TableHead>Updated</TableHead>
-                <TableHead>Status</TableHead>
-                {showBullseyeActions ? <TableHead>Actions</TableHead> : null}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.slug}>
-                  <TableCell>
-                    <Link
-                      className="text-primary font-medium hover:underline"
-                      to={`${basePath}/${encodeURIComponent(row.slug)}`}
-                    >
-                      {displayName(row)}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{formatDate(row.dateOfBirth)}</TableCell>
-                  <TableCell className="font-mono text-xs">{row.ehrId ?? '—'}</TableCell>
-                  <TableCell className="text-muted-foreground text-xs">
-                    {formatDateTime(row.ehrUpdatedAt)}
-                  </TableCell>
-                  <TableCell>
-                    {row.deactivatedAt != null ? (
-                      <Badge variant="secondary">Deactivated</Badge>
-                    ) : (
-                      <Badge variant="outline">Active</Badge>
-                    )}
-                  </TableCell>
-                  {showBullseyeActions ? (
-                    <TableCell>
-                      <Button variant="outline" size="sm" asChild>
-                        <Link to={`${bullseyeBasePath}?patient=${encodeURIComponent(row.slug)}`}>
-                          <Target className="mr-2 size-4" />
-                          Bullseye
-                        </Link>
-                      </Button>
-                    </TableCell>
-                  ) : null}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <CursorListFooter
-            shownCount={rows.length}
-            hasMore={listQuery.hasNextPage === true}
-            isFetchingMore={listQuery.isFetchingNextPage}
-            onLoadMore={() => void listQuery.fetchNextPage()}
-            noun="patients"
+          setPaging({
+            page: 1,
+            sort: first.id,
+            order: (first.desc ? 'DESC' : 'ASC') as ListSortOrder,
+          })
+        }}
+        pageSizeOptions={[...CDR_TABLE_PAGE_SIZE_OPTIONS]}
+        isLoading={listQuery.isLoading}
+        isFetching={listQuery.isFetching && !listQuery.isLoading}
+        toolbar={
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="has-insurance-policy"
+                checked={hasInsurancePolicy}
+                onCheckedChange={setHasInsurancePolicy}
+              />
+              <Label htmlFor="has-insurance-policy">Has insurance policy</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="has-rems-measures"
+                checked={hasRemsMeasures}
+                onCheckedChange={setHasRemsMeasures}
+              />
+              <Label htmlFor="has-rems-measures">Has REM data</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="include-deactivated"
+                checked={includeDeactivated}
+                onCheckedChange={setIncludeDeactivated}
+              />
+              <Label htmlFor="include-deactivated">Show deactivated</Label>
+            </div>
+          </div>
+        }
+        emptyState={
+          <EmptyState
+            icon={Users}
+            noFilterMatches={filtersActive}
+            title={filtersActive ? 'No patients match' : 'No patients yet'}
+            description={
+              hasRemsMeasures
+                ? 'No patients with REM data match your filters.'
+                : hasInsurancePolicy
+                  ? 'No patients with an active insurance policy match your filters.'
+                  : filtersActive
+                    ? 'Try changing search or filters.'
+                    : 'Run an EHR sync from the org admin panel first.'
+            }
           />
-        </>
-      )}
+        }
+      />
     </div>
   )
 }

@@ -1,6 +1,10 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { IsNull } from 'typeorm'
-import type { CdrPaymentDetailResponse, CdrPaymentListResponse } from '@quiver/types'
+import {
+  CDR_PAYMENT_LIST_SORT_KEYS,
+  type CdrPaymentDetailResponse,
+  type CdrPaymentListResponse,
+} from '@quiver/types'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { CdrInvoice } from '../entities/CdrInvoice'
 import { CdrLineItem } from '../entities/CdrLineItem'
@@ -11,6 +15,7 @@ import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
+import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
 import { patientSummaryRef } from './cdrInvoiceSerialize'
 import { serializePaymentItem } from './cdrPaymentSerialize'
@@ -39,8 +44,15 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
       const staffSlug = typeof req.query.staffSlug === 'string' ? req.query.staffSlug.trim() : ''
       const transactionType =
         typeof req.query.transactionType === 'string' ? req.query.transactionType.trim() : ''
-      const limit = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 100)
-      const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : null
+      const paging = parseOffsetListQuery(req.query, CDR_PAYMENT_LIST_SORT_KEYS, {
+        sort: 'paidAt',
+        order: 'DESC',
+      })
+      if (!paging.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, paging.message)
+        return
+      }
+      const { page, pageSize, order } = paging.value
 
       const qb = dataSource
         .getRepository(CdrPayment)
@@ -65,9 +77,6 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
           'staff.fullName',
         ])
         .where('payment.orgId = :orgId', { orgId: p.effectiveOrgId })
-        .orderBy('payment.paidAt', 'DESC')
-        .addOrderBy('payment.slug', 'DESC')
-        .take(limit + 1)
 
       if (!includeDeactivated) {
         qb.andWhere('payment.deactivatedAt IS NULL')
@@ -96,17 +105,15 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
       if (transactionType.length > 0) {
         qb.andWhere('payment.transactionType = :transactionType', { transactionType })
       }
-      if (cursor != null) {
-        qb.andWhere('payment.slug < :cursor', { cursor })
-      }
-
-      const { entities: payments, raw: rawRows } = await qb.getRawAndEntities()
-      const hasMore = payments.length > limit
-      const page = hasMore ? payments.slice(0, limit) : payments
-      const rawPage = hasMore ? rawRows.slice(0, limit) : rawRows
+      const total = await qb.clone().getCount()
+      qb.orderBy('payment.paidAt', order).addOrderBy('payment.slug', order)
+      const { entities: pageRows, raw: rawPage } = await qb
+        .skip(offsetSkip(page, pageSize))
+        .take(pageSize)
+        .getRawAndEntities()
       const canPhi = p.canAccessPhi === true
 
-      const items = page.map((payment, index) => {
+      const items = pageRows.map((payment, index) => {
         const raw = rawPage[index] as Record<string, unknown>
         const invoice =
           raw.invoice_slug != null
@@ -160,7 +167,9 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
 
       const payload: CdrPaymentListResponse = {
         items,
-        nextCursor: hasMore ? (items[items.length - 1]?.slug ?? null) : null,
+        page,
+        pageSize,
+        total,
       }
       if (req.audit != null) {
         await req.audit.log(
@@ -170,6 +179,9 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
             resourceId: 0,
             details: {
               count: items.length,
+              page,
+              pageSize,
+              sort: paging.value.sort,
               filters: {
                 q: q.length > 0,
                 patientSlug: patientSlug.length > 0,

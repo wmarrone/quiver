@@ -16,6 +16,8 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Entity('cdr_patient')
 @Index('IX_cdr_patient_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_cdr_patient_org_created', ['orgId', 'createdAt'])
+@Index('IX_cdr_patient_org_family_given', ['orgId', 'familyName', 'givenName'])
+@Index('IX_cdr_patient_org_ehr_id', ['orgId', 'ehrId'])
 @Index('UQ_cdr_patient_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrPatient {
   @PrimaryGeneratedColumn()

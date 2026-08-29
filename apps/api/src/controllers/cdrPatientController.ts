@@ -1,19 +1,21 @@
 import type { Request, RequestHandler, Response } from 'express'
-import { In, IsNull } from 'typeorm'
+import { In } from 'typeorm'
 import {
   CDR_PATIENT_DETAIL_MEASURES_LIMIT,
+  CDR_PATIENT_LIST_SORT_KEYS,
+  CDR_VISIT_LIST_SORT_KEYS,
+  CDR_DEVICE_LIST_SORT_KEYS,
   type CdrClinicalMeasuresSyncRunResponse,
   type CdrPatientDetailResponse,
+  type CdrPatientDeviceListResponse,
   type CdrPatientListResponse,
+  type CdrPatientVisitListResponse,
   type OrgEhrConnectionSyncResponse,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { LocationEhrLink } from '../entities/LocationEhrLink'
-import { CdrInvoice } from '../entities/CdrInvoice'
-import { CdrLineItem } from '../entities/CdrLineItem'
-import { CdrPayment } from '../entities/CdrPayment'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrPatientPolicy } from '../entities/CdrPatientPolicy'
 import { CdrPatientDevice } from '../entities/CdrPatientDevice'
@@ -23,13 +25,13 @@ import { CdrVisit } from '../entities/CdrVisit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
+import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
 import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
 import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSummary'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
-import { serializeInvoiceItem, toCaptureSummary } from './cdrInvoiceSerialize'
-import { serializePaymentItem } from './cdrPaymentSerialize'
+import { toCaptureSummary } from './cdrInvoiceSerialize'
 
 function patientListItem(p: CdrPatient) {
   return {
@@ -47,6 +49,8 @@ function patientListItem(p: CdrPatient) {
 export function createCdrPatientController(deps: MountCdrRoutesDeps): {
   list: RequestHandler
   get: RequestHandler
+  listVisits: RequestHandler
+  listDevices: RequestHandler
   syncClinicalMeasures: RequestHandler
   getClinicalMeasuresSyncRun: RequestHandler
 } {
@@ -62,17 +66,20 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const hasInsurancePolicy = parseBoolQuery(req.query.hasInsurancePolicy)
       const hasRemsMeasures = parseBoolQuery(req.query.hasRemsMeasures)
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
-      const limit = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 100)
-      const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : null
+      const paging = parseOffsetListQuery(req.query, CDR_PATIENT_LIST_SORT_KEYS, {
+        sort: 'familyName',
+        order: 'ASC',
+      })
+      if (!paging.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, paging.message)
+        return
+      }
+      const { page, pageSize, sort, order } = paging.value
 
       const qb = dataSource
         .getRepository(CdrPatient)
         .createQueryBuilder('patient')
         .where('patient.orgId = :orgId', { orgId: p.effectiveOrgId })
-        .orderBy('patient.familyName', 'ASC')
-        .addOrderBy('patient.givenName', 'ASC')
-        .addOrderBy('patient.slug', 'ASC')
-        .take(limit + 1)
 
       if (!includeDeactivated) {
         qb.andWhere('patient.deactivatedAt IS NULL')
@@ -82,9 +89,6 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           '(patient.givenName LIKE :q OR patient.familyName LIKE :q OR patient.displayFullName LIKE :q OR patient.ehrId LIKE :q)',
           { q: `%${q}%` },
         )
-      }
-      if (cursor != null) {
-        qb.andWhere('patient.slug > :cursor', { cursor })
       }
       if (hasInsurancePolicy) {
         qb.andWhere(
@@ -108,12 +112,21 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         )
       }
 
-      const rows = await qb.getMany()
-      const hasMore = rows.length > limit
-      const items = (hasMore ? rows.slice(0, limit) : rows).map(patientListItem)
+      const total = await qb.clone().getCount()
+      if (sort === 'ehrId') {
+        qb.orderBy('patient.ehrId', order).addOrderBy('patient.slug', order)
+      } else {
+        qb.orderBy('patient.familyName', order)
+          .addOrderBy('patient.givenName', order)
+          .addOrderBy('patient.slug', order)
+      }
+      const rows = await qb.skip(offsetSkip(page, pageSize)).take(pageSize).getMany()
+      const items = rows.map(patientListItem)
       const payload: CdrPatientListResponse = {
         items,
-        nextCursor: hasMore ? (items[items.length - 1]?.slug ?? null) : null,
+        page,
+        pageSize,
+        total,
       }
       if (req.audit != null) {
         await req.audit.log(
@@ -123,6 +136,9 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             resourceId: 0,
             details: {
               count: items.length,
+              page,
+              pageSize,
+              sort,
               filters: {
                 q: q.length > 0,
                 includeDeactivated,
@@ -157,62 +173,15 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         order: { policyRank: 'ASC', createdAt: 'ASC' },
       })
 
-      const visits = await dataSource.getRepository(CdrVisit).find({
-        where: { patientId: patient.id, orgId: p.effectiveOrgId },
-        order: { scheduledAt: 'DESC', slug: 'DESC' },
-        take: 50,
-      })
-
       const measures = await dataSource.getRepository(CdrPatientMeasure).find({
         where: { patientId: patient.id, orgId: p.effectiveOrgId },
         order: { observedAt: 'DESC', slug: 'DESC' },
         take: CDR_PATIENT_DETAIL_MEASURES_LIMIT,
       })
 
-      const devices = await dataSource.getRepository(CdrPatientDevice).find({
-        where: { patientId: patient.id, orgId: p.effectiveOrgId },
-        order: { observedAt: 'DESC', slug: 'DESC' },
-        take: 50,
-      })
-
-      const invoices = await dataSource.getRepository(CdrInvoice).find({
-        where: { patientId: patient.id, orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
-        order: { issuedAt: 'DESC', slug: 'DESC' },
-        take: 50,
-      })
-
-      const payments = await dataSource.getRepository(CdrPayment).find({
-        where: { patientId: patient.id, orgId: p.effectiveOrgId, deactivatedAt: IsNull() },
-        order: { paidAt: 'DESC', slug: 'DESC' },
-        take: 50,
-      })
-
-      const lineItemsByInvoiceId = new Map<string, CdrLineItem[]>()
-      if (invoices.length > 0) {
-        const lineItems = await dataSource.getRepository(CdrLineItem).find({
-          where: {
-            orgId: p.effectiveOrgId,
-            invoiceId: In(invoices.map((inv) => inv.id)),
-            deactivatedAt: IsNull(),
-          },
-          order: { slug: 'ASC' },
-        })
-        for (const line of lineItems) {
-          const bucket = lineItemsByInvoiceId.get(line.invoiceId) ?? []
-          bucket.push(line)
-          lineItemsByInvoiceId.set(line.invoiceId, bucket)
-        }
-      }
-
       const visitById = new Map<string, CdrVisit>()
-      for (const v of visits) visitById.set(v.id, v)
-
       const linkedVisitIds = [
-        ...new Set(
-          measures
-            .map((m) => m.visitId)
-            .filter((id): id is string => id != null && !visitById.has(id)),
-        ),
+        ...new Set(measures.map((m) => m.visitId).filter((id): id is string => id != null)),
       ]
       if (linkedVisitIds.length > 0) {
         const linkedVisits = await dataSource
@@ -222,71 +191,14 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       }
 
       const deviceById = new Map<number, CdrPatientDevice>()
-      for (const d of devices) deviceById.set(d.id, d)
-
-      const locationIds = [
-        ...new Set([
-          ...visits.map((v) => v.locationId).filter((id) => id != null),
-          ...invoices.map((inv) => inv.locationId).filter((id) => id != null),
-          ...payments.map((pay) => pay.locationId).filter((id) => id != null),
-        ]),
+      const linkedDeviceIds = [
+        ...new Set(measures.map((m) => m.deviceId).filter((id): id is number => id != null)),
       ]
-      const providerIds = [
-        ...new Set([
-          ...visits.map((v) => v.providerEhrUserId).filter((id) => id != null),
-          ...invoices.map((inv) => inv.staffEhrUserId).filter((id) => id != null),
-          ...payments.map((pay) => pay.staffEhrUserId).filter((id) => id != null),
-        ]),
-      ]
-      const appointmentTypeIds = [
-        ...new Set(visits.map((v) => v.appointmentTypeId).filter((id) => id != null)),
-      ]
-
-      const locationById = new Map<number, Location>()
-      if (locationIds.length > 0) {
-        const locations = await dataSource.getRepository(Location).findBy({ id: In(locationIds) })
-        for (const loc of locations) locationById.set(loc.id, loc)
-      }
-
-      const providerById = new Map<number, CdrEhrUser>()
-      if (providerIds.length > 0) {
-        const providers = await dataSource.getRepository(CdrEhrUser).findBy({ id: In(providerIds) })
-        for (const prov of providers) providerById.set(prov.id, prov)
-      }
-
-      const appointmentTypeById = new Map<number, CdrAppointmentType>()
-      if (appointmentTypeIds.length > 0) {
-        const types = await dataSource
-          .getRepository(CdrAppointmentType)
-          .findBy({ id: In(appointmentTypeIds) })
-        for (const t of types) appointmentTypeById.set(t.id, t)
-      }
-
-      const invoiceById = new Map<string, CdrInvoice>()
-      for (const inv of invoices) invoiceById.set(inv.id, inv)
-      const paymentInvoiceIds = [
-        ...new Set(
-          payments
-            .map((pay) => pay.invoiceId)
-            .filter((id): id is string => id != null && !invoiceById.has(id)),
-        ),
-      ]
-      if (paymentInvoiceIds.length > 0) {
-        const linkedInvoices = await dataSource.getRepository(CdrInvoice).findBy({
-          id: In(paymentInvoiceIds),
-        })
-        for (const inv of linkedInvoices) invoiceById.set(inv.id, inv)
-      }
-
-      const lineItemById = new Map<string, CdrLineItem>()
-      const paymentLineItemIds = [
-        ...new Set(payments.map((pay) => pay.lineItemId).filter((id): id is string => id != null)),
-      ]
-      if (paymentLineItemIds.length > 0) {
-        const linkedLineItems = await dataSource.getRepository(CdrLineItem).findBy({
-          id: In(paymentLineItemIds),
-        })
-        for (const line of linkedLineItems) lineItemById.set(line.id, line)
+      if (linkedDeviceIds.length > 0) {
+        const linkedDevices = await dataSource
+          .getRepository(CdrPatientDevice)
+          .findBy({ id: In(linkedDeviceIds) })
+        for (const d of linkedDevices) deviceById.set(d.id, d)
       }
 
       let preferredClinic: { slug: string; name: string | null } | null = null
@@ -332,11 +244,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         ...new Set([
           ...(patientCaptureId != null ? [patientCaptureId] : []),
           ...policyCaptureIds,
-          ...visits.map((v) => v.sourceCaptureId),
-          ...invoices.map((inv) => inv.sourceCaptureId),
-          ...payments.map((pay) => pay.sourceCaptureId),
           ...measures.map((m) => m.sourceCaptureId).filter((id): id is string => id != null),
-          ...devices.map((d) => d.sourceCaptureId).filter((id): id is string => id != null),
         ]),
       ]
       if (captureIdsToLoad.length > 0) {
@@ -392,45 +300,6 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         }),
         preferredClinic,
         preferredProvider,
-        visits: visits.map((visit) => {
-          const visitCapture = captureById.get(visit.sourceCaptureId) ?? null
-          const location =
-            visit.locationId != null ? (locationById.get(visit.locationId) ?? null) : null
-          const provider =
-            visit.providerEhrUserId != null
-              ? (providerById.get(visit.providerEhrUserId) ?? null)
-              : null
-          const appointmentType =
-            visit.appointmentTypeId != null
-              ? (appointmentTypeById.get(visit.appointmentTypeId) ?? null)
-              : null
-          return {
-            slug: visit.slug,
-            scheduledAt: visit.scheduledAt != null ? visit.scheduledAt.toISOString() : null,
-            scheduledEndAt:
-              visit.scheduledEndAt != null ? visit.scheduledEndAt.toISOString() : null,
-            startedAt: visit.startedAt != null ? visit.startedAt.toISOString() : null,
-            endedAt: visit.endedAt != null ? visit.endedAt.toISOString() : null,
-            status: visit.status,
-            ehrStatusCode: visit.ehrStatusCode,
-            ehrOutcomeCode: visit.ehrOutcomeCode,
-            location: location != null ? { slug: location.slug, name: location.name } : null,
-            provider:
-              provider != null ? { slug: provider.slug, fullName: provider.fullName } : null,
-            appointmentType:
-              appointmentType != null
-                ? {
-                    slug: appointmentType.slug,
-                    name: appointmentType.name,
-                    color: appointmentType.color,
-                    defaultDurationSeconds: appointmentType.defaultDurationSeconds,
-                  }
-                : null,
-            ehrAppointmentTypeId: visit.ehrAppointmentTypeId,
-            notes: canPhi ? visit.notes : null,
-            latestCapture: visitCapture != null ? toCaptureSummary(visitCapture, canPhi) : null,
-          }
-        }),
         measures: measures.map((measure) => {
           const measureCapture =
             measure.sourceCaptureId != null
@@ -451,62 +320,6 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             latestCapture: measureCapture != null ? toCaptureSummary(measureCapture, canPhi) : null,
           }
         }),
-        devices: devices.map((device) => {
-          const deviceCapture =
-            device.sourceCaptureId != null
-              ? (captureById.get(device.sourceCaptureId) ?? null)
-              : null
-          return {
-            slug: device.slug,
-            model: device.model,
-            serialNumber: device.serialNumber,
-            ear: device.ear,
-            typeCode: device.typeCode,
-            subtypeCode: device.subtypeCode,
-            observedAt: device.observedAt != null ? device.observedAt.toISOString() : null,
-            latestCapture: deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null,
-          }
-        }),
-        invoices: invoices.map((invoice) => {
-          const invoiceCapture = captureById.get(invoice.sourceCaptureId) ?? null
-          const lines = lineItemsByInvoiceId.get(invoice.id) ?? []
-          const location =
-            invoice.locationId != null ? (locationById.get(invoice.locationId) ?? null) : null
-          const staffUser =
-            invoice.staffEhrUserId != null
-              ? (providerById.get(invoice.staffEhrUserId) ?? null)
-              : null
-          return serializeInvoiceItem({
-            invoice,
-            lineItems: lines,
-            location,
-            staff: staffUser,
-            invoiceCapture,
-            canPhi,
-          })
-        }),
-        payments: payments.map((payment) => {
-          const paymentCapture = captureById.get(payment.sourceCaptureId) ?? null
-          const invoice =
-            payment.invoiceId != null ? (invoiceById.get(payment.invoiceId) ?? null) : null
-          const lineItem =
-            payment.lineItemId != null ? (lineItemById.get(payment.lineItemId) ?? null) : null
-          const location =
-            payment.locationId != null ? (locationById.get(payment.locationId) ?? null) : null
-          const staffUser =
-            payment.staffEhrUserId != null
-              ? (providerById.get(payment.staffEhrUserId) ?? null)
-              : null
-          return serializePaymentItem({
-            payment,
-            invoice,
-            lineItem,
-            location,
-            staff: staffUser,
-            paymentCapture,
-            canPhi,
-          })
-        }),
         latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
       }
@@ -517,6 +330,212 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             resourceType: 'cdr_patient',
             resourceId: patient.id,
             details: { slug: patient.slug },
+          },
+          p,
+        )
+      }
+      res.json(payload)
+    },
+
+    listVisits: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const slug = requireSlugParam(req, res, 'Patient', 'format-or-missing')
+      if (slug == null) return
+
+      const patient = await dataSource.getRepository(CdrPatient).findOne({
+        where: { slug, orgId: p.effectiveOrgId },
+      })
+      if (patient == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient not found')
+        return
+      }
+
+      const paging = parseOffsetListQuery(req.query, CDR_VISIT_LIST_SORT_KEYS, {
+        sort: 'scheduledAt',
+        order: 'DESC',
+      })
+      if (!paging.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, paging.message)
+        return
+      }
+      const { page, pageSize, order } = paging.value
+
+      const qb = dataSource
+        .getRepository(CdrVisit)
+        .createQueryBuilder('visit')
+        .where('visit.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .andWhere('visit.patientId = :patientId', { patientId: patient.id })
+
+      const total = await qb.clone().getCount()
+      const visits = await qb
+        .orderBy('visit.scheduledAt', order)
+        .addOrderBy('visit.slug', order)
+        .skip(offsetSkip(page, pageSize))
+        .take(pageSize)
+        .getMany()
+
+      const locationIds = [...new Set(visits.map((v) => v.locationId).filter((id) => id != null))]
+      const providerIds = [
+        ...new Set(visits.map((v) => v.providerEhrUserId).filter((id) => id != null)),
+      ]
+      const appointmentTypeIds = [
+        ...new Set(visits.map((v) => v.appointmentTypeId).filter((id) => id != null)),
+      ]
+      const captureIds = [...new Set(visits.map((v) => v.sourceCaptureId))]
+
+      const [locations, providers, types, captures] = await Promise.all([
+        locationIds.length > 0
+          ? dataSource.getRepository(Location).findBy({ id: In(locationIds) })
+          : Promise.resolve([]),
+        providerIds.length > 0
+          ? dataSource.getRepository(CdrEhrUser).findBy({ id: In(providerIds) })
+          : Promise.resolve([]),
+        appointmentTypeIds.length > 0
+          ? dataSource.getRepository(CdrAppointmentType).findBy({ id: In(appointmentTypeIds) })
+          : Promise.resolve([]),
+        captureIds.length > 0
+          ? dataSource.getRepository(CdrSourceCapture).findBy({
+              id: In(captureIds),
+              orgId: p.effectiveOrgId,
+            })
+          : Promise.resolve([]),
+      ])
+      const locationById = new Map(locations.map((loc) => [loc.id, loc]))
+      const providerById = new Map(providers.map((prov) => [prov.id, prov]))
+      const typeById = new Map(types.map((t) => [t.id, t]))
+      const captureById = new Map(captures.map((c) => [c.id, c]))
+      const canPhi = p.canAccessPhi === true
+
+      const items = visits.map((visit) => {
+        const location =
+          visit.locationId != null ? (locationById.get(visit.locationId) ?? null) : null
+        const provider =
+          visit.providerEhrUserId != null
+            ? (providerById.get(visit.providerEhrUserId) ?? null)
+            : null
+        const appointmentType =
+          visit.appointmentTypeId != null
+            ? (typeById.get(visit.appointmentTypeId) ?? null)
+            : null
+        const visitCapture = captureById.get(visit.sourceCaptureId) ?? null
+        return {
+          slug: visit.slug,
+          scheduledAt: visit.scheduledAt != null ? visit.scheduledAt.toISOString() : null,
+          scheduledEndAt: visit.scheduledEndAt != null ? visit.scheduledEndAt.toISOString() : null,
+          startedAt: visit.startedAt != null ? visit.startedAt.toISOString() : null,
+          endedAt: visit.endedAt != null ? visit.endedAt.toISOString() : null,
+          status: visit.status,
+          ehrStatusCode: visit.ehrStatusCode,
+          ehrOutcomeCode: visit.ehrOutcomeCode,
+          location: location != null ? { slug: location.slug, name: location.name } : null,
+          provider: provider != null ? { slug: provider.slug, fullName: provider.fullName } : null,
+          appointmentType:
+            appointmentType != null
+              ? {
+                  slug: appointmentType.slug,
+                  name: appointmentType.name,
+                  color: appointmentType.color,
+                  defaultDurationSeconds: appointmentType.defaultDurationSeconds,
+                }
+              : null,
+          ehrAppointmentTypeId: visit.ehrAppointmentTypeId,
+          notes: canPhi ? visit.notes : null,
+          latestCapture: visitCapture != null ? toCaptureSummary(visitCapture, canPhi) : null,
+        }
+      })
+
+      const payload: CdrPatientVisitListResponse = { items, page, pageSize, total }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.visit.list,
+            resourceType: 'cdr_visit',
+            resourceId: patient.id,
+            details: { count: items.length, page, pageSize, sort: paging.value.sort },
+          },
+          p,
+        )
+      }
+      res.json(payload)
+    },
+
+    listDevices: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+
+      const slug = requireSlugParam(req, res, 'Patient', 'format-or-missing')
+      if (slug == null) return
+
+      const patient = await dataSource.getRepository(CdrPatient).findOne({
+        where: { slug, orgId: p.effectiveOrgId },
+      })
+      if (patient == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient not found')
+        return
+      }
+
+      const paging = parseOffsetListQuery(req.query, CDR_DEVICE_LIST_SORT_KEYS, {
+        sort: 'observedAt',
+        order: 'DESC',
+      })
+      if (!paging.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, paging.message)
+        return
+      }
+      const { page, pageSize, order } = paging.value
+
+      const qb = dataSource
+        .getRepository(CdrPatientDevice)
+        .createQueryBuilder('device')
+        .where('device.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .andWhere('device.patientId = :patientId', { patientId: patient.id })
+
+      const total = await qb.clone().getCount()
+      const devices = await qb
+        .orderBy('device.observedAt', order)
+        .addOrderBy('device.slug', order)
+        .skip(offsetSkip(page, pageSize))
+        .take(pageSize)
+        .getMany()
+
+      const captureIds = [
+        ...new Set(devices.map((d) => d.sourceCaptureId).filter((id): id is string => id != null)),
+      ]
+      const captures =
+        captureIds.length > 0
+          ? await dataSource.getRepository(CdrSourceCapture).findBy({
+              id: In(captureIds),
+              orgId: p.effectiveOrgId,
+            })
+          : []
+      const captureById = new Map(captures.map((c) => [c.id, c]))
+      const canPhi = p.canAccessPhi === true
+
+      const items = devices.map((device) => {
+        const deviceCapture =
+          device.sourceCaptureId != null ? (captureById.get(device.sourceCaptureId) ?? null) : null
+        return {
+          slug: device.slug,
+          model: device.model,
+          serialNumber: device.serialNumber,
+          ear: device.ear,
+          typeCode: device.typeCode,
+          subtypeCode: device.subtypeCode,
+          observedAt: device.observedAt != null ? device.observedAt.toISOString() : null,
+          latestCapture: deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null,
+        }
+      })
+
+      const payload: CdrPatientDeviceListResponse = { items, page, pageSize, total }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.patientDevice.list,
+            resourceType: 'cdr_patient_device',
+            resourceId: patient.id,
+            details: { count: items.length, page, pageSize, sort: paging.value.sort },
           },
           p,
         )

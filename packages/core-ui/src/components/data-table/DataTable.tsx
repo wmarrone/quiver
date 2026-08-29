@@ -69,6 +69,8 @@ export type DataTableProps<TData> = {
   toolbarEnd?: React.ReactNode
   emptyState?: React.ReactNode
   isLoading?: boolean
+  /** Quiet refetch (page turn). Table stays visible; pager is aria-busy. */
+  isFetching?: boolean
   loadingState?: React.ReactNode
   className?: string
   stickyHeader?: boolean
@@ -77,6 +79,18 @@ export type DataTableProps<TData> = {
    * (parent must establish a height, e.g. flex-1 min-h-0 in a viewport-sized column).
    */
   fillHeight?: boolean
+
+  /**
+   * Server-driven paging/sort/filter. `data` is the current page only.
+   * Caller owns `pagination`, `sorting`, and `globalFilter`.
+   */
+  manualPagination?: boolean
+  pageCount?: number
+  rowCount?: number
+  manualSorting?: boolean
+  manualFiltering?: boolean
+  /** Extra row under a data row (e.g. invoice line-item expand). Return null to skip. */
+  renderSubRow?: (row: TData) => React.ReactNode
 }
 
 export function DataTable<TData>({
@@ -108,10 +122,17 @@ export function DataTable<TData>({
   toolbarEnd,
   emptyState,
   isLoading = false,
+  isFetching = false,
   loadingState,
   className,
   stickyHeader = true,
   fillHeight = false,
+  manualPagination = false,
+  pageCount,
+  rowCount,
+  manualSorting = false,
+  manualFiltering = false,
+  renderSubRow,
 }: DataTableProps<TData>) {
   const [internalSorting, setInternalSorting] = React.useState<SortingState>(initialSorting)
   const [internalColumnFilters, setInternalColumnFilters] = React.useState<ColumnFiltersState>([])
@@ -165,9 +186,17 @@ export function DataTable<TData>({
         }
       : undefined,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: enableSorting ? getSortedRowModel() : undefined,
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: enablePagination ? getPaginationRowModel() : undefined,
+    getSortedRowModel: enableSorting && !manualSorting ? getSortedRowModel() : undefined,
+    getFilteredRowModel: manualFiltering ? undefined : getFilteredRowModel(),
+    getPaginationRowModel: enablePagination && !manualPagination ? getPaginationRowModel() : undefined,
+    manualPagination,
+    // Server pages already own pageIndex. Resetting on every `data` swap
+    // sends the parent back to page 1 and the table never leaves page 1.
+    autoResetPageIndex: !manualPagination,
+    pageCount: manualPagination ? (pageCount ?? -1) : undefined,
+    rowCount: manualPagination ? rowCount : undefined,
+    manualSorting,
+    manualFiltering,
     enableSorting,
     enableGlobalFilter,
     globalFilterFn: 'includesString',
@@ -235,6 +264,7 @@ export function DataTable<TData>({
           className="w-max min-w-full"
           containerClassName="min-w-0"
           fillHeight={fillHeight}
+          aria-busy={isFetching || undefined}
         >
           <TableHeader sticky={stickyHeader}>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -259,18 +289,30 @@ export function DataTable<TData>({
           </TableHeader>
           <TableBody>
             {table.getRowModel().rows.length > 0 ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getVisibleCells().map((cell) => {
-                    const sticky = cell.column.columnDef.meta?.sticky
-                    return (
-                      <TableCell key={cell.id} sticky={sticky}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    )
-                  })}
-                </TableRow>
-              ))
+              table.getRowModel().rows.map((row) => {
+                const sub = renderSubRow?.(row.original)
+                return (
+                  <React.Fragment key={row.id}>
+                    <TableRow>
+                      {row.getVisibleCells().map((cell) => {
+                        const sticky = cell.column.columnDef.meta?.sticky
+                        return (
+                          <TableCell key={cell.id} sticky={sticky}>
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </TableCell>
+                        )
+                      })}
+                    </TableRow>
+                    {sub != null ? (
+                      <TableRow className="bg-muted/30 hover:bg-muted/30">
+                        <TableCell colSpan={Math.max(colCount, 1)} className="p-0">
+                          {sub}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </React.Fragment>
+                )
+              })
             ) : (
               <TableRow>
                 <TableCell colSpan={Math.max(colCount, 1)} className="h-24 whitespace-normal">
@@ -286,7 +328,11 @@ export function DataTable<TData>({
 
       {enablePagination ? (
         <div className="shrink-0">
-          <DataTablePagination table={table} pageSizeOptions={pageSizeOptions} />
+          <DataTablePagination
+            table={table}
+            pageSizeOptions={pageSizeOptions}
+            isFetching={isFetching}
+          />
         </div>
       ) : null}
     </div>

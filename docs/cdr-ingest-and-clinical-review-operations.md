@@ -125,9 +125,10 @@ Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOC
 
 Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can open **Clinical Data Review** in the practice shell:
 
-- **Patients** — `/clinical-review` — list / search patients; patient detail with demographics, policies, visits, **invoices**, devices, measures
-- **Invoices** — `/clinical-review/invoices` — org-wide invoice browse; filter by patient, location, or staff (`?patient=`, `?location=`, `?staff=`); invoice detail at `/clinical-review/invoices/{slug}`
-- **Line items** — `/clinical-review/line-items` — flat line-item browse with CPT, serial, delivery/return/exchange dates, tier/referral under description, tax, cost, and paid amounts
+- **Patients** — `/clinical-review` — search (2+ characters), index-backed sort, and a real page-of-N pager; patient detail with demographics, policies, paged visits/invoices/payments/devices, and measures (first 500)
+- **Invoices** — `/clinical-review/invoices` — org-wide invoice browse with the same pager; filter by patient, location, or staff (`?patient=`, `?location=`, `?staff=`); page/sort live in the URL; invoice detail at `/clinical-review/invoices/{slug}`
+- **Line items** — `/clinical-review/line-items` — paged line-item browse with CPT, serial, delivery/return/exchange dates, tier/referral under description, tax, cost, and paid amounts
+- **Payments** — `/clinical-review/payments` — paged payment browse; filter by patient, invoice, line item, location, or staff
 
 Platform operators reach the same UI from **Platform admin → Organizations → {practice} → Clinical Data Review** on the org detail page (Audiology / ENT practices), or directly at `/admin/orgs/{slug}/clinical-review` (uses `X-Org-Context`).
 
@@ -204,7 +205,7 @@ Billing CSV is **not** part of **Bring current** itself. Operators import Suno *
 
 **Re-import:** unchanged invoices dedupe; changed invoices re-project; lines removed from an invoice group get `deactivated_at`.
 
-**Clinical Data Review:** patient detail shows an **Invoices** card (50 most recent) when `cdr.clinical-review.read` is enabled.
+**Clinical Data Review:** patient detail shows a paged **Invoices** card (25 per page, index-backed sort by service date) when `cdr.clinical-review.read` is enabled. Expanding a row loads that invoice’s line items. **View all invoices** opens the org invoice table filtered to the patient.
 
 Limitations: [clinical-data-repository-architecture.md § Billing CSV limitations](./clinical-data-repository-architecture.md#billing-csv-limitations-v1).
 
@@ -221,7 +222,7 @@ Payments are imported separately from line items.
 
 **Line-item linking:** import matches `Product Type` / `Product Subtype` / `Description` from the payments CSV to `Type` / `Subtype` / `Item` on line items within the same invoice. Ambiguous or invoice-level payments (`Multiple`/`Multiple`) stay unlinked.
 
-**Clinical Data Review:** **Payments** tab plus a **Payments** card on patient detail (50 most recent).
+**Clinical Data Review:** **Payments** tab plus a paged **Payments** card on patient detail (25 per page, sort by paid date). **View all payments** opens the org payment table filtered to the patient.
 
 Limitations: [clinical-data-repository-architecture.md § Payments CSV limitations](./clinical-data-repository-architecture.md#payments-csv-limitations-v1).
 

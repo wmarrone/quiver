@@ -4,26 +4,30 @@ import {
   formatSignedBillingCents,
   formatTransactionType,
 } from '@/components/clinicalReview/billingFormatters'
-import type {
-  CdrPatientClinicRef,
-  CdrPatientDetailResponse,
-  CdrPatientProviderRef,
-} from '@quiver/types'
+import { QueryError } from '@/components/common/QueryError'
+import {
+  CDR_TABLE_PAGE_SIZE_OPTIONS,
+  useCdrCardListPaging,
+  useClampLocalPage,
+} from '@/hooks/useCdrListPaging'
+import { useCdrPatient } from '@/hooks/useCdrPatients'
+import { useCdrPayments } from '@/hooks/useCdrPayments'
+import type { CdrPatientClinicRef, CdrPatientProviderRef, CdrPaymentListItem } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+  type PaginationState,
+  type SortingState,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 
 type PaymentsCardProps = {
-  data: CdrPatientDetailResponse
+  patientSlug: string
   paymentsListPath?: string
   invoicesBasePath?: string
 }
@@ -73,113 +77,188 @@ function StaffLink({
 }
 
 export function PaymentsCard({
-  data,
+  patientSlug,
   paymentsListPath = '/clinical-review/payments',
   invoicesBasePath = '/clinical-review/invoices',
 }: PaymentsCardProps) {
-  const payments = data.payments ?? []
+  const { page, setPage, pageSize, setPageSize, order, setOrder } =
+    useCdrCardListPaging(patientSlug)
+  const detailQuery = useCdrPatient(patientSlug)
+  const listQuery = useCdrPayments({
+    patientSlug,
+    page,
+    limit: pageSize,
+    sort: 'paidAt',
+    order,
+  })
+  useClampLocalPage(page, pageSize, listQuery.data?.total, setPage)
+  const rawPayloadAccess = detailQuery.data?.rawPayloadAccess ?? 'denied'
+  const rows = listQuery.data?.items ?? []
+  const total = listQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const paymentsDetailBase = paymentsListPath.replace(/\/payments\/?$/, '/payments')
 
-  if (payments.length === 0) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Payments</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground text-sm">No payments imported for this patient.</p>
-        </CardContent>
-      </Card>
-    )
-  }
+  const columns = useMemo((): ColumnDef<CdrPaymentListItem>[] => {
+    return [
+      {
+        id: 'paidAt',
+        accessorKey: 'paidAt',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+        cell: ({ row }) => (
+          <Link
+            className="text-primary hover:underline"
+            to={`${paymentsDetailBase}/${encodeURIComponent(row.original.slug)}`}
+          >
+            {formatBillingDate(row.original.paidAt)}
+          </Link>
+        ),
+        meta: { label: 'Date' },
+      },
+      {
+        id: 'location',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Location" />,
+        cell: ({ row }) => (
+          <ClinicLink
+            clinicName={row.original.clinicName}
+            location={row.original.location}
+            paymentsListPath={paymentsListPath}
+          />
+        ),
+        meta: { label: 'Location' },
+      },
+      {
+        id: 'staff',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Staff" />,
+        cell: ({ row }) => (
+          <StaffLink
+            staffName={row.original.staffName}
+            staff={row.original.staff}
+            paymentsListPath={paymentsListPath}
+          />
+        ),
+        meta: { label: 'Staff' },
+      },
+      {
+        id: 'invoice',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Invoice" />,
+        cell: ({ row }) =>
+          row.original.invoice != null ? (
+            <Link
+              className="text-primary hover:underline"
+              to={`${invoicesBasePath}/${encodeURIComponent(row.original.invoice.slug)}`}
+            >
+              {row.original.invoice.ehrId ?? '—'}
+            </Link>
+          ) : (
+            '—'
+          ),
+        meta: { label: 'Invoice' },
+      },
+      {
+        id: 'method',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Method" />,
+        cell: ({ row }) => <span className="text-sm">{row.original.paymentMethod ?? '—'}</span>,
+        meta: { label: 'Method' },
+      },
+      {
+        id: 'type',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+        cell: ({ row }) =>
+          row.original.transactionType != null ? (
+            <Badge variant="outline">{formatTransactionType(row.original.transactionType)}</Badge>
+          ) : (
+            '—'
+          ),
+        meta: { label: 'Type' },
+      },
+      {
+        id: 'amount',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+        cell: ({ row }) => (
+          <span className="text-right text-sm font-medium">
+            {formatSignedBillingCents(row.original.amountCents)}
+          </span>
+        ),
+        meta: { label: 'Amount' },
+      },
+      {
+        id: 'source',
+        enableSorting: false,
+        header: () => <span className="sr-only">Source</span>,
+        cell: ({ row }) => (
+          <RawPayloadTrigger
+            title="Payment raw payload"
+            recordLabel={row.original.chargeId ?? row.original.ehrId ?? 'Payment'}
+            recordSlug={row.original.slug}
+            rawPayloadAccess={rawPayloadAccess}
+            latestCapture={row.original.latestCapture}
+          />
+        ),
+        meta: { label: 'Source' },
+      },
+    ]
+  }, [invoicesBasePath, paymentsDetailBase, paymentsListPath, rawPayloadAccess])
+
+  const pagination: PaginationState = { pageIndex: page - 1, pageSize }
+  const sorting: SortingState = [{ id: 'paidAt', desc: order === 'DESC' }]
 
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>Payments</CardTitle>
-        <Button variant="outline" size="sm" asChild>
-          <Link to={`${paymentsListPath}?patient=${encodeURIComponent(data.patient.slug)}`}>
-            View all payments
-          </Link>
-        </Button>
+        {total > 0 ? (
+          <Button variant="outline" size="sm" asChild>
+            <Link to={`${paymentsListPath}?patient=${encodeURIComponent(patientSlug)}`}>
+              View all payments
+            </Link>
+          </Button>
+        ) : null}
       </CardHeader>
       <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Location</TableHead>
-              <TableHead>Staff</TableHead>
-              <TableHead>Invoice</TableHead>
-              <TableHead>Method</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {payments.map((payment) => (
-              <TableRow key={payment.slug}>
-                <TableCell className="text-sm">
-                  <Link
-                    className="text-primary hover:underline"
-                    to={`${paymentsDetailBase}/${encodeURIComponent(payment.slug)}`}
-                  >
-                    {formatBillingDate(payment.paidAt)}
-                  </Link>
-                </TableCell>
-                <TableCell className="text-sm">
-                  <ClinicLink
-                    clinicName={payment.clinicName}
-                    location={payment.location}
-                    paymentsListPath={paymentsListPath}
-                  />
-                </TableCell>
-                <TableCell className="text-sm">
-                  <StaffLink
-                    staffName={payment.staffName}
-                    staff={payment.staff}
-                    paymentsListPath={paymentsListPath}
-                  />
-                </TableCell>
-                <TableCell className="text-sm">
-                  {payment.invoice != null ? (
-                    <Link
-                      className="text-primary hover:underline"
-                      to={`${invoicesBasePath}/${encodeURIComponent(payment.invoice.slug)}`}
-                    >
-                      {payment.invoice.ehrId ?? '—'}
-                    </Link>
-                  ) : (
-                    '—'
-                  )}
-                </TableCell>
-                <TableCell className="text-sm">{payment.paymentMethod ?? '—'}</TableCell>
-                <TableCell className="text-sm">
-                  {payment.transactionType != null ? (
-                    <Badge variant="outline">
-                      {formatTransactionType(payment.transactionType)}
-                    </Badge>
-                  ) : (
-                    '—'
-                  )}
-                </TableCell>
-                <TableCell className="text-right text-sm font-medium">
-                  {formatSignedBillingCents(payment.amountCents)}
-                </TableCell>
-                <TableCell className="text-right">
-                  <RawPayloadTrigger
-                    title="Payment raw payload"
-                    recordLabel={payment.chargeId ?? payment.ehrId ?? 'Payment'}
-                    recordSlug={payment.slug}
-                    rawPayloadAccess={data.rawPayloadAccess}
-                    latestCapture={payment.latestCapture}
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        {listQuery.isError ? (
+          <QueryError message="Failed to load payments." onRetry={() => void listQuery.refetch()} />
+        ) : (
+          <DataTable
+            data={rows}
+            columns={columns}
+            getRowId={(r) => r.slug}
+            accessibleName="Payments"
+            showSearch={false}
+            enableGlobalFilter={false}
+            enableColumnVisibility={false}
+            manualPagination
+            manualSorting
+            pageCount={pageCount}
+            rowCount={total}
+            pagination={pagination}
+            onPaginationChange={(updater) => {
+              const next = typeof updater === 'function' ? updater(pagination) : updater
+              setPage(next.pageIndex + 1)
+              setPageSize(next.pageSize)
+            }}
+            sorting={sorting}
+            onSortingChange={(updater) => {
+              const next = typeof updater === 'function' ? updater(sorting) : updater
+              const first = next[0]
+              setPage(1)
+              setOrder(first?.desc === false ? 'ASC' : 'DESC')
+            }}
+            pageSizeOptions={[...CDR_TABLE_PAGE_SIZE_OPTIONS]}
+            isLoading={listQuery.isLoading}
+            isFetching={listQuery.isFetching && !listQuery.isLoading}
+            emptyState={
+              <p className="text-muted-foreground text-sm">
+                No payments imported for this patient.
+              </p>
+            }
+          />
+        )}
       </CardContent>
     </Card>
   )

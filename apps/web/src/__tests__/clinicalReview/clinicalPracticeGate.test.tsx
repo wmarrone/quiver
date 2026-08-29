@@ -64,7 +64,7 @@ const server = setupServer(
   http.get(`${testApiBase}/api/cdr/patients`, ({ request }) => {
     patientListCalls += 1
     lastPatientOrgContext = request.headers.get('X-Org-Context')
-    return HttpResponse.json({ items: [], nextCursor: null })
+    return HttpResponse.json({ items: [], page: 1, pageSize: 25, total: 0 })
   }),
 )
 

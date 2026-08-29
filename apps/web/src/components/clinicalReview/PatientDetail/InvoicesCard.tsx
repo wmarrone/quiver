@@ -1,32 +1,34 @@
-import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
+import { InvoiceLineItemsExpand } from '@/components/clinicalReview/PatientDetail/InvoiceLineItemsExpand'
 import {
   formatBillingCents,
   formatBillingDate,
   formatInvoiceStatus,
   formatPaymentSource,
 } from '@/components/clinicalReview/billingFormatters'
-import type {
-  CdrPatientClinicRef,
-  CdrPatientDetailResponse,
-  CdrPatientProviderRef,
-} from '@quiver/types'
+import { QueryError } from '@/components/common/QueryError'
+import {
+  CDR_TABLE_PAGE_SIZE_OPTIONS,
+  useCdrCardListPaging,
+  useClampLocalPage,
+} from '@/hooks/useCdrListPaging'
+import { useCdrInvoices } from '@/hooks/useCdrInvoices'
+import type { CdrInvoiceListItem, CdrPatientClinicRef, CdrPatientProviderRef } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+  type PaginationState,
+  type SortingState,
+} from '@quiver/core-ui/components/data-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { ChevronDown } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 type InvoicesCardProps = {
-  data: CdrPatientDetailResponse
+  patientSlug: string
   invoicesListPath?: string
 }
 
@@ -75,199 +77,186 @@ function StaffLink({
 }
 
 export function InvoicesCard({
-  data,
+  patientSlug,
   invoicesListPath = '/clinical-review/invoices',
 }: InvoicesCardProps) {
+  const { page, setPage, pageSize, setPageSize, order, setOrder } =
+    useCdrCardListPaging(patientSlug)
   const [openSlug, setOpenSlug] = useState<string | null>(null)
-  const patientFilter = `${invoicesListPath}?patient=${encodeURIComponent(data.patient.slug)}`
+  const listQuery = useCdrInvoices({
+    patientSlug,
+    page,
+    limit: pageSize,
+    sort: 'issuedAt',
+    order,
+  })
+  useClampLocalPage(page, pageSize, listQuery.data?.total, setPage)
+  const rows = listQuery.data?.items ?? []
+  const total = listQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const patientFilter = `${invoicesListPath}?patient=${encodeURIComponent(patientSlug)}`
+
+  const columns = useMemo((): ColumnDef<CdrInvoiceListItem>[] => {
+    return [
+      {
+        id: 'expand',
+        enableSorting: false,
+        header: () => <span className="sr-only">Expand</span>,
+        cell: ({ row }) => {
+          const expanded = openSlug === row.original.slug
+          return (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              aria-expanded={expanded}
+              aria-label={expanded ? 'Collapse line items' : 'Expand line items'}
+              onClick={() => setOpenSlug(expanded ? null : row.original.slug)}
+            >
+              <ChevronDown
+                className={`size-4 transition-transform ${expanded ? 'rotate-180' : ''}`}
+              />
+            </Button>
+          )
+        },
+        meta: { label: 'Expand' },
+      },
+      {
+        id: 'issuedAt',
+        accessorKey: 'issuedAt',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Service date" />,
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-xs">
+            {formatBillingDate(row.original.issuedAt)}
+          </span>
+        ),
+        meta: { label: 'Service date' },
+      },
+      {
+        id: 'location',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Location" />,
+        cell: ({ row }) => (
+          <ClinicLink
+            clinicName={row.original.clinicName}
+            location={row.original.location}
+            invoicesListPath={invoicesListPath}
+          />
+        ),
+        meta: { label: 'Location' },
+      },
+      {
+        id: 'staff',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Staff" />,
+        cell: ({ row }) => (
+          <StaffLink
+            staffName={row.original.staffName}
+            staff={row.original.staff}
+            invoicesListPath={invoicesListPath}
+          />
+        ),
+        meta: { label: 'Staff' },
+      },
+      {
+        id: 'payment',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
+        cell: ({ row }) =>
+          formatPaymentSource(row.original.paymentSourceName, row.original.paymentSource),
+        meta: { label: 'Payment' },
+      },
+      {
+        id: 'status',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+        cell: ({ row }) =>
+          row.original.status != null ? (
+            <Badge variant="outline">{formatInvoiceStatus(row.original.status)}</Badge>
+          ) : (
+            '—'
+          ),
+        meta: { label: 'Status' },
+      },
+      {
+        id: 'lines',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Lines" />,
+        cell: ({ row }) => <span className="text-sm">{row.original.lineItemCount}</span>,
+        meta: { label: 'Lines' },
+      },
+      {
+        id: 'total',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
+        cell: ({ row }) => (
+          <Link
+            className="text-primary hover:underline"
+            to={`${invoicesListPath}/${encodeURIComponent(row.original.slug)}`}
+          >
+            {formatBillingCents(row.original.totalAmountCents)}
+          </Link>
+        ),
+        meta: { label: 'Total' },
+      },
+    ]
+  }, [invoicesListPath, openSlug])
+
+  const pagination: PaginationState = { pageIndex: page - 1, pageSize }
+  const sorting: SortingState = [{ id: 'issuedAt', desc: order === 'DESC' }]
 
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>Invoices</CardTitle>
-        {data.invoices.length > 0 ? (
+        {total > 0 ? (
           <Link className="text-primary text-sm hover:underline" to={patientFilter}>
             View all invoices
           </Link>
         ) : null}
       </CardHeader>
       <CardContent>
-        {data.invoices.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No invoices on file.</p>
+        {listQuery.isError ? (
+          <QueryError message="Failed to load invoices." onRetry={() => void listQuery.refetch()} />
         ) : (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-8" />
-                  <TableHead>Service date</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Staff</TableHead>
-                  <TableHead>Payment</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Lines</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="w-[7rem] text-right">Source</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.invoices.map((invoice) => {
-                  const expanded = openSlug === invoice.slug
-                  const detailPath = `${invoicesListPath}/${encodeURIComponent(invoice.slug)}`
-                  return (
-                    <Fragment key={invoice.slug}>
-                      <TableRow>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7"
-                            aria-expanded={expanded}
-                            onClick={() => setOpenSlug(expanded ? null : invoice.slug)}
-                          >
-                            <ChevronDown
-                              className={`size-4 transition-transform ${expanded ? 'rotate-180' : ''}`}
-                            />
-                          </Button>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-xs">
-                          {formatBillingDate(invoice.issuedAt)}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          <ClinicLink
-                            clinicName={invoice.clinicName}
-                            location={invoice.location}
-                            invoicesListPath={invoicesListPath}
-                          />
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          <StaffLink
-                            staffName={invoice.staffName}
-                            staff={invoice.staff}
-                            invoicesListPath={invoicesListPath}
-                          />
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          {formatPaymentSource(invoice.paymentSourceName, invoice.paymentSource)}
-                        </TableCell>
-                        <TableCell>
-                          {invoice.status != null ? (
-                            <Badge variant="outline">{formatInvoiceStatus(invoice.status)}</Badge>
-                          ) : (
-                            '—'
-                          )}
-                        </TableCell>
-                        <TableCell className="text-sm">{invoice.lineItems.length}</TableCell>
-                        <TableCell className="text-right text-sm">
-                          <Link className="text-primary hover:underline" to={detailPath}>
-                            {formatBillingCents(invoice.totalAmountCents)}
-                          </Link>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <RawPayloadTrigger
-                            title="Invoice raw payload"
-                            recordLabel={invoice.ehrId ?? 'Invoice'}
-                            recordSlug={invoice.slug}
-                            rawPayloadAccess={data.rawPayloadAccess}
-                            latestCapture={invoice.latestCapture}
-                          />
-                        </TableCell>
-                      </TableRow>
-                      {expanded ? (
-                        <TableRow
-                          key={`${invoice.slug}-lines`}
-                          className="bg-muted/30 hover:bg-muted/30"
-                        >
-                          <TableCell colSpan={9} className="p-0">
-                            <div className="px-4 py-3">
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>CPT</TableHead>
-                                    <TableHead>Item</TableHead>
-                                    <TableHead>Qty</TableHead>
-                                    <TableHead>Serial</TableHead>
-                                    <TableHead>Tier</TableHead>
-                                    <TableHead>Referral</TableHead>
-                                    <TableHead>Sub-referral</TableHead>
-                                    <TableHead>Delivered</TableHead>
-                                    <TableHead>Returned</TableHead>
-                                    <TableHead>Exchanged</TableHead>
-                                    <TableHead className="text-right">Unit</TableHead>
-                                    <TableHead className="text-right">Tax</TableHead>
-                                    <TableHead className="text-right">Cost</TableHead>
-                                    <TableHead className="text-right">Paid</TableHead>
-                                    <TableHead className="text-right">Line total</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {invoice.lineItems.map((line) => (
-                                    <TableRow key={line.slug}>
-                                      <TableCell className="font-mono text-xs">
-                                        {line.cptCode ?? '—'}
-                                      </TableCell>
-                                      <TableCell className="text-sm">
-                                        {line.description ?? '—'}
-                                      </TableCell>
-                                      <TableCell className="text-sm">
-                                        {line.quantity ?? '—'}
-                                      </TableCell>
-                                      <TableCell className="font-mono text-xs">
-                                        {line.serialNumber ?? '—'}
-                                      </TableCell>
-                                      <TableCell className="text-sm">{line.tier ?? '—'}</TableCell>
-                                      <TableCell className="text-sm">
-                                        {line.referralSource ?? '—'}
-                                      </TableCell>
-                                      <TableCell className="text-sm">
-                                        {line.subReferralSource ?? '—'}
-                                      </TableCell>
-                                      <TableCell className="whitespace-nowrap text-xs">
-                                        {formatBillingDate(line.deliveredAt)}
-                                      </TableCell>
-                                      <TableCell className="whitespace-nowrap text-xs">
-                                        {formatBillingDate(line.returnedAt)}
-                                      </TableCell>
-                                      <TableCell className="whitespace-nowrap text-xs">
-                                        {formatBillingDate(line.exchangedAt)}
-                                      </TableCell>
-                                      <TableCell className="text-right text-sm">
-                                        {formatBillingCents(line.unitAmountCents)}
-                                      </TableCell>
-                                      <TableCell className="text-right text-sm">
-                                        {formatBillingCents(line.lineTaxCents)}
-                                      </TableCell>
-                                      <TableCell className="text-right text-sm">
-                                        {formatBillingCents(line.costCents)}
-                                      </TableCell>
-                                      <TableCell className="text-right text-sm">
-                                        {formatBillingCents(line.lineAmountPaidCents)}
-                                      </TableCell>
-                                      <TableCell className="text-right text-sm">
-                                        {formatBillingCents(line.totalAmountCents)}
-                                      </TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ) : null}
-                    </Fragment>
-                  )
-                })}
-              </TableBody>
-            </Table>
-            {data.invoices.length >= 50 ? (
-              <p className="text-muted-foreground mt-3 text-xs">
-                Showing 50 most recent invoices.{' '}
-                <Link className="text-primary hover:underline" to={patientFilter}>
-                  View all
-                </Link>
-              </p>
-            ) : null}
-          </>
+          <DataTable
+            data={rows}
+            columns={columns}
+            getRowId={(r) => r.slug}
+            accessibleName="Invoices"
+            showSearch={false}
+            enableGlobalFilter={false}
+            enableColumnVisibility={false}
+            manualPagination
+            manualSorting
+            pageCount={pageCount}
+            rowCount={total}
+            pagination={pagination}
+            onPaginationChange={(updater) => {
+              const next = typeof updater === 'function' ? updater(pagination) : updater
+              setPage(next.pageIndex + 1)
+              setPageSize(next.pageSize)
+            }}
+            sorting={sorting}
+            onSortingChange={(updater) => {
+              const next = typeof updater === 'function' ? updater(sorting) : updater
+              const first = next[0]
+              setPage(1)
+              setOrder(first?.desc === false ? 'ASC' : 'DESC')
+            }}
+            pageSizeOptions={[...CDR_TABLE_PAGE_SIZE_OPTIONS]}
+            isLoading={listQuery.isLoading}
+            isFetching={listQuery.isFetching && !listQuery.isLoading}
+            emptyState={<p className="text-muted-foreground text-sm">No invoices on file.</p>}
+            renderSubRow={(invoice) =>
+              openSlug === invoice.slug ? (
+                <InvoiceLineItemsExpand
+                  invoiceSlug={invoice.slug}
+                  lineItemsListPath={invoicesListPath.replace(/\/invoices\/?$/, '/line-items')}
+                />
+              ) : null
+            }
+          />
         )}
       </CardContent>
     </Card>

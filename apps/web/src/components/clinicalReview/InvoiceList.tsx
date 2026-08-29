@@ -4,23 +4,31 @@ import {
   formatInvoiceStatus,
   formatPaymentSource,
 } from '@/components/clinicalReview/billingFormatters'
-import { CursorListFooter } from '@/components/common/CursorListFooter'
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
-import { useCdrInvoices } from '@/hooks/useCdrInvoices'
-import type { CdrPatientClinicRef, CdrPatientProviderRef } from '@quiver/types'
-import { Badge } from '@quiver/core-ui/components/ui/badge'
-import { Input } from '@quiver/core-ui/components/ui/input'
-import { Label } from '@quiver/core-ui/components/ui/label'
-import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
+  CDR_TABLE_PAGE_SIZE_OPTIONS,
+  useCdrListPaging,
+  useClampCdrPageToTotal,
+  useResetCdrPageWhenFiltersChange,
+} from '@/hooks/useCdrListPaging'
+import { useCdrInvoices } from '@/hooks/useCdrInvoices'
+import type {
+  CdrInvoiceListItem,
+  CdrInvoiceListSortKey,
+  CdrPatientClinicRef,
+  CdrPatientProviderRef,
+  ListSortOrder,
+} from '@quiver/types'
+import { CDR_INVOICE_LIST_SORT_KEYS, CDR_LIST_MIN_SEARCH_LENGTH } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+  type PaginationState,
+  type SortingState,
+} from '@quiver/core-ui/components/data-table'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { FileText } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
@@ -84,12 +92,17 @@ function StaffCell({
   return <span>{staffName ?? '—'}</span>
 }
 
+function isInvoiceSort(value: string): value is CdrInvoiceListSortKey {
+  return (CDR_INVOICE_LIST_SORT_KEYS as readonly string[]).includes(value)
+}
+
 export function InvoiceList({ basePath = '/clinical-review', contextLabel }: InvoiceListProps) {
   const invoicesBase = `${basePath}/invoices`
   const [searchParams] = useSearchParams()
   const patientFilter = searchParams.get('patient') ?? undefined
   const locationFilter = searchParams.get('location') ?? undefined
   const staffFilter = searchParams.get('staff') ?? undefined
+  const { paging, setPaging } = useCdrListPaging({ sort: 'issuedAt', order: 'DESC' })
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -99,30 +112,137 @@ export function InvoiceList({ basePath = '/clinical-review', contextLabel }: Inv
     return () => clearTimeout(t)
   }, [search])
 
+  useResetCdrPageWhenFiltersChange(setPaging, {
+    debouncedSearch,
+    patientFilter,
+    locationFilter,
+    staffFilter,
+  })
+
+  const q = debouncedSearch.length >= CDR_LIST_MIN_SEARCH_LENGTH ? debouncedSearch : undefined
+  const sort = isInvoiceSort(paging.sort) ? paging.sort : 'issuedAt'
+
   const listQuery = useCdrInvoices({
-    q: debouncedSearch.length > 0 ? debouncedSearch : undefined,
+    q,
     patientSlug: patientFilter,
     locationSlug: locationFilter,
     staffSlug: staffFilter,
-    limit: 50,
+    page: paging.page,
+    limit: paging.pageSize,
+    sort,
+    order: paging.order,
   })
 
-  const rows = useMemo(() => listQuery.data?.pages.flatMap((p) => p.items) ?? [], [listQuery.data])
-
+  const rows = listQuery.data?.items ?? []
+  const total = listQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / paging.pageSize))
+  useClampCdrPageToTotal(paging, setPaging, listQuery.data?.total)
   const filtersActive =
-    debouncedSearch.length > 0 ||
+    (q != null && q.length > 0) ||
     patientFilter != null ||
     locationFilter != null ||
     staffFilter != null
 
-  if (listQuery.isLoading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    )
-  }
+  const columns = useMemo((): ColumnDef<CdrInvoiceListItem>[] => {
+    return [
+      {
+        id: 'patient',
+        enableSorting: false,
+        accessorFn: (row) => displayPatientName(row.patient),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Patient" />,
+        cell: ({ row }) => (
+          <Link
+            className="text-primary font-medium hover:underline"
+            to={`${basePath}/${encodeURIComponent(row.original.patient.slug)}`}
+          >
+            {displayPatientName(row.original.patient)}
+          </Link>
+        ),
+        meta: { label: 'Patient' },
+      },
+      {
+        id: 'issuedAt',
+        accessorKey: 'issuedAt',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Service date" />,
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-xs">
+            {formatBillingDate(row.original.issuedAt)}
+          </span>
+        ),
+        meta: { label: 'Service date' },
+      },
+      {
+        id: 'location',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Location" />,
+        cell: ({ row }) => (
+          <ClinicCell
+            clinicName={row.original.clinicName}
+            location={row.original.location}
+            invoicesBase={invoicesBase}
+          />
+        ),
+        meta: { label: 'Location' },
+      },
+      {
+        id: 'staff',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Staff" />,
+        cell: ({ row }) => (
+          <StaffCell
+            staffName={row.original.staffName}
+            staff={row.original.staff}
+            invoicesBase={invoicesBase}
+          />
+        ),
+        meta: { label: 'Staff' },
+      },
+      {
+        id: 'payment',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
+        cell: ({ row }) =>
+          formatPaymentSource(row.original.paymentSourceName, row.original.paymentSource),
+        meta: { label: 'Payment' },
+      },
+      {
+        id: 'status',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+        cell: ({ row }) =>
+          row.original.status != null ? (
+            <Badge variant="outline">{formatInvoiceStatus(row.original.status)}</Badge>
+          ) : (
+            '—'
+          ),
+        meta: { label: 'Status' },
+      },
+      {
+        id: 'lines',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Lines" />,
+        cell: ({ row }) => row.original.lineItemCount,
+        meta: { label: 'Lines' },
+      },
+      {
+        id: 'total',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
+        cell: ({ row }) => (
+          <Link
+            className="text-primary hover:underline"
+            to={`${invoicesBase}/${encodeURIComponent(row.original.slug)}`}
+          >
+            {formatBillingCents(row.original.totalAmountCents)}
+          </Link>
+        ),
+        meta: { label: 'Total' },
+      },
+    ]
+  }, [basePath, invoicesBase])
+
+  const pagination: PaginationState = { pageIndex: paging.page - 1, pageSize: paging.pageSize }
+  const sorting: SortingState = [{ id: sort, desc: paging.order === 'DESC' }]
 
   if (listQuery.isError) {
     return (
@@ -151,102 +271,54 @@ export function InvoiceList({ basePath = '/clinical-review', contextLabel }: Inv
         ) : null}
       </div>
 
-      <div className="space-y-2 sm:max-w-md">
-        <Label htmlFor="invoice-search">Search</Label>
-        <Input
-          id="invoice-search"
-          placeholder="Patient, invoice id, location, staff…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </div>
-
-      {rows.length === 0 ? (
-        <EmptyState
-          icon={FileText}
-          noFilterMatches={filtersActive}
-          title={filtersActive ? 'No invoices match' : 'No invoices yet'}
-          description={
-            filtersActive
-              ? 'Try changing search or clearing filters.'
-              : 'Import a Suno Line Items CSV from org admin first.'
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.slug}
+        accessibleName="Invoices"
+        searchPlaceholder="Patient, invoice id, location, staff…"
+        globalFilter={search}
+        onGlobalFilterChange={setSearch}
+        manualFiltering
+        manualPagination
+        manualSorting
+        pageCount={pageCount}
+        rowCount={total}
+        pagination={pagination}
+        onPaginationChange={(updater) => {
+          const next = typeof updater === 'function' ? updater(pagination) : updater
+          setPaging({ page: next.pageIndex + 1, pageSize: next.pageSize })
+        }}
+        sorting={sorting}
+        onSortingChange={(updater) => {
+          const next = typeof updater === 'function' ? updater(sorting) : updater
+          const first = next[0]
+          if (first == null || !isInvoiceSort(first.id)) {
+            setPaging({ page: 1, sort: 'issuedAt', order: 'DESC' })
+            return
           }
-        />
-      ) : (
-        <>
-          <Table accessibleName="Invoices">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Patient</TableHead>
-                <TableHead>Service date</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Staff</TableHead>
-                <TableHead>Payment</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Lines</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.slug}>
-                  <TableCell>
-                    <Link
-                      className="text-primary font-medium hover:underline"
-                      to={`${basePath}/${encodeURIComponent(row.patient.slug)}`}
-                    >
-                      {displayPatientName(row.patient)}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-xs">
-                    {formatBillingDate(row.issuedAt)}
-                  </TableCell>
-                  <TableCell>
-                    <ClinicCell
-                      clinicName={row.clinicName}
-                      location={row.location}
-                      invoicesBase={invoicesBase}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <StaffCell
-                      staffName={row.staffName}
-                      staff={row.staff}
-                      invoicesBase={invoicesBase}
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    {formatPaymentSource(row.paymentSourceName, row.paymentSource)}
-                  </TableCell>
-                  <TableCell>
-                    {row.status != null ? (
-                      <Badge variant="outline">{formatInvoiceStatus(row.status)}</Badge>
-                    ) : (
-                      '—'
-                    )}
-                  </TableCell>
-                  <TableCell>{row.lineItemCount}</TableCell>
-                  <TableCell className="text-right text-sm">
-                    <Link
-                      className="text-primary hover:underline"
-                      to={`${invoicesBase}/${encodeURIComponent(row.slug)}`}
-                    >
-                      {formatBillingCents(row.totalAmountCents)}
-                    </Link>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <CursorListFooter
-            shownCount={rows.length}
-            hasMore={listQuery.hasNextPage === true}
-            isFetchingMore={listQuery.isFetchingNextPage}
-            onLoadMore={() => void listQuery.fetchNextPage()}
-            noun="invoices"
+          setPaging({
+            page: 1,
+            sort: first.id,
+            order: (first.desc ? 'DESC' : 'ASC') as ListSortOrder,
+          })
+        }}
+        pageSizeOptions={[...CDR_TABLE_PAGE_SIZE_OPTIONS]}
+        isLoading={listQuery.isLoading}
+        isFetching={listQuery.isFetching && !listQuery.isLoading}
+        emptyState={
+          <EmptyState
+            icon={FileText}
+            noFilterMatches={filtersActive}
+            title={filtersActive ? 'No invoices match' : 'No invoices yet'}
+            description={
+              filtersActive
+                ? 'Try changing search or clearing filters.'
+                : 'Import a Suno Line Items CSV from org admin first.'
+            }
           />
-        </>
-      )}
+        }
+      />
     </div>
   )
 }

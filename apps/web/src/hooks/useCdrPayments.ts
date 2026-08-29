@@ -1,4 +1,5 @@
 import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
+import { keepPreviousPageIfFiltersMatch } from '@/hooks/useCdrListPaging'
 import {
   useClinicalPhiQueryEnabled,
   useClinicalPracticeKey,
@@ -6,27 +7,36 @@ import {
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { CdrPaymentsListQuery } from '@quiver/api-client'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 
-type CdrPaymentsInfiniteQuery = Omit<CdrPaymentsListQuery, 'cursor'>
+const PAYMENT_FILTER_KEYS = [
+  'q',
+  'limit',
+  'sort',
+  'order',
+  'patientSlug',
+  'invoiceSlug',
+  'lineItemSlug',
+  'locationSlug',
+  'staffSlug',
+  'transactionType',
+  'includeDeactivated',
+] as const
 
-/** Forward-only cursor list via `nextCursor` (no total / offset). */
-export function useCdrPayments(query: CdrPaymentsInfiniteQuery) {
+export function useCdrPayments(query: CdrPaymentsListQuery) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
   const phiEnabled = useClinicalPhiQueryEnabled()
   const practiceKey = useClinicalPracticeKey()
-  return useInfiniteQuery({
-    queryKey: ['cdrPayments', { ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey }],
-    queryFn: ({ pageParam }) =>
-      client.cdr.listPayments(
-        { ...query, ...(pageParam != null ? { cursor: pageParam } : {}) },
-        xOrgContext,
-      ),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  return useQuery({
+    queryKey: [
+      'cdrPayments',
+      { ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey },
+    ],
+    queryFn: () => client.cdr.listPayments(query, xOrgContext),
     enabled: phiEnabled,
+    placeholderData: keepPreviousPageIfFiltersMatch(query, PAYMENT_FILTER_KEYS),
   })
 }
 
