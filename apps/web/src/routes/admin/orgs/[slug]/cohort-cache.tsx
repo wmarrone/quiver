@@ -1,4 +1,5 @@
 import { RptPatientCohortRefreshCard } from '@/components/reporting/RptPatientCohortRefreshCard'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useOrg } from '@/hooks/useOrg'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { OrgDetailSectionHeader } from './OrgDetailSectionHeader'
@@ -23,7 +24,7 @@ export default function AdminOrgCohortCacheRoute() {
         <>
           <OrgDetailSectionHeader
             orgSlug={org.slug}
-            orgName={org.name}
+            orgName={formatOrgNameWithEhrBinding(org)}
             section="Patient cohort cache"
           />
           <RptPatientCohortRefreshCard />

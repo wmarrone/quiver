@@ -1,7 +1,7 @@
 import { canAccessFeature } from '@/lib/featureAccess'
 import type { NavGroup, NavMainItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse } from '@quiver/types'
-import { ORG_TYPE_BY_CODE } from '@quiver/types'
+import { ORG_TYPE_BY_CODE, truncateOrgNameWithEhrBinding } from '@quiver/types'
 import {
   Calendar,
   CircleDollarSign,
@@ -26,6 +26,8 @@ export type BuildOrgDetailNavOptions = {
   orgSlug: string
   orgName: string
   orgType: number | undefined
+  ehrSystem?: number | null
+  ehrPracticeId?: string | null
   /** Practice-group Network (`is_practice_group`); units live on this org. */
   isPracticeGroup?: boolean
   features: string[]
@@ -34,14 +36,6 @@ export type BuildOrgDetailNavOptions = {
 function isPracticeOrg(orgType: number | undefined): boolean {
   const key = orgType != null ? ORG_TYPE_BY_CODE.get(orgType)?.key : undefined
   return key === 'aud_practice' || key === 'ent_practice'
-}
-
-function truncateLabel(name: string, max = 28): string {
-  const trimmed = name.trim()
-  if (trimmed.length <= max) {
-    return trimmed
-  }
-  return `${trimmed.slice(0, max - 1)}…`
 }
 
 function basePath(orgSlug: string): string {
@@ -64,13 +58,18 @@ export function orgDetailNavHasVcpPlans(groups: NavGroup[]): boolean {
  * platform operator is inside `/admin/orgs/:slug`.
  */
 export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
-  const { orgSlug, orgName, orgType, isPracticeGroup = false, features } = opts
+  const { orgSlug, orgName, orgType, ehrSystem, ehrPracticeId, isPracticeGroup = false, features } =
+    opts
   const base = basePath(orgSlug)
   const practice = isPracticeOrg(orgType)
   const ac: FeatureAccessResponse = { features }
+  const navOrgName = orgName.trim().length > 0 ? orgName : 'Organization'
 
   const overviewGroup: NavGroup = {
-    label: truncateLabel(orgName.length > 0 ? orgName : 'Organization'),
+    label: truncateOrgNameWithEhrBinding(
+      { name: navOrgName, ehrSystem, ehrPracticeId },
+      28,
+    ),
     surface: 'org-context',
     items: [
       {

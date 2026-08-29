@@ -30,6 +30,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@quiver/core-ui/components/ui/breadcrumb'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useMemo, useRef, type RefObject } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -144,14 +145,14 @@ export default function OperationalPracticeDetailRoute() {
             </BreadcrumbItem>
             <BreadcrumbSeparator />
             <BreadcrumbItem>
-              <BreadcrumbPage>{practice.name}</BreadcrumbPage>
+              <BreadcrumbPage>{formatOrgNameWithEhrBinding(practice)}</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
       ) : null}
 
       <div data-slug={practice.orgSlug}>
-        <h1 className="text-2xl font-semibold tracking-tight">{practice.name}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{formatOrgNameWithEhrBinding(practice)}</h1>
       </div>
 
       <OpsMetricStrip signals={signals} loading={loading} />

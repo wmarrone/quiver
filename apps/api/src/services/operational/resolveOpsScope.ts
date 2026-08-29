@@ -19,6 +19,19 @@ export type OpsScopeOrg = {
   slug: string
   name: string
   type: number
+  ehrSystem: number | null
+  ehrPracticeId: string | null
+}
+
+function toOpsScopeOrg(o: Org): OpsScopeOrg {
+  return {
+    id: o.id,
+    slug: o.slug,
+    name: o.name,
+    type: o.type,
+    ehrSystem: o.ehrSystem,
+    ehrPracticeId: o.ehrPracticeId,
+  }
 }
 
 export type OpsScopeResolution = {
@@ -81,12 +94,7 @@ export async function resolveOpsScope(
     return null
   }
 
-  const selfOrg: OpsScopeOrg = {
-    id: self.id,
-    slug: self.slug,
-    name: self.name,
-    type: self.type,
-  }
+  const selfOrg = toOpsScopeOrg(self)
 
   const practicesById = new Map<number, OpsScopeOrg>()
   for (const p of await collectDownwardPractices(db, effectiveOrgId, 0)) {
@@ -168,22 +176,12 @@ async function collectSupportServiceCoverage(
     }
 
     if (isPracticeOrgTypeCode(next.type)) {
-      practicesById.set(next.id, {
-        id: next.id,
-        slug: next.slug,
-        name: next.name,
-        type: next.type,
-      })
+      practicesById.set(next.id, toOpsScopeOrg(next))
       continue
     }
 
     if (next.type === NETWORK_ORG_TYPE) {
-      coverageById.set(next.id, {
-        id: next.id,
-        slug: next.slug,
-        name: next.name,
-        type: next.type,
-      })
+      coverageById.set(next.id, toOpsScopeOrg(next))
       for (const p of await collectDownwardPractices(db, next.id, 1)) {
         practicesById.set(p.id, p)
       }
@@ -235,12 +233,7 @@ async function collectDownwardPractices(
       }
 
       if (isPracticeOrgTypeCode(next.type)) {
-        practicesById.set(next.id, {
-          id: next.id,
-          slug: next.slug,
-          name: next.name,
-          type: next.type,
-        })
+        practicesById.set(next.id, toOpsScopeOrg(next))
         // Practices are leaves for IWMS portfolio purposes; do not traverse further.
         continue
       }

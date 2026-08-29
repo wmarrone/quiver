@@ -18,6 +18,8 @@ export type UserOrgMembershipSummary = {
   orgType: number
   isAdmin: boolean
   isProvider: boolean
+  ehrSystem: number | null
+  ehrPracticeId: string | null
 }
 
 export function sessionActiveOrgId(req: Express.Request): number | undefined {
@@ -50,6 +52,8 @@ export async function listActiveMembershipsForUser(
       'o.slug AS orgSlug',
       'o.name AS orgName',
       'o.type AS orgType',
+      'o.ehrSystem AS ehrSystem',
+      'o.ehrPracticeId AS ehrPracticeId',
     ])
     .where('m.userId = :userId', { userId })
     .andWhere('m.deactivatedAt IS NULL')
@@ -61,6 +65,8 @@ export async function listActiveMembershipsForUser(
       orgType: number
       isAdmin: number | boolean
       isProvider: number | boolean
+      ehrSystem: number | null
+      ehrPracticeId: string | null
     }>()
 
   return rows.map((r) => ({
@@ -70,6 +76,8 @@ export async function listActiveMembershipsForUser(
     orgType: r.orgType,
     isAdmin: Boolean(r.isAdmin),
     isProvider: Boolean(r.isProvider),
+    ehrSystem: r.ehrSystem ?? null,
+    ehrPracticeId: r.ehrPracticeId ?? null,
   }))
 }
 

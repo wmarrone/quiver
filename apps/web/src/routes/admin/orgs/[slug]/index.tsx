@@ -8,7 +8,7 @@ import type { RelationshipCreationPreset } from '@/components/admin/orgs/relatio
 import { useOrg } from '@/hooks/useOrg'
 import { useOrgRelationships } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { OrgCreationScenarioId } from '@quiver/types'
+import { formatOrgNameWithEhrBinding, type OrgCreationScenarioId } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
@@ -61,7 +61,7 @@ export default function AdminOrgOverviewRoute() {
 
   return (
     <>
-      <OrgDetailSectionHeader orgSlug={org.slug} orgName={org.name} />
+      <OrgDetailSectionHeader orgSlug={org.slug} orgName={formatOrgNameWithEhrBinding(org)} />
       <OrgOverviewPanel
         org={org}
         showHipaaBaBadge={showBa}

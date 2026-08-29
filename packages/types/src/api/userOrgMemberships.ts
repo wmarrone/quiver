@@ -26,6 +26,10 @@ export type MyOrgMembershipResponse = {
   orgType: number
   isAdmin: boolean
   isProvider: boolean
+  /** `EHR_SYSTEMS` code when this org is bound to an EHR instance; otherwise null. */
+  ehrSystem: number | null
+  /** Vendor practice / tenant id; null when unset. */
+  ehrPracticeId: string | null
 }
 
 export type MyOrgsResponse = {

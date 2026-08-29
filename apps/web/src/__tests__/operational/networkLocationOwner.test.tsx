@@ -23,6 +23,8 @@ const server = setupServer(
         orgId: 20,
         ownerOrgSlug: 'hub',
         ownerName: 'Hub Clinic',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         name: (postBody as { name: string }).name,
         type: 'physical',
         addressLine1: null,
@@ -103,7 +105,7 @@ describe('Network portfolio location owner', () => {
     server.use(
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
-          practices: [{ orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', isSelf: false }],
+          practices: [{ orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false }],
           selfOrgId: 10,
           selfOrgSlug: 'arrow-network',
           selfName: 'Arrow Network',
@@ -136,8 +138,8 @@ describe('Network portfolio location owner', () => {
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
           practices: [
-            { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', isSelf: false },
-            { orgId: 21, orgSlug: 'spoke', name: 'Spoke Clinic', isSelf: false },
+            { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false },
+            { orgId: 21, orgSlug: 'spoke', name: 'Spoke Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false },
           ],
           selfOrgId: 10,
           selfOrgSlug: 'arrow-network',

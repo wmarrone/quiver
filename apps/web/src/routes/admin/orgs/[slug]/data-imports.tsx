@@ -1,4 +1,5 @@
 import { DataFileImportPanel } from '@/components/admin/orgs/DataFileImportPanel'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useOrg } from '@/hooks/useOrg'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { OrgDetailSectionHeader } from './OrgDetailSectionHeader'
@@ -21,7 +22,7 @@ export default function AdminOrgDataImportsRoute() {
     <PracticeOnlyGuard>
       {(org) => (
         <>
-          <OrgDetailSectionHeader orgSlug={org.slug} orgName={org.name} section="Data imports" />
+          <OrgDetailSectionHeader orgSlug={org.slug} orgName={formatOrgNameWithEhrBinding(org)} section="Data imports" />
           <DataFileImportPanel org={org} />
         </>
       )}

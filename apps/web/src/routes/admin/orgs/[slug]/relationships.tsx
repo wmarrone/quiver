@@ -11,7 +11,7 @@ import { RelationshipsPanel } from '@/components/admin/orgs/RelationshipsPanel'
 import { useOrg } from '@/hooks/useOrg'
 import { useOrgRelationships } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { OrgCreationScenarioId } from '@quiver/types'
+import { formatOrgNameWithEhrBinding, type OrgCreationScenarioId } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
@@ -66,7 +66,7 @@ export default function AdminOrgRelationshipsRoute() {
 
   return (
     <>
-      <OrgDetailSectionHeader orgSlug={org.slug} orgName={org.name} section="Relationships" />
+      <OrgDetailSectionHeader orgSlug={org.slug} orgName={formatOrgNameWithEhrBinding(org)} section="Relationships" />
 
       <Card id="org-relationships" className="scroll-mt-4">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

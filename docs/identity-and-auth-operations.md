@@ -1,6 +1,6 @@
 # Identity & Authentication — Operations & Admin Guide
 
-> Last reviewed against code: 2026-08-17
+> Last reviewed against code: 2026-08-29
 >
 > Audience: business analysts, customer-success staff, platform administrators, deployment engineers, and on-call support.
 >
@@ -65,12 +65,14 @@ When that happens, practice orgs can be grouped under a **Network** org using **
 
 The `org` row stores optional **`ehr_system`** (numeric code from `EHR_SYSTEMS` in `@quiver/types`) and **`ehr_practice_id`** (vendor tenant / practice identifier, e.g. Suno `practice.id`); see [`clinical-data-repository-architecture.md`](clinical-data-repository-architecture.md). When `ehr_practice_id` is set, `ehr_system` must be set so ingest can resolve the vendor. Platform and other non-practice org types typically leave both null.
 
+When both are set, the Organizations list shows an **EHR** column (`Suno 1333`). Practice and org **display names** — headings, breadcrumbs, the hat switcher, Select org, active-org subcopy, org-context nav, practice cards, the Clinical Review picker, and location/unit/tag “owned by” subtitles — append `(Suno 1333)` after the legal name. Edit dialogs and stored names stay the legal name.
+
 ### 2.3 Networks
 
 The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays several related roles:
 
 - **Ownership grouping** — multiple legally distinct **practice orgs** under shared governance (Portfolio to practices; Holding only when the child is also a Network of practices).
-- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Flag the wrapper Network `is_practice_group` and `is_hipaa_ce` (one legal covered entity). Leaf operating units stay on each member practice; **group units** on that Network compose leaf units across EHRs (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)).
+- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Flag the wrapper Network `is_practice_group` and `is_hipaa_ce` (one legal covered entity). Leaf operating units stay on each member practice; **group units** on that Network compose leaf units across EHRs (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)). The Organizations list (and org overview Type field) shows **Practice Group** instead of **Network** for those rows; the catalog type remains Network.
 - **Holding child for a set of practices** — only when someone needs a **home org** that reaches those practice orgs (e.g. a regional president). Do **not** create Holding children for region, brand, or prior-ownership slices **inside one practice** — use operating units (exclusive + grants) or location tags (filter-only).
 
 Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.

@@ -66,6 +66,8 @@ const hubLocation = {
   orgId: 10,
   ownerOrgSlug: 'hub',
   ownerName: 'Hub Practice',
+  ownerEhrSystem: 1,
+  ownerEhrPracticeId: '1333',
   name: 'Hub Main',
   type: 'physical',
   addressLine1: '100 Main St',
@@ -116,6 +118,8 @@ const server = setupServer(
         orgId: 10,
         ownerOrgSlug: 'hub',
         ownerName: 'Hub Practice',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         name: 'Midwest Region',
         code: 'MW',
         kind: 'leaf',
@@ -135,6 +139,8 @@ const server = setupServer(
         orgId: 10,
         ownerOrgSlug: 'hub',
         ownerName: 'Hub Practice',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         name: 'Midwest Region',
         code: 'MW',
         kind: 'leaf',
@@ -155,6 +161,8 @@ const server = setupServer(
         orgId: 10,
         ownerOrgSlug: 'hub',
         ownerName: 'Hub Practice',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         name: 'Ohio market',
         deactivatedAt: null,
         createdAt: '2025-01-01T00:00:00.000Z',
@@ -170,6 +178,8 @@ const server = setupServer(
         orgId: 10,
         ownerOrgSlug: 'hub',
         ownerName: 'Hub Practice',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         name: 'Ohio market',
         deactivatedAt: null,
         createdAt: '2025-01-01T00:00:00.000Z',
@@ -184,7 +194,7 @@ const server = setupServer(
   http.get(`${testApiBase}/api/external-credentials`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
-      practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', isSelf: false }],
+      practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', ehrSystem: null, ehrPracticeId: null, isSelf: false }],
       selfOrgId: 1,
       selfOrgSlug: 'net',
       selfName: 'Network',
@@ -484,7 +494,7 @@ describe('operational routes smoke', () => {
     server.use(
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
-          practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', isSelf: true }],
+          practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', ehrSystem: null, ehrPracticeId: null, isSelf: true }],
           selfOrgId: 10,
           selfOrgSlug: 'hub',
           selfName: 'Hub Practice',
@@ -544,10 +554,11 @@ describe('operational routes smoke', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Hub Main' })).toBeInTheDocument(),
     )
-    expect(screen.getByRole('link', { name: 'Hub Practice' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Hub Practice (Suno 1333)' })).toHaveAttribute(
       'href',
       '/operational/practices/hub',
     )
+    expect(screen.getByText(/Owned by/)).toBeInTheDocument()
     expect(screen.getByText('Facilities')).toBeInTheDocument()
     expect(screen.getByText('Contracts')).toBeInTheDocument()
     expect(screen.getByText('Licenses')).toBeInTheDocument()

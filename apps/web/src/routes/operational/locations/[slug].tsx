@@ -23,6 +23,7 @@ import {
   LOCATION_TENURE_BY_KEY,
   OPERATING_SCHEDULE_BY_KEY,
   OPERATIONAL_STATUS_BY_KEY,
+  formatOrgNameWithEhrBinding,
 } from '@quiver/types'
 import {
   Breadcrumb,
@@ -163,7 +164,11 @@ export default function OperationalLocationDetailRoute() {
               className="text-primary hover:underline"
               data-slug={loc.ownerOrgSlug}
             >
-              {loc.ownerName?.trim() || '—'}
+              {formatOrgNameWithEhrBinding({
+                name: loc.ownerName,
+                ehrSystem: loc.ownerEhrSystem,
+                ehrPracticeId: loc.ownerEhrPracticeId,
+              })}
             </Link>
           </p>
         </div>

@@ -81,4 +81,18 @@ describe('buildOrgDetailNav', () => {
     const admin = groups.find((g) => g.label === 'Administration')
     expect(admin?.items.map((i) => i.title)).not.toContain('Operating units')
   })
+
+  it('truncates a long org name but keeps the EHR practice id', () => {
+    const groups = buildOrgDetailNav({
+      orgSlug: 'acme',
+      orgName: 'Acme Hearing Center of the Midwest',
+      orgType: AUD_PRACTICE,
+      ehrSystem: 1,
+      ehrPracticeId: '1333',
+      features: [],
+    })
+    const label = groups[0]?.label ?? ''
+    expect(label.endsWith('(Suno 1333)')).toBe(true)
+    expect(label).toContain('…')
+  })
 })
