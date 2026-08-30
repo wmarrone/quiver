@@ -13,6 +13,8 @@ function loc(
     orgId: 10,
     ownerOrgSlug: 'hub',
     ownerName: 'Hub',
+    ownerEhrSystem: null,
+    ownerEhrPracticeId: null,
     name: partial.slug,
     type: 'physical',
     addressLine1: null,

@@ -6,12 +6,19 @@ import { Org } from '../../../entities/Org'
 import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import {
   releaseScheduledHarvestLock,
+  renewScheduledHarvestLock,
   runScheduledHarvestTick,
+  shouldClearPendingFullResync,
   SCHEDULED_FAILURE_PAUSE_THRESHOLD,
   SCHEDULED_HARVEST_LOCK_ID,
   tryAcquireScheduledHarvestLock,
 } from '../scheduledHarvestJob'
-import { SCHEDULED_INCREMENTAL_SOURCE_REF } from '../staleIngestRuns'
+import {
+  SCHEDULED_FULL_SOURCE_REF,
+  SCHEDULED_HARVEST_SOURCE_REFS,
+  SCHEDULED_INCREMENTAL_SOURCE_REF,
+} from '../staleIngestRuns'
+import { In } from 'typeorm'
 import { OrgIngestBusyError } from '../ingestRunRegistry'
 import type { CdrHarvestService } from '../CdrHarvestService'
 import type { PlatformSettingsService } from '../../platformSettings/PlatformSettingsService'
@@ -80,6 +87,31 @@ describe('tryAcquireScheduledHarvestLock', () => {
     expect(lockRepo.update).toHaveBeenCalledWith(
       { id: SCHEDULED_HARVEST_LOCK_ID },
       expect.objectContaining({ holder: 'tick-3' }),
+    )
+  })
+})
+
+describe('shouldClearPendingFullResync', () => {
+  it('clears only when the run is succeeded/partial and patient finished', () => {
+    expect(shouldClearPendingFullResync('succeeded', ['clinic', 'patient'])).toBe(true)
+    expect(shouldClearPendingFullResync('partial', ['clinic', 'patient', 'visit'])).toBe(true)
+    expect(shouldClearPendingFullResync('partial', ['clinic', 'ehr_user'])).toBe(false)
+    expect(shouldClearPendingFullResync('failed', ['patient'])).toBe(false)
+    expect(shouldClearPendingFullResync('interrupted', ['patient'])).toBe(false)
+  })
+})
+
+describe('renewScheduledHarvestLock', () => {
+  it('extends expiresAt only for the current holder', async () => {
+    const update = vi.fn().mockResolvedValue({ affected: 1 })
+    const ds = {
+      getRepository: () => ({ update }),
+    } as unknown as DataSource
+    const now = new Date('2026-08-23T18:00:00.000Z')
+    await renewScheduledHarvestLock(ds, 'tick-1', { now, leaseMs: 6 * 60 * 60 * 1000 })
+    expect(update).toHaveBeenCalledWith(
+      { id: SCHEDULED_HARVEST_LOCK_ID, holder: 'tick-1' },
+      { expiresAt: new Date('2026-08-24T00:00:00.000Z') },
     )
   })
 })
@@ -216,7 +248,7 @@ describe('runScheduledHarvestTick', () => {
     expect(runUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'running',
-        sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+        sourceRef: In([...SCHEDULED_HARVEST_SOURCE_REFS]),
       }),
       expect.objectContaining({ status: 'interrupted' }),
     )
@@ -259,7 +291,13 @@ describe('runScheduledHarvestTick', () => {
     const { ds, connUpdate, connections } = buildTickDs({
       lockExpiresAt: null,
       connections: [{ org: { id: 5, slug: 'due-org' } }],
-      runBySlug: { status: 'succeeded', slug: 'run-1', recordsSeen: 2, recordsWritten: 2 },
+      runBySlug: {
+        status: 'succeeded',
+        slug: 'run-1',
+        recordsSeen: 2,
+        recordsWritten: 2,
+        errorsSummary: { kinds_succeeded: ['clinic', 'patient'] },
+      },
     })
     const harvest = {
       runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-1' }),
@@ -283,6 +321,7 @@ describe('runScheduledHarvestTick', () => {
       mode: 'incremental',
       sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
       awaitCompletion: true,
+      onHeartbeat: expect.any(Function),
     })
     expect(result.results[0]?.status).toBe('succeeded')
     expect(connections[0]!.lastScheduledSuccessAt).toEqual(now)
@@ -298,8 +337,161 @@ describe('runScheduledHarvestTick', () => {
       'autoSyncPausedAt',
       'lastScheduledFinishedAt',
       'lastScheduledSuccessAt',
+      'pendingFullResyncAt',
       'scheduledFailureStreak',
     ])
+    expect(patch.pendingFullResyncAt).toBeNull()
+  })
+
+  it('runs mode=full with suno-scheduled-full when pendingFullResyncAt is set', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      lockExpiresAt: null,
+      connections: [
+        {
+          org: { id: 8, slug: 'queued-org' },
+          lastScheduledSuccessAt: new Date('2026-08-23T17:50:00.000Z'),
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+      runBySlug: {
+        status: 'succeeded',
+        slug: 'run-full',
+        errorsSummary: { kinds_succeeded: ['clinic', 'patient', 'patient_policy'] },
+      },
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-full' }),
+    } as unknown as CdrHarvestService
+
+    await runScheduledHarvestTick(
+      {
+        dataSource: ds,
+        encryptedFields: {} as never,
+        platformSettings: {
+          getAutoSyncIntervalMinutes: async () => 240,
+        } as PlatformSettingsService,
+        createHarvestService: () => harvest,
+        now: () => now,
+        holderId: 'tick-full',
+      },
+      {},
+    )
+
+    expect(harvest.runHarvest).toHaveBeenCalledWith(8, null, {
+      mode: 'full',
+      sourceRef: SCHEDULED_FULL_SOURCE_REF,
+      awaitCompletion: true,
+      onHeartbeat: expect.any(Function),
+    })
+    const [, patch] = connUpdate.mock.calls[0] as [number, Record<string, unknown>]
+    expect(patch.pendingFullResyncAt).toBeNull()
+  })
+
+  it('clears pendingFullResyncAt on partial when the patient kind finished', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      lockExpiresAt: null,
+      connections: [
+        {
+          org: { id: 8, slug: 'queued-org' },
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+      runBySlug: {
+        status: 'partial',
+        slug: 'run-partial',
+        errorsSummary: { kinds_succeeded: ['clinic', 'patient'], kind_errors: [{ kind: 'visit' }] },
+      },
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-partial' }),
+    } as unknown as CdrHarvestService
+
+    await runScheduledHarvestTick(
+      {
+        dataSource: ds,
+        encryptedFields: {} as never,
+        platformSettings: {
+          getAutoSyncIntervalMinutes: async () => 240,
+        } as PlatformSettingsService,
+        createHarvestService: () => harvest,
+        now: () => now,
+        holderId: 'tick-partial-ok',
+      },
+      {},
+    )
+
+    const [, patch] = connUpdate.mock.calls[0] as [number, Record<string, unknown>]
+    expect(patch.pendingFullResyncAt).toBeNull()
+  })
+
+  it('retains pendingFullResyncAt on partial when the patient walk did not finish', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      lockExpiresAt: null,
+      connections: [
+        {
+          org: { id: 8, slug: 'queued-org' },
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+      runBySlug: {
+        status: 'partial',
+        slug: 'run-partial-mid',
+        errorsSummary: { kinds_succeeded: ['clinic', 'ehr_user'], kind_errors: [{ kind: 'patient' }] },
+      },
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-partial-mid' }),
+    } as unknown as CdrHarvestService
+
+    await runScheduledHarvestTick(
+      {
+        dataSource: ds,
+        encryptedFields: {} as never,
+        platformSettings: {
+          getAutoSyncIntervalMinutes: async () => 240,
+        } as PlatformSettingsService,
+        createHarvestService: () => harvest,
+        now: () => now,
+        holderId: 'tick-partial-mid',
+      },
+      {},
+    )
+
+    const [, patch] = connUpdate.mock.calls[0] as [number, Record<string, unknown>]
+    expect(patch).not.toHaveProperty('pendingFullResyncAt')
+  })
+
+  it('retains pendingFullResyncAt when the scheduled full run fails', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      lockExpiresAt: null,
+      connections: [
+        {
+          org: { id: 8, slug: 'queued-org' },
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+      runBySlug: { status: 'failed', slug: 'run-fail' },
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-fail' }),
+    } as unknown as CdrHarvestService
+
+    await runScheduledHarvestTick(
+      {
+        dataSource: ds,
+        encryptedFields: {} as never,
+        platformSettings: {
+          getAutoSyncIntervalMinutes: async () => 240,
+        } as PlatformSettingsService,
+        createHarvestService: () => harvest,
+        now: () => now,
+        holderId: 'tick-fail-full',
+      },
+      {},
+    )
+
+    const [, patch] = connUpdate.mock.calls[0] as [number, Record<string, unknown>]
+    expect(patch).not.toHaveProperty('pendingFullResyncAt')
   })
 
   it('failed scheduled run stays due (no lastScheduledSuccessAt) and pauses after 3 failures', async () => {

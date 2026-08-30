@@ -15,7 +15,11 @@ import { useClientPagination } from '@/hooks/useClientPagination'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUserMembershipsNavVisibility } from '@/hooks/useUserMemberships'
-import { useUsersList } from '@/hooks/useUsers'
+import {
+  useInviteDomainsQuery,
+  useInviteUserFromEhrUserMutation,
+  useUsersList,
+} from '@/hooks/useUsers'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { ApiError } from '@quiver/api-client'
 import type { CdrEhrUserResponse, UserResponse } from '@quiver/types'
@@ -24,6 +28,12 @@ import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@quiver/core-ui/components/ui/tooltip'
 import {
   Select,
   SelectContent,
@@ -44,7 +54,7 @@ import {
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useQueryClient } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
@@ -61,8 +71,8 @@ type UserListProps = {
   contextLabel?: string
   /**
    * Organization type code for the org whose users are being managed (see `ORG_TYPES`).
-   * When set (e.g. platform admin under `/admin/orgs/:slug/users`), drives practice-only UI.
-   * When omitted, the signed-in user's home org type from session is used.
+   * On `/admin/orgs/:slug/users` this is the **effective** org and is never inferred from
+   * the operator's home session. On `/users`, when omitted, the signed-in home org type is used.
    */
   effectiveOrgTypeForUsers?: number
   /** When managing a practice-group Network (admin org context or home hat). */
@@ -145,6 +155,47 @@ function rowStatus(row: UnifiedRosterRow): 'active' | 'deactivated' {
   return quiverDeactivated || ehrDeactivated ? 'deactivated' : 'active'
 }
 
+const AUTH_DOMAIN_REQUIRED =
+  'Sign-in for this organization isn’t set up yet. A Quiver platform administrator needs to add an active auth domain before you can invite users.'
+
+function emailDomainOf(email: string): string | null {
+  const i = email.lastIndexOf('@')
+  if (i <= 0 || i === email.length - 1) {
+    return null
+  }
+  return email.slice(i + 1).toLowerCase()
+}
+
+function isDomainNotAllowed(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 422 &&
+    (err.type === '/problems/domain-not-allowed' || err.type.includes('domain-not-allowed'))
+  )
+}
+
+function InviteDisabledReason({
+  reason,
+  children,
+}: {
+  reason: string | null
+  children: ReactNode
+}) {
+  if (reason == null) {
+    return <>{children}</>
+  }
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">{children}</span>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-xs">{reason}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
 function UserMembershipsNavButton({ user, href }: { user: UserResponse; href: string }) {
   const { visible } = useUserMembershipsNavVisibility(user.slug, user.email ?? undefined)
   if (!visible) {
@@ -175,16 +226,33 @@ export function UserList({
   const [editRow, setEditRow] = useState<UnifiedRosterRow | null>(null)
   const [deactivateUser, setDeactivateUser] = useState<UserResponse | null>(null)
   const [impersonatePendingId, setImpersonatePendingId] = useState<number | null>(null)
+  const [invitingSlug, setInvitingSlug] = useState<string | null>(null)
 
   const client = useApiClient()
   const qc = useQueryClient()
   const { data: session } = useSessionQuery()
-  const effectiveOrgType = effectiveOrgTypeForUsers ?? session?.principal.orgType ?? undefined
+  const inviteDomainsQuery = useInviteDomainsQuery()
+  const inviteFromEhrMut = useInviteUserFromEhrUserMutation()
+  const onAdminOrgUsers = orgSlugFromRoute != null
+  const effectiveOrgType = onAdminOrgUsers
+    ? effectiveOrgTypeForUsers
+    : (effectiveOrgTypeForUsers ?? session?.principal.orgType ?? undefined)
+  const orgTypePending = onAdminOrgUsers && effectiveOrgTypeForUsers === undefined
   const practiceOrg = effectiveOrgType !== undefined && isPracticeOrgTypeCode(effectiveOrgType)
+  const isPlatformEffective = effectiveOrgType === PLATFORM_ORG_TYPE_CODE
+  const inviteDomains = inviteDomainsQuery.data?.domains ?? []
+  const hasInviteDomains = inviteDomains.length > 0
+  const canInviteUsers = isPlatformEffective || hasInviteDomains
+  const showAddUserButton = isPlatformEffective || hasInviteDomains
+  const showAuthDomainNotice =
+    !orgTypePending && !isPlatformEffective && inviteDomainsQuery.isSuccess && !hasInviteDomains
+  const inviteDomainSet = useMemo(
+    () => new Set(inviteDomains.map((d) => d.domain.toLowerCase())),
+    [inviteDomains],
+  )
+  const showOperator = isOperatorSession(session?.principal, session?.impersonation ?? null)
   const showNonclinicalGrants =
-    practiceOrg ||
-    isPracticeGroupForUsers ||
-    session?.principal.isPracticeGroup === true
+    practiceOrg || isPracticeGroupForUsers || session?.principal.isPracticeGroup === true
 
   const listQuery = useUsersList({
     includeDeactivated: showDeactivated,
@@ -205,8 +273,50 @@ export function UserList({
     return m
   }, [locationsQuery.data])
 
-  const showImpersonate =
-    showOperatorImpersonate && isOperatorSession(session?.principal, session?.impersonation ?? null)
+  const showImpersonate = showOperatorImpersonate && showOperator
+
+  function inviteDisabledReason(row: UnifiedRosterRow): string | null {
+    if (row.kind !== 'ehr_only' || row.ehrUser == null) {
+      return null
+    }
+    if (row.email == null || row.email.trim().length === 0) {
+      return 'EHR record has no email'
+    }
+    if (!canInviteUsers) {
+      return AUTH_DOMAIN_REQUIRED
+    }
+    const domain = emailDomainOf(row.email)
+    if (domain == null || !inviteDomainSet.has(domain)) {
+      return 'This email’s domain is not configured for this organization.'
+    }
+    if (invitingSlug != null && invitingSlug !== row.ehrUser.slug) {
+      return 'An invite is already in progress.'
+    }
+    return null
+  }
+
+  async function inviteFromEhrRow(row: UnifiedRosterRow) {
+    if (row.ehrUser == null || invitingSlug != null) {
+      return
+    }
+    setInvitingSlug(row.ehrUser.slug)
+    try {
+      await inviteFromEhrMut.mutateAsync({ ehrUserSlug: row.ehrUser.slug })
+      toast.success(
+        'User pre-provisioned. They will complete sign-in via SSO when they first sign in.',
+      )
+    } catch (e) {
+      if (isDomainNotAllowed(e)) {
+        toast.error("This email's domain is not configured for this organization.")
+      } else if (e instanceof ApiError && e.status === 409) {
+        toast.error('A user with this email already exists.')
+      } else {
+        toast.error('Could not invite user.')
+      }
+    } finally {
+      setInvitingSlug(null)
+    }
+  }
 
   const rows = useMemo(() => {
     if (!practiceOrg) {
@@ -242,7 +352,7 @@ export function UserList({
     })
   }, [practiceOrg, listQuery.data, ehrListQuery.data, search, sourceFilter])
 
-  const isLoading = listQuery.isLoading || (practiceOrg && ehrListQuery.isLoading)
+  const isLoading = orgTypePending || listQuery.isLoading || (practiceOrg && ehrListQuery.isLoading)
   const isError = listQuery.isError || (practiceOrg && ehrListQuery.isError)
 
   const filtersActive =
@@ -372,16 +482,47 @@ export function UserList({
             </Label>
           </div>
         </div>
-        <Button type="button" onClick={() => setAddOpen(true)}>
-          Add user
-        </Button>
+        {inviteDomainsQuery.isLoading && !isPlatformEffective ? (
+          <Skeleton className="h-9 w-24" />
+        ) : inviteDomainsQuery.isError && !isPlatformEffective ? (
+          <QueryError
+            message="Could not load email domains."
+            onRetry={() => void inviteDomainsQuery.refetch()}
+          />
+        ) : showAddUserButton ? (
+          <Button type="button" onClick={() => setAddOpen(true)}>
+            Add user
+          </Button>
+        ) : showAuthDomainNotice ? (
+          <p className="text-muted-foreground max-w-md text-sm">
+            {AUTH_DOMAIN_REQUIRED}{' '}
+            {showOperator && orgSlugFromRoute != null ? (
+              <Link
+                className="text-foreground underline underline-offset-4"
+                to={`/admin/orgs/${encodeURIComponent(orgSlugFromRoute)}/auth-domains`}
+              >
+                Configure auth domain
+              </Link>
+            ) : null}
+          </p>
+        ) : null}
       </div>
 
       {rows.length === 0 ? (
         <EmptyState
-          title={filtersActive ? 'No users match' : 'No users yet'}
+          title={
+            filtersActive
+              ? 'No users match'
+              : showAuthDomainNotice
+                ? 'Cannot invite users yet'
+                : 'No users yet'
+          }
           description={
-            filtersActive ? 'Try changing filters or add a user.' : 'Add a user to get started.'
+            filtersActive
+              ? 'Try changing filters or add a user.'
+              : showAuthDomainNotice
+                ? AUTH_DOMAIN_REQUIRED
+                : 'Add a user to get started.'
           }
           icon={Users}
           noFilterMatches={filtersActive}
@@ -405,6 +546,7 @@ export function UserList({
               {pagination.pageItems.map((row) => {
                 const u = row.quiverUser
                 const status = rowStatus(row)
+                const ehrInviteDisabled = inviteDisabledReason(row)
                 const impersonateBlocked =
                   u == null ||
                   u.deactivatedAt != null ||
@@ -485,6 +627,19 @@ export function UserList({
                                 : `/users/${encodeURIComponent(u.slug)}`
                             }
                           />
+                        ) : null}
+                        {row.kind === 'ehr_only' && row.ehrUser != null ? (
+                          <InviteDisabledReason reason={ehrInviteDisabled}>
+                            <Button
+                              type="button"
+                              variant="default"
+                              size="sm"
+                              disabled={ehrInviteDisabled != null || invitingSlug != null}
+                              onClick={() => void inviteFromEhrRow(row)}
+                            >
+                              {invitingSlug === row.ehrUser.slug ? 'Inviting…' : 'Invite'}
+                            </Button>
+                          </InviteDisabledReason>
                         ) : null}
                         <Button
                           type="button"

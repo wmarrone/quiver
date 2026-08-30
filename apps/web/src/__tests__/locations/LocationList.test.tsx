@@ -13,6 +13,8 @@ const active: LocationResponse = {
   orgId: 1,
   ownerOrgSlug: 'org',
   ownerName: 'Test Org',
+  ownerEhrSystem: null,
+  ownerEhrPracticeId: null,
   name: 'Main',
   type: 'physical',
   addressLine1: null,

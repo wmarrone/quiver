@@ -6,7 +6,7 @@ import { useClientPagination } from '@/hooks/useClientPagination'
 import { useOrgIdsWithHipaaBa } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { OrgListResponse } from '@quiver/types'
-import { ORG_TYPE_BY_CODE } from '@quiver/types'
+import { EHR_SYSTEM_BY_CODE, formatEhrBindingLabel, formatOrgTypeLabel, ORG_TYPE_BY_CODE } from '@quiver/types'
 import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -61,7 +61,12 @@ export function OrgList({ onCreateClick }: OrgListProps) {
     if (q.length === 0) {
       return raw
     }
-    return raw.filter((o) => o.name.toLowerCase().includes(q) || o.slug.toLowerCase().includes(q))
+    return raw.filter((o) => {
+      if (o.name.toLowerCase().includes(q) || o.slug.toLowerCase().includes(q)) return true
+      if (o.ehrPracticeId != null && o.ehrPracticeId.toLowerCase().includes(q)) return true
+      const vendor = o.ehrSystem != null ? EHR_SYSTEM_BY_CODE.get(o.ehrSystem)?.name : undefined
+      return vendor != null && vendor.toLowerCase().includes(q)
+    })
   }, [listQuery.data, search])
 
   const filtersActive = search.trim().length > 0 || typeFilter !== 'all' || includeDeactivated
@@ -157,6 +162,7 @@ export function OrgList({ onCreateClick }: OrgListProps) {
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>EHR</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Users</TableHead>
                 <TableHead className="text-right">Locations</TableHead>
@@ -190,7 +196,8 @@ function OrgRow({
   showBa: boolean
   onNavigate: () => void
 }) {
-  const typeName = ORG_TYPE_BY_CODE.get(org.type)?.name ?? String(org.type)
+  const typeName = formatOrgTypeLabel(org.type, org.isPracticeGroup)
+  const ehrLabel = formatEhrBindingLabel(org.ehrSystem, org.ehrPracticeId)
   const deactivated = org.deactivatedAt != null
 
   return (
@@ -219,6 +226,9 @@ function OrgRow({
         </span>
       </TableCell>
       <TableCell>{typeName}</TableCell>
+      <TableCell>
+        {ehrLabel != null ? ehrLabel : <span className="text-muted-foreground">—</span>}
+      </TableCell>
       <TableCell>
         {deactivated ? (
           <Badge variant="outline">Deactivated</Badge>

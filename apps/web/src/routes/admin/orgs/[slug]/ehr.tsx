@@ -1,4 +1,5 @@
 import { EhrConnectionPanel } from '@/components/admin/orgs/EhrConnectionPanel'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { OrgDetailSectionHeader } from './OrgDetailSectionHeader'
 import { PracticeOnlyGuard, useOrgDetailSlug } from './orgDetailUtils'
@@ -21,7 +22,7 @@ export default function AdminOrgEhrRoute() {
     <PracticeOnlyGuard>
       {(org) => (
         <>
-          <OrgDetailSectionHeader orgSlug={org.slug} orgName={org.name} section="EHR connection" />
+          <OrgDetailSectionHeader orgSlug={org.slug} orgName={formatOrgNameWithEhrBinding(org)} section="EHR connection" />
           <EhrConnectionPanel org={org} />
         </>
       )}

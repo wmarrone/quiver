@@ -3,6 +3,7 @@ import {
   useOrgEhrConnection,
   useOrgEhrConnectionRuns,
   usePatchOrgEhrAutoSyncMutation,
+  usePatchOrgEhrPendingFullResyncMutation,
   usePutOrgEhrConnectionMutation,
   useSyncOrgEhrAppointmentsFromMutation,
   useSyncOrgEhrClinicalMeasuresMutation,
@@ -11,11 +12,13 @@ import {
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { ApiError } from '@quiver/api-client'
 import type {
   AppointmentsHarvestStateResponse,
   IncrementalHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
   CdrIngestionRunPatientMeasurePatient,
+  OrgEhrConnectionProbes,
   OrgResponse,
   PatientMeasuresHarvestStateResponse,
 } from '@quiver/types'
@@ -169,6 +172,23 @@ function formatPatientMeasuresHarvestState(state: PatientMeasuresHarvestStateRes
   return 'Not yet harvested.'
 }
 
+function staffPatientWarning(probes: OrgEhrConnectionProbes): string | null {
+  const parts: string[] = []
+  if (!probes.staff.ok) {
+    parts.push(`Staff: ${probes.staff.error ?? 'failed'}`)
+  }
+  if (!probes.patient.ok) {
+    parts.push(`Patients: ${probes.patient.error ?? 'failed'}`)
+  }
+  return parts.length > 0 ? parts.join(' ') : null
+}
+
+function lastTestBadgeVariant(status: string): 'default' | 'destructive' | 'secondary' {
+  if (status === 'success') return 'default'
+  if (status === 'failed') return 'destructive'
+  return 'secondary'
+}
+
 function formatRunDuration(startedAt: string, finishedAt: string | null): string {
   const startMs = Date.parse(startedAt)
   if (!Number.isFinite(startMs)) return '—'
@@ -207,6 +227,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   )
   const putMutation = usePutOrgEhrConnectionMutation(org.slug)
   const autoSyncMutation = usePatchOrgEhrAutoSyncMutation(org.slug)
+  const pendingFullResyncMutation = usePatchOrgEhrPendingFullResyncMutation(org.slug)
   const deleteMutation = useDeleteOrgEhrConnectionMutation(org.slug)
   const testMutation = useTestOrgEhrConnectionMutation(org.slug)
   const syncMutation = useSyncOrgEhrConnectionMutation(org.slug)
@@ -219,6 +240,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const [appointmentSyncDialogOpen, setAppointmentSyncDialogOpen] = useState(false)
   const [clinicalMeasuresSyncDialogOpen, setClinicalMeasuresSyncDialogOpen] = useState(false)
   const [fullResyncDialogOpen, setFullResyncDialogOpen] = useState(false)
+  const [queueFullResyncDialogOpen, setQueueFullResyncDialogOpen] = useState(false)
+  const [cancelFullResyncDialogOpen, setCancelFullResyncDialogOpen] = useState(false)
   const [appointmentSyncFromDate, setAppointmentSyncFromDate] = useState('')
   const [bearerToken, setBearerToken] = useState('')
   const [autoSyncIntervalDraft, setAutoSyncIntervalDraft] = useState('')
@@ -282,12 +305,49 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
     }
   }
 
+  async function handleQueueFullResync() {
+    try {
+      await pendingFullResyncMutation.mutateAsync({ pendingFullResync: true })
+      toast.success('Full resync queued for the next scheduled harvest')
+      setQueueFullResyncDialogOpen(false)
+    } catch {
+      toast.error('Could not queue full resync')
+    }
+  }
+
+  async function handleCancelQueuedFullResync() {
+    try {
+      await pendingFullResyncMutation.mutateAsync({ pendingFullResync: false })
+      toast.success('Queued full resync cancelled')
+      setCancelFullResyncDialogOpen(false)
+    } catch {
+      toast.error('Could not cancel queued full resync')
+    }
+  }
+
   async function handleTest() {
     try {
       const result = await testMutation.mutateAsync()
-      toast.success(`Connected to practice ${result.practice.id}`)
-    } catch {
-      toast.error('Connection test failed')
+      if (result.status === 'unbound') {
+        const name = result.practice.name != null ? ` — ${result.practice.name}` : ''
+        const tz = result.practice.timezone != null ? ` (${result.practice.timezone})` : ''
+        const warning = staffPatientWarning(result.probes)
+        const title = `Suno practice ${result.practice.id}${name}${tz}. Enter this id as the org EHR practice id (Edit binding), then Test connection again.`
+        if (warning != null) {
+          toast.message(title, { description: warning })
+        } else {
+          toast.message(title)
+        }
+        return
+      }
+      const warning = staffPatientWarning(result.probes)
+      if (warning != null) {
+        toast.success(`Connected to practice ${result.practice.id}`, { description: warning })
+      } else {
+        toast.success(`Connected to practice ${result.practice.id}`)
+      }
+    } catch (e) {
+      toast.error(e instanceof ApiError && e.detail != null ? e.detail : 'Connection test failed')
     }
   }
 
@@ -418,15 +478,52 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 </div>
 
                 {connection?.lastTest != null ? (
-                  <p className="text-muted-foreground text-sm">
-                    Last test:{' '}
-                    <Badge
-                      variant={connection.lastTest.status === 'success' ? 'default' : 'destructive'}
-                    >
-                      {connection.lastTest.status}
-                    </Badge>{' '}
-                    {formatDateTime(connection.lastTest.at)}
-                  </p>
+                  <div className="space-y-2">
+                    <p className="text-muted-foreground text-sm">
+                      Last test:{' '}
+                      <Badge variant={lastTestBadgeVariant(connection.lastTest.status)}>
+                        {connection.lastTest.status}
+                      </Badge>{' '}
+                      {formatDateTime(connection.lastTest.at)}
+                    </p>
+                    {connection.lastTest.error != null ? (
+                      <p
+                        className={
+                          connection.lastTest.status === 'failed'
+                            ? 'text-destructive text-sm'
+                            : 'text-muted-foreground text-sm'
+                        }
+                      >
+                        {connection.lastTest.error}
+                      </p>
+                    ) : null}
+                    {connection.lastTest.status === 'unbound' &&
+                    connection.lastTest.practice != null ? (
+                      <div className="bg-muted/40 space-y-1 rounded-md border p-3 text-sm">
+                        <p className="font-medium">Suno practice (copy into Edit binding)</p>
+                        <p>
+                          Practice id:{' '}
+                          <span className="font-mono">{connection.lastTest.practice.id}</span>
+                        </p>
+                        {connection.lastTest.practice.name != null ? (
+                          <p>Name: {connection.lastTest.practice.name}</p>
+                        ) : null}
+                        {connection.lastTest.practice.timezone != null ? (
+                          <p>Timezone: {connection.lastTest.practice.timezone}</p>
+                        ) : null}
+                        <p className="text-muted-foreground">
+                          Enter this id as the org EHR practice id, then Test connection again.{' '}
+                          <button
+                            type="button"
+                            className="underline underline-offset-2"
+                            onClick={() => setBindingDialogOpen(true)}
+                          >
+                            Edit binding
+                          </button>
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 {connection?.lastSync != null ? (
@@ -474,20 +571,25 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                         <p className="text-sm font-medium">Scheduled incremental sync</p>
                         <p className="text-muted-foreground text-xs">
                           Platform tick every 30 minutes; this org harvests when due (default{' '}
-                          {connection.autoSync.effectiveIntervalMinutes} min). Incremental only —
-                          not full resync or clinical measures.
+                          {connection.autoSync.effectiveIntervalMinutes} min). Incremental by
+                          default. Queue a full resync below to run it on the harvest Fargate task,
+                          not the API.
                         </p>
                       </div>
                       <Switch
                         checked={connection.autoSync.enabled}
-                        disabled={autoSyncMutation.isPending}
+                        disabled={
+                          autoSyncMutation.isPending ||
+                          (!connection.autoSync.enabled &&
+                            connection.lastTest?.status !== 'success')
+                        }
                         onCheckedChange={(checked) => void handleAutoSyncToggle(checked)}
                       />
                     </div>
                     {connection.autoSync.retestRequired ? (
                       <p className="text-destructive text-sm">
-                        Re-test required — bearer token was rotated. Auto-sync stays enabled but
-                        scheduled runs skip this org until Test connection succeeds.
+                        Re-test required — last test is not a matching success. Auto-sync stays
+                        enabled but scheduled runs skip this org until Test connection succeeds.
                       </p>
                     ) : null}
                     {connection.autoSync.pausedAt != null ? (
@@ -537,6 +639,50 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                         Save interval
                       </Button>
                     </div>
+                    {connection.autoSync.pendingFullResyncAt != null ? (
+                      <div className="space-y-2">
+                        <p className="text-sm">
+                          Full resync queued{' '}
+                          {formatDateTime(connection.autoSync.pendingFullResyncAt)} — next scheduled
+                          harvest will ignore watermarks and can take many hours. Other orgs wait
+                          behind this lock; prefer triggering off-hours with{' '}
+                          <code className="text-xs">CDR_HARVEST_ORG={org.slug}</code>.
+                        </p>
+                        {connection.autoSync.pausedAt != null ? (
+                          <p className="text-destructive text-sm">
+                            Queued, but auto-sync is paused — the scheduled job will not pick this
+                            up until the pause is cleared.
+                          </p>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={pendingFullResyncMutation.isPending}
+                          onClick={() => setCancelFullResyncDialogOpen(true)}
+                        >
+                          {pendingFullResyncMutation.isPending ? (
+                            <Spinner className="mr-2 size-4" />
+                          ) : null}
+                          Cancel queued full resync
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          pendingFullResyncMutation.isPending ||
+                          !connection.autoSync.enabled ||
+                          connection.autoSync.pausedAt != null ||
+                          connection.autoSync.retestRequired
+                        }
+                        onClick={() => setQueueFullResyncDialogOpen(true)}
+                      >
+                        Queue full resync on next scheduled run
+                      </Button>
+                    )}
                   </div>
                 ) : null}
 
@@ -840,6 +986,56 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
             </Button>
             <Button disabled={syncMutation.isPending} onClick={() => void handleSync('full')}>
               Start full resync
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={queueFullResyncDialogOpen} onOpenChange={setQueueFullResyncDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Queue full resync on next scheduled run?</DialogTitle>
+            <DialogDescription>
+              This does not run on the API. The next scheduled harvest Fargate task will ignore
+              watermarks and walk every patient. Auto-sync must stay enabled and unpaused. A large
+              practice can take many hours and will block other orgs&apos; scheduled sync for that
+              time — prefer triggering off-hours as a forced one-off task.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setQueueFullResyncDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={pendingFullResyncMutation.isPending}
+              onClick={() => void handleQueueFullResync()}
+            >
+              {pendingFullResyncMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
+              Queue full resync
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={cancelFullResyncDialogOpen} onOpenChange={setCancelFullResyncDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel queued full resync?</DialogTitle>
+            <DialogDescription>
+              The next scheduled harvest will go back to incremental. Patients not yet walked will
+              not be re-listed until you queue again.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelFullResyncDialogOpen(false)}>
+              Keep queued
+            </Button>
+            <Button
+              disabled={pendingFullResyncMutation.isPending}
+              onClick={() => void handleCancelQueuedFullResync()}
+            >
+              {pendingFullResyncMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
+              Yes, cancel queue
             </Button>
           </DialogFooter>
         </DialogContent>

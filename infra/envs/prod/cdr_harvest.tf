@@ -1,5 +1,6 @@
-# Scheduled incremental Suno CDR harvest. EventBridge every 30 minutes → one-off
-# Fargate task. Per-org opt-in (auto_sync_enabled); empty list is a no-op.
+# Scheduled Suno CDR harvest (incremental, or queued full). EventBridge every
+# 30 minutes → one-off Fargate task. Per-org opt-in (auto_sync_enabled); empty
+# list is a no-op.
 
 module "cdr_harvest" {
   source = "../../modules/ecs_scheduled_precompute"
@@ -11,7 +12,7 @@ module "cdr_harvest" {
   log_stream_prefix      = "cdr-harvest"
   scheduler_policy_name  = "ecs-run-cdr-harvest"
   command                = ["node", "dist/jobs/cdr-harvest/run.js"]
-  schedule_description   = "Scheduled incremental Suno CDR harvest (opted-in orgs)"
+  schedule_description   = "Scheduled Suno CDR harvest (incremental or queued full; opted-in orgs)"
   aws_region             = local.aws_region
   aws_account_id         = local.hipaa_account_id
   cluster_arn            = module.ecs_service.cluster_arn

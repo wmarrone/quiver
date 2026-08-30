@@ -15,6 +15,7 @@ import {
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { Fragment, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -128,7 +129,11 @@ export default function OperationalLocationTagDetailRoute({
           <p className="text-muted-foreground text-sm">
             Location tag in{' '}
             <Link to={practiceHref(tag.ownerOrgSlug)} className="text-primary hover:underline">
-              {tag.ownerName}
+              {formatOrgNameWithEhrBinding({
+                name: tag.ownerName,
+                ehrSystem: tag.ownerEhrSystem,
+                ehrPracticeId: tag.ownerEhrPracticeId,
+              })}
             </Link>
           </p>
         </div>

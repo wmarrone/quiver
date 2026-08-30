@@ -131,7 +131,10 @@ import { DropOrgScopedSecretArns1745645100074 } from '../migrations/174564510007
 import { PlatformSetting1745645100075 } from '../migrations/1745645100075-PlatformSetting'
 import { CdrLineItemSaleContextFields1745645100076 } from '../migrations/1745645100076-CdrLineItemSaleContextFields'
 import { OrgEhrConnectionAutoSync1745645100077 } from '../migrations/1745645100077-OrgEhrConnectionAutoSync'
-import { VcpPlanFreeze1745645100078 } from '../migrations/1745645100078-VcpPlanFreeze'
+import { CdrPatientOrgFamilyGivenIndex1745645100078 } from '../migrations/1745645100078-CdrPatientOrgFamilyGivenIndex'
+import { CdrPatientOrgEhrIdIndex1745645100079 } from '../migrations/1745645100079-CdrPatientOrgEhrIdIndex'
+import { OrgEhrConnectionPendingFullResync1745645100080 } from '../migrations/1745645100080-OrgEhrConnectionPendingFullResync'
+import { VcpPlanFreeze1745645100081 } from '../migrations/1745645100081-VcpPlanFreeze'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -348,7 +351,10 @@ export const AppDataSource = new DataSource({
     PlatformSetting1745645100075,
     CdrLineItemSaleContextFields1745645100076,
     OrgEhrConnectionAutoSync1745645100077,
-    VcpPlanFreeze1745645100078,
+    CdrPatientOrgFamilyGivenIndex1745645100078,
+    CdrPatientOrgEhrIdIndex1745645100079,
+    OrgEhrConnectionPendingFullResync1745645100080,
+    VcpPlanFreeze1745645100081,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

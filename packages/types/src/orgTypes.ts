@@ -70,3 +70,12 @@ export const ORG_TYPE_BY_CODE: ReadonlyMap<number, OrgTypeDefinition> = new Map(
 export const ORG_TYPE_BY_KEY: ReadonlyMap<string, OrgTypeDefinition> = new Map(
   ORG_TYPES.map((t) => [t.key, t]),
 )
+
+/**
+ * Type column / overview label. A Network with `isPracticeGroup` displays as
+ * Practice Group; the catalog type remains Network.
+ */
+export function formatOrgTypeLabel(type: number, isPracticeGroup?: boolean): string {
+  if (isPracticeGroup === true) return 'Practice Group'
+  return ORG_TYPE_BY_CODE.get(type)?.name ?? String(type)
+}

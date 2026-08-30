@@ -1,35 +1,42 @@
 import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
+import { keepPreviousPageIfFiltersMatch } from '@/hooks/useCdrListPaging'
 import {
   useClinicalPhiQueryEnabled,
   useClinicalPracticeKey,
 } from '@/hooks/useClinicalPhiQueryEnabled'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { CdrPatientsListQuery } from '@quiver/api-client'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type {
+  CdrPatientDevicesListQuery,
+  CdrPatientsListQuery,
+  CdrPatientVisitsListQuery,
+} from '@quiver/api-client'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-type CdrPatientsInfiniteQuery = Omit<CdrPatientsListQuery, 'cursor'>
+const PATIENT_FILTER_KEYS = [
+  'q',
+  'limit',
+  'sort',
+  'order',
+  'includeDeactivated',
+  'hasInsurancePolicy',
+  'hasRemsMeasures',
+] as const
 
-/** Forward-only cursor list via `nextCursor` (no total / offset). */
-export function useCdrPatients(query: CdrPatientsInfiniteQuery) {
+export function useCdrPatients(query: CdrPatientsListQuery) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   const orgSlug = useActiveOrgSlug()
   const phiEnabled = useClinicalPhiQueryEnabled()
   const practiceKey = useClinicalPracticeKey()
-  return useInfiniteQuery({
+  return useQuery({
     queryKey: [
       'cdrPatients',
       { ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey },
     ],
-    queryFn: ({ pageParam }) =>
-      client.cdr.listPatients(
-        { ...query, ...(pageParam != null ? { cursor: pageParam } : {}) },
-        xOrgContext,
-      ),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    queryFn: () => client.cdr.listPatients(query, xOrgContext),
     enabled: phiEnabled,
+    placeholderData: keepPreviousPageIfFiltersMatch(query, PATIENT_FILTER_KEYS),
   })
 }
 
@@ -43,6 +50,50 @@ export function useCdrPatient(slug: string | undefined) {
     queryKey: ['cdrPatient', slug, xOrgContext ?? null, orgSlug, practiceKey],
     queryFn: () => client.cdr.getPatient(slug!, xOrgContext),
     enabled: phiEnabled && slug != null && slug.length > 0,
+  })
+}
+
+export function useCdrPatientVisits(slug: string | undefined, query: CdrPatientVisitsListQuery) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
+  return useQuery({
+    queryKey: [
+      'cdrPatientVisits',
+      { slug, ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey },
+    ],
+    queryFn: () => client.cdr.listPatientVisits(slug!, query, xOrgContext),
+    enabled: phiEnabled && slug != null && slug.length > 0,
+    placeholderData: keepPreviousPageIfFiltersMatch({ slug, ...query }, [
+      'slug',
+      'limit',
+      'sort',
+      'order',
+    ]),
+  })
+}
+
+export function useCdrPatientDevices(slug: string | undefined, query: CdrPatientDevicesListQuery) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
+  return useQuery({
+    queryKey: [
+      'cdrPatientDevices',
+      { slug, ...query, xOrgContext: xOrgContext ?? null, orgSlug, practice: practiceKey },
+    ],
+    queryFn: () => client.cdr.listPatientDevices(slug!, query, xOrgContext),
+    enabled: phiEnabled && slug != null && slug.length > 0,
+    placeholderData: keepPreviousPageIfFiltersMatch({ slug, ...query }, [
+      'slug',
+      'limit',
+      'sort',
+      'order',
+    ]),
   })
 }
 

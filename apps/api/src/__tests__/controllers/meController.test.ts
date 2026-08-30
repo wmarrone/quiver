@@ -244,6 +244,8 @@ describe('createMeController.listOrgs', () => {
         orgType: 2,
         isAdmin: true,
         isProvider: false,
+        ehrSystem: 1,
+        ehrPracticeId: '1333',
       },
     ])
     const c = createMeController({} as DataSource)
@@ -262,6 +264,8 @@ describe('createMeController.listOrgs', () => {
           orgType: 2,
           isAdmin: true,
           isProvider: false,
+          ehrSystem: 1,
+          ehrPracticeId: '1333',
         },
       ],
     })

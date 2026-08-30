@@ -4,8 +4,8 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import { PLATFORM_ORG_TYPE_CODE } from '@/lib/platformAdmin'
 import { formatDateTime } from '@/lib/format'
 import {
+  formatOrgTypeLabel,
   isPracticeOrgTypeCode,
-  ORG_TYPE_BY_CODE,
   RELATIONSHIP_CONTEXT_BY_KEY,
   type OrgResponse,
 } from '@quiver/types'
@@ -134,7 +134,7 @@ export function OrgOverviewPanel({
     },
   })
 
-  const typeName = ORG_TYPE_BY_CODE.get(org.type)?.name ?? String(org.type)
+  const typeName = formatOrgTypeLabel(org.type, org.isPracticeGroup)
   const deactivated = org.deactivatedAt != null
   const isPlatformOrg = org.type === PLATFORM_ORG_TYPE_CODE
   const isPractice = isPracticeOrgTypeCode(org.type)

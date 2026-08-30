@@ -18,6 +18,8 @@ const loc: LocationResponse = {
   orgId: 1,
   ownerOrgSlug: 'org',
   ownerName: 'Test Org',
+  ownerEhrSystem: null,
+  ownerEhrPracticeId: null,
   name: 'HQ',
   type: 'physical',
   addressLine1: null,
@@ -110,6 +112,16 @@ const ehrOnlyStaff: CdrEhrUserResponse = {
   ehrUpdatedAt: '2025-01-01T00:00:00.000Z',
 }
 
+const ehrNoEmailStaff: CdrEhrUserResponse = {
+  ...ehrOnlyStaff,
+  id: 51,
+  slug: 'ehr2',
+  givenName: 'Evan',
+  familyName: 'Noemail',
+  fullName: 'Evan Noemail',
+  email: null,
+}
+
 const userRequests: string[] = []
 const ehrUserRequests: string[] = []
 
@@ -179,6 +191,13 @@ const server = setupServer(
     }
     return HttpResponse.json(rows)
   }),
+  http.get(`${testApiBase}/api/users/invite-domains`, () =>
+    HttpResponse.json({ domains: [{ domain: 'clinic.example' }] }),
+  ),
+  http.get(`${testApiBase}/api/users/invite-eligible-orgs`, () => HttpResponse.json({ orgs: [] })),
+  http.get(`${testApiBase}/api/users/:slug/memberships`, () =>
+    HttpResponse.json({ memberships: [] }),
+  ),
   http.get(`${testApiBase}/api/cdr/ehr-users`, ({ request }) => {
     ehrUserRequests.push(request.url)
     const url = new URL(request.url)
@@ -306,5 +325,148 @@ describe('UserList', () => {
     expect(impersonateButtons.length).toBeGreaterThanOrEqual(2)
     expect(impersonateButtons[0]).toBeDisabled()
     expect(impersonateButtons[1]).not.toBeDisabled()
+  })
+
+  it('hides Add user and disables Invite when the practice has no active auth domain', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/users/invite-domains`, () => HttpResponse.json({ domains: [] })),
+    )
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('dana@clinic.example')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /^Add user$/i })).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/platform administrator needs to add an active auth domain/i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Invite$/i })).toBeDisabled()
+  })
+
+  it('shows Add user and Invite when the practice has an active invite domain', async () => {
+    let invited: unknown
+    server.use(
+      http.post(`${testApiBase}/api/users/invite-from-ehr`, async ({ request }) => {
+        invited = await request.json()
+        return HttpResponse.json(
+          { ...activeUser, id: 80, slug: 'invited', email: 'dana@clinic.example' },
+          { status: 201 },
+        )
+      }),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('dana@clinic.example')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /^Add user$/i })).toBeInTheDocument()
+    const invite = screen.getByRole('button', { name: /^Invite$/i })
+    expect(invite).toBeEnabled()
+    await user.click(invite)
+    await waitFor(() => expect(invited).toEqual({ ehrUserSlug: 'ehr1' }))
+  })
+
+  it('disables Invite when the EHR staff row has no email', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/cdr/ehr-users`, () => HttpResponse.json([ehrNoEmailStaff])),
+    )
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('Evan Noemail')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /^Invite$/i })).toBeDisabled()
+  })
+
+  it('shows Configure auth domain for an operator when the effective org has no domain', async () => {
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () =>
+        HttpResponse.json({ principal: operatorSessionPrincipal, impersonation: null }),
+      ),
+      http.get(`${testApiBase}/api/users/invite-domains`, () => HttpResponse.json({ domains: [] })),
+    )
+    renderWithProviders(
+      <UserList effectiveOrgTypeForUsers={ORG_TYPE_BY_KEY.get('aud_practice')!.code} />,
+      { path: '/admin/orgs/:slug/users', initialEntries: ['/admin/orgs/acme/users'] },
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /configure auth domain/i })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('link', { name: /configure auth domain/i })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/auth-domains',
+    )
+    expect(screen.queryByRole('button', { name: /^Add user$/i })).not.toBeInTheDocument()
+  })
+
+  it('does not use the operator home org type on an admin practice users page', async () => {
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () =>
+        HttpResponse.json({ principal: operatorSessionPrincipal, impersonation: null }),
+      ),
+      http.get(`${testApiBase}/api/users/invite-domains`, () => HttpResponse.json({ domains: [] })),
+    )
+    renderWithProviders(<UserList />, {
+      path: '/admin/orgs/:slug/users',
+      initialEntries: ['/admin/orgs/acme/users'],
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^Add user$/i })).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('heading', { name: 'Platform Users' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/platform administrator needs to add an active auth domain/i),
+    ).not.toBeInTheDocument()
+  })
+
+  it('hides Add user and offers retry when invite-domains fails', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/users/invite-domains`, () =>
+        HttpResponse.json({ title: 'Error' }, { status: 500 }),
+      ),
+    )
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() =>
+      expect(screen.getByText(/could not load email domains/i)).toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('button', { name: /^Add user$/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Retry$/i })).toBeInTheDocument()
+  })
+
+  it('disables Invite when the EHR email domain is not an invite domain', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/cdr/ehr-users`, () =>
+        HttpResponse.json([{ ...ehrOnlyStaff, email: 'dana@other.example' }]),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('dana@other.example')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /^Add user$/i })).toBeInTheDocument()
+    const invite = screen.getByRole('button', { name: /^Invite$/i })
+    expect(invite).toBeDisabled()
+    await user.hover(invite.parentElement!)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      /domain is not configured for this organization/i,
+    )
+  })
+
+  it('shows Cannot invite users yet when the roster is empty and there is no auth domain', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/users`, () => HttpResponse.json([])),
+      http.get(`${testApiBase}/api/cdr/ehr-users`, () => HttpResponse.json([])),
+      http.get(`${testApiBase}/api/users/invite-domains`, () => HttpResponse.json({ domains: [] })),
+    )
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText(/cannot invite users yet/i)).toBeInTheDocument())
+    expect(screen.queryByText(/add a user to get started/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add user$/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps Add user on Platform even when invite-domains is empty', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/users/invite-domains`, () => HttpResponse.json({ domains: [] })),
+    )
+    renderWithProviders(<UserList effectiveOrgTypeForUsers={platformCode} />, {
+      path: '/admin/orgs/:slug/users',
+      initialEntries: ['/admin/orgs/platform-org/users'],
+    })
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /^Add user$/i })).toBeInTheDocument()
+    expect(
+      screen.queryByText(/platform administrator needs to add an active auth domain/i),
+    ).not.toBeInTheDocument()
   })
 })

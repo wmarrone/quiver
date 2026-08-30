@@ -29,6 +29,7 @@ import {
 } from '@quiver/core-ui/components/ui/breadcrumb'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { Fragment, useMemo, useRef, useState, type RefObject } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -215,7 +216,11 @@ export default function OperationalOperatingUnitDetailRoute({
           <p className="text-muted-foreground text-sm">
             {unit.kind === 'group' ? 'Practice-group unit in ' : 'Operating unit in '}
             <Link to={practiceHref(unit.ownerOrgSlug)} className="text-primary hover:underline">
-              {unit.ownerName}
+              {formatOrgNameWithEhrBinding({
+                name: unit.ownerName,
+                ehrSystem: unit.ownerEhrSystem,
+                ehrPracticeId: unit.ownerEhrPracticeId,
+              })}
             </Link>
             {unit.code != null && unit.code.trim().length > 0 ? (
               <span className="text-muted-foreground"> · code {unit.code}</span>

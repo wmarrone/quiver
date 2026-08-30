@@ -146,7 +146,7 @@ Same PHI rules as the rest of the chart — role-gated in the application layer 
 In the same `location` table the admin UI uses. Harvest creates or reuses a Location and upserts a `location_ehr_link` with `ehr_system`, `ehr_id`, and a pointer to the capture. Manually created Locations have no link until an EHR clinic is mapped. Patient detail resolves “preferred clinic” by looking up `(org_id, ehr_system, preferred_clinic_ehr_id)` on `location_ehr_link`, then the linked Location.
 
 **Can a Quiver user be linked to their EHR staff record?**  
-Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched.
+Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched. On the Users roster, **Invite** on an unmatched EHR staff row creates that link and pre-provisions an `invited` Quiver user when the email is on an active auth domain.
 
 **Why don't invoices appear after sync?**  
 Billing is not part of API harvest. Export **Suno → Reports → Sales → Line Items** (all filters off) from Suno and use **Import billing CSV** under **Data file imports** on the org admin page. The patient must already exist from clinical sync.

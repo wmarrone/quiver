@@ -14,6 +14,10 @@ function chainQb() {
     'orderBy',
     'addOrderBy',
     'take',
+    'skip',
+    'clone',
+    'select',
+    'groupBy',
     'innerJoinAndSelect',
     'leftJoin',
     'addSelect',
@@ -21,6 +25,8 @@ function chainQb() {
     qb[method] = vi.fn(self)
   }
   qb.getMany = vi.fn(async () => [])
+  qb.getCount = vi.fn(async () => 0)
+  qb.getRawMany = vi.fn(async () => [])
   qb.getRawAndEntities = vi.fn(async () => ({ entities: [], raw: [] }))
   return qb
 }

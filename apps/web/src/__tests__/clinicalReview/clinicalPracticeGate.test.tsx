@@ -46,8 +46,8 @@ let lastPatientOrgContext: string | null = null
 
 const twoPractices = {
   practices: [
-    { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', isSelf: false },
-    { orgId: 21, orgSlug: 'spoke', name: 'Spoke Clinic', isSelf: false },
+    { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: 1, ehrPracticeId: '42', isSelf: false },
+    { orgId: 21, orgSlug: 'spoke', name: 'Spoke Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false },
   ],
   selfOrgId: 10,
   selfOrgSlug: 'arrow-network',
@@ -64,7 +64,7 @@ const server = setupServer(
   http.get(`${testApiBase}/api/cdr/patients`, ({ request }) => {
     patientListCalls += 1
     lastPatientOrgContext = request.headers.get('X-Org-Context')
-    return HttpResponse.json({ items: [], nextCursor: null })
+    return HttpResponse.json({ items: [], page: 1, pageSize: 25, total: 0 })
   }),
 )
 
@@ -168,7 +168,7 @@ describe('Clinical practice gate (portfolio Network)', () => {
     })
 
     await user.click(screen.getByRole('combobox'))
-    await user.click(await screen.findByRole('option', { name: 'Hub Clinic' }))
+    await user.click(await screen.findByRole('option', { name: 'Hub Clinic (Suno 42)' }))
 
     await waitFor(() => {
       expect(screen.getByTestId('fetch-status')).toBeInTheDocument()
@@ -202,7 +202,9 @@ describe('Clinical practice gate (portfolio Network)', () => {
     server.use(
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
-          practices: [{ orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', isSelf: false }],
+          practices: [
+            { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: 1, ehrPracticeId: '42', isSelf: false },
+          ],
           selfOrgId: 10,
           selfOrgSlug: 'arrow-network',
           selfName: 'Arrow Network',
@@ -214,7 +216,7 @@ describe('Clinical practice gate (portfolio Network)', () => {
     renderClinical('/clinical-review')
 
     await waitFor(() => {
-      expect(screen.getByDisplayValue('Hub Clinic')).toBeInTheDocument()
+      expect(screen.getByDisplayValue('Hub Clinic (Suno 42)')).toBeInTheDocument()
     })
     await waitFor(() => expect(patientListCalls).toBeGreaterThan(0))
     expect(lastPatientOrgContext).toBe('hub')

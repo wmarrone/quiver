@@ -52,6 +52,8 @@ function baseOperatingUnitResponse(
   row: OperatingUnit,
   ownerOrgSlug: string,
   ownerName: string,
+  ownerEhrSystem: number | null,
+  ownerEhrPracticeId: string | null,
   kind: OperatingUnitKind,
 ): OperatingUnitResponse {
   return {
@@ -60,6 +62,8 @@ function baseOperatingUnitResponse(
     orgId: row.orgId,
     ownerOrgSlug,
     ownerName,
+    ownerEhrSystem,
+    ownerEhrPracticeId,
     name: row.name,
     code: row.code,
     kind,
@@ -98,7 +102,14 @@ async function operatingUnitsToResponses(
   for (const row of rows) {
     const owner = ownerLabels.get(row.orgId)
     const kind: OperatingUnitKind = groupByOrg.get(row.orgId) === true ? 'group' : 'leaf'
-    const base = baseOperatingUnitResponse(row, owner?.slug ?? '', owner?.name ?? '', kind)
+    const base = baseOperatingUnitResponse(
+      row,
+      owner?.slug ?? '',
+      owner?.name ?? '',
+      owner?.ehrSystem ?? null,
+      owner?.ehrPracticeId ?? null,
+      kind,
+    )
     if (kind === 'group') {
       const members = membersByUnit.get(row.id) ?? { leafUnits: [], locations: [] }
       base.memberLeafUnits = members.leafUnits.map((u) => {

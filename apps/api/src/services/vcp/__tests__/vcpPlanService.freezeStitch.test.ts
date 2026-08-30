@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_INPUTS } from '../../archimedes/defaults'
 import { VcpPlan } from '../../../entities/VcpPlan'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
+import type * as completedMonthOutputs from '../completedMonthOutputs'
 import { completedMonthKey } from '../completedMonthOutputs'
 import { lastCompletedPlanMonth, planMonthsFromStart } from '@quiver/types'
 
 const queryCompletedMonthOutputs = vi.hoisted(() => vi.fn())
 
 vi.mock('../completedMonthOutputs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../completedMonthOutputs')>()
+  const actual = await importOriginal<typeof completedMonthOutputs>()
   return {
     ...actual,
     queryCompletedMonthOutputs,

@@ -12,12 +12,28 @@ import { OrgIngestBusyError } from './ingestRunRegistry'
 import {
   interruptRunningScheduledIncrementalIngests,
   interruptStaleRunningIngests,
+  SCHEDULED_FULL_SOURCE_REF,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
 
 export const SCHEDULED_HARVEST_LOCK_ID = 1
 export const SCHEDULED_HARVEST_LOCK_LEASE_MS = 6 * 60 * 60 * 1000
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
+
+export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[] {
+  if (errorsSummary == null || typeof errorsSummary !== 'object') return []
+  const raw = (errorsSummary as { kinds_succeeded?: unknown }).kinds_succeeded
+  if (!Array.isArray(raw)) return []
+  return raw.filter((k): k is string => typeof k === 'string')
+}
+
+/** Queued full walks must retry if the patient kind did not finish. */
+export function shouldClearPendingFullResync(
+  status: string,
+  kindsSucceeded: readonly string[],
+): boolean {
+  return (status === 'succeeded' || status === 'partial') && kindsSucceeded.includes('patient')
+}
 
 export type ScheduledHarvestOrgResult = {
   orgId: number
@@ -96,6 +112,23 @@ export async function releaseScheduledHarvestLock(
   })
 }
 
+/** Renews the lease only if this process still holds it. */
+export async function renewScheduledHarvestLock(
+  dataSource: DataSource,
+  holder: string,
+  opts: { now?: Date; leaseMs?: number } = {},
+): Promise<void> {
+  const now = opts.now ?? new Date()
+  const leaseMs = opts.leaseMs ?? SCHEDULED_HARVEST_LOCK_LEASE_MS
+  const result = await dataSource.getRepository(CdrScheduledHarvestLock).update(
+    { id: SCHEDULED_HARVEST_LOCK_ID, holder },
+    { expiresAt: new Date(now.getTime() + leaseMs) },
+  )
+  if ((result.affected ?? 0) === 0) {
+    console.warn('[cdr-harvest] lock renew missed; lease may have been taken over', { holder })
+  }
+}
+
 export async function listDueScheduledHarvestConnections(
   dataSource: DataSource,
   platformDefaultMinutes: number,
@@ -138,14 +171,19 @@ async function recordScheduledOutcome(
   connection: OrgEhrConnection,
   status: string,
   now: Date,
+  kindsSucceeded: readonly string[] = [],
 ): Promise<void> {
   const success = status === 'succeeded' || status === 'partial'
+  const clearQueuedFull = shouldClearPendingFullResync(status, kindsSucceeded)
   connection.lastScheduledFinishedAt = now
   if (success) {
     connection.lastScheduledSuccessAt = now
     connection.scheduledFailureStreak = 0
     connection.autoSyncPausedAt = null
     connection.autoSyncPauseReason = null
+    if (clearQueuedFull) {
+      connection.pendingFullResyncAt = null
+    }
   } else {
     connection.scheduledFailureStreak = (connection.scheduledFailureStreak ?? 0) + 1
     if (connection.scheduledFailureStreak >= SCHEDULED_FAILURE_PAUSE_THRESHOLD) {
@@ -162,6 +200,7 @@ async function recordScheduledOutcome(
     scheduledFailureStreak: connection.scheduledFailureStreak,
     autoSyncPausedAt: connection.autoSyncPausedAt,
     autoSyncPauseReason: connection.autoSyncPauseReason,
+    ...(clearQueuedFull ? { pendingFullResyncAt: null } : {}),
   })
 }
 
@@ -227,17 +266,26 @@ export async function runScheduledHarvestTick(
 
     for (const { org, connection } of due) {
       try {
+        const queuedFull = connection.pendingFullResyncAt != null
+        const mode = queuedFull ? 'full' : 'incremental'
         const { runSlug } = await harvestService.runHarvest(org.id, null, {
-          mode: 'incremental',
-          sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+          mode,
+          sourceRef: queuedFull ? SCHEDULED_FULL_SOURCE_REF : SCHEDULED_INCREMENTAL_SOURCE_REF,
           awaitCompletion: true,
+          onHeartbeat: () => renewScheduledHarvestLock(deps.dataSource, holder),
         })
 
         const runRow = await deps.dataSource.getRepository(CdrIngestionRun).findOne({
           where: { slug: runSlug },
         })
         const status = (runRow?.status ?? 'failed') as ScheduledHarvestOrgResult['status']
-        await recordScheduledOutcome(deps.dataSource, connection, status, nowFn())
+        await recordScheduledOutcome(
+          deps.dataSource,
+          connection,
+          status,
+          nowFn(),
+          kindsSucceededFromErrorsSummary(runRow?.errorsSummary),
+        )
 
         results.push({ orgId: org.id, orgSlug: org.slug, status, runSlug })
         console.log(

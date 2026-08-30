@@ -24,6 +24,8 @@ export function createOpsScopeController(dataSource: DataSource): {
         orgId: pr.id,
         orgSlug: pr.slug,
         name: pr.name,
+        ehrSystem: pr.ehrSystem ?? null,
+        ehrPracticeId: pr.ehrPracticeId ?? null,
         isSelf: false,
       }))
 
@@ -34,6 +36,8 @@ export function createOpsScopeController(dataSource: DataSource): {
           orgId: scope.self.id,
           orgSlug: scope.self.slug,
           name: scope.self.name,
+          ehrSystem: scope.self.ehrSystem ?? null,
+          ehrPracticeId: scope.self.ehrPracticeId ?? null,
           isSelf: true,
         })
       }

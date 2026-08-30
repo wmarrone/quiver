@@ -54,7 +54,9 @@ export type CdrPaymentListItem = CdrPatientPaymentItem & {
 
 export type CdrPaymentListResponse = {
   items: CdrPaymentListItem[]
-  nextCursor: string | null
+  page: number
+  pageSize: number
+  total: number
 }
 
 export type CdrPaymentDetailResponse = CdrPatientPaymentItem & {

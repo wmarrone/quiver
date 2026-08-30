@@ -33,8 +33,8 @@ const server = setupServer(
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
       practices: [
-        { orgId: 10, orgSlug: 'hub', name: 'Hub', isSelf: false },
-        { orgId: 11, orgSlug: 'spoke', name: 'Spoke', isSelf: false },
+        { orgId: 10, orgSlug: 'hub', name: 'Hub', ehrSystem: 1, ehrPracticeId: '1333', isSelf: false },
+        { orgId: 11, orgSlug: 'spoke', name: 'Spoke', ehrSystem: null, ehrPracticeId: null, isSelf: false },
       ],
       selfOrgId: 1,
       selfOrgSlug: 'net',
@@ -51,6 +51,8 @@ const server = setupServer(
         orgId: 10,
         ownerOrgSlug: 'hub',
         ownerName: 'Hub',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         name: 'Hub Main',
         type: 'physical',
         addressLine1: null,
@@ -100,9 +102,11 @@ describe('OperationalPracticesList', () => {
       path: '/operational/practices',
     })
 
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Hub' })).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Hub (Suno 1333)' })).toBeInTheDocument(),
+    )
     expect(screen.getByRole('link', { name: 'Spoke' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Hub' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Hub (Suno 1333)' })).toHaveAttribute(
       'href',
       '/operational/practices/hub',
     )

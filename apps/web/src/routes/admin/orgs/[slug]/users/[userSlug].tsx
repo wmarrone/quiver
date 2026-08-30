@@ -12,6 +12,7 @@ import {
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quiver/core-ui/components/ui/tabs'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 
 export default function PlatformOrgUserDetailRoute() {
   const navigate = useNavigate()
@@ -23,7 +24,7 @@ export default function PlatformOrgUserDetailRoute() {
 
   const orgDetailPath = `/admin/orgs/${encodeURIComponent(orgSlug)}`
   const orgUsersPath = `${orgDetailPath}/users`
-  const orgCrumbLabel = orgQuery.data?.name?.trim() || '—'
+  const orgCrumbLabel = formatOrgNameWithEhrBinding(orgQuery.data)
   const user = userQuery.data
   const displayName =
     user != null

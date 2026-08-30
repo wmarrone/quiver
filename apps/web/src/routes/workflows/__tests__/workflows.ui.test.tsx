@@ -49,22 +49,19 @@ vi.mock('@/hooks/useSession', () => ({
 vi.mock('@/hooks/useCdrPatients', () => ({
   useCdrPatients: () => ({
     data: {
-      pages: [
+      items: [
         {
-          items: [
-            {
-              slug: 'patslug123456789012345',
-              displayFullName: 'Pat Patient',
-              givenName: 'Pat',
-              familyName: 'Patient',
-            },
-          ],
+          slug: 'patslug123456789012345',
+          displayFullName: 'Pat Patient',
+          givenName: 'Pat',
+          familyName: 'Patient',
         },
       ],
+      page: 1,
+      pageSize: 25,
+      total: 1,
     },
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
+    isFetching: false,
   }),
 }))
 

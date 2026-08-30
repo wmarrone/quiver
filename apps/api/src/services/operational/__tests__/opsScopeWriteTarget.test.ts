@@ -28,9 +28,25 @@ const ssSelf: OpsScopeOrg = {
   slug: 'facilities',
   name: 'Facilities Co',
   type: supportType,
+  ehrSystem: null,
+  ehrPracticeId: null,
 }
-const net: OpsScopeOrg = { id: 1, slug: 'net', name: 'Network', type: networkType }
-const practice: OpsScopeOrg = { id: 10, slug: 'clinic', name: 'Clinic', type: aud }
+const net: OpsScopeOrg = {
+  id: 1,
+  slug: 'net',
+  name: 'Network',
+  type: networkType,
+  ehrSystem: null,
+  ehrPracticeId: null,
+}
+const practice: OpsScopeOrg = {
+  id: 10,
+  slug: 'clinic',
+  name: 'Clinic',
+  type: aud,
+  ehrSystem: 1,
+  ehrPracticeId: '1333',
+}
 
 function ssScope(overrides: Partial<OpsScopeResolution> = {}): OpsScopeResolution {
   return {
@@ -200,7 +216,14 @@ describe('resolveOpsWriteTarget', () => {
   })
 
   it('rejects networkWide when a Support Service covers multiple Networks', async () => {
-    const netB: OpsScopeOrg = { id: 2, slug: 'net-b', name: 'Network B', type: networkType }
+    const netB: OpsScopeOrg = {
+      id: 2,
+      slug: 'net-b',
+      name: 'Network B',
+      type: networkType,
+      ehrSystem: null,
+      ehrPracticeId: null,
+    }
     ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue(
       ssScope({
         coverageNetworks: [net, netB],

@@ -7,6 +7,7 @@ import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Landmark } from 'lucide-react'
 import { useMemo } from 'react'
@@ -102,7 +103,7 @@ export function OperationalPracticesList() {
         {cards.map(({ practice, signals, states }) => (
           <PracticeSummaryCard
             key={practice.orgSlug}
-            name={practice.name}
+            name={formatOrgNameWithEhrBinding(practice)}
             orgSlug={practice.orgSlug}
             signals={signals}
             states={states}

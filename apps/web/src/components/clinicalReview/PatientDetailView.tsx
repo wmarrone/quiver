@@ -31,11 +31,7 @@ export function PatientDetailView({
     sessionQuery.data?.impersonation ?? null,
   )
 
-  if (detailQuery.isLoading) {
-    return <Skeleton className="h-96 w-full" />
-  }
-
-  if (detailQuery.isError || detailQuery.data == null) {
+  if (detailQuery.isError) {
     return (
       <p className="text-destructive text-sm" role="alert">
         Patient not found.
@@ -44,28 +40,45 @@ export function PatientDetailView({
   }
 
   const data = detailQuery.data
-  const joinedName = [data.patient.givenName, data.patient.familyName].filter(Boolean).join(' ')
-  const name = data.patient.displayFullName ?? (joinedName.length > 0 ? joinedName : '—')
+  const joinedName =
+    data != null ? [data.patient.givenName, data.patient.familyName].filter(Boolean).join(' ') : ''
+  const name =
+    data != null
+      ? (data.patient.displayFullName ?? (joinedName.length > 0 ? joinedName : '—'))
+      : null
 
   return (
     <div className="flex flex-col gap-4">
-      <div data-slug={data.patient.slug}>
+      <div data-slug={patientSlug}>
         <Link className="text-primary text-sm hover:underline" to={backPath}>
           ← Back to patients
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">{name}</h1>
+        {name != null ? (
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">{name}</h1>
+        ) : (
+          <Skeleton className="mt-2 h-8 w-64" />
+        )}
       </div>
-      <DemographicsCard data={data} />
-      <PoliciesCard data={data} />
-      <VisitsCard data={data} />
-      <InvoicesCard data={data} invoicesListPath={invoicesListPath} />
+      {data != null ? <DemographicsCard data={data} /> : <Skeleton className="h-40 w-full" />}
+      {data != null ? <PoliciesCard data={data} /> : <Skeleton className="h-24 w-full" />}
+      <VisitsCard key={`${patientSlug}-visits`} patientSlug={patientSlug} />
+      <InvoicesCard
+        key={`${patientSlug}-invoices`}
+        patientSlug={patientSlug}
+        invoicesListPath={invoicesListPath}
+      />
       <PaymentsCard
-        data={data}
+        key={`${patientSlug}-payments`}
+        patientSlug={patientSlug}
         paymentsListPath={paymentsListPath}
         invoicesBasePath={invoicesListPath.replace(/\/invoices\/?$/, '/invoices')}
       />
-      <DevicesCard data={data} />
-      <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
+      <DevicesCard key={`${patientSlug}-devices`} patientSlug={patientSlug} />
+      {data != null ? (
+        <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
+      ) : (
+        <Skeleton className="h-40 w-full" />
+      )}
     </div>
   )
 }

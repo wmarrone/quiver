@@ -1,5 +1,6 @@
-import { CursorListFooter } from '@/components/common/CursorListFooter'
 import { useCdrPatients } from '@/hooks/useCdrPatients'
+import { CDR_LIST_DEFAULT_PAGE_SIZE, CDR_LIST_MIN_SEARCH_LENGTH } from '@quiver/types'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
@@ -7,9 +8,8 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 type BullseyePatientPickerProps = {
   patientSlug: string | null
@@ -32,21 +32,64 @@ export function BullseyePatientPicker({
 }: BullseyePatientPickerProps) {
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [cachedLabel, setCachedLabel] = useState<{ slug: string; label: string } | null>(null)
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300)
     return () => clearTimeout(t)
   }, [search])
 
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch])
+
+  const q = debouncedSearch.length >= CDR_LIST_MIN_SEARCH_LENGTH ? debouncedSearch : undefined
   const listQuery = useCdrPatients({
-    q: debouncedSearch.length > 0 ? debouncedSearch : undefined,
-    limit: 50,
+    q,
+    page,
+    limit: CDR_LIST_DEFAULT_PAGE_SIZE,
   })
 
-  const patients = useMemo(
-    () => listQuery.data?.pages.flatMap((p) => p.items) ?? [],
-    [listQuery.data],
-  )
+  const patients = listQuery.data?.items ?? []
+  const total = listQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / CDR_LIST_DEFAULT_PAGE_SIZE))
+  const selectedInPage = patients.find((p) => p.slug === patientSlug) ?? null
+  const selectedMissing = patientSlug != null && patientSlug.length > 0 && selectedInPage == null
+
+  useEffect(() => {
+    if (patientSlug == null) return
+    const match = patients.find((p) => p.slug === patientSlug)
+    if (match == null) return
+    const label = displayName(match)
+    setCachedLabel((prev) =>
+      prev != null && prev.slug === patientSlug && prev.label === label
+        ? prev
+        : { slug: patientSlug, label },
+    )
+  }, [patientSlug, patients])
+
+  const orphanLabel =
+    cachedLabel != null && cachedLabel.slug === patientSlug ? cachedLabel.label : 'Selected patient'
+  const triggerLabel =
+    selectedInPage != null
+      ? displayName(selectedInPage)
+      : patientSlug != null && patientSlug.length > 0
+        ? orphanLabel
+        : null
+
+  function handlePatientChange(next: string) {
+    if (next.length === 0) {
+      setCachedLabel(null)
+      onPatientSlugChange(null)
+      return
+    }
+    const match = patients.find((p) => p.slug === next)
+    if (match != null) {
+      setCachedLabel({ slug: next, label: displayName(match) })
+    }
+    onPatientSlugChange(next)
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -57,14 +100,18 @@ export function BullseyePatientPicker({
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
-      <Select
-        value={patientSlug ?? ''}
-        onValueChange={(v) => onPatientSlugChange(v.length > 0 ? v : null)}
-      >
-        <SelectTrigger>
-          <SelectValue placeholder="Select patient" />
+      <Select value={patientSlug ?? ''} onValueChange={handlePatientChange}>
+        <SelectTrigger aria-label="Select patient">
+          <span className={triggerLabel == null ? 'text-muted-foreground' : undefined}>
+            {triggerLabel ?? 'Select patient'}
+          </span>
         </SelectTrigger>
         <SelectContent>
+          {selectedMissing && patientSlug != null ? (
+            <SelectItem value={patientSlug} data-slug={patientSlug}>
+              {orphanLabel}
+            </SelectItem>
+          ) : null}
           {patients.map((p) => (
             <SelectItem key={p.slug} value={p.slug} data-slug={p.slug}>
               {displayName(p)}
@@ -72,13 +119,33 @@ export function BullseyePatientPicker({
           ))}
         </SelectContent>
       </Select>
-      <CursorListFooter
-        shownCount={patients.length}
-        hasMore={listQuery.hasNextPage === true}
-        isFetchingMore={listQuery.isFetchingNextPage}
-        onLoadMore={() => void listQuery.fetchNextPage()}
-        noun="patients"
-      />
+      {total > CDR_LIST_DEFAULT_PAGE_SIZE ? (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-muted-foreground text-xs">
+            Page {page} of {pageCount}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page <= 1 || listQuery.isFetching}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page >= pageCount || listQuery.isFetching}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

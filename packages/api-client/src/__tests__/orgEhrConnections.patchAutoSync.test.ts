@@ -35,6 +35,7 @@ describe('orgEhrConnections.patchAutoSync', () => {
             lastScheduledSuccessAt: null,
             lastScheduledFinishedAt: null,
             retestRequired: false,
+            pendingFullResyncAt: null,
           },
           ingestRunning: false,
         })

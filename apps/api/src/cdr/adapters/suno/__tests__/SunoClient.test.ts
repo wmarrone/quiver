@@ -1,23 +1,114 @@
 import { describe, expect, it, vi } from 'vitest'
 import { SunoClient } from '../SunoClient'
 
+function jsonOk(body: unknown) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => body,
+  }
+}
+
 describe('SunoClient', () => {
-  it('verifyCredentials returns practice from first patient', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        results: [{ id: 1, practice: { id: 42, name: 'Test Practice' } }],
-      }),
+  it('probeConnection takes practice from the first clinic and succeeds when patients are empty', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      if (String(url).includes('/v1/clinics/')) {
+        return jsonOk({
+          results: [
+            {
+              id: 2358,
+              practice: { id: 1333, name: 'Hub Hearing', timezone: 'us/central' },
+            },
+          ],
+        })
+      }
+      return jsonOk({ results: [] })
     })
     const client = new SunoClient({
       baseUrl: 'https://example.test',
       token: 'x'.repeat(20),
       fetchImpl,
+      maxRetries: 0,
+      maxRateLimitRetries: 0,
     })
-    const result = await client.verifyCredentials()
-    expect(result.practice.id).toBe('42')
-    expect(result.practice.name).toBe('Test Practice')
+    const result = await client.probeConnection()
+    expect(result.practice).toEqual({
+      id: '1333',
+      name: 'Hub Hearing',
+      timezone: 'us/central',
+    })
+    expect(result.probes.clinic.ok).toBe(true)
+    expect(result.probes.staff.ok).toBe(true)
+    expect(result.probes.patient.ok).toBe(true)
+  })
+
+  it('probeConnection fails clinics when results are empty', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonOk({ results: [] }))
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+      maxRetries: 0,
+      maxRateLimitRetries: 0,
+    })
+    const result = await client.probeConnection()
+    expect(result.practice).toBeNull()
+    expect(result.probes.clinic.ok).toBe(false)
+    expect(result.probes.clinic.error).toMatch(/No clinics returned/)
+    expect(result.probes.clinic.error).toContain('/v1/clinics/')
+  })
+
+  it('probeConnection isolates a staff 403 and still returns clinic practice', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      if (String(url).includes('/v1/staff/')) {
+        return { ok: false, status: 403 }
+      }
+      if (String(url).includes('/v1/clinics/')) {
+        return jsonOk({
+          results: [{ id: 1, practice: { id: 42, name: 'Acme' } }],
+        })
+      }
+      return jsonOk({ results: [{ id: 9 }] })
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+      maxRetries: 0,
+      maxRateLimitRetries: 0,
+    })
+    const result = await client.probeConnection()
+    expect(result.practice?.id).toBe('42')
+    expect(result.probes.clinic.ok).toBe(true)
+    expect(result.probes.staff.ok).toBe(false)
+    expect(result.probes.staff.error).toBe(
+      'Suno returned 403 GET https://example.test/v1/staff/ (limit=1)',
+    )
+    expect(result.probes.patient.ok).toBe(true)
+  })
+
+  it('probeConnection includes cause.code on a clinics network error', async () => {
+    const fetchFailed = Object.assign(new TypeError('fetch failed'), {
+      cause: { code: 'ENOTFOUND' },
+    })
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      if (String(url).includes('/v1/clinics/')) {
+        throw fetchFailed
+      }
+      return jsonOk({ results: [] })
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+      maxRetries: 0,
+      maxRateLimitRetries: 0,
+    })
+    const result = await client.probeConnection()
+    expect(result.probes.clinic.ok).toBe(false)
+    expect(result.probes.clinic.error).toContain('ENOTFOUND')
+    expect(result.probes.clinic.error).toContain('/v1/clinics/')
+    expect(result.practice).toBeNull()
   })
 
   it('listUsers requests /v1/staff/', async () => {
@@ -217,6 +308,49 @@ describe('SunoClient', () => {
     expect(url).not.toContain('updated_at__gte=')
   })
 
+  it('listInsurancePolicies requests /v1/insurance-policies/ with patient filter', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [{ id: 1 }], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    for await (const _ of client.listInsurancePolicies({ patientEhrId: '1803042' })) {
+      break
+    }
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://example.test/v1/insurance-policies/?limit=100&patient=1803042',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).not.toContain('updated_at__gte')
+  })
+
+  it('listInsurancePolicies can omit patient for the unscoped list', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const updatedSince = new Date('2026-06-01T12:00:00.000Z')
+    for await (const _ of client.listInsurancePolicies({ updatedSince })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('/v1/insurance-policies/')
+    expect(url).toContain('updated_at__gte=')
+    expect(url).not.toContain('patient=')
+  })
+
   it('listDevices requests /v1/devices/ with optional patient filter', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
@@ -257,19 +391,23 @@ describe('SunoClient', () => {
     )
   })
 
-  it('throws SunoAuthError on 401', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 401 })
+  it('formats a 401 on clinics as a probe error with the request URL', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      if (String(url).includes('/v1/clinics/')) {
+        return { ok: false, status: 401 }
+      }
+      return jsonOk({ results: [] })
+    })
     const client = new SunoClient({
       baseUrl: 'https://example.test',
       token: 'x'.repeat(20),
       fetchImpl,
+      maxRetries: 0,
+      maxRateLimitRetries: 0,
     })
-    await expect(client.verifyCredentials()).rejects.toMatchObject({
-      name: 'SunoAuthError',
-      request: {
-        url: 'https://example.test/v1/patients/',
-        params: { limit: '1' },
-      },
-    })
+    const result = await client.probeConnection()
+    expect(result.probes.clinic.error).toBe(
+      'Suno returned 401 GET https://example.test/v1/clinics/ (limit=1)',
+    )
   })
 })

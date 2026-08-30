@@ -15,7 +15,9 @@ export type CdrPatientListItem = {
 
 export type CdrPatientListResponse = {
   items: CdrPatientListItem[]
-  nextCursor: string | null
+  page: number
+  pageSize: number
+  total: number
 }
 
 export type CdrPatientClinicRef = {
@@ -164,13 +166,23 @@ export type CdrPatientDetailResponse = {
   policies: CdrPatientPolicyItem[]
   preferredClinic: CdrPatientClinicRef | null
   preferredProvider: CdrPatientProviderRef | null
-  visits: CdrPatientVisitItem[]
   measures: CdrPatientMeasureItem[]
-  devices: CdrPatientDeviceItem[]
-  invoices: CdrPatientInvoiceItem[]
-  payments: CdrPatientPaymentItem[]
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
+}
+
+export type CdrPatientVisitListResponse = {
+  items: CdrPatientVisitItem[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export type CdrPatientDeviceListResponse = {
+  items: CdrPatientDeviceItem[]
+  page: number
+  pageSize: number
+  total: number
 }
 
 /** Max measures on patient detail (Clinical Review, Bullseye). Pagination deferred. */

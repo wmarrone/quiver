@@ -27,8 +27,15 @@ vi.mock('../../cdr/adapters/suno', async (importOriginal) => {
   return {
     ...actual,
     SunoClient: class {
-      async verifyCredentials() {
-        return { practice: { id: 77, name: 'Acme' } }
+      async probeConnection() {
+        return {
+          practice: { id: 'p', name: 'Acme' },
+          probes: {
+            clinic: { ok: true },
+            staff: { ok: true },
+            patient: { ok: true },
+          },
+        }
       }
     },
   }
@@ -105,6 +112,7 @@ function baseConnection(overrides: Partial<OrgEhrConnection> = {}): OrgEhrConnec
     scheduledFailureStreak: 0,
     autoSyncPausedAt: null,
     autoSyncPauseReason: null,
+    pendingFullResyncAt: null,
     ...overrides,
   })
 }
@@ -150,6 +158,22 @@ function buildDs(opts: {
 describe('orgEhrConnectionController auto-sync + busy mutex', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('rejects enable when last test is unbound (practice id not set on the org)', async () => {
+    const connection = baseConnection({ lastTestStatus: 'unbound' })
+    const save = vi.fn()
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, save }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchAutoSync(makeReq({ body: { enabled: true } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('rejects enable without a successful Test connection', async () => {
@@ -321,6 +345,113 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
     const [, patch] = update.mock.calls[0] as unknown as [number, Record<string, unknown>]
     expect(patch).not.toHaveProperty('autoSyncPausedAt')
     expect(patch).not.toHaveProperty('scheduledFailureStreak')
+  })
+
+  it('queues a full resync when auto-sync is enabled, unpaused, and last test succeeded', async () => {
+    const connection = baseConnection({ autoSyncEnabled: true })
+    const update = vi.fn(async () => ({ affected: 1 }))
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchPendingFullResync(makeReq({ body: { pendingFullResync: true }, audit }), res, next)
+    expect(res.status).not.toHaveBeenCalledWith(400)
+    expect(connection.pendingFullResyncAt).toBeInstanceOf(Date)
+    expect(update).toHaveBeenCalledWith(
+      connection.id,
+      expect.objectContaining({ pendingFullResyncAt: connection.pendingFullResyncAt }),
+    )
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'org_ehr_connection.full_resync_queued',
+        resourceType: 'org_ehr_connection',
+        details: expect.objectContaining({ orgSlug: 'acme' }),
+      }),
+    )
+  })
+
+  it('rejects queue when auto-sync is off', async () => {
+    const connection = baseConnection({ autoSyncEnabled: false })
+    const update = vi.fn()
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchPendingFullResync(makeReq({ body: { pendingFullResync: true } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('rejects queue when auto-sync is paused', async () => {
+    const connection = baseConnection({
+      autoSyncEnabled: true,
+      autoSyncPausedAt: new Date('2026-08-22T00:00:00.000Z'),
+    })
+    const update = vi.fn()
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchPendingFullResync(makeReq({ body: { pendingFullResync: true } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('rejects queue when last test is not success', async () => {
+    const connection = baseConnection({ autoSyncEnabled: true, lastTestStatus: 'failed' })
+    const update = vi.fn()
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchPendingFullResync(makeReq({ body: { pendingFullResync: true } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('cancels a queued full resync even when auto-sync is paused', async () => {
+    const connection = baseConnection({
+      autoSyncEnabled: true,
+      autoSyncPausedAt: new Date('2026-08-22T00:00:00.000Z'),
+      pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+    })
+    const update = vi.fn(async () => ({ affected: 1 }))
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchPendingFullResync(makeReq({ body: { pendingFullResync: false }, audit }), res, next)
+    expect(res.status).not.toHaveBeenCalledWith(400)
+    expect(connection.pendingFullResyncAt).toBeNull()
+    expect(update).toHaveBeenCalledWith(connection.id, { pendingFullResyncAt: null })
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'org_ehr_connection.full_resync_cancelled',
+        details: expect.objectContaining({ orgSlug: 'acme' }),
+      }),
+    )
   })
 
   it('operator sync returns 409 when org already has a running ingest', async () => {

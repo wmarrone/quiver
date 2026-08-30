@@ -31,7 +31,9 @@ export type CdrInvoiceListItem = {
 
 export type CdrInvoiceListResponse = {
   items: CdrInvoiceListItem[]
-  nextCursor: string | null
+  page: number
+  pageSize: number
+  total: number
 }
 
 export type CdrInvoiceDetailResponse = CdrPatientInvoiceItem & {
@@ -74,7 +76,9 @@ export type CdrLineItemListItem = {
 
 export type CdrLineItemListResponse = {
   items: CdrLineItemListItem[]
-  nextCursor: string | null
+  page: number
+  pageSize: number
+  total: number
 }
 
 export type { CdrPatientInvoiceLineItem, CdrSourceCaptureSummary }

@@ -40,6 +40,8 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
   // refs are redacted when canAccessPhi is false (see patientSummaryRef).
   r.get('/patients', read, phi, c.list)
+  r.get('/patients/:slug/visits', read, phi, c.listVisits)
+  r.get('/patients/:slug/devices', read, phi, c.listDevices)
   r.get('/patients/:slug', read, phi, c.get)
   r.get('/invoices', read, invoices.listInvoices)
   r.get('/invoices/:slug', read, invoices.getInvoice)

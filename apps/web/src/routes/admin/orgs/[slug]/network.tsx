@@ -9,7 +9,7 @@ import { useOrgSubnetwork } from '@/hooks/useOrgNetwork'
 import { useOrgRelationships } from '@/hooks/useOrgRelationships'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { OrgNetworkGraph } from '@quiver/core-ui/components/org-network-graph'
-import type { OrgCreationScenarioId, OrgResponse } from '@quiver/types'
+import { formatOrgNameWithEhrBinding, type OrgCreationScenarioId, type OrgResponse } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
@@ -104,7 +104,7 @@ export default function AdminOrgNetworkPanelRoute() {
 
   return (
     <>
-      <OrgDetailSectionHeader orgSlug={org.slug} orgName={org.name} section="Network" />
+      <OrgDetailSectionHeader orgSlug={org.slug} orgName={formatOrgNameWithEhrBinding(org)} section="Network" />
 
       <Card id="org-network-graph" className="scroll-mt-4">
         <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">

@@ -6,6 +6,13 @@ export {
   SunoError,
   SunoRateLimitError,
   SunoServerError,
+  formatSunoProbeError,
+} from './SunoClient'
+export type {
+  SunoConnectionProbeResult,
+  SunoConnectionProbes,
+  SunoObservedPractice,
+  SunoProbeOutcome,
 } from './SunoClient'
 export {
   SUNO_APPOINTMENT_TYPE_V1_HASH_VERSION,

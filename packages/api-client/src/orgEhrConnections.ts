@@ -8,6 +8,7 @@ import type {
   OrgEhrConnectionTestResponse,
   PutBearerTokenRequest,
   PatchAutoSyncRequest,
+  PatchPendingFullResyncRequest,
   SyncAppointmentsFromRequest,
   SyncHarvestRequest,
 } from '@quiver/types'
@@ -17,6 +18,10 @@ export type OrgEhrConnectionsApi = {
   get(orgSlug: string): Promise<OrgEhrConnectionResponse>
   put(orgSlug: string, body: PutBearerTokenRequest): Promise<OrgEhrConnectionResponse>
   patchAutoSync(orgSlug: string, body: PatchAutoSyncRequest): Promise<OrgEhrConnectionResponse>
+  patchPendingFullResync(
+    orgSlug: string,
+    body: PatchPendingFullResyncRequest,
+  ): Promise<OrgEhrConnectionResponse>
   remove(orgSlug: string): Promise<void>
   test(orgSlug: string): Promise<OrgEhrConnectionTestResponse>
   sync(orgSlug: string, body?: SyncHarvestRequest): Promise<OrgEhrConnectionSyncResponse>
@@ -54,6 +59,11 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
     },
     patchAutoSync(orgSlug, body) {
       return client.request<OrgEhrConnectionResponse>('PATCH', `${base(orgSlug)}/auto-sync`, {
+        body,
+      })
+    },
+    patchPendingFullResync(orgSlug, body) {
+      return client.request<OrgEhrConnectionResponse>('PATCH', `${base(orgSlug)}/full-resync`, {
         body,
       })
     },

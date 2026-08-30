@@ -9,13 +9,14 @@ import {
   BreadcrumbSeparator,
 } from '@quiver/core-ui/components/ui/breadcrumb'
 import { Link, useParams } from 'react-router-dom'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 
 export default function AdminClinicalReviewRoute() {
   const { slug: slugParam } = useParams()
   const orgSlug = slugParam != null ? decodeURIComponent(slugParam) : ''
   const orgQuery = useOrg(orgSlug.length > 0 ? orgSlug : undefined)
   const orgDetailPath = `/admin/orgs/${encodeURIComponent(orgSlug)}`
-  const orgCrumbLabel = orgQuery.data?.name?.trim() || '—'
+  const orgCrumbLabel = formatOrgNameWithEhrBinding(orgQuery.data)
   const listBasePath = `${orgDetailPath}/clinical-review`
 
   return (

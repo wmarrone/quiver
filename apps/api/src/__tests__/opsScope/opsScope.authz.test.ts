@@ -49,7 +49,14 @@ describe('GET /api/ops-scope/practices authz', () => {
     mockResolve.mockReset()
     mockResolveOpsScope.mockReset()
     mockResolveOpsScope.mockResolvedValue({
-      self: { id: 1, slug: 'home', name: 'Home', type: 2 },
+      self: {
+        id: 1,
+        slug: 'home',
+        name: 'Home',
+        type: 2,
+        ehrSystem: 1,
+        ehrPracticeId: '1333',
+      },
       practices: [],
       coverageNetworks: [],
       scopeOrgIds: [1],
@@ -62,6 +69,16 @@ describe('GET /api/ops-scope/practices authz', () => {
     const res = await request(appWithFeatures(['vcp.calculator'])).get('/api/ops-scope/practices')
     expect(res.status).toBe(200)
     expect(res.body.operationalScopeOrgCount).toBe(1)
+    expect(res.body.practices).toEqual([
+      {
+        orgId: 1,
+        orgSlug: 'home',
+        name: 'Home',
+        ehrSystem: 1,
+        ehrPracticeId: '1333',
+        isSelf: true,
+      },
+    ])
   })
 
   it('denies when neither IWMS nor VCP is granted', async () => {

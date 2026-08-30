@@ -6,15 +6,35 @@ export {
   BEARER_TOKEN_MAX_LENGTH,
   putBearerTokenSchema,
   patchAutoSyncSchema,
+  patchPendingFullResyncSchema,
   AUTO_SYNC_INTERVAL_MIN_MINUTES,
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
   type PutBearerTokenRequest,
   type PatchAutoSyncRequest,
+  type PatchPendingFullResyncRequest,
 } from '../schemas/orgEhrConnections.js'
 
+export type OrgEhrObservedPractice = {
+  id: string
+  name?: string
+  timezone?: string
+}
+
+export type OrgEhrConnectionProbe = {
+  ok: boolean
+  error?: string
+}
+
+export type OrgEhrConnectionProbes = {
+  clinic: OrgEhrConnectionProbe
+  staff: OrgEhrConnectionProbe
+  patient: OrgEhrConnectionProbe
+}
+
 export type OrgEhrConnectionTestResponse = {
-  status: 'success'
-  practice: { id: string; name?: string }
+  status: 'success' | 'unbound'
+  practice: OrgEhrObservedPractice
+  probes: OrgEhrConnectionProbes
 }
 
 export type OrgEhrConnectionCountsByKind = {
@@ -59,15 +79,22 @@ export type OrgEhrConnectionAutoSyncResponse = {
   pauseReason: string | null
   lastScheduledSuccessAt: string | null
   lastScheduledFinishedAt: string | null
-  /** True when auto-sync is enabled but last test is not success (token rotated). */
+  /** True when auto-sync is enabled but last test is not success (rotate, unbound, or binding change). */
   retestRequired: boolean
+  /** ISO timestamp when a full resync is queued for the next scheduled harvest. */
+  pendingFullResyncAt: string | null
 }
 
 export type OrgEhrConnectionResponse = {
   bearerTokenConfigured: boolean
   bearerTokenPreview: string | null
   bearerTokenRotatedAt: string | null
-  lastTest: { at: string; status: string; error?: string } | null
+  lastTest: {
+    at: string
+    status: 'success' | 'failed' | 'unbound' | 'unknown'
+    error?: string
+    practice?: OrgEhrObservedPractice
+  } | null
   lastSync: {
     at: string
     status: string

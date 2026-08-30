@@ -617,6 +617,8 @@ There is **no persisted "app" layer** — capabilities are feature keys only. Th
 
 When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). **If an active auth domain exists for the email, Platform is not exempt** — a customer email cannot be homed on Platform. The Platform skip applies only when no active auth domain is bound to that email (operator staff invites). Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` (which includes `isPrimaryForJit`) and `X-Org-Context`; the invite dialog defaults to the Primary JIT org. Failures return `422` with type `/problems/domain-not-allowed`.
 
+The Users roster hides **Add user** (and disables EHR **Invite**) when the **effective** org is not Platform and `GET /api/users/invite-domains` is empty — only **active** domains count. Operators can open **Configure auth domain** from `/admin/orgs/:slug/users`; org admins cannot create auth domains. `POST /api/users/invite-from-ehr` invites an unmatched EHR staff row (`ehrUserSlug`): same domain gate, EHR names, `provisioningStatus` `invited`, and `user_org_membership.cdr_ehr_user_id`. `POST /api/users/from-ehr-user` stays equipment materialization (`ehr_imported`, no domain check).
+
 `DELETE /api/users/:slug/memberships/:orgSlug` returns `409` when the membership is the user's **home org** (`user.org_id`). Change home org first. Platform operators move home org with `PUT /api/users/:slug/home-org` `{ "orgSlug" }` (`requireOperator` — not a customer feature; impersonating sessions are denied).
 
 A move carries the user's role into the destination so it cannot quietly demote someone: a membership that does not exist yet (or was previously retired) is created with the user's current `is_admin`, and a membership that is already active keeps the flags someone set for that org deliberately. Clinical provider is practice-only, so `is_provider` survives a move only when the destination is a practice org type.
@@ -809,6 +811,8 @@ All `/api/me/*` routes sit behind the same `/api` principal + impersonation + or
 | Method               | Path                                    | Purpose                                                         |
 | -------------------- | --------------------------------------- | --------------------------------------------------------------- |
 | GET                  | `/api/users/invite-eligible-orgs`       | Orgs eligible for invite by email domain (shared auth domains)  |
+| GET                  | `/api/users/invite-domains`             | Active auth domains the effective org may invite onto           |
+| POST                 | `/api/users/invite-from-ehr`            | Invite unmatched EHR staff (`ehrUserSlug`) as an `invited` user |
 | GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
 | GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
 | GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |
