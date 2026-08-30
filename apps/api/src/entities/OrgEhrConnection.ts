@@ -78,6 +78,10 @@ export class OrgEhrConnection {
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'auto_sync_pause_reason' })
   autoSyncPauseReason!: string | null
 
+  /** When set, the next scheduled harvest for this org runs in full mode. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_full_resync_at' })
+  pendingFullResyncAt!: Date | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

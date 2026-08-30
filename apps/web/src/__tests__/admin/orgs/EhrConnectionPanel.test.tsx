@@ -64,6 +64,7 @@ function connection(overrides: Partial<OrgEhrConnectionResponse> = {}): OrgEhrCo
       lastScheduledSuccessAt: null,
       lastScheduledFinishedAt: null,
       retestRequired: false,
+      pendingFullResyncAt: null,
     },
     ingestRunning: false,
     ...overrides,
@@ -131,6 +132,7 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
         lastScheduledSuccessAt: null,
         lastScheduledFinishedAt: '2026-08-22T00:00:00.000Z',
         retestRequired: true,
+        pendingFullResyncAt: null,
       },
     })
     renderWithProviders(<EhrConnectionPanel org={org} />)
@@ -193,6 +195,90 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
     expect(screen.getByText('Scheduled')).toBeInTheDocument()
     expect(screen.getByText('Operator')).toBeInTheDocument()
+  })
+
+  it('queues a full resync after confirm and PATCHes pendingFullResync true', async () => {
+    let patchBody: { pendingFullResync?: boolean } | undefined
+    server.use(
+      http.patch(`${testApiBase}/api/orgs/acme/ehr-connection/full-resync`, async ({ request }) => {
+        patchBody = (await request.json()) as { pendingFullResync?: boolean }
+        connectionPayload = connection({
+          autoSync: {
+            ...connection().autoSync!,
+            pendingFullResyncAt: '2026-08-29T23:00:00.000Z',
+            nextDueAt: '2026-08-29T23:00:00.000Z',
+          },
+        })
+        return HttpResponse.json(connectionPayload)
+      }),
+    )
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    const user = userEvent.setup()
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /queue full resync on next scheduled run/i }),
+      ).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: /queue full resync on next scheduled run/i }))
+    expect(screen.getByText(/does not run on the API/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^queue full resync$/i }))
+    await waitFor(() => {
+      expect(patchBody).toEqual({ pendingFullResync: true })
+    })
+    expect(toast.success).toHaveBeenCalledWith('Full resync queued for the next scheduled harvest')
+  })
+
+  it('shows queued-but-paused and cancels the queued full resync', async () => {
+    connectionPayload = connection({
+      autoSync: {
+        ...connection().autoSync!,
+        pausedAt: '2026-08-22T00:00:00.000Z',
+        pauseReason: 'consecutive_failures',
+        pendingFullResyncAt: '2026-08-23T17:55:00.000Z',
+        nextDueAt: null,
+      },
+    })
+    let patchBody: { pendingFullResync?: boolean } | undefined
+    server.use(
+      http.patch(`${testApiBase}/api/orgs/acme/ehr-connection/full-resync`, async ({ request }) => {
+        patchBody = (await request.json()) as { pendingFullResync?: boolean }
+        connectionPayload = connection({
+          autoSync: {
+            ...connection().autoSync!,
+            pendingFullResyncAt: null,
+          },
+        })
+        return HttpResponse.json(connectionPayload)
+      }),
+    )
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    await waitFor(() => {
+      expect(screen.getByText(/queued, but auto-sync is paused/i)).toBeInTheDocument()
+    })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /cancel queued full resync/i }))
+    expect(screen.getByText(/go back to incremental/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /yes, cancel queue/i }))
+    await waitFor(() => {
+      expect(patchBody).toEqual({ pendingFullResync: false })
+    })
+  })
+
+  it('disables queue when auto-sync is off, paused, or re-test is required', async () => {
+    connectionPayload = connection({
+      autoSync: {
+        ...connection().autoSync!,
+        enabled: false,
+        retestRequired: true,
+        pausedAt: '2026-08-22T00:00:00.000Z',
+      },
+    })
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /queue full resync on next scheduled run/i }),
+      ).toBeDisabled()
+    })
   })
 })
 

@@ -8,6 +8,7 @@ export type AutoSyncConnectionFields = {
   autoSyncPausedAt: Date | null
   autoSyncPauseReason: string | null
   lastTestStatus: string | null
+  pendingFullResyncAt?: Date | null
 }
 
 export function effectiveAutoSyncIntervalMinutes(
@@ -51,13 +52,16 @@ export function toAutoSyncResponse(
     effectiveIntervalMinutes,
     nextDueAt:
       enabled && connection.autoSyncPausedAt == null && !retestRequired
-        ? computeNextDueAt(connection.lastScheduledSuccessAt, effectiveIntervalMinutes, now)
+        ? connection.pendingFullResyncAt != null
+          ? now.toISOString()
+          : computeNextDueAt(connection.lastScheduledSuccessAt, effectiveIntervalMinutes, now)
         : null,
     pausedAt: connection.autoSyncPausedAt?.toISOString() ?? null,
     pauseReason: connection.autoSyncPauseReason,
     lastScheduledSuccessAt: connection.lastScheduledSuccessAt?.toISOString() ?? null,
     lastScheduledFinishedAt: connection.lastScheduledFinishedAt?.toISOString() ?? null,
     retestRequired: enabled && retestRequired,
+    pendingFullResyncAt: connection.pendingFullResyncAt?.toISOString() ?? null,
   }
 }
 
@@ -69,6 +73,7 @@ export function isOrgDueForScheduledHarvest(
   if (!connection.autoSyncEnabled) return false
   if (connection.autoSyncPausedAt != null) return false
   if (isAutoSyncRetestRequired(connection.lastTestStatus)) return false
+  if (connection.pendingFullResyncAt != null) return true
   const interval = effectiveAutoSyncIntervalMinutes(
     connection.autoSyncIntervalMinutes,
     platformDefaultMinutes,

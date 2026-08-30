@@ -323,13 +323,16 @@ export class SunoClient {
 
   async *listInsurancePolicies(options?: {
     pageSize?: number
+    patientEhrId?: string
     updatedSince?: Date
   }): AsyncIterable<unknown> {
-    yield* this.paginate(
-      '/v1/insurance-policies/',
-      options?.pageSize,
-      this.buildIncrementalQuery(options?.updatedSince),
-    )
+    const extra: Record<string, string> = {
+      ...this.buildIncrementalQuery(options?.updatedSince),
+    }
+    if (options?.patientEhrId != null) {
+      extra.patient = options.patientEhrId
+    }
+    yield* this.paginate('/v1/insurance-policies/', options?.pageSize, extra)
   }
 
   async *listAppointments(params: {

@@ -875,8 +875,10 @@ export {
   BEARER_TOKEN_MAX_BYTES,
   BEARER_TOKEN_MAX_LENGTH,
   patchAutoSyncSchema,
+  patchPendingFullResyncSchema,
   putBearerTokenSchema,
   type PatchAutoSyncRequest,
+  type PatchPendingFullResyncRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'

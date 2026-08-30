@@ -17,7 +17,7 @@ Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete 
 | Partner REST (v1) | `GET …/v1/clinics/`                         | Reference data — **`location`** (EHR-projected; ingest **before** patients).                                                                  |
 | Partner REST (v1) | `GET …/v1/staff/`                           | Reference data — `cdr_ehr_user` (ingest **before** patients).                                                                                 |
 | Partner REST (v1) | `GET …/v1/patients/`                        | Default roster/demographics source.                                                                                                           |
-| Partner REST (v1) | `GET …/v1/insurance-policies/`              | **Canonical** source for `cdr_patient_policy` (full policy rows).                                                                             |
+| Partner REST (v1) | `GET …/v1/insurance-policies/?patient=`     | **Canonical** source for `cdr_patient_policy`. Nested after each patient. The unscoped list times out and is disabled.                        |
 | Partner REST (v1) | `GET …/v1/clinics/{id}/appointment-types/`  | Reference data — `cdr_appointment_type` (per-clinic list; practice-global dedup).                                                             |
 | Partner REST (v1) | `GET …/v1/appointments/?from_moment=…`      | Visits — `cdr_visit` (windowed harvest; see [§ Appointment harvest](#appointment-harvest)).                                                   |
 | Partner REST (v1) | `GET …/v1/devices/`                         | Device inventory — `cdr_patient_device` (practice-wide paginated harvest).                                                                    |
@@ -62,7 +62,7 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 
 ### `cdr_patient_policy`
 
-**Canonical source:** Suno `/v1/insurance-policies/` via `projectCdrPatientPolicyFromSunoInsuranceV1`. The Hub `/api/patients` `managed_care_plan` overlay (`projectManagedCarePolicyFromSunoApi`) is a **degraded fallback** when only plan id/name/notes/carrier are available.
+**Canonical source:** Suno `GET /v1/insurance-policies/?patient={ehrId}` after each yielded patient, via `projectCdrPatientPolicyFromSunoInsuranceV1`. The practice-wide unscoped list (`/v1/insurance-policies/?updated_at__gte`) is kept in code but **off** (`USE_PRACTICE_WIDE_INSURANCE_POLICY_LIST`) because it times out. The Hub `/api/patients` `managed_care_plan` overlay (`projectManagedCarePolicyFromSunoApi`) is a **degraded fallback** when only plan id/name/notes/carrier are available.
 
 | Column                         | Source (Suno `/v1/insurance-policies/`)                                               |
 | ------------------------------ | ------------------------------------------------------------------------------------- |
@@ -98,7 +98,7 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 - **Projections:** `projectCdrPatientFromSunoV1`, `mergeCdrPatientFromSunoApiOverlay`, `projectCdrPatientPolicyFromSunoInsuranceV1`, `projectManagedCarePolicyFromSunoApi` in [`sunoPatientProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts); `projectLocationFromSunoClinicV1` in [`sunoClinicProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoClinicProjections.ts) (writes **`location`**, not a separate clinic table); `projectCdrEhrUserFromSunoV1` in [`sunoEhrUserProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoEhrUserProjections.ts).
 - **HTTP client:** [`SunoClient.ts`](../apps/api/src/cdr/adapters/suno/SunoClient.ts) — bearer auth against the resolved Suno API base URL (Platform admin → Platform settings; default `https://prod.suno.tech`). `SUNO_API_BASE_URL` remains a break-glass env override. List endpoints accept optional `updatedSince` → `updated_at__gte` + `ordering=updated_at` for incremental harvest.
 - **EHR timestamps:** [`sunoEhrTimestamps.ts`](../apps/api/src/cdr/adapters/suno/sunoEhrTimestamps.ts) — `parseEhrCreatedAt`, `parseEhrUpdatedAt`, `applyEhrTimestamps` on all Suno projections. Timestamps are **excluded** from hash recipes (no `hash_version` bump when Suno adds them).
-- **Ingest order:** clinic → ehr_user → patient → patient_policy (see [`CdrHarvestService.ts`](../apps/api/src/services/cdr/CdrHarvestService.ts)). The **`clinic`** kind upserts **`location`**; **`ehr_user`** upserts **`cdr_ehr_user`**. If a policy references a patient not yet in `cdr_patient`, ingest projects the embedded `patient` block from the insurance-policy payload when it matches `org.ehr_practice_id`.
+- **Ingest order:** clinic → ehr_user → patient (nested `?patient=` policies after each patient commits) → visit → device. `patient_policy` remains in harvest order as a no-op so run-summary keys stay stable. The **`clinic`** kind upserts **`location`**; **`ehr_user`** upserts **`cdr_ehr_user`**. If a policy references a patient not yet in `cdr_patient`, ingest projects the embedded `patient` block from the insurance-policy payload when it matches `org.ehr_practice_id`.
 - **Hash (patient):** `buildSunoPatientV1HashInput` + `hashSunoPatientV1Payload` in [`sunoPatientHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientHashRecipe.ts). Recipe **excludes** `emergency_*` and `tertiary_emergency_*` top-level keys from the hash input (version **1**) so deferred emergency data does not drive dedup churn; full payload remains in `raw_payload` when stored.
 - **Hash (policy):** `buildSunoInsurancePolicyV1HashInput` + `hashSunoInsurancePolicyV1Payload` in [`sunoInsurancePolicyHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoInsurancePolicyHashRecipe.ts) for `ehr_record_kind = patient_policy`. Prunes `insurer` to `{id, name, payer_id}`; excludes embedded `patient`, card image URLs, and vendor timestamps.
 - **Code translation:** Suno's numeric code sets (see below) are translated to Quiver-normalized codes at projection time via helpers in [`sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) — CDR rows never store a raw Suno code. Unknown vendor values project to `NULL`.
@@ -157,7 +157,7 @@ Suno `/v1/appointments/` supports two query modes:
 
 **Record kinds:** `appointment_type` (hash v1: [`sunoAppointmentTypeHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoAppointmentTypeHashRecipe.ts)) and `visit` (hash v1: [`sunoAppointmentHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoAppointmentHashRecipe.ts)).
 
-**Harvest order:** `clinic` → `ehr_user` → `appointment_type` → `patient` → `patient_policy` → `visit` → `device`.
+**Harvest order:** `clinic` → `ehr_user` → `appointment_type` → `patient` (nested policies) → `patient_policy` (no-op while the unscoped list is off) → `visit` → `device`.
 
 **Appointment types:** iterate each org `location` with `ehr_id`; `GET /v1/clinics/{ehr_id}/appointment-types/` returns a bare array. Identical `(org_id, ehr_system, ehr_id)` dedupes to one `cdr_appointment_type` row even when seen from multiple clinics. Full per-clinic pull every run (small lists; no incremental watermark).
 
@@ -170,11 +170,11 @@ Suno `/v1/appointments/` supports two query modes:
 | clinic         | `/v1/clinics/`            | `harvest_state.incremental.clinic.updatedThrough`         |
 | ehr_user       | `/v1/staff/`              | `harvest_state.incremental.ehr_user.updatedThrough`       |
 | patient        | `/v1/patients/`           | `harvest_state.incremental.patient.updatedThrough`        |
-| patient_policy | `/v1/insurance-policies/` | `harvest_state.incremental.patient_policy.updatedThrough` |
+| patient_policy | Nested `?patient=` after each patient (not a standalone list) | Rides on the **patient** watermark. `patient_policy.updatedThrough` advances only when the patient kind succeeds **and** no nested policy fetch failed. |
 | visit          | `/v1/appointments/`       | `harvest_state.incremental.visit.updatedThrough`          |
 | device         | `/v1/devices/`            | `harvest_state.incremental.device.updatedThrough`         |
 
-After each kind completes without error, its watermark advances to the **run start time** (ISO string). Overlap is safe — capture dedup absorbs re-seen rows. A failed kind does **not** advance its watermark.
+After each kind completes without error, its watermark advances to the **run start time** (ISO string). Overlap is safe — capture dedup absorbs re-seen rows. A failed kind does **not** advance its watermark. Policy freshness now rides on the patient watermark: incremental harvest only re-lists patients whose `updated_at` moved, so existing patients without policies need a **queued full resync** on the harvest Fargate task (not the attended API button on a large practice). Nested policy fetch failures hold that patient watermark and appear in `kind_errors` so a dirty walk is visible and retryable.
 
 **First-ever incremental visit pull** (no visit watermark): bootstrap with a single 180-day `from_moment` window, then subsequent runs use `updated_at__gte`.
 

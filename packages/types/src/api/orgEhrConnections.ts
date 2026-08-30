@@ -6,10 +6,12 @@ export {
   BEARER_TOKEN_MAX_LENGTH,
   putBearerTokenSchema,
   patchAutoSyncSchema,
+  patchPendingFullResyncSchema,
   AUTO_SYNC_INTERVAL_MIN_MINUTES,
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
   type PutBearerTokenRequest,
   type PatchAutoSyncRequest,
+  type PatchPendingFullResyncRequest,
 } from '../schemas/orgEhrConnections.js'
 
 export type OrgEhrObservedPractice = {
@@ -79,6 +81,8 @@ export type OrgEhrConnectionAutoSyncResponse = {
   lastScheduledFinishedAt: string | null
   /** True when auto-sync is enabled but last test is not success (rotate, unbound, or binding change). */
   retestRequired: boolean
+  /** ISO timestamp when a full resync is queued for the next scheduled harvest. */
+  pendingFullResyncAt: string | null
 }
 
 export type OrgEhrConnectionResponse = {

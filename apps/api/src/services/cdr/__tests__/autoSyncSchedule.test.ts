@@ -17,6 +17,7 @@ function fields(overrides: Partial<AutoSyncConnectionFields> = {}): AutoSyncConn
     autoSyncPausedAt: null,
     autoSyncPauseReason: null,
     lastTestStatus: 'success',
+    pendingFullResyncAt: null,
     ...overrides,
   }
 }
@@ -119,5 +120,61 @@ describe('autoSyncSchedule', () => {
     const retest = toAutoSyncResponse(fields({ lastTestStatus: null }), platformDefault, now)
     expect(retest.retestRequired).toBe(true)
     expect(retest.nextDueAt).toBeNull()
+  })
+
+  it('treats a queued full resync as due immediately', () => {
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-08-23T17:50:00.000Z'),
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        }),
+        platformDefault,
+        now,
+      ),
+    ).toBe(true)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          autoSyncPausedAt: new Date('2026-08-23T12:00:00.000Z'),
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        }),
+        platformDefault,
+        now,
+      ),
+    ).toBe(false)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          autoSyncEnabled: false,
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        }),
+        platformDefault,
+        now,
+      ),
+    ).toBe(false)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastTestStatus: 'failed',
+          pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+        }),
+        platformDefault,
+        now,
+      ),
+    ).toBe(false)
+  })
+
+  it('exposes pendingFullResyncAt and due-now nextDueAt', () => {
+    const queued = toAutoSyncResponse(
+      fields({
+        lastScheduledSuccessAt: new Date('2026-08-23T17:50:00.000Z'),
+        pendingFullResyncAt: new Date('2026-08-23T17:55:00.000Z'),
+      }),
+      platformDefault,
+      now,
+    )
+    expect(queued.pendingFullResyncAt).toBe('2026-08-23T17:55:00.000Z')
+    expect(queued.nextDueAt).toBe(now.toISOString())
   })
 })

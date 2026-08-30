@@ -308,6 +308,49 @@ describe('SunoClient', () => {
     expect(url).not.toContain('updated_at__gte=')
   })
 
+  it('listInsurancePolicies requests /v1/insurance-policies/ with patient filter', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [{ id: 1 }], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    for await (const _ of client.listInsurancePolicies({ patientEhrId: '1803042' })) {
+      break
+    }
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://example.test/v1/insurance-policies/?limit=100&patient=1803042',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).not.toContain('updated_at__gte')
+  })
+
+  it('listInsurancePolicies can omit patient for the unscoped list', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const updatedSince = new Date('2026-06-01T12:00:00.000Z')
+    for await (const _ of client.listInsurancePolicies({ updatedSince })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('/v1/insurance-policies/')
+    expect(url).toContain('updated_at__gte=')
+    expect(url).not.toContain('patient=')
+  })
+
   it('listDevices requests /v1/devices/ with optional patient filter', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,

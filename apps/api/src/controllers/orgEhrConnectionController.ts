@@ -12,6 +12,7 @@ import type {
 import {
   putBearerTokenSchema,
   patchAutoSyncSchema,
+  patchPendingFullResyncSchema,
   syncAppointmentsFromSchema,
   syncHarvestSchema,
   CDR_IMPORT_MECHANISM_BY_CODE,
@@ -320,6 +321,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   get: RequestHandler
   put: RequestHandler
   patchAutoSync: RequestHandler
+  patchPendingFullResync: RequestHandler
   remove: RequestHandler
   test: RequestHandler
   sync: RequestHandler
@@ -529,6 +531,84 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
               intervalMinutes: connection.autoSyncIntervalMinutes,
               pausedAt: connection.autoSyncPausedAt?.toISOString() ?? null,
             },
+          },
+        })
+      }
+
+      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+    },
+
+    patchPendingFullResync: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const body = parseBody(req.body, patchPendingFullResyncSchema)
+      if (!body.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', body.message)
+        return
+      }
+
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+
+      const { connection, lastRun } = await loadConnection(org.id)
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      if (body.value.pendingFullResync) {
+        if (!connection.autoSyncEnabled) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync required',
+            'Queue a full resync only when scheduled incremental sync is enabled.',
+          )
+          return
+        }
+        if (connection.autoSyncPausedAt != null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync is paused',
+            'Clear the auto-sync pause before queueing a full resync.',
+          )
+          return
+        }
+        if (connection.lastTestStatus !== 'success') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Test connection required',
+            'Queue a full resync only after a successful Test connection.',
+          )
+          return
+        }
+      }
+
+      const before = connection.pendingFullResyncAt?.toISOString() ?? null
+      connection.pendingFullResyncAt = body.value.pendingFullResync ? new Date() : null
+      await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        pendingFullResyncAt: connection.pendingFullResyncAt,
+      })
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: body.value.pendingFullResync
+            ? CDR_AUDIT_ACTIONS.orgEhrConnection.fullResyncQueued
+            : CDR_AUDIT_ACTIONS.orgEhrConnection.fullResyncCancelled,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: {
+            orgSlug: org.slug,
+            before,
+            after: connection.pendingFullResyncAt?.toISOString() ?? null,
           },
         })
       }

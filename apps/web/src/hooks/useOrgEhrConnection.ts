@@ -1,6 +1,11 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { PatchAutoSyncRequest, PutBearerTokenRequest, SyncHarvestRequest } from '@quiver/types'
+import type {
+  PatchAutoSyncRequest,
+  PatchPendingFullResyncRequest,
+  PutBearerTokenRequest,
+  SyncHarvestRequest,
+} from '@quiver/types'
 
 export function useOrgEhrConnection(orgSlug: string | undefined, enabled = true) {
   const client = useApiClient()
@@ -30,6 +35,18 @@ export function usePutOrgEhrConnectionMutation(orgSlug: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: PutBearerTokenRequest) => client.orgEhrConnections.put(orgSlug, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
+    },
+  })
+}
+
+export function usePatchOrgEhrPendingFullResyncMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: PatchPendingFullResyncRequest) =>
+      client.orgEhrConnections.patchPendingFullResync(orgSlug, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
     },

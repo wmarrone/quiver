@@ -3,6 +3,7 @@ import {
   useOrgEhrConnection,
   useOrgEhrConnectionRuns,
   usePatchOrgEhrAutoSyncMutation,
+  usePatchOrgEhrPendingFullResyncMutation,
   usePutOrgEhrConnectionMutation,
   useSyncOrgEhrAppointmentsFromMutation,
   useSyncOrgEhrClinicalMeasuresMutation,
@@ -226,6 +227,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   )
   const putMutation = usePutOrgEhrConnectionMutation(org.slug)
   const autoSyncMutation = usePatchOrgEhrAutoSyncMutation(org.slug)
+  const pendingFullResyncMutation = usePatchOrgEhrPendingFullResyncMutation(org.slug)
   const deleteMutation = useDeleteOrgEhrConnectionMutation(org.slug)
   const testMutation = useTestOrgEhrConnectionMutation(org.slug)
   const syncMutation = useSyncOrgEhrConnectionMutation(org.slug)
@@ -238,6 +240,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const [appointmentSyncDialogOpen, setAppointmentSyncDialogOpen] = useState(false)
   const [clinicalMeasuresSyncDialogOpen, setClinicalMeasuresSyncDialogOpen] = useState(false)
   const [fullResyncDialogOpen, setFullResyncDialogOpen] = useState(false)
+  const [queueFullResyncDialogOpen, setQueueFullResyncDialogOpen] = useState(false)
+  const [cancelFullResyncDialogOpen, setCancelFullResyncDialogOpen] = useState(false)
   const [appointmentSyncFromDate, setAppointmentSyncFromDate] = useState('')
   const [bearerToken, setBearerToken] = useState('')
   const [autoSyncIntervalDraft, setAutoSyncIntervalDraft] = useState('')
@@ -298,6 +302,26 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       toast.success('Auto-sync interval saved')
     } catch {
       toast.error('Failed to save auto-sync interval')
+    }
+  }
+
+  async function handleQueueFullResync() {
+    try {
+      await pendingFullResyncMutation.mutateAsync({ pendingFullResync: true })
+      toast.success('Full resync queued for the next scheduled harvest')
+      setQueueFullResyncDialogOpen(false)
+    } catch {
+      toast.error('Could not queue full resync')
+    }
+  }
+
+  async function handleCancelQueuedFullResync() {
+    try {
+      await pendingFullResyncMutation.mutateAsync({ pendingFullResync: false })
+      toast.success('Queued full resync cancelled')
+      setCancelFullResyncDialogOpen(false)
+    } catch {
+      toast.error('Could not cancel queued full resync')
     }
   }
 
@@ -547,8 +571,9 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                         <p className="text-sm font-medium">Scheduled incremental sync</p>
                         <p className="text-muted-foreground text-xs">
                           Platform tick every 30 minutes; this org harvests when due (default{' '}
-                          {connection.autoSync.effectiveIntervalMinutes} min). Incremental only —
-                          not full resync or clinical measures.
+                          {connection.autoSync.effectiveIntervalMinutes} min). Incremental by
+                          default. Queue a full resync below to run it on the harvest Fargate task,
+                          not the API.
                         </p>
                       </div>
                       <Switch
@@ -614,6 +639,50 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                         Save interval
                       </Button>
                     </div>
+                    {connection.autoSync.pendingFullResyncAt != null ? (
+                      <div className="space-y-2">
+                        <p className="text-sm">
+                          Full resync queued{' '}
+                          {formatDateTime(connection.autoSync.pendingFullResyncAt)} — next scheduled
+                          harvest will ignore watermarks and can take many hours. Other orgs wait
+                          behind this lock; prefer triggering off-hours with{' '}
+                          <code className="text-xs">CDR_HARVEST_ORG={org.slug}</code>.
+                        </p>
+                        {connection.autoSync.pausedAt != null ? (
+                          <p className="text-destructive text-sm">
+                            Queued, but auto-sync is paused — the scheduled job will not pick this
+                            up until the pause is cleared.
+                          </p>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={pendingFullResyncMutation.isPending}
+                          onClick={() => setCancelFullResyncDialogOpen(true)}
+                        >
+                          {pendingFullResyncMutation.isPending ? (
+                            <Spinner className="mr-2 size-4" />
+                          ) : null}
+                          Cancel queued full resync
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          pendingFullResyncMutation.isPending ||
+                          !connection.autoSync.enabled ||
+                          connection.autoSync.pausedAt != null ||
+                          connection.autoSync.retestRequired
+                        }
+                        onClick={() => setQueueFullResyncDialogOpen(true)}
+                      >
+                        Queue full resync on next scheduled run
+                      </Button>
+                    )}
                   </div>
                 ) : null}
 
@@ -917,6 +986,56 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
             </Button>
             <Button disabled={syncMutation.isPending} onClick={() => void handleSync('full')}>
               Start full resync
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={queueFullResyncDialogOpen} onOpenChange={setQueueFullResyncDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Queue full resync on next scheduled run?</DialogTitle>
+            <DialogDescription>
+              This does not run on the API. The next scheduled harvest Fargate task will ignore
+              watermarks and walk every patient. Auto-sync must stay enabled and unpaused. A large
+              practice can take many hours and will block other orgs&apos; scheduled sync for that
+              time — prefer triggering off-hours as a forced one-off task.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setQueueFullResyncDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={pendingFullResyncMutation.isPending}
+              onClick={() => void handleQueueFullResync()}
+            >
+              {pendingFullResyncMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
+              Queue full resync
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={cancelFullResyncDialogOpen} onOpenChange={setCancelFullResyncDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel queued full resync?</DialogTitle>
+            <DialogDescription>
+              The next scheduled harvest will go back to incremental. Patients not yet walked will
+              not be re-listed until you queue again.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelFullResyncDialogOpen(false)}>
+              Keep queued
+            </Button>
+            <Button
+              disabled={pendingFullResyncMutation.isPending}
+              onClick={() => void handleCancelQueuedFullResync()}
+            >
+              {pendingFullResyncMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
+              Yes, cancel queue
             </Button>
           </DialogFooter>
         </DialogContent>
