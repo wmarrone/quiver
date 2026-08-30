@@ -272,6 +272,7 @@ describe('nested patient policy harvest', () => {
     const listInsurancePolicies = vi.fn(async function* (opts: { patientEhrId?: string }) {
       expect(opts.patientEhrId).toBeDefined()
       expect('updatedSince' in opts).toBe(false)
+      yield* []
     })
     const client = {
       listClinics: async function* () {},
