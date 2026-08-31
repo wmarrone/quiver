@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { DataSource, EntityManager } from 'typeorm'
-import type { NoahClinicalAction } from '../../cdr/adapters/suno/noahClinicalAction'
+import type {
+  NoahClinicalAction,
+  NoahClinicalActionSource,
+} from '../../cdr/adapters/suno/noahClinicalAction'
 import { hashSunoNoahActionV1Capture } from '../../cdr/adapters/suno/sunoNoahActionHashRecipe'
 import {
   buildNoahDeviceEnrichmentFromClinicalAction,
@@ -27,6 +30,7 @@ import type { Org } from '../../entities/Org'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import { mergeNoahMeasureByRank, type NoahMeasureMergeApplied } from './noahMeasureSourceRank'
 import { resolveDeviceForMeasure } from './resolveDeviceForMeasure'
 import { resolveVisitForMeasure } from './resolveVisitForMeasure'
 
@@ -93,10 +97,7 @@ function hashMeasureData(data: Record<string, unknown>): string {
   return hashMeasureDataForDedup(data)
 }
 
-function measureDataRichness(data: Record<string, unknown>): number {
-  return JSON.stringify(data).length
-}
-
+/** ±60s identity: hash match first, else the unique window row. */
 export async function findContentDedupCandidate(
   manager: EntityManager,
   orgId: number,
@@ -123,16 +124,18 @@ export async function findContentDedupCandidate(
     .getMany()
 
   const projectedHash = hashMeasureData(projectedData)
-  for (const row of candidates) {
-    if (hashMeasureData(row.data) === projectedHash) {
-      return row
-    }
-  }
+  const hashMatch = candidates.find((row) => hashMeasureData(row.data) === projectedHash)
+  if (hashMatch != null) return hashMatch
+  // Unique window row is identity even when projected data differs, so a
+  // later KB import can adopt the Suno UUID and rank-merge. Two or more
+  // unmatched rows in the window are ambiguous — do not guess.
+  if (candidates.length === 1) return candidates[0]!
 
   void earSide
   return null
 }
 
+/** Same-content fallback (legacy 6h offset). Never identity for different blobs. */
 export async function findContentDedupCandidateByHash(
   manager: EntityManager,
   orgId: number,
@@ -185,7 +188,7 @@ async function findDeviceForEnrichment(
 
 type ResolvedMeasureProjection = NonNullable<MeasureProjectionResult>
 
-async function upsertMeasureRow(params: {
+export async function upsertMeasureRow(params: {
   dataSource: DataSource
   manager: EntityManager
   org: Org
@@ -195,7 +198,8 @@ async function upsertMeasureRow(params: {
   visits: CdrVisit[]
   devicesForMeasures: CdrPatientDevice[]
   auditSource: string
-}): Promise<{ wasNew: boolean }> {
+  clinicalSource: NoahClinicalActionSource
+}): Promise<{ wasNew: boolean; applied: NoahMeasureMergeApplied }> {
   const { hex, hashVersion } = hashSunoNoahActionV1Capture(params.measureResult.capture)
   const { captureId, wasNew } = await upsertCdrSourceCapture(params.manager, {
     orgId: params.org.id,
@@ -227,46 +231,89 @@ async function upsertMeasureRow(params: {
     },
   })
 
-  const row = {
+  const incomingMerge = {
+    data: params.measureResult.partial.data,
+    visitId: visit?.id ?? null,
+    deviceId: device?.id ?? null,
+    observedAt: params.measureResult.partial.observedAt ?? params.measureResult.observedAt,
+    ehrCreatedAt: params.measureResult.partial.ehrCreatedAt ?? null,
+    ehrUpdatedAt: params.measureResult.partial.ehrUpdatedAt ?? null,
+    sourceCaptureId: captureId,
+    noahSource: params.clinicalSource,
+  }
+
+  if (existing != null) {
+    const { row: merged, applied } = mergeNoahMeasureByRank({
+      existing: {
+        data: existing.data,
+        visitId: existing.visitId,
+        deviceId: existing.deviceId,
+        observedAt: existing.observedAt,
+        ehrCreatedAt: existing.ehrCreatedAt,
+        ehrUpdatedAt: existing.ehrUpdatedAt,
+        sourceCaptureId: existing.sourceCaptureId,
+        noahSource: existing.noahSource,
+        deactivatedAt: existing.deactivatedAt,
+      },
+      incoming: incomingMerge,
+      incomingSource: params.clinicalSource,
+      captureWasNew: wasNew,
+    })
+    if (applied !== 'skip') {
+      existing.data = merged.data
+      existing.visitId = merged.visitId
+      existing.deviceId = merged.deviceId
+      existing.observedAt = merged.observedAt
+      existing.ehrCreatedAt = merged.ehrCreatedAt
+      existing.ehrUpdatedAt = merged.ehrUpdatedAt
+      existing.sourceCaptureId = merged.sourceCaptureId
+      existing.noahSource = merged.noahSource
+      if (applied === 'full') {
+        existing.classCode = params.measureResult.partial.classCode
+        existing.typeCode = params.measureResult.partial.typeCode
+        if (params.measureResult.partial.dataSchemaVersion != null) {
+          existing.dataSchemaVersion = params.measureResult.partial.dataSchemaVersion
+        }
+      }
+      await measureRepo.save(existing)
+    }
+    return { wasNew, applied }
+  }
+
+  existing = measureRepo.create({
     ...params.measureResult.partial,
     orgId: params.org.id,
     ehrSystem: params.org.ehrSystem!,
     patientId: params.patient.id,
-    visitId: visit?.id ?? null,
-    deviceId: device?.id ?? null,
+    visitId: incomingMerge.visitId,
+    deviceId: incomingMerge.deviceId,
     sourceCaptureId: captureId,
-  }
-
-  if (existing != null) {
-    Object.assign(existing, row)
-    await measureRepo.save(existing)
-  } else {
-    existing = measureRepo.create(row)
-    await measureRepo.save(existing)
-    if (wasNew && params.run.actorUserId != null) {
-      const measureId = Number(existing.id)
-      if (Number.isFinite(measureId)) {
-        try {
-          await appendAuditEvent(params.dataSource, {
-            action: CDR_AUDIT_ACTIONS.patientMeasure.create,
-            actorUserId: params.run.actorUserId,
-            actorOrgId: params.org.id,
-            effectiveOrgId: params.org.id,
-            resourceType: 'cdr_patient_measure',
-            resourceId: measureId,
-            details: { ehrId: params.measureResult.partial.ehrId, source: params.auditSource },
-            ipAddress: '127.0.0.1',
-            requestPath: '/internal/cdr-noah-upsert',
-            requestMethod: 'POST',
-          })
-        } catch (auditErr) {
-          console.error('CDR patient measure audit log failed (measure still saved)', auditErr)
-        }
+    noahSource: params.clinicalSource,
+  })
+  await measureRepo.save(existing)
+  if (wasNew && params.run.actorUserId != null) {
+    const measureId = Number(existing.id)
+    if (Number.isFinite(measureId)) {
+      try {
+        await appendAuditEvent(params.dataSource, {
+          action: CDR_AUDIT_ACTIONS.patientMeasure.create,
+          actorUserId: params.run.actorUserId,
+          actorOrgId: params.org.id,
+          effectiveOrgId: params.org.id,
+          resourceType: 'cdr_patient_measure',
+          resourceId: measureId,
+          details: { ehrId: params.measureResult.partial.ehrId, source: params.auditSource },
+          ipAddress: '127.0.0.1',
+          requestPath: '/internal/cdr-noah-upsert',
+          requestMethod: 'POST',
+        })
+      } catch (auditErr) {
+        console.error('CDR patient measure audit log failed (measure still saved)', auditErr)
       }
     }
   }
 
-  return { wasNew }
+  return { wasNew, applied: 'full' }
 }
 
 export async function upsertNoahClinicalAction(params: {
@@ -337,20 +384,13 @@ export async function upsertNoahClinicalAction(params: {
           params.counters.contentDedupSkips++
           return
         }
-
-        const exportRicher =
-          measureDataRichness(measureResult.partial.data) > measureDataRichness(candidate.data)
-        if (exportRicher) {
-          measureResult.partial.ehrId = candidate.ehrId!
-        } else {
-          params.counters.contentDedupSkips++
-          return
-        }
+        // Window identity, different content: adopt the Suno UUID; rank merge writes.
+        measureResult.partial.ehrId = candidate.ehrId!
       }
     }
 
     try {
-      const { wasNew } = await params.dataSource.transaction(async (manager) =>
+      const { applied } = await params.dataSource.transaction(async (manager) =>
         upsertMeasureRow({
           dataSource: params.dataSource,
           manager,
@@ -361,9 +401,10 @@ export async function upsertNoahClinicalAction(params: {
           visits: params.visits,
           devicesForMeasures: params.devicesForMeasures,
           auditSource,
+          clinicalSource: params.clinical.source,
         }),
       )
-      if (wasNew) {
+      if (applied !== 'skip') {
         params.counters.written++
         params.counters.measuresWritten++
       }
@@ -477,56 +518,19 @@ export async function upsertNoahClinicalAction(params: {
       }
 
       if (fittingResult != null && params.scope.fitgMeasures) {
-        const { hex, hashVersion } = hashSunoNoahActionV1Capture(fittingResult.capture)
-        const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
-          orgId: params.org.id,
-          ehrSystem: params.org.ehrSystem!,
-          ehrRecordKind: 'patient_measure',
-          ehrRecordId: fittingResult.partial.ehrId,
-          payloadHash: hex,
-          hashVersion,
-          rawPayload: fittingResult.capture,
-          runId: params.run.id,
+        const { applied } = await upsertMeasureRow({
+          dataSource: params.dataSource,
+          manager,
+          org: params.org,
+          run: params.run,
+          patient: params.patient,
+          measureResult: fittingResult,
+          visits: params.visits,
+          devicesForMeasures: params.devicesForMeasures,
+          auditSource,
+          clinicalSource: params.clinical.source,
         })
-
-        const visit = resolveVisitForMeasure(fittingResult.observedAt, params.visits)
-        const device = resolveDeviceForMeasure({
-          patientId: params.patient.id,
-          observedAt: fittingResult.observedAt,
-          typeCode: fittingResult.partial.typeCode,
-          data: fittingResult.partial.data,
-          earSide: fittingResult.earSide,
-          devices: params.devicesForMeasures,
-        })
-
-        const measureRepo = manager.getRepository(CdrPatientMeasure)
-        let existingMeasure = await measureRepo.findOne({
-          where: {
-            orgId: params.org.id,
-            ehrSystem: params.org.ehrSystem!,
-            ehrId: fittingResult.partial.ehrId,
-          },
-        })
-
-        const measureRow = {
-          ...fittingResult.partial,
-          orgId: params.org.id,
-          ehrSystem: params.org.ehrSystem!,
-          patientId: params.patient.id,
-          visitId: visit?.id ?? null,
-          deviceId: device?.id ?? null,
-          sourceCaptureId: captureId,
-        }
-
-        if (existingMeasure != null) {
-          Object.assign(existingMeasure, measureRow)
-          await measureRepo.save(existingMeasure)
-        } else {
-          existingMeasure = measureRepo.create(measureRow)
-          await measureRepo.save(existingMeasure)
-        }
-
-        if (wasNew) {
+        if (applied !== 'skip') {
           params.counters.written++
           params.counters.measuresWritten++
         }

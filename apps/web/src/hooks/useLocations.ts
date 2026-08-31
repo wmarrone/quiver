@@ -69,3 +69,63 @@ export function useDeactivateLocationMutation() {
     },
   })
 }
+
+export function useOrgLocationEhrLinks(orgSlug: string | undefined, enabled = true) {
+  const client = useApiClient()
+  return useQuery({
+    queryKey: ['orgLocationEhrLinks', orgSlug],
+    queryFn: () => client.orgLocations.listEhrLinks(orgSlug!),
+    enabled: enabled && orgSlug != null && orgSlug.length > 0,
+  })
+}
+
+export function useAttachLocationEhrLinkMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { locationSlug: string; ehrId: string }) =>
+      client.orgLocations.attachEhrLink(orgSlug, input.locationSlug, { ehrId: input.ehrId }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgLocationEhrLinks', orgSlug] })
+      void qc.invalidateQueries({ queryKey: ['locations'] })
+    },
+  })
+}
+
+export function useSetLocationCdrPrimaryMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { locationSlug: string; linkSlug: string }) =>
+      client.orgLocations.setCdrPrimary(orgSlug, input.locationSlug, input.linkSlug),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgLocationEhrLinks', orgSlug] })
+    },
+  })
+}
+
+export function useMergeLocationsMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { sourceSlug: string; survivorSlug: string }) =>
+      client.orgLocations.merge(orgSlug, input.sourceSlug, { survivorSlug: input.survivorSlug }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgLocationEhrLinks', orgSlug] })
+      void qc.invalidateQueries({ queryKey: ['locations'] })
+    },
+  })
+}
+
+export function useLocationMergeRun(orgSlug: string | undefined, runSlug: string | undefined) {
+  const client = useApiClient()
+  return useQuery({
+    queryKey: ['locationMergeRun', orgSlug, runSlug],
+    queryFn: () => client.orgLocations.getMerge(orgSlug!, runSlug!),
+    enabled: orgSlug != null && orgSlug.length > 0 && runSlug != null && runSlug.length > 0,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'running' ? 2000 : false
+    },
+  })
+}

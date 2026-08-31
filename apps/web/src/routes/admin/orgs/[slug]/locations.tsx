@@ -43,6 +43,7 @@ export default function PlatformOrgLocationsRoute() {
         contextLabel={orgQuery.data?.name}
         reportingHoursPath={`/admin/orgs/${encodeURIComponent(slug)}/reporting-hours`}
         appointmentTypesPath={`/admin/orgs/${encodeURIComponent(slug)}/appointment-types`}
+        ehrLinkActionsOrgSlug={slug.length > 0 ? slug : undefined}
       />
     </div>
   )

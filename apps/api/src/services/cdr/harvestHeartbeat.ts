@@ -1,3 +1,5 @@
+import { LostOrgIngestLeaseError } from './orgIngestLease'
+
 export const HARVEST_HEARTBEAT_MIN_INTERVAL_MS = 30_000
 
 export type HarvestHeartbeat = {
@@ -6,8 +8,8 @@ export type HarvestHeartbeat = {
 
 /**
  * Throttles harvest liveness writes. The stale sweeper keys off `updated_at`,
- * so a live long run must keep touching the run row (and renewing the
- * scheduled lock) even when no kind has finished yet.
+ * so a live long run must keep touching the run row (and renewing this org's
+ * ingest lease) even when no kind has finished yet.
  */
 export function createHarvestHeartbeat(
   flush: () => Promise<void>,
@@ -22,7 +24,8 @@ export function createHarvestHeartbeat(
         await flush()
         lastAt = now
       } catch (err) {
-        // Liveness writes must not fail the harvest. A transient DB or lock-renew
+        if (err instanceof LostOrgIngestLeaseError) throw err
+        // Liveness writes must not fail the harvest. A transient DB or lease-renew
         // error four hours in would otherwise mark the patient kind failed, clear
         // a queued full walk, and leave the remaining patients unretried.
         console.error('CDR harvest heartbeat failed', err)

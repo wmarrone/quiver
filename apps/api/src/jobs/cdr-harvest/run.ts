@@ -19,10 +19,8 @@ import {
   interruptInFlightIngests,
   stopAcceptingNewIngest,
 } from '../../services/cdr/ingestRunRegistry'
-import {
-  releaseScheduledHarvestLock,
-  runScheduledHarvestTick,
-} from '../../services/cdr/scheduledHarvestJob'
+import { releaseAllLeasesForHolder } from '../../services/cdr/orgIngestLease'
+import { runScheduledHarvestTick } from '../../services/cdr/scheduledHarvestJob'
 import { Org } from '../../entities/Org'
 
 function readFlagValue(argv: readonly string[], name: string): string | undefined {
@@ -73,19 +71,22 @@ async function resolveOrgFilter(
 let lockHolder: string | null = null
 let shuttingDown = false
 
+async function releaseHeldLeasesAndClose(): Promise<void> {
+  if (!AppDataSource.isInitialized) return
+  await interruptInFlightIngests(AppDataSource)
+  if (lockHolder != null) {
+    await releaseAllLeasesForHolder(AppDataSource, lockHolder)
+  }
+  await AppDataSource.destroy()
+}
+
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
   console.log(`[cdr-harvest] Received ${signal}, interrupting in-flight ingest…`)
   stopAcceptingNewIngest()
   try {
-    if (AppDataSource.isInitialized) {
-      await interruptInFlightIngests(AppDataSource)
-      if (lockHolder != null) {
-        await releaseScheduledHarvestLock(AppDataSource, lockHolder)
-      }
-      await AppDataSource.destroy()
-    }
+    await releaseHeldLeasesAndClose()
   } catch (err) {
     console.error('[cdr-harvest] Shutdown error', err)
     process.exit(1)
@@ -134,8 +135,8 @@ async function main(): Promise<void> {
 
   console.log(
     dryRun
-      ? `[cdr-harvest] dry-run: ${result.results.length} due org(s); no lock taken, nothing written`
-      : `[cdr-harvest] lockAcquired=${result.lockAcquired} orgs=${result.results.length}`,
+      ? `[cdr-harvest] dry-run: ${result.results.length} due org(s); no leases taken, nothing written`
+      : `[cdr-harvest] holder=${result.holder ?? 'none'} orgs=${result.results.length}`,
   )
   for (const row of result.results) {
     console.log(
@@ -152,5 +153,17 @@ async function main(): Promise<void> {
 
 void main().catch((err: unknown) => {
   console.error('[cdr-harvest] Failed:', err)
-  process.exit(1)
+  if (shuttingDown) {
+    process.exit(1)
+    return
+  }
+  shuttingDown = true
+  stopAcceptingNewIngest()
+  void releaseHeldLeasesAndClose()
+    .catch((shutdownErr: unknown) => {
+      console.error('[cdr-harvest] Shutdown error', shutdownErr)
+    })
+    .finally(() => {
+      process.exit(1)
+    })
 })

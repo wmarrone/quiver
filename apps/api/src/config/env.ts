@@ -209,6 +209,34 @@ export function readSunoAutoSyncIntervalMinutesOverride(): number | undefined {
   return Number.isFinite(n) && n >= 15 && n <= 10080 ? n : undefined
 }
 
+/**
+ * Explicit env override for `SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT`, or
+ * `undefined` when unset/empty. Effective value is read through
+ * `PlatformSettingsService`.
+ */
+export function readSunoScheduledHarvestMaxConcurrentOverride(): number | undefined {
+  const raw = process.env.SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= 1 && n <= 16 ? n : undefined
+}
+
+/**
+ * Explicit env override for `SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT_HEAVY`, or
+ * `undefined` when unset/empty. Effective value is read through
+ * `PlatformSettingsService`.
+ */
+export function readSunoScheduledHarvestMaxConcurrentHeavyOverride(): number | undefined {
+  const raw = process.env.SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT_HEAVY
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= 1 && n <= 16 ? n : undefined
+}
+
 /** SPA origin for default `next` and relative `next` paths. */
 export function getSpaBaseUrl(): string {
   const u = process.env.SPA_BASE_URL

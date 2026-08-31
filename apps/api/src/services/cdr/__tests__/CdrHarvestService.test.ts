@@ -1,7 +1,12 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import type { DataSource } from 'typeorm'
 import type { HarvestState, IncrementalHarvestKind } from '@quiver/types'
-import { CdrHarvestService, HARVEST_ORDER, type KindCounts } from '../CdrHarvestService'
+import {
+  CdrHarvestService,
+  HARVEST_ORDER,
+  METADATA_HARVEST_ORDER,
+  type KindCounts,
+} from '../CdrHarvestService'
 import type { Location } from '../../../entities/Location'
 import type { LocationEhrLink } from '../../../entities/LocationEhrLink'
 import type { Org } from '../../../entities/Org'
@@ -39,6 +44,9 @@ function emptyKindCounts(): KindCounts {
     clinic: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     ehr_user: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     appointment_type: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    tag: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    managed_care_plan: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    referral_source: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     patient: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     patient_policy: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     visit: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
@@ -94,9 +102,13 @@ function baseClinicPartial(overrides: Partial<SunoClinicProjection> = {}): SunoC
 
 function makeDualRepoManager(opts: {
   existingLink?: LocationEhrLink | null
+  existingLinks?: LocationEhrLink[]
   existingLocation?: Location | null
 }) {
-  const linkFindOne = vi.fn().mockResolvedValue(opts.existingLink ?? null)
+  const existingLinks =
+    opts.existingLinks ?? (opts.existingLink != null ? [opts.existingLink] : [])
+  const linkFindOne = vi.fn().mockResolvedValue(existingLinks[0] ?? null)
+  const linkFind = vi.fn().mockResolvedValue(existingLinks)
   const linkCreate = vi.fn((row: object) => row)
   const linkSave = vi.fn(async (row: LocationEhrLink) => ({
     ...row,
@@ -122,7 +134,7 @@ function makeDualRepoManager(opts: {
   const manager = {
     getRepository: (entity: { name?: string }) => {
       if (entity.name === 'LocationEhrLink') {
-        return { findOne: linkFindOne, create: linkCreate, save: linkSave }
+        return { findOne: linkFindOne, find: linkFind, create: linkCreate, save: linkSave }
       }
       if (entity.name === 'Location') {
         return {
@@ -138,6 +150,7 @@ function makeDualRepoManager(opts: {
   return {
     manager,
     linkFindOne,
+    linkFind,
     linkCreate,
     linkSave,
     locationCreate,
@@ -201,11 +214,28 @@ function callHarvestSaleItemKind(
 }
 
 describe('CdrHarvestService HARVEST_ORDER', () => {
+  it('places metadata kinds before patient and excludes patient-scale kinds from the prefix', () => {
+    expect([...METADATA_HARVEST_ORDER]).toEqual([
+      'clinic',
+      'ehr_user',
+      'appointment_type',
+      'tag',
+      'managed_care_plan',
+      'referral_source',
+    ])
+    expect((METADATA_HARVEST_ORDER as readonly string[]).includes('patient')).toBe(false)
+    expect((METADATA_HARVEST_ORDER as readonly string[]).includes('visit')).toBe(false)
+    expect(HARVEST_ORDER.indexOf('tag')).toBeLessThan(HARVEST_ORDER.indexOf('patient'))
+  })
+
   it('includes appointment_type and visit in the correct order', () => {
     expect([...HARVEST_ORDER]).toEqual([
       'clinic',
       'ehr_user',
       'appointment_type',
+      'tag',
+      'managed_care_plan',
+      'referral_source',
       'patient',
       'patient_policy',
       'visit',
@@ -240,6 +270,26 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
         ehrSystem: 1,
         sourceCaptureId: '100',
         locationId: 99,
+      }),
+    )
+  })
+
+  it('first insert of an already-inactive clinic creates a deactivated Location', async () => {
+    const { manager, locationCreate } = makeDualRepoManager({})
+    const closedAt = new Date('2024-01-01T00:00:00.000Z')
+    const result = await (
+      makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
+    ).upsertHarvestLocation(
+      manager,
+      1,
+      1,
+      baseClinicPartial({ ehrDeactivatedAt: closedAt }),
+      '100',
+    )
+    expect(result.isNew).toBe(true)
+    expect(locationCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deactivatedAt: closedAt,
       }),
     )
   })
@@ -344,6 +394,51 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
     )
 
     expect(result.deactivationTransition).toBe(false)
+  })
+
+  it('does not create another Location when several links already share the clinic id', async () => {
+    const primary = {
+      id: 7,
+      orgId: 1,
+      locationId: 5,
+      ehrSystem: 1,
+      ehrId: '42',
+      slug: 'linkprimary1234567890123',
+      deactivatedAt: null,
+      isCdrPrimary: true,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    } as LocationEhrLink
+    const extra = {
+      id: 8,
+      orgId: 1,
+      locationId: 11,
+      ehrSystem: 1,
+      ehrId: '42',
+      slug: 'linkextra123456789012345',
+      deactivatedAt: null,
+      isCdrPrimary: false,
+      createdAt: new Date('2026-02-01T00:00:00.000Z'),
+    } as LocationEhrLink
+    const { manager, locationCreate, linkCreate, linkSave } = makeDualRepoManager({
+      existingLinks: [primary, extra],
+      existingLocation: {
+        id: 5,
+        name: 'Primary site',
+        type: 'physical',
+        slug: 'locslug123456789012345678',
+      } as Location,
+    })
+
+    const result = await (
+      makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
+    ).upsertHarvestLocation(manager, 1, 1, baseClinicPartial({ ehrName: 'Updated' }), '100')
+
+    expect(result.isNew).toBe(false)
+    expect(locationCreate).not.toHaveBeenCalled()
+    expect(linkCreate).not.toHaveBeenCalled()
+    expect(linkSave).toHaveBeenCalledTimes(2)
+    expect(result.link.id).toBe(7)
+    expect(result.location.id).toBe(5)
   })
 })
 

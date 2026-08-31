@@ -191,8 +191,8 @@ The app registers its own subscription by calling the NOAH ES API ([Webhooks](ht
 
 | Component                                                                              | Role in the NOAH ES path                                                                       |
 | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `NoahClinicalAction` pipeline (`apps/api/src/cdr/adapters/suno/noahClinicalAction.ts`) | Add a third source `'noah_es_api'` alongside `suno_api` and `noah_kb_export`                   |
-| `noahClinicalUpsert`                                                                   | Shared convergence into `cdr_patient_measure` — unchanged                                      |
+| `NoahClinicalAction` pipeline (`apps/api/src/cdr/adapters/suno/noahClinicalAction.ts`) | Third source `'noah_es_api'` is reserved on the union (top rank). No ES write path yet.        |
+| `noahClinicalUpsert`                                                                   | Shared convergence into `cdr_patient_measure`; Phase 1b rank merge treats `noah_es_api` as 3   |
 | HIMSA XML/projection logic (`sunoNoahHimsaProjections.ts`)                             | NOAH ES API returns the same HIMSA data structures we already decode                           |
 | `cdr_patient.noah_patient_guid`                                                        | Cross-source identity key; direct NOAH patients link cleanly to existing Suno/KB records       |
 | `cdr_ingestion_run` / `cdr_source_capture`                                             | Provenance + payload-hash dedup; add a run per sync and a capture per fetched resource version |

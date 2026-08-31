@@ -22,6 +22,7 @@ import {
   stampPatientNoahGuidFromSessions,
   upsertNoahClinicalAction,
 } from './noahClinicalUpsert'
+import { LostOrgIngestLeaseError } from './orgIngestLease'
 
 export type NoahClinicalPatientStats = {
   patientEhrId: string
@@ -110,12 +111,15 @@ export async function harvestNoahClinicalBatch(params: {
   actorUserId: number | null
   /** Per-patient "Sync from EHR" on measures — skip slow NOAH device enrichment. */
   measuresOnly?: boolean
+  /** Cooperative cancel — throw to stop the walk (lost-lease abort). */
+  onAbort?: () => void | Promise<void>
 }): Promise<{ stats: NoahClinicalPatientStats[]; decodeFailures: number }> {
   const stats: NoahClinicalPatientStats[] = []
   let totalDecodeFailures = 0
   const scope = scopeFromMeasuresOnly(params.measuresOnly)
 
   for (const patient of params.patients) {
+    await params.onAbort?.()
     if (patient.ehrId == null) {
       params.counts.skipped++
       continue
@@ -199,6 +203,7 @@ export async function harvestNoahClinicalBatch(params: {
       patientStats.devicesEnriched = upsertCounters.devicesEnriched
       totalDecodeFailures += upsertCounters.decodeFailures
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) throw e
       patientStats.status = 'failed'
       patientStats.error = e instanceof Error ? e.message : String(e)
     }
@@ -287,6 +292,7 @@ export async function harvestAllNoahClinicalPatients(params: {
   initialState?: PatientMeasuresHarvestState
   selectBatch?: typeof selectNoahClinicalPatientBatch
   harvestBatch?: typeof harvestNoahClinicalBatch
+  onAbort?: () => void | Promise<void>
 }): Promise<NoahClinicalBackfillResult> {
   const selectBatch = params.selectBatch ?? selectNoahClinicalPatientBatch
   const harvestBatch = params.harvestBatch ?? harvestNoahClinicalBatch
@@ -300,6 +306,7 @@ export async function harvestAllNoahClinicalPatients(params: {
   let totalDecodeFailures = 0
 
   while (true) {
+    await params.onAbort?.()
     const batch = await selectBatch(params.dataSource, params.org.id, state, params.batchSize)
     if (batch.patients.length === 0) {
       return {
@@ -320,6 +327,7 @@ export async function harvestAllNoahClinicalPatients(params: {
       patients: batch.patients,
       counts: params.counts,
       actorUserId: params.actorUserId,
+      onAbort: params.onAbort,
     })
     allStats.push(...stats)
     patientsProcessed += batch.patients.length

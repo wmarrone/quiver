@@ -28,11 +28,8 @@ import { Org } from '../../entities/Org'
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
-import {
-  assertAcceptingNewIngest,
-  assertNoRunningIngestForOrg,
-  launchIngestWork,
-} from './ingestRunRegistry'
+import { assertAcceptingNewIngest, assertNoRunningIngestForOrg } from './ingestRunRegistry'
+import { launchAttendedIngestWork, type AttendedIngestLease, LostOrgIngestLeaseError } from './orgIngestLease'
 
 export type PaymentsImportCounts = {
   payment: { seen: number; written: number; skipped: number }
@@ -69,33 +66,38 @@ export class CdrPaymentsCsvImportService {
     const parsed = parseSunoPaymentsCsv(input.csvText)
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
-    const run = runRepo.create({
+    const run = await launchAttendedIngestWork({
+      dataSource: this.deps.dataSource,
       orgId: input.orgId,
-      ehrSystem: org.ehrSystem,
-      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('batch_file')!.code,
-      sourceRef: input.fileName,
-      actorUserId: input.actorUserId,
-      startedAt: new Date(),
-      status: 'running',
-    })
-    await runRepo.save(run)
-
-    await launchIngestWork({
-      run,
+      createRun: async () => {
+        const created = runRepo.create({
+          orgId: input.orgId,
+          ehrSystem: org.ehrSystem,
+          importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('batch_file')!.code,
+          sourceRef: input.fileName,
+          actorUserId: input.actorUserId,
+          startedAt: new Date(),
+          status: 'running',
+        })
+        await runRepo.save(created)
+        return created
+      },
       awaitCompletion: false,
-      work: () => this.executeImportBackground(org, run, parsed),
+      work: (held, lease) =>
+        this.executeImportBackground(org, held as CdrIngestionRun, parsed, lease),
       onUnhandledError: (err) => {
         console.error('CDR payments CSV import background failed', err)
       },
     })
 
-    return { runSlug: run.slug }
+    return { runSlug: (run as CdrIngestionRun).slug }
   }
 
   private async executeImportBackground(
     org: Org,
     run: CdrIngestionRun,
     parsed: ParsedSunoPaymentsCsv,
+    lease: AttendedIngestLease,
   ): Promise<void> {
     const counts = emptyPaymentsCounts()
     let fatal: string | null = null
@@ -110,11 +112,13 @@ export class CdrPaymentsCsvImportService {
       )
 
       for (const payment of parsed.payments) {
+        lease.throwIfAborted()
         await this.importPaymentRow(org, run, payment, counts, referenceCache)
       }
 
       await this.finalizeRun(run, parsed.rowCount, counts, 'succeeded', null)
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) throw e
       fatal = e instanceof Error ? e.message : String(e)
       await this.finalizeRun(run, parsed.rowCount, counts, 'failed', fatal)
     }

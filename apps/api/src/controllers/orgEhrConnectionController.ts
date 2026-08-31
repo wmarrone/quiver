@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
+import { Not } from 'typeorm'
 import type {
   CdrIngestionRunListResponse,
   OrgEhrConnectionImportBillingCsvResponse,
@@ -16,6 +17,7 @@ import {
   syncAppointmentsFromSchema,
   syncHarvestSchema,
   CDR_IMPORT_MECHANISM_BY_CODE,
+  CDR_IMPORT_MECHANISM_BY_KEY,
   INCREMENTAL_HARVEST_KINDS,
 } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
@@ -84,6 +86,9 @@ function emptyCountsByKind() {
     clinic: 0,
     ehr_user: 0,
     appointment_type: 0,
+    tag: 0,
+    managed_care_plan: 0,
+    referral_source: 0,
     patient: 0,
     patient_policy: 0,
     visit: 0,
@@ -125,6 +130,9 @@ function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null):
   clinic: number
   ehr_user: number
   appointment_type: number
+  tag: number
+  managed_care_plan: number
+  referral_source: number
   patient: number
   patient_policy: number
   visit: number
@@ -143,6 +151,9 @@ function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null):
     clinic: s.clinic ?? 0,
     ehr_user: s.ehr_user ?? 0,
     appointment_type: s.appointment_type ?? 0,
+    tag: s.tag ?? 0,
+    managed_care_plan: s.managed_care_plan ?? 0,
+    referral_source: s.referral_source ?? 0,
     patient: s.patient ?? 0,
     patient_policy: s.patient_policy ?? 0,
     visit: s.visit ?? 0,
@@ -162,6 +173,9 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
   clinic: number
   ehr_user: number
   appointment_type: number
+  tag: number
+  managed_care_plan: number
+  referral_source: number
   patient: number
   patient_policy: number
   visit: number
@@ -180,6 +194,9 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
     clinic: w.clinic ?? 0,
     ehr_user: w.ehr_user ?? 0,
     appointment_type: w.appointment_type ?? 0,
+    tag: w.tag ?? 0,
+    managed_care_plan: w.managed_care_plan ?? 0,
+    referral_source: w.referral_source ?? 0,
     patient: w.patient ?? 0,
     patient_policy: w.patient_policy ?? 0,
     visit: w.visit ?? 0,
@@ -201,6 +218,9 @@ function extractCountsCreatedByKind(errorsSummary: Record<string, unknown> | nul
     clinic: c.clinic ?? 0,
     ehr_user: c.ehr_user ?? 0,
     appointment_type: c.appointment_type ?? 0,
+    tag: c.tag ?? 0,
+    managed_care_plan: c.managed_care_plan ?? 0,
+    referral_source: c.referral_source ?? 0,
     patient: c.patient ?? 0,
     patient_policy: c.patient_policy ?? 0,
     visit: c.visit ?? 0,
@@ -222,6 +242,9 @@ function extractCountsUpdatedByKind(errorsSummary: Record<string, unknown> | nul
     clinic: u.clinic ?? 0,
     ehr_user: u.ehr_user ?? 0,
     appointment_type: u.appointment_type ?? 0,
+    tag: u.tag ?? 0,
+    managed_care_plan: u.managed_care_plan ?? 0,
+    referral_source: u.referral_source ?? 0,
     patient: u.patient ?? 0,
     patient_policy: u.patient_policy ?? 0,
     visit: u.visit ?? 0,
@@ -260,6 +283,7 @@ function connectionToResponse(
       incrementalHarvestState: null,
       autoSync: null,
       ingestRunning: false,
+      metadataHydratedAt: null,
     }
   }
 
@@ -314,6 +338,8 @@ function connectionToResponse(
     incrementalHarvestState: extractIncrementalHarvestState(parsedHarvestState),
     autoSync: toAutoSyncResponse(connection, opts.platformAutoSyncIntervalMinutes),
     ingestRunning: opts.ingestRunning,
+    metadataHydratedAt:
+      connection.metadataHydratedAt != null ? connection.metadataHydratedAt.toISOString() : null,
   }
 }
 
@@ -324,6 +350,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   patchPendingFullResync: RequestHandler
   remove: RequestHandler
   test: RequestHandler
+  hydrateMetadata: RequestHandler
   sync: RequestHandler
   syncAppointments: RequestHandler
   syncClinicalMeasures: RequestHandler
@@ -785,6 +812,35 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
     },
 
+    hydrateMetadata: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      try {
+        const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
+          mode: 'full',
+          profile: 'metadata',
+          sourceRef: 'suno-metadata-hydrate',
+        })
+        const payload: OrgEhrConnectionSyncResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        sendIngestLaunchProblem(res, e, 'Hydrate metadata failed')
+      }
+    },
+
     sync: async (req: Request, res: Response) => {
       const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
       if (slug == null) return
@@ -1045,8 +1101,9 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
       const limit = Math.min(parseInt(String(req.query.limit ?? '20'), 10) || 20, 100)
+      const mergeCode = CDR_IMPORT_MECHANISM_BY_KEY.get('location_merge')!.code
       const runs = await deps.dataSource.getRepository(CdrIngestionRun).find({
-        where: { orgId: org.id },
+        where: { orgId: org.id, importMechanism: Not(mergeCode) },
         order: { startedAt: 'DESC' },
         take: limit,
       })

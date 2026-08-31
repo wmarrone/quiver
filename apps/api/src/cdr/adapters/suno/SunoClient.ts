@@ -177,6 +177,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function catalogRowId(row: unknown): string | null {
+  if (row == null || typeof row !== 'object') return null
+  const id = (row as Record<string, unknown>).id
+  if (typeof id === 'number' && Number.isFinite(id)) return String(id)
+  if (typeof id === 'string' && id.trim().length > 0) return id.trim()
+  return null
+}
+
 /** Suno sale-items date params expect `YYYY-MM-DD`. */
 function formatSunoServiceDateParam(d: Date): string {
   return d.toISOString().slice(0, 10)
@@ -290,11 +298,26 @@ export class SunoClient {
   }
 
   async *listClinics(options?: { pageSize?: number; updatedSince?: Date }): AsyncIterable<unknown> {
-    yield* this.paginate(
+    yield* this.listCatalogUnionById(
       '/v1/clinics/',
       options?.pageSize,
       this.buildIncrementalQuery(options?.updatedSince),
     )
+  }
+
+  async *listTags(options?: { pageSize?: number }): AsyncIterable<unknown> {
+    // Same two-pass union as clinics/plans: vendor copy says `is_active=false`
+    // includes inactive, but live Suno is Django-style only-inactive. The omit
+    // pass is what returns live tags.
+    yield* this.listCatalogUnionById('/v1/tags/', options?.pageSize)
+  }
+
+  async *listManagedCarePlans(options?: { pageSize?: number }): AsyncIterable<unknown> {
+    yield* this.listCatalogUnionById('/v1/managed-care-plans/', options?.pageSize)
+  }
+
+  async *listReferralSources(options?: { pageSize?: number }): AsyncIterable<unknown> {
+    yield* this.listCatalogUnionById('/v1/referral-sources/', options?.pageSize)
   }
 
   async *listUsers(options?: { pageSize?: number; updatedSince?: Date }): AsyncIterable<unknown> {
@@ -423,6 +446,34 @@ export class SunoClient {
     }
   }
 
+  /**
+   * Union omit + `is_active=false` by record id. Suno is Django BooleanFilter:
+   * omit = active only, `is_active=false` = inactive only. Vendor copy that
+   * `false` “includes inactive” is wrong (clinics, tags). The omit pass is
+   * what returns live rows.
+   */
+  private async *listCatalogUnionById(
+    path: string,
+    pageSize?: number,
+    extraQuery?: Record<string, string>,
+  ): AsyncIterable<unknown> {
+    const seen = new Set<string>()
+    for await (const row of this.paginate(path, pageSize, extraQuery)) {
+      const id = catalogRowId(row)
+      if (id != null) seen.add(id)
+      yield row
+    }
+    for await (const row of this.paginate(path, pageSize, {
+      ...(extraQuery ?? {}),
+      is_active: 'false',
+    })) {
+      const id = catalogRowId(row)
+      if (id != null && seen.has(id)) continue
+      if (id != null) seen.add(id)
+      yield row
+    }
+  }
+
   private async *paginate(
     path: string,
     pageSize = 100,
@@ -435,7 +486,14 @@ export class SunoClient {
     while (nextUrl) {
       const currentUrl: string = nextUrl
       const page = await this.requestJson<SunoPaginatedResponse<unknown>>(currentUrl)
-      for (const item of page.results ?? []) {
+      if (!Array.isArray(page.results)) {
+        throw new SunoClientError(
+          `Expected results array, got ${page.results === undefined ? 'undefined' : typeof page.results}`,
+          400,
+          sunoRequestContextFromUrl(currentUrl),
+        )
+      }
+      for (const item of page.results) {
         yield item
       }
       const rawNext = extractSunoNextLink(page)

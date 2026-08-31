@@ -25,6 +25,29 @@ describe('buildOrgDetailNav', () => {
     expect(network.every((g) => g.surface === 'org-context')).toBe(true)
   })
 
+  it('places EHR lists in Clinical data for a practice and not for a network', () => {
+    const practice = buildOrgDetailNav({
+      orgSlug: 'acme',
+      orgName: 'Acme Audiology',
+      orgType: AUD_PRACTICE,
+      features: [],
+    })
+    const clinical = practice.find((g) => g.label === 'Clinical data')
+    const titles = clinical?.items.map((i) => i.title) ?? []
+    expect(titles).toContain('EHR lists')
+    expect(clinical?.items.find((i) => i.title === 'EHR lists')?.url).toBe('/admin/orgs/acme/ehr-lists')
+
+    const network = buildOrgDetailNav({
+      orgSlug: 'net-1',
+      orgName: 'Network',
+      orgType: NETWORK,
+      features: [],
+    })
+    const networkClinical = network.find((g) => g.label === 'Clinical data')
+    expect(networkClinical).toBeUndefined()
+    expect(network.flatMap((g) => g.items.map((i) => i.title))).not.toContain('EHR lists')
+  })
+
   it('places Bullseye Viewer in Clinical data, not Analytics', () => {
     const groups = buildOrgDetailNav({
       orgSlug: 'acme',

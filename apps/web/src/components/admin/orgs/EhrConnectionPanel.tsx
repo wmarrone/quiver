@@ -7,6 +7,7 @@ import {
   usePutOrgEhrConnectionMutation,
   useSyncOrgEhrAppointmentsFromMutation,
   useSyncOrgEhrClinicalMeasuresMutation,
+  useHydrateOrgEhrMetadataMutation,
   useSyncOrgEhrConnectionMutation,
   useTestOrgEhrConnectionMutation,
 } from '@/hooks/useOrgEhrConnection'
@@ -71,6 +72,9 @@ const KIND_LABELS: Record<keyof OrgEhrConnectionCountsByKind, string> = {
   clinic: 'clinics',
   ehr_user: 'users',
   appointment_type: 'types',
+  tag: 'tags',
+  managed_care_plan: 'plans',
+  referral_source: 'referral sources',
   patient: 'patients',
   patient_policy: 'policies',
   visit: 'visits',
@@ -230,6 +234,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const pendingFullResyncMutation = usePatchOrgEhrPendingFullResyncMutation(org.slug)
   const deleteMutation = useDeleteOrgEhrConnectionMutation(org.slug)
   const testMutation = useTestOrgEhrConnectionMutation(org.slug)
+  const hydrateMetadataMutation = useHydrateOrgEhrMetadataMutation(org.slug)
   const syncMutation = useSyncOrgEhrConnectionMutation(org.slug)
   const syncAppointmentsMutation = useSyncOrgEhrAppointmentsFromMutation(org.slug)
   const syncClinicalMeasuresMutation = useSyncOrgEhrClinicalMeasuresMutation(org.slug)
@@ -348,6 +353,17 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       }
     } catch (e) {
       toast.error(e instanceof ApiError && e.detail != null ? e.detail : 'Connection test failed')
+    }
+  }
+
+  async function handleHydrateMetadata() {
+    try {
+      await hydrateMetadataMutation.mutateAsync()
+      toast.success('Metadata hydrate started')
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError && e.detail != null ? e.detail : 'Failed to start metadata hydrate',
+      )
     }
   }
 
@@ -526,6 +542,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   </div>
                 ) : null}
 
+                {connection?.metadataHydratedAt != null ? (
+                  <p className="text-muted-foreground text-sm">
+                    Last metadata hydrate: {formatDateTime(connection.metadataHydratedAt)}
+                  </p>
+                ) : null}
+
                 {connection?.lastSync != null ? (
                   <p className="text-muted-foreground text-sm">
                     Last sync:{' '}
@@ -698,12 +720,26 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     {testMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
                     Test connection
                   </Button>
+                  <Button
+                    variant="outline"
+                    disabled={syncDisabled || hydrateMetadataMutation.isPending}
+                    onClick={() => void handleHydrateMetadata()}
+                  >
+                    {hydrateMetadataMutation.isPending || running ? (
+                      <Spinner className="mr-2 size-4" />
+                    ) : null}
+                    Hydrate metadata
+                  </Button>
                   {connection?.bearerTokenConfigured ? (
                     <Button variant="destructive" onClick={() => setDeleteDialogOpen(true)}>
                       Delete connection
                     </Button>
                   ) : null}
                 </div>
+                <p className="text-muted-foreground text-xs">
+                  Hydrate metadata pulls clinics, staff, appointment types, tags, plans, and
+                  referral sources only — not patients.
+                </p>
               </>
             )}
           </CardContent>
@@ -715,11 +751,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               <div className="space-y-1">
                 <CardTitle>Recent EHR Sync Runs</CardTitle>
                 <CardDescription>
-                  On-demand harvest from Suno. <strong>Bring current</strong> pulls only records
-                  changed since the last watermark; <strong>Full resync</strong> re-pulls
-                  everything. Sale items attach to invoices already imported via CSV. Clinical
-                  measures use the dedicated sync actions below. The table refreshes every 2 seconds
-                  while a run is in progress.
+                  On-demand harvest from Suno. Day 0 reference data (clinics, staff, appointment
+                  types, tags, plans, and referral sources) is <strong>Hydrate metadata</strong> on
+                  the connection card — it does not walk patients. <strong>Bring current</strong>{' '}
+                  still walks the full clinical harvest and pulls only records changed since the last
+                  watermark; <strong>Full resync</strong> re-pulls everything. Sale items attach to
+                  invoices already imported via CSV. Clinical measures use the dedicated sync actions
+                  below. The table refreshes every 2 seconds while a run is in progress.
                 </CardDescription>
               </div>
               <Button
