@@ -134,6 +134,7 @@ import { CdrPatientOrgFamilyGivenIndex1745645100078 } from '../migrations/174564
 import { CdrPatientOrgEhrIdIndex1745645100079 } from '../migrations/1745645100079-CdrPatientOrgEhrIdIndex'
 import { OrgEhrConnectionPendingFullResync1745645100080 } from '../migrations/1745645100080-OrgEhrConnectionPendingFullResync'
 import { CdrOrgIngestLease1745645100081 } from '../migrations/1745645100081-CdrOrgIngestLease'
+import { CdrPatientMeasureNoahSource1745645100082 } from '../migrations/1745645100082-CdrPatientMeasureNoahSource'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -353,6 +354,7 @@ export const AppDataSource = new DataSource({
     CdrPatientOrgEhrIdIndex1745645100079,
     OrgEhrConnectionPendingFullResync1745645100080,
     CdrOrgIngestLease1745645100081,
+    CdrPatientMeasureNoahSource1745645100082,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

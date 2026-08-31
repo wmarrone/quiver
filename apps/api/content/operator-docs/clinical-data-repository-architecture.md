@@ -235,6 +235,7 @@ Schema reserves `archived_at` and `archive_uri` on **runs** and **captures**. Pl
 - `class_code` (4 chars): diagnostic / verification / validation / screening / monitoring — see `MEASURE_CLASSES` in `@quiver/types`.
 - `type_code` (4 chars): modality (audiogram, REM, …) — see `MEASURE_TYPES`; determines the JSON schema of `data`.
 - `data_schema_version`: increment when a given `type_code`'s JSON contract evolves.
+- `noah_source`: which NOAH source last won the row (`suno_api`, `noah_kb_export`, or reserved `noah_es_api`). Rank is HIMSA NOAH ES > KB export > Suno. Lower rank may fill missing top-level `data` keys and null visit/device links; it must not overwrite a populated key. Higher rank replaces `data` as a blob. Same-source revisions apply when the capture hash is new.
 
 `data` is **Quiver-normalized** projection data. Vendor-native columns elsewhere use the `ehr_` prefix per naming rules.
 
@@ -411,7 +412,7 @@ Dedup uses the same `cdr_source_capture` unique key as API harvest. Overlapping 
 
 ## 15. Noah KB export import (v1)
 
-Implemented in [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/CdrNoahKbExportImportService.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts). Shares upsert with API harvest via [`noahClinicalUpsert.ts`](../apps/api/src/services/cdr/noahClinicalUpsert.ts).
+KB batch import is **not** part of scheduled harvest. Both paths share the same measure upsert and **source rank** (`noah_source` on `cdr_patient_measure`): KB outranks Suno, so a later harvest fills gaps only and cannot thin a populated KB blob. The nightly SFTP feed is not a NOAH source and is not live here.
 
 | Aspect               | Behavior                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------- |
@@ -420,6 +421,7 @@ Implemented in [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/Cdr
 | **Patient key**      | `cdr_patient.noah_patient_guid` (migration `1745645100019`); bootstrap via name + DOB |
 | **Measure `ehr_id`** | `noah-kb:{hash}` — export has no action GUID                                          |
 | **Suno `ehr_id`**    | Noah `action_id` UUID (migration `1745645100020` from legacy numeric row id)          |
+| **`noah_source`**    | Set from the winning write; KB import stamps `noah_kb_export`                         |
 | **v1 scope**         | AUDG, REMS, TYMP, SPCH only — FITG/device deferred                                    |
 
 Full operator + engineering reference: [noah-kb-export-import.md](./noah-kb-export-import.md). Future options (FITG flag, S3, multi-file): same doc §Future options.
