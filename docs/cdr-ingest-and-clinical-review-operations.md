@@ -141,7 +141,7 @@ After deploying billing projection changes, **re-upload** the Line Items CSV (sa
 
 ## Stuck runs (`running`) and `interrupted`
 
-Attended harvest still runs in-process on the API task. On graceful shutdown (`SIGTERM` / deploy), in-flight runs are marked **`interrupted`** before the database connection closes. A live harvest heartbeats the run row (`updated_at` plus progress counts, about every 30 seconds) and renews the scheduled lock lease. The **stale sweeper** on API boot and on each scheduled-harvest tick marks leftover `running` rows as `interrupted` only when the last heartbeat is older than **6 hours** — a live 12-hour full walk is not interrupted. A dead task stops heartbeating and is still swept.
+Attended harvest still runs in-process on the API task. On graceful shutdown (`SIGTERM` / deploy), in-flight runs are marked **`interrupted`** and **that task’s** per-org ingest leases are released before the database connection closes (each API task has its own holder, so one task exiting does not drop leases owned by the others). A live harvest heartbeats the run row (`updated_at` plus progress counts, about every 30 seconds) and renews **that org’s** lease, including attended clicks. The **stale sweeper** on API boot and on each scheduled-harvest tick marks leftover `running` rows as `interrupted` only when the last heartbeat is older than **6 hours** — a live 12-hour full walk is not interrupted. Taking over an expired lease also leaves a still-heartbeating run alone. A dead task stops heartbeating and is still swept.
 
 Do **not** hand-edit the database. Re-run **Bring current** (or wait for the next scheduled tick for opted-in orgs). A failed or interrupted **scheduled** run stays due until it succeeds, or until three consecutive scheduled failures **pause** auto-sync (clear the pause from the EHR connection panel after fixing the cause).
 
@@ -152,9 +152,10 @@ Opted-in practices receive unattended **Bring current** without an operator clic
 **How it works**
 
 1. **EventBridge Scheduler** fires every **30 minutes** (`rate(30 minutes)`, `America/Chicago`) in the HIPAA region.
-2. It starts a **one-off Fargate task** (`node dist/jobs/cdr-harvest/run.js`) from the same API image — the same pattern as VCP Planner precompute. It does **not** call an HTTP endpoint on the API.
-3. The job takes a leased global lock, selects orgs with `auto_sync_enabled`, a successful last Test connection, and a due interval (or a queued full resync), then awaits harvest for each org **sequentially**. Incremental uses the same watermarks as **Bring current**.
-4. Incremental runs use `source_ref = suno-scheduled-incremental`. A queued full run uses `suno-scheduled-full`. `actor_user_id` is null. Appointment history, clinical measures, and billing/payments CSV stay manual.
+2. It starts a **one-off Fargate task** (`node dist/jobs/cdr-harvest/run.js`) from the same API image — the same pattern as VCP Planner precompute. It does **not** call an HTTP endpoint on the API. Overlapping fires are allowed: tick 2 may harvest practice B while tick 1 is still walking A.
+3. The job selects orgs with `auto_sync_enabled`, a successful last Test connection, and a due interval (or a queued full resync). It acquires a **per-org** lease (`incremental` or `full`) under a cluster-wide cap, then awaits harvest for each acquired org. Incrementals acquire first; queued fulls start only after that wave has acquired or skipped. Incremental uses the same watermarks as **Bring current**. Caps are `suno.scheduledHarvestMaxConcurrent` (default 2) and `suno.scheduledHarvestMaxConcurrentHeavy` (default 1) on **Platform settings** — they protect the Aurora writer shared with live traffic, not Suno. A live full walk does **not** block incrementals. Lowering a cap does not kill in-flight work.
+4. Incremental runs use `source_ref = suno-scheduled-incremental`. A queued full run uses `suno-scheduled-full`. `actor_user_id` is null. Appointment history, clinical measures, and billing/payments CSV stay manual and take `class = attended` (outside the cap). **Bring current** still 409s if that practice is already running; the same lease backs the click and the tick.
+5. Skip reasons `already-running`, `concurrency-cap`, and `heavy-cap` leave the due clock and failure streak unchanged. They log `status=skipped`, not `status=failed` (the CloudWatch alarm matches `status=failed`). If a heartbeat renew finds the lease gone, that org’s run is **`interrupted`** (`lost_lease`) and is not a pause-after-3 failure.
 
 **Queue a full resync (large practices)**
 
@@ -164,7 +165,7 @@ Opted-in practices receive unattended **Bring current** without an operator clic
 4. Cancel from the same panel if you queued by mistake.
 5. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
 
-**Starvation window.** The scheduled lock is global and orgs run sequentially. A 6+ hour full walk blocks every other org's scheduled sync for its duration. Preferred procedure: queue the flag, then trigger it **off-hours** as a forced one-off (`CDR_HARVEST_ORG=<slug>` via `scripts/cd/run-cdr-harvest-task.sh`) rather than waiting for a random 30-minute tick.
+**Forced one-off.** `CDR_HARVEST_ORG=<slug>` (via `scripts/cd/run-cdr-harvest-task.sh`) still ignores the due clock so you can run one practice now. It **honors the caps** — a forced full walk skips `heavy-cap` or `concurrency-cap` rather than stacking on live incrementals. Off-hours forcing is no longer required to protect other practices. To force through a full cluster, lower the cap on Platform settings (or wait).
 
 **Operator setup**
 
@@ -175,7 +176,7 @@ Opted-in practices receive unattended **Bring current** without an operator clic
 
 **Observability:** Recent sync runs show scheduled vs operator via `source_ref`. Interrupted / failed scheduled runs also feed a CloudWatch alarm on the harvest log group.
 
-**Checking the schedule without running it:** a one-off task with `CDR_HARVEST_DRY_RUN=true` (via `scripts/cd/run-cdr-harvest-task.sh`) lists the orgs a real tick would harvest. A dry run is read-only: it takes no lock and writes nothing. `CDR_HARVEST_ORG=<slug>` forces one org, ignoring the due clock but still honoring pause, re-test, and the per-org run mutex.
+**Checking the schedule without running it:** a one-off task with `CDR_HARVEST_DRY_RUN=true` (via `scripts/cd/run-cdr-harvest-task.sh`) lists the orgs a real tick would harvest. A dry run is read-only: it takes no latch, no leases, and writes nothing. `CDR_HARVEST_ORG=<slug>` forces one org, ignoring the due clock but still honoring pause, re-test, leases, and caps.
 
 ## FAQ
 
@@ -186,7 +187,7 @@ At least one ingest phase threw an error after others wrote data. Check **Recent
 Large practices issue many paginated requests. The client waits between pages (`suno.pageDelayMs` / `SUNO_API_PAGE_DELAY_MS`) and retries 429s with exponential backoff (and Suno's `Retry-After` when present). Tune these under **Platform admin → Platform settings** (visible within ~60 seconds on each API task; an in-flight harvest finishes on the values it started with). If a kind still fails, re-run sync later or increase page delay (e.g. `1500`). Environment variables still win when set.
 
 **Policies in Suno but empty `cdr_patient_policy`?**  
-Policies are fetched with `GET /v1/insurance-policies/?patient=` after each yielded patient. Incremental harvest only re-lists patients whose `updated_at` moved, so patients already in CDR will not get policies until a **full** patient walk. For a large practice, **Queue full resync on next scheduled run** (then prefer a forced off-hours `CDR_HARVEST_ORG=<slug>` task). Do not use the attended **Full resync** button on the API for a 6+ hour clinic. Harvest stores captures in `cdr_source_capture` (`ehr_record_kind = patient_policy`). Rows land in `cdr_patient_policy` when the policy links to a patient in `cdr_patient`, or when Suno embeds a `patient` object on the policy. Check harvest logs for `CDR harvest nested patient_policy failed` or `CDR harvest patient_policy skipped`.
+Policies are fetched with `GET /v1/insurance-policies/?patient=` after each yielded patient. Incremental harvest only re-lists patients whose `updated_at` moved, so patients already in CDR will not get policies until a **full** patient walk. For a large practice, **Queue full resync on next scheduled run**. Do not use the attended **Full resync** button on the API for a 6+ hour clinic. Harvest stores captures in `cdr_source_capture` (`ehr_record_kind = patient_policy`). Rows land in `cdr_patient_policy` when the policy links to a patient in `cdr_patient`, or when Suno embeds a `patient` object on the policy. Check harvest logs for `CDR harvest nested patient_policy failed` or `CDR harvest patient_policy skipped`.
 
 **Why don’t I see patients after sync?**
 

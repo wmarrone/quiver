@@ -504,7 +504,7 @@ When Suno ships sales/invoices, products, and payments endpoints, follow-up slic
 
 ## 17. Known limitations
 
-- Scheduled incremental harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in; attended sync remains the on-demand button. Full resync, clinical measures, and billing CSV stay manual.
+- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued fulls. A queued full resync (`pending_full_resync_at`) runs on that same Fargate task. Attended Bring current / Full resync, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live.
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).

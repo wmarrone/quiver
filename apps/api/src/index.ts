@@ -4,6 +4,7 @@ import type { Server } from 'node:http'
 import { bootstrapWithDefaultDataSource } from './app'
 import { AppDataSource } from './db/data-source'
 import { interruptInFlightIngests, stopAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
+import { getApiIngestLeaseHolder, releaseAllLeasesForHolder } from './services/cdr/orgIngestLease'
 import { interruptStaleRunningIngests } from './services/cdr/staleIngestRuns'
 
 const port = parseInt(process.env.PORT ?? '3000', 10)
@@ -34,6 +35,7 @@ function shutdown(signal: string) {
         if (marked > 0) {
           console.log(`Marked ${marked} in-flight ingest run(s) interrupted`)
         }
+        await releaseAllLeasesForHolder(AppDataSource, getApiIngestLeaseHolder())
         await AppDataSource.destroy()
       }
       process.exit(0)

@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { In, type DataSource } from 'typeorm'
+import { type DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import { LessThan } from 'typeorm'
 import {
-  interruptRunningScheduledIncrementalIngests,
+  interruptRunningIngestsForOrg,
   interruptStaleRunningIngests,
   isRunningIngestHeartbeatStale,
-  SCHEDULED_HARVEST_SOURCE_REFS,
   STALE_RUNNING_INGEST_MAX_AGE_MS,
   staleRunningUpdatedAtCutoff,
 } from '../staleIngestRuns'
@@ -45,24 +44,21 @@ describe('staleIngestRuns', () => {
     expect(STALE_RUNNING_INGEST_MAX_AGE_MS).toBe(6 * 60 * 60 * 1000)
   })
 
-  it('lock-takeover interrupt targets both scheduled incremental and full source_ref', async () => {
+  it('stale lease takeover interrupts only that org', async () => {
     const now = new Date('2026-08-23T18:00:00.000Z')
-    const update = vi.fn().mockResolvedValue({ affected: 2 })
+    const update = vi.fn().mockResolvedValue({ affected: 1 })
     const ds = {
       getRepository: () => ({ update }),
     } as unknown as DataSource
 
-    const n = await interruptRunningScheduledIncrementalIngests(ds, { now })
-    expect(n).toBe(2)
+    const n = await interruptRunningIngestsForOrg(ds, 11, { now })
+    expect(n).toBe(1)
     expect(update).toHaveBeenCalledWith(
-      {
-        status: 'running',
-        sourceRef: In([...SCHEDULED_HARVEST_SOURCE_REFS]),
-      },
+      { orgId: 11, status: 'running' },
       expect.objectContaining({
         status: 'interrupted',
         errorsSummary: expect.objectContaining({
-          interrupted_reason: 'stale_scheduled_lock_takeover',
+          interrupted_reason: 'stale_org_lease_takeover',
         }),
       }),
     )

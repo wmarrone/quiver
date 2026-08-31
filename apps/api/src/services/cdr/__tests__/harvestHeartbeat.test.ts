@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createHarvestHeartbeat } from '../harvestHeartbeat'
+import { LostOrgIngestLeaseError } from '../orgIngestLease'
 
 describe('createHarvestHeartbeat', () => {
   it('flushes on force and skips a second tick inside the interval', async () => {
@@ -16,6 +17,12 @@ describe('createHarvestHeartbeat', () => {
     await expect(hb.tick(true)).resolves.toBeUndefined()
     await hb.tick(true)
     expect(flush).toHaveBeenCalledTimes(2)
+  })
+
+  it('rethrows LostOrgIngestLeaseError so that harvest aborts', async () => {
+    const flush = vi.fn().mockRejectedValue(new LostOrgIngestLeaseError(3, 'tick-1'))
+    const hb = createHarvestHeartbeat(flush, 60_000)
+    await expect(hb.tick(true)).rejects.toBeInstanceOf(LostOrgIngestLeaseError)
   })
 
   it('flushes again after the interval elapses', async () => {

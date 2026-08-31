@@ -16,6 +16,8 @@ import {
   readSunoApiPageDelayMsOverride,
   readSunoApiRateLimitMaxRetriesOverride,
   readSunoAutoSyncIntervalMinutesOverride,
+  readSunoScheduledHarvestMaxConcurrentHeavyOverride,
+  readSunoScheduledHarvestMaxConcurrentOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -57,6 +59,10 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
       return readSunoApiRateLimitMaxRetriesOverride()
     case 'suno.autoSyncIntervalMinutes':
       return readSunoAutoSyncIntervalMinutesOverride()
+    case 'suno.scheduledHarvestMaxConcurrent':
+      return readSunoScheduledHarvestMaxConcurrentOverride()
+    case 'suno.scheduledHarvestMaxConcurrentHeavy':
+      return readSunoScheduledHarvestMaxConcurrentHeavyOverride()
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -73,6 +79,8 @@ function payloadToFlat(
     'suno.maxRetries': payload.suno.maxRetries,
     'suno.rateLimitMaxRetries': payload.suno.rateLimitMaxRetries,
     'suno.autoSyncIntervalMinutes': payload.suno.autoSyncIntervalMinutes,
+    'suno.scheduledHarvestMaxConcurrent': payload.suno.scheduledHarvestMaxConcurrent,
+    'suno.scheduledHarvestMaxConcurrentHeavy': payload.suno.scheduledHarvestMaxConcurrentHeavy,
   }
 }
 
@@ -86,6 +94,8 @@ function flatToPayload(
       maxRetries: Number(values['suno.maxRetries']),
       rateLimitMaxRetries: Number(values['suno.rateLimitMaxRetries']),
       autoSyncIntervalMinutes: Number(values['suno.autoSyncIntervalMinutes']),
+      scheduledHarvestMaxConcurrent: Number(values['suno.scheduledHarvestMaxConcurrent']),
+      scheduledHarvestMaxConcurrentHeavy: Number(values['suno.scheduledHarvestMaxConcurrentHeavy']),
     },
   }
 }
@@ -146,6 +156,19 @@ export class PlatformSettingsService {
   async getAutoSyncIntervalMinutes(): Promise<number> {
     const effective = await this.getEffective()
     return effective.suno.autoSyncIntervalMinutes
+  }
+
+  async getScheduledHarvestCaps(): Promise<{
+    maxConcurrent: number
+    maxConcurrentHeavy: number
+  }> {
+    const effective = await this.getEffective()
+    const maxConcurrent = effective.suno.scheduledHarvestMaxConcurrent
+    const maxConcurrentHeavy = Math.min(
+      effective.suno.scheduledHarvestMaxConcurrentHeavy,
+      maxConcurrent,
+    )
+    return { maxConcurrent, maxConcurrentHeavy }
   }
 
   /**

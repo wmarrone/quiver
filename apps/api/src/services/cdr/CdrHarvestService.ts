@@ -73,6 +73,7 @@ import {
   assertNoRunningIngestForOrg,
   launchIngestWork,
 } from './ingestRunRegistry'
+import { launchAttendedIngestWork, LostOrgIngestLeaseError, type AttendedIngestLease } from './orgIngestLease'
 import {
   harvestAllNoahClinicalPatients,
   harvestNoahClinicalBatch,
@@ -312,6 +313,8 @@ export class CdrHarvestService {
       mode?: HarvestMode
       sourceRef?: string
       awaitCompletion?: boolean
+      /** Scheduled tick already holds the per-org lease; do not acquire again. */
+      leaseHeldByCaller?: boolean
       onHeartbeat?: () => Promise<void>
     } = {},
   ): Promise<{ runSlug: string }> {
@@ -337,27 +340,48 @@ export class CdrHarvestService {
       options.sourceRef ?? (mode === 'full' ? 'suno-full-resync' : 'suno-incremental-sync')
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
-    const run = runRepo.create({
-      orgId,
-      ehrSystem: org.ehrSystem,
-      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
-      sourceRef,
-      actorUserId,
-      startedAt: new Date(),
-      status: 'running',
-    })
-    await runRepo.save(run)
+    const createRun = async () => {
+      const run = runRepo.create({
+        orgId,
+        ehrSystem: org.ehrSystem,
+        importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+        sourceRef,
+        actorUserId,
+        startedAt: new Date(),
+        status: 'running',
+      })
+      await runRepo.save(run)
+      return run
+    }
 
-    await launchIngestWork({
-      run,
+    if (options.leaseHeldByCaller === true) {
+      const run = await createRun()
+      await launchIngestWork({
+        run,
+        awaitCompletion,
+        work: () => this.executeHarvest(org, connection, run, mode, options.onHeartbeat),
+        onUnhandledError: (err) => {
+          console.error('CDR harvest background failed', err)
+        },
+      })
+      return { runSlug: run.slug }
+    }
+
+    const run = await launchAttendedIngestWork({
+      dataSource: this.deps.dataSource,
+      orgId,
+      createRun,
       awaitCompletion,
-      work: () => this.executeHarvest(org, connection, run, mode, options.onHeartbeat),
+      work: (held, lease) =>
+        this.executeHarvest(org, connection, held as CdrIngestionRun, mode, async () => {
+          await lease.renew()
+          await options.onHeartbeat?.()
+        }),
       onUnhandledError: (err) => {
         console.error('CDR harvest background failed', err)
       },
     })
-
-    return { runSlug: run.slug }
+    return { runSlug: (run as CdrIngestionRun).slug }
   }
 
   async runAppointmentBackfill(
@@ -382,27 +406,37 @@ export class CdrHarvestService {
     }
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
-    const run = runRepo.create({
+    const run = await launchAttendedIngestWork({
+      dataSource: this.deps.dataSource,
       orgId,
-      ehrSystem: org.ehrSystem,
-      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
-      sourceRef: `suno-appointment-range-from-${fromMoment.toISOString()}`,
-      actorUserId,
-      startedAt: new Date(),
-      status: 'running',
-    })
-    await runRepo.save(run)
-
-    await launchIngestWork({
-      run,
+      createRun: async () => {
+        const created = runRepo.create({
+          orgId,
+          ehrSystem: org.ehrSystem,
+          importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+          sourceRef: `suno-appointment-range-from-${fromMoment.toISOString()}`,
+          actorUserId,
+          startedAt: new Date(),
+          status: 'running',
+        })
+        await runRepo.save(created)
+        return created
+      },
       awaitCompletion: false,
-      work: () => this.executeAppointmentBackfillBackground(org, connection, run, fromMoment),
+      work: (held, lease) =>
+        this.executeAppointmentBackfillBackground(
+          org,
+          connection,
+          held as CdrIngestionRun,
+          fromMoment,
+          lease,
+        ),
       onUnhandledError: (err) => {
         console.error('CDR appointment backfill background failed', err)
       },
     })
 
-    return { runSlug: run.slug }
+    return { runSlug: (run as CdrIngestionRun).slug }
   }
 
   async runClinicalMeasuresBackfill(
@@ -426,27 +460,36 @@ export class CdrHarvestService {
     }
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
-    const run = runRepo.create({
+    const run = await launchAttendedIngestWork({
+      dataSource: this.deps.dataSource,
       orgId,
-      ehrSystem: org.ehrSystem,
-      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
-      sourceRef: 'suno-clinical-measures-backfill',
-      actorUserId,
-      startedAt: new Date(),
-      status: 'running',
-    })
-    await runRepo.save(run)
-
-    await launchIngestWork({
-      run,
+      createRun: async () => {
+        const created = runRepo.create({
+          orgId,
+          ehrSystem: org.ehrSystem,
+          importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+          sourceRef: 'suno-clinical-measures-backfill',
+          actorUserId,
+          startedAt: new Date(),
+          status: 'running',
+        })
+        await runRepo.save(created)
+        return created
+      },
       awaitCompletion: false,
-      work: () => this.executeClinicalMeasuresBackfillBackground(org, connection, run),
+      work: (held, lease) =>
+        this.executeClinicalMeasuresBackfillBackground(
+          org,
+          connection,
+          held as CdrIngestionRun,
+          lease,
+        ),
       onUnhandledError: (err) => {
         console.error('CDR clinical measures backfill background failed', err)
       },
     })
 
-    return { runSlug: run.slug }
+    return { runSlug: (run as CdrIngestionRun).slug }
   }
 
   private async executeHarvest(
@@ -566,6 +609,7 @@ export class CdrHarvestService {
           }
           await heartbeat.tick(true)
         } catch (e) {
+          if (e instanceof LostOrgIngestLeaseError) throw e
           const kindError = harvestKindErrorFromException(kind, e)
           kindErrors.push(kindError)
           console.error('CDR harvest kind failed', kindError)
@@ -615,6 +659,17 @@ export class CdrHarvestService {
         })
       })
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) {
+        await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
+          finishedAt: new Date(),
+          status: 'interrupted',
+          errorsSummary: {
+            interrupted_reason: 'lost_lease',
+            records_seen_by_kind: kindCountsSummary(counts),
+          },
+        })
+        throw e
+      }
       await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
         finishedAt: new Date(),
         status: 'failed',
@@ -664,27 +719,37 @@ export class CdrHarvestService {
     }
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
-    const run = runRepo.create({
+    const run = await launchAttendedIngestWork({
+      dataSource: this.deps.dataSource,
       orgId,
-      ehrSystem: org.ehrSystem,
-      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
-      sourceRef: `suno-clinical-measures-patient-${patient.slug}`,
-      actorUserId,
-      startedAt: new Date(),
-      status: 'running',
-    })
-    await runRepo.save(run)
-
-    await launchIngestWork({
-      run,
+      createRun: async () => {
+        const created = runRepo.create({
+          orgId,
+          ehrSystem: org.ehrSystem,
+          importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+          sourceRef: `suno-clinical-measures-patient-${patient.slug}`,
+          actorUserId,
+          startedAt: new Date(),
+          status: 'running',
+        })
+        await runRepo.save(created)
+        return created
+      },
       awaitCompletion: false,
-      work: () => this.executeClinicalMeasuresForPatientBackground(org, connection, run, patient),
+      work: (held, lease) =>
+        this.executeClinicalMeasuresForPatientBackground(
+          org,
+          connection,
+          held as CdrIngestionRun,
+          patient,
+          lease,
+        ),
       onUnhandledError: (err) => {
         console.error('CDR clinical measures patient sync background failed', err)
       },
     })
 
-    return { runSlug: run.slug }
+    return { runSlug: (run as CdrIngestionRun).slug }
   }
 
   private async executeAppointmentBackfillBackground(
@@ -692,16 +757,29 @@ export class CdrHarvestService {
     connection: OrgEhrConnection,
     run: CdrIngestionRun,
     fromMoment: Date,
+    lease: AttendedIngestLease,
   ): Promise<void> {
     const counts = emptyKindCounts()
     let appointmentWindows: AppointmentWindowResult[] = []
+    const heartbeat = createHarvestHeartbeat(async () => {
+      lease.throwIfAborted()
+      await this.flushHarvestHeartbeat(run, counts, () => lease.renew())
+    })
 
     try {
       const token = await this.resolveBearerToken(org, connection)
       const client = await this.createHarvestClient(token)
 
       const windows = computeAppointmentRangeWindows({ fromMoment })
-      const visitResult = await this.harvestVisitWindows(org, run, client, counts, windows)
+      const visitResult = await this.harvestVisitWindows(
+        org,
+        run,
+        client,
+        counts,
+        windows,
+        undefined,
+        heartbeat,
+      )
       appointmentWindows = visitResult.windows
       if (visitResult.error != null) {
         throw visitResult.error
@@ -735,6 +813,7 @@ export class CdrHarvestService {
         })
       })
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) throw e
       await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
         finishedAt: new Date(),
         status: 'failed',
@@ -758,6 +837,7 @@ export class CdrHarvestService {
     connection: OrgEhrConnection,
     run: CdrIngestionRun,
     patient: CdrPatient,
+    lease: AttendedIngestLease,
   ): Promise<void> {
     const counts = emptyKindCounts()
     let noahClinicalStats: NoahClinicalPatientStats[] = []
@@ -775,6 +855,7 @@ export class CdrHarvestService {
         counts: counts.noah_clinical,
         actorUserId: run.actorUserId,
         measuresOnly: true,
+        onAbort: () => lease.throwIfAborted(),
       })
       noahClinicalStats = stats
 
@@ -812,6 +893,7 @@ export class CdrHarvestService {
         })
       })
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) throw e
       await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
         finishedAt: new Date(),
         status: 'failed',
@@ -834,6 +916,7 @@ export class CdrHarvestService {
     org: Org,
     connection: OrgEhrConnection,
     run: CdrIngestionRun,
+    lease: AttendedIngestLease,
   ): Promise<void> {
     const counts = emptyKindCounts()
     let noahClinicalStats: NoahClinicalPatientStats[] = []
@@ -852,6 +935,7 @@ export class CdrHarvestService {
         actorUserId: run.actorUserId,
         batchSize,
         initialState: { nextPatientId: null, fullPassCompletedAt: null },
+        onAbort: () => lease.throwIfAborted(),
       })
       noahClinicalStats = backfillResult.stats
       const backfillMeta = {
@@ -904,6 +988,7 @@ export class CdrHarvestService {
         })
       })
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) throw e
       await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
         finishedAt: new Date(),
         status: 'failed',
@@ -1405,6 +1490,7 @@ export class CdrHarvestService {
           status: 'ok',
         })
       } catch (e) {
+        if (e instanceof LostOrgIngestLeaseError) throw e
         windowResults.push({
           from: window.fromMoment.toISOString(),
           to: window.toMoment.toISOString(),

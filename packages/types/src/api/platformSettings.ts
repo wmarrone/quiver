@@ -8,6 +8,8 @@ export type PlatformSettingsPayload = {
     maxRetries: number
     rateLimitMaxRetries: number
     autoSyncIntervalMinutes: number
+    scheduledHarvestMaxConcurrent: number
+    scheduledHarvestMaxConcurrentHeavy: number
   }
 }
 

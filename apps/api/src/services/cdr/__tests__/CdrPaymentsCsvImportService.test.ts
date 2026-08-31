@@ -1,5 +1,31 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { SUNO_PAYMENTS_CSV_COLUMNS } from '../../../cdr/adapters/suno/sunoPaymentsCsvParser'
+import type * as OrgIngestLeaseModule from '../orgIngestLease'
+
+vi.mock('../orgIngestLease', async (importOriginal) => {
+  const actual = await importOriginal<typeof OrgIngestLeaseModule>()
+  return {
+    ...actual,
+    launchAttendedIngestWork: vi.fn(
+      async (opts: {
+        createRun: () => Promise<unknown>
+        work: (
+          run: unknown,
+          _lease?: { throwIfAborted: () => void },
+        ) => Promise<void>
+        awaitCompletion: boolean
+        onUnhandledError: (err: unknown) => void
+      }) => {
+        const run = await opts.createRun()
+        const stubLease = { throwIfAborted: () => {} }
+        const tracked = opts.work(run, stubLease)
+        if (opts.awaitCompletion) await tracked
+        else void tracked.catch(opts.onUnhandledError)
+        return run
+      },
+    ),
+  }
+})
 import { CdrPaymentsCsvImportService } from '../CdrPaymentsCsvImportService'
 
 function csvLine(

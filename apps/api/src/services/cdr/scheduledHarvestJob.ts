@@ -1,7 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import { CdrScheduledHarvestLock } from '../../entities/CdrScheduledHarvestLock'
 import type { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
@@ -10,14 +9,18 @@ import { CdrHarvestService } from './CdrHarvestService'
 import { isOrgDueForScheduledHarvest } from './autoSyncSchedule'
 import { OrgIngestBusyError } from './ingestRunRegistry'
 import {
-  interruptRunningScheduledIncrementalIngests,
+  acquireOrgIngestLease,
+  LostOrgIngestLeaseError,
+  releaseOrgIngestLease,
+  renewOrgIngestLease,
+  type OrgIngestLeaseClass,
+} from './orgIngestLease'
+import {
   interruptStaleRunningIngests,
   SCHEDULED_FULL_SOURCE_REF,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
 
-export const SCHEDULED_HARVEST_LOCK_ID = 1
-export const SCHEDULED_HARVEST_LOCK_LEASE_MS = 6 * 60 * 60 * 1000
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
 
 export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[] {
@@ -45,7 +48,6 @@ export type ScheduledHarvestOrgResult = {
 }
 
 export type ScheduledHarvestTickResult = {
-  lockAcquired: boolean
   holder: string | null
   dryRun: boolean
   results: ScheduledHarvestOrgResult[]
@@ -60,81 +62,14 @@ export type ScheduledHarvestJobDeps = {
   holderId?: string
 }
 
-/**
- * Acquire the single-row leased lock. Returns whether this process holds it,
- * and whether the previous lease was stale (caller should interrupt leftover
- * scheduled `running` rows).
- */
-export async function tryAcquireScheduledHarvestLock(
-  dataSource: DataSource,
-  opts: { holder: string; leaseMs?: number; now?: Date },
-): Promise<{ acquired: boolean; tookOverStale: boolean }> {
-  const now = opts.now ?? new Date()
-  const leaseMs = opts.leaseMs ?? SCHEDULED_HARVEST_LOCK_LEASE_MS
-  const expiresAt = new Date(now.getTime() + leaseMs)
-
-  return dataSource.transaction(async (manager) => {
-    const txRepo = manager.getRepository(CdrScheduledHarvestLock)
-    const row = await txRepo.findOne({
-      where: { id: SCHEDULED_HARVEST_LOCK_ID },
-      lock: { mode: 'pessimistic_write' },
-    })
-
-    if (row == null) {
-      await txRepo.insert({
-        id: SCHEDULED_HARVEST_LOCK_ID,
-        holder: opts.holder,
-        acquiredAt: now,
-        expiresAt,
-      })
-      return { acquired: true, tookOverStale: false }
-    }
-
-    if (row.expiresAt.getTime() > now.getTime()) {
-      return { acquired: false, tookOverStale: false }
-    }
-
-    await txRepo.update(
-      { id: SCHEDULED_HARVEST_LOCK_ID },
-      { holder: opts.holder, acquiredAt: now, expiresAt },
-    )
-    return { acquired: true, tookOverStale: true }
-  })
-}
-
-export async function releaseScheduledHarvestLock(
-  dataSource: DataSource,
-  holder: string,
-): Promise<void> {
-  await dataSource.getRepository(CdrScheduledHarvestLock).delete({
-    id: SCHEDULED_HARVEST_LOCK_ID,
-    holder,
-  })
-}
-
-/** Renews the lease only if this process still holds it. */
-export async function renewScheduledHarvestLock(
-  dataSource: DataSource,
-  holder: string,
-  opts: { now?: Date; leaseMs?: number } = {},
-): Promise<void> {
-  const now = opts.now ?? new Date()
-  const leaseMs = opts.leaseMs ?? SCHEDULED_HARVEST_LOCK_LEASE_MS
-  const result = await dataSource.getRepository(CdrScheduledHarvestLock).update(
-    { id: SCHEDULED_HARVEST_LOCK_ID, holder },
-    { expiresAt: new Date(now.getTime() + leaseMs) },
-  )
-  if ((result.affected ?? 0) === 0) {
-    console.warn('[cdr-harvest] lock renew missed; lease may have been taken over', { holder })
-  }
-}
+type DueConnection = { org: Org; connection: OrgEhrConnection }
 
 export async function listDueScheduledHarvestConnections(
   dataSource: DataSource,
   platformDefaultMinutes: number,
   now: Date,
   orgFilter?: { orgId?: number; orgSlug?: string },
-): Promise<Array<{ org: Org; connection: OrgEhrConnection }>> {
+): Promise<DueConnection[]> {
   const connRepo = dataSource.getRepository(OrgEhrConnection)
   const qb = connRepo
     .createQueryBuilder('c')
@@ -154,7 +89,7 @@ export async function listDueScheduledHarvestConnections(
 
   const rows = await qb.getMany()
   const forceOrg = orgFilter?.orgId != null || orgFilter?.orgSlug != null
-  const due: Array<{ org: Org; connection: OrgEhrConnection }> = []
+  const due: DueConnection[] = []
   for (const connection of rows) {
     const org = connection.org
     if (org == null) continue
@@ -204,6 +139,130 @@ async function recordScheduledOutcome(
   })
 }
 
+function logSkip(orgSlug: string, reason: string): void {
+  console.log(`[cdr-harvest] org=${orgSlug} status=skipped skip=${reason}`)
+}
+
+async function harvestDueOrg(opts: {
+  dataSource: DataSource
+  harvestService: CdrHarvestService
+  holder: string
+  nowFn: () => Date
+  caps: { maxConcurrent: number; maxConcurrentHeavy: number }
+  item: DueConnection
+  onAcquired: () => void
+}): Promise<ScheduledHarvestOrgResult> {
+  const { org, connection } = opts.item
+  const queuedFull = connection.pendingFullResyncAt != null
+  const leaseClass: OrgIngestLeaseClass = queuedFull ? 'full' : 'incremental'
+  let held = false
+
+  try {
+    const acquired = await acquireOrgIngestLease(opts.dataSource, {
+      orgId: org.id,
+      holder: opts.holder,
+      class: leaseClass,
+      countTowardCap: true,
+      caps: opts.caps,
+      now: opts.nowFn(),
+    })
+    opts.onAcquired()
+    if (!acquired.ok) {
+      logSkip(org.slug, acquired.reason)
+      return {
+        orgId: org.id,
+        orgSlug: org.slug,
+        status: 'skipped',
+        skipReason: acquired.reason,
+      }
+    }
+    held = true
+
+    const { runSlug } = await opts.harvestService.runHarvest(org.id, null, {
+      mode: queuedFull ? 'full' : 'incremental',
+      sourceRef: queuedFull ? SCHEDULED_FULL_SOURCE_REF : SCHEDULED_INCREMENTAL_SOURCE_REF,
+      awaitCompletion: true,
+      leaseHeldByCaller: true,
+      onHeartbeat: () => renewOrgIngestLease(opts.dataSource, org.id, opts.holder),
+    })
+
+    const runRow = await opts.dataSource.getRepository(CdrIngestionRun).findOne({
+      where: { slug: runSlug },
+    })
+    const status = (runRow?.status ?? 'failed') as ScheduledHarvestOrgResult['status']
+    await recordScheduledOutcome(
+      opts.dataSource,
+      connection,
+      status,
+      opts.nowFn(),
+      kindsSucceededFromErrorsSummary(runRow?.errorsSummary),
+    )
+
+    console.log(
+      `[cdr-harvest] org=${org.slug} run=${runSlug} status=${status}` +
+        ` seen=${runRow?.recordsSeen ?? 0} written=${runRow?.recordsWritten ?? 0}`,
+    )
+    return { orgId: org.id, orgSlug: org.slug, status, runSlug }
+  } catch (err) {
+    opts.onAcquired()
+    if (err instanceof LostOrgIngestLeaseError) {
+      console.log(`[cdr-harvest] org=${org.slug} status=interrupted skip=lost_lease`)
+      return {
+        orgId: org.id,
+        orgSlug: org.slug,
+        status: 'interrupted',
+        skipReason: 'lost_lease',
+      }
+    }
+    if (err instanceof OrgIngestBusyError) {
+      logSkip(org.slug, 'already-running')
+      return {
+        orgId: org.id,
+        orgSlug: org.slug,
+        status: 'skipped',
+        skipReason: 'already-running',
+      }
+    }
+    const message = err instanceof Error ? err.message : String(err)
+    await recordScheduledOutcome(opts.dataSource, connection, 'failed', opts.nowFn())
+    // Keep `status=failed` in the message: the CloudWatch metric filter matches it.
+    console.error(`[cdr-harvest] org=${org.slug} status=failed`, message)
+    return {
+      orgId: org.id,
+      orgSlug: org.slug,
+      status: 'failed',
+      error: message,
+    }
+  } finally {
+    if (held) {
+      try {
+        await releaseOrgIngestLease(opts.dataSource, org.id, opts.holder)
+      } catch (err) {
+        // Must not reject `finished`: Promise.all would then process.exit(1) the
+        // harvest job and kill sibling orgs still walking. Lease sweeper / expiry
+        // covers a stuck row. Do not log status=failed (CloudWatch alarm).
+        console.error(`[cdr-harvest] org=${org.slug} lease-release-failed`, err)
+      }
+    }
+  }
+}
+
+function launchDueWave(
+  items: DueConnection[],
+  run: (item: DueConnection, onAcquired: () => void) => Promise<ScheduledHarvestOrgResult>,
+): { acquired: Promise<void>; finished: Promise<ScheduledHarvestOrgResult> }[] {
+  return items.map((item) => {
+    let resolveAcquired!: () => void
+    const acquired = new Promise<void>((resolve) => {
+      resolveAcquired = resolve
+    })
+    const finished = run(item, resolveAcquired).finally(() => {
+      resolveAcquired()
+    })
+    return { acquired, finished }
+  })
+}
+
 export async function runScheduledHarvestTick(
   deps: ScheduledHarvestJobDeps,
   options: { dryRun?: boolean; orgId?: number; orgSlug?: string } = {},
@@ -214,8 +273,9 @@ export async function runScheduledHarvestTick(
   const dryRun = options.dryRun === true
 
   if (dryRun) {
-    // Read-only by contract: list what a real tick would harvest. No sweeper, no lock
-    // takeover, no row writes — an operator inspecting the schedule must not mutate it.
+    // Read-only by contract: list what a real tick would harvest. No sweeper, no
+    // leases, no latch, no row writes — an operator inspecting the schedule must
+    // not mutate it.
     const platformDefault = await deps.platformSettings.getAutoSyncIntervalMinutes()
     const due = await listDueScheduledHarvestConnections(deps.dataSource, platformDefault, now, {
       orgId: options.orgId,
@@ -230,94 +290,63 @@ export async function runScheduledHarvestTick(
         skipReason: 'dry-run',
       }
     })
-    return { lockAcquired: false, holder: null, dryRun, results }
+    return { holder: null, dryRun, results }
   }
 
   await interruptStaleRunningIngests(deps.dataSource, { now })
 
-  const lock = await tryAcquireScheduledHarvestLock(deps.dataSource, { holder, now })
-  if (!lock.acquired) {
-    console.log('[cdr-harvest] lock not acquired; exiting')
-    return { lockAcquired: false, holder: null, dryRun, results: [] }
-  }
+  const platformDefault = await deps.platformSettings.getAutoSyncIntervalMinutes()
+  const caps = await deps.platformSettings.getScheduledHarvestCaps()
+  const due = await listDueScheduledHarvestConnections(deps.dataSource, platformDefault, now, {
+    orgId: options.orgId,
+    orgSlug: options.orgSlug,
+  })
 
-  if (lock.tookOverStale) {
-    const n = await interruptRunningScheduledIncrementalIngests(deps.dataSource, { now })
-    if (n > 0) {
-      console.log(`[cdr-harvest] interrupted ${n} leftover scheduled running run(s)`)
-    }
-  }
-
-  const results: ScheduledHarvestOrgResult[] = []
-  try {
-    const platformDefault = await deps.platformSettings.getAutoSyncIntervalMinutes()
-    const due = await listDueScheduledHarvestConnections(deps.dataSource, platformDefault, now, {
-      orgId: options.orgId,
-      orgSlug: options.orgSlug,
+  const harvestService =
+    deps.createHarvestService?.() ??
+    new CdrHarvestService({
+      dataSource: deps.dataSource,
+      encryptedFields: deps.encryptedFields,
+      platformSettings: deps.platformSettings,
     })
 
-    const harvestService =
-      deps.createHarvestService?.() ??
-      new CdrHarvestService({
-        dataSource: deps.dataSource,
-        encryptedFields: deps.encryptedFields,
-        platformSettings: deps.platformSettings,
-      })
+  const incrementals = due.filter((item) => item.connection.pendingFullResyncAt == null)
+  const fulls = due.filter((item) => item.connection.pendingFullResyncAt != null)
 
-    for (const { org, connection } of due) {
-      try {
-        const queuedFull = connection.pendingFullResyncAt != null
-        const mode = queuedFull ? 'full' : 'incremental'
-        const { runSlug } = await harvestService.runHarvest(org.id, null, {
-          mode,
-          sourceRef: queuedFull ? SCHEDULED_FULL_SOURCE_REF : SCHEDULED_INCREMENTAL_SOURCE_REF,
-          awaitCompletion: true,
-          onHeartbeat: () => renewScheduledHarvestLock(deps.dataSource, holder),
-        })
+  const runItem = (item: DueConnection, onAcquired: () => void) =>
+    harvestDueOrg({
+      dataSource: deps.dataSource,
+      harvestService,
+      holder,
+      nowFn,
+      caps,
+      item,
+      onAcquired,
+    })
 
-        const runRow = await deps.dataSource.getRepository(CdrIngestionRun).findOne({
-          where: { slug: runSlug },
-        })
-        const status = (runRow?.status ?? 'failed') as ScheduledHarvestOrgResult['status']
-        await recordScheduledOutcome(
-          deps.dataSource,
-          connection,
-          status,
-          nowFn(),
-          kindsSucceededFromErrorsSummary(runRow?.errorsSummary),
-        )
+  const incrementalWave = launchDueWave(incrementals, runItem)
+  await Promise.all(incrementalWave.map((row) => row.acquired))
+  const fullWave = launchDueWave(fulls, runItem)
+  await Promise.all(fullWave.map((row) => row.acquired))
 
-        results.push({ orgId: org.id, orgSlug: org.slug, status, runSlug })
-        console.log(
-          `[cdr-harvest] org=${org.slug} run=${runSlug} status=${status}` +
-            ` seen=${runRow?.recordsSeen ?? 0} written=${runRow?.recordsWritten ?? 0}`,
-        )
-      } catch (err) {
-        if (err instanceof OrgIngestBusyError) {
-          results.push({
-            orgId: org.id,
-            orgSlug: org.slug,
-            status: 'skipped',
-            skipReason: 'already-running',
-          })
-          console.log(`[cdr-harvest] org=${org.slug} skipped already-running`)
-          continue
-        }
-        const message = err instanceof Error ? err.message : String(err)
-        await recordScheduledOutcome(deps.dataSource, connection, 'failed', nowFn())
-        results.push({
-          orgId: org.id,
-          orgSlug: org.slug,
-          status: 'failed',
-          error: message,
-        })
-        // Keep `status=failed` in the message: the CloudWatch metric filter matches it.
-        console.error(`[cdr-harvest] org=${org.slug} status=failed`, message)
-      }
+  const finishedOrgs = [...incrementals, ...fulls]
+  const settled = await Promise.allSettled([
+    ...incrementalWave.map((row) => row.finished),
+    ...fullWave.map((row) => row.finished),
+  ])
+  const results = settled.map((outcome, i) => {
+    if (outcome.status === 'fulfilled') return outcome.value
+    const org = finishedOrgs[i]!.org
+    const message =
+      outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+    console.error(`[cdr-harvest] org=${org.slug} status=failed`, message)
+    return {
+      orgId: org.id,
+      orgSlug: org.slug,
+      status: 'failed' as const,
+      error: message,
     }
+  })
 
-    return { lockAcquired: true, holder, dryRun, results }
-  } finally {
-    await releaseScheduledHarvestLock(deps.dataSource, holder)
-  }
+  return { holder, dryRun, results }
 }

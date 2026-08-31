@@ -42,6 +42,16 @@ describe('autoSyncSchedule', () => {
     ).toBe(true)
   })
 
+  it('due check is time-only: there is no files-pending disjunct', () => {
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({ lastScheduledSuccessAt: new Date('2026-08-23T14:01:00.000Z') }),
+        platformDefault,
+        now,
+      ),
+    ).toBe(false)
+  })
+
   it('skips disabled, not-due, paused, and re-test-required orgs', () => {
     expect(
       isOrgDueForScheduledHarvest(fields({ autoSyncEnabled: false }), platformDefault, now),

@@ -21,8 +21,14 @@ const sunoSettingsSchema = z
     maxRetries: z.number().int().positive(),
     rateLimitMaxRetries: z.number().int().positive(),
     autoSyncIntervalMinutes: z.number().int().min(15).max(10080),
+    scheduledHarvestMaxConcurrent: z.number().int().min(1).max(16),
+    scheduledHarvestMaxConcurrentHeavy: z.number().int().min(1).max(16),
   })
   .strict()
+  .refine((s) => s.scheduledHarvestMaxConcurrentHeavy <= s.scheduledHarvestMaxConcurrent, {
+    message: 'Heavy concurrency must be at most scheduled harvest concurrency',
+    path: ['scheduledHarvestMaxConcurrentHeavy'],
+  })
 
 /** PUT body — full matrix replace. */
 export const putPlatformSettingsRequestSchema = z
