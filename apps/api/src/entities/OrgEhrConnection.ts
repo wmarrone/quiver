@@ -82,6 +82,13 @@ export class OrgEhrConnection {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_full_resync_at' })
   pendingFullResyncAt!: Date | null
 
+  /**
+   * Set when a harvest run finishes iterating METADATA_HARVEST_ORDER
+   * (including partial). Not gated on lastSyncStatus === succeeded.
+   */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'metadata_hydrated_at' })
+  metadataHydratedAt!: Date | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

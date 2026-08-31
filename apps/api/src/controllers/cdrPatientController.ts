@@ -15,7 +15,6 @@ import {
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
-import { LocationEhrLink } from '../entities/LocationEhrLink'
 import { CdrPatient } from '../entities/CdrPatient'
 import { CdrPatientPolicy } from '../entities/CdrPatientPolicy'
 import { CdrPatientDevice } from '../entities/CdrPatientDevice'
@@ -27,6 +26,7 @@ import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
 import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
+import { findCdrPrimaryLocationLink } from '../services/locations/findCdrPrimaryLocationLink'
 import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSummary'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
@@ -203,13 +203,12 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
 
       let preferredClinic: { slug: string; name: string | null } | null = null
       if (patient.preferredClinicEhrId != null && patient.ehrSystem != null) {
-        const link = await dataSource.getRepository(LocationEhrLink).findOne({
-          where: {
-            orgId: p.effectiveOrgId,
-            ehrSystem: patient.ehrSystem,
-            ehrId: patient.preferredClinicEhrId,
-          },
-        })
+        const link = await findCdrPrimaryLocationLink(
+          dataSource.manager,
+          p.effectiveOrgId,
+          patient.ehrSystem,
+          patient.preferredClinicEhrId,
+        )
         if (link != null) {
           const clinic = await dataSource.getRepository(Location).findOne({
             where: { id: link.locationId },

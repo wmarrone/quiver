@@ -13,6 +13,7 @@ import {
   GitBranch,
   Layers,
   LayoutDashboard,
+  List,
   MapPin,
   Network,
   RefreshCw,
@@ -160,6 +161,11 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         title: 'Data imports',
         url: `${base}/data-imports`,
         icon: <FileUp className="size-4" />,
+      },
+      {
+        title: 'EHR lists',
+        url: `${base}/ehr-lists`,
+        icon: <List className="size-4" />,
       },
       {
         title: 'Clinical review',

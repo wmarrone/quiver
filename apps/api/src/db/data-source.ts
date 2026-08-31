@@ -16,6 +16,9 @@ import {
   WorkflowAccessGrant,
   CdrAppointmentType,
   CdrEhrUser,
+  CdrManagedCarePlan,
+  CdrReferralSource,
+  CdrTag,
   CdrIngestionRun,
   CdrInvoice,
   CdrLineItem,
@@ -135,6 +138,8 @@ import { CdrPatientOrgEhrIdIndex1745645100079 } from '../migrations/174564510007
 import { OrgEhrConnectionPendingFullResync1745645100080 } from '../migrations/1745645100080-OrgEhrConnectionPendingFullResync'
 import { CdrOrgIngestLease1745645100081 } from '../migrations/1745645100081-CdrOrgIngestLease'
 import { CdrPatientMeasureNoahSource1745645100082 } from '../migrations/1745645100082-CdrPatientMeasureNoahSource'
+import { CdrMetadataReferenceTables1745645100083 } from '../migrations/1745645100083-CdrMetadataReferenceTables'
+import { LocationEhrLinkCdrPrimary1745645100084 } from '../migrations/1745645100084-LocationEhrLinkCdrPrimary'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -240,6 +245,9 @@ export const AppDataSource = new DataSource({
     CdrSourceCapture,
     CdrAppointmentType,
     CdrEhrUser,
+    CdrTag,
+    CdrManagedCarePlan,
+    CdrReferralSource,
     CdrPatient,
     CdrPatientDevice,
     CdrPatientMeasure,
@@ -355,6 +363,8 @@ export const AppDataSource = new DataSource({
     OrgEhrConnectionPendingFullResync1745645100080,
     CdrOrgIngestLease1745645100081,
     CdrPatientMeasureNoahSource1745645100082,
+    CdrMetadataReferenceTables1745645100083,
+    LocationEhrLinkCdrPrimary1745645100084,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

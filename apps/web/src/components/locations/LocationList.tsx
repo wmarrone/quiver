@@ -3,6 +3,11 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
 import { DeactivateLocationDialog } from '@/components/locations/DeactivateLocationDialog'
 import { formatLocationStreet } from '@/components/locations/formatLocationStreet'
+import {
+  LocationEhrClinicCell,
+  LocationEhrOperatorActions,
+  useLocationEhrLinksForOrg,
+} from '@/components/locations/LocationEhrOperatorActions'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
@@ -49,6 +54,8 @@ type LocationListProps = {
   contextLabel?: string
   reportingHoursPath?: string
   appointmentTypesPath?: string
+  /** Platform org list only. Shows attach / set-primary / merge. Default off. */
+  ehrLinkActionsOrgSlug?: string
 }
 
 function typeLabel(t: string): string {
@@ -95,6 +102,7 @@ export function LocationList({
   contextLabel,
   reportingHoursPath,
   appointmentTypesPath,
+  ehrLinkActionsOrgSlug,
 }: LocationListProps) {
   const { data: session } = useSessionQuery()
   const featureAccess = useFeatureAccessQuery()
@@ -112,6 +120,7 @@ export function LocationList({
   const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
   const [credsHost, setCredsHost] = useState<LocationResponse | null>(null)
 
+  const ehrLinks = useLocationEhrLinksForOrg(ehrLinkActionsOrgSlug ?? '')
   const listQuery = useLocationsList({
     includeDeactivated: showDeactivated,
     ...(typeFilter !== ALL ? { type: typeFilter as 'physical' | 'virtual' } : {}),
@@ -258,6 +267,7 @@ export function LocationList({
                 <TableHead>Sq ft</TableHead>
                 <TableHead>Hours</TableHead>
                 <TableHead>Status</TableHead>
+                {ehrLinkActionsOrgSlug != null ? <TableHead>EHR clinics</TableHead> : null}
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -311,6 +321,11 @@ export function LocationList({
                       <Badge variant="default">Active</Badge>
                     )}
                   </TableCell>
+                  {ehrLinkActionsOrgSlug != null ? (
+                    <TableCell>
+                      <LocationEhrClinicCell locationSlug={loc.slug} links={ehrLinks} />
+                    </TableCell>
+                  ) : null}
                   <TableCell className="text-muted-foreground text-sm">
                     {formatDate(loc.createdAt)}
                   </TableCell>
@@ -357,6 +372,14 @@ export function LocationList({
                       >
                         Deactivate
                       </Button>
+                      {ehrLinkActionsOrgSlug != null ? (
+                        <LocationEhrOperatorActions
+                          orgSlug={ehrLinkActionsOrgSlug}
+                          location={loc}
+                          allLocations={rows}
+                          links={ehrLinks}
+                        />
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>

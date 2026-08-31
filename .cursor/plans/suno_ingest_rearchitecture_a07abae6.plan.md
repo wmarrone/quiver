@@ -275,7 +275,7 @@ Rule 3 is what dissolves the apparent conflict: because the retry is a full re-r
 
 **`clinic → patient` is soft too, and for the same reason `staff → appointment` is.** Making it hard reproduces exactly the blast radius the graph correctly refuses for providers: one new `clinic_id` appearing in `patient.csv` before the next metadata refresh would defer the **entire roster**, which keeps the patient gate closed, which starves policies, devices, NOAH, and sale-items behind it. A single unrecognized clinic would idle the whole practice.
 
-It is also not the FK it looks like. Clinics project to `location` and `location_ehr_link`, not to a `cdr_clinic` table, so an unresolved `clinic_id` means "leave `location_id` null and backfill on the next refresh" — the same treatment as an unknown provider. If there is a genuine hard precondition here it is the much weaker **"metadata harvest has run at least once for this practice,"** which is a per-kind gate like the patient gate. Write that if that is what is meant. Do not write "every `clinic_id` on the row must already resolve."
+It is also not the FK it looks like. Clinics project to `location` and `location_ehr_link`, not to a `cdr_clinic` table, so an unresolved `clinic_id` means "leave `location_id` null and backfill on the next refresh" — the same treatment as an unknown provider. When several Locations share an `ehr_id`, CSV/API resolution uses the **primary** link. Unresolved still means null + backfill. Do not make `clinic → patient` hard. If there is a genuine hard precondition here it is the much weaker **"metadata harvest has run at least once for this practice,"** which is a per-kind gate like the patient gate. Write that if that is what is meant. Do not write "every `clinic_id` on the row must already resolve."
 
 **Edges the files carry that the diagram is missing.** Worth adding before a component plan infers the graph is complete:
 
@@ -537,7 +537,7 @@ Diagrams, where they carry more than prose would:
 
 These are **implementation** phases. This plan's deliverable is the design that describes them; each phase becomes its own plan after review.
 
-**Phases 1 and 1b have shipped.** Phase 3 still depends on nothing here and can start immediately. Phases 5 onward are a chain.
+**Phases 1, 1b, and 3 (hydrate) have shipped.** Phase 3b (location attach/merge) also shipped with the Phase 3 implementation plan — extra versus the original gist. **Phase 3c (operator EHR lists)** also shipped — extra versus the original gist **and** versus the Phase 3 implementation plan, which listed list/mapping UI as out of scope. Phases 5 onward are a chain.
 
 Operator documentation is **not** deferred to the end, and it is also **not written by this design drop**. Each implementation phase updates the operator pages for what it actually shipped; §10.2 is the consolidation, not the first write. What this drop produces is ADRs, the architecture page, the vendor ask, and delta notes marking current versus target on the live contract pages.
 
@@ -590,6 +590,12 @@ Operator documentation is **not** deferred to the end, and it is also **not writ
 - **Delivers.** Metadata harvest profile (clinics, staff, appointment types, plus tags, managed-care-plans, referral-sources); three new reference tables; the attended **Hydrate metadata** action; scheduled refresh ahead of each sync.
 - **Out of scope.** Patient-scale kinds, the gate, any CSV import.
 - **Risks.** Low. Small payloads, no PHI-scale volume.
+
+**Shipped.** Pointer: [Phase 3 plan](./phase_3_metadata_harvest_5d4b1a16.plan.md). Metadata profile (`clinic`, `ehr_user`, `appointment_type`, `tag`, `managed_care_plan`, `referral_source`); tables `cdr_tag` / `cdr_managed_care_plan` / `cdr_referral_source`; attended **Hydrate metadata** (`requireOperator`, no PHI); scheduled / Bring current still walk those kinds first. Hydrate does **not** write `lastSync*`. `metadata_hydrated_at` is set from **prefix-completed**, including `partial`. Include-inactive on clinics/tags (plans/referrals two-pass union until probed). First insert of an already-inactive clinic creates a **deactivated** Location. Hashes follow staff `is_active`. Insurer is the named `carrier_name` degrade (no fourth table). Staff resolver keys from `suffix` / `full_name` strip. `paginate()` fails loud if `results` is not an array. Bring current **stays** (Phase 8 removes it). Original “scheduled refresh before each sync” is the metadata **prefix** of `HARVEST_ORDER`, not a separate job.
+
+**Phase 3 extra / 3b (not in the original gist).** Unique `(org, ehr_system, ehr_id, location_id)`; `is_cdr_primary` + STORED `IF(is_cdr_primary, ehr_id, NULL)` unique `(org_id, ehr_system, that_column)`; `findCdrPrimaryLocationLink`; `location_merge` ingest mechanism (excluded from `listRuns`); operator-only attach / set-primary / attended merge; IWMS §1a rewritten; harvest does not create a second Location when any link exists. Do not rewrite history as if the parent always delivered 1 clinic → N Locations.
+
+**Phase 3 extra / 3c (not in the original gist, and listed as out of scope on the Phase 3 implementation plan).** Pointer: [EHR lists browse](./ehr_lists_browse_3a0fa41f.plan.md). `GET /api/cdr/ehr-lists` (`requireOperator`) plus Clinical data nav **EHR lists** — read-only browse of `cdr_tag` / `cdr_managed_care_plan` / `cdr_referral_source` (inactive included; referral parent-then-child). Did **not** land: mapping, customer/org-admin access, FKs off denormalized strings, clinics/staff/appointment-types on this page.
 
 ### Phase 4 — Dependency graph, gate, and precedence framework
 

@@ -144,7 +144,15 @@ Reports → Line Items / Payments exports downloaded from the Suno UI. Those use
 names and we are keeping them as a manual fallback. The asks in that earlier review still stand for
 the API surface itself.
 
-## 8. Confirmed, recorded here so nobody re-asks
+## 8. Is there a reference endpoint for insurers?
+
+Partner v1 documents tags, managed-care plans, and referral sources as listable catalogs. There is **no** `GET /v1/insurers/` (or equivalent) in the vendor snapshot. Quiver therefore cannot harvest an insurer catalog the same way it hydrates tags.
+
+Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-resolve against distinct `cdr_patient_policy.carrier_name` (and `ehr_carrier_id` when present). That catalog is empty on Day 0, before any policies have been harvested — unresolved names stay null. Walking every policy row to synthesize a catalog is out of scope.
+
+**Ask:** does a practice-wide insurers (or carriers) list endpoint exist, or is one planned? If yes: path, pagination, whether `is_active` defaults to active-only, and whether the id matches `ehr_carrier_id` on insurance policies.
+
+## 9. Confirmed, recorded here so nobody re-asks
 
 - Re-export of an arbitrary historical window is available on request.
 - The first export for a practice is a full backfill and will be substantially larger than a

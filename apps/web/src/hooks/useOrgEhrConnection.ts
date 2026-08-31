@@ -13,14 +13,28 @@ export function useOrgEhrConnection(orgSlug: string | undefined, enabled = true)
     queryKey: ['orgEhrConnection', orgSlug],
     queryFn: () => client.orgEhrConnections.get(orgSlug!),
     enabled: enabled && orgSlug != null && orgSlug.length > 0,
+    refetchInterval: (query) => (query.state.data?.ingestRunning ? 2000 : false),
   })
 }
 
 export function useOrgEhrConnectionRuns(orgSlug: string | undefined, enabled = true) {
   const client = useApiClient()
+  const qc = useQueryClient()
   return useQuery({
     queryKey: ['orgEhrConnectionRuns', orgSlug],
-    queryFn: () => client.orgEhrConnections.listRuns(orgSlug!, 20),
+    queryFn: async () => {
+      const result = await client.orgEhrConnections.listRuns(orgSlug!, 20)
+      const previous = qc.getQueryData<{ items: Array<{ status: string }> }>([
+        'orgEhrConnectionRuns',
+        orgSlug,
+      ])
+      const wasRunning = previous?.items.some((r) => r.status === 'running') ?? false
+      const nowRunning = result.items.some((r) => r.status === 'running')
+      if (wasRunning && !nowRunning) {
+        void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
+      }
+      return result
+    },
     enabled: enabled && orgSlug != null && orgSlug.length > 0,
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? []
@@ -73,6 +87,18 @@ export function useDeleteOrgEhrConnectionMutation(orgSlug: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
       void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+    },
+  })
+}
+
+export function useHydrateOrgEhrMetadataMutation(orgSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => client.orgEhrConnections.hydrateMetadata(orgSlug),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
     },
   })
 }

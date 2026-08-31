@@ -162,6 +162,36 @@ export {
   parseSunoCsvMoneyToCents,
 } from './sunoCsvValueParsers'
 export {
+  SUNO_TAG_V1_HASH_VERSION,
+  buildSunoTagV1HashInput,
+  hashSunoTagV1Payload,
+} from './sunoTagHashRecipe'
+export { projectCdrTagFromSunoV1 } from './sunoTagProjections'
+export {
+  SUNO_MANAGED_CARE_PLAN_V1_HASH_VERSION,
+  buildSunoManagedCarePlanV1HashInput,
+  hashSunoManagedCarePlanV1Payload,
+} from './sunoManagedCarePlanHashRecipe'
+export { projectCdrManagedCarePlanFromSunoV1 } from './sunoManagedCarePlanProjections'
+export {
+  SUNO_REFERRAL_SOURCE_V1_HASH_VERSION,
+  buildSunoReferralSourceV1HashInput,
+  hashSunoReferralSourceV1Payload,
+} from './sunoReferralSourceHashRecipe'
+export { projectCdrReferralSourceFromSunoV1 } from './sunoReferralSourceProjections'
+export {
+  buildMetadataReferenceCache,
+  resolveAppointmentTypeName,
+  resolveClinicId,
+  resolveInsurerName,
+  resolveManagedCarePlanName,
+  resolveReferralSourceName,
+  resolveStaffName,
+  resolveTagName,
+  staffNameIndexKeys,
+} from './sunoMetadataReferenceResolve'
+export type { MetadataReferenceCache } from './sunoMetadataReferenceResolve'
+export {
   SUNO_PATIENT_V1_HASH_VERSION,
   buildSunoPatientV1HashInput,
   canonicalizeJson,

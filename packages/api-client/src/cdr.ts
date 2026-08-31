@@ -12,6 +12,7 @@ import {
   type CdrAppointmentTypeMappingRow,
   type CdrClinicalMeasuresSyncRunResponse,
   type CdrDeviceListSortKey,
+  type CdrEhrListsResponse,
   type CdrEhrUserResponse,
   type CdrFeeMappingListResponse,
   type CdrFeeMappingRow,
@@ -168,6 +169,7 @@ export type CdrApi = {
   listFeeMappings(xOrgContext?: string): Promise<CdrFeeMappingListResponse>
   putFeeMapping(body: PutCdrFeeMappingRequest, xOrgContext?: string): Promise<CdrFeeMappingRow>
   listEhrUsers(query?: CdrEhrUsersListQuery, xOrgContext?: string): Promise<CdrEhrUserResponse[]>
+  listEhrLists(xOrgContext?: string): Promise<CdrEhrListsResponse>
   patchEhrUser(
     slug: string,
     body: PatchCdrEhrUserRequest,
@@ -359,6 +361,9 @@ export function createCdrApi(client: ApiRequester): CdrApi {
           ...(query?.isProvider != null ? { isProvider: query.isProvider } : {}),
         },
       })
+    },
+    listEhrLists(xOrgContext) {
+      return client.request<CdrEhrListsResponse>('GET', '/api/cdr/ehr-lists', ctx(xOrgContext))
     },
     patchEhrUser(slug, body, xOrgContext) {
       return client.request<CdrEhrUserResponse>(

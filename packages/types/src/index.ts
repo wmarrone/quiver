@@ -582,9 +582,15 @@ export type {
   UserOrgMembershipResponse,
 } from './api/userOrgMemberships.js'
 export type {
+  AttachLocationEhrLinkRequest,
   CreateLocationRequest,
+  LocationEhrLinkListResponse,
+  LocationEhrLinkResponse,
   LocationHoursEntry,
+  LocationMergeResponse,
+  LocationMergeRunResponse,
   LocationResponse,
+  MergeLocationRequest,
   PatchLocationRequest,
 } from './api/locations.js'
 export type {
@@ -799,6 +805,12 @@ export type {
 } from './api/cdrFeeMappings.js'
 export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUsers.js'
 export type {
+  CdrEhrListManagedCarePlanRow,
+  CdrEhrListReferralSourceRow,
+  CdrEhrListsResponse,
+  CdrEhrListTagRow,
+} from './api/cdrEhrLists.js'
+export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,
   VcpNewPatientChannelMonthlySnapshot,
@@ -959,6 +971,10 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
+export {
+  attachLocationEhrLinkSchema,
+  mergeLocationSchema,
+} from './schemas/locationEhrLinks.js'
 export {
   createOperatingUnitRequestSchema,
   operatingUnitFormSchema,
