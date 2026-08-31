@@ -473,4 +473,102 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
       }),
     )
   })
+
+  it('hydrateMetadata launches a metadata profile harvest', async () => {
+    runHarvest.mockResolvedValue({ runSlug: 'hydrateslug123456789012' })
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection: baseConnection() }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.hydrateMetadata(makeReq({}), res, next)
+    expect(runHarvest).toHaveBeenCalledWith(2, 1, {
+      mode: 'full',
+      profile: 'metadata',
+      sourceRef: 'suno-metadata-hydrate',
+    })
+    expect(res.status).toHaveBeenCalledWith(202)
+    expect(res.json).toHaveBeenCalledWith({ runSlug: 'hydrateslug123456789012' })
+  })
+
+  it('hydrateMetadata returns 409 when no connection is configured', async () => {
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection: null }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.hydrateMetadata(makeReq({}), res, next)
+    expect(runHarvest).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(409)
+  })
+
+  it('hydrateMetadata returns 409 when an ingest is already running', async () => {
+    runHarvest.mockRejectedValue(new OrgIngestBusyError(2))
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection: baseConnection() }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.hydrateMetadata(makeReq({}), res, next)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Ingest already running',
+        status: 409,
+      }),
+    )
+  })
+
+  it('listRuns excludes location_merge runs', async () => {
+    const find = vi.fn().mockResolvedValue([])
+    const ds = {
+      getRepository: (entity: unknown) => {
+        if (entity === Org) {
+          return { findOne: vi.fn().mockResolvedValue(practiceOrg()) }
+        }
+        if (entity === OrgEhrConnection) {
+          return { findOne: vi.fn().mockResolvedValue(baseConnection()) }
+        }
+        if (entity === CdrIngestionRun) {
+          return { find }
+        }
+        throw new Error(`unexpected ${String(entity)}`)
+      },
+    } as unknown as DataSource
+    const c = createOrgEhrConnectionController({
+      dataSource: ds,
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    const req = makeReq({})
+    ;(req as { query: Record<string, string> }).query = {}
+    await c.listRuns(req, res, next)
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          orgId: 2,
+          importMechanism: expect.objectContaining({ _type: 'not' }),
+        }),
+      }),
+    )
+    const where = find.mock.calls[0]![0] as {
+      where: { importMechanism: { _value: number } }
+    }
+    const { CDR_IMPORT_MECHANISM_BY_KEY } = await import('@quiver/types')
+    expect(where.where.importMechanism._value).toBe(
+      CDR_IMPORT_MECHANISM_BY_KEY.get('location_merge')!.code,
+    )
+  })
 })

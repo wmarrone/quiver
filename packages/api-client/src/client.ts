@@ -29,6 +29,7 @@ import {
   type ExternalCredentialsApi,
 } from './externalCredentials.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
+import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
@@ -177,6 +178,7 @@ export class ApiClient implements ApiRequester {
   readonly documents: DocumentsApi
   readonly externalCredentials: ExternalCredentialsApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
+  readonly orgLocations: OrgLocationsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
   readonly arrowSpeechIndex: ArrowSpeechIndexApi
@@ -215,6 +217,7 @@ export class ApiClient implements ApiRequester {
     this.documents = createDocumentsApi(this)
     this.externalCredentials = createExternalCredentialsApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
+    this.orgLocations = createOrgLocationsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)
     this.arrowSpeechIndex = createArrowSpeechIndexApi(this)

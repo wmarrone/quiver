@@ -72,7 +72,7 @@ Export `TypeOfData` + HIMSA XML root → same routes as Suno numeric `data_type`
 | KB export | Always `noah-kb:{hash}` — export has **no action GUID**                                       |
 | Legacy    | One-time migration `1745645100020-NoahMeasureEhrIdToActionGuid` rewrites numeric Suno row ids |
 
-**Cross-source dedup:** projected JSON hash match against existing measures for the same patient and `typeCode`. Lookup order: (1) `observedAt ± 60s` when timestamps align after timezone parsing; (2) content-hash fallback across all active measures for that patient/type (catches legacy 6h offset duplicates and re-imports). When content matches an existing Suno UUID row, KB import skips writing a second row (`contentDedupSkips`). Richer export payload may update the existing Suno row’s `ehr_id` linkage.
+**Cross-source dedup** is identity, then rank. Lookup order: (1) `observedAt ± 60s` for the same patient and `typeCode` — a hash match in that window is a replay (`contentDedupSkips`); a **single** row with different content is the same action (adopt its `ehr_id`, then source rank writes). Two or more unmatched rows in the window are left alone so a new `noah-kb:*` row is not glued onto the wrong UUID. (2) content-hash fallback across all active measures for that patient/type (legacy 6h offset duplicates and identical re-imports) — hash-only, so it never adopts a thinner Suno row. When ±60s identity finds a different-content Suno UUID, rank merge runs — KB outranks Suno, so the export blob replaces the harvest blob.
 
 ## Run stats (`errors_summary.noah_kb_import`)
 
@@ -81,15 +81,20 @@ Export `TypeOfData` + HIMSA XML root → same routes as Suno numeric `data_type`
 | `patientsSeen` / `patientsMatched` / `patientsSkipped`   | Patient blocks processed                             |
 | `patientsAmbiguous` / `patientsMissingDob`               | Bootstrap failures                                   |
 | `noahPatientGuidWritten`                                 | Demographics bootstrap GUID stamps                   |
-| `actionsSeen` / `actionsProjectable` / `measuresWritten` | Clinical actions                                     |
+| `actionsSeen` / `actionsProjectable`                     | Clinical actions seen / projected                    |
+| `measuresWritten`                                        | Fact row saved — rank skip and same-hash replay do not count |
 | `contentDedupSkips`                                      | Skipped — matching Suno row already has same content |
 | `actionsSkippedByScope`                                  | FITG/device skipped in v1                            |
 
 ## Dual-source workflow
 
-**New practices:** Suno patient sync → KB upload (bulk measures) → per-patient Suno sync when patient is seen.
+KB is the higher-ranked source. A later Suno harvest may fill missing top-level `data` keys and null visit/device links; it must not thin a populated KB blob.
 
-**Existing orgs:** Optional GUID backfill via re-import or per-patient Suno sync; KB import supplements coverage.
+**New practices:** Suno patient sync → KB upload (bulk measures) → per-patient Suno sync when the patient is seen (fills only).
+
+**Existing orgs:** Optional GUID backfill via re-import or per-patient Suno sync. If a harvest already overwrote a KB measure (same `ehr_id`, thinner `data`), restore by **re-importing the KB XML** after ranked writes are deployed. A scoping check that lists zero overwrite candidates is not “no re-import needed” — historical “export not richer → skip” rows never grew a KB capture on that id, and practice-wide re-import covers both overwrites and skips.
+
+**Residual:** a later KB import full-applies and can replace Suno `privateBlob`-only keys on an overlapping action. Re-harvest of that action will fill those keys back only if they are missing at the top level of `data`.
 
 ## Spike findings (locked)
 

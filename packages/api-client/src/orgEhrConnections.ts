@@ -24,6 +24,7 @@ export type OrgEhrConnectionsApi = {
   ): Promise<OrgEhrConnectionResponse>
   remove(orgSlug: string): Promise<void>
   test(orgSlug: string): Promise<OrgEhrConnectionTestResponse>
+  hydrateMetadata(orgSlug: string): Promise<OrgEhrConnectionSyncResponse>
   sync(orgSlug: string, body?: SyncHarvestRequest): Promise<OrgEhrConnectionSyncResponse>
   syncAppointments(
     orgSlug: string,
@@ -72,6 +73,12 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
     },
     test(orgSlug) {
       return client.request<OrgEhrConnectionTestResponse>('POST', `${base(orgSlug)}/test`)
+    },
+    hydrateMetadata(orgSlug) {
+      return client.request<OrgEhrConnectionSyncResponse>(
+        'POST',
+        `${base(orgSlug)}/hydrate-metadata`,
+      )
     },
     sync(orgSlug, body) {
       return client.request<OrgEhrConnectionSyncResponse>('POST', `${base(orgSlug)}/sync`, {

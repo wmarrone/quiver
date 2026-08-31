@@ -1,6 +1,6 @@
 # ADR-0001 — CDR ingest: attended in-process; unattended on a scheduled Fargate task
 
-**Status:** Accepted (amended 2026-08-23 for scheduled incremental harvest; amended 2026-08-29 for queued unattended full harvest and heartbeat liveness)  
+**Status:** Accepted (sequential orgs and attended-CSV-in-process superseded by 0008)  
 **Date:** 2026-08-20  
 **Deciders:** mark.gidman@aa
 

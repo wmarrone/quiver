@@ -145,4 +145,12 @@ describe('LocationList', () => {
     await waitFor(() => expect(screen.getByText('Closed site')).toBeInTheDocument())
     expect(requests.some((u) => u.includes('includeDeactivated=true'))).toBe(true)
   })
+
+  it('default props have no attach, set-primary, or merge controls', async () => {
+    renderWithProviders(<LocationList />, { path: '/locations', initialEntries: ['/locations'] })
+    await waitFor(() => expect(screen.getByText('Main')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /attach ehr/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^merge$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /set primary/i })).not.toBeInTheDocument()
+  })
 })

@@ -34,6 +34,9 @@ const emptyCounts = {
   clinic: 0,
   ehr_user: 0,
   appointment_type: 0,
+  tag: 0,
+  managed_care_plan: 0,
+  referral_source: 0,
   patient: 0,
   patient_policy: 0,
   visit: 0,
@@ -67,6 +70,7 @@ function connection(overrides: Partial<OrgEhrConnectionResponse> = {}): OrgEhrCo
       pendingFullResyncAt: null,
     },
     ingestRunning: false,
+    metadataHydratedAt: null,
     ...overrides,
   }
 }
@@ -145,6 +149,38 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
 
     const bringCurrent = await screen.findByRole('button', { name: /bring current/i })
     expect(bringCurrent).toBeDisabled()
+    expect(screen.getByRole('button', { name: /hydrate metadata/i })).toBeDisabled()
+  })
+
+  it('clears ingest-running spinners after the connection poll sees the run finished', async () => {
+    connectionPayload = connection({ ingestRunning: true })
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    const hydrate = await screen.findByRole('button', { name: /hydrate metadata/i })
+    expect(hydrate).toBeDisabled()
+    connectionPayload = connection({
+      ingestRunning: false,
+      metadataHydratedAt: '2026-08-31T18:00:00.000Z',
+    })
+    await waitFor(
+      () => {
+        expect(screen.getByRole('button', { name: /hydrate metadata/i })).toBeEnabled()
+      },
+      { timeout: 5000 },
+    )
+    expect(screen.getByText(/last metadata hydrate/i)).toBeInTheDocument()
+  })
+
+  it('shows Hydrate metadata after Test and last-hydrate readout when set', async () => {
+    connectionPayload = connection({
+      metadataHydratedAt: '2026-08-30T15:00:00.000Z',
+    })
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /test connection/i })).toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: /hydrate metadata/i })).toBeInTheDocument()
+    expect(screen.getByText(/last metadata hydrate/i)).toBeInTheDocument()
+    expect(screen.getByText(/not patients/i)).toBeInTheDocument()
   })
 
   it('Save interval PATCHes a boolean enabled even when GET returned MySQL 1', async () => {

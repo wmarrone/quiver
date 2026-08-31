@@ -99,6 +99,81 @@ describe('findContentDedupCandidate', () => {
     )
     expect(match).toBeNull()
   })
+
+  it('a unique window row is identity even when projected data differs', async () => {
+    const observedAt = new Date('2024-12-20T21:16:01.000Z')
+    const row = measureRow({
+      id: '1',
+      data: sampleData,
+      observedAt: new Date('2024-12-20T21:16:30.000Z'),
+    })
+
+    const match = await findContentDedupCandidate(
+      mockManager([row]),
+      8,
+      1,
+      486,
+      'AUDG',
+      'unknown',
+      observedAt,
+      { ...sampleData, noahStandardVersion: '501' },
+    )
+    expect(match?.id).toBe('1')
+  })
+
+  it('does not guess when two window rows differ from the projection', async () => {
+    const observedAt = new Date('2024-12-20T21:16:01.000Z')
+    const rows = [
+      measureRow({
+        id: '1',
+        data: { ...sampleData, noahStandardVersion: '500' },
+        observedAt: new Date('2024-12-20T21:16:10.000Z'),
+      }),
+      measureRow({
+        id: '2',
+        data: { ...sampleData, noahStandardVersion: '502' },
+        observedAt: new Date('2024-12-20T21:16:20.000Z'),
+      }),
+    ]
+
+    const match = await findContentDedupCandidate(
+      mockManager(rows),
+      8,
+      1,
+      486,
+      'AUDG',
+      'unknown',
+      observedAt,
+      { ...sampleData, noahStandardVersion: '501' },
+    )
+    expect(match).toBeNull()
+  })
+
+  it('prefers a hash match when the window also has a different-content row', async () => {
+    const observedAt = new Date('2024-12-20T21:16:01.000Z')
+    const hashRow = measureRow({
+      id: 'hash',
+      data: sampleData,
+      observedAt: new Date('2024-12-20T21:16:10.000Z'),
+    })
+    const other = measureRow({
+      id: 'other',
+      data: { ...sampleData, noahStandardVersion: '502' },
+      observedAt: new Date('2024-12-20T21:16:20.000Z'),
+    })
+
+    const match = await findContentDedupCandidate(
+      mockManager([other, hashRow]),
+      8,
+      1,
+      486,
+      'AUDG',
+      'unknown',
+      observedAt,
+      sampleData,
+    )
+    expect(match?.id).toBe('hash')
+  })
 })
 
 describe('findContentDedupCandidateByHash', () => {

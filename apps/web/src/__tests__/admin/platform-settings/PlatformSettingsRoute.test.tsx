@@ -14,6 +14,8 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     maxRetries: 5,
     rateLimitMaxRetries: 12,
     autoSyncIntervalMinutes: 240,
+    scheduledHarvestMaxConcurrent: 2,
+    scheduledHarvestMaxConcurrentHeavy: 1,
   },
   sources: {
     'suno.apiBaseUrl': 'default',
@@ -21,6 +23,8 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'suno.maxRetries': 'default',
     'suno.rateLimitMaxRetries': 'default',
     'suno.autoSyncIntervalMinutes': 'default',
+    'suno.scheduledHarvestMaxConcurrent': 'default',
+    'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
   },
 }
 
@@ -40,6 +44,8 @@ const server = setupServer(
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'database',
         'suno.autoSyncIntervalMinutes': 'database',
+        'suno.scheduledHarvestMaxConcurrent': 'database',
+        'suno.scheduledHarvestMaxConcurrentHeavy': 'database',
       },
     }
     return new HttpResponse(null, { status: 204 })
@@ -86,6 +92,8 @@ describe('AdminPlatformSettingsRoute', () => {
         maxRetries: 5,
         rateLimitMaxRetries: 12,
         autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
       },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))

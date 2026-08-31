@@ -1,6 +1,6 @@
 # Clinical Data Repository (CDR) — Architectural Reference
 
-> Last reviewed against code: 2026-08-29
+> Last reviewed against code: 2026-08-31
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the CDR schema and conventions.
 >
@@ -17,6 +17,7 @@ This document describes the Clinical Data Repository **as implemented in the rep
 | **2b (live)** | `cdr_patient_device`, `cdr_patient_measure`                                                                                                                                               | Migrations `1745645100010`, `1745645100011`; Suno `/v1/devices/` + NOAH sessions harvest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **2c (live)** | `cdr_invoice`, `cdr_line_item`                                                                                                                                                            | Migration [`1745645100014-CdrInvoiceAndLineItem.ts`](../apps/api/src/migrations/1745645100014-CdrInvoiceAndLineItem.ts); Suno Line Items CSV via `batch_file` — see [§ Billing import (CSV v1)](#billing-import-csv-v1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **2d (live)** | `cdr_payment`                                                                                                                                                                             | Migration [`1745645100016-CdrPayment.ts`](../apps/api/src/migrations/1745645100016-CdrPayment.ts); Suno Payments CSV via `batch_file`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **3 (live)**  | `cdr_tag`, `cdr_managed_care_plan`, `cdr_referral_source`; `org_ehr_connection.metadata_hydrated_at`; one EHR clinic → N Locations via `location_ehr_link.is_cdr_primary`                  | Migrations [`1745645100083-CdrMetadataReferenceTables.ts`](../apps/api/src/migrations/1745645100083-CdrMetadataReferenceTables.ts), [`1745645100084-LocationEhrLinkCdrPrimary.ts`](../apps/api/src/migrations/1745645100084-LocationEhrLinkCdrPrimary.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 All phase-2 CDR fact tables are live. Phase rollout:
 
@@ -27,6 +28,7 @@ All phase-2 CDR fact tables are live. Phase rollout:
 | **2b** | `cdr_patient_device`, `cdr_patient_measure`                                    |
 | **2c** | `cdr_invoice`, `cdr_line_item`                                                 |
 | **2d** | `cdr_payment`                                                                  |
+| **3**  | `cdr_tag`, `cdr_managed_care_plan`, `cdr_referral_source`                       |
 
 Sections below describe the **full target model** including live billing tables.
 
@@ -186,13 +188,29 @@ All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for m
 
 | Column on `location_ehr_link`                  | Role                                                                           |
 | ---------------------------------------------- | ------------------------------------------------------------------------------ |
-| `ehr_system`, `ehr_id`                         | Identify the vendor clinic. Unique per `(org_id, ehr_system, ehr_id)`.         |
+| `ehr_system`, `ehr_id`                         | Identify the vendor clinic.                                                    |
 | `location_id`                                  | The operational Location this clinic maps to (many links per Location).        |
+| `is_cdr_primary`                               | CDR facts follow this link. First harvest insert is primary; extra attaches are not. |
+| `cdr_primary_ehr_id`                           | STORED `IF(is_cdr_primary, ehr_id, NULL)`. Unique with org + `ehr_system`.     |
 | `source_capture_id` → `cdr_source_capture`     | Capture that last projected this link; `RESTRICT` on delete.                   |
 | `ehr_name`, `ehr_updated_at`, `ehr_created_at` | Vendor snapshot. Re-harvest updates the link, not Location descriptive fields. |
 | `deactivated_at`                               | Soft-deactivation of this EHR clinic mapping, not the Location.                |
 
-**Uniqueness:** `UNIQUE (org_id, ehr_system, ehr_id)` on the link — one vendor clinic maps to exactly one Location. A Location may have many links. There is no separate `cdr_clinic` table. See §9 and [IWMS operations §1a](iwms-operations-and-portfolio-scoping.md#1a-location-vs-ehr-clinic).
+**Uniqueness:** `UNIQUE (org_id, ehr_system, ehr_id, location_id)` on the link — one vendor clinic may attach to several Locations. Exactly one of those links is the CDR primary (`UNIQUE (org_id, ehr_system, cdr_primary_ehr_id)`). A Location may have many clinic ids. There is no separate `cdr_clinic` table. Visits, billing, and preferred-clinic lookup resolve through the **primary** link. See §9 and [IWMS operations §1a](iwms-operations-and-portfolio-scoping.md#1a-location-vs-ehr-clinic).
+
+### 2.5 Practice metadata reference tables
+
+Hydrate metadata (and the prefix of every scheduled / Bring current harvest) writes three additive catalogs. There is **no** `cdr_clinic` and **no** `cdr_insurer`.
+
+| Table | Role |
+| --- | --- |
+| `cdr_tag` | Vendor tags (`tag_type` is a stored string: Patient, Appointment, Sale, Fax, …). Inactive rows are harvested so historical names still resolve. |
+| `cdr_managed_care_plan` | Managed-care plan catalog. `managed_care_provider_*` is the **payer/network** (`{ id, name }` such as TruHearing), not `cdr_ehr_user`. |
+| `cdr_referral_source` | Referral / sub-referral catalog (`parent_ehr_id` for hierarchy; no self-FK). |
+
+Invoice / payment `managed_care_plan` and patient `referral_source_*` stay denormalized varchars. Insurer names soft-resolve against distinct `cdr_patient_policy.carrier_name`. `CdrTag` is not IWMS `LocationTag`.
+
+**Read API:** `GET /api/cdr/ehr-lists` (`requireOperator`) returns all three catalogs for `effectiveOrgId`, including deactivated rows. Public handle is `slug` (no numeric id). Referral `parentName` is resolved in memory from `parent_ehr_id`. Platform operators browse the same payload at `/admin/orgs/:slug/ehr-lists`.
 
 ---
 
@@ -235,6 +253,7 @@ Schema reserves `archived_at` and `archive_uri` on **runs** and **captures**. Pl
 - `class_code` (4 chars): diagnostic / verification / validation / screening / monitoring — see `MEASURE_CLASSES` in `@quiver/types`.
 - `type_code` (4 chars): modality (audiogram, REM, …) — see `MEASURE_TYPES`; determines the JSON schema of `data`.
 - `data_schema_version`: increment when a given `type_code`'s JSON contract evolves.
+- `noah_source`: which NOAH source last won the row (`suno_api`, `noah_kb_export`, or reserved `noah_es_api`). Rank is HIMSA NOAH ES > KB export > Suno. Lower rank may fill missing top-level `data` keys and null visit/device links; it must not overwrite a populated key. Higher rank replaces `data` as a blob. Same-source revisions apply when the capture hash is new.
 
 `data` is **Quiver-normalized** projection data. Vendor-native columns elsewhere use the `ehr_` prefix per naming rules.
 
@@ -297,7 +316,7 @@ Every `cdr_*` row has `org_id` FK → `org` with `ON DELETE RESTRICT`.
 
 Ingest implementations should treat optional **`org.ehr_system`** and **`org.ehr_practice_id`** (see [`Org`](../apps/api/src/entities/Org.ts) and [identity ops §2.2](./identity-and-auth-operations.md)) as the canonical **Quiver ↔ vendor practice** binding when present (e.g. assert Suno payload `practice.id` matches `ehr_practice_id` for that org).
 
-**Hybrid `location` table:** [`location`](../apps/api/src/entities/Location.ts) is org-scoped for all org types (manual CRUD via `/api/locations`). For practice orgs, Suno harvest upserts a [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts) for each vendor clinic and seeds a Location on first create only. Rule: `UNIQUE (org_id, ehr_system, ehr_id)` on the **link**; a Location may have many links. Patient preferred clinic resolves via `(org_id, ehr_system, preferred_clinic_ehr_id)` → `location_ehr_link` → `location`, not a separate `cdr_clinic` table.
+**Hybrid `location` table:** [`location`](../apps/api/src/entities/Location.ts) is org-scoped for all org types (manual CRUD via `/api/locations`). For practice orgs, Suno harvest upserts a [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts) for each vendor clinic and seeds a Location on first create only. Rule: `UNIQUE (org_id, ehr_system, ehr_id, location_id)` on the **link**; a Location may have many links, and one clinic id may attach to several Locations. Exactly one link per clinic id is the CDR primary. Patient preferred clinic resolves via `(org_id, ehr_system, preferred_clinic_ehr_id)` → primary `location_ehr_link` → `location`, not a separate `cdr_clinic` table.
 
 **Quiver users vs vendor staff:** [`user`](../apps/api/src/entities/User.ts) is the platform identity (Cognito, globally unique email). [`cdr_ehr_user`](../apps/api/src/entities/CdrEhrUser.ts) is the per-org vendor roster. Link them per membership with [`user_org_membership.cdr_ehr_user_id`](../apps/api/src/entities/UserOrgMembership.ts) when a login should map to a harvested staff record.
 
@@ -339,7 +358,7 @@ Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestServ
 
 **Incremental sync:** per-kind `updated_at__gte` watermarks in `org_ehr_connection.harvest_state.incremental`. **Full resync** re-pulls without `updated_at__gte` filters and, on success, advances all succeeded kinds' watermarks to the run start time (same merge path as incremental). See [Suno — CDR patient sync § Incremental sync](./suno-cdr-patient-sync.md#incremental-sync-bring-current).
 
-**Order:** `clinic` → `ehr_user` → `appointment_type` → `patient` → `patient_policy` → `visit` → `device` → `line_item`. **Invoices and payments are not in this order** — invoices via CSV; payments via CSV. See [§ Billing import (CSV v1)](#billing-import-csv-v1) and [Suno sync § Sale items — API harvest](./suno-cdr-patient-sync.md#sale-items--api-harvest). Clinics project into **`location`**; staff into **`cdr_ehr_user`**; appointment types into **`cdr_appointment_type`**; appointments into **`cdr_visit`**; sale-items into **`cdr_line_item`** (attach-only when parent invoice exists).
+**Order:** `clinic` → `ehr_user` → `appointment_type` → `tag` → `managed_care_plan` → `referral_source` → `patient` → `patient_policy` → `visit` → `device` → `line_item`. **Hydrate metadata** iterates only the six kinds through `referral_source`. **Invoices and payments are not in this order** — invoices via CSV; payments via CSV. See [§ Billing import (CSV v1)](#billing-import-csv-v1) and [Suno sync § Sale items — API harvest](./suno-cdr-patient-sync.md#sale-items--api-harvest). Clinics project into **`location`**; staff into **`cdr_ehr_user`**; appointment types into **`cdr_appointment_type`**; tags / plans / referral sources into the §2.5 catalogs; appointments into **`cdr_visit`**; sale-items into **`cdr_line_item`** (attach-only when parent invoice exists).
 
 **Sale-items harvest:** sweeps service-date windows (≤365 days) with optional `updated_at__gte` watermark per window. Cannot create `cdr_invoice` rows — see [§ Outstanding API billing gaps](./suno-cdr-patient-sync.md#outstanding-api-billing-gaps).
 
@@ -411,7 +430,7 @@ Dedup uses the same `cdr_source_capture` unique key as API harvest. Overlapping 
 
 ## 15. Noah KB export import (v1)
 
-Implemented in [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/CdrNoahKbExportImportService.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts). Shares upsert with API harvest via [`noahClinicalUpsert.ts`](../apps/api/src/services/cdr/noahClinicalUpsert.ts).
+KB batch import is **not** part of scheduled harvest. Both paths share the same measure upsert and **source rank** (`noah_source` on `cdr_patient_measure`): KB outranks Suno, so a later harvest fills gaps only and cannot thin a populated KB blob. The nightly SFTP feed is not a NOAH source and is not live here.
 
 | Aspect               | Behavior                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------- |
@@ -420,6 +439,7 @@ Implemented in [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/Cdr
 | **Patient key**      | `cdr_patient.noah_patient_guid` (migration `1745645100019`); bootstrap via name + DOB |
 | **Measure `ehr_id`** | `noah-kb:{hash}` — export has no action GUID                                          |
 | **Suno `ehr_id`**    | Noah `action_id` UUID (migration `1745645100020` from legacy numeric row id)          |
+| **`noah_source`**    | Set from the winning write; KB import stamps `noah_kb_export`                         |
 | **v1 scope**         | AUDG, REMS, TYMP, SPCH only — FITG/device deferred                                    |
 
 Full operator + engineering reference: [noah-kb-export-import.md](./noah-kb-export-import.md). Future options (FITG flag, S3, multi-file): same doc §Future options.
@@ -504,7 +524,7 @@ When Suno ships sales/invoices, products, and payments endpoints, follow-up slic
 
 ## 17. Known limitations
 
-- Scheduled incremental harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in; attended sync remains the on-demand button. Full resync, clinical measures, and billing CSV stay manual.
+- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued fulls. A queued full resync (`pending_full_resync_at`) runs on that same Fargate task. Attended Bring current / Full resync, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live.
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).

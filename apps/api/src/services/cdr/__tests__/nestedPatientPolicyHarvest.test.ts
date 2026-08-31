@@ -29,6 +29,9 @@ function emptyKindCounts(): KindCounts {
     clinic: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     ehr_user: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     appointment_type: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    tag: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    managed_care_plan: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
+    referral_source: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     patient: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     patient_policy: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
     visit: { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 },
@@ -278,6 +281,9 @@ describe('nested patient policy harvest', () => {
       listClinics: async function* () {},
       listUsers: async function* () {},
       listStaff: async function* () {},
+      listTags: async function* () {},
+      listManagedCarePlans: async function* () {},
+      listReferralSources: async function* () {},
       listPatients: async function* () {
         yield patientPayload(9)
       },

@@ -180,3 +180,59 @@ describe('ehr-connection full-resync route requireOperator', () => {
     expect(res.status).toBe(404)
   })
 })
+
+describe('ehr-connection hydrate-metadata route requireOperator', () => {
+  it('POST without principal returns 401', async () => {
+    const app = express()
+    app.use(express.json())
+    app.use('/api/orgs', createOrgsRouter(mountDeps()))
+    const res = await request(app)
+      .post('/api/orgs/acme/ehr-connection/hydrate-metadata')
+      .timeout(3000)
+    expect(res.status).toBe(401)
+  })
+
+  it('POST with non-operator principal returns 403', async () => {
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 2,
+        orgId: 2,
+        isAdmin: false,
+        orgType: 2,
+        homeIsAdmin: false,
+        homeOrgType: 2,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+    app.use('/api/orgs', createOrgsRouter(mountDeps()))
+    const res = await request(app)
+      .post('/api/orgs/acme/ehr-connection/hydrate-metadata')
+      .timeout(3000)
+    expect(res.status).toBe(403)
+  })
+
+  it('POST with operator reaches the handler (not 401/403)', async () => {
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 1,
+        orgId: 1,
+        isAdmin: true,
+        orgType: PLATFORM_ORG_TYPE_CODE,
+        homeIsAdmin: true,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+    app.use('/api/orgs', createOrgsRouter(mountDeps()))
+    const res = await request(app)
+      .post('/api/orgs/acme/ehr-connection/hydrate-metadata')
+      .timeout(3000)
+    expect(res.status).toBe(404)
+  })
+})

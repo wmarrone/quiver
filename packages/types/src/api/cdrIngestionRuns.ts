@@ -69,6 +69,9 @@ export type CdrIngestionRunSummary = {
     clinic: number
     ehr_user: number
     appointment_type: number
+    tag: number
+    managed_care_plan: number
+    referral_source: number
     patient: number
     patient_policy: number
     visit: number
@@ -83,6 +86,9 @@ export type CdrIngestionRunSummary = {
     clinic: number
     ehr_user: number
     appointment_type: number
+    tag: number
+    managed_care_plan: number
+    referral_source: number
     patient: number
     patient_policy: number
     visit: number
@@ -97,6 +103,9 @@ export type CdrIngestionRunSummary = {
     clinic: number
     ehr_user: number
     appointment_type: number
+    tag: number
+    managed_care_plan: number
+    referral_source: number
     patient: number
     patient_policy: number
     visit: number
@@ -111,6 +120,9 @@ export type CdrIngestionRunSummary = {
     clinic: number
     ehr_user: number
     appointment_type: number
+    tag: number
+    managed_care_plan: number
+    referral_source: number
     patient: number
     patient_policy: number
     visit: number

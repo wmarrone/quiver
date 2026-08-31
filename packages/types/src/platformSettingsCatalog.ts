@@ -83,6 +83,28 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 240,
     envVar: 'SUNO_AUTO_SYNC_INTERVAL_MINUTES',
   },
+  {
+    key: 'suno.scheduledHarvestMaxConcurrent',
+    group: 'suno',
+    field: 'scheduledHarvestMaxConcurrent',
+    label: 'Scheduled harvest concurrency',
+    helpText:
+      'Max concurrent scheduled (and later Fargate CSV) harvests across practices. Protects the Aurora writer shared with live traffic; not a Suno rate limit.',
+    valueKind: 'number',
+    defaultValue: 2,
+    envVar: 'SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT',
+  },
+  {
+    key: 'suno.scheduledHarvestMaxConcurrentHeavy',
+    group: 'suno',
+    field: 'scheduledHarvestMaxConcurrentHeavy',
+    label: 'Scheduled harvest heavy concurrency',
+    helpText:
+      'Max concurrent full / first-load harvests. Must be at most the scheduled harvest concurrency. A live full walk does not block incrementals.',
+    valueKind: 'number',
+    defaultValue: 1,
+    envVar: 'SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT_HEAVY',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -91,6 +113,8 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.maxRetries',
   'suno.rateLimitMaxRetries',
   'suno.autoSyncIntervalMinutes',
+  'suno.scheduledHarvestMaxConcurrent',
+  'suno.scheduledHarvestMaxConcurrentHeavy',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

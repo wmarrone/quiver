@@ -1,6 +1,6 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-08-17
+> Last reviewed against code: 2026-08-31
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
@@ -39,17 +39,15 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 
 ### 1a. Location vs EHR clinic
 
-IWMS **Locations** are physical places (building or suite) used for facilities, leases, licenses, and equipment. Admin → Locations & scheduling can still mark a row `type = virtual` for service areas; IWMS copy treats Locations as physical.
+A **Location** is a physical site — a building or suite — used for facilities, leases, licenses, and equipment. Admin → Locations & scheduling can still mark a row `type = virtual` for service areas; IWMS copy treats Locations as physical. EHR clinics are not a second location table. Harvest maps vendor clinic records onto Locations through `location_ehr_link`.
 
-EHR clinics are **not** a second location table. Harvest maps vendor clinic records onto Locations through [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts):
+- **Location 1 ← N EHR clinics** still holds. One physical Location can absorb several vendor clinic ids (duplicates, a rename, a second EHR).
+- **One EHR clinic → many Locations** is also allowed (the same Suno clinic at different buildings on different days) via extra links. Exactly one of those links is the **CDR primary**. Extra links are **IWMS-only**.
+- Harvest creates a Location the first time it sees a new clinic id and does **not** match by name. Re-harvest updates every matching link’s snapshot (`ehr_name`, timestamps, `source_capture_id`) and does not create another Location. Weekly hours stay on Admin → Locations & scheduling and are not overwritten by harvest.
+- Soft-deactivating a link (`location_ehr_link.deactivated_at`) retires that vendor clinic mapping. It does not deactivate the Location. A first insert of a clinic that is already inactive in the EHR creates the Location already deactivated, so a long-closed clinic does not appear as a live IWMS site.
+- **Visits, billing, and preferred-clinic lookup follow the primary.** Attach does **not** split visit history by weekday. Setting a new primary does **not** rewrite historical `cdr_visit.location_id`.
 
-- **Location 1 ← N EHR clinics.** One physical Location can absorb several vendor clinic ids (duplicates, a rename, a second EHR).
-- **One EHR clinic → exactly one Location.** `UNIQUE (org_id, ehr_system, ehr_id)` — that clinic id cannot appear on a second Location in the same org.
-- Harvest seeds descriptive Location fields on first create only (name, address, phone, email); operators own those fields after that. Re-harvest updates the **link** snapshot (`ehr_name`, timestamps, `source_capture_id`), not the Location. Weekly hours stay on Admin → Locations & scheduling and are not overwritten by harvest.
-- Soft-deactivating a link (`location_ehr_link.deactivated_at`) retires that vendor clinic mapping. It does not deactivate the Location.
-- CDR visits, billing, and preferred-clinic lookup resolve the vendor clinic id through the link to a single `location_id`.
-
-This does **not** model one vendor clinic that is really several buildings. Extra physical Locations can still be created by hand (leases, equipment, hours, operating units); they will not share that EHR clinic id. Clinical facts for that clinic stay on the one linked Location.
+Attach, set-primary, and merge are **platform operator** actions on `/admin/orgs/:slug/locations`. Operational Locations authors create extra buildings, then **ask a platform operator** to attach the clinic id. Practice-admin Locations and Operational Locations do not expose those controls. Holding `org-admin.locations.manage` or `operational.facilities.manage` is not enough to attach or merge.
 
 The Operational Locations page documents this for operators (help next to the heading). The Operational Operating units page uses the same CircleHelp pattern for leaf vs group units. Practice and operating-unit dashboards use a **Locations** section (not Sites).
 

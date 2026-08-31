@@ -11,7 +11,7 @@
         "s3config": {
           "bucket": "REPLACE_RELAY_BUCKET",
           "region": "us-east-2",
-          "key_prefix": "partners/suno/aa/",
+          "key_prefix": "partners/suno/inbound/",
           "storage_class": "STANDARD"
         }
       },

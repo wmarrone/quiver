@@ -410,4 +410,141 @@ describe('SunoClient', () => {
       'Suno returned 401 GET https://example.test/v1/clinics/ (limit=1)',
     )
   })
+
+  it('listTags two-pass union yields each tag id once (omit then is_active=false)', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      const href = String(url)
+      expect(href).toContain('/v1/tags/')
+      if (href.includes('is_active=false')) {
+        return jsonOk({
+          count: 2,
+          results: [
+            { id: 1, name: 'VIP', is_active: true },
+            { id: 2, name: 'Closed', is_active: false },
+          ],
+        })
+      }
+      return jsonOk({ count: 1, results: [{ id: 1, name: 'VIP', is_active: true }] })
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const rows: Array<{ id: number; is_active?: boolean }> = []
+    for await (const row of client.listTags()) {
+      rows.push(row as { id: number; is_active?: boolean })
+    }
+    expect(rows.map((r) => r.id)).toEqual([1, 2])
+    expect(rows[0]?.is_active).toBe(true)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(String(fetchImpl.mock.calls[0]?.[0])).not.toContain('is_active=')
+    expect(String(fetchImpl.mock.calls[1]?.[0])).toContain('is_active=false')
+  })
+
+  it('listClinics succeeds on an empty { count: 0, results: [] } page', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonOk({ count: 0, results: [] }))
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const yielded: unknown[] = []
+    for await (const row of client.listClinics()) {
+      yielded.push(row)
+    }
+    expect(yielded).toEqual([])
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(String(fetchImpl.mock.calls[0]?.[0])).not.toContain('is_active=')
+    expect(String(fetchImpl.mock.calls[1]?.[0])).toContain('is_active=false')
+  })
+
+  it('listClinics two-pass union yields each clinic id once and keeps updatedSince on both passes', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      const href = String(url)
+      expect(href).toContain('updated_at__gte=')
+      if (href.includes('is_active=false')) {
+        return jsonOk({
+          count: 2,
+          results: [
+            { id: 1, name: 'Main' },
+            { id: 2, name: 'Closed' },
+          ],
+        })
+      }
+      return jsonOk({ count: 1, results: [{ id: 1, name: 'Main' }] })
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const ids: unknown[] = []
+    for await (const row of client.listClinics({
+      updatedSince: new Date('2026-01-01T00:00:00.000Z'),
+    })) {
+      ids.push((row as { id: number }).id)
+    }
+    expect(ids).toEqual([1, 2])
+  })
+
+  it('listManagedCarePlans yields each ehr id once across the two-pass union', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      const href = String(url)
+      if (href.includes('is_active=false')) {
+        return jsonOk({
+          count: 2,
+          results: [
+            { id: 1, name: 'Active' },
+            { id: 2, name: 'Inactive' },
+          ],
+        })
+      }
+      return jsonOk({ count: 1, results: [{ id: 1, name: 'Active' }] })
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const ids: unknown[] = []
+    for await (const row of client.listManagedCarePlans()) {
+      ids.push((row as { id: number }).id)
+    }
+    expect(ids).toEqual([1, 2])
+  })
+
+  it('listReferralSources yields each ehr id once across the two-pass union', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      const href = String(url)
+      if (href.includes('is_active=false')) {
+        return jsonOk({ count: 1, results: [{ id: 9, name: 'Closed' }] })
+      }
+      return jsonOk({ count: 1, results: [{ id: 8, name: 'Open' }] })
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    const ids: unknown[] = []
+    for await (const row of client.listReferralSources()) {
+      ids.push((row as { id: number }).id)
+    }
+    expect(ids.sort()).toEqual([8, 9])
+  })
+
+  it('throws when paginate results is not an array', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonOk({ count: 0 }))
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    await expect(async () => {
+      for await (const _ of client.listClinics()) {
+        break
+      }
+    }).rejects.toThrow(/Expected results array/)
+  })
 })

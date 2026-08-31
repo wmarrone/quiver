@@ -41,6 +41,9 @@ export type OrgEhrConnectionCountsByKind = {
   clinic: number
   ehr_user: number
   appointment_type: number
+  tag: number
+  managed_care_plan: number
+  referral_source: number
   patient: number
   patient_policy: number
   visit: number
@@ -108,6 +111,8 @@ export type OrgEhrConnectionResponse = {
   autoSync: OrgEhrConnectionAutoSyncResponse | null
   /** True when this org currently has a `running` ingestion run. */
   ingestRunning: boolean
+  /** ISO timestamp when a metadata harvest last finished its prefix (including partial). */
+  metadataHydratedAt: string | null
 }
 
 export const syncHarvestSchema = z.object({

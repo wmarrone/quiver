@@ -53,17 +53,23 @@ export function LocationEhrHelpDialog({ className }: LocationEhrHelpDialogProps)
           </DialogHeader>
           <div className="text-muted-foreground min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-6 pb-4 text-sm leading-relaxed">
             <p>
-              A Location is a physical place — a building or suite — used for facilities, leases,
-              licenses, and equipment.
+              A Location is a physical site — a building or suite — used for facilities, leases,
+              licenses, and equipment. One Location can still hold several EHR clinic ids.
             </p>
             <p>
-              Harvested EHR clinics attach to Locations. Several EHR clinics can share one Location
-              (duplicates, a rename, or a second EHR). One EHR clinic cannot split across several
-              Locations.
+              One EHR clinic can also attach to several Locations (for example the same Suno clinic
+              at different buildings on different days). Harvest creates a Location the first time
+              it sees a clinic id and does not match by name. Extra links after that are IWMS-only.
             </p>
             <p>
-              You can still create extra physical Locations by hand. Visits, billing, and
-              preferred-clinic lookup for that EHR clinic stay on the one linked Location.
+              Visits, billing, and preferred-clinic lookup follow the CDR primary link. Attach does
+              not split visit history by weekday. Setting a new primary does not rewrite historical
+              visits.
+            </p>
+            <p>
+              Attach, set-primary, and merge are platform operator actions on the organization
+              Locations page. Create extra buildings here, then ask a platform operator to attach
+              the clinic id. Location authors cannot attach or merge from this page.
             </p>
           </div>
           <DialogFooter showCloseButton className="mx-0 mb-0 shrink-0 border-t px-6 pb-6 pt-4" />

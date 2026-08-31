@@ -1,5 +1,5 @@
-import type { DataSource } from 'typeorm'
-import { In, LessThan } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
+import { LessThan } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 
 /**
@@ -64,24 +64,23 @@ export async function interruptStaleRunningIngests(
 }
 
 /**
- * After taking over a stale scheduled-harvest lock, interrupt leftover scheduled
- * `running` rows. Does not touch operator Bring current / Full resync rows.
+ * Interrupt leftover `running` rows for one org after taking over that org's
+ * expired lease. Do not use a cluster-wide scheduled-source update — overlapping
+ * ticks mean another org's harvest may still be live.
  */
-export async function interruptRunningScheduledIncrementalIngests(
-  dataSource: DataSource,
-  opts: { now?: Date } = {},
+export async function interruptRunningIngestsForOrg(
+  source: DataSource | EntityManager,
+  orgId: number,
+  opts: { now?: Date; reason?: string } = {},
 ): Promise<number> {
   const now = opts.now ?? new Date()
-  const result = await dataSource.getRepository(CdrIngestionRun).update(
-    {
-      status: 'running',
-      sourceRef: In([...SCHEDULED_HARVEST_SOURCE_REFS]),
-    },
+  const result = await source.getRepository(CdrIngestionRun).update(
+    { orgId, status: 'running' },
     {
       status: 'interrupted',
       finishedAt: now,
       errorsSummary: {
-        interrupted_reason: 'stale_scheduled_lock_takeover',
+        interrupted_reason: opts.reason ?? 'stale_org_lease_takeover',
       },
     },
   )

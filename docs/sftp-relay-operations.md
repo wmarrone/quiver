@@ -7,14 +7,14 @@ Passive HIPAA file relay for partner batch exchange (Suno push → Sage pull). Q
 | Hostname         | `sftp.arrowaud.io`                                                             |
 | Port             | `22` (TCP)                                                                     |
 | Auth             | **Username + password** (default for partners); SSH public key optional        |
-| S3 prefixes      | Suno write: `partners/suno/aa/`; Sage read: `partners/sage/outbound/`          |
+| S3 prefixes      | Suno write: `partners/suno/inbound/`; Sage read: `partners/sage/outbound/`     |
 | Retention        | 90 days per version (versioned; see [Retention and cost](#retention-and-cost)) |
 | Account / region | AA-HIPAA-Production `419022575367` / `us-east-2`                               |
 
 ## Architecture
 
 ```text
-Suno ──SFTP upload──► NLB ──► SFTPGo (Fargate) ──► S3 …/partners/suno/aa/
+Suno ──SFTP upload──► NLB ──► SFTPGo (Fargate) ──► S3 …/partners/suno/inbound/
 Sage ──SFTP download──► NLB ──► SFTPGo (Fargate) ──► S3 …/partners/sage/outbound/
 ```
 
@@ -123,7 +123,7 @@ Start from [`infra/containers/sftp-relay/loaddata.example.json`](../infra/contai
 
 **Default auth:** each user has a `password` field (plain text in the JSON you upload — SFTPGo hashes it on import). Passwords must be **at least 24 characters** (enforced in [`sftpgo.json`](../infra/containers/sftp-relay/sftpgo.json)). Generate strong random values; never commit them to git.
 
-`REPLACE_RELAY_BUCKET` is substituted at container start from `SFTPGO_RELAY_BUCKET`. Prefixes are **per user** in the loaddata JSON (Suno `partners/suno/aa/`, Sage `partners/sage/outbound/`) — do not stamp one prefix onto every user.
+`REPLACE_RELAY_BUCKET` is substituted at container start from `SFTPGO_RELAY_BUCKET`. Prefixes are **per user** in the loaddata JSON (Suno `partners/suno/inbound/`, Sage `partners/sage/outbound/`) — do not stamp one prefix onto every user.
 
 ```bash
 BUCKET="$(terraform output -raw sftp_relay_bucket_name)"
@@ -139,7 +139,7 @@ jq \
   '.users |= map(
      if .username == "suno" then
        .password = $suno
-       | .filesystem.s3config.key_prefix = "partners/suno/aa/"
+       | .filesystem.s3config.key_prefix = "partners/suno/inbound/"
      elif .username == "sage" then
        .password = $sage
        | .filesystem.s3config.key_prefix = "partners/sage/outbound/"
@@ -196,7 +196,7 @@ sshpass -p "$SUNO_PASS" sftp -o StrictHostKeyChecking=accept-new suno@sftp.arrow
 Verify objects in S3 — Suno upload under inbound only; Sage prefix empty:
 
 ```bash
-aws s3 ls "s3://${BUCKET}/partners/suno/aa/" --profile "$AWS_PROFILE"
+aws s3 ls "s3://${BUCKET}/partners/suno/inbound/" --profile "$AWS_PROFILE"
 aws s3 ls "s3://${BUCKET}/partners/sage/outbound/" --profile "$AWS_PROFILE"
 ```
 
@@ -209,7 +209,7 @@ aws s3 ls "s3://${BUCKET}/partners/sage/outbound/" --profile "$AWS_PROFILE"
 | Port     | `22`                                                                                              |
 | Username | `suno` (push) or `sage` (pull)                                                                    |
 | Auth     | Password (provided separately via secure channel); host key fingerprint provided for verification |
-| Path     | `/` (Suno maps to `partners/suno/aa/`; Sage maps to `partners/sage/outbound/`)                    |
+| Path     | `/` (Suno maps to `partners/suno/inbound/`; Sage maps to `partners/sage/outbound/`)               |
 
 Most vendor SFTP schedulers accept hostname, port, username, and password without SSH keys. Path `/` is the SFTP home; it is a **different S3 prefix per login**.
 

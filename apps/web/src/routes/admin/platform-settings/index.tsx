@@ -84,6 +84,8 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       maxRetries: data.suno.maxRetries,
       rateLimitMaxRetries: data.suno.rateLimitMaxRetries,
       autoSyncIntervalMinutes: data.suno.autoSyncIntervalMinutes,
+      scheduledHarvestMaxConcurrent: data.suno.scheduledHarvestMaxConcurrent,
+      scheduledHarvestMaxConcurrentHeavy: data.suno.scheduledHarvestMaxConcurrentHeavy,
     },
   }
 }
@@ -119,6 +121,12 @@ export default function AdminPlatformSettingsRoute() {
         rateLimitMaxRetries: Number(platformSettingCatalogDefault('suno.rateLimitMaxRetries')),
         autoSyncIntervalMinutes: Number(
           platformSettingCatalogDefault('suno.autoSyncIntervalMinutes'),
+        ),
+        scheduledHarvestMaxConcurrent: Number(
+          platformSettingCatalogDefault('suno.scheduledHarvestMaxConcurrent'),
+        ),
+        scheduledHarvestMaxConcurrentHeavy: Number(
+          platformSettingCatalogDefault('suno.scheduledHarvestMaxConcurrentHeavy'),
         ),
       },
     },
@@ -208,6 +216,9 @@ export default function AdminPlatformSettingsRoute() {
                         | 'suno.pageDelayMs'
                         | 'suno.maxRetries'
                         | 'suno.rateLimitMaxRetries'
+                        | 'suno.autoSyncIntervalMinutes'
+                        | 'suno.scheduledHarvestMaxConcurrent'
+                        | 'suno.scheduledHarvestMaxConcurrentHeavy'
                       const wide = catalog.field === 'apiBaseUrl'
 
                       return (
