@@ -28,28 +28,20 @@ Because some entities will arrive through both channels, Quiver will resolve con
 the **row's own updated timestamp** from each source rather than by which arrived last. Several of
 the questions below exist to make that rule safe.
 
-## 1. Does each file declare the time window it covers?
+## 1. Echo the from-timestamp you already use (not blocking)
 
-**This is the most important question on the list.**
+The filename already carries a UTC job-start stamp (`payment_report_08_31_2026_02_00_23.csv`).
+That is when the job started processing, not the window the file covers. Because the pipeline
+auto-backfills from the last successful run, a file stamped 08/31 may cover several nights.
 
-The feed sends rows added or changed since the last export, which means the delta boundary lives on
-Suno's side. If a nightly file never arrives, or arrives truncated, nothing in the protocol tells us
-those rows are missing — the next file simply starts where the lost one ended. There is no error to
-catch, no failed job, and no operator signal. A patient's address is just quietly stale forever.
+You already track an internal export cursor — the same “specific point in time” used to retrigger
+a diff. **Ask (cheap, not blocking):** can that from-timestamp appear next to the job-start stamp,
+in the filename or a header? That would let us assert continuity without guessing from row
+timestamps.
 
-If each file states the window it covers, detection becomes trivial: we assert that each file's
-window start equals the previous file's window end for that practice and file type, and any hole is
-immediately visible.
-
-**Ask:** can the export include the covered window — a `from` and `to` timestamp — in the filename,
-a header line, or a companion manifest/trailer file? Any of the three works; the filename is the
-easiest for us to act on without parsing.
-
-Worth noting why this matters more for some files than others. For patients, appointments, and line
-items we can cross-check counts against the API cheaply. For **sales, payments, refunds, and
-adjustments there is no API endpoint at all**, so those records have no second source to reconcile
-against — and those are precisely the records least likely to be edited again later, so a lost
-window never self-heals.
+This is no longer a go/no-go. Quiver accepts the residual gap risk with a missing-report-type
+warning, your auto-backfill, re-export on request, and human observation. Echoing the cursor is
+still the cheapest upgrade if you can do it.
 
 ## 2. Are the CSV ids the same ids the API returns?
 
@@ -80,36 +72,43 @@ them directly against the API's `updated_at`.
 The API documentation notes that business datetimes such as appointment start are clinic-local while
 `created_at` / `updated_at` are UTC. Confirming the CSV follows the same split would be ideal.
 
-## 4. Deletes and discards
+## 4. Deletes and discards — answered
 
-Every file has a `*_discarded_at` column, which we read as a soft-delete tombstone.
+Confirmed 2026-08-31: all reports include a respective `discarded_at` column. When a record is
+discarded, the status change is captured and the updated record is included in the next scheduled
+report. Quiver treats `*_discarded_at` as the only tombstone; absence from tonight’s file is never
+deletion.
 
-- When a record is discarded in Suno, does it appear in the **next** export with `*_discarded_at`
-  populated, or does it simply stop appearing?
-- Are discarded records included in ongoing exports indefinitely, or only in the export covering the
-  discard event?
-- Are hard deletes possible, and if so how are they signalled?
-
-If a discard is only ever communicated once, it falls under the same gap risk as question 1.
+Remaining nuance (not blocking): are discarded records included in ongoing exports indefinitely,
+or only in the export covering the discard event? Are hard deletes possible?
 
 ## 5. File delivery mechanics
 
-- **Naming convention** for the nightly drop, and whether it is stable enough to parse.
-- Does a practice with **no changes** produce an empty file (headers only), or no file at all? This
-  changes whether a missing file is an alarm or a normal night.
-- One file per record type per night containing all practices, as in the samples — is that correct
-  and will it stay that way as practice count grows?
+Naming and multi-practice layout are confirmed (see §9). Remaining:
+
+- **Zero-row file (the sharpened ask).** One file per report type per night, containing all
+  practices. Does a type with **zero rows across all practices** still produce a file (headers
+  only), or is it omitted? `refund` and `adjustment` can legitimately be empty; until this is
+  answered, a missing type is a warning, not a page.
 - Is there any completion signal — a manifest file, a `.done` marker, or a checksum — so we know a
   file finished uploading rather than reading a partial object?
-- Expected delivery window each night, so we can alarm on lateness.
+- Expected delivery window each night, so we can size the lateness grace window.
 - Any compression, or plain CSV?
 - Character encoding, quoting, and newline conventions, particularly for free-text fields such as
   `outcome_notes` and `patient_feedback_text`.
 
+## 5b. What is `hearing_aid_report`?
+
+Vendor naming includes `hearing_aid_report_MM_DD_YYYY_HH_MM_SS.csv` alongside the seven sampled
+kinds. Our samples were header-only and did not include this file.
+
+**Ask:** please send the header row, and confirm whether these rows correspond to hearing-aid /
+device records (Partner `GET /v1/devices/`). Until the headers land, Quiver does not restructure
+the source map or treat devices as settled API-only.
+
 ## 6. Re-export requests
 
-We understand re-export of a historical window is supported and has been done before. To make it a
-routine operation rather than an ad-hoc one:
+Replay is confirmed (see §9). Remaining, to make it a routine operation rather than an ad-hoc one:
 
 - What is the preferred way to request a re-export — email, support ticket, or something automated?
 - What granularity can be requested: a specific date range, a specific practice, a specific record
@@ -160,3 +159,14 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
 - Each file contains multiple practices, distinguished by the `practice_id` column.
 - The previously reported `500` errors on the unscoped insurance-policies list are resolved, and the
   practice-wide list is usable again.
+- **Naming (2026-08-31).** File names are `<report_type>_report_MM_DD_YYYY_HH_MM_SS.csv` with a UTC
+  timestamp of when the job started processing. Observed types: `payment`, `adjustment`, `refund`,
+  `line_item`, `hearing_aid`, `appointment`, `patient`, `sale`. The stamp is job-start, not a
+  covered window.
+- **Discards (2026-08-31).** All reports include a respective `discarded_at` column. When a record
+  is discarded, the status change is captured and the updated record is included in the next
+  scheduled report.
+- **Replay (2026-08-31).** Internal process to retrigger the data diff export from a specific point
+  in time. If the pipeline fails, it automatically backfills from the last successful run date.
+  Auto-backfill covers their pipeline failing; a job that completes and advances the cursor while
+  the upload truncates, or a file lost on our side, still needs the manual retrigger.
