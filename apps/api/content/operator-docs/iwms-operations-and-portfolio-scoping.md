@@ -1,6 +1,6 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-08-31
+> Last reviewed against code: 2026-09-01
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
@@ -178,7 +178,7 @@ Contracts, licenses, equipment, and locations list across the effective org **an
 The portfolio shell exposes facilities-manager dashboards (client-derived signals from the unpaginated list endpoints — no extra APIs):
 
 - **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes locations, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, and collapsible-header sections for Locations / Contracts / Licenses / Equipment / Documents / Practice profile — the header toggles the section; the body is the management table or form).
-- **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped collapsible-header sections. Operating-unit detail (`/operational/operating-units/:slug`) uses the same pattern; its Locations / Members section stays always expanded.
+- **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped collapsible-header sections. Operating-unit detail (`/operational/operating-units/:slug`) uses the same pattern; its Locations / Members section stays always expanded. The list view includes a **Zip** column. **Download CSV** on this page (and on the practice Locations section) exports the loaded listing: address including postal code, plus the location’s phone, extension, phone type, email, fax, and website. Table search is not applied to the file.
 
 Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses), and **needs assignment** for locations with no operating unit (including harvest-created locations). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 

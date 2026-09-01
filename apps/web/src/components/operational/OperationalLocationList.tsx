@@ -4,6 +4,7 @@ import { formatLocationStreet } from '@/components/locations/formatLocationStree
 import { LocationForm } from '@/components/locations/LocationForm'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
+import { downloadLocationsCsv } from '@/components/operational/locationsCsv'
 import {
   locationMatchesOpsContext,
   mergeOpsListContext,
@@ -242,7 +243,7 @@ export function OperationalLocationList({
         accessorFn: (r) => r.city?.trim() || '',
         header: ({ column }) => <DataTableColumnHeader column={column} title="City" />,
         cell: ({ row }) => (
-          <span className="text-muted-foreground text-sm whitespace-nowrap">
+          <span className="text-muted-foreground whitespace-nowrap text-sm">
             {row.original.city?.trim() || '—'}
           </span>
         ),
@@ -253,11 +254,22 @@ export function OperationalLocationList({
         accessorFn: (r) => r.state?.trim() || '',
         header: ({ column }) => <DataTableColumnHeader column={column} title="State" />,
         cell: ({ row }) => (
-          <span className="text-muted-foreground text-sm whitespace-nowrap">
+          <span className="text-muted-foreground whitespace-nowrap text-sm">
             {row.original.state?.trim() || '—'}
           </span>
         ),
         meta: { label: 'State', enableColumnFilter: true },
+      },
+      {
+        id: 'postalCode',
+        accessorFn: (r) => r.postalCode?.trim() || '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Zip" />,
+        cell: ({ row }) => (
+          <span className="text-muted-foreground whitespace-nowrap text-sm tabular-nums">
+            {row.original.postalCode?.trim() || '—'}
+          </span>
+        ),
+        meta: { label: 'Zip', enableColumnFilter: true },
       },
       {
         id: 'phone',
@@ -278,9 +290,7 @@ export function OperationalLocationList({
         accessorFn: (r) => r.email?.trim() || '',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Email" />,
         cell: ({ row }) => (
-          <span className="text-muted-foreground text-sm">
-            {row.original.email?.trim() || '—'}
-          </span>
+          <span className="text-muted-foreground text-sm">{row.original.email?.trim() || '—'}</span>
         ),
         meta: { label: 'Email', enableColumnFilter: true },
       },
@@ -317,9 +327,7 @@ export function OperationalLocationList({
         header: ({ column }) => <DataTableColumnHeader column={column} title="Sq ft" />,
         cell: ({ row }) => (
           <span className="text-muted-foreground text-sm">
-            {row.original.squareFootage != null
-              ? row.original.squareFootage.toLocaleString()
-              : '—'}
+            {row.original.squareFootage != null ? row.original.squareFootage.toLocaleString() : '—'}
           </span>
         ),
         meta: { label: 'Sq ft' },
@@ -507,15 +515,25 @@ export function OperationalLocationList({
   )
 
   const toolbarEnd = !hideAddButton ? (
-    <Button
-      type="button"
-      onClick={() => {
-        setEditLocation(null)
-        setFormOpen(true)
-      }}
-    >
-      Add location
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={rows.length === 0}
+        onClick={() => downloadLocationsCsv(rows)}
+      >
+        Download CSV
+      </Button>
+      <Button
+        type="button"
+        onClick={() => {
+          setEditLocation(null)
+          setFormOpen(true)
+        }}
+      >
+        Add location
+      </Button>
+    </>
   ) : null
 
   return (

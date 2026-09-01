@@ -206,6 +206,7 @@ describe('OperationalLocationList', () => {
     expect(screen.getByText('1 Main')).toBeInTheDocument()
     expect(screen.getByText('Austin')).toBeInTheDocument()
     expect(screen.getByText('TX')).toBeInTheDocument()
+    expect(screen.getByText('78701')).toBeInTheDocument()
     expect(screen.getByText('+15125551212 x10')).toBeInTheDocument()
     expect(screen.getByText('front@hub.example')).toBeInTheDocument()
     expect(screen.getByText('2,400')).toBeInTheDocument()
@@ -216,6 +217,7 @@ describe('OperationalLocationList', () => {
     expect(screen.getByRole('button', { name: 'Sort Address ascending' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sort City ascending' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sort State ascending' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort Zip ascending' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sort Phone ascending' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sort Email ascending' })).toBeInTheDocument()
 
@@ -228,5 +230,17 @@ describe('OperationalLocationList', () => {
     expect(screen.queryByRole('link', { name: /provider hours/i })).toBeNull()
     expect(screen.queryByRole('link', { name: /appointment types/i })).toBeNull()
     expect(screen.getByRole('button', { name: /add location/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /download csv/i })).toBeInTheDocument()
+  })
+
+  it('hides Download CSV when the parent toolbar owns actions', async () => {
+    renderWithProviders(<OperationalLocationList hideAddButton />, {
+      initialEntries: ['/operational/locations'],
+      path: '/operational/locations',
+    })
+
+    await waitFor(() => expect(screen.getByText('Hub Main')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /add location/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /download csv/i })).toBeNull()
   })
 })
