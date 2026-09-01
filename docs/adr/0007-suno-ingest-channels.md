@@ -22,13 +22,12 @@ Mechanics — prefixes, the timestamp triplet, the dependency graph, identity eq
 
 ## Conditions currently unmet
 
-Regime 2 (NOAH source rank) is met (Phase 1b). The rest are not:
+Regime 2 (NOAH source rank) is met (Phase 1b). Identity equality and record-stamp timestamps are **confirmed** — no mapping layer; timestamp precedence in Decision 2 stands. The rest are not:
 
 - Feed path, splitter, manifest — not built.
 - Timestamp merge helper / API writers still last-writer-wins — not built.
 - Full-walk demotion / watermark-init-on-gate-open — not shipped; incremental dual-write is the target.
 - **Billing gap detection — accepted risk (amended 2026-08-31).** Billing (`sale` / `payment` / `refund` / `adjustment`) moves to the feed without a declared-window ledger or a guaranteed empty file. The residual risk is a file that is generated but lost, or that arrives complete while the vendor diff dropped rows. Under a delta that loss is permanent for billing rows that never change again. Compensating controls: (1) a missing-report-type **warning** after a named lateness grace window (kind and night key come from the vendor filename; not a page — `refund` / `adjustment` can legitimately be empty until the zero-row question is answered); (2) Suno's auto-backfill from the last successful run date; (3) re-export of any window on request; (4) human observation — practice staff and managers notice a missing day. Per-practice-per-kind row counts and observed min/max `*_updated_at` are stored on the inbound-file row as vendor-debug evidence and never raise an automated density alarm. The three-count integrity check (rows received / rows split / rows applied plus deferred) may alarm — a mismatch is our defect. **Non-claim:** the warning and the row counts prove delivery, not coverage. A file that arrives complete while their diff dropped rows is undetected.
-- Identity / timestamp spike — unconfirmed (samples are header-only). If ids differ or `*_updated_at` is an export-job stamp, timestamp precedence is invalid and this ADR needs a **successor**, not a silent mapping layer.
 
 ## Consequences
 
@@ -54,7 +53,7 @@ Regime 2 (NOAH source rank) is met (Phase 1b). The rest are not:
 
 ## Revisit triggers
 
-- Identity spike fails (ids differ, or timestamps are export-job stamps) → successor ADR for precedence, not a mapping layer inside this one.
+- Identity equality or record-stamp provenance is later disproven → successor ADR for precedence, not a mapping layer inside this one. (Confirmed 2026-08-31; not an open spike.)
 - A gap found by a human before the system, a billing reconciliation discrepancy traced to a missing file, or practice count outgrowing human noticing → rebuild a coverage detector (declared window if Suno echoes the cursor, or the API count probe for the dual-written three).
 - Zero-row answer arrives → upgrade the missing-report-type warning to a clean alarm for types that are always sent.
 - Bake shows unexplained dual-write disagreement that is not rendering skew.

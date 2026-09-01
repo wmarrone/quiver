@@ -16,7 +16,8 @@ The feed is not live. A page that reads as if tonight’s files already apply is
 | NOAH source rank | Live — Phase 1b |
 | Metadata harvest, Hydrate metadata, EHR lists | Live — Phase 3 / 3b / 3c |
 | File-gap risk (missing-file warning + delivery evidence) | Accepted risk — billing moves to the feed; missing-report-type warning only |
-| Identity / timestamp spike | Open — Phase 0; can invalidate timestamp precedence |
+| Identity equality and record-stamp timestamps | Confirmed — no mapping layer; timestamp precedence stands |
+| Remaining Phase 0 vendor asks | Open — rendering, zero-row, `hearing_aid_report` headers; does not block Phase 2 or 4 |
 | Landing zone, splitter, manifest, gap detection | Target — Phase 2 |
 | Graph, gate, timestamp merge helper; API harvest and UI-CSV line-item writer onto the helper; stop payments UI-CSV blind-assign (not the triplet) | Target — Phase 4 |
 | Patient and appointment file importers | Target — Phase 5 |
@@ -27,7 +28,7 @@ The feed is not live. A page that reads as if tonight’s files already apply is
 
 ## Table of contents
 
-1. [Identity (locked assumption)](#1-identity-locked-assumption)
+1. [Identity (confirmed)](#1-identity-confirmed)
 2. [Why the scheduled tick survives](#2-why-the-scheduled-tick-survives)
 3. [Pipeline and prefixes](#3-pipeline-and-prefixes)
 4. [Manifest and state machine](#4-manifest-and-state-machine)
@@ -45,11 +46,11 @@ The feed is not live. A page that reads as if tonight’s files already apply is
 
 ---
 
-## 1. Identity (locked assumption)
+## 1. Identity (confirmed)
 
 CSV ids are the same database ids the API returns. There is **no mapping layer**. Row timestamps are the record’s own created/updated values, not stamps applied by the export job. Both channels parse to absolute instants in the Suno timestamp helper; comparison happens on instants only — never on strings, and never assuming a bare datetime is UTC.
 
-**Invalidator:** the Phase 0 spike (still open). Pull one real patient id, sale-item id, and appointment id plus their updated timestamps from a live file for one practice and compare against the API. If ids differ, or if those timestamps prove to be export-job stamps, timestamp precedence is invalid and needs a successor decision record — not a silent mapping layer on this page.
+**Confirmed.** Identity equality and record-stamp provenance are known. Do not ask Suno whether the ids match or whether `*_updated_at` is an export-job stamp, and do not build a mapping layer. The remaining residual is **rendering, not provenance** — the same instant may serialize as UTC `Z` on one channel and clinic-local on the other; normalize on read. If identity equality or record-stamp provenance is later disproven, that needs a successor decision record, not a silent mapping layer on this page.
 
 ## 2. Why the scheduled tick survives
 
@@ -189,7 +190,7 @@ Which **file** owns which **entity**. Not a column map.
 
 ### Header inventory
 
-Names we already have from the header-only samples. This is not a mapping and is not complete.
+Names from the sampled headers. This is not a mapping and is not complete.
 
 - Every file carries `practice_id`, `clinic_id`, `patient_id`, and its own entity key (`appointment_id`, `sale_id`, `sale_item_id`, `payment_id`, `refund_id`, `adjustment_id`). Every file carries `*_created_at`, `*_updated_at`, and `*_discarded_at`.
 - Staff arrives as a name under four labels: `provider_full_name` (patient, appointment, sale, line item, payment), `patient_preferred_provider` (patient), `refunded_by` (refund), `staff` (adjustment).
@@ -416,7 +417,7 @@ Assertions that encode the decisions above. A component plan cannot quietly drop
 
 Implementation phases. This page describes them; each becomes its own plan after review. Operator documentation is written by the phase that ships the behavior.
 
-**Phase 0 — Vendor confirmation and identity spike.** Open. Goal: the identity spike, the `hearing_aid_report` headers, and two soft asks (echo the diff cursor; does a zero-row report still produce a file). Does **not** block Phase 2. Can invalidate timestamp precedence. Out of scope: all code. Invalidator: ids differ, or `*_updated_at` is an export-job stamp.
+**Phase 0 — Remaining vendor asks.** Open for residuals only. Identity equality and record-stamp timestamps are **confirmed** — no mapping layer; timestamp precedence stands. Remaining: timestamp *rendering* per channel (normalize on read), id-column formatting, `hearing_aid_report` headers, echo-the-cursor, and the zero-row question. Does **not** block Phase 2 or Phase 4. Out of scope: all code.
 
 **Phase 1 — Non-blocking execution.** Live. Per-practice parallel harvest, Shape B, cluster-wide leases and caps.
 

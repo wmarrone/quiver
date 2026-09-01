@@ -25,8 +25,9 @@ reasonable operating window. The file feed solves that, and the sale, payment, r
 adjustment files additionally cover records the API has no endpoint for at all.
 
 Because some entities will arrive through both channels, Quiver will resolve conflicts by comparing
-the **row's own updated timestamp** from each source rather than by which arrived last. Several of
-the questions below exist to make that rule safe.
+the **row's own updated timestamp** from each source rather than by which arrived last. Identity
+equality and record-stamp provenance are confirmed (see §9). The remaining questions below are
+about delivery mechanics, rendering, and fields the files do not carry.
 
 ## 1. Echo the from-timestamp you already use (not blocking)
 
@@ -43,34 +44,31 @@ This is no longer a go/no-go. Quiver accepts the residual gap risk with a missin
 warning, your auto-backfill, re-export on request, and human observation. Echoing the cursor is
 still the cheapest upgrade if you can do it.
 
-## 2. Are the CSV ids the same ids the API returns?
+## 2. Timestamp rendering (same column, possibly different wire format)
 
-Quiver keys records on the Suno id, so the two channels must agree or we will create duplicates.
+Identity and provenance are confirmed (see §9): CSV `*_created_at` / `*_updated_at` are the
+record’s own values, the same database columns the API serializes. What is still open is
+**rendering**, not semantics.
 
-- Is `patient.csv.patient_id` the same integer as the API patient primary key (the `{id}` in
-  `GET /v1/patients/{id}/`)?
-- Is `line_item.csv.sale_item_id` the same integer as `id` on `GET /v1/sale-items/`?
-- Is `appointment.csv.appointment_id` the same integer as `id` on `GET /v1/appointments/`?
-- Is `line_item.csv.sale_id` / `sale.csv.sale_id` the same value as the `sale` field on
-  `GET /v1/sale-items/`?
-- Is `patient.csv.clinic_id` the same integer as the API clinic id?
-
-If any of these differ, please say which — we can map, but only if we know.
-
-## 3. Timestamp semantics
-
-Every file carries `*_created_at` and `*_updated_at` columns, and our conflict resolution compares
-them directly against the API's `updated_at`.
-
-- Are the CSV `*_created_at` / `*_updated_at` values **UTC**, matching the API convention, or clinic
-  local time?
+- Does the CSV emit those columns as UTC with an offset (matching the API `Z` convention), or as
+  clinic-local with no offset?
 - What format should we expect — ISO-8601 with an offset, or a fixed local format?
-- Does `*_updated_at` change on **every** write, including changes to fields not present in the
-  export? (We use it as a freshness signal, so a field-scoped timestamp would behave differently
-  than a row-scoped one.)
 
 The API documentation notes that business datetimes such as appointment start are clinic-local while
-`created_at` / `updated_at` are UTC. Confirming the CSV follows the same split would be ideal.
+`created_at` / `updated_at` are UTC. Confirming the CSV follows the same split would let us
+normalize on read rather than guessing. A fixed offset error would make one channel permanently win
+without failing loudly.
+
+Do **not** re-ask whether these are export-job stamps. They are not.
+
+## 3. Id column formatting (same ids, parser concern)
+
+CSV ids are the same database ids the API returns (see §9). The residual is mechanical: does the
+CSV emit them **bare integers**, or quoted, zero-padded, or float-formatted by a spreadsheet
+round-trip? That belongs in the parser, not in a mapping layer.
+
+Do **not** re-ask whether `patient_id` / `sale_item_id` / `appointment_id` / `sale_id` / `clinic_id`
+match the API keys. They do.
 
 ## 4. Deletes and discards — answered
 
@@ -170,3 +168,11 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
   in time. If the pipeline fails, it automatically backfills from the last successful run date.
   Auto-backfill covers their pipeline failing; a job that completes and advances the cursor while
   the upload truncates, or a file lost on our side, still needs the manual retrigger.
+- **Identity (2026-08-31).** CSV ids are the same database ids the API returns.
+  `patient.csv.patient_id` matches the API patient primary key; `line_item.csv.sale_item_id` matches
+  `id` on `GET /v1/sale-items/`; `appointment.csv.appointment_id` matches `id` on
+  `GET /v1/appointments/`; `sale_id` matches the API `sale` field; `clinic_id` matches the API clinic
+  id. There is no mapping layer.
+- **Timestamp provenance (2026-08-31).** `*_created_at` / `*_updated_at` are the record’s own
+  values, not stamps applied by the export job. They are a valid precedence discriminator. Remaining
+  residual is **rendering** (see §2), not provenance.
