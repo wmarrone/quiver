@@ -44,6 +44,7 @@ Read the page in the right-hand column **before** changing the area on the left.
 | Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                                      |
 | An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision             |
 | A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`                   |
+| Suno nightly file feed / CDR ingest channels                                   | `docs/suno-file-feed-architecture.md` (target) and `docs/suno-cdr-patient-sync.md` (live) |
 
 ## Implementation done bar
 

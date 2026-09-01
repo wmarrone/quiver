@@ -25,91 +25,88 @@ reasonable operating window. The file feed solves that, and the sale, payment, r
 adjustment files additionally cover records the API has no endpoint for at all.
 
 Because some entities will arrive through both channels, Quiver will resolve conflicts by comparing
-the **row's own updated timestamp** from each source rather than by which arrived last. Several of
-the questions below exist to make that rule safe.
+the **row's own updated timestamp** from each source rather than by which arrived last. Identity
+equality and record-stamp provenance are confirmed (see §9). The remaining questions below are
+about delivery mechanics, rendering, and fields the files do not carry.
 
-## 1. Does each file declare the time window it covers?
+## 1. Echo the from-timestamp you already use (not blocking)
 
-**This is the most important question on the list.**
+The filename already carries a UTC job-start stamp (`payment_report_08_31_2026_02_00_23.csv`).
+That is when the job started processing, not the window the file covers. Because the pipeline
+auto-backfills from the last successful run, a file stamped 08/31 may cover several nights.
 
-The feed sends rows added or changed since the last export, which means the delta boundary lives on
-Suno's side. If a nightly file never arrives, or arrives truncated, nothing in the protocol tells us
-those rows are missing — the next file simply starts where the lost one ended. There is no error to
-catch, no failed job, and no operator signal. A patient's address is just quietly stale forever.
+You already track an internal export cursor — the same “specific point in time” used to retrigger
+a diff. **Ask (cheap, not blocking):** can that from-timestamp appear next to the job-start stamp,
+in the filename or a header? That would let us assert continuity without guessing from row
+timestamps.
 
-If each file states the window it covers, detection becomes trivial: we assert that each file's
-window start equals the previous file's window end for that practice and file type, and any hole is
-immediately visible.
+This is no longer a go/no-go. Quiver accepts the residual gap risk with a missing-report-type
+warning, your auto-backfill, re-export on request, and human observation. Echoing the cursor is
+still the cheapest upgrade if you can do it.
 
-**Ask:** can the export include the covered window — a `from` and `to` timestamp — in the filename,
-a header line, or a companion manifest/trailer file? Any of the three works; the filename is the
-easiest for us to act on without parsing.
+## 2. Timestamp rendering (same column, possibly different wire format)
 
-Worth noting why this matters more for some files than others. For patients, appointments, and line
-items we can cross-check counts against the API cheaply. For **sales, payments, refunds, and
-adjustments there is no API endpoint at all**, so those records have no second source to reconcile
-against — and those are precisely the records least likely to be edited again later, so a lost
-window never self-heals.
+Identity and provenance are confirmed (see §9): CSV `*_created_at` / `*_updated_at` are the
+record’s own values, the same database columns the API serializes. What is still open is
+**rendering**, not semantics.
 
-## 2. Are the CSV ids the same ids the API returns?
-
-Quiver keys records on the Suno id, so the two channels must agree or we will create duplicates.
-
-- Is `patient.csv.patient_id` the same integer as the API patient primary key (the `{id}` in
-  `GET /v1/patients/{id}/`)?
-- Is `line_item.csv.sale_item_id` the same integer as `id` on `GET /v1/sale-items/`?
-- Is `appointment.csv.appointment_id` the same integer as `id` on `GET /v1/appointments/`?
-- Is `line_item.csv.sale_id` / `sale.csv.sale_id` the same value as the `sale` field on
-  `GET /v1/sale-items/`?
-- Is `patient.csv.clinic_id` the same integer as the API clinic id?
-
-If any of these differ, please say which — we can map, but only if we know.
-
-## 3. Timestamp semantics
-
-Every file carries `*_created_at` and `*_updated_at` columns, and our conflict resolution compares
-them directly against the API's `updated_at`.
-
-- Are the CSV `*_created_at` / `*_updated_at` values **UTC**, matching the API convention, or clinic
-  local time?
+- Does the CSV emit those columns as UTC with an offset (matching the API `Z` convention), or as
+  clinic-local with no offset?
 - What format should we expect — ISO-8601 with an offset, or a fixed local format?
-- Does `*_updated_at` change on **every** write, including changes to fields not present in the
-  export? (We use it as a freshness signal, so a field-scoped timestamp would behave differently
-  than a row-scoped one.)
 
 The API documentation notes that business datetimes such as appointment start are clinic-local while
-`created_at` / `updated_at` are UTC. Confirming the CSV follows the same split would be ideal.
+`created_at` / `updated_at` are UTC. Confirming the CSV follows the same split would let us
+normalize on read rather than guessing. A fixed offset error would make one channel permanently win
+without failing loudly.
 
-## 4. Deletes and discards
+Do **not** re-ask whether these are export-job stamps. They are not.
 
-Every file has a `*_discarded_at` column, which we read as a soft-delete tombstone.
+## 3. Id column formatting (same ids, parser concern)
 
-- When a record is discarded in Suno, does it appear in the **next** export with `*_discarded_at`
-  populated, or does it simply stop appearing?
-- Are discarded records included in ongoing exports indefinitely, or only in the export covering the
-  discard event?
-- Are hard deletes possible, and if so how are they signalled?
+CSV ids are the same database ids the API returns (see §9). The residual is mechanical: does the
+CSV emit them **bare integers**, or quoted, zero-padded, or float-formatted by a spreadsheet
+round-trip? That belongs in the parser, not in a mapping layer.
 
-If a discard is only ever communicated once, it falls under the same gap risk as question 1.
+Do **not** re-ask whether `patient_id` / `sale_item_id` / `appointment_id` / `sale_id` / `clinic_id`
+match the API keys. They do.
+
+## 4. Deletes and discards — answered
+
+Confirmed 2026-08-31: all reports include a respective `discarded_at` column. When a record is
+discarded, the status change is captured and the updated record is included in the next scheduled
+report. Quiver treats `*_discarded_at` as the only tombstone; absence from tonight’s file is never
+deletion.
+
+Remaining nuance (not blocking): are discarded records included in ongoing exports indefinitely,
+or only in the export covering the discard event? Are hard deletes possible?
 
 ## 5. File delivery mechanics
 
-- **Naming convention** for the nightly drop, and whether it is stable enough to parse.
-- Does a practice with **no changes** produce an empty file (headers only), or no file at all? This
-  changes whether a missing file is an alarm or a normal night.
-- One file per record type per night containing all practices, as in the samples — is that correct
-  and will it stay that way as practice count grows?
+Naming and multi-practice layout are confirmed (see §9). Remaining:
+
+- **Zero-row file (the sharpened ask).** One file per report type per night, containing all
+  practices. Does a type with **zero rows across all practices** still produce a file (headers
+  only), or is it omitted? `refund` and `adjustment` can legitimately be empty; until this is
+  answered, a missing type is a warning, not a page.
 - Is there any completion signal — a manifest file, a `.done` marker, or a checksum — so we know a
   file finished uploading rather than reading a partial object?
-- Expected delivery window each night, so we can alarm on lateness.
+- Expected delivery window each night, so we can size the lateness grace window.
 - Any compression, or plain CSV?
 - Character encoding, quoting, and newline conventions, particularly for free-text fields such as
   `outcome_notes` and `patient_feedback_text`.
 
+## 5b. What is `hearing_aid_report`?
+
+Vendor naming includes `hearing_aid_report_MM_DD_YYYY_HH_MM_SS.csv` alongside the seven sampled
+kinds. Our samples were header-only and did not include this file.
+
+**Ask:** please send the header row, and confirm whether these rows correspond to hearing-aid /
+device records (Partner `GET /v1/devices/`). Until the headers land, Quiver does not restructure
+the source map or treat devices as settled API-only.
+
 ## 6. Re-export requests
 
-We understand re-export of a historical window is supported and has been done before. To make it a
-routine operation rather than an ad-hoc one:
+Replay is confirmed (see §9). Remaining, to make it a routine operation rather than an ad-hoc one:
 
 - What is the preferred way to request a re-export — email, support ticket, or something automated?
 - What granularity can be requested: a specific date range, a specific practice, a specific record
@@ -160,3 +157,22 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
 - Each file contains multiple practices, distinguished by the `practice_id` column.
 - The previously reported `500` errors on the unscoped insurance-policies list are resolved, and the
   practice-wide list is usable again.
+- **Naming (2026-08-31).** File names are `<report_type>_report_MM_DD_YYYY_HH_MM_SS.csv` with a UTC
+  timestamp of when the job started processing. Observed types: `payment`, `adjustment`, `refund`,
+  `line_item`, `hearing_aid`, `appointment`, `patient`, `sale`. The stamp is job-start, not a
+  covered window.
+- **Discards (2026-08-31).** All reports include a respective `discarded_at` column. When a record
+  is discarded, the status change is captured and the updated record is included in the next
+  scheduled report.
+- **Replay (2026-08-31).** Internal process to retrigger the data diff export from a specific point
+  in time. If the pipeline fails, it automatically backfills from the last successful run date.
+  Auto-backfill covers their pipeline failing; a job that completes and advances the cursor while
+  the upload truncates, or a file lost on our side, still needs the manual retrigger.
+- **Identity (2026-08-31).** CSV ids are the same database ids the API returns.
+  `patient.csv.patient_id` matches the API patient primary key; `line_item.csv.sale_item_id` matches
+  `id` on `GET /v1/sale-items/`; `appointment.csv.appointment_id` matches `id` on
+  `GET /v1/appointments/`; `sale_id` matches the API `sale` field; `clinic_id` matches the API clinic
+  id. There is no mapping layer.
+- **Timestamp provenance (2026-08-31).** `*_created_at` / `*_updated_at` are the record’s own
+  values, not stamps applied by the export job. They are a valid precedence discriminator. Remaining
+  residual is **rendering** (see §2), not provenance.

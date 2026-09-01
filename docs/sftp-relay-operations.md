@@ -260,7 +260,9 @@ Password auth on a public `:22` endpoint is a deliberate partner constraint. Whe
 
 ## Future Quiver processing
 
-S3 EventBridge notifications are enabled on the relay bucket. A future worker can subscribe to `Object Created` under `partners/` without changing partner endpoints.
+S3 EventBridge notifications are enabled on the relay bucket. v1 still has no processor.
+
+**Target (not live):** a worker may subscribe to `Object Created` **only** under `partners/suno/inbound/` (the Suno drop). Split outputs land under `cdr/suno/split/` — outside that rule, so our own writes cannot re-trigger the splitter. `partners/sage/outbound/` is never in the rule. Subscribing under `partners/` would fire on the accountant pickup folder. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 ## Troubleshooting
 
