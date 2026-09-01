@@ -1,6 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { LocationForm } from '@/components/locations/LocationForm'
 import { LocationSummaryCard } from '@/components/operational/LocationSummaryCard'
+import { downloadLocationsCsv } from '@/components/operational/locationsCsv'
 import { OperationalLocationList } from '@/components/operational/OperationalLocationList'
 import { OpsMetricStrip } from '@/components/operational/OpsMetricStrip'
 import { buildOpsSignals } from '@/components/operational/opsSignals'
@@ -10,10 +11,7 @@ import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from '@quiver/core-ui/components/ui/toggle-group'
+import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import { cn } from '@quiver/core-ui/lib/utils'
 import { LayoutGrid, List, MapPin } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -127,6 +125,14 @@ export function OperationalLocationsDashboard({
             List
           </ToggleGroupItem>
         </ToggleGroup>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={input.locations.length === 0}
+          onClick={() => downloadLocationsCsv(input.locations)}
+        >
+          Download CSV
+        </Button>
         <Button type="button" variant="outline" asChild>
           <Link to="/operational/locations/import">Import</Link>
         </Button>
