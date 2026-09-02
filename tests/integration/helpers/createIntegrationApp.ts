@@ -73,13 +73,20 @@ function wireDefaultSecretsMocks(): void {
   })
 }
 
+function cognitoCommandInput<T extends object>(input: T | { input?: T }): T {
+  return (input as { input?: T }).input ?? (input as T)
+}
+
 function wireDefaultCognitoMocks(): void {
   cognitoMock.on(ListIdentityProvidersCommand).resolves({ Providers: [] })
-  cognitoMock.on(CreateIdentityProviderCommand).callsFake((input) => ({
-    IdentityProvider: {
-      ProviderName: input.input.ProviderName ?? 'idp-integration',
-    },
-  }))
+  cognitoMock.on(CreateIdentityProviderCommand).callsFake((input) => {
+    const payload = cognitoCommandInput<{ ProviderName?: string }>(input)
+    return {
+      IdentityProvider: {
+        ProviderName: payload.ProviderName ?? 'idp-integration',
+      },
+    }
+  })
   cognitoMock.on(DeleteIdentityProviderCommand).resolves({})
   cognitoMock.on(DescribeUserPoolClientCommand).resolves({
     UserPoolClient: {
@@ -141,20 +148,25 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
 
   const secretsManagerClient = new SecretsManagerClient({ region })
   const secrets = new SecretsLoader(secretsManagerClient)
+  const integrationKms = {
+    send: async (cmd: EncryptCommand | DecryptCommand) => {
+      if (cmd instanceof EncryptCommand) {
+        const plain = cmd.input.Plaintext
+        return { CiphertextBlob: Buffer.from(plain ?? 'integration-kms') }
+      }
+      const blob = (cmd as DecryptCommand).input.CiphertextBlob
+      return { Plaintext: blob ?? Buffer.from('integration-kms') }
+    },
+  } as unknown as KMSClient
   const encryptedFields = new EncryptedFieldService({
-    kms: new KMSClient({ region }),
+    kms: integrationKms,
     keyArn: process.env.APP_FIELDS_KMS_KEY_ARN!,
     env: process.env.QUIVER_ENV ?? 'dev',
   })
   const cognitoSdk = new CognitoIdentityProviderClient({ region })
-  const cognitoProvisioning = createCognitoProvisioningService(
-    region,
-    pool,
-    clientId,
-    secrets,
-    process.env.QUIVER_ENV ?? 'dev',
-    cognitoSdk,
-  )
+  // Factory is (region, pool, appClientId, sdkClient?). Passing SecretsLoader as the
+  // 4th arg made provision/reconcile call `.send` on the secrets loader (502/500).
+  const cognitoProvisioning = createCognitoProvisioningService(region, pool, clientId, cognitoSdk)
 
   const { app } = await createApp({
     dataSource,

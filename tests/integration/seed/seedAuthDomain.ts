@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { AuthDomain } from '../../../apps/api/src/entities/AuthDomain'
+import { seedOwnerMembership } from '../../../apps/api/src/services/authDomains/AuthDomainMembershipService'
 
 export async function seedAuthDomain(
   ds: DataSource,
@@ -24,5 +25,8 @@ export async function seedAuthDomain(
   ad.verifiedAt = p.verifiedAt ?? null
   ad.syncStatus = p.syncStatus
   ad.deactivatedAt = null
-  return ds.getRepository(AuthDomain).save(ad)
+  const saved = await ds.getRepository(AuthDomain).save(ad)
+  // Identity §6.6: invite/create requires auth_domain_org_membership, not the owner column alone.
+  await seedOwnerMembership(ds.manager, saved)
+  return saved
 }

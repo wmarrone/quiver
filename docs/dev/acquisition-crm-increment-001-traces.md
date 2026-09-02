@@ -97,6 +97,16 @@ This follow-up restores master’s AWS SDK vitest resolve (`inline` `/@aws-sdk\/
 - Spine file **13/13** including Confidentiality after `ndaRequesting: true` and back to Getting acquainted.
 - The eight `tests/integration/**` files **collected and ran**. 12 failed: staff session 401 (Secure cookie on HTTP) and `/auth/initiate` `{ redirectUrl: null }` after the shared IP limiter (5/60s) filled. Not overlay. Not a new auth product.
 
+### Run 33668377260 (commit `fea0585`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33668377260
+- Validate green. Migration lint green. Terraform test+prod green.
+- Spine file **13/13**. auth-flow 4/4. admin orgs / locations / relationships / auth-domains green.
+- **23 passed / 5 failed** (9 files: 6 passed, 3 failed). Not overlay.
+- `admin/users.test.ts`: 422 Domain not allowed — seeded `auth_domain` had no owner `auth_domain_org_membership` (identity §6.6).
+- `auth-domains/cognito-sync.test.ts`: verify 502, reconcile 500 — `createCognitoProvisioningService` 4th arg was `SecretsLoader`, not the mocked Cognito client.
+- `cross-org/access-resolution.test.ts`: GET `/api/users` 403 — seeded membership `nonclinical_scope` defaulted to none; `assertNonclinicalAccess` 403s before the list.
+
 ## Attack surface named against what was built
 
 - Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Unauthenticated → 401. Bad create body → 400. Missing slug → 404. Rows use `org_id = principal.effectiveOrgId` on a Network or Investor. Other orgs 404. The client never sees `orgId`. Not CORS-open to Apex.

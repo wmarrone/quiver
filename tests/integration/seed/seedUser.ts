@@ -1,7 +1,10 @@
 import type { DataSource } from 'typeorm'
+import { NONCLINICAL_SCOPE_BY_KEY } from '@quiver/types'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { User } from '../../../apps/api/src/entities/User'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
+
+const practiceWideScope = NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code
 
 export async function seedUser(
   ds: DataSource,
@@ -32,6 +35,7 @@ export async function seedUser(
   membership.orgId = org.id
   membership.isAdmin = p.isAdmin === true
   membership.isProvider = false
+  membership.nonclinicalScope = practiceWideScope
   membership.deactivatedAt = null
   await ds.getRepository(UserOrgMembership).save(membership)
   return saved

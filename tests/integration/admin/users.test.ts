@@ -3,6 +3,7 @@ import { generateSlug } from '@quiver/types'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { Org } from '../../../apps/api/src/entities/Org'
 import { createLoggedInPlatformAdminClient } from '../helpers/platformAdminClient'
 import { seedAuthDomain } from '../seed'
 import { describeDb } from '../setup'
@@ -32,8 +33,11 @@ describeDb('integration: admin users via ApiClient + audit (X-Org-Context)', () 
       slug: generateSlug(),
     })
     const domain = `${generateSlug()}.users-int.test`
+    const practiceRow = await AppDataSource.getRepository(Org).findOneByOrFail({
+      slug: practice.slug,
+    })
     await seedAuthDomain(AppDataSource, {
-      orgId: practice.id,
+      orgId: practiceRow.id,
       domain,
       providerType: 'cognito_native',
       syncStatus: 'active',
