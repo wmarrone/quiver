@@ -15,4 +15,6 @@ export function applyIntegrationAuthEnv(): void {
   process.env.QUIVER_ENV = 'dev'
   process.env.APP_FIELDS_KMS_KEY_ARN =
     'arn:aws:kms:us-east-2:828078129782:key/d20e5a13-c2c2-4bb1-a1f0-a1c492fec381'
+  /** createApp constructs document storage; these tests do not upload. Fake name only. */
+  process.env.DOCUMENTS_BUCKET_NAME = 'quiver-integration-documents'
 }

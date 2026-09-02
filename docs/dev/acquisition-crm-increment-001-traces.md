@@ -75,7 +75,12 @@ Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path
 - https://github.com/arrow-audiology/quiver/actions/runs/33659084132
 - Migration lint green. Terraform green. Unit/lint/typecheck green.
 - Spine file **13 passed / 13**. Confidentiality overlay after `ndaRequesting: true` is now observed. Invite, seller PATCH allow-list, Close≠Closed, staff Closed, 401/400/404, flag-off 404, seller-after-flag-off, Network isolation, and the DD done matrix all ran.
-- The integration **job** is still red: eight `tests/integration/**` files fail collect on `@aws-sdk/client-kms` (api dep, vitest root is the repo). Not a product miss. This follow-up aliases that package from `apps/api` so collect can proceed. Those eight files have not been claimed as green.
+
+### Run 33660128595 (commit `91be17f`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33660128595
+- Spine file **13/13** again. The `client-kms` alias worked: the eight other files **collected and ran**.
+- Those 15 tests failed boot: `DOCUMENTS_BUCKET_NAME is required for operational document storage`. `createApp` now constructs document storage; integration env did not set the name. Not an increment-001 product miss. This follow-up sets a fake bucket name in `applyIntegrationAuthEnv` only. Those files are still not claimed.
 
 ## Attack surface named against what was built
 
