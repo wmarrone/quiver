@@ -23,7 +23,7 @@ beforeEach(async () => {
     return
   }
   /** Shared IP initiate limiter is 5/60s; files in this glob exceed that together (R10.7). */
-  await AppDataSource.getRepository(RateLimitHit).delete({})
+  await AppDataSource.createQueryBuilder().delete().from(RateLimitHit).execute()
 })
 
 afterAll(async () => {
