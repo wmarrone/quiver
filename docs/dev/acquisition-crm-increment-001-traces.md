@@ -107,6 +107,11 @@ This follow-up restores master’s AWS SDK vitest resolve (`inline` `/@aws-sdk\/
 - `auth-domains/cognito-sync.test.ts`: verify 502, reconcile 500 — `createCognitoProvisioningService` 4th arg was `SecretsLoader`, not the mocked Cognito client.
 - `cross-org/access-resolution.test.ts`: GET `/api/users` 403 — seeded membership `nonclinical_scope` defaulted to none; `assertNonclinicalAccess` 403s before the list.
 
+### Run 33661426037 (commit `96ad27a`) — collect regression, already superseded
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33661426037
+- Master’s inline-only restore (no `client-kms` alias, no `moduleDirectories`) failed collect on the eight `tests/integration/**` files: `Cannot find package '@aws-sdk/client-kms'`. Overlay HTTP did not re-run because collect failed the job. `5294ba9` restored the alias; later tips keep it and also alias the other `@quiver/api` AWS SDK packages (`client-s3` is likewise unhoisted). Deal HTTP 13/13 is claimed on later tips, not on `96ad27a`.
+
 ## Attack surface named against what was built
 
 - Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Unauthenticated → 401. Bad create body → 400. Missing slug → 404. Rows use `org_id = principal.effectiveOrgId` on a Network or Investor. Other orgs 404. The client never sees `orgId`. Not CORS-open to Apex.
