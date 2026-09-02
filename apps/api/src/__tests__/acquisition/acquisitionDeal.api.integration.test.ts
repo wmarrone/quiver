@@ -16,6 +16,7 @@ import { createAcquisitionDealsRouter } from '../../routes/acquisitionDeals'
 import { createAcquisitionSellerRouter } from '../../routes/acquisitionSeller'
 import { sessionCookieConfig } from '../../app'
 import type { Principal } from '../../types/principal'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { enableFeatureForOrg } from '../helpers/seedFeatureGrant'
 import { testPrincipal } from '../testPrincipal'
 
@@ -136,8 +137,16 @@ async function advanceTo(
   return last
 }
 
+async function setFeatureEnabled(orgId: number, enabled: boolean): Promise<void> {
+  await AppDataSource.getRepository(OrgFeatureGrant).update(
+    { orgId, featureKey: 'acquisition.crm' },
+    { enabled },
+  )
+}
+
 describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
   let principal: Principal | undefined
+  let bookOrg: Org
   let staffApp: express.Express
   let sellerApp: express.Express
   let openedDataSource = false
@@ -148,9 +157,9 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
       await AppDataSource.initialize()
       await AppDataSource.runMigrations()
     }
-    const org = await makeBookOrg(`Acq CRM ${generateSlug()}`, true)
-    const user = await makeUser(org)
-    principal = staffPrincipal(user.id, org)
+    bookOrg = await makeBookOrg(`Acq CRM ${generateSlug()}`, true)
+    const user = await makeUser(bookOrg)
+    principal = staffPrincipal(user.id, bookOrg)
     staffApp = makeStaffApp(() => principal)
     sellerApp = makeSellerApp()
   })
@@ -388,7 +397,7 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(reset.body.rofrs[0].blocking).toBe(true)
   })
 
-  it('run-now DD can go in-progress in ROFR wait; queued cannot until Due Diligence', async () => {
+  it('run-now DD can go done before the DD column; queued cannot', async () => {
     const { slug } = await createDeal(staffApp, 'DD')
     await advanceTo(staffApp, slug, 'qualified_pre_loi')
     await request(staffApp)
@@ -404,8 +413,16 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
       .send({ status: 'in_progress' })
       .expect(200)
     await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/dd-steps/${runNow.slug}`)
+      .send({ status: 'done' })
+      .expect(200)
+    await request(staffApp)
       .patch(`/api/acquisition-deals/${slug}/dd-steps/${queued.slug}`)
       .send({ status: 'in_progress' })
+      .expect(422)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/dd-steps/${queued.slug}`)
+      .send({ status: 'done' })
       .expect(422)
     await request(staffApp)
       .patch(`/api/acquisition-deals/${slug}`)
@@ -430,12 +447,22 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(close.body.apexInvited).toBe(false)
     expect(close.body.stage).toBe('close')
     expect(close.body.status).toBe('active')
+    expect(close.body.status).not.toBe('closed')
     const marked = await request(staffApp)
       .post(`/api/acquisition-deals/${slug}/status`)
       .send({ status: 'closed' })
       .expect(200)
     expect(marked.body.stage).toBe('close')
     expect(marked.body.status).toBe('closed')
+
+    const early = await createDeal(staffApp, 'CloseEarly')
+    expect(early.body.stage).toBe('market_participant')
+    const closedEarly = await request(staffApp)
+      .post(`/api/acquisition-deals/${early.slug}/status`)
+      .send({ status: 'closed' })
+      .expect(200)
+    expect(closedEarly.body.stage).toBe('market_participant')
+    expect(closedEarly.body.status).toBe('closed')
 
     const invited = await createDeal(staffApp, 'Seller')
     const tooEarlyMp = await request(staffApp)
@@ -503,6 +530,21 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     await agent.post('/acq/claim').send({ token }).expect(404)
   })
 
+  it('staff router: unauth 401, bad create 400, missing slug 404', async () => {
+    const unauth = makeStaffApp(() => undefined)
+    const noPrincipal = await request(unauth).get('/api/acquisition-deals/board')
+    expect(noPrincipal.status).toBe(401)
+    expect(noPrincipal.body.type).toBe('/problems/auth-required')
+
+    const bad = await request(staffApp).post('/api/acquisition-deals').send({})
+    expect(bad.status).toBe(400)
+    expect(bad.body.type).toBe('/problems/bad-request')
+
+    const missing = await request(staffApp).get('/api/acquisition-deals/zzzznotadeal0000000001')
+    expect(missing.status).toBe(404)
+    expect(missing.body.type).toBe('/problems/not-found')
+  })
+
   it('flag off makes staff deal routes 404, not 403', async () => {
     const org = await makeBookOrg(`Acq Off ${generateSlug()}`, false)
     const user = await makeUser(org)
@@ -519,6 +561,32 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(created.status).toBe(404)
     expect(created.status).not.toBe(403)
     expect(created.body.slug).toBeUndefined()
+  })
+
+  it('claimed Apex session survives staff flag-off until revoke', async () => {
+    const invited = await createDeal(staffApp, 'FlagOffSeller')
+    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/advance`).expect(200)
+    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/advance`).expect(200)
+    const invite = await request(staffApp)
+      .post(`/api/acquisition-deals/${invited.slug}/apex-invite`)
+      .expect(201)
+    const token = new URL(invite.body.inviteUrl as string).searchParams.get('t')
+    const agent = request.agent(sellerApp)
+    await agent.post('/acq/claim').send({ token }).expect(200)
+
+    await setFeatureEnabled(bookOrg.id, false)
+    const staffOff = await request(staffApp).get('/api/acquisition-deals/board')
+    expect(staffOff.status).toBe(404)
+    expect(staffOff.status).not.toBe(403)
+    const sellerLive = await agent.get('/acq/deal')
+    expect(sellerLive.status).toBe(200)
+    expect(sellerLive.body.chrome.title).toBe('Getting acquainted')
+
+    await setFeatureEnabled(bookOrg.id, true)
+    await request(staffApp)
+      .post(`/api/acquisition-deals/${invited.slug}/apex-invite/revoke`)
+      .expect(200)
+    await agent.get('/acq/deal').expect(404)
   })
 
   it('scopes the book to the effective Network org; other orgs 404', async () => {

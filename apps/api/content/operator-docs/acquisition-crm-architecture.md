@@ -65,7 +65,7 @@ Relapsed means the close-by was missed. The child stays Relapsed and blocking un
 
 DD work may start while the card is in ROFR wait. Each step has a title, a posture, and a status.
 
-- **Run now** — internal, no external spend. May go in-progress in ROFR wait.
+- **Run now** — internal, no external spend. May go in-progress or done before the deal is in the Due Diligence column.
 - **Queue** — prep/notes allowed; cannot go in-progress or done until the deal is in Due Diligence.
 
 On create, two steps are seeded: Confirm identity / contacts (run now) and Engage legal / accounting (queue). This is not FEAT-49 and not a template engine.
@@ -76,7 +76,7 @@ On create, two steps are seeded: Confirm identity / contacts (run now) and Engag
 - Create deal starts in Market Participant, status Active.
 - Deal overview: identity, stage, status, LOI gate, ROFR disposition and children, DD steps, Apex invited Yes/No.
 - Advance and move-back are staff-only, confirmed in the UI, and recorded with actor and timestamp. Move-back is allowed. An exercised ROFR still cannot be Active in Due Diligence or Close.
-- Status: hold, pass/dead + reason (+ optional Revisit), reopen.
+- Status: hold, pass/dead + reason (+ optional Revisit), reopen, and **Mark Closed** at any stage. Entering the Close column does not set Closed.
 - Invite Apex from **Lead / Target onward** only; Market Participant and Screened refuse. Revoke kills the link. Staff copy the URL — no email.
 
 ## Apex (optional seller)
@@ -122,7 +122,7 @@ Deal room / SharePoint / VDR / uploads; TTM / EV / multiples / volume / payors /
 ## Attack surface (what we actually built)
 
 - **Staff API** `/api/acquisition-deals/*` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted callers get 404 `/problems/not-found` (still audited as `AUTHZ_FORBIDDEN`). Responses include internal notes and ROFR/LOI fields. Do not expose this router to Apex origins (CORS: staff SPA only).
-- **Seller API** `/acq/*` — cookie `quiver.acq.sid`, host-only, separate from `quiver.guest.sid` and the staff session. Claim looks up a SHA-256 token hash. Revoke sets `revoked_at`; later claim and GET return 404.
+- **Seller API** `/acq/*` — cookie `quiver.acq.sid`, host-only, separate from `quiver.guest.sid` and the staff session. Not gated by `acquisition.crm`. A claimed cookie stays live if staff later turns the flag off; **Revoke** is the kill switch. Claim looks up a SHA-256 token hash. Revoke sets `revoked_at`; later claim and GET return 404.
 - **Seller PATCH allow-list** — practice name, DBA, primary contact name/role/email. Forbidden keys (`stage`, `status`, `rofrDisposition`, `notes`, NDA, LOI, …) return 403 before the body is applied.
 - **No file upload.** No PHI fields. No guest-workflow grant reuse.
 - **Invite URL** is shown once to staff. The raw token is not stored.

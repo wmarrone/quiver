@@ -22,7 +22,7 @@ To use it in test:
 2. Advance through the columns. Confirm each move.
 3. At Qualified / pre-LOI, mark **LOI signed** before advancing.
 4. Either click **No ROFRs on this deal** (None path → Due Diligence) or add ROFR rows (Present path → ROFR wait until every row is Waived).
-5. Hold, pass/dead (reason required; Revisit is optional), or reopen without changing the column.
+5. Hold, pass/dead (reason required; Revisit is optional), reopen, or **Mark Closed** without changing the column. Entering Close does not set Closed.
 6. **Invite Apex** is optional from Lead / Target onward. Copy the link. **Revoke** kills it. Market Participant and Screened refuse.
 
 A deal with no invite can still reach Close.
@@ -30,6 +30,8 @@ A deal with no invite can still reach Close.
 ## Seller flow
 
 The seller opens the magic link on Apex (`/s/…`). They see seller words only. They confirm practice name and primary contact. That submit does not change the stage. After revoke, the link is gone.
+
+A claimed Apex cookie is not gated by the staff `acquisition.crm` flag. Turning the grant off 404s Quiver staff routes; it does not drop an already-open seller session. Revoke still kills the link. Staff revoke needs the grant on.
 
 ## What not to expect
 

@@ -18,6 +18,8 @@ I would have asked: is a dedicated cookie acceptable, or did “reuse Apex auth�
 
 The done-when line says routes 404. The guard tree’s default is `requireFeature` → 403. I did not invent a third guard. Staff `/api/acquisition-deals` uses the existing `requireFeature` path with `{ notFoundWhenDenied: true }`, so a missing `acquisition.crm` grant is 404 `/problems/not-found` (same audit `AUTHZ_FORBIDDEN`). The Quiver SPA already 404s the same way. Seller PATCH of forbidden keys stays 403. Revoke of a seller invite stays 404.
 
+`/acq` is not behind `acquisition.crm`. A claimed seller cookie stays live if staff later turns the flag off. Revoke still kills it. Staff revoke itself needs the grant back on. I did not invent a new guest platform or gate Apex on the staff flag.
+
 ## 4. Ownership type and source/channel are free text
 
 No catalogs were specified. I stored optional strings and did not invent enums.
@@ -44,7 +46,7 @@ Forward None never sits in ROFR wait. Backward from Due Diligence with dispositi
 
 ## 10. Closed status is staff-set
 
-Entering the Close column does not flip status to Closed. I did not invent an auto-close.
+Entering the Close column does not flip status to Closed. Staff set `status: closed` at any stage via **Mark Closed**. I did not invent an auto-close.
 
 ## 11. Confidentiality overlay (locked)
 
@@ -77,6 +79,19 @@ The audit writer takes a numeric `resourceId`. Deals are addressed by slug. I st
 ## 18. Overview create form is thin
 
 Create asks for codename, legal name, Lead/Target, owner, location count. Other identity fields are stored and shown on the overview; they can be PATCHed. I did not invent extra create catalogs.
+
+## 19. Seller `/acq` session is invite-scoped, not flag-scoped
+
+Staff flag-off 404s `/api/acquisition-deals` and `/acquisitions`. It does not revoke an already-claimed Apex cookie. The kill switch is **Revoke**. No new guest plane.
+
+## 20. Run-now vs queued DD done matrix
+
+| Posture | `in_progress` / `done` before Due Diligence | In Due Diligence |
+| ------- | ------------------------------------------- | ---------------- |
+| Run now | Allowed                                     | Allowed          |
+| Queue   | Refused (`queued_dd_locked`)                | Allowed          |
+
+Prep notes on a queued step stay allowed. I did not invent extra postures.
 
 ## Product holes I did not fill
 

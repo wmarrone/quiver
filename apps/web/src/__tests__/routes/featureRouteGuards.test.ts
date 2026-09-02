@@ -145,6 +145,10 @@ describe('App.tsx feature route guards', () => {
     }
   })
 
+  it('staff acquisitions 404 when acquisition.crm is off, not 403', () => {
+    expect(appSrc).toContain('feature="acquisition.crm" notFoundWhenDenied')
+  })
+
   it('wraps admin clinical-review in both PHI and the clinical-review feature', () => {
     const adminBlock = appSrc.slice(appSrc.indexOf('<Route path="/admin"'))
     expect(adminBlock).toContain('path="clinical-review"')

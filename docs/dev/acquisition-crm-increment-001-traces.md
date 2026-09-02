@@ -53,11 +53,11 @@ This VM has no MySQL. Traces below are from GitHub Actions only.
 
 Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path, On Hold / Passed-Dead, Exercised ROFR, Relapsed staff-set, DD posture, flag-off 404. Invite + seller allow-list PATCH did not pass on that run.
 
-This revision adds Network `org_id` scope, invite refuse at Market Participant / Screened, `ndaRequesting`, and `secure: false` on the test seller cookie. Those cases have not been observed on a later CI run yet.
+This revision adds Network `org_id` scope, invite refuse at Market Participant / Screened, `ndaRequesting`, `secure: false` on the test seller cookie, staff router 401/400/missing-slug 404, seller session surviving flag-off, staff-set Closed at any stage, and run-now `done` before the DD column. Those newer cases have not been observed on a later CI run yet.
 
 ## Attack surface named against what was built
 
-- Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Rows use `org_id = principal.effectiveOrgId` on a Network or Investor. Other orgs 404. The client never sees `orgId`. Not CORS-open to Apex.
-- Seller `/acq` — cookie `quiver.acq.sid`, token hash SHA-256, revoke sets `revoked_at`.
+- Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Unauthenticated → 401. Bad create body → 400. Missing slug → 404. Rows use `org_id = principal.effectiveOrgId` on a Network or Investor. Other orgs 404. The client never sees `orgId`. Not CORS-open to Apex.
+- Seller `/acq` — cookie `quiver.acq.sid`, token hash SHA-256, revoke sets `revoked_at`. Not gated by `acquisition.crm`; a claimed cookie survives staff flag-off until revoke.
 - Seller PATCH allow-list — name/contact only; forbidden keys 403 before parse.
 - No file upload. No PHI fields. No guest grant reuse. No `ownerPracticeSlug`.

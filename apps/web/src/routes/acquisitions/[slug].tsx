@@ -270,6 +270,9 @@ export default function AcquisitionDealOverviewRoute() {
             Mark Closed
           </Button>
         </div>
+        <p className="text-muted-foreground text-sm">
+          Status Closed is staff-set at any stage. Entering the Close column does not flip it.
+        </p>
         <div className="flex flex-wrap items-end gap-2">
           <Field>
             <FieldLabel htmlFor="pass-reason">Pass / dead reason</FieldLabel>

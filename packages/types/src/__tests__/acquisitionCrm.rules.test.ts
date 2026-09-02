@@ -131,12 +131,26 @@ describe('acquisition deal spine rules (requirements, not persistence)', () => {
     expect(ROFR_EXERCISED_REASON).toBe('ROFR exercised')
   })
 
-  it('run-now DD may go in-progress in ROFR wait; queued may not until Due Diligence', () => {
+  it('run-now DD may go in-progress or done before the DD column; queued cannot', () => {
+    expect(
+      canProgressDdStep({
+        dealStage: 'market_participant',
+        posture: 'run_now',
+        toStatus: 'done',
+      }).ok,
+    ).toBe(true)
     expect(
       canProgressDdStep({
         dealStage: 'rofr_wait',
         posture: 'run_now',
         toStatus: 'in_progress',
+      }).ok,
+    ).toBe(true)
+    expect(
+      canProgressDdStep({
+        dealStage: 'rofr_wait',
+        posture: 'run_now',
+        toStatus: 'done',
       }).ok,
     ).toBe(true)
     expect(
@@ -158,6 +172,13 @@ describe('acquisition deal spine rules (requirements, not persistence)', () => {
         dealStage: 'due_diligence',
         posture: 'queue',
         toStatus: 'in_progress',
+      }).ok,
+    ).toBe(true)
+    expect(
+      canProgressDdStep({
+        dealStage: 'due_diligence',
+        posture: 'queue',
+        toStatus: 'done',
       }).ok,
     ).toBe(true)
   })
@@ -244,6 +265,8 @@ describe('acquisition deal spine rules (requirements, not persistence)', () => {
       children: [],
     })
     expect(next).toEqual({ ok: true, value: 'close' })
+    expect(next.ok ? next.value : '').not.toBe('closed')
+    expect(ACQUISITION_DEAL_STAGES.includes('closed' as never)).toBe(false)
   })
 
   it('None-path move-back from Due Diligence skips ROFR wait', () => {
