@@ -1,8 +1,9 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * Lock #1: deal book is scoped to a Network (or Investor) org.
- * Also adds the staff “requesting NDA” mark for the confidentiality overlay.
+ * Lock #1 follow-up for databases that already ran the spine CREATE without
+ * `org_id`. Fresh installs get the column from 0085. Expand-only: add
+ * nullable, refuse silent backfill, then tighten.
  */
 export class AcquisitionDealNetworkBook1745645100086 implements MigrationInterface {
   name = 'AcquisitionDealNetworkBook1745645100086'
@@ -18,8 +19,20 @@ export class AcquisitionDealNetworkBook1745645100086 implements MigrationInterfa
     if (Number(hasOrgId[0]?.c ?? 0) === 0) {
       await queryRunner.query(`
         ALTER TABLE \`acquisition_deal\`
-          ADD COLUMN \`org_id\` int NOT NULL,
-          ADD KEY \`IX_acquisition_deal_org_stage\` (\`org_id\`, \`stage\`, \`status\`),
+          ADD COLUMN \`org_id\` int NULL,
+          ADD KEY \`IX_acquisition_deal_org_stage\` (\`org_id\`, \`stage\`, \`status\`)
+      `)
+      const orphaned = await queryRunner.query(`
+        SELECT COUNT(*) AS c FROM \`acquisition_deal\` WHERE \`org_id\` IS NULL
+      `)
+      if (Number(orphaned[0]?.c ?? 0) > 0) {
+        throw new Error(
+          'acquisition_deal.org_id cannot be invented. Delete leftover increment-001 rows or attach them to a Network org before re-running.',
+        )
+      }
+      await queryRunner.query(`
+        ALTER TABLE \`acquisition_deal\`
+          MODIFY COLUMN \`org_id\` int NOT NULL,
           ADD CONSTRAINT \`FK_acquisition_deal_org\`
             FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`)
             ON DELETE RESTRICT ON UPDATE CASCADE

@@ -53,7 +53,16 @@ This VM has no MySQL. Traces below are from GitHub Actions only.
 
 Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path, On Hold / Passed-Dead, Exercised ROFR, Relapsed staff-set, DD posture, flag-off 404. Invite + seller allow-list PATCH did not pass on that run.
 
-This revision adds Network `org_id` scope, invite refuse at Market Participant / Screened, `ndaRequesting`, `secure: false` on the test seller cookie, staff router 401/400/missing-slug 404, seller session surviving flag-off, staff-set Closed at any stage, and run-now `done` before the DD column. Those newer cases have not been observed on a later CI run yet.
+### Run 33657111246 (commit `5b5a785`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33657111246
+- Spine file **ran**: 13 tests, **1 passed**, **12 failed**.
+- The pass was flag-off staff API **404 (not 403)**.
+- Creates returned **500**. Root cause: `AcquisitionDealNetworkBook1745645100086` was not registered in `data-source.ts`, so `org_id` never landed and inserts failed. Migration lint also failed (unregistered + `ADD COLUMN NOT NULL` without default).
+- Eight `tests/integration/**` files still fail collect on `@aws-sdk/client-kms` (pre-existing; not this slice).
+- Terraform prod validate failed talking to `registry.terraform.io` (connection reset). Test terraform passed. Not a product change.
+
+This follow-up registers 0086 and puts `org_id` / `nda_requesting` on the 0085 CREATE so a fresh migrate has the Network book. 0086 stays expand-only for databases that already ran the old 0085. The send-back HTTP cases have not been observed green on CI yet.
 
 ## Attack surface named against what was built
 

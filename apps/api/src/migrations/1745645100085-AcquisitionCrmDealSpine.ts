@@ -12,6 +12,7 @@ export class AcquisitionCrmDealSpine1745645100085 implements MigrationInterface 
       CREATE TABLE IF NOT EXISTS \`acquisition_deal\` (
         \`id\` int NOT NULL AUTO_INCREMENT,
         \`slug\` varchar(24) NOT NULL,
+        \`org_id\` int NOT NULL,
         \`codename\` varchar(80) NOT NULL,
         \`legal_name\` varchar(200) NOT NULL,
         \`dba\` varchar(200) NULL,
@@ -34,6 +35,7 @@ export class AcquisitionCrmDealSpine1745645100085 implements MigrationInterface 
         \`nda_coverage\` varchar(32) NOT NULL DEFAULT 'none',
         \`nda_signed\` varchar(8) NOT NULL DEFAULT 'no',
         \`nda_signed_on\` date NULL,
+        \`nda_requesting\` tinyint(1) NOT NULL DEFAULT 0,
         \`loi_signed\` varchar(8) NOT NULL DEFAULT 'no',
         \`loi_signed_on\` date NULL,
         \`rofr_disposition\` varchar(16) NOT NULL DEFAULT 'unknown',
@@ -50,6 +52,8 @@ export class AcquisitionCrmDealSpine1745645100085 implements MigrationInterface 
         PRIMARY KEY (\`id\`),
         UNIQUE KEY \`IX_acquisition_deal_slug\` (\`slug\`),
         KEY \`IX_acquisition_deal_stage_status\` (\`stage\`, \`status\`),
+        KEY \`IX_acquisition_deal_org_stage\` (\`org_id\`, \`stage\`, \`status\`),
+        CONSTRAINT \`FK_acquisition_deal_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
         CONSTRAINT \`FK_acquisition_deal_created_by\` FOREIGN KEY (\`created_by_user_id\`) REFERENCES \`user\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
         CONSTRAINT \`FK_acquisition_deal_stage_changed_by\` FOREIGN KEY (\`stage_changed_by_user_id\`) REFERENCES \`user\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
