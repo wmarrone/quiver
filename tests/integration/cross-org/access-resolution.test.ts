@@ -8,6 +8,7 @@ import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
 import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
+import { enableFeatureForOrg } from '../../../apps/api/src/__tests__/helpers/seedFeatureGrant'
 import { describeDb } from '../setup'
 
 const { exchangeAuthorizationCode } = vi.hoisted(() => ({
@@ -65,6 +66,8 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
       isHipaaBa: true,
     })
     await seedUser(AppDataSource, { orgId: orgA.id, email: homeEmail, isAdmin: true })
+    await enableFeatureForOrg(AppDataSource, orgA.id, 'org-admin.users.manage')
+    await enableFeatureForOrg(AppDataSource, orgB.id, 'org-admin.users.manage')
     await seedAuthDomain(AppDataSource, {
       orgId: orgA.id,
       domain: loginDomain,
@@ -137,6 +140,8 @@ describeDb('integration: cross-org access + X-Org-Context', () => {
     })
 
     await seedUser(AppDataSource, { orgId: orgA.id, email: homeEmail, isAdmin: true })
+    await enableFeatureForOrg(AppDataSource, orgA.id, 'org-admin.users.manage')
+    await enableFeatureForOrg(AppDataSource, orgC.id, 'org-admin.users.manage')
     await seedAuthDomain(AppDataSource, {
       orgId: orgA.id,
       domain: loginDomain,

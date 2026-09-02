@@ -74,6 +74,8 @@ export function createFetchForApp(
         outHeaders.set(k, v)
       }
     }
-    return new Response(st.text, { status: st.status, headers: outHeaders })
+    const status = st.status
+    const body = status === 204 || status === 205 || status === 304 ? null : st.text
+    return new Response(body, { status, headers: outHeaders })
   }
 }

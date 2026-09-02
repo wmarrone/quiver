@@ -5,7 +5,7 @@ import {
   PutSecretValueCommand,
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager'
-import { KMSClient } from '@aws-sdk/client-kms'
+import { DecryptCommand, EncryptCommand, KMSClient } from '@aws-sdk/client-kms'
 import {
   CognitoIdentityProviderClient,
   CreateIdentityProviderCommand,
@@ -37,6 +37,7 @@ import { applyIntegrationAuthEnv } from './integrationEnv'
 
 const secretsMock = mockClient(SecretsManagerClient)
 const cognitoMock = mockClient(CognitoIdentityProviderClient)
+const kmsMock = mockClient(KMSClient)
 
 export type IntegrationAppResult = {
   app: Express
@@ -99,8 +100,15 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
   applyIntegrationAuthEnv()
   secretsMock.reset()
   cognitoMock.reset()
+  kmsMock.reset()
   wireDefaultSecretsMocks()
   wireDefaultCognitoMocks()
+  kmsMock.on(EncryptCommand).callsFake((input) => ({
+    CiphertextBlob: Buffer.from(input.Plaintext as Uint8Array),
+  }))
+  kmsMock.on(DecryptCommand).callsFake((input) => ({
+    Plaintext: input.CiphertextBlob,
+  }))
 
   const region = process.env.AWS_REGION ?? 'us-east-2'
   const pool = process.env.COGNITO_USER_POOL_ID!

@@ -10,7 +10,7 @@ import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
-import { seedAuthDomain, seedOrg, seedUser } from '../seed'
+import { seedAuthDomain, seedOrg, seedPlatformAdminGrants, seedUser } from '../seed'
 import { describeDb } from '../setup'
 
 const verifyAuthDomainTxtRecord = vi.hoisted(() =>
@@ -52,6 +52,7 @@ describeDb('integration: auth-domains Cognito sync (HTTP + SDK mock)', () => {
     const loginDomain = `${generateSlug()}.plat.test`
     const platformEmail = `pa@${loginDomain}`
     await seedUser(AppDataSource, { orgId: sys.id, email: platformEmail, isAdmin: true })
+    await seedPlatformAdminGrants(AppDataSource, sys.id, sys.type)
     await seedAuthDomain(AppDataSource, {
       orgId: sys.id,
       domain: loginDomain,
@@ -109,6 +110,7 @@ describeDb('integration: auth-domains Cognito sync (HTTP + SDK mock)', () => {
     const loginDomain = `${generateSlug()}.plat2.test`
     const platformEmail = `pb@${loginDomain}`
     await seedUser(AppDataSource, { orgId: sys.id, email: platformEmail, isAdmin: true })
+    await seedPlatformAdminGrants(AppDataSource, sys.id, sys.type)
     await seedAuthDomain(AppDataSource, {
       orgId: sys.id,
       domain: loginDomain,

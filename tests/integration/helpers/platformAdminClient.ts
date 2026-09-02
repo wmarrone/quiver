@@ -7,7 +7,7 @@ import { createIntegrationApp, type IntegrationAppResult } from './createIntegra
 import { applyIntegrationAuthEnv } from './integrationEnv'
 import { loginWithMockJwtCallback } from './sessionLogin'
 import { createFetchForApp } from './supertestFetch'
-import { seedAuthDomain, seedOrg, seedUser } from '../seed'
+import { seedAuthDomain, seedOrg, seedPlatformAdminGrants, seedUser } from '../seed'
 
 export type PlatformAdminClientBundle = IntegrationAppResult & {
   client: ApiClient
@@ -30,6 +30,7 @@ export async function createLoggedInPlatformAdminClient(
   const loginDomain = `${generateSlug()}.platform-int.test`
   const platformEmail = `plat-admin@${loginDomain}`
   await seedUser(AppDataSource, { orgId: sys.id, email: platformEmail, isAdmin: true })
+  await seedPlatformAdminGrants(AppDataSource, sys.id, sys.type)
   await seedAuthDomain(AppDataSource, {
     orgId: sys.id,
     domain: loginDomain,
