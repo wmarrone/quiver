@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm'
+import { Org } from '../../../apps/api/src/entities/Org'
 import { User } from '../../../apps/api/src/entities/User'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
 
@@ -12,21 +13,25 @@ export async function seedUser(
     deactivatedAt?: Date | null
   },
 ): Promise<User> {
+  const org = await ds.getRepository(Org).findOneByOrFail({ id: p.orgId })
   const u = new User()
   u.email = p.email.trim().toLowerCase()
   u.firstName = 'Int'
   u.lastName = 'Test'
-  u.orgId = p.orgId
+  u.org = org
+  u.orgId = org.id
   u.isAdmin = p.isAdmin ?? false
   u.isProvider = false
   u.cognitoSub = p.cognitoSub ?? null
   u.deactivatedAt = p.deactivatedAt ?? null
   const saved = await ds.getRepository(User).save(u)
   const membership = new UserOrgMembership()
+  membership.user = saved
+  membership.org = org
   membership.userId = saved.id
-  membership.orgId = saved.orgId
-  membership.isAdmin = saved.isAdmin
-  membership.isProvider = saved.isProvider
+  membership.orgId = org.id
+  membership.isAdmin = p.isAdmin === true
+  membership.isProvider = false
   membership.deactivatedAt = null
   await ds.getRepository(UserOrgMembership).save(membership)
   return saved

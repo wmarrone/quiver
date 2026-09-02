@@ -103,12 +103,16 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
   kmsMock.reset()
   wireDefaultSecretsMocks()
   wireDefaultCognitoMocks()
-  kmsMock.on(EncryptCommand).callsFake((input) => ({
-    CiphertextBlob: Buffer.from(input.Plaintext as Uint8Array),
-  }))
-  kmsMock.on(DecryptCommand).callsFake((input) => ({
-    Plaintext: input.CiphertextBlob,
-  }))
+  kmsMock.on(EncryptCommand).callsFake((input) => {
+    const payload = (input as { input?: { Plaintext?: Uint8Array } }).input ?? input
+    const plain = (payload as { Plaintext?: Uint8Array }).Plaintext
+    return { CiphertextBlob: Buffer.from(plain ?? 'integration-kms') }
+  })
+  kmsMock.on(DecryptCommand).callsFake((input) => {
+    const payload = (input as { input?: { CiphertextBlob?: Uint8Array } }).input ?? input
+    const blob = (payload as { CiphertextBlob?: Uint8Array }).CiphertextBlob
+    return { Plaintext: blob ?? Buffer.from('integration-kms') }
+  })
 
   const region = process.env.AWS_REGION ?? 'us-east-2'
   const pool = process.env.COGNITO_USER_POOL_ID!
