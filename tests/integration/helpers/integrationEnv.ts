@@ -14,6 +14,7 @@ export function applyIntegrationAuthEnv(): void {
   process.env.SESSION_SECRET = '0'.repeat(32)
   /** Supertest is plain HTTP; Secure cookies never stick on the agent. */
   process.env.SESSION_COOKIE_SECURE = 'false'
+  delete process.env.SESSION_COOKIE_DOMAIN
   process.env.QUIVER_ENV = 'dev'
   process.env.APP_FIELDS_KMS_KEY_ARN =
     'arn:aws:kms:us-east-2:828078129782:key/d20e5a13-c2c2-4bb1-a1f0-a1c492fec381'

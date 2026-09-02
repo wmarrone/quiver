@@ -212,6 +212,12 @@ export async function createApp(
   const store = createTypeOrmSessionStore(dataSource)
   const sessionName = getSessionCookieName()
   const cookieDomain = getSessionCookieDomain()
+  const cookieAttrs = {
+    httpOnly: true as const,
+    sameSite: 'lax' as const,
+    path: '/',
+    secure: getSessionCookieSecure(),
+  }
   const sessionMw = session({
     name: sessionName,
     store,
@@ -222,7 +228,7 @@ export async function createApp(
     rolling: true,
     saveUninitialized: false,
     cookie: {
-      ...sessionCookieConfig,
+      ...cookieAttrs,
       maxAge: 24 * 60 * 60 * 1000,
       ...(cookieDomain != null ? { domain: cookieDomain } : {}),
     },
@@ -241,7 +247,7 @@ export async function createApp(
     rolling: true,
     saveUninitialized: false,
     cookie: {
-      ...sessionCookieConfig,
+      ...cookieAttrs,
       maxAge: getGuestSessionMaxAgeMs(),
       // Host-only: no domain attribute for guest cookies
     },
@@ -320,7 +326,7 @@ export async function createApp(
     rolling: true,
     saveUninitialized: false,
     cookie: {
-      ...sessionCookieConfig,
+      ...cookieAttrs,
       maxAge: getAcqSessionMaxAgeMs(),
     },
   }) as RequestHandler

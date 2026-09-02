@@ -25,9 +25,12 @@ function supertestMethod(agent: request.Agent, method: Method, path: string): re
 /**
  * Bridges `supertest` cookie sessions to `fetch` so {@link @quiver/api-client}'s `ApiClient` can run
  * against the same Express app with `credentials: 'include'`.
+ * Pass the same `agent` used to log in — a new agent does not share cookies.
  */
-export function createFetchForApp(app: Express): typeof fetch {
-  const agent = request.agent(app)
+export function createFetchForApp(
+  app: Express,
+  agent: request.Agent = request.agent(app),
+): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url =
       typeof input === 'string'

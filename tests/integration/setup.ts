@@ -5,6 +5,9 @@ import { assertIntegrationDbSafe } from '../../apps/api/src/__tests__/support/in
 
 export const integrationEnabled = process.env['QUIVER_INTEGRATION_DB'] === '1'
 
+process.env.SESSION_COOKIE_SECURE = 'false'
+delete process.env.SESSION_COOKIE_DOMAIN
+
 export const describeDb = integrationEnabled ? vitestDescribe : vitestDescribe.skip
 
 beforeAll(async () => {
