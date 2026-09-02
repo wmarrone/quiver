@@ -8,7 +8,7 @@
 
 HTTP is the bulk path today. A 200k-patient full walk runs 6+ hours. [ADR-0008](./0008-per-practice-parallel-ingest-execution.md) removed the global lock; it did not shrink the walk. The problem is harvesting a practice’s **full history** over HTTP, not applying watermarked updates during the day.
 
-Suno now delivers a nightly SFTP dump of the seven sampled files (patient, appointment, sale, line_item, payment, refund, adjustment). A `hearing_aid_report` is confirmed in vendor naming and is an open item — do not restructure the source map until its headers land. Two other file paths already exist and must not be collapsed into this one: UI-report Line Items / Payments uploads (different columns), and NOAH KB XML (a different vendor).
+Suno now delivers a nightly SFTP dump of the seven sampled files (patient, appointment, sale, line_item, payment, refund, adjustment). A `hearing_aid_report` is confirmed in vendor naming and headers (2026-09-01): it is hearing-aid device instances. Unique yield (sale FKs, device discard, possibly-real active/in-use flags) is too small to dual-write; the file is parked and devices stay API-only. Do not rewrite Decision 2’s dual-written three. Two other file paths already exist and must not be collapsed into this one: UI-report Line Items / Payments uploads (different columns), and NOAH KB XML (a different vendor).
 
 Collapsing “file vs API” into one precedence rule is the defect. CSV and API for patients, visits, and line items are equal-trust freshness disagreements, and dual-write is the steady state. Suno-NOAH is a measured 3.2× completeness gap against the KB export and the future HIMSA NOAH ES connection — “newer” is the wrong question there.
 
@@ -22,7 +22,7 @@ Mechanics — prefixes, the timestamp triplet, the dependency graph, identity eq
 
 ## Conditions currently unmet
 
-Regime 2 (NOAH source rank) is met (Phase 1b). Identity equality and record-stamp timestamps are **confirmed** — no mapping layer; timestamp precedence in Decision 2 stands. The rest are not:
+Regime 2 (NOAH source rank) is met (Phase 1b). Identity equality and record-stamp timestamps are **confirmed** — no mapping layer; timestamp precedence in Decision 2 stands. CSV datetime timezone is **confirmed UTC** (2026-09-01). `hearing_aid_report` headers landed and the file is parked (2026-09-01). The rest are not:
 
 - Feed path, splitter, manifest — not built.
 - Timestamp merge helper / API writers still last-writer-wins — not built.
@@ -56,7 +56,7 @@ Regime 2 (NOAH source rank) is met (Phase 1b). Identity equality and record-stam
 - Identity equality or record-stamp provenance is later disproven → successor ADR for precedence, not a mapping layer inside this one. (Confirmed 2026-08-31; not an open spike.)
 - A gap found by a human before the system, a billing reconciliation discrepancy traced to a missing file, or practice count outgrowing human noticing → rebuild a coverage detector (declared window if Suno echoes the cursor, or the API count probe for the dual-written three).
 - Zero-row answer arrives → upgrade the missing-report-type warning to a clean alarm for types that are always sent.
-- Bake shows unexplained dual-write disagreement that is not rendering skew.
+- Bake shows unexplained dual-write disagreement that is not a timezone or wire-format parse bug. CSV datetimes are UTC (2026-09-01).
 
 ## Related
 
