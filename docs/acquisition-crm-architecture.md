@@ -5,7 +5,7 @@
 
 Increment 001 is the **deal spine only**. Arrow staff in Quiver create a deal, see it on a pipeline board, open a deal overview, and advance or hold it through locked stages. Inviting the seller is optional. If invited, Apex shows the same deal in seller language. A deal can reach Close without Apex. Apex never advances a gate.
 
-The feature key is **`acquisition.crm`**. It is **default off**. Do not turn it on in production until a human says so. When the flag is off, Quiver hides the nav item and the `/acquisitions` routes render **Not found**.
+The feature key is **`acquisition.crm`**. It is **default off**. Do not turn it on in production until a human says so. When the flag is off, Quiver hides the nav item, the `/acquisitions` routes render **Not found**, and staff `/api/acquisition-deals` returns **404** (same `requireFeature` guard with `{ notFoundWhenDenied: true }` — not a third guard).
 
 ## What a deal is
 
@@ -119,7 +119,7 @@ Deal room / SharePoint / VDR / uploads; TTM / EV / multiples / volume / payors /
 
 ## Attack surface (what we actually built)
 
-- **Staff API** `/api/acquisition-deals/*` — `requireFeature(acquisition.crm)`. Ungranted callers get 403. Responses include internal notes and ROFR/LOI fields. Do not expose this router to Apex origins (CORS: staff SPA only).
+- **Staff API** `/api/acquisition-deals/*` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted callers get 404 `/problems/not-found` (still audited as `AUTHZ_FORBIDDEN`). Responses include internal notes and ROFR/LOI fields. Do not expose this router to Apex origins (CORS: staff SPA only).
 - **Seller API** `/acq/*` — cookie `quiver.acq.sid`, host-only, separate from `quiver.guest.sid` and the staff session. Claim looks up a SHA-256 token hash. Revoke sets `revoked_at`; later claim and GET return 404.
 - **Seller PATCH allow-list** — practice name, DBA, primary contact name/role/email. Forbidden keys (`stage`, `status`, `rofrDisposition`, `notes`, NDA, LOI, …) return 403 before the body is applied.
 - **No file upload.** No PHI fields. No guest-workflow grant reuse.

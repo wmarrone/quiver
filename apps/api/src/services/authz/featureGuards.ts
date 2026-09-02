@@ -29,8 +29,20 @@ async function logDenial(
   }
 }
 
+export type RequireFeatureOptions = {
+  /**
+   * When the grant is off, respond 404 so the capability is not advertised.
+   * Still `requireFeature` — not a third guard. Default remains 403.
+   */
+  notFoundWhenDenied?: boolean
+}
+
 /** Customer feature gate. Reads `granted` only — never `visible`. */
-export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): RequestHandler {
+export function requireFeature(
+  dataSource: DataSource,
+  featureKey: FeatureKey,
+  options?: RequireFeatureOptions,
+): RequestHandler {
   return async (req, res, next) => {
     const p = req.principal
     if (p == null) {
@@ -43,6 +55,10 @@ export function requireFeature(dataSource: DataSource, featureKey: FeatureKey): 
       return
     }
     await logDenial(req, p, 'AUTHZ_FORBIDDEN', `feature_gate:feature:${featureKey}`)
+    if (options?.notFoundWhenDenied === true) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'This page does not exist.')
+      return
+    }
     sendProblem(
       res,
       403,

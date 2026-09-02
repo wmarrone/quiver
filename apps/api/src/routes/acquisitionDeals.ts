@@ -6,7 +6,7 @@ import { requireFeature } from '../services/authz/featureGuards'
 export function createAcquisitionDealsRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   const c = createAcquisitionDealController(dataSource)
-  r.use(requireFeature(dataSource, 'acquisition.crm'))
+  r.use(requireFeature(dataSource, 'acquisition.crm', { notFoundWhenDenied: true }))
   r.get('/board', c.listBoard)
   r.post('/', c.create)
   r.get('/:slug', c.get)

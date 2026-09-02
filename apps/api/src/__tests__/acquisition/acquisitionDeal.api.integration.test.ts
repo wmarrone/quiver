@@ -19,7 +19,7 @@ import type { Principal } from '../../types/principal'
 import { enableFeatureForOrg } from '../helpers/seedFeatureGrant'
 import { testPrincipal } from '../testPrincipal'
 
-const run = process.env.QUIVER_INTEGRATION_DB === '1'
+const run = process.env['QUIVER_INTEGRATION_DB'] === '1'
 const describeOrSkip = run ? describe : describe.skip
 
 const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
@@ -463,18 +463,21 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     await agent.post('/acq/claim').send({ token }).expect(404)
   })
 
-  it('flag off denies staff routes (no grant)', async () => {
+  it('flag off makes staff deal routes 404, not 403', async () => {
     const org = await makePlatformOrg(`Acq Off ${generateSlug()}`, false)
     const user = await makeUser(org)
     const denied = makeStaffApp(() => staffPrincipal(user.id, org))
-    await request(denied).get('/api/acquisition-deals/board').expect(403)
-    await request(denied)
-      .post('/api/acquisition-deals')
-      .send({
-        codename: 'Nope',
-        legalName: 'Nope LLC',
-        initiationTag: 'we_initiated',
-      })
-      .expect(403)
+    const board = await request(denied).get('/api/acquisition-deals/board')
+    expect(board.status).toBe(404)
+    expect(board.status).not.toBe(403)
+    expect(board.body.type).toBe('/problems/not-found')
+    const created = await request(denied).post('/api/acquisition-deals').send({
+      codename: 'Nope',
+      legalName: 'Nope LLC',
+      initiationTag: 'we_initiated',
+    })
+    expect(created.status).toBe(404)
+    expect(created.status).not.toBe(403)
+    expect(created.body.slug).toBeUndefined()
   })
 })

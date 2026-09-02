@@ -14,7 +14,7 @@ To use it in test:
 1. Open **Feature access**.
 2. Grant `acquisition.crm` on the Platform org for `platform_admin` (and `platform_user` if those staff should see the board).
 3. Reload Quiver. **Acquisitions** appears under Financial in the operator shell.
-4. If the grant is off, `/acquisitions` shows **Not found** and the nav item is hidden.
+4. If the grant is off, `/acquisitions` shows **Not found**, the nav item is hidden, and staff `/api/acquisition-deals` returns 404 (not 403).
 
 ## Staff flow
 

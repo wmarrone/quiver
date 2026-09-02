@@ -27,28 +27,31 @@ Requirement checks, not a restatement of helpers. Recorded on this branch.
 
 - CORS: Apex origin allowed on `/acq` only; staff `/api/acquisition-deals` is SPA-only (`corsOrigin.test.ts`).
 - Operator-docs manifest includes the architecture and operations pages and stays in sync (`manifest.test.ts`).
+- `requireFeature` with `{ notFoundWhenDenied: true }` on `acquisition.crm` is 404 `/problems/not-found`, not 403 (`featureGuards.test.ts`).
 - `pnpm --filter @quiver/api typecheck` passes after building `@quiver/types`.
 
-## HTTP seam file (gated)
+## HTTP Done-when suite — CI truth
 
-`apps/api/src/__tests__/acquisition/acquisitionDeal.api.integration.test.ts` walks the Done-when list against a live MySQL (`QUIVER_INTEGRATION_DB=1`):
+File: `apps/api/src/__tests__/acquisition/acquisitionDeal.api.integration.test.ts`. Gated on `process.env['QUIVER_INTEGRATION_DB'] === '1'`. Included in `apps/api` `test:integration`.
 
-- two creates on Market Participant
-- None path vs Unknown empty list
-- Present path with two children
-- On Hold / Passed-Dead + Revisit
-- Exercised ROFR → Passed-Dead; Active refused in Due Diligence
-- Relapsed stays blocking until Notice due
-- DD posture lock
-- zero-Apex Close
-- seller PATCH 403 + revoke 404
-- flag-off 403
+The first agent VM had no MySQL. The first CI integration job that included this file **did not execute the suite**. Do not treat those seams as passed.
 
-This environment has no MySQL. The same file is included in `apps/api` `test:integration` so the CI integration job (MySQL 8.4, `QUIVER_INTEGRATION_DB=1`) runs the Done-when list. They skip when the flag is unset.
+### Run 33653159428 (commit `36d314d`, 2026-09-02)
+
+- Job: **API integration tests** — https://github.com/arrow-audiology/quiver/actions/runs/33653159428
+- Job env had `QUIVER_INTEGRATION_DB=1` and MySQL 8.4 (`quiver_integration`).
+- Vitest collected the file: `apps/api/src/__tests__/acquisition/acquisitionDeal.api.integration.test.ts (10 tests | 10 skipped)`.
+- Summary: `Test Files 8 failed | 1 skipped (9)` · `Tests 10 skipped (10)` · `tests 0ms`.
+- The eight `tests/integration/**` files failed at **collect** on `Cannot find package '@aws-sdk/client-kms'` from `tests/integration/helpers/createIntegrationApp.ts`.
+- **No Done-when HTTP case ran.** Including the old flag-off assertion (then 403). Seams are not claimed.
+
+Likely skip cause: Turbo did not list `QUIVER_INTEGRATION_DB` on `test:integration`, so the vitest process never saw `1`. Vite can also replace `process.env.QUIVER_INTEGRATION_DB` at transform time; the gate now uses bracket access.
+
+This revision lists the env on the Turbo task, uses bracket access, and adds `moduleDirectories` so `@aws-sdk/client-kms` resolves from `apps/api`. Whether that is enough is recorded from the next CI run on this branch — not from this paragraph.
 
 ## Attack surface named against what was built
 
-- Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm)`. Ungranted → 403. Not CORS-open to Apex.
+- Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Not CORS-open to Apex.
 - Seller `/acq` — cookie `quiver.acq.sid`, token hash SHA-256, revoke sets `revoked_at`.
 - Seller PATCH allow-list — name/contact only; forbidden keys 403 before parse.
 - No file upload. No PHI fields. No guest grant reuse. No `org_id` on the deal.

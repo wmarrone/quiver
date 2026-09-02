@@ -14,9 +14,9 @@ Master Apex auth is guest magic links for questionnaire packets (`quiver.guest.s
 
 I would have asked: is a dedicated cookie acceptable, or did “reuse Apex auth” mean a guest grant type bound to a deal?
 
-## 3. Flag-off: UI 404, API 403
+## 3. Flag-off: UI and staff API both 404
 
-The done-when line says routes 404. The guard tree says `requireFeature` → 403. I 404 the Quiver SPA (`notFoundWhenDenied`) and keep the API on 403 so we do not invent a third guard.
+The done-when line says routes 404. The guard tree’s default is `requireFeature` → 403. I did not invent a third guard. Staff `/api/acquisition-deals` uses the existing `requireFeature` path with `{ notFoundWhenDenied: true }`, so a missing `acquisition.crm` grant is 404 `/problems/not-found` (same audit `AUTHZ_FORBIDDEN`). The Quiver SPA already 404s the same way. Seller PATCH of forbidden keys stays 403. Revoke of a seller invite stays 404.
 
 ## 4. Ownership type and source/channel are free text
 

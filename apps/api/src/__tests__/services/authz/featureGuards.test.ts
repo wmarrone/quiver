@@ -62,10 +62,26 @@ describe('featureGuards', () => {
     expect(next).not.toHaveBeenCalled()
   })
 
+  it('requireFeature: 404 when notFoundWhenDenied and granted is false', async () => {
+    mockResolve.mockResolvedValue({
+      features: [],
+      decisions: { 'acquisition.crm': { granted: false, visible: false, reason: 'not-granted' } },
+    })
+    const m = requireFeature(ds, 'acquisition.crm', { notFoundWhenDenied: true })
+    const { res, state } = makeRes()
+    const next = vi.fn()
+    await m(makeReq(user), res, next)
+    expect(state.statusCode).toBe(404)
+    expect(state.statusCode).not.toBe(403)
+    expect(next).not.toHaveBeenCalled()
+  })
+
   it('requireFeature: 403 when granted is false', async () => {
     mockResolve.mockResolvedValue({
       features: [],
-      decisions: { 'org-admin.users.manage': { granted: false, visible: false, reason: 'not-granted' } },
+      decisions: {
+        'org-admin.users.manage': { granted: false, visible: false, reason: 'not-granted' },
+      },
     })
     const m = requireFeature(ds, 'org-admin.users.manage')
     const { res, state } = makeRes()
