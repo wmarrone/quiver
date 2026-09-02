@@ -24,6 +24,7 @@ const describeOrSkip = run ? describe : describe.skip
 
 const networkType = ORG_TYPE_BY_KEY.get('network')!.code
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const investorType = ORG_TYPE_BY_KEY.get('investor')!.code
 
 function makeStaffApp(getPrincipal: () => Principal | undefined) {
   const app = express()
@@ -429,11 +430,23 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(close.body.apexInvited).toBe(false)
     expect(close.body.stage).toBe('close')
     expect(close.body.status).toBe('active')
+    const marked = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/status`)
+      .send({ status: 'closed' })
+      .expect(200)
+    expect(marked.body.stage).toBe('close')
+    expect(marked.body.status).toBe('closed')
 
     const invited = await createDeal(staffApp, 'Seller')
-    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/apex-invite`).expect(422)
+    const tooEarlyMp = await request(staffApp)
+      .post(`/api/acquisition-deals/${invited.slug}/apex-invite`)
+      .expect(422)
+    expect(tooEarlyMp.body.code).toBe('invite_too_early')
     await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/advance`).expect(200)
-    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/apex-invite`).expect(422)
+    const tooEarlyScreened = await request(staffApp)
+      .post(`/api/acquisition-deals/${invited.slug}/apex-invite`)
+      .expect(422)
+    expect(tooEarlyScreened.body.code).toBe('invite_too_early')
     await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/advance`).expect(200)
     const invite = await request(staffApp)
       .post(`/api/acquisition-deals/${invited.slug}/apex-invite`)
@@ -446,17 +459,33 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     const agent = request.agent(sellerApp)
     const claimed = await agent.post('/acq/claim').send({ token }).expect(200)
     expect(claimed.body.chrome).toBeDefined()
-    expect(claimed.body.chrome.title).toBe('Arrow is reviewing')
+    expect(claimed.body.chrome.title).toBe('Getting acquainted')
     const leaked = sellerContainsForbiddenTerm(JSON.stringify(claimed.body))
     expect(leaked).toBeNull()
     expect(claimed.body).not.toHaveProperty('stage')
     expect(claimed.body).not.toHaveProperty('notes')
+
+    const idle = await agent.get('/acq/deal').expect(200)
+    expect(idle.body.chrome.title).toBe('Getting acquainted')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${invited.slug}`)
+      .send({ ndaRequesting: true })
+      .expect(200)
+    const asking = await agent.get('/acq/deal').expect(200)
+    expect(asking.body.chrome.title).toBe('Confidentiality')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${invited.slug}`)
+      .send({ ndaRequesting: false })
+      .expect(200)
+    const back = await agent.get('/acq/deal').expect(200)
+    expect(back.body.chrome.title).toBe('Getting acquainted')
 
     await agent.patch('/acq/deal').send({ stage: 'close' }).expect(403)
     await agent.patch('/acq/deal').send({ status: 'closed' }).expect(403)
     await agent.patch('/acq/deal').send({ rofrDisposition: 'none' }).expect(403)
     await agent.patch('/acq/deal').send({ notes: 'secret' }).expect(403)
     await agent.patch('/acq/deal').send({ loiSigned: 'yes' }).expect(403)
+    await agent.patch('/acq/deal').send({ ndaRequesting: true }).expect(403)
     const patched = await agent
       .patch('/acq/deal')
       .send({ legalName: 'Confirmed Practice', primarySellerContactName: 'Sam Seller' })
@@ -464,7 +493,7 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(patched.body.legalName).toBe('Confirmed Practice')
     expect(patched.body.nextSentence).toContain('Arrow will review')
     const after = await request(staffApp).get(`/api/acquisition-deals/${invited.slug}`).expect(200)
-    expect(after.body.stage).toBe('market_participant')
+    expect(after.body.stage).toBe('lead_target')
     expect(after.body.legalName).toBe('Confirmed Practice')
 
     await request(staffApp)
@@ -520,5 +549,43 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
         initiationTag: 'we_initiated',
       })
       .expect(404)
+
+    const group = await makeBookOrg(`Acq Group ${generateSlug()}`, true, {
+      type: networkType,
+      isPracticeGroup: true,
+    })
+    const groupUser = await makeUser(group)
+    const groupApp = makeStaffApp(() => staffPrincipal(groupUser.id, group))
+    await request(groupApp).get('/api/acquisition-deals/board').expect(404)
+    await request(groupApp)
+      .post('/api/acquisition-deals')
+      .send({
+        codename: 'Group book',
+        legalName: 'No',
+        initiationTag: 'we_initiated',
+      })
+      .expect(404)
+
+    const investor = await makeBookOrg(`Acq Investor ${generateSlug()}`, true, {
+      type: investorType,
+    })
+    const investorUser = await makeUser(investor)
+    const investorApp = makeStaffApp(() => staffPrincipal(investorUser.id, investor))
+    const investorDeal = await request(investorApp)
+      .post('/api/acquisition-deals')
+      .send({
+        codename: 'Investor book',
+        legalName: 'Inv LLC',
+        initiationTag: 'we_initiated',
+      })
+      .expect(201)
+    expect(investorDeal.body).not.toHaveProperty('orgId')
+    const investorBoard = await request(investorApp).get('/api/acquisition-deals/board').expect(200)
+    const investorSlugs = (investorBoard.body.columns as { cards: { slug: string }[] }[]).flatMap(
+      (c) => c.cards.map((card) => card.slug),
+    )
+    expect(investorSlugs).toContain(investorDeal.body.slug)
+    expect(investorSlugs).not.toContain(created.slug)
+    await request(staffApp).get(`/api/acquisition-deals/${investorDeal.body.slug}`).expect(404)
   })
 })
