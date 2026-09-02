@@ -2,6 +2,7 @@ import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
   BadgeCheck,
   BookOpen,
+  Briefcase,
   Building2,
   Calendar,
   ClipboardList,
@@ -242,6 +243,12 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Guest workflows',
     url: '/workflows',
     icon: <ClipboardList className="size-4" />,
+  },
+  'acquisition.crm': {
+    title: 'Acquisitions',
+    url: '/acquisitions',
+    icon: <Briefcase className="size-4" />,
+    matchEnd: true,
   },
 }
 

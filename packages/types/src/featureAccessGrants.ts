@@ -12,6 +12,7 @@ export type OrgFeatureGrantRow = {
 /**
  * Per-cell grant at org create / apply-template time.
  * `bullseye.simulator` always follows the type template (stays platform).
+ * `acquisition.crm` always follows the type template (default off).
  * Admin-family keys follow the template. Other families can be forced off by a wizard preset.
  */
 export function grantEnabledFromTemplate(
@@ -21,7 +22,7 @@ export function grantEnabledFromTemplate(
   families: AccessFamilies | null,
 ): boolean {
   const fromTemplate = defaultFeatureEnabled(role, feature, orgType)
-  if (feature === 'bullseye.simulator') {
+  if (feature === 'bullseye.simulator' || feature === 'acquisition.crm') {
     return fromTemplate
   }
   if (families == null) {
@@ -56,11 +57,11 @@ export function buildOrgGrantRows(
   return out
 }
 
-/** Platform operators hold every catalog key as a real grant. */
+/** Platform operators hold every catalog key as a real grant, except default-off keys. */
 export function buildPlatformAdminGrantRows(): readonly OrgFeatureGrantRow[] {
   return FEATURE_KEYS.map((featureKey) => ({
     roleKey: 'platform_admin' as const,
     featureKey,
-    enabled: true,
+    enabled: featureKey !== 'acquisition.crm',
   }))
 }

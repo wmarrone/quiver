@@ -1,0 +1,91 @@
+# FEAT-36 increment 001 — decision ledger
+
+Least-confident first. These are silent choices, not product inventions dressed as requirements.
+
+## 1. Deals have no `org_id` and no practice owner
+
+The spec says deals are Arrow corporate records, not practice-owned, and not columns on the operational org table. I did **not** attach deals to the Platform org either. Access is the `acquisition.crm` grant: anyone with the flag sees the whole book.
+
+I would have asked: if two Platform-like orgs ever exist, is the book still global?
+
+## 2. Seller auth is a new cookie, not the guest questionnaire plane
+
+Master Apex auth is guest magic links for questionnaire packets (`quiver.guest.sid`, `/guest`). Reusing that grant table would mix sellers into INFRA-40. I reused the **token-hash + claim-cookie** pattern only: table `acquisition_deal_invite`, cookie `quiver.acq.sid`, router `/acq`. CORS for `/acq` uses the same Apex origins as `/guest`.
+
+I would have asked: is a dedicated cookie acceptable, or did “reuse Apex auth” mean a guest grant type bound to a deal?
+
+## 3. Flag-off: UI 404, API 403
+
+The done-when line says routes 404. The guard tree says `requireFeature` → 403. I 404 the Quiver SPA (`notFoundWhenDenied`) and keep the API on 403 so we do not invent a third guard.
+
+## 4. Ownership type and source/channel are free text
+
+No catalogs were specified. I stored optional strings and did not invent enums.
+
+## 5. Deal owner is a display name, not a user picker
+
+Smaller than coupling the CRM to the staff directory. `ownerName` is free text.
+
+## 6. Invite does not send email
+
+Staff get a URL to copy. No SES template for this increment.
+
+## 7. No auto-Relapsed sweeper
+
+Window running is already blocking. Relapsed is a staff-set status. The clock does not flip itself.
+
+## 8. Present + zero children cannot leave ROFR wait
+
+“Every child is clear” would be vacuously true on an empty list. That would let Present skip. I require at least one child, all Waived.
+
+## 9. None-path move-back skips ROFR wait
+
+Forward None never sits in ROFR wait. Backward from Due Diligence with disposition None returns to Qualified / pre-LOI, not ROFR wait.
+
+## 10. Closed status is staff-set
+
+Entering the Close column does not flip status to Closed. I did not invent an auto-close.
+
+## 11. Confidentiality overlay
+
+When NDA coverage is Deal or Broker umbrella and NDA signed is not Yes, Getting acquainted becomes Confidentiality. That is a guess at “when we are asking or waiting.”
+
+## 12. Invite allowed at any stage
+
+Early stages show wait chrome on Apex (“Arrow is reviewing”) instead of blocking invite.
+
+## 13. Passed-Dead reason is free text except ROFR exercised
+
+No reason catalog was specified. Exercised ROFR writes the fixed string `ROFR exercised`.
+
+## 14. No `req.audit.log` on seller claim
+
+Seller claim has no staff principal. Staff mutations log deal slug + action only (no names, emails, or notes in `details`). No PHI exists to log.
+
+## 15. One book, no owner-only filter
+
+All staff with the flag see all deals. I would have asked if that is too open for increment 001.
+
+## 16. Family overlays and platform-admin rematerialize cannot turn the flag on
+
+`acquisition.crm` is omitted from wizard family overlays (same pattern as `bullseye.simulator`). `buildPlatformAdminGrantRows` leaves it disabled so a later `platformAdminAllFeatures` rematerialize cannot unflag production.
+
+## 17. Audit `resourceId` is 0; slug lives in `details`
+
+The audit writer takes a numeric `resourceId`. Deals are addressed by slug. I stored `0` plus `{ dealSlug }` (and stage/status when relevant). No names, emails, or notes.
+
+## 18. Overview create form is thin
+
+Create asks for codename, legal name, Lead/Target, owner, location count. Other identity fields are stored and shown on the overview; they can be PATCHed. I did not invent extra create catalogs.
+
+## Product holes I did not fill
+
+- Ownership-type catalog
+- Source/channel catalog
+- Passed-Dead reason catalog
+- Whether Closed should auto-set on the Close column
+- Email delivery of the magic link
+- Automatic Relapsed when close-by passes
+- Whether Market Participant / Screened should refuse invite
+- Integration / “Joining Arrow”
+- Deal room / files / TTM / EV / people

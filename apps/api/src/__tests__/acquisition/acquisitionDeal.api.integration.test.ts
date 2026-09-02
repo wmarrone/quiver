@@ -1,0 +1,476 @@
+import express from 'express'
+import session from 'express-session'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import request from 'supertest'
+import {
+  generateSlug,
+  ORG_TYPE_BY_KEY,
+  roleKeysForUser,
+  sellerContainsForbiddenTerm,
+} from '@quiver/types'
+import { AppDataSource } from '../../db/data-source'
+import { Org } from '../../entities/Org'
+import { User } from '../../entities/User'
+import { createAuditContextMiddleware } from '../../middleware/auditContext'
+import { createAcquisitionDealsRouter } from '../../routes/acquisitionDeals'
+import { createAcquisitionSellerRouter } from '../../routes/acquisitionSeller'
+import { sessionCookieConfig } from '../../app'
+import type { Principal } from '../../types/principal'
+import { enableFeatureForOrg } from '../helpers/seedFeatureGrant'
+import { testPrincipal } from '../testPrincipal'
+
+const run = process.env.QUIVER_INTEGRATION_DB === '1'
+const describeOrSkip = run ? describe : describe.skip
+
+const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
+
+function makeStaffApp(getPrincipal: () => Principal | undefined) {
+  const app = express()
+  app.use(express.json())
+  app.use(createAuditContextMiddleware(AppDataSource))
+  app.use((req, _res, next) => {
+    const p = getPrincipal()
+    if (p != null) {
+      ;(req as express.Request & { principal?: Principal }).principal = p
+    }
+    next()
+  })
+  app.use('/api/acquisition-deals', createAcquisitionDealsRouter(AppDataSource))
+  return app
+}
+
+function makeSellerApp() {
+  const app = express()
+  app.use(express.json())
+  app.use(
+    session({
+      name: 'quiver.acq.sid',
+      secret: 'test-session-secret-at-least-32-chars!!',
+      resave: false,
+      saveUninitialized: false,
+      cookie: { ...sessionCookieConfig, maxAge: 60_000 },
+    }),
+  )
+  app.use('/acq', createAcquisitionSellerRouter(AppDataSource))
+  return app
+}
+
+function staffPrincipal(userId: number, org: Org): Principal {
+  return testPrincipal({
+    userId,
+    orgId: org.id,
+    orgSlug: org.slug,
+    isAdmin: true,
+    roleKeys: roleKeysForUser(org.type, true, false),
+    orgType: org.type,
+    effectiveOrgId: org.id,
+    effectiveOrgSlug: org.slug,
+    effectiveOrgType: org.type,
+  })
+}
+
+async function makePlatformOrg(name: string, grant: boolean): Promise<Org> {
+  const o = new Org()
+  o.name = name
+  o.type = platformType
+  o.isHipaaCe = false
+  o.deactivatedAt = null
+  const saved = await AppDataSource.getRepository(Org).save(o)
+  if (grant) {
+    await enableFeatureForOrg(AppDataSource, saved.id, 'acquisition.crm')
+  }
+  return saved
+}
+
+async function makeUser(org: Org): Promise<User> {
+  const u = new User()
+  u.slug = generateSlug()
+  u.email = `acq-${generateSlug()}@example.com`
+  u.firstName = 'Arrow'
+  u.lastName = 'Staff'
+  u.orgId = org.id
+  u.isAdmin = true
+  u.isProvider = false
+  u.cognitoSub = null
+  u.deactivatedAt = null
+  u.lastLoginAt = null
+  return AppDataSource.getRepository(User).save(u)
+}
+
+async function createDeal(
+  app: express.Express,
+  suffix: string,
+): Promise<{ slug: string; body: Record<string, unknown> }> {
+  const res = await request(app)
+    .post('/api/acquisition-deals')
+    .send({
+      codename: `Codename ${suffix}`,
+      legalName: `Legal ${suffix}`,
+      initiationTag: 'they_initiated',
+      ownerName: 'Pat Owner',
+      locationCount: 2,
+      states: ['OH'],
+    })
+    .expect(201)
+  return { slug: res.body.slug as string, body: res.body as Record<string, unknown> }
+}
+
+async function advanceTo(
+  app: express.Express,
+  slug: string,
+  target: string,
+  prep?: (stage: string) => Promise<void>,
+): Promise<request.Response> {
+  let last = await request(app).get(`/api/acquisition-deals/${slug}`).expect(200)
+  while (last.body.stage !== target) {
+    if (prep != null) await prep(last.body.stage as string)
+    last = await request(app).post(`/api/acquisition-deals/${slug}/advance`).expect(200)
+  }
+  return last
+}
+
+describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
+  let principal: Principal | undefined
+  let staffApp: express.Express
+  let sellerApp: express.Express
+
+  beforeAll(async () => {
+    await AppDataSource.initialize()
+    await AppDataSource.runMigrations()
+    const org = await makePlatformOrg(`Acq CRM ${generateSlug()}`, true)
+    const user = await makeUser(org)
+    principal = staffPrincipal(user.id, org)
+    staffApp = makeStaffApp(() => principal)
+    sellerApp = makeSellerApp()
+  })
+
+  afterAll(async () => {
+    if (AppDataSource.isInitialized) {
+      await AppDataSource.destroy()
+    }
+  })
+
+  it('creates two deals on Market Participant / Active and seeds two DD steps', async () => {
+    const a = await createDeal(staffApp, 'A')
+    const b = await createDeal(staffApp, 'B')
+    expect(a.body.stage).toBe('market_participant')
+    expect(a.body.status).toBe('active')
+    expect(a.body.rofrDisposition).toBe('unknown')
+    expect(a.body.apexInvited).toBe(false)
+    expect(Array.isArray(a.body.ddSteps)).toBe(true)
+    expect((a.body.ddSteps as { title: string; posture: string }[]).map((s) => s.title)).toEqual([
+      'Confirm identity / contacts',
+      'Engage legal / accounting',
+    ])
+    expect((a.body.ddSteps as { posture: string }[])[0]?.posture).toBe('run_now')
+    expect((a.body.ddSteps as { posture: string }[])[1]?.posture).toBe('queue')
+    expect(a.body).not.toHaveProperty('ownerPracticeSlug')
+    expect(a.body).not.toHaveProperty('orgId')
+
+    const board = await request(staffApp).get('/api/acquisition-deals/board').expect(200)
+    const mp = board.body.columns.find((c: { stage: string }) => c.stage === 'market_participant')
+    const slugs = (mp.cards as { slug: string }[]).map((c) => c.slug)
+    expect(slugs).toEqual(expect.arrayContaining([a.slug, b.slug]))
+    expect(board.body.columns.map((c: { stage: string }) => c.stage)).toEqual([
+      'market_participant',
+      'screened',
+      'lead_target',
+      'qualified_pre_loi',
+      'rofr_wait',
+      'due_diligence',
+      'close',
+    ])
+    expect(JSON.stringify(board.body).toLowerCase()).not.toContain('purgatory')
+  })
+
+  it('None path skips ROFR wait; Unknown with zero children cannot skip to DD', async () => {
+    const { slug } = await createDeal(staffApp, 'None')
+    await advanceTo(staffApp, slug, 'qualified_pre_loi')
+
+    await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(422)
+
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ loiSigned: 'yes', loiSignedOn: '2026-09-01' })
+      .expect(200)
+
+    const unknownAdvance = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/advance`)
+      .expect(200)
+    expect(unknownAdvance.body.stage).toBe('rofr_wait')
+
+    await request(staffApp).post(`/api/acquisition-deals/${slug}/move-back`).expect(200)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ rofrDisposition: 'none' })
+      .expect(200)
+    const noneAdvance = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/advance`)
+      .expect(200)
+    expect(noneAdvance.body.stage).toBe('due_diligence')
+    expect(noneAdvance.body.slug).toBe(slug)
+
+    const closed = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/advance`)
+      .expect(200)
+    expect(closed.body.stage).toBe('close')
+    expect(closed.body.slug).toBe(slug)
+  })
+
+  it('Present path stays in ROFR wait until both children are Waived, then DD → Close', async () => {
+    const { slug } = await createDeal(staffApp, 'Present')
+    await advanceTo(staffApp, slug, 'qualified_pre_loi')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ loiSigned: 'yes', loiSignedOn: '2026-09-01' })
+      .expect(200)
+    const first = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/rofrs`)
+      .send({ holder: 'Bank One', trigger: 'loan' })
+      .expect(201)
+    expect(first.body.rofrDisposition).toBe('present')
+    const second = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/rofrs`)
+      .send({ holder: 'Supplier Co', trigger: 'supply' })
+      .expect(201)
+    const rofrs = second.body.rofrs as { slug: string; status: string }[]
+    expect(rofrs).toHaveLength(2)
+
+    const toWait = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/advance`)
+      .expect(200)
+    expect(toWait.body.stage).toBe('rofr_wait')
+    await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(422)
+
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrs[0]!.slug}`)
+      .send({ status: 'waived' })
+      .expect(200)
+    await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(422)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrs[1]!.slug}`)
+      .send({ status: 'waived' })
+      .expect(200)
+    const toDd = await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(200)
+    expect(toDd.body.stage).toBe('due_diligence')
+    const toClose = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/advance`)
+      .expect(200)
+    expect(toClose.body.stage).toBe('close')
+    expect(toClose.body.slug).toBe(slug)
+  })
+
+  it('On Hold does not change the column; Passed-Dead + revisit stays on the same stage', async () => {
+    const { slug } = await createDeal(staffApp, 'Hold')
+    await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(200)
+    const held = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/status`)
+      .send({ status: 'on_hold' })
+      .expect(200)
+    expect(held.body.status).toBe('on_hold')
+    expect(held.body.stage).toBe('screened')
+
+    const dead = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/status`)
+      .send({ status: 'passed_dead', reason: 'Not a fit', revisit: true })
+      .expect(200)
+    expect(dead.body.status).toBe('passed_dead')
+    expect(dead.body.passedDeadReason).toBe('Not a fit')
+    expect(dead.body.revisit).toBe(true)
+    expect(dead.body.stage).toBe('screened')
+  })
+
+  it('exercising a ROFR sets Passed-Dead and refuses Active in DD or Close', async () => {
+    const { slug } = await createDeal(staffApp, 'Ex')
+    const added = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/rofrs`)
+      .send({ holder: 'Lender', trigger: 'loan' })
+      .expect(201)
+    const rofrSlug = added.body.rofrs[0].slug as string
+    const exercised = await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrSlug}`)
+      .send({ status: 'exercised' })
+      .expect(200)
+    expect(exercised.body.status).toBe('passed_dead')
+    expect(exercised.body.passedDeadReason).toBe('ROFR exercised')
+
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ loiSigned: 'yes', loiSignedOn: '2026-09-01', rofrDisposition: 'present' })
+    await advanceTo(staffApp, slug, 'rofr_wait')
+    await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/status`)
+      .send({ status: 'active' })
+      .expect(200)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrSlug}`)
+      .send({ status: 'waived' })
+      .expect(200)
+    // re-exercise then try to force DD
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrSlug}`)
+      .send({ status: 'exercised' })
+      .expect(200)
+    await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(422)
+
+    const { slug: ddSlug } = await createDeal(staffApp, 'ExDd')
+    const addedDd = await request(staffApp)
+      .post(`/api/acquisition-deals/${ddSlug}/rofrs`)
+      .send({ holder: 'Lender 2', trigger: 'loan' })
+      .expect(201)
+    const ddRofr = addedDd.body.rofrs[0].slug as string
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${ddSlug}`)
+      .send({ loiSigned: 'yes', loiSignedOn: '2026-09-01' })
+      .expect(200)
+    await advanceTo(staffApp, ddSlug, 'rofr_wait')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${ddSlug}/rofrs/${ddRofr}`)
+      .send({ status: 'waived' })
+      .expect(200)
+    const inDd = await request(staffApp)
+      .post(`/api/acquisition-deals/${ddSlug}/advance`)
+      .expect(200)
+    expect(inDd.body.stage).toBe('due_diligence')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${ddSlug}/rofrs/${ddRofr}`)
+      .send({ status: 'exercised' })
+      .expect(200)
+    await request(staffApp)
+      .post(`/api/acquisition-deals/${ddSlug}/status`)
+      .send({ status: 'active' })
+      .expect(422)
+  })
+
+  it('cannot set disposition None while a ROFR child exists', async () => {
+    const { slug } = await createDeal(staffApp, 'NoneKids')
+    await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/rofrs`)
+      .send({ holder: 'Bank', trigger: 'loan' })
+      .expect(201)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ rofrDisposition: 'none' })
+      .expect(422)
+  })
+
+  it('Relapsed stays blocking until staff sets Notice due again', async () => {
+    const { slug } = await createDeal(staffApp, 'Rel')
+    const added = await request(staffApp)
+      .post(`/api/acquisition-deals/${slug}/rofrs`)
+      .send({ holder: 'Holder', trigger: 'other' })
+      .expect(201)
+    const rofrSlug = added.body.rofrs[0].slug as string
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrSlug}`)
+      .send({ status: 'relapsed' })
+      .expect(200)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrSlug}`)
+      .send({ status: 'waived' })
+      .expect(422)
+    const reset = await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/rofrs/${rofrSlug}`)
+      .send({ status: 'notice_due', noticeOn: '2026-10-01' })
+      .expect(200)
+    expect(reset.body.rofrs[0].status).toBe('notice_due')
+    expect(reset.body.rofrs[0].blocking).toBe(true)
+  })
+
+  it('run-now DD can go in-progress in ROFR wait; queued cannot until Due Diligence', async () => {
+    const { slug } = await createDeal(staffApp, 'DD')
+    await advanceTo(staffApp, slug, 'qualified_pre_loi')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ loiSigned: 'yes', loiSignedOn: '2026-09-01' })
+      .expect(200)
+    const wait = await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(200)
+    expect(wait.body.stage).toBe('rofr_wait')
+    const runNow = wait.body.ddSteps.find((s: { posture: string }) => s.posture === 'run_now')
+    const queued = wait.body.ddSteps.find((s: { posture: string }) => s.posture === 'queue')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/dd-steps/${runNow.slug}`)
+      .send({ status: 'in_progress' })
+      .expect(200)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/dd-steps/${queued.slug}`)
+      .send({ status: 'in_progress' })
+      .expect(422)
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ rofrDisposition: 'none' })
+      .expect(200)
+    const dd = await request(staffApp).post(`/api/acquisition-deals/${slug}/advance`).expect(200)
+    expect(dd.body.stage).toBe('due_diligence')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}/dd-steps/${queued.slug}`)
+      .send({ status: 'in_progress' })
+      .expect(200)
+  })
+
+  it('never-invited deal still reaches Close; invite is one-deal scoped and revoke kills access', async () => {
+    const { slug } = await createDeal(staffApp, 'ZeroApex')
+    await advanceTo(staffApp, slug, 'qualified_pre_loi')
+    await request(staffApp)
+      .patch(`/api/acquisition-deals/${slug}`)
+      .send({ loiSigned: 'yes', loiSignedOn: '2026-09-01', rofrDisposition: 'none' })
+      .expect(200)
+    const close = await advanceTo(staffApp, slug, 'close')
+    expect(close.body.apexInvited).toBe(false)
+    expect(close.body.stage).toBe('close')
+
+    const invited = await createDeal(staffApp, 'Seller')
+    const invite = await request(staffApp)
+      .post(`/api/acquisition-deals/${invited.slug}/apex-invite`)
+      .expect(201)
+    expect(invite.body.inviteUrl).toContain('/s/')
+    expect(invite.body.inviteUrl).not.toMatch(/rofr|purgatory|qualified|market-participant/i)
+    const token = new URL(invite.body.inviteUrl as string).searchParams.get('t')
+    expect(token).toBeTruthy()
+
+    const agent = request.agent(sellerApp)
+    const claimed = await agent.post('/acq/claim').send({ token }).expect(200)
+    expect(claimed.body.chrome).toBeDefined()
+    expect(claimed.body.chrome.title).toBe('Arrow is reviewing')
+    const leaked = sellerContainsForbiddenTerm(JSON.stringify(claimed.body))
+    expect(leaked).toBeNull()
+    expect(claimed.body).not.toHaveProperty('stage')
+    expect(claimed.body).not.toHaveProperty('notes')
+
+    await agent.patch('/acq/deal').send({ stage: 'close' }).expect(403)
+    await agent.patch('/acq/deal').send({ status: 'closed' }).expect(403)
+    await agent.patch('/acq/deal').send({ rofrDisposition: 'none' }).expect(403)
+    await agent.patch('/acq/deal').send({ notes: 'secret' }).expect(403)
+    await agent.patch('/acq/deal').send({ loiSigned: 'yes' }).expect(403)
+    const patched = await agent
+      .patch('/acq/deal')
+      .send({ legalName: 'Confirmed Practice', primarySellerContactName: 'Sam Seller' })
+      .expect(200)
+    expect(patched.body.legalName).toBe('Confirmed Practice')
+    expect(patched.body.nextSentence).toContain('Arrow will review')
+    const after = await request(staffApp).get(`/api/acquisition-deals/${invited.slug}`).expect(200)
+    expect(after.body.stage).toBe('market_participant')
+    expect(after.body.legalName).toBe('Confirmed Practice')
+
+    await request(staffApp)
+      .post(`/api/acquisition-deals/${invited.slug}/apex-invite/revoke`)
+      .expect(200)
+    await agent.get('/acq/deal').expect(404)
+    await agent.post('/acq/claim').send({ token }).expect(404)
+  })
+
+  it('flag off denies staff routes (no grant)', async () => {
+    const org = await makePlatformOrg(`Acq Off ${generateSlug()}`, false)
+    const user = await makeUser(org)
+    const denied = makeStaffApp(() => staffPrincipal(user.id, org))
+    await request(denied).get('/api/acquisition-deals/board').expect(403)
+    await request(denied)
+      .post('/api/acquisition-deals')
+      .send({
+        codename: 'Nope',
+        legalName: 'Nope LLC',
+        initiationTag: 'we_initiated',
+      })
+      .expect(403)
+  })
+})

@@ -25,4 +25,12 @@ describe('isCorsOriginAllowed', () => {
     expect(isCorsOriginAllowed('https://care.example.com', '/guest/claim')).toBe(true)
     expect(isCorsOriginAllowed('https://app.example.com', '/guest/packet')).toBe(false)
   })
+
+  it('allows Apex origin on /acq seller routes only', () => {
+    process.env.SPA_BASE_URL = 'https://app.example.com'
+    process.env.GUEST_APP_ORIGINS = 'https://care.example.com,https://apex.example.com'
+    expect(isCorsOriginAllowed('https://apex.example.com', '/acq/claim')).toBe(true)
+    expect(isCorsOriginAllowed('https://apex.example.com', '/api/acquisition-deals')).toBe(false)
+    expect(isCorsOriginAllowed('https://app.example.com', '/acq/deal')).toBe(false)
+  })
 })

@@ -86,6 +86,7 @@ export function defaultAccessFamiliesForScenario(
 /**
  * Family overlay used when materializing a per-org checklist.
  * `bullseye.simulator` is omitted (always follows the type template).
+ * `acquisition.crm` is omitted (default off; never flipped on by a family preset).
  * `org-admin.locations.manage` follows the operational family.
  */
 export function featureOverridesForAccessFamilies(
@@ -93,10 +94,11 @@ export function featureOverridesForAccessFamilies(
 ): readonly { featureKey: FeatureKey; enabled: boolean }[] {
   const out: { featureKey: FeatureKey; enabled: boolean }[] = []
   for (const key of FEATURE_KEYS) {
-    if (key === 'bullseye.simulator') {
+    if (key === 'bullseye.simulator' || key === 'acquisition.crm') {
       continue
     }
-    const family = key === 'org-admin.locations.manage' ? 'operational' : accessFamilyForFeature(key)
+    const family =
+      key === 'org-admin.locations.manage' ? 'operational' : accessFamilyForFeature(key)
     if (family === 'admin') {
       continue
     }

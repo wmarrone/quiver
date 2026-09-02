@@ -302,6 +302,16 @@ export function getGuestSessionCookieName(): string {
   return process.env.GUEST_SESSION_COOKIE_NAME ?? 'quiver.guest.sid'
 }
 
+/** One-deal seller cookie. Not the guest questionnaire plane and not the staff session. */
+export function getAcqSessionCookieName(): string {
+  return process.env.ACQ_SESSION_COOKIE_NAME ?? 'quiver.acq.sid'
+}
+
+export function getAcqSessionMaxAgeMs(): number {
+  const n = parseInt(process.env.ACQ_SESSION_MAX_AGE_MS ?? String(30 * 60 * 1000), 10)
+  return Number.isFinite(n) && n > 0 ? n : 30 * 60 * 1000
+}
+
 export function getGuestSessionMaxAgeMs(): number {
   const n = parseInt(process.env.GUEST_SESSION_MAX_AGE_MS ?? String(30 * 60 * 1000), 10)
   return Number.isFinite(n) && n > 0 ? n : 30 * 60 * 1000
@@ -334,7 +344,7 @@ export function getSesIdentityArn(): string | null {
 export function isCorsOriginAllowed(origin: string | undefined, path: string): boolean {
   if (origin == null || origin.length === 0) return false
   const normalized = origin.replace(/\/$/, '')
-  if (path.startsWith('/guest')) {
+  if (path.startsWith('/guest') || path.startsWith('/acq')) {
     return getGuestAppOrigins().includes(normalized)
   }
   if (path.startsWith('/api') || path.startsWith('/auth')) {

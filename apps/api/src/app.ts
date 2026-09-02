@@ -23,10 +23,14 @@ import {
   getSessionCookieSecure,
   getGuestSessionCookieName,
   getGuestSessionMaxAgeMs,
+  getAcqSessionCookieName,
+  getAcqSessionMaxAgeMs,
   isCorsOriginAllowed,
 } from './config/env'
 import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createGuestRouter } from './routes/guest'
+import { createAcquisitionDealsRouter } from './routes/acquisitionDeals'
+import { createAcquisitionSellerRouter } from './routes/acquisitionSeller'
 import { createWorkflowsRouter } from './routes/workflows'
 import { createQuestionnairesRouter } from './routes/questionnaires'
 import { createLocationsRouter } from './routes/locations'
@@ -304,6 +308,22 @@ export async function createApp(
   app.use(healthRouter)
   app.use('/auth', createAuthRouter(authDeps))
   app.use('/guest', guestSessionMw, createGuestRouter(dataSource))
+
+  const acqSessionName = getAcqSessionCookieName()
+  const acqSessionMw = session({
+    name: acqSessionName,
+    store,
+    secret: sessionSecret,
+    resave: false,
+    rolling: true,
+    saveUninitialized: false,
+    cookie: {
+      ...sessionCookieConfig,
+      maxAge: getAcqSessionMaxAgeMs(),
+    },
+  }) as RequestHandler
+  app.use('/api/acquisition-deals', createAcquisitionDealsRouter(dataSource))
+  app.use('/acq', acqSessionMw, createAcquisitionSellerRouter(dataSource))
 
   return { app }
 }

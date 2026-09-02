@@ -26,6 +26,7 @@ import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { CheckIcon } from 'lucide-react'
 import { GuestVerifyForm } from './GuestVerifyForm'
 import { guestApi } from './guestApi'
+import { SellerClaimPage, SellerHomePage } from './SellerDeal'
 
 function statusBadgeVariant(status: string): 'success' | 'info' | 'outline' | 'secondary' {
   if (status === 'submitted' || status === 'completed') return 'success'
@@ -384,6 +385,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
+      <Route path="/s/:inviteSlug" element={<SellerClaimPage />} />
+      <Route path="/s/:inviteSlug/home" element={<SellerHomePage />} />
       <Route path="/g/:assignmentSlug" element={<ClaimPage />} />
       <Route path="/g/:assignmentSlug/packet" element={<PacketPage />} />
       <Route path="/g/:assignmentSlug/items/:itemId" element={<ItemPage />} />

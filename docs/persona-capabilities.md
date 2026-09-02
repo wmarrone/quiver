@@ -50,19 +50,19 @@
 
 ## The personas at a glance
 
-| Persona                                                 | Who they are                        | Headline capabilities                                                                        |
-| ------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
-| **Patient** (`p:Patient`)                               | Receives hearing care               | Guest intake & questionnaires (Arrow Care), verified access to their own forms               |
-| **Hearing Care Provider** (`p:HCP` → `p:AUD` / `p:HIS`) | Clinical staff at the point of care | Clinical Data Review, Bullseye REM fit scoring, Arrow Speech Index, unified patient chart    |
-| **Patient Care Coordinator** (`p:PCC`)                  | Front office                        | Clinical Data Review, patient/visit/invoice search, guest workflow packets                   |
-| **Regional Manager** (`p:Manager`)                      | Oversees multiple clinics           | Everything a provider/PCC sees plus user & location management (can be unit-scoped) |
-| **Back-office Finance** (`p:Finance`)                   | Billing & reconciliation            | Billing/payments ingest & review, fee mappings, financial dashboards, Sage export            |
-| **Executive / Owner** (`p:Exec`)                        | Cross-clinic strategy & M&A         | Portfolio dashboards, Value Creation Plans                                                   |
-| **Investor** (`p:Investor`)                             | View-only stakeholder               | Read-only portfolio & financial rollups — **no PHI/clinical access**                         |
-| **Acquisition / Integration** (`p:Integrator`)          | Onboards acquired practices         | EHR/NOAH ingest, org graph modeling, billing backfill, data-fidelity tooling                 |
-| **Operations Support** (`p:OpsSupport`)                 | Facilities & assets                 | Facilities (lease/ownership/maintenance) and equipment/calibration management                |
-| **Human Resources** (`p:HR`)                            | People operations                   | User/membership management across orgs (via org-admin tooling)                               |
-| **System Administrator** (`p:SysAdmin`)                 | Platform operator (Tech Core)       | Org graph, identity/auth, feature access, EHR connections, impersonation, audit              |
+| Persona                                                 | Who they are                        | Headline capabilities                                                                     |
+| ------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Patient** (`p:Patient`)                               | Receives hearing care               | Guest intake & questionnaires (Arrow Care), verified access to their own forms            |
+| **Hearing Care Provider** (`p:HCP` → `p:AUD` / `p:HIS`) | Clinical staff at the point of care | Clinical Data Review, Bullseye REM fit scoring, Arrow Speech Index, unified patient chart |
+| **Patient Care Coordinator** (`p:PCC`)                  | Front office                        | Clinical Data Review, patient/visit/invoice search, guest workflow packets                |
+| **Regional Manager** (`p:Manager`)                      | Oversees multiple clinics           | Everything a provider/PCC sees plus user & location management (can be unit-scoped)       |
+| **Back-office Finance** (`p:Finance`)                   | Billing & reconciliation            | Billing/payments ingest & review, fee mappings, financial dashboards, Sage export         |
+| **Executive / Owner** (`p:Exec`)                        | Cross-clinic strategy & M&A         | Portfolio dashboards, Value Creation Plans                                                |
+| **Investor** (`p:Investor`)                             | View-only stakeholder               | Read-only portfolio & financial rollups — **no PHI/clinical access**                      |
+| **Acquisition / Integration** (`p:Integrator`)          | Onboards acquired practices         | EHR/NOAH ingest, org graph modeling, billing backfill, data-fidelity tooling              |
+| **Operations Support** (`p:OpsSupport`)                 | Facilities & assets                 | Facilities (lease/ownership/maintenance) and equipment/calibration management             |
+| **Human Resources** (`p:HR`)                            | People operations                   | User/membership management across orgs (via org-admin tooling)                            |
+| **System Administrator** (`p:SysAdmin`)                 | Platform operator (Tech Core)       | Org graph, identity/auth, feature access, EHR connections, impersonation, audit           |
 
 Legend used below: **Shipped** = available in the product today · **(planned)** = designed/roadmapped,
 not in v1 · **Standard / Proprietary (Arrow)** on clinical items indicates industry-standard vs.
@@ -237,13 +237,13 @@ Cross-clinic strategy, growth, and M&A — operates _in_ the system. Portfolio s
 
 **Feature keys:** `financial.dashboard.portfolio`, `vcp.calculator`, `vcp.planner`.
 
-| Capability                             | Status                    | Notes                                                                                    |
-| -------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
-| Portfolio financial dashboard          | Shipped                   | Cross-clinic roll-up view                                                                |
-| Value Creation Plan (VCP) calculator   | Shipped                   | Modeling tool (platform-standalone capable)                                              |
-| VCP planner                            | Shipped                   | Org-scoped plan hydrated with actuals from billing data                                  |
+| Capability                             | Status                    | Notes                                                                          |
+| -------------------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
+| Portfolio financial dashboard          | Shipped                   | Cross-clinic roll-up view                                                      |
+| Value Creation Plan (VCP) calculator   | Shipped                   | Modeling tool (platform-standalone capable)                                    |
+| VCP planner                            | Shipped                   | Org-scoped plan hydrated with actuals from billing data                        |
 | Model the org graph for M&A            | Shipped                   | Networks, holdings, portfolio/support edges, overlay collections (edges-first) |
-| Read-only investor packs / collections | Shipped/(planned overlay) | Overlay grouping for reporting is a last-resort primitive                                |
+| Read-only investor packs / collections | Shipped/(planned overlay) | Overlay grouping for reporting is a last-resort primitive                      |
 
 ---
 
@@ -284,6 +284,7 @@ support.
 | Model acquired structures                                                          | Shipped        | Multiple EHR instances → practice orgs grouped under Networks; practice-group flag     |
 | Data-fidelity tooling                                                              | Shipped (docs) | Vendor code-set → Quiver vocabulary mapping; NOAH/Suno fidelity references             |
 | Comparable-vendor readiness                                                        | Modeled        | Sycle, CounselEAR, Blueprint, Auditdata, QuickBooks categorized for planning           |
+| Acquisition deal spine (`acquisition.crm`)                                         | Increment 001  | Pipeline board + deal overview. Default **off**. No PHI. Optional Apex seller invite   |
 
 ---
 
@@ -293,12 +294,12 @@ Manages clinic facilities — real estate/leases, utilities, equipment & assets.
 
 **Feature keys:** `operational.facilities.manage`, `operational.equipment.manage`.
 
-| Capability                    | Status  | Notes                                                                            |
-| ----------------------------- | ------- | -------------------------------------------------------------------------------- |
-| Facilities management         | Shipped | Track ownership, lease, and maintenance for practice locations                   |
-| Equipment / asset management  | Shipped | Audiology & related equipment with financial history, calibration, certification |
-| Central facilities/asset view | Shipped | Replaces scattered per-clinic tracking                                           |
-| Utilities / lease tracking    | Shipped | Part of IWMS facilities scope                                                    |
+| Capability                    | Status  | Notes                                                                                                         |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
+| Facilities management         | Shipped | Track ownership, lease, and maintenance for practice locations                                                |
+| Equipment / asset management  | Shipped | Audiology & related equipment with financial history, calibration, certification                              |
+| Central facilities/asset view | Shipped | Replaces scattered per-clinic tracking                                                                        |
+| Utilities / lease tracking    | Shipped | Part of IWMS facilities scope                                                                                 |
 | External credentials          | Shipped | Secure portal username/password on vendors, contracts, locations, etc. (`facilities.manage` / equipment host) |
 
 ---
@@ -321,20 +322,20 @@ Corporate people ops — hiring, onboarding, records across clinics.
 Platform org (Tech Core); `is_admin` member of the Platform org. **Operator** shell. Operator tools
 are gated as platform-operator in the API (not feature-flagged).
 
-| Capability                                 | Status  | Notes                                                                                          |
-| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
-| Create/edit/deactivate organizations       | Shipped | Full org lifecycle                                                                             |
-| Manage org relationships (the graph)       | Shipped | Portfolio/Support/Stakeholder/Holding; cycle detection                                         |
-| Manage auth domains & identity providers   | Shipped | Create/verify/edit; enable JIT; trigger Cognito reconciliation                                 |
-| Feature Access administration              | Shipped | Edit per-org-type/role defaults and per-org overrides; grouped by clinical vs. business family |
-| EHR connection management                  | Shipped | Bearer tokens, test connection, run syncs, watermarks, data-file imports                       |
-| Clinical Data Review for any practice      | Shipped | Via `/admin/orgs/{slug}/clinical-review` (`X-Org-Context`)                                     |
-| Questionnaire catalog & QA                 | Shipped | Create/publish/deprecate versions; admin test runner; guest test assignments                   |
-| Bullseye Viewer & Simulator (tuning)       | Shipped | Simulator with tunable weights/breakpoints; Viewer operator overrides                          |
-| Acquisitions / VCP standalone tools        | Shipped | `platformStandalone` features appear under operator "Tools" nav                                |
-| Impersonate user                           | Shipped | Session-backed; resolves target's full feature access; start/stop audited                      |
-| Audit trail review                         | Shipped | Structured who/what/when/where + acting-on-behalf-of records                                   |
-| Operate "as" another org (`X-Org-Context`) | Shipped | Any active org for platform admins                                                             |
+| Capability                                 | Status  | Notes                                                                                                                                    |
+| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Create/edit/deactivate organizations       | Shipped | Full org lifecycle                                                                                                                       |
+| Manage org relationships (the graph)       | Shipped | Portfolio/Support/Stakeholder/Holding; cycle detection                                                                                   |
+| Manage auth domains & identity providers   | Shipped | Create/verify/edit; enable JIT; trigger Cognito reconciliation                                                                           |
+| Feature Access administration              | Shipped | Edit per-org-type/role defaults and per-org overrides; grouped by clinical vs. business family                                           |
+| EHR connection management                  | Shipped | Bearer tokens, test connection, run syncs, watermarks, data-file imports                                                                 |
+| Clinical Data Review for any practice      | Shipped | Via `/admin/orgs/{slug}/clinical-review` (`X-Org-Context`)                                                                               |
+| Questionnaire catalog & QA                 | Shipped | Create/publish/deprecate versions; admin test runner; guest test assignments                                                             |
+| Bullseye Viewer & Simulator (tuning)       | Shipped | Simulator with tunable weights/breakpoints; Viewer operator overrides                                                                    |
+| Acquisitions / VCP standalone tools        | Shipped | `platformStandalone` features appear in operator nav when granted. `acquisition.crm` is default **off** (deal spine; grant in test only) |
+| Impersonate user                           | Shipped | Session-backed; resolves target's full feature access; start/stop audited                                                                |
+| Audit trail review                         | Shipped | Structured who/what/when/where + acting-on-behalf-of records                                                                             |
+| Operate "as" another org (`X-Org-Context`) | Shipped | Any active org for platform admins                                                                                                       |
 
 ---
 
@@ -355,20 +356,21 @@ are gated as platform-operator in the API (not feature-flagged).
 The stable capability keys behind the tables above (from `@quiver/types` `featureCatalog.ts`).
 Defaults are enabled per org-type and role; every cell can be overridden per organization.
 
-| Feature key                     | Label                 | Family / nav         | Default-on for                                     |
-| ------------------------------- | --------------------- | -------------------- | -------------------------------------------------- |
-| `cdr.clinical-review.read`      | Clinical Data Review  | Clinical             | practice manager / provider / PCC                  |
-| `bullseye.viewer`               | Bullseye Viewer       | Clinical             | practice manager / provider / PCC                  |
-| `bullseye.simulator`            | Bullseye Simulator    | Clinical             | platform (standalone)                              |
-| `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC                  |
-| `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) |
-| `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
-| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page |
-| `org-admin.users.manage`        | Manage users          | Admin                | org admin / practice manager                       |
-| `org-admin.locations.manage`    | Manage locations      | Admin                | practice manager                                   |
-| `operational.facilities.manage` | Facilities management | Operational          | practice manager / org admin / user                |
-| `operational.equipment.manage`  | Equipment management  | Operational          | practice manager / org admin / user                |
-| `guest-workflow-access`         | Guest workflow access | Clinical (Workflows) | pilot orgs via override (disabled by default)      |
+| Feature key                     | Label                             | Family / nav         | Default-on for                                                                                                    |
+| ------------------------------- | --------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `cdr.clinical-review.read`      | Clinical Data Review              | Clinical             | practice manager / provider / PCC                                                                                 |
+| `bullseye.viewer`               | Bullseye Viewer                   | Clinical             | practice manager / provider / PCC                                                                                 |
+| `bullseye.simulator`            | Bullseye Simulator                | Clinical             | platform (standalone)                                                                                             |
+| `financial.dashboard.practice`  | Practice dashboard                | Financial            | practice manager / provider / PCC                                                                                 |
+| `financial.dashboard.portfolio` | Portfolio dashboard               | Financial            | org admin / user (incl. investor, support service)                                                                |
+| `vcp.calculator`                | VCP Calculator                    | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
+| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page                                          |
+| `org-admin.users.manage`        | Manage users                      | Admin                | org admin / practice manager                                                                                      |
+| `org-admin.locations.manage`    | Manage locations                  | Admin                | practice manager                                                                                                  |
+| `operational.facilities.manage` | Facilities management             | Operational          | practice manager / org admin / user                                                                               |
+| `operational.equipment.manage`  | Equipment management              | Operational          | practice manager / org admin / user                                                                               |
+| `guest-workflow-access`         | Guest workflow access             | Clinical (Workflows) | pilot orgs via override (disabled by default)                                                                     |
+| `acquisition.crm`               | Acquisition CRM                   | Financial            | default **off** for every role and org type — grant on Platform in test only                                      |
 
 _Operator tools (org/relationship/auth-domain/feature-access administration, EHR connections,
 questionnaire catalog, impersonation) are **not** feature-flagged — they are gated as platform

@@ -68,6 +68,10 @@ import {
   VcpPlan,
   VcpPlanGroup,
   VcpPlanUnit,
+  AcquisitionDeal,
+  AcquisitionDealRofr,
+  AcquisitionDealDdStep,
+  AcquisitionDealInvite,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -140,6 +144,7 @@ import { CdrOrgIngestLease1745645100081 } from '../migrations/1745645100081-CdrO
 import { CdrPatientMeasureNoahSource1745645100082 } from '../migrations/1745645100082-CdrPatientMeasureNoahSource'
 import { CdrMetadataReferenceTables1745645100083 } from '../migrations/1745645100083-CdrMetadataReferenceTables'
 import { LocationEhrLinkCdrPrimary1745645100084 } from '../migrations/1745645100084-LocationEhrLinkCdrPrimary'
+import { AcquisitionCrmDealSpine1745645100085 } from '../migrations/1745645100085-AcquisitionCrmDealSpine'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -266,6 +271,10 @@ export const AppDataSource = new DataSource({
     VcpPlan,
     VcpPlanGroup,
     VcpPlanUnit,
+    AcquisitionDeal,
+    AcquisitionDealRofr,
+    AcquisitionDealDdStep,
+    AcquisitionDealInvite,
   ],
   migrations: [
     InitialSchema1745644800000,
@@ -365,6 +374,7 @@ export const AppDataSource = new DataSource({
     CdrPatientMeasureNoahSource1745645100082,
     CdrMetadataReferenceTables1745645100083,
     LocationEhrLinkCdrPrimary1745645100084,
+    AcquisitionCrmDealSpine1745645100085,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

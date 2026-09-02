@@ -5,6 +5,7 @@ import {
   productFamilyForFeature,
   productFamiliesOrdered,
 } from '../featureCatalog.js'
+import { isPhiFeatureKey } from '../featureAccessDecisions.js'
 import { buildFeatureDefaultRows } from '../featureAccessDefaults.js'
 import { ORG_TYPE_BY_KEY } from '../orgTypes.js'
 
@@ -19,6 +20,7 @@ describe('productFamilyForFeature', () => {
     expect(productFamilyForFeature('financial.dashboard.portfolio')).toBe('business')
     expect(productFamilyForFeature('org-admin.users.manage')).toBe('business')
     expect(productFamilyForFeature('operational.facilities.manage')).toBe('business')
+    expect(productFamilyForFeature('acquisition.crm')).toBe('business')
   })
 
   it('covers every catalog feature', () => {
@@ -43,7 +45,9 @@ describe('accessFamilyForFeature', () => {
 
   it('covers every catalog feature', () => {
     for (const key of FEATURE_KEYS) {
-      expect(['clinical', 'financial', 'operational', 'admin']).toContain(accessFamilyForFeature(key))
+      expect(['clinical', 'financial', 'operational', 'admin']).toContain(
+        accessFamilyForFeature(key),
+      )
     }
   })
 })
@@ -68,6 +72,24 @@ describe('buildFeatureDefaultRows family posture', () => {
     expect(enabled(support, 'org_admin', 'cdr.clinical-review.read')).toBe(false)
     expect(enabled(support, 'org_admin', 'operational.facilities.manage')).toBe(true)
     expect(enabled(support, 'org_admin', 'org-admin.users.manage')).toBe(true)
+  })
+
+  it('acquisition.crm is not a PHI feature', () => {
+    expect(isPhiFeatureKey('acquisition.crm')).toBe(false)
+  })
+
+  it('acquisition.crm defaults off for every role and org type', () => {
+    for (const ot of [0, investor, support, aud, ORG_TYPE_BY_KEY.get('network')!.code]) {
+      for (const role of [
+        'platform_admin',
+        'platform_user',
+        'practice_manager',
+        'org_admin',
+        'org_user',
+      ]) {
+        expect(enabled(ot, role, 'acquisition.crm')).toBe(false)
+      }
+    }
   })
 
   it('practices still get clinical defaults for managers', () => {

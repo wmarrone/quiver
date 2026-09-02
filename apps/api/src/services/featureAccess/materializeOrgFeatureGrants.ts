@@ -22,9 +22,7 @@ function templateKey(orgType: number, roleKey: string, featureKey: string): stri
 }
 
 /** Enabled cells from `feature_default`. Absence means false. */
-export async function loadFeatureDefaultEnabledSet(
-  em: EntityManager,
-): Promise<Set<string>> {
+export async function loadFeatureDefaultEnabledSet(em: EntityManager): Promise<Set<string>> {
   const rows = await em.getRepository(FeatureDefault).find({ where: { enabled: true } })
   return new Set(rows.map((r) => templateKey(r.orgType, r.roleKey, r.featureKey)))
 }
@@ -39,7 +37,7 @@ export function grantsFromStoredTemplate(
     for (const feature of FEATURE_KEYS) {
       const stored = enabledSet.has(templateKey(orgType, role, feature))
       let enabled = stored
-      if (feature !== 'bullseye.simulator' && families != null) {
+      if (feature !== 'bullseye.simulator' && feature !== 'acquisition.crm' && families != null) {
         const family =
           feature === 'org-admin.locations.manage' ? 'operational' : accessFamilyForFeature(feature)
         if (family !== 'admin' && !families[family]) {
@@ -67,9 +65,13 @@ export async function replaceOrgFeatureGrants(
   const enabledSet = await loadFeatureDefaultEnabledSet(em)
   let rows = grantsFromStoredTemplate(orgType, enabledSet, families)
   if (opts?.platformAdminAllFeatures) {
-    const adminKeys = new Set(buildPlatformAdminGrantRows().map((r) => r.featureKey))
+    const adminEnabled = new Set(
+      buildPlatformAdminGrantRows()
+        .filter((r) => r.enabled)
+        .map((r) => r.featureKey),
+    )
     rows = rows.map((r) =>
-      r.roleKey === 'platform_admin' && adminKeys.has(r.featureKey as FeatureKey)
+      r.roleKey === 'platform_admin' && adminEnabled.has(r.featureKey as FeatureKey)
         ? { ...r, enabled: true }
         : r,
     )
@@ -108,10 +110,7 @@ export async function replaceOrgFeatureGrantsFromCells(
   )
 }
 
-export function completeGrantChecklist(
-  orgType: number,
-  cells: readonly GrantCell[],
-): GrantCell[] {
+export function completeGrantChecklist(orgType: number, cells: readonly GrantCell[]): GrantCell[] {
   const byCell = new Map(cells.map((c) => [`${c.roleKey}\0${c.featureKey}`, c.enabled]))
   const out: GrantCell[] = []
   for (const role of roleKeysForOrgType(orgType)) {

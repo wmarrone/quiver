@@ -16,5 +16,8 @@ declare module 'express-session' {
     ownerOrgId?: number
     verifiedAt?: string
     kiosk?: boolean
+    /** One-deal Apex seller session (FEAT-36). Not a guest workflow grant. */
+    acqInviteId?: number
+    acqDealId?: number
   }
 }

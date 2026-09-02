@@ -5,10 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { canAccessFeature } from '@/lib/featureAccess'
 import type { FeatureAccessResponse, FeatureKey } from '@quiver/types'
 
-const appSrc = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../../App.tsx'),
-  'utf8',
-)
+const appSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../App.tsx'), 'utf8')
 
 function featuresFromOpenTag(openTag: string): string[] | null {
   const single = openTag.match(/<RequireFeatureLayout\s+feature="([^"]+)"/)
@@ -107,6 +104,8 @@ function guardsForPath(src: string, path: string): string[][] {
 }
 
 const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
+  { path: '/acquisitions', features: ['acquisition.crm'] },
+  { path: '/acquisitions/:slug', features: ['acquisition.crm'] },
   { path: '/clinical-review', features: ['cdr.clinical-review.read'] },
   { path: '/bullseye', features: ['bullseye.viewer'] },
   { path: '/bullseye/simulator', features: ['bullseye.simulator'] },

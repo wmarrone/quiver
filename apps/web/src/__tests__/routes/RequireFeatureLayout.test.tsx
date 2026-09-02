@@ -11,10 +11,7 @@ vi.mock('@/hooks/useFeatureAccess', () => ({
   useFeatureAccessQuery: () => mockAccess(),
 }))
 
-function access(
-  granted: boolean,
-  visible = true,
-): FeatureAccessResponse {
+function access(granted: boolean, visible = true): FeatureAccessResponse {
   return {
     features: granted ? ['bullseye.viewer'] : [],
     decisions: {
@@ -27,7 +24,11 @@ function access(
   }
 }
 
-function renderFeature(query: { data?: FeatureAccessResponse | null; isLoading?: boolean; isError?: boolean }) {
+function renderFeature(query: {
+  data?: FeatureAccessResponse | null
+  isLoading?: boolean
+  isError?: boolean
+}) {
   mockAccess.mockReturnValue({
     data: query.data ?? null,
     isLoading: query.isLoading ?? false,
@@ -44,7 +45,11 @@ function renderFeature(query: { data?: FeatureAccessResponse | null; isLoading?:
   )
 }
 
-function renderAny(query: { data?: FeatureAccessResponse | null; isLoading?: boolean; isError?: boolean }) {
+function renderAny(query: {
+  data?: FeatureAccessResponse | null
+  isLoading?: boolean
+  isError?: boolean
+}) {
   mockAccess.mockReturnValue({
     data: query.data ?? null,
     isLoading: query.isLoading ?? false,
@@ -54,9 +59,7 @@ function renderAny(query: { data?: FeatureAccessResponse | null; isLoading?: boo
     <MemoryRouter initialEntries={['/']}>
       <Routes>
         <Route
-          element={
-            <RequireAnyFeatureLayout features={['bullseye.viewer', 'bullseye.simulator']} />
-          }
+          element={<RequireAnyFeatureLayout features={['bullseye.viewer', 'bullseye.simulator']} />}
         >
           <Route path="/" element={<div>outlet-ok</div>} />
         </Route>
@@ -89,6 +92,26 @@ describe('RequireFeatureLayout', () => {
   it('denies when the query errors', () => {
     renderFeature({ data: access(true), isError: true })
     expect(screen.getByText('Access denied')).toBeInTheDocument()
+  })
+
+  it('renders Not found when notFoundWhenDenied and the flag is off', () => {
+    mockAccess.mockReturnValue({
+      data: access(false),
+      isLoading: false,
+      isError: false,
+    })
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route element={<RequireFeatureLayout feature="bullseye.viewer" notFoundWhenDenied />}>
+            <Route path="/" element={<div>outlet-ok</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Not found')).toBeInTheDocument()
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument()
+    expect(screen.queryByText('outlet-ok')).not.toBeInTheDocument()
   })
 })
 

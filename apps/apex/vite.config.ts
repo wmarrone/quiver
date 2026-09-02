@@ -24,6 +24,7 @@ export default defineConfig({
     port: 3003,
     proxy: {
       '/guest': { target: 'http://127.0.0.1:3000', changeOrigin: true },
+      '/acq': { target: 'http://127.0.0.1:3000', changeOrigin: true },
     },
   },
 })

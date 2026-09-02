@@ -89,3 +89,10 @@ export {
   type GuestApiClientConfig,
   type GuestFieldError,
 } from './guest.js'
+export type { AcquisitionApi } from './acquisition.js'
+export {
+  createAcquisitionSellerApi,
+  AcquisitionSellerApiError,
+  type AcquisitionSellerApi,
+  type AcquisitionSellerApiClientConfig,
+} from './acquisitionSeller.js'

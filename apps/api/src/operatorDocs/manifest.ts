@@ -170,6 +170,18 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'acquisition-crm-architecture',
+    title: 'Acquisition CRM — architecture',
+    sourceFile: 'acquisition-crm-architecture.md',
+    group: 'operations',
+  },
+  {
+    slug: 'acquisition-crm-operations',
+    title: 'Acquisition CRM — operations',
+    sourceFile: 'acquisition-crm-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'secrets-and-encryption',
     title: 'Secrets and encryption',
     sourceFile: 'secrets-and-encryption.md',

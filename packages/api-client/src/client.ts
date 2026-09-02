@@ -24,10 +24,7 @@ import { createVendorContractsApi, type VendorContractsApi } from './vendorContr
 import { createOpsLicensesApi, type OpsLicensesApi } from './opsLicenses.js'
 import { createOpsScopeApi, type OpsScopeApi } from './opsScope.js'
 import { createDocumentsApi, type DocumentsApi } from './documents.js'
-import {
-  createExternalCredentialsApi,
-  type ExternalCredentialsApi,
-} from './externalCredentials.js'
+import { createExternalCredentialsApi, type ExternalCredentialsApi } from './externalCredentials.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
@@ -39,10 +36,8 @@ import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
-import {
-  createOperationalImportApi,
-  type OperationalImportApi,
-} from './operationalImport.js'
+import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
+import { createAcquisitionApi, type AcquisitionApi } from './acquisition.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -189,6 +184,7 @@ export class ApiClient implements ApiRequester {
   readonly questionnaires: QuestionnairesApi
   readonly operatorDocs: OperatorDocsApi
   readonly operationalImport: OperationalImportApi
+  readonly acquisition: AcquisitionApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -228,6 +224,7 @@ export class ApiClient implements ApiRequester {
     this.questionnaires = createQuestionnairesApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
     this.operationalImport = createOperationalImportApi(this)
+    this.acquisition = createAcquisitionApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */

@@ -94,6 +94,8 @@ import OperationalEquipmentImportRoute from '@/routes/operational/equipment/impo
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
+import AcquisitionsBoardRoute from '@/routes/acquisitions/index'
+import AcquisitionDealOverviewRoute from '@/routes/acquisitions/[slug]'
 import { Toaster } from '@quiver/core-ui/components/ui/sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -111,6 +113,12 @@ export default function App() {
               <Route element={<ShellSelector />}>
                 <Route path="/" element={<HomeRedirect />} />
                 <Route path="/no-access" element={<NoAccessRoute />} />
+                <Route
+                  element={<RequireFeatureLayout feature="acquisition.crm" notFoundWhenDenied />}
+                >
+                  <Route path="/acquisitions" element={<AcquisitionsBoardRoute />} />
+                  <Route path="/acquisitions/:slug" element={<AcquisitionDealOverviewRoute />} />
+                </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
                 </Route>
@@ -329,13 +337,19 @@ export default function App() {
                             path="invoices/:invoiceSlug"
                             element={<AdminClinicalReviewInvoiceDetailRoute />}
                           />
-                          <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                          <Route
+                            path="line-items"
+                            element={<AdminClinicalReviewLineItemsRoute />}
+                          />
                           <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
                           <Route
                             path="payments/:paymentSlug"
                             element={<AdminClinicalReviewPaymentDetailRoute />}
                           />
-                          <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                          <Route
+                            path=":patientSlug"
+                            element={<AdminClinicalReviewPatientRoute />}
+                          />
                         </Route>
                       </Route>
                       <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>

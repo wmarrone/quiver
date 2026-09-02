@@ -289,6 +289,27 @@ describe('buildShellNav', () => {
     expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
   })
 
+  it('shows Acquisitions in operator Financial only when acquisition.crm is granted', () => {
+    const off = flattenNavTitles(
+      buildShellNav({
+        shell: 'operator',
+        principal: principal({ homeIsAdmin: true }),
+        features: access(['vcp.calculator']),
+      }),
+    )
+    expect(off).not.toContain('Acquisitions')
+
+    const on = flattenNavTitles(
+      buildShellNav({
+        shell: 'operator',
+        principal: principal({ homeIsAdmin: true }),
+        features: access(['acquisition.crm']),
+      }),
+    )
+    expect(on).toContain('Acquisitions')
+    expect(on).not.toContain('Purgatory')
+  })
+
   it('omits standalone Plans when org-detail already has VCP Plans', () => {
     const groups = buildShellNav({
       shell: 'operator',
@@ -476,7 +497,6 @@ describe('buildShellNav', () => {
   })
 })
 
-
 describe('shell landing paths', () => {
   it('defaults operator admins to /admin/orgs and empty nav to /no-access', () => {
     expect(shellDefaultPath('operator', principal({ homeIsAdmin: true }), access([]))).toBe(
@@ -486,14 +506,22 @@ describe('shell landing paths', () => {
       '/no-access',
     )
     expect(
-      shellDefaultPath('operator', principal({ homeIsAdmin: false }), access(['bullseye.simulator'])),
+      shellDefaultPath(
+        'operator',
+        principal({ homeIsAdmin: false }),
+        access(['bullseye.simulator']),
+      ),
     ).toBe('/bullseye/simulator')
     expect(platformDefaultPath(principal({ homeIsAdmin: true }), access([]))).toBe('/admin/orgs')
   })
 
   it('defaults practice users to the first visible nav item', () => {
     expect(
-      shellDefaultPath('practice', principal({ orgType: 2, homeOrgType: 2 }), access(['cdr.clinical-review.read'])),
+      shellDefaultPath(
+        'practice',
+        principal({ orgType: 2, homeOrgType: 2 }),
+        access(['cdr.clinical-review.read']),
+      ),
     ).toBe('/clinical-review')
     expect(
       shellDefaultPath(

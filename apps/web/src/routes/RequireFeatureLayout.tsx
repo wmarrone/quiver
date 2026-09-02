@@ -6,9 +6,14 @@ import { Outlet } from 'react-router-dom'
 
 type RequireFeatureLayoutProps = {
   feature: FeatureKey
+  /** When true, a missing grant looks like a missing page (flag-off hide). */
+  notFoundWhenDenied?: boolean
 }
 
-export function RequireFeatureLayout({ feature }: RequireFeatureLayoutProps) {
+export function RequireFeatureLayout({
+  feature,
+  notFoundWhenDenied = false,
+}: RequireFeatureLayoutProps) {
   const q = useFeatureAccessQuery()
 
   if (q.isLoading || q.data == null) {
@@ -20,6 +25,14 @@ export function RequireFeatureLayout({ feature }: RequireFeatureLayoutProps) {
     )
   }
   if (q.isError || !canAccessFeature(q.data, feature)) {
+    if (notFoundWhenDenied) {
+      return (
+        <div className="w-full space-y-2 py-12">
+          <h1 className="text-xl font-semibold">Not found</h1>
+          <p className="text-muted-foreground text-sm">This page does not exist.</p>
+        </div>
+      )
+    }
     return (
       <div className="w-full space-y-2 py-12">
         <h1 className="text-xl font-semibold">Access denied</h1>

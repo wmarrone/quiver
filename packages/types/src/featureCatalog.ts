@@ -17,6 +17,7 @@ export const FEATURE_KEYS = [
   'operational.facilities.manage',
   'operational.equipment.manage',
   'guest-workflow-access',
+  'acquisition.crm',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
@@ -28,6 +29,7 @@ export type FeatureSetKey =
   | 'financial-dashboard'
   | 'operational'
   | 'workflows'
+  | 'acquisitions'
 
 /** Web shell keys — used to limit which nav sections appear per shell. */
 export type NavShellKey = 'operator' | 'practice' | 'portfolio'
@@ -62,6 +64,7 @@ export type NavSectionKey =
   | 'bullseye'
   | 'workflows'
   | 'docs'
+  | 'acquisitions'
 
 export type NavSectionDefinition = {
   readonly key: NavSectionKey
@@ -90,6 +93,7 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
     shells: ['operator'],
   },
   { key: 'org-admin', category: 'admin', label: 'Organization admin', sortOrder: 40 },
+  { key: 'acquisitions', category: 'financial', label: 'Acquisitions', sortOrder: 15 },
   { key: 'vcp', category: 'financial', label: 'VCP', sortOrder: 20 },
   { key: 'dashboard', category: 'financial', label: 'Dashboard', sortOrder: 30 },
   { key: 'facilities', category: 'operational', label: 'Facilities', sortOrder: 10 },
@@ -157,6 +161,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     description: 'Assign and manage guest questionnaire / intake packets.',
     features: ['guest-workflow-access'],
   },
+  {
+    key: 'acquisitions',
+    label: 'Acquisitions',
+    description: 'Arrow corporate deal pipeline (acquisition CRM). Default off.',
+    features: ['acquisition.crm'],
+  },
 ]
 
 export type FeatureDefinition = {
@@ -200,7 +210,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'vcp.planner',
     label: 'VCP Planner',
-    description: 'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
+    description:
+      'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
     navSection: 'vcp',
   },
   {
@@ -246,6 +257,13 @@ export const FEATURES: readonly FeatureDefinition[] = [
     label: 'Guest workflow access',
     description: 'Create assignments, issue magic links, and manage guest questionnaire packets.',
     navSection: 'workflows',
+  },
+  {
+    key: 'acquisition.crm',
+    label: 'Acquisition CRM',
+    description: 'Arrow staff deal pipeline. Default off. No PHI in increment 001.',
+    navSection: 'acquisitions',
+    platformStandalone: true,
   },
 ]
 

@@ -120,14 +120,14 @@ Represents an authenticated identity. The local row is **provisioned by an admin
 
 Users may belong to more than one org. Each row is one membership; role flags are **per org**.
 
-| Column           | Type               | Notes                                        |
-| ---------------- | ------------------ | -------------------------------------------- |
-| `user_id`        | int PK (composite) | FK → `user` CASCADE                          |
-| `org_id`         | int PK (composite) | FK → `org` RESTRICT                          |
-| `is_admin`           | bool               | Org admin in this membership                 |
-| `is_provider`        | bool               | Clinical provider in this membership         |
-| `nonclinical_scope`  | tinyint            | `none` (0, default) / `practice` (1) / `units` (2) — see below |
-| `deactivated_at`     | datetime nullable  | Soft-remove membership without deleting user |
+| Column              | Type               | Notes                                                          |
+| ------------------- | ------------------ | -------------------------------------------------------------- |
+| `user_id`           | int PK (composite) | FK → `user` CASCADE                                            |
+| `org_id`            | int PK (composite) | FK → `org` RESTRICT                                            |
+| `is_admin`          | bool               | Org admin in this membership                                   |
+| `is_provider`       | bool               | Clinical provider in this membership                           |
+| `nonclinical_scope` | tinyint            | `none` (0, default) / `practice` (1) / `units` (2) — see below |
+| `deactivated_at`    | datetime nullable  | Soft-remove membership without deleting user                   |
 
 Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org. New memberships stay `nonclinical_scope = none` until an admin grants practice-wide or selected units.
 
@@ -514,6 +514,8 @@ Defined in [apps/api/src/app.ts](../apps/api/src/app.ts):
 
 Behind a load balancer, set `TRUST_PROXY=1` so Express honours `X-Forwarded-*` headers (which `secure: true` cookies require).
 
+**Acquisition seller cookie (not guest).** Optional Apex seller access for `acquisition.crm` uses a third cookie, `quiver.acq.sid` (override `ACQ_SESSION_COOKIE_NAME`), mounted only on `/acq`. It is host-only (no `SESSION_COOKIE_DOMAIN`), idle 30 minutes (`ACQ_SESSION_MAX_AGE_MS`), and bound to one `acquisition_deal_invite` row. This is **not** `quiver.guest.sid`, not INFRA-40, and not a staff principal. Revoke sets `revoked_at`; later claim and GET return 404. Product contract: [Acquisition CRM — architecture](acquisition-crm-architecture.md).
+
 ### 5.7 Why Passport is used so narrowly
 
 Passport's role is reduced to:
@@ -536,12 +538,12 @@ Authorization is layered: a request must first pass principal middleware (it has
 
 **Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) calls [resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) and reads **`granted` only** (never `visible`). Capability is the acting user's own org grant checklist (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. Operators hold real Platform-org grants; there is no feature-axis operator bypass. Feature catalog as authorization — not org type — is ADR-0004.
 
-| Guard                             | Allows                                                                                                                                    | Mounted on (representative)                                                                                                                                                       |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requireFeature(dataSource, key)` | `decision.granted === true` for that key                                                                                                  | `/api/users`, `/api/locations`, `/api/equipment`, `/api/vcp`, `/api/cdr`, …                                                                                                        |
-| `requireAnyFeature(dataSource, keys)` | Any listed key is granted                                                                                                              | Locations read (locations **or** facilities **or** planner); documents; CDR read                                                                                                  |
-| `requirePhiAccess()`              | `principal.canAccessPhi === true`                                                                                                         | Mounted on CDR patient/clinical routes, Bullseye `/compute`+`/preview`, Arrow Speech `/compute` (invoice/payment financial rollups omit this and redact patient identity instead) |
-| `requireOrgType(codes)`           | Home org type in allowed set                                                                                                              | (available; not currently mounted)                                                                                                                                                |
+| Guard                                 | Allows                                   | Mounted on (representative)                                                                                                                                                       |
+| ------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireFeature(dataSource, key)`     | `decision.granted === true` for that key | `/api/users`, `/api/locations`, `/api/equipment`, `/api/vcp`, `/api/cdr`, …                                                                                                       |
+| `requireAnyFeature(dataSource, keys)` | Any listed key is granted                | Locations read (locations **or** facilities **or** planner); documents; CDR read                                                                                                  |
+| `requirePhiAccess()`                  | `principal.canAccessPhi === true`        | Mounted on CDR patient/clinical routes, Bullseye `/compute`+`/preview`, Arrow Speech `/compute` (invoice/payment financial rollups omit this and redact patient identity instead) |
+| `requireOrgType(codes)`               | Home org type in allowed set             | (available; not currently mounted)                                                                                                                                                |
 
 **Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. Customer APIs use `requireFeature` / `requireAnyFeature`; a non-impersonating operator administers via `X-Org-Context` only when their Platform checklist grants the key.
 
@@ -563,6 +565,7 @@ Controllers use `principal.effectiveOrgId` for "list mine / get mine / create he
 - `GET /api/locations` (and other IWMS portfolio lists) → `WHERE l.org_id IN` the org ids from [`resolveOpsScope`](../apps/api/src/services/operational/resolveOpsScope.ts) for the effective org (Network hat lists the whole portfolio). Practice-owned **creates** still bind `org_id` to a named practice via `ownerPracticeSlug` (or to `scope.self` when the hat is itself that practice). Controllers do **not** read `X-Org-Context` to pick the owner row.
 - **VCP plans** → plan row `org_id = principal.effectiveOrgId`. Unit `targetOrgId` must be in `resolveOpsScopeOrgIds` (same membership as IWMS location lists). That bind is attribution, not a session switch and not ownership transfer: do not call CrossOrgAccessResolver from plan-unit bind (see §6.4). The VCP SPA does not send `X-Org-Context` (a global switch would collapse a multi-practice plan); controllers must not read that header to pick a bind target.
 - `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
+- **Acquisition deals** → no `org_id`. Rows are Arrow corporate records. Controllers do not read `X-Org-Context` to pick a deal. Access is `requireFeature(acquisition.crm)` on `/api/acquisition-deals`. Seller routes are `/acq` and have no staff principal.
 
 This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data (or, for IWMS lists, their ops-scope). When a platform admin sets `X-Org-Context: <other-slug>`, or a **customer** Clinical Review / Bullseye Viewer sets it from the portfolio practice gate, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Operator cross-org sessions are **unrestricted** at the operating-unit layer. A unit-scoped practice-group (or practice) home grant is intersected with the target org’s locations so downward drill-in cannot reveal sites outside the grant.
 
@@ -589,11 +592,11 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 **Per-edge rules** (principal must be the **source** of the edge to traverse forward into the target; backward traversal is denied for all contexts except symmetric legacy data — there is none today):
 
-| Context                                                                | Forward HIPAA BA | Non-admin    | Admin        |
-| ---------------------------------------------------------------------- | ---------------- | ------------ | ------------ |
+| Context                                   | Forward HIPAA BA | Non-admin    | Admin        |
+| ----------------------------------------- | ---------------- | ------------ | ------------ |
 | `portfolio`, `support_service`, `holding` | yes              | `restricted` | `restricted` |
 | `portfolio`, `support_service`, `holding` | no               | `read`       | `full`       |
-| `stakeholder`                                                          | (disallowed)     | `read`       | `read`       |
+| `stakeholder`                             | (disallowed)     | `read`       | `read`       |
 
 `stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
 
@@ -853,6 +856,26 @@ These routes require a **platform operator** (see §6.1). They are **not** gated
 | PUT    | `/api/orgs/:slug/feature-access/overrides` | Upsert per-org overrides            |
 | DELETE | `/api/orgs/:slug/feature-access/overrides` | Clear overrides for one org         |
 
+### 9.6 Acquisition CRM (`requireFeature` — `acquisition.crm`; seller on `/acq`)
+
+Staff routes sit on `/api/acquisition-deals` behind the staff session + `requireFeature`. Seller routes sit on `/acq` behind `quiver.acq.sid`. They are not under `/guest` and not under `/api`.
+
+| Method       | Path                                              | Purpose                                                |
+| ------------ | ------------------------------------------------- | ------------------------------------------------------ |
+| GET          | `/api/acquisition-deals/board`                    | Pipeline board (one column per stage)                  |
+| POST         | `/api/acquisition-deals`                          | Create deal (Market Participant, Active)               |
+| GET / PATCH  | `/api/acquisition-deals/:slug`                    | Deal overview / identity + LOI + disposition           |
+| POST         | `/api/acquisition-deals/:slug/advance`            | Staff-only next legal stage                            |
+| POST         | `/api/acquisition-deals/:slug/move-back`          | Staff-only previous legal stage                        |
+| POST         | `/api/acquisition-deals/:slug/status`             | Hold / pass-dead / reopen / closed                     |
+| POST / PATCH | `/api/acquisition-deals/:slug/rofrs`…             | ROFR children                                          |
+| PATCH        | `/api/acquisition-deals/:slug/dd-steps/:stepSlug` | Thin DD step status                                    |
+| POST         | `/api/acquisition-deals/:slug/apex-invite`        | Issue one-deal magic link (shown once)                 |
+| POST         | `/api/acquisition-deals/:slug/apex-invite/revoke` | Kill the link                                          |
+| POST         | `/acq/claim`                                      | Seller claims token → cookie                           |
+| GET / PATCH  | `/acq/deal`                                       | Seller process map; PATCH allow-listed to name/contact |
+| POST         | `/acq/logout`                                     | Clear seller cookie                                    |
+
 **Source:** [apps/api/src/routes/](../apps/api/src/routes/), [apps/api/src/controllers/](../apps/api/src/controllers/).
 
 ---
@@ -875,13 +898,15 @@ All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env
 | `AUTH_REDIRECT_HOST_ALLOWLIST`                                | no                                      | `localhost,localhost:3000,localhost:3001` | `next` validation                                                                |
 | `AUTH_DEFAULT_NEXT_PATH`                                      | no                                      | `/`                                       | Fallback `next` path                                                             |
 | `SESSION_COOKIE_NAME`                                         | no                                      | `quiver.sid`                              | Session cookie                                                                   |
+| `ACQ_SESSION_COOKIE_NAME`                                     | no                                      | `quiver.acq.sid`                          | One-deal seller cookie (not guest)                                               |
+| `ACQ_SESSION_MAX_AGE_MS`                                      | no                                      | `1800000`                                 | Seller idle TTL (30 min)                                                         |
 | `SESSION_COOKIE_DOMAIN`                                       | no                                      | unset                                     | Session cookie `Domain` attr                                                     |
 | `SESSION_SECRET`                                              | conditional                             | —                                         | If ≥ 32 chars, used directly; otherwise loaded from Secrets Manager              |
 | `COGNITO_APP_CLIENT_SECRET`                                   | conditional                             | —                                         | Used only when the app client is confidential and Secrets Manager is unavailable |
 | `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                          |
 | `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                               |
 | `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | yes (in production via Secrets Manager) | —                                         | TypeORM connection                                                               |
-| `APP_FIELDS_KMS_KEY_ARN`                                        | yes                                     | —                                         | Per-environment app-fields CMK for org-scoped encrypted columns (ADR-0005)       |
+| `APP_FIELDS_KMS_KEY_ARN`                                      | yes                                     | —                                         | Per-environment app-fields CMK for org-scoped encrypted columns (ADR-0005)       |
 
 ### 10.2 Secrets Manager paths
 
@@ -920,11 +945,11 @@ Reference policy fragment: [../docs/iam/api-task-role.policy.json](iam/api-task-
 
 Non-secret **global operational tunables** live in the `platform_setting` table (`setting_key` PK, plaintext `value_json`). Operators administer them at **Platform admin → Platform settings** via:
 
-| Method | Path | Effect |
-| ------ | ---- | ------ |
-| `GET` | `/api/internal/platform-settings` | Effective values plus per-key `sources` (`env` \| `database` \| `default`) |
-| `PUT` | `/api/internal/platform-settings` | Replace every catalog key in the DB |
-| `DELETE` | `/api/internal/platform-settings` | Clear all rows (revert to env / catalog defaults) |
+| Method   | Path                              | Effect                                                                     |
+| -------- | --------------------------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/api/internal/platform-settings` | Effective values plus per-key `sources` (`env` \| `database` \| `default`) |
+| `PUT`    | `/api/internal/platform-settings` | Replace every catalog key in the DB                                        |
+| `DELETE` | `/api/internal/platform-settings` | Clear all rows (revert to env / catalog defaults)                          |
 
 All three routes require `requireOperator()`. Audit actions: `platform_setting.updated`, `platform_setting.cleared` (`resourceType: platform_setting`, `resourceId: 0`). Audit `details` carry `{ mode, changes, envOverriddenKeys }`. `changes` is the **stored** (DB or catalog-default) before/after per key, so a write that environment is currently shadowing is still recorded. `envOverriddenKeys` lists keys that remain env-sourced after the write.
 
