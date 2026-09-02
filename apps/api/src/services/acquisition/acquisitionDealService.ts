@@ -53,6 +53,10 @@ function asDateOnly(v: string | null | undefined): string | null {
   return v == null || v.length === 0 ? null : v
 }
 
+function asStates(v: readonly (string | null | undefined)[] | undefined): string[] {
+  return (v ?? []).filter((s): s is string => typeof s === 'string' && s.length > 0)
+}
+
 function displayName(user: User | null | undefined): string | null {
   if (user == null) return null
   const name = `${user.firstName} ${user.lastName}`.trim()
@@ -227,7 +231,7 @@ export function createAcquisitionDealService(dataSource: DataSource) {
         sourcedOn: asDateOnly(input.sourcedOn),
         ownerName: input.ownerName ?? null,
         locationCount: input.locationCount ?? 0,
-        states: input.states ?? [],
+        states: asStates(input.states),
         ownershipType: input.ownershipType ?? null,
         initiationTag: input.initiationTag,
         primarySellerContactName: input.primarySellerContactName ?? null,
@@ -285,7 +289,7 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       if (input.sourcedOn !== undefined) deal.sourcedOn = asDateOnly(input.sourcedOn)
       if (input.ownerName !== undefined) deal.ownerName = input.ownerName ?? null
       if (input.locationCount != null) deal.locationCount = input.locationCount
-      if (input.states != null) deal.states = input.states
+      if (input.states != null) deal.states = asStates(input.states)
       if (input.ownershipType !== undefined) deal.ownershipType = input.ownershipType ?? null
       if (input.initiationTag != null) deal.initiationTag = input.initiationTag
       if (input.primarySellerContactName !== undefined) {

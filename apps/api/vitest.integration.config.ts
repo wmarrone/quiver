@@ -17,7 +17,7 @@ export default defineConfig({
     root: repoRoot,
     environment: 'node',
     setupFiles: [path.join(repoRoot, 'tests/integration/setup.ts')],
-    include: ['tests/integration/**/*.test.ts'],
+    include: ['tests/integration/**/*.test.ts', 'apps/api/src/__tests__/acquisition/**/*.test.ts'],
     testTimeout: 120_000,
     server: {
       deps: {

@@ -133,10 +133,14 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
   let principal: Principal | undefined
   let staffApp: express.Express
   let sellerApp: express.Express
+  let openedDataSource = false
 
   beforeAll(async () => {
-    await AppDataSource.initialize()
-    await AppDataSource.runMigrations()
+    openedDataSource = !AppDataSource.isInitialized
+    if (openedDataSource) {
+      await AppDataSource.initialize()
+      await AppDataSource.runMigrations()
+    }
     const org = await makePlatformOrg(`Acq CRM ${generateSlug()}`, true)
     const user = await makeUser(org)
     principal = staffPrincipal(user.id, org)
@@ -145,7 +149,7 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
   })
 
   afterAll(async () => {
-    if (AppDataSource.isInitialized) {
+    if (openedDataSource && AppDataSource.isInitialized) {
       await AppDataSource.destroy()
     }
   })

@@ -1,57 +1,54 @@
 # FEAT-36 increment 001 — seam traces
 
-Recorded against the integration suite (`QUIVER_INTEGRATION_DB=1`) and the types/web unit suites. These are requirement checks, not a restatement of helpers.
+Requirement checks, not a restatement of helpers. Recorded on this branch.
 
-## Staff board and create
+## Types (`pnpm --filter @quiver/types test`)
 
-- Two creates land in Market Participant / Active with disposition Unknown, `apexInvited=false`, no `orgId` / `ownerPracticeSlug`.
-- Board columns are the seven locked stages. The word “purgatory” does not appear.
-- Seeded DD steps: Confirm identity / contacts (run now) and Engage legal / accounting (queue).
+335 passed. Includes:
 
-## None path vs Unknown empty list
-
-- Leave Qualified without LOI signed → 422 `loi_not_signed`.
-- LOI signed + disposition Unknown + zero children → advance goes to ROFR wait (empty list is not None).
-- Explicit `rofrDisposition: none` (“No ROFRs on this deal”) → next stage is Due Diligence, never ROFR wait → Close. Same slug the whole way.
-- Adding a child then PATCHing disposition None → 422.
-
-## Present path
-
-- First child sets disposition Present.
-- Two children: stays in ROFR wait until both Waived, then Due Diligence → Close. Same slug.
-
-## Status vs column
-
-- On Hold on Screened keeps the column Screened.
-- Passed-Dead + reason + Revisit stays on the same stage.
-
-## Exercised / Relapsed / DD posture
-
-- Exercising a child sets Passed-Dead, reason `ROFR exercised`.
-- Advance to Due Diligence while any child is Exercised → 422.
-- After waive → Due Diligence, exercising then setting Active → 422.
-- Relapsed cannot jump to Waived; Notice due (with a notice date) is the only reset. Child stays blocking.
-- Run-now DD may go in-progress in ROFR wait. Queued cannot go in-progress until Due Diligence.
-
-## Zero Apex and seller
-
-- Never-invited deal reaches Close with `apexInvited=false`.
-- Invite URL is `/s/{inviteSlug}?t=…` and does not contain internal stage names.
-- Seller JSON has chrome (five facts), no `stage` / `notes`. Forbidden PATCH keys (`stage`, `status`, `rofrDisposition`, `notes`, `loiSigned`) → 403.
-- Name/contact submit updates the deal and does not change stage.
-- Revoke → GET `/acq/deal` and re-claim of the old token → 404.
-
-## Flag off
-
-- Staff routes without the grant → 403.
-- Quiver SPA: nav hidden; `/acquisitions` renders “Not found”.
-
-## Types (no DB)
-
-- Empty children never equal None.
+- Seven locked columns; Purgatory and DD-1…DD-4 are not stage values.
+- LOI signed / NDA are not stages.
+- Empty ROFR children never equal None. Unknown + zero children cannot leave ROFR wait. None after LOI goes to Due Diligence.
+- Present leaves ROFR wait only when every child is Waived. Relapsed stays blocking.
+- Exercised ROFR cannot coexist with Active + Due Diligence or Close.
+- Run-now DD may go in-progress in ROFR wait; queued may not until Due Diligence.
 - Seller chrome never contains forbidden terms. “Closing” is not the internal `close` key.
-- `acquisition.crm` defaults off for every role/org type, is not PHI, and is omitted from family overlays / platform-admin all-features.
+- `acquisition.crm` defaults off for every role and org type, is not a PHI feature, and is omitted from family overlays / the platform-admin all-features helper.
 
-## Command output
+## Web (`pnpm --filter @quiver/web test`)
 
-Filled after the test run on this branch.
+452 passed. Includes:
+
+- `/acquisitions` and `/acquisitions/:slug` are guarded by `acquisition.crm`.
+- Nav hides Acquisitions unless the grant is on.
+- `notFoundWhenDenied` renders “Not found”, not “Access denied”.
+
+## API unit
+
+- CORS: Apex origin allowed on `/acq` only; staff `/api/acquisition-deals` is SPA-only (`corsOrigin.test.ts`).
+- Operator-docs manifest includes the architecture and operations pages and stays in sync (`manifest.test.ts`).
+- `pnpm --filter @quiver/api typecheck` passes after building `@quiver/types`.
+
+## HTTP seam file (gated)
+
+`apps/api/src/__tests__/acquisition/acquisitionDeal.api.integration.test.ts` walks the Done-when list against a live MySQL (`QUIVER_INTEGRATION_DB=1`):
+
+- two creates on Market Participant
+- None path vs Unknown empty list
+- Present path with two children
+- On Hold / Passed-Dead + Revisit
+- Exercised ROFR → Passed-Dead; Active refused in Due Diligence
+- Relapsed stays blocking until Notice due
+- DD posture lock
+- zero-Apex Close
+- seller PATCH 403 + revoke 404
+- flag-off 403
+
+This environment has no MySQL. The same file is included in `apps/api` `test:integration` so the CI integration job (MySQL 8.4, `QUIVER_INTEGRATION_DB=1`) runs the Done-when list. They skip when the flag is unset.
+
+## Attack surface named against what was built
+
+- Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm)`. Ungranted → 403. Not CORS-open to Apex.
+- Seller `/acq` — cookie `quiver.acq.sid`, token hash SHA-256, revoke sets `revoked_at`.
+- Seller PATCH allow-list — name/contact only; forbidden keys 403 before parse.
+- No file upload. No PHI fields. No guest grant reuse. No `org_id` on the deal.
