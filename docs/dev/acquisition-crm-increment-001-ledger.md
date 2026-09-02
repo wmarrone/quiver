@@ -93,9 +93,9 @@ Staff flag-off 404s `/api/acquisition-deals` and `/acquisitions`. It does not re
 
 Prep notes on a queued step stay allowed. I did not invent extra postures.
 
-## 21. Integration vitest keeps master’s AWS SDK resolve
+## 21. Integration vitest keeps master’s AWS SDK inline; aliases existing `client-kms`
 
-`apps/api/vitest.integration.config.ts` still includes `tests/integration/**/*.test.ts` plus this slice’s `apps/api/src/__tests__/acquisition/**/*.test.ts`. AWS SDK resolution is master’s: `server.deps.inline` for `/@aws-sdk\//`. I removed `moduleDirectories` pointing at `apps/api/node_modules` and the `client-kms` alias. No new KMS dependency.
+`apps/api/vitest.integration.config.ts` still includes `tests/integration/**/*.test.ts` plus this slice’s `apps/api/src/__tests__/acquisition/**/*.test.ts`. `server.deps.inline` stays master’s `/@aws-sdk\//`. `moduleDirectories` pointing at `apps/api/node_modules` stays out — run 33661426037 on tip `96ad27a` proved master’s inline alone still fails collect (`Cannot find package '@aws-sdk/client-kms'` from `tests/integration/helpers/createIntegrationApp.ts`). The alias points that specifier at the `@quiver/api` package that already depends on `client-kms`. No new KMS product, no new package.json dependency, no extra ACL.
 
 ## Product holes I did not fill
 

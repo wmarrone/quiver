@@ -84,6 +84,12 @@ Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path
 
 This follow-up restores master’s AWS SDK vitest resolve (`inline` `/@aws-sdk\//` only — no `moduleDirectories`, no `client-kms` alias) and keeps the acquisition include. Overlay persist/read stays the `3475b15` tinyint coerce. Those eight files are still not claimed until a later green job.
 
+### Run 33661426037 (commit `96ad27a`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33661426037
+- Validate (lint/typecheck/build/unit) green. Migration lint green. Terraform test+prod green.
+- Integration red at collect: the same eight `tests/integration/**` files failed `Cannot find package '@aws-sdk/client-kms'` from `createIntegrationApp.ts`. Master’s `inline` `/@aws-sdk\//` without `moduleDirectories` and without the `client-kms` alias does not load them. Overlay HTTP is unchanged (tinyint coerce on `3475b15`); this job did not re-claim it because collect failed the job.
+
 ## Attack surface named against what was built
 
 - Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Unauthenticated → 401. Bad create body → 400. Missing slug → 404. Rows use `org_id = principal.effectiveOrgId` on a Network or Investor. Other orgs 404. The client never sees `orgId`. Not CORS-open to Apex.
