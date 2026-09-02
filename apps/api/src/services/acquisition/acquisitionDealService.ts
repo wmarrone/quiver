@@ -56,6 +56,11 @@ function asDateOnly(v: string | null | undefined): string | null {
   return v == null || v.length === 0 ? null : v
 }
 
+/** MySQL tinyint(1) comes back as 0/1, not boolean. */
+function asTinyintBool(v: unknown): boolean {
+  return v === true || v === 1
+}
+
 function asStates(v: readonly (string | null | undefined)[] | undefined): string[] {
   return (v ?? []).filter((s): s is string => typeof s === 'string' && s.length > 0)
 }
@@ -168,14 +173,14 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       ndaCoverage: deal.ndaCoverage,
       ndaSigned: deal.ndaSigned,
       ndaSignedOn: deal.ndaSignedOn,
-      ndaRequesting: deal.ndaRequesting === true,
+      ndaRequesting: asTinyintBool(deal.ndaRequesting),
       loiSigned: deal.loiSigned,
       loiSignedOn: deal.loiSignedOn,
       rofrDisposition: deal.rofrDisposition,
       stage: deal.stage,
       status: deal.status,
       passedDeadReason: deal.passedDeadReason,
-      revisit: deal.revisit === true,
+      revisit: asTinyintBool(deal.revisit),
       apexInvited: invite != null,
       apexInviteUrl: null,
       stageChangedAt: deal.stageChangedAt?.toISOString() ?? null,
@@ -589,7 +594,7 @@ export function createAcquisitionDealService(dataSource: DataSource) {
         stage: deal.stage,
         ndaCoverage: deal.ndaCoverage,
         ndaSigned: deal.ndaSigned,
-        ndaRequesting: deal.ndaRequesting === true,
+        ndaRequesting: asTinyintBool(deal.ndaRequesting),
       })
       const submitted = deal.nameContactSubmittedAt != null
       return {

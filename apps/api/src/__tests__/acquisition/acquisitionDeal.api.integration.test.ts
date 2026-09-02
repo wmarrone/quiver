@@ -494,10 +494,11 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
 
     const idle = await agent.get('/acq/deal').expect(200)
     expect(idle.body.chrome.title).toBe('Getting acquainted')
-    await request(staffApp)
+    const markedNda = await request(staffApp)
       .patch(`/api/acquisition-deals/${invited.slug}`)
       .send({ ndaRequesting: true })
       .expect(200)
+    expect(markedNda.body.ndaRequesting).toBe(true)
     const asking = await agent.get('/acq/deal').expect(200)
     expect(asking.body.chrome.title).toBe('Confidentiality')
     await request(staffApp)

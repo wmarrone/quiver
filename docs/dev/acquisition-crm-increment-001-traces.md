@@ -62,7 +62,14 @@ Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path
 - Eight `tests/integration/**` files still fail collect on `@aws-sdk/client-kms` (pre-existing; not this slice).
 - Terraform prod validate failed talking to `registry.terraform.io` (connection reset). Test terraform passed. Not a product change.
 
-This follow-up registers 0086 and puts `org_id` / `nda_requesting` on the 0085 CREATE so a fresh migrate has the Network book. 0086 stays expand-only for databases that already ran the old 0085. The send-back HTTP cases have not been observed green on CI yet.
+### Run 33658277638 (commit `1ea67e2`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33658277638
+- Migration lint green. Terraform prod and test green.
+- Spine file **ran**: **12 passed**, **1 failed**.
+- Observed green: two creates, None vs Unknown, Present path, On Hold / Passed-Dead, Exercised ROFR, Relapsed staff-set, run-now `done` before DD / queued refused, Close leaves Active + staff Closed at Market Participant, invite refuse then Lead/Target invite, staff router 401/400/missing-slug 404, flag-off 404, seller cookie survives flag-off until revoke, Network/Investor/Practice/Practice Group isolation.
+- **1 failed:** after staff `ndaRequesting: true`, seller chrome stayed Getting acquainted. MySQL `tinyint(1)` returned `1`; `=== true` was false. Not claimed until the coerce lands.
+- Eight `tests/integration/**` files still fail collect on `@aws-sdk/client-kms`. The job stays red for that reason even after the Confidentiality fix.
 
 ## Attack surface named against what was built
 
