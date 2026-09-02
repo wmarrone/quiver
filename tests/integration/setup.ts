@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe as vitestDescribe } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe as vitestDescribe } from 'vitest'
 import { AppDataSource } from '../../apps/api/src/db/data-source'
+import { RateLimitHit } from '../../apps/api/src/entities/RateLimitHit'
 import { assertIntegrationDbSafe } from '../../apps/api/src/__tests__/support/integrationDbGuard'
 
 export const integrationEnabled = process.env['QUIVER_INTEGRATION_DB'] === '1'
@@ -15,6 +16,14 @@ beforeAll(async () => {
     await AppDataSource.initialize()
     await AppDataSource.runMigrations()
   }
+})
+
+beforeEach(async () => {
+  if (!integrationEnabled || !AppDataSource.isInitialized) {
+    return
+  }
+  /** Shared IP initiate limiter is 5/60s; files in this glob exceed that together (R10.7). */
+  await AppDataSource.getRepository(RateLimitHit).delete({})
 })
 
 afterAll(async () => {

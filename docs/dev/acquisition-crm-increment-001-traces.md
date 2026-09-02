@@ -90,6 +90,13 @@ This follow-up restores master’s AWS SDK vitest resolve (`inline` `/@aws-sdk\/
 - Validate (lint/typecheck/build/unit) green. Migration lint green. Terraform test+prod green.
 - Integration red at collect: the same eight `tests/integration/**` files failed `Cannot find package '@aws-sdk/client-kms'` from `createIntegrationApp.ts`. Master’s `inline` `/@aws-sdk\//` without `moduleDirectories` and without the `client-kms` alias does not load them. Overlay HTTP is unchanged (tinyint coerce on `3475b15`); this job did not re-claim it because collect failed the job.
 
+### Run 33662525597 (commit `5294ba9`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33662525597
+- Validate green. Migration lint green. Terraform test+prod green.
+- Spine file **13/13** including Confidentiality after `ndaRequesting: true` and back to Getting acquainted.
+- The eight `tests/integration/**` files **collected and ran**. 12 failed: staff session 401 (Secure cookie on HTTP) and `/auth/initiate` `{ redirectUrl: null }` after the shared IP limiter (5/60s) filled. Not overlay. Not a new auth product.
+
 ## Attack surface named against what was built
 
 - Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Unauthenticated → 401. Bad create body → 400. Missing slug → 404. Rows use `org_id = principal.effectiveOrgId` on a Network or Investor. Other orgs 404. The client never sees `orgId`. Not CORS-open to Apex.

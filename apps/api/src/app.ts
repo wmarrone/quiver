@@ -82,7 +82,9 @@ import { resolveRefreshTokenEncryptionKey } from './services/auth/refreshTokenCi
 /** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
 export const sessionCookieConfig = {
   httpOnly: true,
-  secure: getSessionCookieSecure(),
+  get secure(): boolean {
+    return getSessionCookieSecure()
+  },
   sameSite: 'lax' as const,
   path: '/',
 }
