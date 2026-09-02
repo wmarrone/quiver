@@ -289,25 +289,34 @@ describe('buildShellNav', () => {
     expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
   })
 
-  it('shows Acquisitions in operator Financial only when acquisition.crm is granted', () => {
+  it('shows Acquisitions in portfolio Financial only when acquisition.crm is granted', () => {
     const off = flattenNavTitles(
       buildShellNav({
-        shell: 'operator',
+        shell: 'portfolio',
         principal: principal({ homeIsAdmin: true }),
-        features: access(['vcp.calculator']),
+        features: access(['financial.dashboard.portfolio']),
       }),
     )
     expect(off).not.toContain('Acquisitions')
 
     const on = flattenNavTitles(
       buildShellNav({
+        shell: 'portfolio',
+        principal: principal({ homeIsAdmin: true }),
+        features: access(['acquisition.crm', 'financial.dashboard.portfolio']),
+      }),
+    )
+    expect(on).toContain('Acquisitions')
+    expect(on).not.toContain('Purgatory')
+
+    const operator = flattenNavTitles(
+      buildShellNav({
         shell: 'operator',
         principal: principal({ homeIsAdmin: true }),
         features: access(['acquisition.crm']),
       }),
     )
-    expect(on).toContain('Acquisitions')
-    expect(on).not.toContain('Purgatory')
+    expect(operator).not.toContain('Acquisitions')
   })
 
   it('omits standalone Plans when org-detail already has VCP Plans', () => {

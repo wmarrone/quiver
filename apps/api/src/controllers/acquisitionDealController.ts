@@ -81,7 +81,11 @@ export function createAcquisitionDealController(dataSource: DataSource): {
     listBoard: async (req, res) => {
       const p = req.principal
       if (p == null) return
-      res.json(await service.listBoard())
+      try {
+        res.json(await service.listBoard(p.effectiveOrgId))
+      } catch (err) {
+        if (!sendDealError(res, err)) throw err
+      }
     },
 
     create: async (req, res) => {
@@ -93,7 +97,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
         return
       }
       try {
-        const deal = await service.createDeal(parsed.value, p.userId)
+        const deal = await service.createDeal(parsed.value, p.userId, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.create, { dealSlug: deal.slug })
         res.status(201).json(deal)
       } catch (err) {
@@ -107,7 +111,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
       const slug = requireSlugParam(req, res, 'Deal')
       if (slug == null) return
       try {
-        res.json(await service.getDeal(slug))
+        res.json(await service.getDeal(slug, p.effectiveOrgId))
       } catch (err) {
         if (!sendDealError(res, err)) throw err
       }
@@ -130,7 +134,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
         return
       }
       try {
-        const deal = await service.patchDeal(slug, parsed.value)
+        const deal = await service.patchDeal(slug, parsed.value, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.update, { dealSlug: slug })
         res.json(deal)
       } catch (err) {
@@ -144,7 +148,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
       const slug = requireSlugParam(req, res, 'Deal')
       if (slug == null) return
       try {
-        const deal = await service.advance(slug, p.userId)
+        const deal = await service.advance(slug, p.userId, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.advance, {
           dealSlug: slug,
           stage: deal.stage,
@@ -161,7 +165,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
       const slug = requireSlugParam(req, res, 'Deal')
       if (slug == null) return
       try {
-        const deal = await service.moveBack(slug, p.userId)
+        const deal = await service.moveBack(slug, p.userId, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.moveBack, {
           dealSlug: slug,
           stage: deal.stage,
@@ -183,7 +187,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
         return
       }
       try {
-        const deal = await service.setStatus(slug, parsed.value)
+        const deal = await service.setStatus(slug, parsed.value, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.status, {
           dealSlug: slug,
           status: deal.status,
@@ -205,7 +209,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
         return
       }
       try {
-        const deal = await service.addRofr(slug, parsed.value)
+        const deal = await service.addRofr(slug, parsed.value, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.rofrCreate, { dealSlug: slug })
         res.status(201).json(deal)
       } catch (err) {
@@ -225,7 +229,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
         return
       }
       try {
-        const deal = await service.patchRofr(slug, rofrSlug, parsed.value)
+        const deal = await service.patchRofr(slug, rofrSlug, parsed.value, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.rofrUpdate, { dealSlug: slug })
         res.json(deal)
       } catch (err) {
@@ -245,7 +249,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
         return
       }
       try {
-        const deal = await service.patchDdStep(slug, stepSlug, parsed.value)
+        const deal = await service.patchDdStep(slug, stepSlug, parsed.value, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.ddUpdate, { dealSlug: slug })
         res.json(deal)
       } catch (err) {
@@ -259,7 +263,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
       const slug = requireSlugParam(req, res, 'Deal')
       if (slug == null) return
       try {
-        const result = await service.inviteApex(slug, p.userId, apexBase())
+        const result = await service.inviteApex(slug, p.userId, apexBase(), p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.invite, { dealSlug: slug })
         res.status(201).json(result)
       } catch (err) {
@@ -273,7 +277,7 @@ export function createAcquisitionDealController(dataSource: DataSource): {
       const slug = requireSlugParam(req, res, 'Deal')
       if (slug == null) return
       try {
-        const deal = await service.revokeApex(slug, p.userId)
+        const deal = await service.revokeApex(slug, p.userId, p.effectiveOrgId)
         await audit(req, p, ACQUISITION_AUDIT_ACTIONS.revoke, { dealSlug: slug })
         res.json(deal)
       } catch (err) {

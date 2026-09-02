@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FEATURE_KEYS,
   accessFamilyForFeature,
+  isPlatformStandaloneFeature,
   productFamilyForFeature,
   productFamiliesOrdered,
 } from '../featureCatalog.js'
@@ -76,6 +77,10 @@ describe('buildFeatureDefaultRows family posture', () => {
 
   it('acquisition.crm is not a PHI feature', () => {
     expect(isPhiFeatureKey('acquisition.crm')).toBe(false)
+  })
+
+  it('acquisition.crm is not a platformStandalone key', () => {
+    expect(isPlatformStandaloneFeature('acquisition.crm')).toBe(false)
   })
 
   it('acquisition.crm defaults off for every role and org type', () => {

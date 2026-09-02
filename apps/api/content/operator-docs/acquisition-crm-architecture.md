@@ -9,7 +9,9 @@ The feature key is **`acquisition.crm`**. It is **default off**. Do not turn it 
 
 ## What a deal is
 
-A deal is an **Arrow corporate record**. It is not a practice organization, not an IWMS clinic, and not a column on the operational org table. There is no `ownerPracticeSlug`. There is no M&A role — any authenticated Quiver staff member with the `acquisition.crm` grant can use the book. All staff with the grant see the same deals.
+A deal belongs to **one Network org** (or an Investor). `deal.org_id` is that org. It is not unscoped, not a global book, and not attached to Platform. It is not Support Service, not a Practice Group (`isPracticeGroup`), not a Practice, and not `ownerPracticeSlug`. There is no M&A role.
+
+Grant `acquisition.crm` on that Network (or Investor) only. Users whose effective org is that org — home or `X-Org-Context` after the resolver — see that org’s whole book. No admin vs user split in this increment. Another org’s book is **404**. Controllers bind `org_id` from `principal.effectiveOrgId`. They do not read the `X-Org-Context` header. The client never sees a numeric `orgId`.
 
 One deal row lasts the whole way. Advance updates `stage` on that row. There is no clone at Close.
 
@@ -75,7 +77,7 @@ On create, two steps are seeded: Confirm identity / contacts (run now) and Engag
 - Deal overview: identity, stage, status, LOI gate, ROFR disposition and children, DD steps, Apex invited Yes/No.
 - Advance and move-back are staff-only, confirmed in the UI, and recorded with actor and timestamp. Move-back is allowed. An exercised ROFR still cannot be Active in Due Diligence or Close.
 - Status: hold, pass/dead + reason (+ optional Revisit), reopen.
-- Invite Apex on this deal only; revoke kills the link.
+- Invite Apex from **Lead / Target onward** only; Market Participant and Screened refuse. Revoke kills the link. Staff copy the URL — no email.
 
 ## Apex (optional seller)
 
@@ -83,15 +85,15 @@ Home is a process map, not a form dump. Chrome always states: where you are, wha
 
 Seller language only:
 
-| Internal                             | Seller                                                  |
-| ------------------------------------ | ------------------------------------------------------- |
-| Market Participant, Screened         | No seller stage name — wait chrome “Arrow is reviewing” |
-| Lead / Target, Qualified / pre-LOI   | Getting acquainted                                      |
-| NDA coverage while asking or waiting | Confidentiality                                         |
-| LOI gate + ROFR wait                 | Letter of intent (wait chrome in ROFR wait)             |
-| Due Diligence                        | About your practice                                     |
-| Close                                | Closing                                                 |
-| Integration (not built)              | Joining Arrow, later                                    |
+| Internal                           | Seller                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| Market Participant, Screened       | Not invited. If a deal is later moved back, leftover wait chrome “Arrow is reviewing” |
+| Lead / Target, Qualified / pre-LOI | Getting acquainted                                                                    |
+| NDA while asking or waiting        | Confidentiality                                                                       |
+| LOI gate + ROFR wait               | Letter of intent (wait chrome in ROFR wait)                                           |
+| Due Diligence                      | About your practice                                                                   |
+| Close                              | Closing                                                                               |
+| Integration (not built)            | Joining Arrow, later                                                                  |
 
 They never see: Market Participant, Screened, Qualified Prospect, ROFR wait, Purgatory, DD-1, manufacturer ROFR, deal value, notes, VCP, pro forma.
 
@@ -114,7 +116,7 @@ Deal room / SharePoint / VDR / uploads; TTM / EV / multiples / volume / payors /
 - NDA, LOI signed, and DD-1…DD-4 are not stage values.
 - Empty ROFR children never equal None.
 - Exercised ROFR cannot coexist with Active + (Due Diligence or Close).
-- Deals are not owned by a practice org.
+- Deals are scoped to the effective Network (or Investor) org. Not a practice, Practice Group, Support Service, or Platform.
 - No PHI in this increment.
 
 ## Attack surface (what we actually built)

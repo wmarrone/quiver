@@ -84,6 +84,22 @@ export default function AcquisitionDealOverviewRoute() {
     },
     onError: (e: Error) => toast.error(e.message),
   })
+  const setNdaRequesting = useMutation({
+    mutationFn: (ndaRequesting: boolean) => client.acquisition.patchDeal(slug, { ndaRequesting }),
+    onSuccess: () => {
+      toast.success('NDA request updated')
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  const setClosed = useMutation({
+    mutationFn: () => client.acquisition.setStatus(slug, { status: 'closed' }),
+    onSuccess: () => {
+      toast.success('Marked Closed')
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
   const setLoi = useMutation({
     mutationFn: () =>
       client.acquisition.patchDeal(slug, {
@@ -250,6 +266,9 @@ export default function AcquisitionDealOverviewRoute() {
           <Button variant="outline" onClick={() => setStatus.mutate({ status: 'active' })}>
             Reopen (Active)
           </Button>
+          <Button variant="outline" onClick={() => setClosed.mutate()}>
+            Mark Closed
+          </Button>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <Field>
@@ -275,6 +294,27 @@ export default function AcquisitionDealOverviewRoute() {
             Pass / Dead
           </Button>
         </div>
+      </section>
+
+      <section className="space-y-3 rounded-lg border p-4">
+        <h2 className="text-h3">NDA</h2>
+        <p>
+          Coverage: {ACQUISITION_NDA_COVERAGE_LABELS[deal.ndaCoverage]} · signed{' '}
+          {deal.ndaSigned === 'yes' ? 'Yes' : 'No'}
+          {deal.ndaSignedOn != null ? ` · ${deal.ndaSignedOn}` : ''}
+        </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={deal.ndaRequesting}
+            onChange={(e) => setNdaRequesting.mutate(e.target.checked)}
+          />
+          Requesting NDA
+        </label>
+        <p className="text-muted-foreground text-sm">
+          Seller Confidentiality shows only while asking or waiting: Deal or Broker umbrella
+          coverage that is not signed, or coverage None with this mark on.
+        </p>
       </section>
 
       <section className="space-y-3 rounded-lg border p-4">
@@ -387,9 +427,17 @@ export default function AcquisitionDealOverviewRoute() {
 
       <section className="space-y-3 rounded-lg border p-4">
         <h2 className="text-h3">Apex invite</h2>
-        <p>Optional. A deal can close without inviting the seller.</p>
+        <p>Optional. A deal can close without inviting the seller. Copy the URL — no email.</p>
+        {deal.stage === 'market_participant' || deal.stage === 'screened' ? (
+          <p className="text-muted-foreground text-sm">
+            Invite from Lead / Target onward. Market Participant and Screened refuse.
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => invite.mutate()}>
+          <Button
+            onClick={() => invite.mutate()}
+            disabled={deal.stage === 'market_participant' || deal.stage === 'screened'}
+          >
             {deal.apexInvited ? 'Rotate invite' : 'Invite Apex'}
           </Button>
           {deal.apexInvited ? (
@@ -401,10 +449,6 @@ export default function AcquisitionDealOverviewRoute() {
         {inviteUrl != null ? (
           <p className="break-all text-sm">Seller link (shown once): {inviteUrl}</p>
         ) : null}
-        <p className="text-muted-foreground text-sm">
-          NDA coverage: {ACQUISITION_NDA_COVERAGE_LABELS[deal.ndaCoverage]} · signed{' '}
-          {deal.ndaSigned}
-        </p>
       </section>
     </div>
   )

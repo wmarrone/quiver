@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import { ORG_TYPE_BY_KEY } from '../orgTypes.js'
 import {
   ACQUISITION_DEAL_STAGE_LABELS,
   ACQUISITION_DEAL_STAGES,
   canBeActiveInStage,
+  canHostAcquisitionCrmBook,
+  canInviteApex,
   canLeaveQualifiedPreLoi,
   canLeaveRofrWait,
   canProgressDdStep,
   canSetRofrDispositionNone,
+  isConfidentialityOverlay,
   nextLegalStage,
   previousLegalStage,
   ROFR_EXERCISED_REASON,
@@ -166,6 +170,80 @@ describe('acquisition deal spine rules (requirements, not persistence)', () => {
       children: [],
     })
     expect(next).toEqual({ ok: true, value: 'lead_target' })
+  })
+
+  it('hosts the book on a Network or Investor only — not Practice Group, Practice, Support, or Platform', () => {
+    const network = ORG_TYPE_BY_KEY.get('network')!.code
+    const investor = ORG_TYPE_BY_KEY.get('investor')!.code
+    expect(canHostAcquisitionCrmBook({ orgType: network, isPracticeGroup: false })).toBe(true)
+    expect(canHostAcquisitionCrmBook({ orgType: investor, isPracticeGroup: false })).toBe(true)
+    expect(canHostAcquisitionCrmBook({ orgType: network, isPracticeGroup: true })).toBe(false)
+    expect(
+      canHostAcquisitionCrmBook({
+        orgType: ORG_TYPE_BY_KEY.get('aud_practice')!.code,
+        isPracticeGroup: false,
+      }),
+    ).toBe(false)
+    expect(
+      canHostAcquisitionCrmBook({
+        orgType: ORG_TYPE_BY_KEY.get('support_service')!.code,
+        isPracticeGroup: false,
+      }),
+    ).toBe(false)
+    expect(
+      canHostAcquisitionCrmBook({
+        orgType: ORG_TYPE_BY_KEY.get('platform')!.code,
+        isPracticeGroup: false,
+      }),
+    ).toBe(false)
+  })
+
+  it('refuses Apex invite at Market Participant and Screened; allows Lead / Target onward', () => {
+    expect(canInviteApex('market_participant').ok).toBe(false)
+    expect(canInviteApex('screened').ok).toBe(false)
+    expect(canInviteApex('lead_target').ok).toBe(true)
+    expect(canInviteApex('close').ok).toBe(true)
+  })
+
+  it('Confidentiality only when asking or waiting — not every unsigned deal', () => {
+    expect(
+      isConfidentialityOverlay({
+        ndaCoverage: 'none',
+        ndaSigned: 'no',
+        ndaRequesting: false,
+      }),
+    ).toBe(false)
+    expect(
+      isConfidentialityOverlay({
+        ndaCoverage: 'none',
+        ndaSigned: 'no',
+        ndaRequesting: true,
+      }),
+    ).toBe(true)
+    expect(
+      isConfidentialityOverlay({
+        ndaCoverage: 'deal',
+        ndaSigned: 'no',
+        ndaRequesting: false,
+      }),
+    ).toBe(true)
+    expect(
+      isConfidentialityOverlay({
+        ndaCoverage: 'deal',
+        ndaSigned: 'yes',
+        ndaRequesting: false,
+      }),
+    ).toBe(false)
+  })
+
+  it('entering Close is a stage move and does not imply status Closed', () => {
+    const next = nextLegalStage({
+      currentStage: 'due_diligence',
+      loiSigned: 'yes',
+      rofrDisposition: 'none',
+      children: [],
+    })
+    expect(next).toEqual({ ok: true, value: 'close' })
   })
 
   it('None-path move-back from Due Diligence skips ROFR wait', () => {

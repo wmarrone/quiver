@@ -20,6 +20,7 @@ import {
 
 @Entity('acquisition_deal')
 @Index('IX_acquisition_deal_slug', ['slug'], { unique: true })
+@Index('IX_acquisition_deal_org_stage', ['orgId', 'stage', 'status'])
 @Index('IX_acquisition_deal_stage_status', ['stage', 'status'])
 export class AcquisitionDeal {
   @PrimaryGeneratedColumn()
@@ -27,6 +28,10 @@ export class AcquisitionDeal {
 
   @Column({ type: 'varchar', length: 24, unique: true })
   slug!: string
+
+  /** Network (not Practice Group) or Investor that owns this book. */
+  @Column({ type: 'int', name: 'org_id' })
+  orgId!: number
 
   @Column({ type: 'varchar', length: 80 })
   codename!: string
@@ -93,6 +98,9 @@ export class AcquisitionDeal {
 
   @Column({ type: 'date', nullable: true, name: 'nda_signed_on' })
   ndaSignedOn!: string | null
+
+  @Column({ type: 'tinyint', width: 1, default: 0, name: 'nda_requesting' })
+  ndaRequesting!: boolean
 
   @Column({ type: 'varchar', length: 8, name: 'loi_signed', default: 'no' })
   loiSigned!: AcquisitionYesNo

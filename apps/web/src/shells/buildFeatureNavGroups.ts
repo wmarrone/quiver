@@ -125,6 +125,9 @@ function buildSectionLinks(
     if (!shouldIncludeFeature(feat.key, ac)) {
       continue
     }
+    if (feat.key === 'acquisition.crm' && shell !== 'portfolio') {
+      continue
+    }
     if (shell === 'operator') {
       if (feat.key === 'org-admin.users.manage') {
         links.push(PLATFORM_USERS_NAV_LINK)
@@ -258,10 +261,7 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
 
     for (const section of navSectionsInCategory(category.key, shell)) {
       const links = buildSectionLinks(opts, section.key)
-      if (
-        FLAT_SECTIONS.has(section.key) ||
-        (shell === 'operator' && section.key === 'org-admin')
-      ) {
+      if (FLAT_SECTIONS.has(section.key) || (shell === 'operator' && section.key === 'org-admin')) {
         categoryItems.push(...links.map(linkToNavItem))
       } else {
         categoryItems.push(...sectionToNavItems(links, section.label))

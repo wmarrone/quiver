@@ -5,7 +5,22 @@
  * {@link sellerSurfaceForDeal}. Do not reuse stage keys in seller URLs or titles.
  */
 
+import { ORG_TYPE_BY_CODE } from './orgTypes.js'
+
 export const ACQUISITION_CRM_FEATURE_KEY = 'acquisition.crm' as const
+
+/**
+ * The deal book lives on a Network (not a Practice Group) or an Investor.
+ * Not Platform, Support Service, Practice, or Practice Group.
+ */
+export function canHostAcquisitionCrmBook(input: {
+  orgType: number
+  isPracticeGroup: boolean
+}): boolean {
+  if (input.isPracticeGroup) return false
+  const key = ORG_TYPE_BY_CODE.get(input.orgType)?.key
+  return key === 'network' || key === 'investor'
+}
 
 /** Board columns, locked order. Not status. Never expose these strings on Apex. */
 export const ACQUISITION_DEAL_STAGES = [
@@ -392,6 +407,36 @@ export function canBeActiveInStage(input: {
   return { ok: true, value: true }
 }
 
+/** Invite from Lead / Target onward. Market Participant and Screened refuse. */
+export function canInviteApex(stage: AcquisitionDealStage): AcquisitionRuleResult {
+  if (stage === 'market_participant' || stage === 'screened') {
+    return {
+      ok: false,
+      code: 'invite_too_early',
+      message:
+        'Invite the seller from Lead / Target onward. Market Participant and Screened refuse.',
+    }
+  }
+  return { ok: true, value: true }
+}
+
+/**
+ * Confidentiality overlays Getting acquainted only while we are asking or waiting:
+ * covering NDA (Deal or Broker umbrella) and not signed, or coverage None and staff
+ * marked requesting NDA. Coverage None and not requesting stays Getting acquainted.
+ */
+export function isConfidentialityOverlay(input: {
+  ndaCoverage: AcquisitionNdaCoverage
+  ndaSigned: AcquisitionYesNo
+  ndaRequesting: boolean
+}): boolean {
+  const coveringUnsigned =
+    (input.ndaCoverage === 'deal' || input.ndaCoverage === 'broker_umbrella') &&
+    input.ndaSigned !== 'yes'
+  const noneRequesting = input.ndaCoverage === 'none' && input.ndaRequesting === true
+  return coveringUnsigned || noneRequesting
+}
+
 export function canProgressDdStep(input: {
   dealStage: AcquisitionDealStage
   posture: AcquisitionDdPosture
@@ -434,12 +479,14 @@ function chrome(
 
 /**
  * Seller process map. Internal stage names and “Purgatory” never appear here.
- * Confidentiality overlays Getting acquainted when a covering NDA is selected but unsigned.
+ * Confidentiality overlays Getting acquainted only while asking or waiting — see
+ * {@link isConfidentialityOverlay}.
  */
 export function sellerSurfaceForDeal(input: {
   stage: AcquisitionDealStage
   ndaCoverage: AcquisitionNdaCoverage
   ndaSigned: AcquisitionYesNo
+  ndaRequesting: boolean
 }): AcquisitionSellerChrome {
   if (input.stage === 'market_participant' || input.stage === 'screened') {
     return chrome('reviewing', {
@@ -454,11 +501,10 @@ export function sellerSurfaceForDeal(input: {
     })
   }
 
-  const ndaWaiting =
-    (input.ndaCoverage === 'deal' || input.ndaCoverage === 'broker_umbrella') &&
-    input.ndaSigned !== 'yes'
-
-  if ((input.stage === 'lead_target' || input.stage === 'qualified_pre_loi') && ndaWaiting) {
+  if (
+    (input.stage === 'lead_target' || input.stage === 'qualified_pre_loi') &&
+    isConfidentialityOverlay(input)
+  ) {
     return chrome('confidentiality', {
       whereYouAre: 'We are putting a confidentiality understanding in place before going further.',
       whatsOnYou: 'Confirm the practice name and primary contact if you have not already.',
@@ -542,6 +588,7 @@ export const ACQUISITION_SELLER_FORBIDDEN_PATCH_KEYS = [
   'ndaCoverage',
   'ndaSigned',
   'ndaSignedOn',
+  'ndaRequesting',
   'loiSigned',
   'loiSignedOn',
   'revisit',

@@ -12,9 +12,9 @@ Key: **`acquisition.crm`**. Default **off** for every org type and role, includi
 To use it in test:
 
 1. Open **Feature access**.
-2. Grant `acquisition.crm` on the Platform org for `platform_admin` (and `platform_user` if those staff should see the board).
-3. Reload Quiver. **Acquisitions** appears under Financial in the operator shell.
-4. If the grant is off, `/acquisitions` shows **Not found**, the nav item is hidden, and staff `/api/acquisition-deals` returns 404 (not 403).
+2. Grant `acquisition.crm` on the **Network** org (or Investor) that owns the book — not Platform, not a practice, not a Practice Group, not Support Service.
+3. Open Quiver in that org context. **Acquisitions** appears under Financial in the portfolio shell.
+4. If the grant is off, `/acquisitions` shows **Not found**, the nav item is hidden, and staff `/api/acquisition-deals` returns 404 (not 403). Another org’s deals are also 404.
 
 ## Staff flow
 
@@ -23,7 +23,7 @@ To use it in test:
 3. At Qualified / pre-LOI, mark **LOI signed** before advancing.
 4. Either click **No ROFRs on this deal** (None path → Due Diligence) or add ROFR rows (Present path → ROFR wait until every row is Waived).
 5. Hold, pass/dead (reason required; Revisit is optional), or reopen without changing the column.
-6. **Invite Apex** is optional. Copy the link. **Revoke** kills it.
+6. **Invite Apex** is optional from Lead / Target onward. Copy the link. **Revoke** kills it. Market Participant and Screened refuse.
 
 A deal with no invite can still reach Close.
 

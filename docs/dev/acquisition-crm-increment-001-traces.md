@@ -4,7 +4,7 @@ Requirement checks, not a restatement of helpers. Recorded on this branch.
 
 ## Types (`pnpm --filter @quiver/types test`)
 
-335 passed. Includes:
+341 passed. Includes:
 
 - Seven locked columns; Purgatory and DD-1…DD-4 are not stage values.
 - LOI signed / NDA are not stages.
@@ -13,15 +13,14 @@ Requirement checks, not a restatement of helpers. Recorded on this branch.
 - Exercised ROFR cannot coexist with Active + Due Diligence or Close.
 - Run-now DD may go in-progress in ROFR wait; queued may not until Due Diligence.
 - Seller chrome never contains forbidden terms. “Closing” is not the internal `close` key.
-- `acquisition.crm` defaults off for every role and org type, is not a PHI feature, and is omitted from family overlays / the platform-admin all-features helper.
+- Confidentiality only when asking or waiting; coverage None without requesting NDA stays Getting acquainted.
+- Invite refused at Market Participant and Screened; allowed from Lead / Target.
+- Book host is Network (not Practice Group) or Investor. Practice, Support Service, and Platform cannot host.
+- `acquisition.crm` defaults off for every role and org type, is not a PHI feature, is not `platformStandalone`, and is omitted from family overlays / the platform-admin all-features helper.
 
-## Web (`pnpm --filter @quiver/web test`)
+## Web (targeted)
 
-452 passed. Includes:
-
-- `/acquisitions` and `/acquisitions/:slug` are guarded by `acquisition.crm`.
-- Nav hides Acquisitions unless the grant is on.
-- `notFoundWhenDenied` renders “Not found”, not “Access denied”.
+`buildShellNav.test.ts` and `featureRouteGuards.test.ts` passed. Nav shows Acquisitions in the portfolio shell when granted, not in the operator shell. Routes stay behind `acquisition.crm` with `notFoundWhenDenied`.
 
 ## API unit
 
@@ -34,24 +33,31 @@ Requirement checks, not a restatement of helpers. Recorded on this branch.
 
 File: `apps/api/src/__tests__/acquisition/acquisitionDeal.api.integration.test.ts`. Gated on `process.env['QUIVER_INTEGRATION_DB'] === '1'`. Included in `apps/api` `test:integration`.
 
-The first agent VM had no MySQL. The first CI integration job that included this file **did not execute the suite**. Do not treat those seams as passed.
+This VM has no MySQL. Traces below are from GitHub Actions only.
 
-### Run 33653159428 (commit `36d314d`, 2026-09-02)
+### Run 33653159428 (commit `36d314d`)
 
-- Job: **API integration tests** — https://github.com/arrow-audiology/quiver/actions/runs/33653159428
-- Job env had `QUIVER_INTEGRATION_DB=1` and MySQL 8.4 (`quiver_integration`).
-- Vitest collected the file: `apps/api/src/__tests__/acquisition/acquisitionDeal.api.integration.test.ts (10 tests | 10 skipped)`.
-- Summary: `Test Files 8 failed | 1 skipped (9)` · `Tests 10 skipped (10)` · `tests 0ms`.
-- The eight `tests/integration/**` files failed at **collect** on `Cannot find package '@aws-sdk/client-kms'` from `tests/integration/helpers/createIntegrationApp.ts`.
-- **No Done-when HTTP case ran.** Including the old flag-off assertion (then 403). Seams are not claimed.
+- https://github.com/arrow-audiology/quiver/actions/runs/33653159428
+- Job env had `QUIVER_INTEGRATION_DB=1` and MySQL 8.4.
+- File collected: `10 tests | 10 skipped`. `tests 0ms`.
+- Eight `tests/integration/**` files failed collect on `@aws-sdk/client-kms`.
+- **Suite did not execute.**
 
-Likely skip cause: Turbo did not list `QUIVER_INTEGRATION_DB` on `test:integration`, so the vitest process never saw `1`. Vite can also replace `process.env.QUIVER_INTEGRATION_DB` at transform time; the gate now uses bracket access.
+### Run 33654730929 (commit `ec0f608`)
 
-This revision lists the env on the Turbo task, uses bracket access, and adds `moduleDirectories` so `@aws-sdk/client-kms` resolves from `apps/api`. Whether that is enough is recorded from the next CI run on this branch — not from this paragraph.
+- https://github.com/arrow-audiology/quiver/actions/runs/33654730929
+- Turbo env + bracket access worked. The file **ran**.
+- **9 passed**, including flag-off staff API **404 (not 403)**.
+- **1 failed:** seller name/contact PATCH expected 200, got 404. Forbidden-key PATCHes 403 before the session is read; the MemoryStore cookie used `secure: true` from `sessionCookieConfig`, so the claim cookie did not stick on HTTP. That case is not claimed.
+- Eight `tests/integration/**` files still failed collect on `@aws-sdk/client-kms`. The integration **job** is red for that reason. Do not treat the whole job as green.
+
+Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path, On Hold / Passed-Dead, Exercised ROFR, Relapsed staff-set, DD posture, flag-off 404. Invite + seller allow-list PATCH did not pass on that run.
+
+This revision adds Network `org_id` scope, invite refuse at Market Participant / Screened, `ndaRequesting`, and `secure: false` on the test seller cookie. Those cases have not been observed on a later CI run yet.
 
 ## Attack surface named against what was built
 
-- Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Not CORS-open to Apex.
+- Staff `/api/acquisition-deals` — `requireFeature(acquisition.crm, { notFoundWhenDenied: true })`. Ungranted → 404, not 403. Rows use `org_id = principal.effectiveOrgId` on a Network or Investor. Other orgs 404. The client never sees `orgId`. Not CORS-open to Apex.
 - Seller `/acq` — cookie `quiver.acq.sid`, token hash SHA-256, revoke sets `revoked_at`.
 - Seller PATCH allow-list — name/contact only; forbidden keys 403 before parse.
-- No file upload. No PHI fields. No guest grant reuse. No `org_id` on the deal.
+- No file upload. No PHI fields. No guest grant reuse. No `ownerPracticeSlug`.

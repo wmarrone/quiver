@@ -261,9 +261,9 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'acquisition.crm',
     label: 'Acquisition CRM',
-    description: 'Arrow staff deal pipeline. Default off. No PHI in increment 001.',
+    description:
+      'Network (or Investor) deal pipeline. Default off. Grant on that org only. No PHI in increment 001.',
     navSection: 'acquisitions',
-    platformStandalone: true,
   },
 ]
 

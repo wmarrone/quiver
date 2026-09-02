@@ -48,6 +48,7 @@ export const createAcquisitionDealRequestSchema = z
     ndaCoverage: z.enum(ACQUISITION_NDA_COVERAGES).optional(),
     ndaSigned: z.enum(ACQUISITION_YES_NO).optional(),
     ndaSignedOn: optionalNullableDate,
+    ndaRequesting: z.boolean().optional(),
     loiSigned: z.enum(ACQUISITION_YES_NO).optional(),
     loiSignedOn: optionalNullableDate,
   })
@@ -77,6 +78,7 @@ export const patchAcquisitionDealRequestSchema = z
     ndaCoverage: z.enum(ACQUISITION_NDA_COVERAGES).optional(),
     ndaSigned: z.enum(ACQUISITION_YES_NO).optional(),
     ndaSignedOn: optionalNullableDate,
+    ndaRequesting: z.boolean().optional(),
     loiSigned: z.enum(ACQUISITION_YES_NO).optional(),
     loiSignedOn: optionalNullableDate,
     rofrDisposition: z.enum(ACQUISITION_ROFR_DISPOSITIONS).optional(),

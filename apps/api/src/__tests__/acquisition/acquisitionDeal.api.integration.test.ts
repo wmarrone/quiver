@@ -22,7 +22,8 @@ import { testPrincipal } from '../testPrincipal'
 const run = process.env['QUIVER_INTEGRATION_DB'] === '1'
 const describeOrSkip = run ? describe : describe.skip
 
-const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
+const networkType = ORG_TYPE_BY_KEY.get('network')!.code
+const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 
 function makeStaffApp(getPrincipal: () => Principal | undefined) {
   const app = express()
@@ -48,7 +49,7 @@ function makeSellerApp() {
       secret: 'test-session-secret-at-least-32-chars!!',
       resave: false,
       saveUninitialized: false,
-      cookie: { ...sessionCookieConfig, maxAge: 60_000 },
+      cookie: { ...sessionCookieConfig, maxAge: 60_000, secure: false },
     }),
   )
   app.use('/acq', createAcquisitionSellerRouter(AppDataSource))
@@ -69,11 +70,16 @@ function staffPrincipal(userId: number, org: Org): Principal {
   })
 }
 
-async function makePlatformOrg(name: string, grant: boolean): Promise<Org> {
+async function makeBookOrg(
+  name: string,
+  grant: boolean,
+  opts?: { type?: number; isPracticeGroup?: boolean },
+): Promise<Org> {
   const o = new Org()
   o.name = name
-  o.type = platformType
+  o.type = opts?.type ?? networkType
   o.isHipaaCe = false
+  o.isPracticeGroup = opts?.isPracticeGroup === true
   o.deactivatedAt = null
   const saved = await AppDataSource.getRepository(Org).save(o)
   if (grant) {
@@ -141,7 +147,7 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
       await AppDataSource.initialize()
       await AppDataSource.runMigrations()
     }
-    const org = await makePlatformOrg(`Acq CRM ${generateSlug()}`, true)
+    const org = await makeBookOrg(`Acq CRM ${generateSlug()}`, true)
     const user = await makeUser(org)
     principal = staffPrincipal(user.id, org)
     staffApp = makeStaffApp(() => principal)
@@ -412,7 +418,7 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
       .expect(200)
   })
 
-  it('never-invited deal still reaches Close; invite is one-deal scoped and revoke kills access', async () => {
+  it('never-invited deal still reaches Close without setting Closed; invite from Lead/Target', async () => {
     const { slug } = await createDeal(staffApp, 'ZeroApex')
     await advanceTo(staffApp, slug, 'qualified_pre_loi')
     await request(staffApp)
@@ -422,8 +428,13 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     const close = await advanceTo(staffApp, slug, 'close')
     expect(close.body.apexInvited).toBe(false)
     expect(close.body.stage).toBe('close')
+    expect(close.body.status).toBe('active')
 
     const invited = await createDeal(staffApp, 'Seller')
+    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/apex-invite`).expect(422)
+    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/advance`).expect(200)
+    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/apex-invite`).expect(422)
+    await request(staffApp).post(`/api/acquisition-deals/${invited.slug}/advance`).expect(200)
     const invite = await request(staffApp)
       .post(`/api/acquisition-deals/${invited.slug}/apex-invite`)
       .expect(201)
@@ -464,7 +475,7 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
   })
 
   it('flag off makes staff deal routes 404, not 403', async () => {
-    const org = await makePlatformOrg(`Acq Off ${generateSlug()}`, false)
+    const org = await makeBookOrg(`Acq Off ${generateSlug()}`, false)
     const user = await makeUser(org)
     const denied = makeStaffApp(() => staffPrincipal(user.id, org))
     const board = await request(denied).get('/api/acquisition-deals/board')
@@ -479,5 +490,35 @@ describeOrSkip('acquisition deal spine (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(created.status).toBe(404)
     expect(created.status).not.toBe(403)
     expect(created.body.slug).toBeUndefined()
+  })
+
+  it('scopes the book to the effective Network org; other orgs 404', async () => {
+    const other = await makeBookOrg(`Acq Other ${generateSlug()}`, true)
+    const otherUser = await makeUser(other)
+    const otherApp = makeStaffApp(() => staffPrincipal(otherUser.id, other))
+    const created = await createDeal(staffApp, 'Scoped')
+    await request(otherApp).get(`/api/acquisition-deals/${created.slug}`).expect(404)
+    const otherBoard = await request(otherApp).get('/api/acquisition-deals/board').expect(200)
+    const slugs = (otherBoard.body.columns as { cards: { slug: string }[] }[]).flatMap((c) =>
+      c.cards.map((card) => card.slug),
+    )
+    expect(slugs).not.toContain(created.slug)
+    expect(created.body).not.toHaveProperty('orgId')
+    expect(created.body).not.toHaveProperty('ownerPracticeSlug')
+
+    const practice = await makeBookOrg(`Acq Practice ${generateSlug()}`, true, {
+      type: practiceType,
+    })
+    const practiceUser = await makeUser(practice)
+    const practiceApp = makeStaffApp(() => staffPrincipal(practiceUser.id, practice))
+    await request(practiceApp).get('/api/acquisition-deals/board').expect(404)
+    await request(practiceApp)
+      .post('/api/acquisition-deals')
+      .send({
+        codename: 'Practice book',
+        legalName: 'No',
+        initiationTag: 'we_initiated',
+      })
+      .expect(404)
   })
 })

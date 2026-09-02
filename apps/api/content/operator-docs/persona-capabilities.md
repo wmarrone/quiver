@@ -322,20 +322,20 @@ Corporate people ops — hiring, onboarding, records across clinics.
 Platform org (Tech Core); `is_admin` member of the Platform org. **Operator** shell. Operator tools
 are gated as platform-operator in the API (not feature-flagged).
 
-| Capability                                 | Status  | Notes                                                                                                                                    |
-| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Create/edit/deactivate organizations       | Shipped | Full org lifecycle                                                                                                                       |
-| Manage org relationships (the graph)       | Shipped | Portfolio/Support/Stakeholder/Holding; cycle detection                                                                                   |
-| Manage auth domains & identity providers   | Shipped | Create/verify/edit; enable JIT; trigger Cognito reconciliation                                                                           |
-| Feature Access administration              | Shipped | Edit per-org-type/role defaults and per-org overrides; grouped by clinical vs. business family                                           |
-| EHR connection management                  | Shipped | Bearer tokens, test connection, run syncs, watermarks, data-file imports                                                                 |
-| Clinical Data Review for any practice      | Shipped | Via `/admin/orgs/{slug}/clinical-review` (`X-Org-Context`)                                                                               |
-| Questionnaire catalog & QA                 | Shipped | Create/publish/deprecate versions; admin test runner; guest test assignments                                                             |
-| Bullseye Viewer & Simulator (tuning)       | Shipped | Simulator with tunable weights/breakpoints; Viewer operator overrides                                                                    |
-| Acquisitions / VCP standalone tools        | Shipped | `platformStandalone` features appear in operator nav when granted. `acquisition.crm` is default **off** (deal spine; grant in test only) |
-| Impersonate user                           | Shipped | Session-backed; resolves target's full feature access; start/stop audited                                                                |
-| Audit trail review                         | Shipped | Structured who/what/when/where + acting-on-behalf-of records                                                                             |
-| Operate "as" another org (`X-Org-Context`) | Shipped | Any active org for platform admins                                                                                                       |
+| Capability                                 | Status  | Notes                                                                                                                                                                   |
+| ------------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create/edit/deactivate organizations       | Shipped | Full org lifecycle                                                                                                                                                      |
+| Manage org relationships (the graph)       | Shipped | Portfolio/Support/Stakeholder/Holding; cycle detection                                                                                                                  |
+| Manage auth domains & identity providers   | Shipped | Create/verify/edit; enable JIT; trigger Cognito reconciliation                                                                                                          |
+| Feature Access administration              | Shipped | Edit per-org-type/role defaults and per-org overrides; grouped by clinical vs. business family                                                                          |
+| EHR connection management                  | Shipped | Bearer tokens, test connection, run syncs, watermarks, data-file imports                                                                                                |
+| Clinical Data Review for any practice      | Shipped | Via `/admin/orgs/{slug}/clinical-review` (`X-Org-Context`)                                                                                                              |
+| Questionnaire catalog & QA                 | Shipped | Create/publish/deprecate versions; admin test runner; guest test assignments                                                                                            |
+| Bullseye Viewer & Simulator (tuning)       | Shipped | Simulator with tunable weights/breakpoints; Viewer operator overrides                                                                                                   |
+| Acquisitions / VCP standalone tools        | Shipped | `vcp.calculator` and `bullseye.simulator` are `platformStandalone`. `acquisition.crm` is a Network (or Investor) book, default **off** (grant on that org in test only) |
+| Impersonate user                           | Shipped | Session-backed; resolves target's full feature access; start/stop audited                                                                                               |
+| Audit trail review                         | Shipped | Structured who/what/when/where + acting-on-behalf-of records                                                                                                            |
+| Operate "as" another org (`X-Org-Context`) | Shipped | Any active org for platform admins                                                                                                                                      |
 
 ---
 
@@ -370,7 +370,7 @@ Defaults are enabled per org-type and role; every cell can be overridden per org
 | `operational.facilities.manage` | Facilities management             | Operational          | practice manager / org admin / user                                                                               |
 | `operational.equipment.manage`  | Equipment management              | Operational          | practice manager / org admin / user                                                                               |
 | `guest-workflow-access`         | Guest workflow access             | Clinical (Workflows) | pilot orgs via override (disabled by default)                                                                     |
-| `acquisition.crm`               | Acquisition CRM                   | Financial            | default **off** for every role and org type — grant on Platform in test only                                      |
+| `acquisition.crm`               | Acquisition CRM                   | Financial            | default **off** — grant on the Network (or Investor) that owns the book; not Platform / practice / Practice Group |
 
 _Operator tools (org/relationship/auth-domain/feature-access administration, EHR connections,
 questionnaire catalog, impersonation) are **not** feature-flagged — they are gated as platform

@@ -82,6 +82,7 @@ export type AcquisitionDealDetail = {
   ndaCoverage: AcquisitionNdaCoverage
   ndaSigned: AcquisitionYesNo
   ndaSignedOn: string | null
+  ndaRequesting: boolean
   loiSigned: AcquisitionYesNo
   loiSignedOn: string | null
   rofrDisposition: AcquisitionRofrDisposition

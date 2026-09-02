@@ -13,6 +13,7 @@ function flattenChrome(stage: AcquisitionDealStage): string {
     stage,
     ndaCoverage: 'deal',
     ndaSigned: 'no',
+    ndaRequesting: false,
   })
   return [
     chrome.phase,
@@ -41,6 +42,7 @@ describe('seller language (Apex never sees our stage names)', () => {
       stage: 'market_participant',
       ndaCoverage: 'none',
       ndaSigned: 'no',
+      ndaRequesting: false,
     })
     expect(early.phase).toBe('reviewing')
     expect(early.waitKind).toBe('reviewing')
@@ -53,17 +55,37 @@ describe('seller language (Apex never sees our stage names)', () => {
       stage: 'qualified_pre_loi',
       ndaCoverage: 'none',
       ndaSigned: 'no',
+      ndaRequesting: false,
     })
     expect(open.phase).toBe('getting_acquainted')
     expect(open.askKind).toBe('name_contact')
 
-    const nda = sellerSurfaceForDeal({
+    const covering = sellerSurfaceForDeal({
       stage: 'lead_target',
       ndaCoverage: 'broker_umbrella',
       ndaSigned: 'no',
+      ndaRequesting: false,
     })
-    expect(nda.phase).toBe('confidentiality')
-    expect(nda.title).toBe('Confidentiality')
+    expect(covering.phase).toBe('confidentiality')
+    expect(covering.title).toBe('Confidentiality')
+
+    const requesting = sellerSurfaceForDeal({
+      stage: 'lead_target',
+      ndaCoverage: 'none',
+      ndaSigned: 'no',
+      ndaRequesting: true,
+    })
+    expect(requesting.phase).toBe('confidentiality')
+  })
+
+  it('does not auto-switch coverage None without requesting NDA', () => {
+    const idle = sellerSurfaceForDeal({
+      stage: 'lead_target',
+      ndaCoverage: 'none',
+      ndaSigned: 'no',
+      ndaRequesting: false,
+    })
+    expect(idle.phase).toBe('getting_acquainted')
   })
 
   it('uses Letter of intent with wait chrome in ROFR wait, never Purgatory or ROFR wait', () => {
@@ -71,6 +93,7 @@ describe('seller language (Apex never sees our stage names)', () => {
       stage: 'rofr_wait',
       ndaCoverage: 'deal',
       ndaSigned: 'yes',
+      ndaRequesting: false,
     })
     expect(wait.phase).toBe('letter_of_intent')
     expect(wait.waitKind).toBe('waiting_period')
@@ -85,6 +108,7 @@ describe('seller language (Apex never sees our stage names)', () => {
         stage: 'due_diligence',
         ndaCoverage: 'deal',
         ndaSigned: 'yes',
+        ndaRequesting: false,
       }).title,
     ).toBe('About your practice')
     expect(
@@ -92,6 +116,7 @@ describe('seller language (Apex never sees our stage names)', () => {
         stage: 'close',
         ndaCoverage: 'deal',
         ndaSigned: 'yes',
+        ndaRequesting: false,
       }).title,
     ).toBe('Closing')
   })

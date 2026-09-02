@@ -2,11 +2,11 @@
 
 Least-confident first. These are silent choices, not product inventions dressed as requirements.
 
-## 1. Deals have no `org_id` and no practice owner
+## 1. Deal book is the effective Network (or Investor) org
 
-The spec says deals are Arrow corporate records, not practice-owned, and not columns on the operational org table. I did **not** attach deals to the Platform org either. Access is the `acquisition.crm` grant: anyone with the flag sees the whole book.
+PM locked this: `deal.org_id` is that Network. Not unscoped. Not a global book. Not Platform-org attach. Not Practice, Practice Group, or Support Service. No `ownerPracticeSlug`. No M&A role. Grant `acquisition.crm` on that org only. Anyone in that `X-Org-Context` (after the resolver) sees that org’s whole book. No admin vs user split. Other orgs 404.
 
-I would have asked: if two Platform-like orgs ever exist, is the book still global?
+Investor is included because the lock named it with Network / portfolio. Practice Group is a Network flag and is refused.
 
 ## 2. Seller auth is a new cookie, not the guest questionnaire plane
 
@@ -46,13 +46,13 @@ Forward None never sits in ROFR wait. Backward from Due Diligence with dispositi
 
 Entering the Close column does not flip status to Closed. I did not invent an auto-close.
 
-## 11. Confidentiality overlay
+## 11. Confidentiality overlay (locked)
 
-When NDA coverage is Deal or Broker umbrella and NDA signed is not Yes, Getting acquainted becomes Confidentiality. That is a guess at “when we are asking or waiting.”
+Confidentiality only while asking or waiting: (coverage Deal or Broker umbrella AND signed N) OR (coverage None AND staff marked requesting NDA). Coverage None and not requesting stays Getting acquainted. Staff mark is `ndaRequesting`. No extra NDA stages or files.
 
-## 12. Invite allowed at any stage
+## 12. No invite at Market Participant or Screened (locked)
 
-Early stages show wait chrome on Apex (“Arrow is reviewing”) instead of blocking invite.
+Invite from Lead / Target onward. Those two stages refuse. Existing wait chrome is leftover seller copy if a deal is moved back after invite; it is not a substitute for invite.
 
 ## 13. Passed-Dead reason is free text except ROFR exercised
 
@@ -62,9 +62,9 @@ No reason catalog was specified. Exercised ROFR writes the fixed string `ROFR ex
 
 Seller claim has no staff principal. Staff mutations log deal slug + action only (no names, emails, or notes in `details`). No PHI exists to log.
 
-## 15. One book, no owner-only filter
+## 15. One book per Network, no owner-only filter
 
-All staff with the flag see all deals. I would have asked if that is too open for increment 001.
+Everyone with the grant in that Network (or Investor) context sees that org’s whole book. No per-deal ACL this slice.
 
 ## 16. Family overlays and platform-admin rematerialize cannot turn the flag on
 
@@ -83,9 +83,5 @@ Create asks for codename, legal name, Lead/Target, owner, location count. Other 
 - Ownership-type catalog
 - Source/channel catalog
 - Passed-Dead reason catalog
-- Whether Closed should auto-set on the Close column
-- Email delivery of the magic link
-- Automatic Relapsed when close-by passes
-- Whether Market Participant / Screened should refuse invite
 - Integration / “Joining Arrow”
 - Deal room / files / TTM / EV / people

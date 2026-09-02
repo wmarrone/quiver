@@ -5,6 +5,8 @@ import {
   ROFR_EXERCISED_REASON,
   SEEDED_ACQUISITION_DD_STEPS,
   canBeActiveInStage,
+  canHostAcquisitionCrmBook,
+  canInviteApex,
   canProgressDdStep,
   canSetRofrDispositionNone,
   hasExercisedRofr,
@@ -30,6 +32,7 @@ import { AcquisitionDeal } from '../../entities/AcquisitionDeal'
 import { AcquisitionDealDdStep } from '../../entities/AcquisitionDealDdStep'
 import { AcquisitionDealInvite } from '../../entities/AcquisitionDealInvite'
 import { AcquisitionDealRofr } from '../../entities/AcquisitionDealRofr'
+import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { generateAccessToken, hashAccessToken } from '../guest/tokenUtils'
 import {
@@ -69,9 +72,22 @@ export function createAcquisitionDealService(dataSource: DataSource) {
   const steps = dataSource.getRepository(AcquisitionDealDdStep)
   const invites = dataSource.getRepository(AcquisitionDealInvite)
   const users = dataSource.getRepository(User)
+  const orgs = dataSource.getRepository(Org)
 
-  async function loadDealOrThrow(slug: string): Promise<AcquisitionDeal> {
-    const deal = await deals.findOne({ where: { slug } })
+  async function requireBookOrg(orgId: number): Promise<Org> {
+    const org = await orgs.findOne({ where: { id: orgId, deactivatedAt: IsNull() } })
+    if (
+      org == null ||
+      !canHostAcquisitionCrmBook({ orgType: org.type, isPracticeGroup: org.isPracticeGroup })
+    ) {
+      throw new AcquisitionDealNotFoundError()
+    }
+    return org
+  }
+
+  async function loadDealOrThrow(slug: string, bookOrgId: number): Promise<AcquisitionDeal> {
+    await requireBookOrg(bookOrgId)
+    const deal = await deals.findOne({ where: { slug, orgId: bookOrgId } })
     if (deal == null) throw new AcquisitionDealNotFoundError()
     return deal
   }
@@ -152,6 +168,7 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       ndaCoverage: deal.ndaCoverage,
       ndaSigned: deal.ndaSigned,
       ndaSignedOn: deal.ndaSignedOn,
+      ndaRequesting: deal.ndaRequesting === true,
       loiSigned: deal.loiSigned,
       loiSignedOn: deal.loiSignedOn,
       rofrDisposition: deal.rofrDisposition,
@@ -179,8 +196,9 @@ export function createAcquisitionDealService(dataSource: DataSource) {
   }
 
   return {
-    async listBoard(): Promise<AcquisitionDealBoardResponse> {
-      const rows = await deals.find({ order: { updatedAt: 'DESC' } })
+    async listBoard(bookOrgId: number): Promise<AcquisitionDealBoardResponse> {
+      await requireBookOrg(bookOrgId)
+      const rows = await deals.find({ where: { orgId: bookOrgId }, order: { updatedAt: 'DESC' } })
       const cards = await Promise.all(
         rows.map(async (deal) => {
           const { rofrRows, invite } = await loadChildren(deal.id)
@@ -209,16 +227,19 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       }
     },
 
-    async getDeal(slug: string): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(slug)
+    async getDeal(slug: string, bookOrgId: number): Promise<AcquisitionDealDetail> {
+      const deal = await loadDealOrThrow(slug, bookOrgId)
       return toDetail(deal)
     },
 
     async createDeal(
       input: CreateAcquisitionDealRequest,
       actorUserId: number,
+      bookOrgId: number,
     ): Promise<AcquisitionDealDetail> {
+      await requireBookOrg(bookOrgId)
       const deal = deals.create({
+        orgId: bookOrgId,
         codename: input.codename,
         legalName: input.legalName,
         dba: input.dba ?? null,
@@ -241,6 +262,7 @@ export function createAcquisitionDealService(dataSource: DataSource) {
         ndaCoverage: input.ndaCoverage ?? 'none',
         ndaSigned: input.ndaSigned ?? 'no',
         ndaSignedOn: asDateOnly(input.ndaSignedOn),
+        ndaRequesting: input.ndaRequesting === true,
         loiSigned: input.loiSigned ?? 'no',
         loiSignedOn: asDateOnly(input.loiSignedOn),
         rofrDisposition: 'unknown',
@@ -268,8 +290,9 @@ export function createAcquisitionDealService(dataSource: DataSource) {
     async patchDeal(
       slug: string,
       input: PatchAcquisitionDealRequest,
+      bookOrgId: number,
     ): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(slug)
+      const deal = await loadDealOrThrow(slug, bookOrgId)
       if (input.rofrDisposition != null) {
         const childCount = await rofrs.count({ where: { dealId: deal.id } })
         if (input.rofrDisposition === 'none' && !canSetRofrDispositionNone(childCount)) {
@@ -305,14 +328,19 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       if (input.ndaCoverage != null) deal.ndaCoverage = input.ndaCoverage
       if (input.ndaSigned != null) deal.ndaSigned = input.ndaSigned
       if (input.ndaSignedOn !== undefined) deal.ndaSignedOn = asDateOnly(input.ndaSignedOn)
+      if (input.ndaRequesting != null) deal.ndaRequesting = input.ndaRequesting
       if (input.loiSigned != null) deal.loiSigned = input.loiSigned
       if (input.loiSignedOn !== undefined) deal.loiSignedOn = asDateOnly(input.loiSignedOn)
       await deals.save(deal)
       return toDetail(deal)
     },
 
-    async advance(slug: string, actorUserId: number): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(slug)
+    async advance(
+      slug: string,
+      actorUserId: number,
+      bookOrgId: number,
+    ): Promise<AcquisitionDealDetail> {
+      const deal = await loadDealOrThrow(slug, bookOrgId)
       const { rofrRows } = await loadChildren(deal.id)
       const next = requireRule(
         nextLegalStage({
@@ -336,8 +364,12 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       return toDetail(deal)
     },
 
-    async moveBack(slug: string, actorUserId: number): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(slug)
+    async moveBack(
+      slug: string,
+      actorUserId: number,
+      bookOrgId: number,
+    ): Promise<AcquisitionDealDetail> {
+      const deal = await loadDealOrThrow(slug, bookOrgId)
       const { rofrRows } = await loadChildren(deal.id)
       const prev = requireRule(
         previousLegalStage({
@@ -362,8 +394,9 @@ export function createAcquisitionDealService(dataSource: DataSource) {
     async setStatus(
       slug: string,
       input: SetAcquisitionDealStatusRequest,
+      bookOrgId: number,
     ): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(slug)
+      const deal = await loadDealOrThrow(slug, bookOrgId)
       const { rofrRows } = await loadChildren(deal.id)
       if (input.status === 'passed_dead') {
         const reason = input.reason?.trim() ?? ''
@@ -400,8 +433,9 @@ export function createAcquisitionDealService(dataSource: DataSource) {
     async addRofr(
       slug: string,
       input: CreateAcquisitionRofrRequest,
+      bookOrgId: number,
     ): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(slug)
+      const deal = await loadDealOrThrow(slug, bookOrgId)
       const row = rofrs.create({
         dealId: deal.id,
         holder: input.holder,
@@ -426,8 +460,9 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       dealSlug: string,
       rofrSlug: string,
       input: PatchAcquisitionRofrRequest,
+      bookOrgId: number,
     ): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(dealSlug)
+      const deal = await loadDealOrThrow(dealSlug, bookOrgId)
       const row = await rofrs.findOne({ where: { slug: rofrSlug, dealId: deal.id } })
       if (row == null) throw new AcquisitionDealNotFoundError('ROFR row not found')
       if (input.holder != null) row.holder = input.holder
@@ -464,8 +499,9 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       dealSlug: string,
       stepSlug: string,
       input: PatchAcquisitionDdStepRequest,
+      bookOrgId: number,
     ): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(dealSlug)
+      const deal = await loadDealOrThrow(dealSlug, bookOrgId)
       const row = await steps.findOne({ where: { slug: stepSlug, dealId: deal.id } })
       if (row == null) throw new AcquisitionDealNotFoundError('DD step not found')
       if (input.title != null) row.title = input.title
@@ -488,8 +524,10 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       slug: string,
       actorUserId: number,
       apexBaseUrl: string,
+      bookOrgId: number,
     ): Promise<AcquisitionInviteResponse & { deal: AcquisitionDealDetail }> {
-      const deal = await loadDealOrThrow(slug)
+      const deal = await loadDealOrThrow(slug, bookOrgId)
+      requireRule(canInviteApex(deal.stage))
       const existing = await invites.find({ where: { dealId: deal.id, revokedAt: IsNull() } })
       for (const row of existing) {
         row.revokedAt = new Date()
@@ -510,8 +548,12 @@ export function createAcquisitionDealService(dataSource: DataSource) {
       }
     },
 
-    async revokeApex(slug: string, actorUserId: number): Promise<AcquisitionDealDetail> {
-      const deal = await loadDealOrThrow(slug)
+    async revokeApex(
+      slug: string,
+      actorUserId: number,
+      bookOrgId: number,
+    ): Promise<AcquisitionDealDetail> {
+      const deal = await loadDealOrThrow(slug, bookOrgId)
       const active = await invites.find({ where: { dealId: deal.id, revokedAt: IsNull() } })
       for (const row of active) {
         row.revokedAt = new Date()
@@ -547,6 +589,7 @@ export function createAcquisitionDealService(dataSource: DataSource) {
         stage: deal.stage,
         ndaCoverage: deal.ndaCoverage,
         ndaSigned: deal.ndaSigned,
+        ndaRequesting: deal.ndaRequesting === true,
       })
       const submitted = deal.nameContactSubmittedAt != null
       return {
