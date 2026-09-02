@@ -107,6 +107,13 @@ This follow-up restores master’s AWS SDK vitest resolve (`inline` `/@aws-sdk\/
 - `auth-domains/cognito-sync.test.ts`: verify 502, reconcile 500 — `createCognitoProvisioningService` 4th arg was `SecretsLoader`, not the mocked Cognito client.
 - `cross-org/access-resolution.test.ts`: GET `/api/users` 403 — seeded membership `nonclinical_scope` defaulted to none; `assertNonclinicalAccess` 403s before the list.
 
+### Run 33670069464 (commit `6905bb5`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33670069464
+- Validate (lint/typecheck/build/unit) green. Migration lint green. Terraform test+prod green.
+- Integration **28/28** (9 files). Spine file **13/13** including Confidentiality after `ndaRequesting: true` and back to Getting acquainted. The eight `tests/integration/**` files collected and passed (auth-flow, admin orgs/locations/relationships/auth-domains/users, cognito-sync, cross-org).
+- Claimed: overlay persist/read, AWS SDK `createRequire` aliases (no `moduleDirectories`), RateLimitHit query-builder teardown, session cookie on HTTP, home membership, practice-wide nonclinical scope, owner `auth_domain_org_membership`, Cognito factory arity, 204 `responseBody`.
+
 ### Run 33661426037 (commit `96ad27a`) — collect regression, already superseded
 
 - https://github.com/arrow-audiology/quiver/actions/runs/33661426037

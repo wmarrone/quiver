@@ -101,6 +101,8 @@ Run 33662525597 collected those eight files. Overlay HTTP was 13/13. The eight t
 
 Run 33668377260 (`fea0585`) collected 28 tests: overlay HTTP 13/13; auth-flow and admin orgs/locations/relationships/auth-domains green; 5 failed in three master files. Test-env only, no product: `seedAuthDomain` writes the owner `auth_domain_org_membership` identity §6.6 requires for invite/create (`422 Domain not allowed` was the missing membership, not a new domain rule). `users.test` resolves the practice by slug before seed. `seedUser` sets membership `nonclinical_scope` to practice-wide so `GET /api/users` after `X-Org-Context` is not 403 from `assertNonclinicalAccess` (default 0 is none). `createCognitoProvisioningService` is `(region, pool, appClientId, sdkClient?)` — the helper had been passing `SecretsLoader` as the 4th arg, so verify/reconcile called `.send` on the secrets loader (502/500). The 4th arg is now the mocked Cognito client. EncryptedFieldService uses an identity `kms.send` stub. No extra ACL, no new KMS package, no prod unflag.
 
+Run 33670069464 on tip `6905bb5` is the first full ci-pr green for this slice: validate, migration-lint, terraform test+prod, and integration **28/28** (Deal HTTP 13/13 plus the eight master files). Overlay assertions were not weakened. Production `acquisition.crm` stays default-off.
+
 ## Product holes I did not fill
 
 - Ownership-type catalog
