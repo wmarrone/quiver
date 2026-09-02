@@ -50,7 +50,7 @@ Entering the Close column does not flip status to Closed. Staff set `status: clo
 
 ## 11. Confidentiality overlay (locked)
 
-Confidentiality only while asking or waiting: (coverage Deal or Broker umbrella AND signed N) OR (coverage None AND staff marked requesting NDA). Coverage None and not requesting stays Getting acquainted. Staff mark is `ndaRequesting`. No extra NDA stages or files.
+Confidentiality only while asking or waiting: (coverage Deal or Broker umbrella AND signed N) OR (coverage None AND staff marked requesting NDA). Coverage None and not requesting stays Getting acquainted. Staff mark is `ndaRequesting` on the staff PATCH allow-list. Seller chrome reads that mark. MySQL `tinyint(1)` comes back as `0`/`1`; the seller mapper treats `1` as true. No extra NDA stages, files, or ACL.
 
 ## 12. No invite at Market Participant or Screened (locked)
 
@@ -92,6 +92,10 @@ Staff flag-off 404s `/api/acquisition-deals` and `/acquisitions`. It does not re
 | Queue   | Refused (`queued_dd_locked`)                | Allowed          |
 
 Prep notes on a queued step stay allowed. I did not invent extra postures.
+
+## 21. Integration vitest keeps master’s AWS SDK resolve
+
+`apps/api/vitest.integration.config.ts` still includes `tests/integration/**/*.test.ts` plus this slice’s `apps/api/src/__tests__/acquisition/**/*.test.ts`. AWS SDK resolution is master’s: `server.deps.inline` for `/@aws-sdk\//`. I removed `moduleDirectories` pointing at `apps/api/node_modules` and the `client-kms` alias. No new KMS dependency.
 
 ## Product holes I did not fill
 

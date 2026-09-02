@@ -80,7 +80,9 @@ Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path
 
 - https://github.com/arrow-audiology/quiver/actions/runs/33660128595
 - Spine file **13/13** again. The `client-kms` alias worked: the eight other files **collected and ran**.
-- Those 15 tests failed boot: `DOCUMENTS_BUCKET_NAME is required for operational document storage`. `createApp` now constructs document storage; integration env did not set the name. Not an increment-001 product miss. This follow-up sets a fake bucket name in `applyIntegrationAuthEnv` only. Those files are still not claimed.
+- Those 15 tests failed boot: `DOCUMENTS_BUCKET_NAME is required for operational document storage`. `createApp` now constructs document storage; integration env did not set the name. Not an increment-001 product miss. `2c4a5f8` sets a fake bucket name in `applyIntegrationAuthEnv` only.
+
+This follow-up restores master’s AWS SDK vitest resolve (`inline` `/@aws-sdk\//` only — no `moduleDirectories`, no `client-kms` alias) and keeps the acquisition include. Overlay persist/read stays the `3475b15` tinyint coerce. Those eight files are still not claimed until a later green job.
 
 ## Attack surface named against what was built
 
