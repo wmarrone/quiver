@@ -69,7 +69,13 @@ Seams that actually ran on `ec0f608`: two creates, None vs Unknown, Present path
 - Spine file **ran**: **12 passed**, **1 failed**.
 - Observed green: two creates, None vs Unknown, Present path, On Hold / Passed-Dead, Exercised ROFR, Relapsed staff-set, run-now `done` before DD / queued refused, Close leaves Active + staff Closed at Market Participant, invite refuse then Lead/Target invite, staff router 401/400/missing-slug 404, flag-off 404, seller cookie survives flag-off until revoke, Network/Investor/Practice/Practice Group isolation.
 - **1 failed:** after staff `ndaRequesting: true`, seller chrome stayed Getting acquainted. MySQL `tinyint(1)` returned `1`; `=== true` was false. Not claimed until the coerce lands.
-- Eight `tests/integration/**` files still fail collect on `@aws-sdk/client-kms`. The job stays red for that reason even after the Confidentiality fix.
+
+### Run 33659084132 (commit `3475b15`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/33659084132
+- Migration lint green. Terraform green. Unit/lint/typecheck green.
+- Spine file **13 passed / 13**. Confidentiality overlay after `ndaRequesting: true` is now observed. Invite, seller PATCH allow-list, Close≠Closed, staff Closed, 401/400/404, flag-off 404, seller-after-flag-off, Network isolation, and the DD done matrix all ran.
+- The integration **job** is still red: eight `tests/integration/**` files fail collect on `@aws-sdk/client-kms` (api dep, vitest root is the repo). Not a product miss. This follow-up aliases that package from `apps/api` so collect can proceed. Those eight files have not been claimed as green.
 
 ## Attack surface named against what was built
 
