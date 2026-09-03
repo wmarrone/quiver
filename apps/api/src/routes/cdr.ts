@@ -5,6 +5,7 @@ import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmen
 import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingController'
 import { createCdrEhrUserController } from '../controllers/cdrEhrUserController'
 import { createCdrEhrListController } from '../controllers/cdrEhrListController'
+import { createCdrInboundDropController } from '../controllers/cdrInboundDropController'
 import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { requireAnyFeature } from '../services/authz/featureGuards'
@@ -36,6 +37,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const feeMappings = createCdrFeeMappingController(d.dataSource)
   const ehrUsers = createCdrEhrUserController(d.dataSource)
   const ehrLists = createCdrEhrListController(d.dataSource)
+  const inboundDrops = createCdrInboundDropController(d.dataSource, d.platformSettings)
   const invoices = createCdrInvoiceController(d)
   const payments = createCdrPaymentController(d)
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
@@ -57,6 +59,8 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/ehr-users', orgAdmin, ehrUsers.list)
   r.patch('/ehr-users/:slug', orgAdmin, ehrUsers.patch)
   r.get('/ehr-lists', operator, ehrLists.list)
+  // Split log is metadata (counts, ids, paths) — no requirePhiAccess.
+  r.get('/inbound-drops', operator, inboundDrops.list)
   r.post('/patients/:slug/sync-clinical-measures', operator, phi, c.syncClinicalMeasures)
   r.get('/clinical-measures-sync-runs/:runSlug', operator, phi, c.getClinicalMeasuresSyncRun)
   return r

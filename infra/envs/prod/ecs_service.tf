@@ -73,6 +73,7 @@ module "ecs_service" {
     module.observability.migrations_log_group_arn,
     module.observability.precompute_log_group_arn,
     module.observability.cdr_harvest_log_group_arn,
+    module.observability.suno_split_log_group_arn,
   ]
   kms_key_arn = local.central_cmk_arn
 

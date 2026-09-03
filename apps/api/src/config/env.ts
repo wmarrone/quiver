@@ -237,6 +237,23 @@ export function readSunoScheduledHarvestMaxConcurrentHeavyOverride(): number | u
   return Number.isFinite(n) && n >= 1 && n <= 16 ? n : undefined
 }
 
+export function readSunoFileFeedMissingTypeGraceHoursOverride(): number | undefined {
+  const raw = process.env.SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= 1 && n <= 72 ? n : undefined
+}
+
+export function getFileRelayBucket(): string {
+  const name = process.env.FILE_RELAY_BUCKET
+  if (name == null || name.length === 0) {
+    throw new Error('FILE_RELAY_BUCKET is required for the Suno split job')
+  }
+  return name
+}
+
 /** SPA origin for default `next` and relative `next` paths. */
 export function getSpaBaseUrl(): string {
   const u = process.env.SPA_BASE_URL

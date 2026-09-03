@@ -22,6 +22,41 @@ resource "aws_cloudwatch_log_group" "cdr_harvest" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_group" "suno_split" {
+  name              = "/aws/ecs/${var.name_prefix}/suno-split"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
+}
+
+resource "aws_cloudwatch_log_metric_filter" "suno_split_failed" {
+  name           = "${var.name_prefix}-suno-split-failed"
+  log_group_name = aws_cloudwatch_log_group.suno_split.name
+  pattern        = "?\"[suno-split] Failed\" ?\"[suno-split] Shutdown error\" ?\"count_mismatch\" ?\"[suno-split] failed \""
+
+  metric_transformation {
+    name      = "SunoSplitFailureEvents"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "suno_split_failures" {
+  alarm_name          = "${var.name_prefix}-suno-split-failures"
+  alarm_description   = "Suno inbound splitter reported a failure, count mismatch, or crash."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "SunoSplitFailureEvents"
+  statistic           = "Sum"
+  period              = 900
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 resource "aws_cloudwatch_log_metric_filter" "cdr_harvest_failed" {
   name           = "${var.name_prefix}-cdr-harvest-failed"
   log_group_name = aws_cloudwatch_log_group.cdr_harvest.name

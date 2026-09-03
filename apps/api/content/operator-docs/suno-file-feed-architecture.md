@@ -20,7 +20,7 @@ The feed is not live. A page that reads as if tonight’s files already apply is
 | CSV datetime timezone | Confirmed UTC 2026-09-01 — bare CSV datetimes are UTC; API business datetimes stay clinic-local |
 | `hearing_aid_report` | Headers landed — HA device instances; parked (recognize, do not ingest); devices stay API-only |
 | Remaining Phase 0 vendor asks | Open — zero-row, id formatting, echo-the-cursor, completion signal; does not block Phase 2 or 4 |
-| Landing zone, splitter, manifest, gap detection | Target — Phase 2 |
+| Landing zone, splitter, split log, gap detection | Built — security review and prod apply pending |
 | Graph, gate, timestamp merge helper; API harvest and UI-CSV line-item writer onto the helper; stop payments UI-CSV blind-assign (not the triplet) | Target — Phase 4 |
 | Patient and appointment file importers | Target — Phase 5 |
 | Billing chain + identity remap | Target — Phase 6 / 6a |
@@ -94,17 +94,17 @@ flowchart TB
   Manifest --> Csv
 ```
 
-**Output naming.** Vendor files arrive as `<report_type>_report_MM_DD_YYYY_HH_MM_SS.csv` with a UTC **job-start** stamp (confirmed). Kind and night key come from that name. Split outputs use the same stamp as the delivery identifier, not a derived window. **Trap:** because Suno's pipeline auto-backfills from the last successful run, a file stamped 08/31 may cover several nights — the filename date is not a covered day. **Anti-pattern:** naming from min/max of the rows’ updated timestamps — it looks like coverage and describes opening hours. Do not chain continuity across observed bounds either.
+**Output naming.** Vendor files arrive as `<report_type>_report_MM_DD_YYYY_HH_MM_SS.csv` with a UTC **job-start** stamp (confirmed). Kind and night key come from that name. Split outputs use the same stamp as the delivery identifier, not a derived window. The practice path segment is `practice=<encodeURIComponent(sunoPracticeId)>` so a slash in the id cannot fork the prefix. Phase 5 must decode that segment. **Trap:** because Suno's pipeline auto-backfills from the last successful run, a file stamped 08/31 may cover several nights — the filename date is not a covered day. **Anti-pattern:** naming from min/max of the rows’ updated timestamps — it looks like coverage and describes opening hours. Do not chain continuity across observed bounds either.
 
-**Object stability.** Process on stability, not arrival: a vendor completion signal if one exists, else size-stable debounce plus a row-count sanity check. Never mark a window consumed from a pass that did not reach a clean end of file. A same-window replacement carrying a new version id is a **repair**, not a continuity violation.
+**Object stability.** Process on stability, not arrival: wait until the current object's `LastModified` is at least 90s old, then require a clean end of file (last byte is a newline; unclosed quotes or leftover mid-line are incomplete). An incomplete object writes a retryable `failed` drop (`failure_reason=incomplete`) and is retried every catch-up. After `suno.fileFeedMissingTypeGraceHours` the job logs `[suno-split] failed … reason=incomplete_stale`, which matches the CloudWatch alarm. EventBridge often starts a task inside that 90s window; those runs no-op. The **15-minute catch-up is the reliable drain**. A same-window replacement carrying a new version id is a **repair**, not a continuity violation.
 
 **Idempotency** is on source key **plus** version id. The Suno SFTP user holds overwrite on a versioned bucket, so a corrected re-upload fires Object Created for a key already in the manifest. Nested keys are allowed (that user may create directories); do not parse meaning out of intermediate path segments.
 
-**Kind detection** matches a required-column subset, not the exact header set — the first column Suno adds must not break recognition. Strip a trailing carriage return from every field unconditionally (the samples are CRLF; which column is last varies by file). Streaming is a correctness requirement at the harvest task size (1024 CPU / 2048 MB); buffering a 200k-row file will kill the task.
+**Kind detection.** The vendor filename declares the kind (`<report>_report_MM_DD_YYYY_HH_MM_SS.csv`). Headers verify that kind’s required-column subset (extra columns are ignored) and, for bulk kinds, that the most-specific entity key present (`adjustment_id` > `refund_id` > `payment_id` > `sale_item_id` > `sale_id` > `appointment_id` > `patient_id`) matches the declared kind. Real vendor files carry foreign keys of other kinds, so “exactly one subset match” is the wrong test. If Suno later adds a *key* column to a file (for example `payment_id` on `line_item`), the result is a loud `kind_disagreement`, not a silent mislabel. Hearing-aid skips the bulk-key cross-check and matches its Title Case subset. Strip a trailing carriage return from every field unconditionally (the samples are CRLF; which column is last varies by file). Streaming is a correctness requirement at the harvest task size (1024 CPU / 2048 MB); buffering a 200k-row file will kill the task. Practice slices are written under `/tmp` with at most 512 files open (LRU reopen with append) and a hard ceiling of 4096 practices; those temp files contain PHI and live on Fargate ephemeral storage (AWS-managed key, not the central CMK).
 
-**Splitter operations (cheap here, expensive in Phase 2).** Debounce the nightly event burst (seven bulk kinds). Recognize `hearing_aid_report` by header signature and **park** it (inbound-file row, no per-practice split, no fact apply) so an eighth nightly object is not an unknown type and does not fail the night. Row-level errors log ids only, never patient names. The task role gets Get on the drop and Put on the split, with encrypt only via the KMS service condition — never a no-ViaService Encrypt statement to “fix” a permission error. Versioned Get as well as current Get, or overwrite-as-repair fails at the moment someone is fixing a bad file.
+**Splitter operations (cheap here, expensive in Phase 2).** Debounce the nightly event burst (seven bulk kinds). Recognize `hearing_aid_report` from the filename and verify its Title Case required subset, then **park** it (inbound-file row, no per-practice split, no fact apply) so an eighth nightly object is not an unknown type and does not fail the night. Row-level errors log ids only, never patient names. The task role gets Get on the drop and Put on the split, with encrypt only via the KMS service condition — never a no-ViaService Encrypt statement to “fix” a permission error. Versioned Get as well as current Get, or overwrite-as-repair fails at the moment someone is fixing a bad file.
 
-**Unclaimed practices** are onboarding lag, not unauthorized PHI. Suno sends only practices Arrow owns or that participate in a BAA with Arrow as service provider. Record a retention clock, retain-versus-drop for practices that will never be onboarded even though in-bounds, and who may list unclaimed manifests: platform as the effective org, platform operator plus PHI access, audit carrying the practice id rather than patient names. An unclaimed practice id must never surface in another org’s UI.
+**Unclaimed practices** are onboarding lag, not unauthorized PHI. Suno sends only practices Arrow owns or that participate in a BAA with Arrow as service provider. Record a retention clock, retain-versus-drop for practices that will never be onboarded even though in-bounds, and who may list the split log: platform as the effective org and `requireOperator`. The screen is filenames, practice ids, counts, paths, status, and optional Quiver org name — not CSV cells or patient names — so it does not mount `requirePhiAccess`. Audit carries the practice id rather than names. An unclaimed practice id must never surface in another org’s UI (Phase 5 claiming).
 
 ## 4. Manifest and state machine
 
@@ -369,7 +369,7 @@ Target actions on the connection card:
 
 **Bring current** is removed in Phase 8, not renamed. A button that cannot bring a practice current must not claim to.
 
-A **minimal status readout** ships with Phase 2: last file per practice per kind with its row count and observed min/max updated timestamps, deferred rows and blocking edge (ids only), gate state, next run. The nightly vendor-debug rollup (practice × kind × count × bounds) is a query over those rows, not a new table. The deferred-rows list is the likeliest PHI leak in the design.
+A **split-log readout** is built at platform **`/admin/suno-inbound`**: inbound CSVs (kind, version, size, row count, status, failure reason) then the practice files we wrote (practice id, optional Quiver org name when `org.ehr_practice_id` matches, path, row count). Missing-report-type warnings sit on the night. An `incomplete` drop is visible and retries every 15 minutes. No org EHR card, no CSV download, no deferred-row list, no gate column — those wait for later phases. Min/max `*_updated_at` on a practice file are vendor-debug only.
 
 `partial` needs a definition before an operator can read it. A run now spans nightly files and API kinds, so “partial” could mean some kinds succeeded, some files consumed and others deferred, or rows within an importing file left pending behind a hard edge. Those want different responses.
 
@@ -386,12 +386,15 @@ flowchart LR
 
 ## 13. Schema inventory
 
-Not migrations yet — the design commits to:
+**Built (Phase 2 split log — security review and prod apply pending).** `cdr_inbound_drop` (one inbound CSV: key + version fingerprint, kind or `unknown`, `delivery_id`, counts, `status` `ok` / `parked` / `failed`, nullable `failure_reason`), `cdr_inbound_file` (one practice CSV we wrote: practice id, path, row count, nullable min/max `*_updated_at`, `status` `ok` / `failed`), and `cdr_suno_split_lease`. No `org_id` on the log. Phase 5 imports only when the **parent drop is `ok`** and the file row is `ok` — a `put_failed` / `count_mismatch` drop can still have `ok` children, and those are not import candidates. Retry hard-deletes and replaces `cdr_inbound_file` rows (file slugs change); the split log is not audit-adjacent.
 
-- New tables: inbound-file (nullable window columns, unpopulated; a delivery identifier from the vendor job-start stamp; `row_count` plus nullable `min_source_updated_at` / `max_source_updated_at`); adjustment (payment’s foreign keys, adjustment type rather than payment method, no charge id); optional pending-row store; reference tables for tags, managed-care plans, and referral sources (**already live**).
-- New columns: precedence triplet on the three dual-written tables; payer split on line item; visit outcome fields; refund-only nullable columns on payment; the CSV-import gate on the EHR connection. Source rank on clinical measures is **already live**.
-- No new refund table. No second practice-id column — claim inbound-file org id through the existing org EHR practice id, and add the unique constraint on `(ehr_system, ehr_practice_id)` before the first file lands. Check for existing duplicate pairs first. Multiple NULLs stay allowed (unconnected org stubs).
-- No pending-row table required.
+`failure_reason` values: terminal `unknown_kind` / `kind_disagreement` / `record_too_large` (skip later catch-ups; recover by deleting the drop row or having Suno re-upload); retryable `incomplete` / `byte_mismatch` / `count_mismatch` / `put_failed` / `internal_error` / `too_many_practices`. Integrity is a byte-length check against `GetObject` `ContentLength` plus a newline recount of each practice file during `PutObject`, not a tautology over a single pass of counters.
+
+**Later (importers / claim).** Window columns on the inbound-file row (unpopulated — do not build the continuity ledger); claim `org_id` through the existing org EHR practice id; unique `(ehr_system, ehr_practice_id)` before the first file is imported (check duplicate pairs first; multiple NULLs stay allowed). Adjustment table (payment’s foreign keys, adjustment type rather than payment method, no charge id). Optional pending-row store is not required.
+
+Already live: reference tables for tags, managed-care plans, and referral sources; source rank on clinical measures.
+
+Still target: precedence triplet on the three dual-written tables; payer split on line item; visit outcome fields; refund-only nullable columns on payment; the CSV-import gate on the EHR connection. No new refund table. No second practice-id column.
 
 ## 14. Tests the design demands
 
@@ -415,6 +418,7 @@ Assertions that encode the decisions above. A component plan cannot quietly drop
 - A late file does not raise a missing-type warning, and a genuinely absent one does.
 - A three-count mismatch (rows received, rows split, rows applied plus deferred) alarms.
 - A `hearing_aid_report` is recognized and parked — not an unknown type, not split, not applied.
+- Phase 5 imports a practice file only when the parent drop is `ok` and the file row is `ok`. A failed drop’s `ok` children are not import candidates. File slugs after a retry are new rows.
 
 ## 15. Phased roadmap
 
@@ -426,7 +430,7 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 1b — NOAH source rank.** Live. Lower rank cannot clear a populated field.
 
-**Phase 2 — Landing zone.** Target. Prefix-scoped rule, streaming splitter, inbound-file manifest, missing-report-type warning after a named grace window, three-count integrity reconciliation, and the vendor-debug rollup query. Recognize `hearing_aid_report` and park it (no split, no fact apply). Out of scope: writing any fact row; ingesting the hearing-aid file; a declared-window ledger; an automated density alarm. **Security review is an implementation gate for this phase**, not for this page: inbound vendor drop, prefix scoping next to the accountant folder, PHI files split into new paths before any org is configured.
+**Phase 2 — Landing zone.** Built — security review and prod apply pending. Prefix-scoped EventBridge rule on `partners/suno/inbound/` only; dedicated splitter task role; streaming raw-line copies under `cdr/suno/split/practice=<id>/`; `cdr_inbound_drop` + `cdr_inbound_file` split log (no `org_id`); missing-report-type warning after `suno.fileFeedMissingTypeGraceHours` (default 6); byte-length and newline-recount checks may fail the inbound log; `hearing_aid_report` parked. Filename declares kind; headers verify. Platform `/admin/suno-inbound` only. Out of scope still: any `cdr_*` fact write; org EHR card; unique `(ehr_system, ehr_practice_id)`.
 
 **Phase 3 — Practice metadata.** Live (including location attach/merge and EHR lists).
 

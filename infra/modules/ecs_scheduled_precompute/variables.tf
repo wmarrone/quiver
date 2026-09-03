@@ -160,3 +160,25 @@ variable "enabled" {
   type        = bool
   default     = true
 }
+
+variable "stop_timeout" {
+  description = "Container stopTimeout seconds (Fargate max 120). Default 30 matches ECS."
+  type        = number
+  default     = 30
+}
+
+variable "ephemeral_storage_gib" {
+  description = "Fargate ephemeral storage GiB (21–200). Null keeps the platform default (20)."
+  type        = number
+  default     = null
+}
+
+variable "container_ulimits" {
+  description = "Container ulimits (e.g. nofile). Empty keeps ECS defaults."
+  type = list(object({
+    name       = string
+    softLimit  = number
+    hardLimit  = number
+  }))
+  default = []
+}

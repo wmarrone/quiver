@@ -38,6 +38,16 @@ output "cdr_harvest_log_group_arn" {
   value       = aws_cloudwatch_log_group.cdr_harvest.arn
 }
 
+output "suno_split_log_group_name" {
+  description = "Name of the Suno inbound splitter CloudWatch log group."
+  value       = aws_cloudwatch_log_group.suno_split.name
+}
+
+output "suno_split_log_group_arn" {
+  description = "ARN of the Suno inbound splitter log group."
+  value       = aws_cloudwatch_log_group.suno_split.arn
+}
+
 output "oncall_sns_topic_arn" {
   description = "On-call SNS topic ARN. Subscribe additional endpoints (Slack, PagerDuty) out-of-band."
   value       = aws_sns_topic.oncall.arn
