@@ -13,6 +13,7 @@ import {
   parseSunoVendorFilename,
   practiceFileS3Key,
   resolveSunoInboundKind,
+  sunoHeaderLookupKey,
   sunoInboundObjectCreatedPattern,
 } from '../sunoFeed.js'
 
@@ -33,7 +34,7 @@ const REAL_HEADERS: Record<string, string> = {
   adjustment:
     'adjustment_id,sale_id,sale_item_id,patient_id,practice_id,practice_name,adjustment_updated_at',
   hearing_aid:
-    'Product Id,Patient Id,Patient Name,Hearing Aid,Hearing Aid Type,Ear,Serial Number',
+    'Product Id,Patient Id,Patient Name,Hearing Aid,Hearing Aid Type,Ear,Serial Number,Practice Id,Updated At',
 }
 
 describe('isSunoInboundKey', () => {
@@ -45,7 +46,7 @@ describe('isSunoInboundKey', () => {
       true,
     )
     expect(isSunoInboundKey(`${SAGE_OUTBOUND_PREFIX}anything.csv`)).toBe(false)
-    expect(isSunoInboundKey(`${SUNO_SPLIT_PREFIX}practice=1/patient/x.csv`)).toBe(false)
+    expect(isSunoInboundKey(`${SUNO_SPLIT_PREFIX}1/patient/x.csv`)).toBe(false)
   })
 })
 
@@ -120,15 +121,91 @@ describe('resolveSunoInboundKind', () => {
       }),
     ).toEqual({ ok: true, kind: 'patient' })
   })
+
+  it('requires exact Title Case Practice Id on hearing_aid', () => {
+    expect(
+      resolveSunoInboundKind({
+        filenameKind: 'hearing_aid',
+        headerNames: ['Product Id', 'Patient Id', 'Hearing Aid', 'practice_id'],
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'kind_disagreement',
+      missingHeaders: ['Practice Id'],
+    })
+  })
+
+  it('still resolves hearing_aid when Title Case Sale Item Id is present', () => {
+    expect(
+      resolveSunoInboundKind({
+        filenameKind: 'hearing_aid',
+        headerNames: ['Product Id', 'Patient Id', 'Hearing Aid', 'Practice Id', 'Sale Item Id'],
+      }),
+    ).toEqual({ ok: true, kind: 'hearing_aid' })
+    expect(impliedBulkKind(['Product Id', 'Patient Id', 'Hearing Aid', 'Practice Id', 'Sale Item Id'])).toBe(
+      null,
+    )
+  })
 })
 
 describe('parseSunoVendorFilename / nightKey', () => {
-  it('reads kind and delivery id from the vendor name', () => {
+  it('reads kind and reorders the vendor stamp to YYYY_MM_DD_HH_MM_SS', () => {
     const parsed = parseSunoVendorFilename(
       `${SUNO_INBOUND_PREFIX}patient_report_09_02_2026_02_00_00.csv`,
     )
-    expect(parsed).toEqual({ filenameKind: 'patient', deliveryId: '09_02_2026_02_00_00' })
+    expect(parsed).toEqual({ filenameKind: 'patient', deliveryId: '2026_09_02_02_00_00' })
     expect(nightKeyFromDeliveryId(parsed.deliveryId!)).toBe('2026-09-02')
+  })
+
+  it('maps spaced vendor tokens and keeps underscore names working', () => {
+    expect(
+      parseSunoVendorFilename(
+        `${SUNO_INBOUND_PREFIX}uploads/line item/line item_report_09_04_2026_04_02_30.csv`,
+      ),
+    ).toEqual({ filenameKind: 'line_item', deliveryId: '2026_09_04_04_02_30' })
+    expect(
+      parseSunoVendorFilename(
+        `${SUNO_INBOUND_PREFIX}uploads/hearing aid/hearing aid_report_09_04_2026_04_02_40.csv`,
+      ),
+    ).toEqual({ filenameKind: 'hearing_aid', deliveryId: '2026_09_04_04_02_40' })
+    expect(
+      parseSunoVendorFilename(`${SUNO_INBOUND_PREFIX}line_item_report_09_04_2026_04_02_30.csv`),
+    ).toEqual({ filenameKind: 'line_item', deliveryId: '2026_09_04_04_02_30' })
+    expect(
+      parseSunoVendorFilename(`${SUNO_INBOUND_PREFIX}hearing_aid_report_09_04_2026_04_02_40.csv`),
+    ).toEqual({ filenameKind: 'hearing_aid', deliveryId: '2026_09_04_04_02_40' })
+  })
+
+  it('decodes a percent-encoded space in the basename', () => {
+    expect(
+      parseSunoVendorFilename(`${SUNO_INBOUND_PREFIX}line%20item_report_09_04_2026_04_02_30.csv`),
+    ).toEqual({ filenameKind: 'line_item', deliveryId: '2026_09_04_04_02_30' })
+  })
+
+  it('keeps per-file delivery stamps rather than one shared night stamp', () => {
+    const lineItem = parseSunoVendorFilename(
+      `${SUNO_INBOUND_PREFIX}line item_report_09_04_2026_04_02_30.csv`,
+    )
+    const patient = parseSunoVendorFilename(
+      `${SUNO_INBOUND_PREFIX}patient_report_09_04_2026_04_02_39.csv`,
+    )
+    expect(lineItem.deliveryId).toBe('2026_09_04_04_02_30')
+    expect(patient.deliveryId).toBe('2026_09_04_04_02_39')
+    expect(lineItem.deliveryId).not.toBe(patient.deliveryId)
+    expect(nightKeyFromDeliveryId(lineItem.deliveryId!)).toBe('2026-09-04')
+    expect(nightKeyFromDeliveryId(patient.deliveryId!)).toBe('2026-09-04')
+  })
+
+  it('night-keys both stamp orders to the same UTC date', () => {
+    expect(nightKeyFromDeliveryId('09_04_2026_04_02_40')).toBe('2026-09-04')
+    expect(nightKeyFromDeliveryId('2026_09_04_04_02_40')).toBe('2026-09-04')
+  })
+
+  it('maps Title Case headers to lookup keys without changing kind resolve', () => {
+    expect(sunoHeaderLookupKey('Practice Id')).toBe('practice_id')
+    expect(sunoHeaderLookupKey('Updated At')).toBe('updated_at')
+    expect(sunoHeaderLookupKey('patient_updated_at')).toBe('patient_updated_at')
+    expect(sunoHeaderLookupKey('patient_updated_at').endsWith('updated_at')).toBe(true)
   })
 })
 
@@ -149,10 +226,10 @@ describe('practiceFileS3Key', () => {
       practiceFileS3Key({
         sunoPracticeId: '1333',
         kind: 'patient',
-        deliveryId: '09_02_2026_02_00_00',
+        deliveryId: '2026_09_02_02_00_00',
         versionId: 'v1',
       }),
-    ).toBe(`${SUNO_SPLIT_PREFIX}practice=1333/patient/09_02_2026_02_00_00_v1.csv`)
+    ).toBe(`${SUNO_SPLIT_PREFIX}1333/patient/2026_09_02_02_00_00_v1.csv`)
   })
 
   it('encodes a slash in the practice id so it cannot fork the prefix', () => {
@@ -161,9 +238,9 @@ describe('practiceFileS3Key', () => {
       practiceFileS3Key({
         sunoPracticeId: 'a/b',
         kind: 'patient',
-        deliveryId: '09_02_2026_02_00_00',
+        deliveryId: '2026_09_02_02_00_00',
         versionId: 'v1',
       }),
-    ).toBe(`${SUNO_SPLIT_PREFIX}practice=a%2Fb/patient/09_02_2026_02_00_00_v1.csv`)
+    ).toBe(`${SUNO_SPLIT_PREFIX}a%2Fb/patient/2026_09_02_02_00_00_v1.csv`)
   })
 })

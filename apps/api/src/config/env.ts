@@ -254,6 +254,41 @@ export function getFileRelayBucket(): string {
   return name
 }
 
+export function getFileRelayBackend(): 's3' | 'fs' {
+  const raw = process.env.FILE_RELAY_BACKEND
+  if (raw == null || raw.length === 0) {
+    return 's3'
+  }
+  if (raw === 's3' || raw === 'fs') {
+    return raw
+  }
+  throw new Error('FILE_RELAY_BACKEND must be s3 or fs')
+}
+
+/** Absolute bucket-root path when `FILE_RELAY_BACKEND=fs`. Empty/unset is undefined. */
+export function getFileRelayRoot(): string | undefined {
+  const raw = process.env.FILE_RELAY_ROOT
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  return raw
+}
+
+/**
+ * Optional override of the inbound stability window in milliseconds.
+ * `0` is valid (local replay). Invalid or negative values fail loud.
+ */
+export function readSunoInboundStabilityMsOverride(): number | undefined {
+  const raw = process.env.SUNO_INBOUND_STABILITY_MS
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new Error('SUNO_INBOUND_STABILITY_MS must be an integer >= 0')
+  }
+  return parseInt(raw, 10)
+}
+
 /** SPA origin for default `next` and relative `next` paths. */
 export function getSpaBaseUrl(): string {
   const u = process.env.SPA_BASE_URL

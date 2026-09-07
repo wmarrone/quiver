@@ -116,7 +116,7 @@ _Tier:_ Reviewable
 - **Adopting a managed AWS service is a stack decision too,** and R0.3 applies: do not add a service ahead of the load that justifies it.
 
 Note the asymmetry, because it is the point of the rule: an auxiliary embedded store for analytics is a small, contained, reversible decision, while a second runtime or a second RDBMS is neither.  
-_Tier:_ Reviewable — the codebase currently complies. There is no Python in the build (the single `.py` file lives in the gitignored `_sandbox/`, which R9.9 already bars from tests and production code) and no PostgreSQL anywhere.
+_Tier:_ Reviewable — the codebase currently complies. There is no Python in the build (the single `.py` file lives in the gitignored `_sandbox/`, which R9.9 already bars from tests and production code along with `_localdata/`) and no PostgreSQL anywhere.
 
 ---
 
@@ -355,8 +355,8 @@ _Tier:_ Aspirational — one stale `zod` range. See **CRAFT-031**.
 **R9.8 — `@types/*` belong in `devDependencies`.** Types are erased at build; shipping them inflates the production image and misrepresents what the service needs at runtime.  
 _Tier:_ Reviewable — three misplaced in `apps/api`. See **CRAFT-031**.
 
-**R9.9 — `_sandbox/` MUST NOT be referenced from tests or production code.** It is gitignored, may contain PHI-bearing captures, and does not exist in CI. Use inline synthetic fixtures, or committed minimal JSON under `__tests__/` with fake identifiers. Never copy a production Hub or Suno response into a test without redacting PHI.  
-_Tier:_ Automated in effect (CI has no `_sandbox/`, so a reference fails the build)
+**R9.9 — `_sandbox/` and `_localdata/` MUST NOT be referenced from tests or production code.** Both are gitignored, may contain PHI-bearing captures, and do not exist in CI. `_sandbox/` is Hub/Suno API exploration; `_localdata/` is the local file-relay bucket root. Use inline synthetic fixtures, or committed minimal JSON under `__tests__/` with fake identifiers. Never copy a production Hub or Suno response into a test without redacting PHI.  
+_Tier:_ Automated in effect (CI has neither directory, so a reference fails the build)
 
 **R9.10 — Database changes are migrations only.** `synchronize` stays `false`. Migrations live in [`apps/api/src/migrations/`](../../apps/api/src/migrations).  
 _Tier:_ Reviewable
@@ -406,10 +406,10 @@ _Tier:_ Reviewable
 **R10.6 — Testability is a design constraint, not a test-time problem.** If a rule can only be exercised by mounting an Express app, a React tree, and a database, the rule is in the wrong place — extract it (R3.4, CRAFT-016). Do not respond to hard-to-test code by writing an elaborate test harness; that locks in the structure that made testing hard.  
 _Tier:_ Reviewable
 
-**R10.7 — Tests MUST be deterministic and self-contained.** No dependence on wall-clock time, execution order, network access, or a developer's local state. Fixtures are inline or committed under `__tests__/` with fake identifiers — never read from `_sandbox/`, per R9.9, and never a real patient payload.
+**R10.7 — Tests MUST be deterministic and self-contained.** No dependence on wall-clock time, execution order, network access, or a developer's local state. Fixtures are inline or committed under `__tests__/` with fake identifiers — never read from `_sandbox/` or `_localdata/`, per R9.9, and never a real patient payload.
 
 A flaky test is worse than a missing one: it trains the team to re-run CI instead of reading failures, and once that habit forms the whole suite stops being believed.  
-_Tier:_ Reviewable, with the `_sandbox/` half Automated in effect (CI has no `_sandbox/`).
+_Tier:_ Reviewable, with the `_sandbox/` / `_localdata/` half Automated in effect (CI has neither directory).
 
 ---
 

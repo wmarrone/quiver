@@ -182,7 +182,7 @@ function DropRows({
       {open && (
         <TableRow>
           <TableCell colSpan={7} className="bg-muted/40">
-            {drop.kind === 'hearing_aid' || drop.status === 'parked' ? (
+            {drop.status === 'parked' ? (
               <p className="text-muted-foreground text-sm">
                 Parked hearing-aid report — no practice files written. Rows: {drop.rowCount}.
               </p>

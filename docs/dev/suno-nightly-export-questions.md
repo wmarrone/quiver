@@ -92,13 +92,14 @@ Naming and multi-practice layout are confirmed (see §9). Remaining:
 
 ## 5b. What is `hearing_aid_report`? — answered
 
-Headers landed 2026-09-01. The file is hearing-aid **device instances** (Partner `GET /v1/devices/`),
-not a new entity and not a billing line. Unique yield versus the devices API and `line_item.csv` is
-small (sale FKs, device `Discarded At`, possibly-real `Is Active` / `Is In Use`). Quiver **parks**
-the file: recognize it so it is not an unknown nightly object; do not ingest it. Devices stay
-API-only. Comparison: [suno-hearing-aid-report-vs-other-sources.md](suno-hearing-aid-report-vs-other-sources.md).
+Headers landed 2026-09-01; **Practice Id / Clinic Id landed 2026-09-04**. The file is hearing-aid
+**device instances** (Partner `GET /v1/devices/`), not a new entity and not a billing line. Unique
+yield versus the devices API and `line_item.csv` is sale FKs, device `Discarded At`, and
+`Is Active` / `Is In Use` (proven not always true). Quiver **splits** the file by `Practice Id`.
+Facts are not applied until Phase 5b; devices stay API-only until then. Comparison:
+[suno-hearing-aid-report-vs-other-sources.md](suno-hearing-aid-report-vs-other-sources.md).
 
-Do **not** ask for `practice_id` on this file unless ingest is reopened.
+Do not re-ask for `practice_id` on this file.
 
 ## 6. Re-export requests
 
@@ -151,7 +152,9 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
 - The first export for a practice is a full backfill and will be substantially larger than a
   nightly delta.
 - Each of the seven bulk files contains multiple practices, distinguished by the `practice_id`
-  column. `hearing_aid_report` is the exception: no `practice_id` (parked; see §5b).
+  column. `hearing aid_report` also contains multiple practices, distinguished by Title Case
+  `Practice Id` (and `Clinic Id`; see §5b). It is an eighth **split** kind, not an import
+  candidate until Phase 5b.
 - The previously reported `500` errors on the unscoped insurance-policies list are resolved, and the
   practice-wide list is usable again.
 - **Naming (2026-08-31).** File names are `<report_type>_report_MM_DD_YYYY_HH_MM_SS.csv` with a UTC
@@ -174,5 +177,6 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
   values, not stamps applied by the export job. They are a valid precedence discriminator.
 - **Timestamp timezone (2026-09-01).** Datetime fields in the SFTP export files are UTC. Do not
   re-ask. Wire format is a parser concern. See §2.
-- **`hearing_aid_report` (2026-09-01).** Headers landed. Hearing-aid device instances. Unique yield
-  is too small to dual-write; the file is parked; devices stay API-only. See §5b.
+- **`hearing_aid_report` (2026-09-04).** Practice Id / Clinic Id landed. Hearing-aid device
+  instances. Quiver splits the file by `Practice Id`. Facts are not applied until Phase 5b;
+  devices stay API-only until then. See §5b.

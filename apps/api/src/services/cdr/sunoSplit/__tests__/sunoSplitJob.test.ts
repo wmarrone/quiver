@@ -7,6 +7,12 @@ import type { SunoSplitLogStore, SunoSplitObjectStore } from '../sunoSplitPorts'
 const PATIENT_HEADER = 'practice_id,patient_id,patient_updated_at'
 const COMPLETE =
   `${PATIENT_HEADER}\n1333,9,2026-09-01 12:00:00\n2001,10,2026-09-01 13:00:00\n`
+/** Extra physical newlines inside a quoted cell — one record, not extra rows. */
+const QUOTED_EMBEDDED_NEWLINE =
+  `${PATIENT_HEADER},note\n1333,9,2026-09-01 12:00:00,"line1\nline2"\n2001,10,2026-09-01 13:00:00,ok\n`
+const LINE_ITEM_CSV = 'practice_id,sale_item_id\n1333,91\n2001,92\n'
+const HEARING_AID_CSV =
+  'Product Id,Patient Id,Hearing Aid,Practice Id,Updated At\n1,2,yes,1333,2026-09-01 12:00:00\n3,4,yes,2001,2026-09-01 13:00:00\n'
 const MISSING_TRAILING_NEWLINE =
   `${PATIENT_HEADER}\n1333,9,2026-09-01 12:00:00\n2001,10,2026-09-01 13:00:00`
 const TRUNCATED_QUOTE = `${PATIENT_HEADER}\n1333,9,"unterminated\n`
@@ -14,7 +20,7 @@ const TRUNCATED_MIDFIELD = `${PATIENT_HEADER}\n1333,9,2026-09-0`
 
 async function drain(body: Readable): Promise<void> {
   for await (const _chunk of body) {
-    /* consume so the newline counter runs */
+    /* consume so the Put record counter runs */
   }
 }
 
@@ -152,7 +158,7 @@ describe('shouldAcceptInboundKey', () => {
       true,
     )
     expect(shouldAcceptInboundKey('partners/sage/outbound/export.csv')).toBe(false)
-    expect(shouldAcceptInboundKey('cdr/suno/split/practice=1/patient/x.csv')).toBe(false)
+    expect(shouldAcceptInboundKey('cdr/suno/split/1/patient/x.csv')).toBe(false)
   })
 })
 
@@ -324,7 +330,156 @@ describe('runSunoSplitJob', () => {
     )
   })
 
-  it('parks hearing_aid with no practice files', async () => {
+  it('resolves a spaced line item_report basename to line_item', async () => {
+    const store: SunoSplitObjectStore = {
+      async listInboundCsvs() {
+        return [
+          {
+            key: 'partners/suno/inbound/uploads/line item/line item_report_09_04_2026_04_02_30.csv',
+            lastModified: new Date('2026-09-02T02:05:00Z'),
+            size: LINE_ITEM_CSV.length,
+            versionId: 'li1',
+          },
+        ]
+      },
+      async getObjectStream() {
+        return {
+          body: Readable.from(LINE_ITEM_CSV),
+          contentLength: Buffer.byteLength(LINE_ITEM_CSV),
+        }
+      },
+      async putObject(_key, stream) {
+        await drain(stream)
+      },
+    }
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store,
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('ok')
+    expect(log.drops[0]!.kind).toBe('line_item')
+    expect(log.drops[0]!.status).toBe('ok')
+    expect(log.files).toHaveLength(2)
+  })
+
+  it('kind_disagreement when patient headers sit in a line item_report name', async () => {
+    const store: SunoSplitObjectStore = {
+      async listInboundCsvs() {
+        return [
+          {
+            key: 'partners/suno/inbound/uploads/line item/line item_report_09_04_2026_04_02_30.csv',
+            lastModified: new Date('2026-09-02T02:05:00Z'),
+            size: COMPLETE.length,
+            versionId: 'li-bad',
+          },
+        ]
+      },
+      async getObjectStream() {
+        return { body: Readable.from(COMPLETE), contentLength: Buffer.byteLength(COMPLETE) }
+      },
+      async putObject() {
+        throw new Error('must not PutObject on kind_disagreement')
+      },
+    }
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store,
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('failed')
+    expect(log.drops[0]!.failureReason).toBe('kind_disagreement')
+  })
+
+  it('splits a spaced hearing aid_report basename into practice files', async () => {
+    const puts: string[] = []
+    const store: SunoSplitObjectStore = {
+      async listInboundCsvs() {
+        return [
+          {
+            key: 'partners/suno/inbound/uploads/hearing aid/hearing aid_report_09_04_2026_04_02_40.csv',
+            lastModified: new Date('2026-09-02T02:05:00Z'),
+            size: HEARING_AID_CSV.length,
+            versionId: 'ha-space',
+          },
+        ]
+      },
+      async getObjectStream() {
+        return {
+          body: Readable.from(HEARING_AID_CSV),
+          contentLength: Buffer.byteLength(HEARING_AID_CSV),
+        }
+      },
+      async putObject(key, stream) {
+        await drain(stream)
+        puts.push(key)
+      },
+    }
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store,
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('ok')
+    expect(log.drops[0]!.kind).toBe('hearing_aid')
+    expect(log.drops[0]!.status).toBe('ok')
+    expect(log.drops[0]!.deliveryId).toBe('2026_09_04_04_02_40')
+    expect(log.files).toHaveLength(2)
+    expect(puts.sort()).toEqual([
+      'cdr/suno/split/1333/hearing_aid/2026_09_04_04_02_40_ha-space.csv',
+      'cdr/suno/split/2001/hearing_aid/2026_09_04_04_02_40_ha-space.csv',
+    ])
+  })
+
+  it('kind_disagreement when bulk headers sit in a hearing aid_report name', async () => {
+    const store: SunoSplitObjectStore = {
+      async listInboundCsvs() {
+        return [
+          {
+            key: 'partners/suno/inbound/uploads/hearing aid/hearing aid_report_09_04_2026_04_02_40.csv',
+            lastModified: new Date('2026-09-02T02:05:00Z'),
+            size: LINE_ITEM_CSV.length,
+            versionId: 'ha-bad',
+          },
+        ]
+      },
+      async getObjectStream() {
+        return {
+          body: Readable.from(LINE_ITEM_CSV),
+          contentLength: Buffer.byteLength(LINE_ITEM_CSV),
+        }
+      },
+      async putObject() {
+        throw new Error('must not PutObject on kind_disagreement')
+      },
+    }
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store,
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('failed')
+    expect(log.drops[0]!.failureReason).toBe('kind_disagreement')
+    expect(log.drops[0]!.status).not.toBe('parked')
+  })
+
+  it('kind_disagreement when hearing_aid is missing Practice Id', async () => {
     const csv = 'Product Id,Patient Id,Hearing Aid\n1,2,yes\n'
     const store: SunoSplitObjectStore = {
       async listInboundCsvs() {
@@ -341,7 +496,7 @@ describe('runSunoSplitJob', () => {
         return { body: Readable.from(csv), contentLength: Buffer.byteLength(csv) }
       },
       async putObject() {
-        throw new Error('HA must not PutObject')
+        throw new Error('must not PutObject on kind_disagreement')
       },
     }
     const log = memoryLog()
@@ -353,9 +508,70 @@ describe('runSunoSplitJob', () => {
       stabilityMs: 0,
       graceHours: 6,
     })
-    expect(result.outcomes[0]?.action).toBe('parked')
+    expect(result.outcomes[0]?.action).toBe('failed')
+    expect(log.drops[0]!.failureReason).toBe('kind_disagreement')
+    expect(log.drops[0]!.status).not.toBe('parked')
+  })
+
+  it('skips an existing parked drop for the same key and version', async () => {
+    const key = 'partners/suno/inbound/hearing_aid_report_09_02_2026_02_00_00.csv'
+    const versionId = 'ha-parked'
+    let gets = 0
+    const store: SunoSplitObjectStore = {
+      async listInboundCsvs() {
+        return [
+          {
+            key,
+            lastModified: new Date('2026-09-02T02:05:00Z'),
+            size: HEARING_AID_CSV.length,
+            versionId,
+          },
+        ]
+      },
+      async getObjectStream() {
+        gets += 1
+        return {
+          body: Readable.from(HEARING_AID_CSV),
+          contentLength: Buffer.byteLength(HEARING_AID_CSV),
+        }
+      },
+      async putObject() {
+        throw new Error('parked drop must not PutObject')
+      },
+    }
+    const log = memoryLog()
+    await log.commitDrop(
+      null,
+      {
+        sourceBucket: 'relay',
+        sourceKey: key,
+        sourceVersionId: versionId,
+        sourceFingerprint: inboundDropFingerprint('relay', key, versionId),
+        kind: 'hearing_aid',
+        deliveryId: '2026_09_02_02_00_00',
+        objectBytes: String(HEARING_AID_CSV.length),
+        rowCount: 1,
+        rowsUnassigned: 0,
+        rowsMalformed: 0,
+        practiceCount: 0,
+        status: 'parked',
+        failureReason: null,
+        receivedAt: new Date('2026-09-02T02:05:00Z'),
+        splitFinishedAt: new Date('2026-09-02T02:06:00Z'),
+      },
+      [],
+    )
+    const result = await runSunoSplitJob({
+      store,
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]).toMatchObject({ action: 'skipped', reason: 'already-logged' })
+    expect(gets).toBe(0)
     expect(log.drops[0]!.status).toBe('parked')
-    expect(log.files).toHaveLength(0)
   })
 
   it('skips objects still inside the 90s stability window', async () => {
@@ -408,6 +624,30 @@ describe('runSunoSplitJob', () => {
     expect(log.drops[0]!.status).toBe('ok')
     expect(log.drops[0]!.failureReason).toBeNull()
     expect(log.files).toHaveLength(2)
+  })
+
+  it('accepts a quoted field that contains a newline as one row', async () => {
+    const store = storeFor(QUOTED_EMBEDDED_NEWLINE)
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store,
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('ok')
+    expect(log.drops[0]!.status).toBe('ok')
+    expect(log.drops[0]!.failureReason).toBeNull()
+    expect(log.drops[0]!.rowCount).toBe(2)
+    expect(log.files).toHaveLength(2)
+    expect(log.files).toEqual(
+      expect.arrayContaining([
+        { practiceId: '1333', rowCount: 1 },
+        { practiceId: '2001', rowCount: 1 },
+      ]),
+    )
   })
 
   it('marks count_mismatch when the put stream is not consumed and logs the alarm line', async () => {
@@ -465,7 +705,7 @@ describe('runSunoSplitJob', () => {
     })
     expect(first.outcomes[0]?.action).toBe('failed')
     expect(log.drops[0]!.failureReason).toBe('unknown_kind')
-    expect(log.drops[0]!.deliveryId).toBe('09_02_2026_02_00_00')
+    expect(log.drops[0]!.deliveryId).toBe('2026_09_02_02_00_00')
     expect(log.drops[0]!.kind).toBe('unknown')
 
     const second = await runSunoSplitJob({

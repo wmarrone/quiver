@@ -835,6 +835,8 @@ export {
   parseSunoVendorFilename,
   practiceFileS3Key,
   resolveSunoInboundKind,
+  sunoHeaderLookupKey,
+  vendorStampToDeliveryId,
   sunoInboundObjectCreatedPattern,
   type SunoBulkFeedKind,
   type SunoFeedKind,

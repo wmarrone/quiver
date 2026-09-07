@@ -2,7 +2,11 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readFile } from 'node:fs/promises'
-import { consumeSunoCsvRecords } from '../sunoCsvStream'
+import {
+  consumeSunoCsvRecords,
+  countSunoCsvRecordsThrough,
+  splitSunoCsvCompletedRecords,
+} from '../sunoCsvStream'
 import { streamSplitSunoCsv } from '../sunoStreamSplit'
 import { mkdtemp, readFile as readTmp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -53,6 +57,21 @@ describe('consumeSunoCsvRecords', () => {
       expect(out.recordCount).toBe(2)
       expect(out.recordTooLarge).toBe(false)
     }
+  })
+
+  it('treats a newline inside quotes as one record', async () => {
+    const text = 'practice_id,note\n1333,"line1\nline2"\n'
+    const split = splitSunoCsvCompletedRecords(text)
+    expect(split.records).toEqual(['practice_id,note', '1333,"line1\nline2"'])
+    expect(split.leftover).toBe('')
+    const out = await consumeSunoCsvRecords(Readable.from(text), () => undefined)
+    expect(out.incomplete).toBe(false)
+    expect(out.recordCount).toBe(2)
+    const { stream, getCount } = countSunoCsvRecordsThrough(Readable.from(text))
+    for await (const _chunk of stream) {
+      /* drain */
+    }
+    expect(getCount()).toBe(out.recordCount)
   })
 
   it('treats a last record without a trailing newline as incomplete', async () => {

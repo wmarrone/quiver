@@ -9,6 +9,7 @@ import {
   normalizeSunoHeaderName,
   parseSunoVendorFilename,
   resolveSunoInboundKind,
+  sunoHeaderLookupKey,
   type SunoFeedKind,
 } from '@quiver/types'
 import { consumeSunoCsvRecords } from './sunoCsvStream'
@@ -55,7 +56,6 @@ export type StreamSplitResult = {
   rowCount: number
   rowsUnassigned: number
   rowsMalformed: number
-  parked: boolean
   countOk: boolean
 }
 
@@ -284,7 +284,6 @@ export async function streamSplitSunoCsv(opts: {
   let rowCount = 0
   let rowsUnassigned = 0
   let rowsMalformed = 0
-  let parked = false
   let first = true
   let kindResolved = false
   const holder: { slices: SliceSet | null } = { slices: null }
@@ -308,17 +307,12 @@ export async function streamSplitSunoCsv(opts: {
         }
         headerKind = resolved.kind
         kindResolved = true
-        if (headerKind === 'hearing_aid') {
-          parked = true
-          return
-        }
-        practiceIdx = names.findIndex((n) => n === 'practice_id')
-        updatedIdx = names.findIndex((n) => n.toLowerCase().endsWith('updated_at'))
+        practiceIdx = names.findIndex((n) => sunoHeaderLookupKey(n) === 'practice_id')
+        updatedIdx = names.findIndex((n) => sunoHeaderLookupKey(n).endsWith('updated_at'))
         holder.slices = new SliceSet(opts.tempDir, headerRaw, newline, maxOpen, maxPractices)
         return
       }
-      if (headerKind == null || parked) {
-        if (parked) rowCount += 1
+      if (headerKind == null) {
         return
       }
       rowCount += 1
@@ -370,24 +364,6 @@ export async function streamSplitSunoCsv(opts: {
 
     if (holder.slices != null) await holder.slices.closeAll()
 
-    if (parked && headerKind != null) {
-      return {
-        ok: true,
-        result: {
-          kind: headerKind,
-          deliveryId,
-          headerRaw,
-          newline,
-          slices: [],
-          rowCount,
-          rowsUnassigned: 0,
-          rowsMalformed: 0,
-          parked: true,
-          countOk: true,
-        },
-      }
-    }
-
     const closed = holder.slices?.snapshot() ?? []
     const assigned = closed.reduce((n, s) => n + s.rowCount, 0)
     return {
@@ -401,7 +377,6 @@ export async function streamSplitSunoCsv(opts: {
         rowCount,
         rowsUnassigned,
         rowsMalformed,
-        parked: false,
         countOk: inboundRowCountOk({
           rowCount,
           assigned,

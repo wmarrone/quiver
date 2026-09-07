@@ -120,6 +120,30 @@ describe('computeMissingTypeWarnings', () => {
     expect(night?.missingKinds).not.toContain('appointment')
   })
 
+  it('night-keys leftover MM_DD_YYYY and new YYYY_MM_DD stamps onto the same night', () => {
+    const warnings = computeMissingTypeWarnings({
+      drops: [
+        {
+          deliveryId: '09_04_2026_04_02_39',
+          receivedAt: new Date('2026-09-04T04:10:00Z'),
+          kind: 'patient',
+        },
+        {
+          deliveryId: '2026_09_04_04_02_30',
+          receivedAt: new Date('2026-09-04T04:10:00Z'),
+          kind: 'line_item',
+        },
+      ],
+      now: new Date('2026-09-04T08:00:00Z'),
+      graceHours: 6,
+    })
+    const night = warnings.find((w) => w.nightKey === '2026-09-04')
+    expect(night).toBeDefined()
+    expect(night?.missingKinds).not.toContain('patient')
+    expect(night?.missingKinds).not.toContain('line_item')
+    expect(night?.missingKinds).toContain('hearing_aid')
+  })
+
   it('warns no nightly drop when grace has elapsed and nothing arrived', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [],

@@ -3,25 +3,34 @@
 > Audience: engineering. This is a **column comparison**, not an ingest contract and not operator
 > documentation; do not add it to the operator-docs manifest.
 >
-> Companion: [suno-nightly-export-questions.md](suno-nightly-export-questions.md) (§5b answered),
-> [suno-file-feed-architecture.md](../suno-file-feed-architecture.md) (devices stay API-only; file
-> parked), [suno-api-documentation.md](suno-api-documentation.md) (`GET /v1/devices/`).
+> Companion: [suno-nightly-export-questions.md](suno-nightly-export-questions.md) (§5b),
+> [suno-file-feed-architecture.md](../suno-file-feed-architecture.md) (split now; devices stay
+> API-only until Phase 5b), [suno-api-documentation.md](suno-api-documentation.md)
+> (`GET /v1/devices/`).
 >
-> **Do not implement a hearing-aid file importer from this page.** The file is parked: Phase 2
-> recognizes the kind so it is not an unknown nightly object; it is not split and not applied.
->
-> Headers from a 2026-09-01 sample (`hearing_aid_report_09_01_2026_02_00_58.csv`, header row only).
-> Do not copy sandbox bytes into tests.
+> **Do not implement a hearing-aid file importer from this page.** Phase 2 splits the file by
+> `Practice Id`. Facts are not applied until Phase 5b.
 
-## What the file is
+Live SFTP basenames use a space (`hearing aid_report_MM_DD_YYYY_HH_MM_SS.csv`); the underscore
+form still parses. Internal kind stays `hearing_aid`. Do not copy sandbox or `_localdata` bytes
+into tests.
 
-Header row (Title Case, spaces):
+## Headers
 
-`Product Id, Patient Id, Patient Name, Hearing Aid, Hearing Aid Type, Ear, Serial Number, Status, Is In Use, Is Active, Delivered At, Returned At, Exchanged At, Due Date, Created At, Updated At, Discarded At, Manufacturer Warranty, L&D Warranty, Has Sale, Purchase Date, Sale Id, Sale Item Id`
+**Current (2026-09-04 drop).** Title Case, spaces, including tenant columns:
 
-The nightly SFTP dump includes `hearing_aid_report_MM_DD_YYYY_HH_MM_SS.csv` alongside the seven
+`Product Id, Patient Id, Patient Name, Hearing Aid, Hearing Aid Type, Ear, Serial Number, Status, Is In Use, Is Active, Delivered At, Returned At, Exchanged At, Due Date, Created At, Updated At, Discarded At, Manufacturer Warranty, L&D Warranty, Has Sale, Purchase Date, Sale Id, Sale Item Id, Practice Id, Practice Name, Clinic Id, Clinic Name`
+
+Required for kind resolve: exact `Product Id`, `Patient Id`, `Hearing Aid`, `Practice Id`.
+`Clinic Id` is present and is **not** a split key. Snake-case `practice_id` does not satisfy
+the required subset.
+
+**Superseded (2026-09-01 header-only sample).** Same device columns, **no** Practice/Clinic.
+That sample is not current. Do not treat it as the live contract.
+
+The nightly SFTP dump includes `hearing aid_report_MM_DD_YYYY_HH_MM_SS.csv` alongside the seven
 bulk kinds. Headers use Title Case with spaces, not the snake_case dialect of `patient.csv` and
-friends. There is no `practice_id` or `clinic_id`, so the file cannot be tenant-split the same way.
+friends.
 
 Field overlap with `GET /v1/devices/` is decisive: these are hearing-aid **device instances**, not a
 new entity and not a billing line. `Product Id` and `Sale Item Id` on the same row are different id
@@ -51,16 +60,19 @@ deactivatedAt). Extra API fields we do not store are an importer choice, not a m
    sale (demo / inventory); those rows never appear as line items.
 2. **Discarded At on the device** — Partner devices list has no `discarded_at`.
    `line_item.item_discarded_at` is a different row. API harvest cannot tombstone a discarded device.
-3. **Is Active / Is In Use** — Partner v1 documents both as always `true` on `/v1/devices/`. If
-   that holds, only this CSV can mark a device inactive or not in use. Header-only sample: suspected,
-   not proven.
+3. **Is Active / Is In Use** — Partner v1 documents both as always `true` on `/v1/devices/`. The
+   2026-09-04 drop proves they are **not** always true (~25k / ~23k True of ~147k rows). Only this
+   CSV can mark a device inactive or not in use.
 4. **Exchanged At on the device** — not listed on the devices API. `line_item.item_exchanged_at` is
    the line, not `cdr_patient_device`. Same event, different entity; only unique if we need it on
    the device row.
 
+`Practice Id` / `Clinic Id` make tenant-split possible. They are not unique facts versus the
+devices API’s practice scoping.
+
 ## Decision
 
-Park the file. Unique yield is too small to dual-write devices or to add a Phase 5b importer.
-Devices stay API-only. Revisit only if we later want the sale FKs / device discards **and** the
-file gains a `practice_id` so it can be tenant-split. Do not ask Suno for `practice_id` unless that
-reopen happens.
+**Split now; do not apply yet.** Phase 2 writes `cdr/suno/split/<id>/hearing_aid/…`.
+Phase 5b applies unique columns only onto `cdr_patient_device`. Do not ingest model, serial,
+name, or warranties from this file. Identity remains `Product Id` = `/v1/devices/` `id`.
+Decide `is_active` versus API/`deactivated_at` in 5b.

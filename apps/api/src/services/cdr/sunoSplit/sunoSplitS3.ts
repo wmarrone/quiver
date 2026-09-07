@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/client-s3'
 import type { Readable } from 'node:stream'
 import { SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
+import { assertNotInboundPut } from './refuseInboundPut'
 import type { SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
 
 export function createSunoSplitS3Store(opts: {
@@ -74,6 +75,7 @@ export function createSunoSplitS3Store(opts: {
     },
 
     async putObject(key: string, body: Readable, contentLength: number): Promise<void> {
+      assertNotInboundPut(key)
       await s3.send(
         new PutObjectCommand({
           Bucket: bucket,

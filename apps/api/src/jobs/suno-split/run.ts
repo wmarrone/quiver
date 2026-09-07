@@ -12,10 +12,17 @@ import 'dotenv/config'
 import 'reflect-metadata'
 import { S3Client } from '@aws-sdk/client-s3'
 import { AppDataSource } from '../../db/data-source'
-import { getAwsRegion, getEnvName, getFileRelayBucket } from '../../config/env'
+import {
+  getAwsRegion,
+  getEnvName,
+  getFileRelayBackend,
+  getFileRelayBucket,
+  getFileRelayRoot,
+  readSunoInboundStabilityMsOverride,
+} from '../../config/env'
 import { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
+import { createFileRelayStore } from '../../services/cdr/sunoSplit/createFileRelayStore'
 import { createSunoSplitLogStore } from '../../services/cdr/sunoSplit/sunoSplitLogStore'
-import { createSunoSplitS3Store } from '../../services/cdr/sunoSplit/sunoSplitS3'
 import { runSunoSplitJob } from '../../services/cdr/sunoSplit/sunoSplitJob'
 import {
   acquireSunoSplitLease,
@@ -45,9 +52,15 @@ async function main(): Promise<void> {
   await AppDataSource.initialize()
   const dbName = String(AppDataSource.options.database ?? '')
   const bucket = getFileRelayBucket()
+  const backend = getFileRelayBackend()
+  const root = getFileRelayRoot()
   const holderId = `suno-split-${process.pid}-${Date.now()}`
 
-  console.log(`[suno-split] env=${getEnvName()} db=${dbName} bucket=${bucket}`)
+  console.log(
+    backend === 'fs'
+      ? `[suno-split] env=${getEnvName()} db=${dbName} bucket=${bucket} backend=${backend} root=${root}`
+      : `[suno-split] env=${getEnvName()} db=${dbName} bucket=${bucket} backend=${backend}`,
+  )
 
   const acquired = await acquireSunoSplitLease(AppDataSource, holderId)
   if (!acquired) {
@@ -77,13 +90,20 @@ async function main(): Promise<void> {
   try {
     const platformSettings = new PlatformSettingsService(AppDataSource)
     const graceHours = await platformSettings.getFileFeedMissingTypeGraceHours()
-    const s3 = new S3Client({ region: getAwsRegion() })
+    const s3 = backend === 's3' ? new S3Client({ region: getAwsRegion() }) : undefined
 
     const result = await runSunoSplitJob({
-      store: createSunoSplitS3Store({ s3, bucket }),
+      store: createFileRelayStore({
+        backend,
+        envName: getEnvName(),
+        bucket,
+        root,
+        s3,
+      }),
       log: createSunoSplitLogStore(AppDataSource),
       bucket,
       graceHours,
+      stabilityMs: readSunoInboundStabilityMsOverride(),
       shouldStop: () => stopRequested || lostLease,
     })
 

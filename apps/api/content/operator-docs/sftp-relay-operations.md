@@ -260,7 +260,7 @@ Password auth on a public `:22` endpoint is a deliberate partner constraint. Whe
 
 ## Processor (Suno inbound)
 
-S3 EventBridge notifications are enabled on the whole relay bucket. The **subscriber rule** matches `Object Created` **only** under `partners/suno/inbound/`. A 15-minute catch-up schedule drains anything the event missed (EventBridge tasks that start inside the 90s stability window no-op; catch-up is the reliable drain). Extra splitter tasks that cannot take the single-row lease exit 0. The test environment creates the splitter log group and a quiet CloudWatch alarm (`treat_missing_data = notBreaching`) but has no SFTP module and does not run the splitter.
+S3 EventBridge notifications are enabled on the whole relay bucket. The **subscriber rule** matches `Object Created` **only** under `partners/suno/inbound/`. Nested keys under that prefix are valid (observed: `uploads/<kind>/`); kind comes from the basename, not the folder. Live vendor names use spaces for two reports (`line item_report_…`, `hearing aid_report_…`); job-start stamps are per file. A 15-minute catch-up schedule drains anything the event missed (EventBridge tasks that start inside the 90s stability window no-op; catch-up is the reliable drain). Extra splitter tasks that cannot take the single-row lease exit 0. The test environment creates the splitter log group and a quiet CloudWatch alarm (`treat_missing_data = notBreaching`) but has no SFTP module and does not run the splitter.
 
 | Item | Prod value |
 | ---- | ---------- |

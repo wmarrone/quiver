@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Transform, type Readable } from 'node:stream'
+import type { Readable } from 'node:stream'
 import {
   isRetryableInboundFailure,
   isSunoInboundKey,
@@ -15,6 +15,7 @@ import {
 } from '@quiver/types'
 import { inboundDropFingerprint } from './inboundDropFingerprint'
 import { computeMissingTypeWarnings, warningLookbackStartUtc } from './missingTypeWarnings'
+import { countSunoCsvRecordsThrough } from './sunoCsvStream'
 import { streamSplitSunoCsv } from './sunoStreamSplit'
 import type {
   SunoSplitDropInsert,
@@ -58,24 +59,6 @@ function shouldSkipExisting(existing: SunoSplitExistingDrop): boolean {
   if (existing.status !== 'failed') return false
   if (existing.failureReason == null) return false
   return !isRetryableInboundFailure(existing.failureReason)
-}
-
-function countNewlines(source: NodeJS.ReadableStream): {
-  stream: Transform
-  getCount: () => number
-} {
-  let count = 0
-  const transform = new Transform({
-    transform(chunk, _enc, cb) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      for (let i = 0; i < buf.length; i++) {
-        if (buf[i] === 0x0a) count += 1
-      }
-      cb(null, chunk)
-    },
-  })
-  source.pipe(transform)
-  return { stream: transform, getCount: () => count }
 }
 
 export async function runSunoSplitJob(deps: SunoSplitJobDeps): Promise<SunoSplitJobResult> {
@@ -269,33 +252,6 @@ async function splitOneObject(
     }
 
     const result = split.result
-    if (result.parked) {
-      const drop = await deps.log.commitDrop(
-        existingId,
-        {
-          ...dropBase(deps, obj, fingerprint, receivedAt, new Date()),
-          kind: result.kind,
-          deliveryId: result.deliveryId,
-          rowCount: result.rowCount,
-          rowsUnassigned: 0,
-          rowsMalformed: 0,
-          practiceCount: 0,
-          status: 'parked',
-          failureReason: null,
-        },
-        [],
-      )
-      logIds(
-        `parked key=${obj.key} version=${obj.versionId} kind=${result.kind} rows=${result.rowCount} drop=${drop.slug}`,
-      )
-      return {
-        key: obj.key,
-        versionId: obj.versionId,
-        action: 'parked',
-        dropSlug: drop.slug,
-      }
-    }
-
     const deliveryId = result.deliveryId ?? 'undated'
     const fileStatuses: Array<{
       slice: (typeof result.slices)[number]
@@ -318,13 +274,13 @@ async function splitOneObject(
         )
       }
       try {
-        const { stream, getCount } = countNewlines(createReadStream(slice.tempPath))
+        const { stream, getCount } = countSunoCsvRecordsThrough(createReadStream(slice.tempPath))
         await deps.store.putObject(splitKey, stream, st.size)
-        const lines = getCount()
-        const recountedRows = Math.max(0, lines - 1)
-        if (lines !== slice.rowCount + 1) {
+        const records = getCount()
+        const recountedRows = Math.max(0, records - 1)
+        if (records !== slice.rowCount + 1) {
           logIds(
-            `failed practice=${slice.sunoPracticeId} kind=${result.kind} version=${obj.versionId} reason=count_mismatch lines=${lines} rows=${slice.rowCount}`,
+            `failed practice=${slice.sunoPracticeId} kind=${result.kind} version=${obj.versionId} reason=count_mismatch records=${records} rows=${slice.rowCount}`,
           )
         }
         fileStatuses.push({ slice, status: 'ok', recountedRows, bytesMatch })

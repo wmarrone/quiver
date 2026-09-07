@@ -73,7 +73,7 @@ export function isRetryableInboundFailure(
   return (SUNO_INBOUND_RETRYABLE_FAILURES as readonly string[]).includes(reason ?? '')
 }
 
-/** Path-safe practice id for `practice=` S3 segments and splitter temp files. */
+/** Path-safe practice id for split S3 segments and splitter temp files. */
 export function encodeSunoPracticeIdSegment(sunoPracticeId: string): string {
   return encodeURIComponent(sunoPracticeId)
 }
@@ -90,7 +90,7 @@ export const SUNO_FEED_KIND_REQUIRED_HEADERS: Record<SunoFeedKind, readonly stri
   payment: ['practice_id', 'payment_id'],
   refund: ['practice_id', 'refund_id'],
   adjustment: ['practice_id', 'adjustment_id'],
-  hearing_aid: ['Product Id', 'Patient Id', 'Hearing Aid'],
+  hearing_aid: ['Product Id', 'Patient Id', 'Hearing Aid', 'Practice Id'],
 }
 
 const FILENAME_KIND_BY_REPORT: Record<string, SunoFeedKind> = {
@@ -109,6 +109,23 @@ const VENDOR_FILENAME_RE =
 
 export function normalizeSunoHeaderName(name: string): string {
   return name.replace(/\r/g, '').trim()
+}
+
+/** Lowercase + spaces-to-underscores. Column index / bounds only — not kind resolve. */
+export function sunoHeaderLookupKey(name: string): string {
+  return normalizeSunoHeaderName(name).toLowerCase().replace(/\s+/g, '_')
+}
+
+/** Vendor `MM_DD_YYYY_HH_MM_SS` → our `YYYY_MM_DD_HH_MM_SS`. */
+export function vendorStampToDeliveryId(vendorStamp: string): string | null {
+  const parts = vendorStamp.split('_')
+  if (parts.length !== 6) return null
+  const [mm, dd, yyyy, hh, min, ss] = parts
+  if (mm == null || dd == null || yyyy == null || hh == null || min == null || ss == null) {
+    return null
+  }
+  if (yyyy.length !== 4 || mm.length !== 2 || dd.length !== 2) return null
+  return `${yyyy}_${mm}_${dd}_${hh}_${min}_${ss}`
 }
 
 export function decodeS3ObjectKey(key: string): string {
@@ -137,22 +154,32 @@ export function parseSunoVendorFilename(objectKey: string): {
   if (match == null) {
     return { filenameKind: null, deliveryId: null }
   }
-  const report = match[1]!.toLowerCase()
-  const deliveryId = match[2]!
+  const report = match[1]!.toLowerCase().replace(/\s+/g, '_')
+  const deliveryId = vendorStampToDeliveryId(match[2]!)
   return {
     filenameKind: FILENAME_KIND_BY_REPORT[report] ?? null,
     deliveryId,
   }
 }
 
-/** UTC calendar date `YYYY-MM-DD` from `MM_DD_YYYY_HH_MM_SS`. */
+/**
+ * UTC calendar date `YYYY-MM-DD`. Accepts our `YYYY_MM_DD_HH_MM_SS` and
+ * leftover vendor `MM_DD_YYYY_HH_MM_SS` drop rows.
+ */
 export function nightKeyFromDeliveryId(deliveryId: string): string | null {
   const parts = deliveryId.split('_')
   if (parts.length < 3) return null
-  const [mm, dd, yyyy] = parts
-  if (mm == null || dd == null || yyyy == null) return null
-  if (yyyy.length !== 4 || mm.length !== 2 || dd.length !== 2) return null
-  return `${yyyy}-${mm}-${dd}`
+  const a = parts[0]
+  const b = parts[1]
+  const c = parts[2]
+  if (a == null || b == null || c == null) return null
+  if (a.length === 4 && b.length === 2 && c.length === 2) {
+    return `${a}-${b}-${c}`
+  }
+  if (c.length === 4 && a.length === 2 && b.length === 2) {
+    return `${c}-${a}-${b}`
+  }
+  return null
 }
 
 /** Most-specific entity key first. Real vendor files carry foreign keys of other kinds. */
@@ -244,5 +271,5 @@ export function practiceFileS3Key(opts: {
   deliveryId: string
   versionId: string
 }): string {
-  return `${SUNO_SPLIT_PREFIX}practice=${encodeSunoPracticeIdSegment(opts.sunoPracticeId)}/${opts.kind}/${opts.deliveryId}_${opts.versionId}.csv`
+  return `${SUNO_SPLIT_PREFIX}${encodeSunoPracticeIdSegment(opts.sunoPracticeId)}/${opts.kind}/${opts.deliveryId}_${opts.versionId}.csv`
 }
