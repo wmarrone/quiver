@@ -18,7 +18,7 @@ Suno ──SFTP upload──► NLB ──► SFTPGo (Fargate) ──► S3 …/
 Sage ──SFTP download──► NLB ──► SFTPGo (Fargate) ──► S3 …/partners/sage/outbound/
 ```
 
-Each login sees `/` mapped to its own prefix. Sage does not see Suno uploads. The Suno splitter writes practice-filtered copies under `cdr/suno/split/` and, after an `ok` drop, moves the vendor object to `cdr/suno/archive/` — never back under inbound, and never into Sage outbound. SFTPGo never writes archive; the splitter does.
+Each login sees `/` mapped to its own prefix. Sage does not see Suno uploads. The Suno splitter writes practice-filtered copies under `cdr/suno/split/` and, after an `ok` drop, moves the vendor object to `cdr/suno/archive/` — never back under inbound, and never into Sage outbound. SFTPGo never writes archive; the splitter does. **Phase 2c (target):** a dedicated publisher — not the splitter — concatenates **allowlisted** practice slices into `partners/sage/outbound/` for Sage/Wipfli. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Terraform: [`infra/modules/sftp_relay/`](../infra/modules/sftp_relay/) wired in [`infra/envs/prod/sftp_relay.tf`](../infra/envs/prod/sftp_relay.tf).
 
@@ -275,6 +275,8 @@ S3 EventBridge notifications are enabled on the whole relay bucket. The **subscr
 | History | Platform `/admin/suno-inbound` (split log). No CSV download. |
 
 `partners/sage/outbound/` is never in the rule. Writing split or archive outputs back under inbound would re-enter the splitter. List archive with `aws s3 ls s3://<relay>/cdr/suno/archive/`. See [Suno file feed — architecture](./suno-file-feed-architecture.md). **Do not apply the prod Terraform for this job until the security review gate passes.** After apply, the first catch-up heals every leftover `ok` inbound object into archive. Historical `parked` and terminal `failed` rows stay in the inbox by design — that listing is unfinished or terminal work, not a bug.
+
+**Sage pickup (Phase 2c — target, not live).** Outbound is the accountant folder. Until 2c ships, nothing in application code writes it. After 2c, only the Sage publisher Puts there, and only practices on the Sage-export allowlist, merged per kind. Arrow-owned is not automatic inclusion. Archive and split stay off the Sage SFTP user’s prefix. Identification and fail-closed rules live on the architecture page; do not copy the full vendor dump to Sage.
 
 The SFTPGo task role can still `Get` / `Put` / `Delete` the whole relay bucket. Partner isolation is `key_prefix` on the SFTP user (Suno inbound vs Sage outbound), not IAM. Split and archive PHI live under `cdr/suno/split/` and `cdr/suno/archive/`. Practice slices also transit the splitter task’s ephemeral disk (AWS-managed Fargate key, not the central CMK) — that is a security-review checklist item. Confirm live loaddata homes before apply. Revisit prefix-scoping that IAM after a month of real drops — do not tighten it in this pass.
 

@@ -21,6 +21,7 @@ The feed is not live. A page that reads as if tonight’s files already apply is
 | `hearing_aid` (`hearing aid_report_…` live; `hearing_aid_report_…` still parses) | Split by `Practice Id` — facts not applied until Phase 5b; devices stay API-only until then |
 | Remaining Phase 0 vendor asks | Open — zero-row, id formatting, echo-the-cursor, completion signal; does not block Phase 2 or 4 |
 | Landing zone, splitter, split log, gap detection | Built — security review and prod apply pending |
+| Sage nightly allowlist republish | Target — Phase 2c |
 | Graph, gate, timestamp merge helper; API harvest and UI-CSV line-item writer onto the helper; stop payments UI-CSV blind-assign (not the triplet) | Target — Phase 4 |
 | Patient and appointment file importers | Target — Phase 5 |
 | Billing chain + identity remap | Target — Phase 6 / 6a |
@@ -73,9 +74,9 @@ Four prefixes, so the EventBridge rule cannot fire on the accountant folder, on 
 | Drop | `partners/suno/inbound/` | The only rule source. Inbox: work not yet `ok` |
 | Split | `cdr/suno/split/` | Locked. Must not sit under the drop or under Sage outbound |
 | Archive | `cdr/suno/archive/` | Our write after an `ok` drop. **Not** a rule source |
-| Outbound | `partners/sage/outbound/` | Never touched |
+| Outbound | `partners/sage/outbound/` | Sage/Wipfli SFTP pickup. Splitter never writes here. Phase 2c is the only application writer. Not a rule source |
 
-Writing split or archive outputs back under the drop would re-enter the splitter on every write, forever. Idempotency on key plus version id does not break that loop. Archive must not sit under inbound or under Sage outbound.
+Writing split or archive outputs back under the drop would re-enter the splitter on every write, forever. Idempotency on key plus version id does not break that loop. Archive must not sit under inbound or under Sage outbound. **Archive is not the Sage feed** — it is the original vendor object, all practices including BA clients.
 
 ```mermaid
 flowchart TB
@@ -112,6 +113,12 @@ flowchart TB
 **Archive after `ok`.** Commit the drop first, then server-side Copy the processed version to `cdr/suno/archive/<relative inbound path>/<encodeURIComponent(versionId)>`. If current still is that version, `DeleteObject` without VersionId (a delete marker) so the inbox listing empties. If a newer overwrite won, version-delete only the processed version and leave current. `failed` / `incomplete` stay inbound for retry. Historical `parked` is not archived. If archive fails, the drop stays `ok` and the next catch-up heals: skip `already-logged` with status `ok` retries the move. Source already gone is success, not `archive_failed`. Log `archive_failed` with key + version only (no PHI). `/admin/suno-inbound` keeps the original `source_key` as history, not a live path. Extra PHI copy in the same bucket/CMK is an accepted cost (R0) until inbound versions age out. This slice is job-only: no new route, client, or UI.
 
 **Unclaimed practices** are onboarding lag, not unauthorized PHI. Suno sends only practices Arrow owns or that participate in a BAA with Arrow as service provider. Record a retention clock, retain-versus-drop for practices that will never be onboarded even though in-bounds, and who may list the split log: platform as the effective org and `requireOperator`. The screen is filenames, practice ids, counts, paths, status, and optional Quiver org name — not CSV cells or patient names — so it does not mount `requirePhiAccess`. Audit carries the practice id rather than names. An unclaimed practice id must never surface in another org’s UI (Phase 5 claiming). Hearing-aid split objects carry Patient Name and serial numbers — the same unclaimed-practice retention applies; operators will see those practice files (often Unbound) on `/admin/suno-inbound`.
+
+**Sage republish (Phase 2c — target).** Sage/Wipfli collect a nightly **merged** set from `partners/sage/outbound/`. That is not the splitter and not a copy of archive. A dedicated publisher reads `ok` slices under `cdr/suno/split/`, keeps practice ids whose org slug is on the **Sage-export allowlist**, concatenates per kind (one header, raw row text), and Puts vendor-shaped files Sage already knows how to pick up. EventBridge stays inbound-only, so an outbound Put does not re-enter the splitter. The splitter task must not gain outbound Put. The Sage SFTP user must not read split or archive.
+
+Sage inclusion is the **allowlist**, fail closed — not a walk of Arrow’s portfolio tree. An Arrow-owned practice does **not** go to Sage unless it is on the list. BA clients in the dump do not go unless they are on the list (they should not be, by default). Include a `practice_id` only when it is bound on `org.ehr_practice_id` (Suno) to exactly one org whose opaque slug is listed. Org type is not this discriminator ([features, roles, and shells](features-roles-and-shells.md)). `is_hipaa_ce` is not this discriminator. **Claimed is ingest tenancy, not Sage inclusion.** Exclude: not on the list, unclaimed ids, orgs with no Suno practice id, duplicate `ehr_practice_id` claims. Empty list publishes nothing — do not fall back to “all Arrow.” The public handle on the list is the org slug, never the numeric Suno id. Unique `(ehr_system, ehr_practice_id)` is Phase 5; until then duplicates fail closed. The graph may hint a picker; it must not decide.
+
+Default kinds are the billing five (`sale`, `line_item`, `payment`, `refund`, `adjustment`). Patient, appointment, and hearing-aid stay out until an owner decides minimum necessary. Publish after the night is stable (expected kinds `ok`, or the missing-type grace window), not on the first object-created event. Same 90-day bucket lifecycle as the rest of the relay. Does not block Phase 4. Does not write CDR facts. The allowlist as the predicate is locked here; the Phase 2c implementation names the store and operator UI.
 
 ## 4. Manifest and state machine
 
@@ -408,6 +415,7 @@ Still target: precedence triplet on the three dual-written tables; payer split o
 Assertions that encode the decisions above. A component plan cannot quietly drop one.
 
 - The Sage prefix does not start the splitter, and the split prefix does not start the splitter. The archive prefix does not start the splitter; EventBridge stays inbound-only.
+- A practice id not on the Sage-export allowlist never appears in a Sage outbound file, including an Arrow-owned portfolio child. An unclaimed practice id never appears. An empty allowlist publishes no outbound objects. An archive object is never copied to outbound.
 - An `ok` drop moves the processed inbound version to `cdr/suno/archive/`; `failed` / `incomplete` stay inbound. A leftover `ok` object is archived on the next skip. Delete-marker when current still matches — version-deleting current (resurrecting the previous version into the inbox) is a fail.
 - A truncated object followed by the complete one does not skip rows, and does not leave the window marked consumed from the partial pass.
 - One orphaned row does not defer a whole file.
@@ -438,7 +446,9 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 1b — NOAH source rank.** Live. Lower rank cannot clear a populated field.
 
-**Phase 2 — Landing zone.** Built — security review and prod apply pending. Prefix-scoped EventBridge rule on `partners/suno/inbound/` only; dedicated splitter task role; streaming raw-line copies under `cdr/suno/split/<id>/`; after `ok`, Copy + two-branch delete into `cdr/suno/archive/`; `cdr_inbound_drop` + `cdr_inbound_file` split log (no `org_id`); missing-report-type warning after `suno.fileFeedMissingTypeGraceHours` (default 6); byte-length and quote-aware record-recount checks may fail the inbound log; `hearing aid_report` split by `Practice Id` (no fact apply). Filename declares kind; headers verify. Platform `/admin/suno-inbound` only. Inbox listing is unfinished work. Out of scope still: any `cdr_*` fact write; org EHR card; unique `(ehr_system, ehr_practice_id)`.
+**Phase 2 — Landing zone.** Built — security review and prod apply pending. Prefix-scoped EventBridge rule on `partners/suno/inbound/` only; dedicated splitter task role; streaming raw-line copies under `cdr/suno/split/<id>/`; after `ok`, Copy + two-branch delete into `cdr/suno/archive/`; `cdr_inbound_drop` + `cdr_inbound_file` split log (no `org_id`); missing-report-type warning after `suno.fileFeedMissingTypeGraceHours` (default 6); byte-length and quote-aware record-recount checks may fail the inbound log; `hearing aid_report` split by `Practice Id` (no fact apply). Filename declares kind; headers verify. Platform `/admin/suno-inbound` only. Inbox listing is unfinished work. Out of scope still: any `cdr_*` fact write; org EHR card; unique `(ehr_system, ehr_practice_id)`. The splitter does **not** write `partners/sage/outbound/`.
+
+**Phase 2c — Sage nightly allowlist republish.** Target. Sibling of Phase 2; parallel with Phase 4; does not need CDR import. Dedicated publisher concatenates allowlisted practices’ split slices per kind into `partners/sage/outbound/`. Fail closed on not-listed (including Arrow-owned), unclaimed, and duplicate claims. Empty list writes nothing. Default kinds = billing five. Do not copy archive. Do not derive the set from the portfolio tree.
 
 **Phase 3 — Practice metadata.** Live (including location attach/merge and EHR lists).
 
