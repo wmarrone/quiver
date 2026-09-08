@@ -88,6 +88,9 @@ export const CDR_AUDIT_ACTIONS = {
     list: 'sage_export_allowlist.list',
     replace: 'sage_export_allowlist.replace',
   },
+  sageExportPublish: {
+    list: 'sage_export_publish.list',
+  },
   payment: {
     create: 'cdr_payment.create',
     update: 'cdr_payment.update',

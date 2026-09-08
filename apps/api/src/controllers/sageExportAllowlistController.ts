@@ -75,7 +75,22 @@ export function createSageExportAllowlistController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      res.json(await service.listPublishes())
+      const response = await service.listPublishes()
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.sageExportPublish.list,
+            resourceType: 'sage_export_publish',
+            resourceId: 0,
+            details: {
+              count: response.publishes.length,
+              slugs: [...new Set(response.publishes.map((row) => row.slug))].sort(),
+            },
+          },
+          p,
+        )
+      }
+      res.json(response)
     },
   }
 }

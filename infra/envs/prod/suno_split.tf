@@ -1,10 +1,10 @@
 # Phase 2 Suno landing-zone splitter.
-# Security review is a gate before apply: inbound prefix rule, dedicated task
+# Trigger trust is bound (Events + Scheduler SourceAccount / group SourceArn).
+# Prod apply is still a human gate: inbound prefix rule, dedicated task
 # role (not the shared API/harvest role), central CMK Decrypt/GenerateDataKey
 # only with kms:ViaService=s3.<region>, practice folders written before any
 # org is bound, and practice slices containing PHI transit the task's
-# ephemeral disk (AWS-managed Fargate key, not the central CMK). Do not
-# treat this file's existence as the review.
+# ephemeral disk (AWS-managed Fargate key, not the central CMK).
 
 data "aws_iam_policy_document" "suno_split_task_assume" {
   statement {
@@ -56,30 +56,30 @@ data "aws_iam_policy_document" "suno_split_task" {
   }
 
   statement {
-    sid     = "PutSplitPrefix"
-    effect  = "Allow"
-    actions = ["s3:PutObject"]
+    sid       = "PutSplitPrefix"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
     resources = ["${module.sftp_relay.bucket_arn}/cdr/suno/split/*"]
   }
 
   statement {
-    sid     = "PutArchivePrefix"
-    effect  = "Allow"
-    actions = ["s3:PutObject"]
+    sid       = "PutArchivePrefix"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
     resources = ["${module.sftp_relay.bucket_arn}/cdr/suno/archive/*"]
   }
 
   statement {
-    sid     = "DeleteInboundCurrentMarker"
-    effect  = "Allow"
-    actions = ["s3:DeleteObject"]
+    sid       = "DeleteInboundCurrentMarker"
+    effect    = "Allow"
+    actions   = ["s3:DeleteObject"]
     resources = ["${module.sftp_relay.bucket_arn}/partners/suno/inbound/*"]
   }
 
   statement {
-    sid     = "DeleteInboundNonCurrentVersion"
-    effect  = "Allow"
-    actions = ["s3:DeleteObjectVersion"]
+    sid       = "DeleteInboundNonCurrentVersion"
+    effect    = "Allow"
+    actions   = ["s3:DeleteObjectVersion"]
     resources = ["${module.sftp_relay.bucket_arn}/partners/suno/inbound/*"]
   }
 
@@ -128,10 +128,10 @@ module "suno_split" {
   image_digest   = var.api_image_digest
   image_tag      = var.api_image_tag
 
-  task_cpu               = 1024
-  task_memory            = 2048
-  stop_timeout           = 120
-  ephemeral_storage_gib  = 40
+  task_cpu              = 1024
+  task_memory           = 2048
+  stop_timeout          = 120
+  ephemeral_storage_gib = 40
   container_ulimits = [
     {
       name      = "nofile"
@@ -143,11 +143,11 @@ module "suno_split" {
   log_group_name = module.observability.suno_split_log_group_name
 
   environment = {
-    NODE_ENV           = "production"
-    QUIVER_ENV         = local.env
-    AWS_REGION         = local.aws_region
-    DB_SSL_CA_PATH     = "/opt/aws-rds/global-bundle.pem"
-    FILE_RELAY_BUCKET  = module.sftp_relay.bucket_name
+    NODE_ENV          = "production"
+    QUIVER_ENV        = local.env
+    AWS_REGION        = local.aws_region
+    DB_SSL_CA_PATH    = "/opt/aws-rds/global-bundle.pem"
+    FILE_RELAY_BUCKET = module.sftp_relay.bucket_name
   }
 
   secret_env_mappings = {
@@ -160,6 +160,7 @@ module "suno_split" {
 
   schedule_expression = "rate(15 minutes)"
   schedule_timezone   = "UTC"
+  schedule_group_name = "${local.name_prefix}-suno-split"
   enabled             = true
 }
 
@@ -170,6 +171,16 @@ data "aws_iam_policy_document" "suno_split_events_assume" {
     principals {
       type        = "Service"
       identifiers = ["events.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.hipaa_account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.suno_inbound_created.arn]
     }
   }
 }
@@ -261,4 +272,44 @@ resource "aws_cloudwatch_event_target" "suno_inbound_created" {
     maximum_event_age_in_seconds = 600
     maximum_retry_attempts       = 2
   }
+}
+
+resource "aws_cloudwatch_metric_alarm" "suno_inbound_created_failed_invocations" {
+  alarm_name          = "${local.name_prefix}-suno-inbound-created-failed-invocations"
+  alarm_description   = "EventBridge failed to invoke the Suno splitter from the inbound Object-Created rule (includes IAM trust failures)."
+  namespace           = "AWS/Events"
+  metric_name         = "FailedInvocations"
+  statistic           = "Sum"
+  period              = 900
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    RuleName = aws_cloudwatch_event_rule.suno_inbound_created.name
+  }
+
+  alarm_actions = [module.observability.oncall_sns_topic_arn]
+  ok_actions    = [module.observability.oncall_sns_topic_arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "suno_split_scheduler_target_errors" {
+  alarm_name          = "${local.name_prefix}-suno-split-scheduler-target-errors"
+  alarm_description   = "EventBridge Scheduler failed to invoke the Suno splitter (includes IAM trust failures). AWS/Scheduler metrics are dimensioned by ScheduleGroup only."
+  namespace           = "AWS/Scheduler"
+  metric_name         = "TargetErrorCount"
+  statistic           = "Sum"
+  period              = 900
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    ScheduleGroup = module.suno_split.schedule_group_name
+  }
+
+  alarm_actions = [module.observability.oncall_sns_topic_arn]
+  ok_actions    = [module.observability.oncall_sns_topic_arn]
 }
