@@ -50,6 +50,18 @@ function logIds(message: string): void {
   console.log(`[suno-split] ${message}`)
 }
 
+async function tryArchiveInbound(
+  deps: SunoSplitJobDeps,
+  obj: { key: string; versionId: string },
+): Promise<void> {
+  try {
+    await deps.store.archiveInboundObject(obj.key, obj.versionId)
+  } catch (err) {
+    const errorName = err instanceof Error ? err.name : 'Error'
+    logIds(`archive_failed key=${obj.key} version=${obj.versionId} errorName=${errorName}`)
+  }
+}
+
 export function shouldAcceptInboundKey(key: string): boolean {
   return isSunoInboundKey(key) && key.toLowerCase().endsWith('.csv')
 }
@@ -101,12 +113,18 @@ export async function runSunoSplitJob(deps: SunoSplitJobDeps): Promise<SunoSplit
         action: 'skipped',
         reason: existing.status === 'failed' ? 'terminal-failed' : 'already-logged',
       })
+      if (existing.status === 'ok') {
+        await tryArchiveInbound(deps, obj)
+      }
       continue
     }
 
     try {
       const outcome = await splitOneObject(deps, obj, fingerprint, existing)
       outcomes.push(outcome)
+      if (outcome.action === 'ok') {
+        await tryArchiveInbound(deps, obj)
+      }
     } catch (err) {
       runErrors += 1
       const errorName = err instanceof Error ? err.name : 'Error'

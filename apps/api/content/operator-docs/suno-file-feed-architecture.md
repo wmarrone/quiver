@@ -66,15 +66,16 @@ How “due” is decided stays time-only: files can wait up to one per-org inter
 
 ## 3. Pipeline and prefixes
 
-Three prefixes, so the EventBridge rule cannot fire on the accountant folder or on our own writes:
+Four prefixes, so the EventBridge rule cannot fire on the accountant folder, on our split writes, or on archive:
 
 | Role | Prefix | Rule |
 | --- | --- | --- |
-| Drop | `partners/suno/inbound/` | The only rule source |
+| Drop | `partners/suno/inbound/` | The only rule source. Inbox: work not yet `ok` |
 | Split | `cdr/suno/split/` | Locked. Must not sit under the drop or under Sage outbound |
+| Archive | `cdr/suno/archive/` | Our write after an `ok` drop. **Not** a rule source |
 | Outbound | `partners/sage/outbound/` | Never touched |
 
-Writing split outputs back under the drop would re-enter the splitter on every write, forever. Idempotency on key plus version id does not break that loop.
+Writing split or archive outputs back under the drop would re-enter the splitter on every write, forever. Idempotency on key plus version id does not break that loop. Archive must not sit under inbound or under Sage outbound.
 
 ```mermaid
 flowchart TB
@@ -83,7 +84,9 @@ flowchart TB
     SFTPGo --> Raw["S3 partners/suno/inbound/"]
     Raw -->|"EventBridge Object Created"| Split["Preprocessor task"]
     Split --> Sorted["S3 cdr/suno/split/ID/kind/window"]
+    Split -->|"ok only"| Archive["S3 cdr/suno/archive/"]
     Split --> Manifest["Inbound-file rows"]
+    Raw -.->|"failed / incomplete stay"| Raw
   end
   subgraph perPractice [Per-practice pipeline]
     Meta["1. Metadata refresh, never gated"] --> Csv["2. CSV import"]
@@ -102,9 +105,11 @@ flowchart TB
 
 **Kind detection.** The vendor filename declares the kind (`<report>_report_MM_DD_YYYY_HH_MM_SS.csv`). Spaces in the report token (`line item`, `hearing aid`) normalize to underscores before lookup; encoded `%20` is decoded first. Headers verify that kind’s required-column subset (extra columns are ignored) and, for bulk kinds, that the most-specific entity key present (`adjustment_id` > `refund_id` > `payment_id` > `sale_item_id` > `sale_id` > `appointment_id` > `patient_id`) matches the declared kind. Real vendor files carry foreign keys of other kinds, so “exactly one subset match” is the wrong test. If Suno later adds a *key* column to a file (for example `payment_id` on `line_item`), the result is a loud `kind_disagreement`, not a silent mislabel. Hearing-aid skips the bulk-key cross-check and matches its Title Case subset. Strip a trailing carriage return from every field unconditionally (the samples are CRLF; which column is last varies by file). Streaming is a correctness requirement at the harvest task size (1024 CPU / 2048 MB); buffering a 200k-row file will kill the task. Practice slices are written under `/tmp` with at most 512 files open (LRU reopen with append) and a hard ceiling of 4096 practices; those temp files contain PHI and live on Fargate ephemeral storage (AWS-managed key, not the central CMK).
 
-**Local development.** The splitter can read a filesystem bucket root instead of S3: set `FILE_RELAY_BACKEND=fs`, an absolute `FILE_RELAY_ROOT` (the bucket root — `partners/` and `cdr/` sit beside each other), and `FILE_RELAY_BUCKET` as the **local fingerprint name** (not the terraform relay bucket). Split writes under `cdr/suno/split/` beside `partners/`. Prod and test stay on `FILE_RELAY_BACKEND=s3` and the terraform bucket.
+**Local development.** The splitter can read a filesystem bucket root instead of S3: set `FILE_RELAY_BACKEND=fs`, an absolute `FILE_RELAY_ROOT` (the bucket root — `partners/` and `cdr/` sit beside each other), and `FILE_RELAY_BUCKET` as the **local fingerprint name** (not the terraform relay bucket). Split writes under `cdr/suno/split/` and archive writes under `cdr/suno/archive/`, beside `partners/`. Prod and test stay on `FILE_RELAY_BACKEND=s3` and the terraform bucket.
 
-**Splitter operations (cheap here, expensive in Phase 2).** Debounce the nightly event burst (seven bulk kinds plus hearing-aid). Recognize `hearing aid_report` (live; `hearing_aid_report` still parses) from the filename and verify its Title Case required subset including `Practice Id`, then **split** it by practice the same way as bulk kinds. No fact apply in Phase 2. Row-level errors log ids only, never patient names. The task role gets Get on the drop and Put on the split, with encrypt only via the KMS service condition — never a no-ViaService Encrypt statement to “fix” a permission error. Versioned Get as well as current Get, or overwrite-as-repair fails at the moment someone is fixing a bad file.
+**Splitter operations (cheap here, expensive in Phase 2).** Debounce the nightly event burst (seven bulk kinds plus hearing-aid). Recognize `hearing aid_report` (live; `hearing_aid_report` still parses) from the filename and verify its Title Case required subset including `Practice Id`, then **split** it by practice the same way as bulk kinds. No fact apply in Phase 2. Row-level errors log ids only, never patient names. The task role gets Get on the drop, Put on the split, Put on the archive, and inbound `DeleteObject` (delete marker when current still matches) plus `DeleteObjectVersion` (processed version only when a newer current won), with encrypt only via the KMS service condition — never a no-ViaService Encrypt statement to “fix” a permission error. Versioned Get as well as current Get, or overwrite-as-repair fails at the moment someone is fixing a bad file. Do not version-delete the current inbound object: that resurrects the previous version into the inbox.
+
+**Archive after `ok`.** Commit the drop first, then server-side Copy the processed version to `cdr/suno/archive/<relative inbound path>/<encodeURIComponent(versionId)>`. If current still is that version, `DeleteObject` without VersionId (a delete marker) so the inbox listing empties. If a newer overwrite won, version-delete only the processed version and leave current. `failed` / `incomplete` stay inbound for retry. Historical `parked` is not archived. If archive fails, the drop stays `ok` and the next catch-up heals: skip `already-logged` with status `ok` retries the move. Source already gone is success, not `archive_failed`. Log `archive_failed` with key + version only (no PHI). `/admin/suno-inbound` keeps the original `source_key` as history, not a live path. Extra PHI copy in the same bucket/CMK is an accepted cost (R0) until inbound versions age out. This slice is job-only: no new route, client, or UI.
 
 **Unclaimed practices** are onboarding lag, not unauthorized PHI. Suno sends only practices Arrow owns or that participate in a BAA with Arrow as service provider. Record a retention clock, retain-versus-drop for practices that will never be onboarded even though in-bounds, and who may list the split log: platform as the effective org and `requireOperator`. The screen is filenames, practice ids, counts, paths, status, and optional Quiver org name — not CSV cells or patient names — so it does not mount `requirePhiAccess`. Audit carries the practice id rather than names. An unclaimed practice id must never surface in another org’s UI (Phase 5 claiming). Hearing-aid split objects carry Patient Name and serial numbers — the same unclaimed-practice retention applies; operators will see those practice files (often Unbound) on `/admin/suno-inbound`.
 
@@ -388,7 +393,7 @@ flowchart LR
 
 ## 13. Schema inventory
 
-**Built (Phase 2 split log — security review and prod apply pending).** `cdr_inbound_drop` (one inbound CSV: key + version fingerprint, kind or `unknown`, `delivery_id`, counts, `status` `ok` / `parked` / `failed`, nullable `failure_reason`), `cdr_inbound_file` (one practice CSV we wrote: practice id, path, row count, nullable min/max `*_updated_at`, `status` `ok` / `failed`), and `cdr_suno_split_lease`. No `org_id` on the log. Phase 5 and Phase 6 import only when the **parent drop is `ok`** and the file row is `ok` — a `put_failed` / `count_mismatch` drop can still have `ok` children, and those are not import candidates. Importers walk **`SUNO_BULK_FEED_KINDS` only**. `hearing_aid` is not an import candidate until Phase 5b, even when the drop is `ok`. Retry hard-deletes and replaces `cdr_inbound_file` rows (file slugs change); the split log is not audit-adjacent. `parked` remains a valid status for historical HA drops written before the split; those rows stay terminal until deleted. Catch-up skips the same key+version until the drop row is deleted or a new version id arrives.
+**Built (Phase 2 split log — security review and prod apply pending).** `cdr_inbound_drop` (one inbound CSV: key + version fingerprint, kind or `unknown`, `delivery_id`, counts, `status` `ok` / `parked` / `failed`, nullable `failure_reason`), `cdr_inbound_file` (one practice CSV we wrote: practice id, path, row count, nullable min/max `*_updated_at`, `status` `ok` / `failed`), and `cdr_suno_split_lease`. No `org_id` on the log. No archive path column — the archive key is derived from inbound key + version. Phase 5 and Phase 6 import only when the **parent drop is `ok`** and the file row is `ok` — a `put_failed` / `count_mismatch` drop can still have `ok` children, and those are not import candidates. Importers walk **`SUNO_BULK_FEED_KINDS` only**. `hearing_aid` is not an import candidate until Phase 5b, even when the drop is `ok`. Retry hard-deletes and replaces `cdr_inbound_file` rows (file slugs change); the split log is not audit-adjacent. `parked` remains a valid status for historical HA drops written before the split; those rows stay terminal until deleted. Catch-up skips the same key+version until the drop row is deleted or a new version id arrives, and when that skip is `already-logged` with status `ok` it retries the inbound→archive move if the object is still in the inbox.
 
 `failure_reason` values: terminal `unknown_kind` / `kind_disagreement` / `record_too_large` (skip later catch-ups; recover by deleting the drop row or having Suno re-upload); retryable `incomplete` / `byte_mismatch` / `count_mismatch` / `put_failed` / `internal_error` / `too_many_practices`. Integrity is a byte-length check against `GetObject` `ContentLength` plus a quote-aware record recount of each practice file during `PutObject` (same `splitSunoCsvCompletedRecords` as inbound — a newline inside quotes is not a row), not a tautology over a single pass of counters.
 
@@ -402,7 +407,8 @@ Still target: precedence triplet on the three dual-written tables; payer split o
 
 Assertions that encode the decisions above. A component plan cannot quietly drop one.
 
-- The Sage prefix does not start the splitter, and the split prefix does not start the splitter.
+- The Sage prefix does not start the splitter, and the split prefix does not start the splitter. The archive prefix does not start the splitter; EventBridge stays inbound-only.
+- An `ok` drop moves the processed inbound version to `cdr/suno/archive/`; `failed` / `incomplete` stay inbound. A leftover `ok` object is archived on the next skip. Delete-marker when current still matches — version-deleting current (resurrecting the previous version into the inbox) is a fail.
 - A truncated object followed by the complete one does not skip rows, and does not leave the window marked consumed from the partial pass.
 - One orphaned row does not defer a whole file.
 - An unclaimed practice id never appears in another org’s UI.
@@ -432,7 +438,7 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 1b — NOAH source rank.** Live. Lower rank cannot clear a populated field.
 
-**Phase 2 — Landing zone.** Built — security review and prod apply pending. Prefix-scoped EventBridge rule on `partners/suno/inbound/` only; dedicated splitter task role; streaming raw-line copies under `cdr/suno/split/<id>/`; `cdr_inbound_drop` + `cdr_inbound_file` split log (no `org_id`); missing-report-type warning after `suno.fileFeedMissingTypeGraceHours` (default 6); byte-length and quote-aware record-recount checks may fail the inbound log; `hearing aid_report` split by `Practice Id` (no fact apply). Filename declares kind; headers verify. Platform `/admin/suno-inbound` only. Out of scope still: any `cdr_*` fact write; org EHR card; unique `(ehr_system, ehr_practice_id)`.
+**Phase 2 — Landing zone.** Built — security review and prod apply pending. Prefix-scoped EventBridge rule on `partners/suno/inbound/` only; dedicated splitter task role; streaming raw-line copies under `cdr/suno/split/<id>/`; after `ok`, Copy + two-branch delete into `cdr/suno/archive/`; `cdr_inbound_drop` + `cdr_inbound_file` split log (no `org_id`); missing-report-type warning after `suno.fileFeedMissingTypeGraceHours` (default 6); byte-length and quote-aware record-recount checks may fail the inbound log; `hearing aid_report` split by `Practice Id` (no fact apply). Filename declares kind; headers verify. Platform `/admin/suno-inbound` only. Inbox listing is unfinished work. Out of scope still: any `cdr_*` fact write; org EHR card; unique `(ehr_system, ehr_practice_id)`.
 
 **Phase 3 — Practice metadata.** Live (including location attach/merge and EHR lists).
 

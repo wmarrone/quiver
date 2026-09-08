@@ -63,6 +63,27 @@ data "aws_iam_policy_document" "suno_split_task" {
   }
 
   statement {
+    sid     = "PutArchivePrefix"
+    effect  = "Allow"
+    actions = ["s3:PutObject"]
+    resources = ["${module.sftp_relay.bucket_arn}/cdr/suno/archive/*"]
+  }
+
+  statement {
+    sid     = "DeleteInboundCurrentMarker"
+    effect  = "Allow"
+    actions = ["s3:DeleteObject"]
+    resources = ["${module.sftp_relay.bucket_arn}/partners/suno/inbound/*"]
+  }
+
+  statement {
+    sid     = "DeleteInboundNonCurrentVersion"
+    effect  = "Allow"
+    actions = ["s3:DeleteObjectVersion"]
+    resources = ["${module.sftp_relay.bucket_arn}/partners/suno/inbound/*"]
+  }
+
+  statement {
     sid    = "S3ViaServiceKms"
     effect = "Allow"
     actions = [

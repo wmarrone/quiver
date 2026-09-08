@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SAGE_OUTBOUND_PREFIX, SUNO_INBOUND_PREFIX, SUNO_SPLIT_PREFIX } from '@quiver/types'
+import {
+  SAGE_OUTBOUND_PREFIX,
+  SUNO_ARCHIVE_PREFIX,
+  SUNO_INBOUND_PREFIX,
+  SUNO_SPLIT_PREFIX,
+  archiveInboundS3Key,
+} from '@quiver/types'
 import { createSunoSplitFsStore, fsObjectVersionId, resolveFileRelayObjectPath } from '../sunoSplitFs'
 
 const PATIENT = 'practice_id,patient_id\n1333,9\n'
@@ -86,6 +92,39 @@ describe('createSunoSplitFsStore', () => {
     await expect(
       store.putObject(`${SUNO_INBOUND_PREFIX}patient_report_09_04_2026_04_02_39.csv`, Readable.from(PATIENT), 1),
     ).rejects.toThrow('refuse Put to inbound')
+  })
+
+  it('archives an inbound file when the version still matches and skips unlink after overwrite', async () => {
+    const root = await tempRoot()
+    const key = `${SUNO_INBOUND_PREFIX}patient_report_09_04_2026_04_02_39.csv`
+    const abs = path.join(root, key)
+    await mkdir(path.dirname(abs), { recursive: true })
+    await writeFile(abs, PATIENT)
+    const store = createSunoSplitFsStore({ root })
+    const [meta] = await store.listInboundCsvs()
+    await store.archiveInboundObject(key, meta!.versionId)
+    expect(await store.listInboundCsvs()).toEqual([])
+    const dest = path.join(root, archiveInboundS3Key({ sourceKey: key, versionId: meta!.versionId }))
+    expect((await stat(dest)).size).toBe(Buffer.byteLength(PATIENT))
+
+    await writeFile(abs, `${PATIENT}extra`)
+    const newer = await stat(abs)
+    const newerVersion = fsObjectVersionId(newer.mtimeMs, newer.size)
+    expect(newerVersion).not.toBe(meta!.versionId)
+    await store.archiveInboundObject(key, meta!.versionId)
+    expect((await stat(abs)).size).toBe(newer.size)
+    expect(await store.listInboundCsvs()).toHaveLength(1)
+  })
+
+  it('treats a missing inbound source as archive success', async () => {
+    const root = await tempRoot()
+    const store = createSunoSplitFsStore({ root })
+    await expect(
+      store.archiveInboundObject(`${SUNO_INBOUND_PREFIX}gone.csv`, '1-1'),
+    ).resolves.toBeUndefined()
+    await expect(
+      store.archiveInboundObject(`${SUNO_ARCHIVE_PREFIX}gone.csv/v1`, 'v1'),
+    ).rejects.toThrow('not inbound')
   })
 
   it('rejects a relative root and a key that escapes the root', async () => {

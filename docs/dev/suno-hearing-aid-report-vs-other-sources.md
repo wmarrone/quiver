@@ -72,7 +72,7 @@ devices API’s practice scoping.
 
 ## Decision
 
-**Split now; do not apply yet.** Phase 2 writes `cdr/suno/split/<id>/hearing_aid/…`.
+**Split now; do not apply yet.** Phase 2 writes `cdr/suno/split/<id>/hearing_aid/…`. After the drop is `ok`, the vendor HA object moves to `cdr/suno/archive/…` (not an importer change).
 Phase 5b applies unique columns only onto `cdr_patient_device`. Do not ingest model, serial,
 name, or warranties from this file. Identity remains `Product Id` = `/v1/devices/` `id`.
 Decide `is_active` versus API/`deactivated_at` in 5b.

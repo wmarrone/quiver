@@ -3,8 +3,10 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   SAGE_OUTBOUND_PREFIX,
+  SUNO_ARCHIVE_PREFIX,
   SUNO_INBOUND_PREFIX,
   SUNO_SPLIT_PREFIX,
+  archiveInboundS3Key,
   encodeSunoPracticeIdSegment,
   impliedBulkKind,
   inboundRowCountOk,
@@ -47,6 +49,7 @@ describe('isSunoInboundKey', () => {
     )
     expect(isSunoInboundKey(`${SAGE_OUTBOUND_PREFIX}anything.csv`)).toBe(false)
     expect(isSunoInboundKey(`${SUNO_SPLIT_PREFIX}1/patient/x.csv`)).toBe(false)
+    expect(isSunoInboundKey(`${SUNO_ARCHIVE_PREFIX}uploads/patient/x.csv/v1`)).toBe(false)
   })
 })
 
@@ -57,6 +60,7 @@ describe('sunoInboundObjectCreatedPattern', () => {
     expect(pattern.detail.object.key[0]!.prefix.startsWith(SAGE_OUTBOUND_PREFIX)).toBe(false)
     expect(pattern.detail.object.key[0]!.prefix.startsWith(SUNO_SPLIT_PREFIX)).toBe(false)
     expect(SUNO_SPLIT_PREFIX.startsWith(SUNO_INBOUND_PREFIX)).toBe(false)
+    expect(SUNO_ARCHIVE_PREFIX.startsWith(SUNO_INBOUND_PREFIX)).toBe(false)
     expect(SAGE_OUTBOUND_PREFIX.startsWith(SUNO_INBOUND_PREFIX)).toBe(false)
   })
 
@@ -80,6 +84,47 @@ describe('sunoInboundObjectCreatedPattern', () => {
     expect(pattern).toContain('prefix = "partners/suno/inbound/"')
     expect(pattern).not.toContain(SAGE_OUTBOUND_PREFIX)
     expect(pattern).not.toContain(SUNO_SPLIT_PREFIX)
+    expect(pattern).not.toContain(SUNO_ARCHIVE_PREFIX)
+  })
+
+  it('prod task IAM puts archive and deletes inbound only', () => {
+    let dir = process.cwd()
+    let tfPath = ''
+    for (let i = 0; i < 6; i++) {
+      const candidate = path.join(dir, 'infra/envs/prod/suno_split.tf')
+      try {
+        tfPath = candidate
+        readFileSync(candidate)
+        break
+      } catch {
+        dir = path.dirname(dir)
+      }
+    }
+    const tf = readFileSync(tfPath, 'utf8')
+    expect(tf).toContain('cdr/suno/archive/*')
+    expect(tf).toContain('s3:DeleteObject')
+    expect(tf).toContain('s3:DeleteObjectVersion')
+    const listStart = tf.indexOf('sid    = "ListInboundPrefix"')
+    const listEnd = tf.indexOf('statement {', listStart + 1)
+    const listBlock = tf.slice(listStart, listEnd)
+    expect(listBlock).toContain('partners/suno/inbound/')
+    expect(listBlock).not.toContain('cdr/suno/archive')
+    const deleteMarker = tf.slice(
+      tf.indexOf('sid     = "DeleteInboundCurrentMarker"'),
+      tf.indexOf('sid     = "DeleteInboundNonCurrentVersion"'),
+    )
+    expect(deleteMarker).toContain('s3:DeleteObject')
+    expect(deleteMarker).toContain('partners/suno/inbound/*')
+    expect(deleteMarker).not.toContain('cdr/suno/archive')
+    expect(deleteMarker).not.toContain('cdr/suno/split')
+    const versionDelete = tf.slice(
+      tf.indexOf('sid     = "DeleteInboundNonCurrentVersion"'),
+      tf.indexOf('sid    = "S3ViaServiceKms"'),
+    )
+    expect(versionDelete).toContain('s3:DeleteObjectVersion')
+    expect(versionDelete).toContain('partners/suno/inbound/*')
+    expect(versionDelete).not.toContain('cdr/suno/archive')
+    expect(versionDelete).not.toContain('cdr/suno/split')
   })
 })
 
@@ -242,5 +287,42 @@ describe('practiceFileS3Key', () => {
         versionId: 'v1',
       }),
     ).toBe(`${SUNO_SPLIT_PREFIX}a%2Fb/patient/2026_09_02_02_00_00_v1.csv`)
+  })
+})
+
+describe('archiveInboundS3Key', () => {
+  it('strips inbound and appends an encoded version segment', () => {
+    expect(
+      archiveInboundS3Key({
+        sourceKey: `${SUNO_INBOUND_PREFIX}uploads/patient/patient_report_09_04_2026_04_02_39.csv`,
+        versionId: '1788532566000-35485744',
+      }),
+    ).toBe(
+      `${SUNO_ARCHIVE_PREFIX}uploads/patient/patient_report_09_04_2026_04_02_39.csv/1788532566000-35485744`,
+    )
+  })
+
+  it('encodes a slash in the version so it cannot fork the prefix', () => {
+    expect(
+      archiveInboundS3Key({
+        sourceKey: `${SUNO_INBOUND_PREFIX}flat.csv`,
+        versionId: 'a/b',
+      }),
+    ).toBe(`${SUNO_ARCHIVE_PREFIX}flat.csv/a%2Fb`)
+  })
+
+  it('throws for a non-inbound source or empty version', () => {
+    expect(() =>
+      archiveInboundS3Key({
+        sourceKey: `${SUNO_SPLIT_PREFIX}1/patient/x.csv`,
+        versionId: 'v1',
+      }),
+    ).toThrow('not inbound')
+    expect(() =>
+      archiveInboundS3Key({
+        sourceKey: `${SUNO_INBOUND_PREFIX}flat.csv`,
+        versionId: '',
+      }),
+    ).toThrow('versionId is required')
   })
 })

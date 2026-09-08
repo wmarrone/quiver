@@ -2,6 +2,7 @@
 
 export const SUNO_INBOUND_PREFIX = 'partners/suno/inbound/'
 export const SUNO_SPLIT_PREFIX = 'cdr/suno/split/'
+export const SUNO_ARCHIVE_PREFIX = 'cdr/suno/archive/'
 export const SAGE_OUTBOUND_PREFIX = 'partners/sage/outbound/'
 
 export const SUNO_FEED_KINDS = [
@@ -136,11 +137,12 @@ export function decodeS3ObjectKey(key: string): string {
   }
 }
 
-/** True only for keys under the Suno drop. Sage outbound and our split writes are false. */
+/** True only for keys under the Suno drop. Sage, split, and archive writes are false. */
 export function isSunoInboundKey(key: string): boolean {
   const decoded = decodeS3ObjectKey(key)
   if (decoded.startsWith(SAGE_OUTBOUND_PREFIX)) return false
   if (decoded.startsWith(SUNO_SPLIT_PREFIX)) return false
+  if (decoded.startsWith(SUNO_ARCHIVE_PREFIX)) return false
   return decoded.startsWith(SUNO_INBOUND_PREFIX)
 }
 
@@ -272,4 +274,17 @@ export function practiceFileS3Key(opts: {
   versionId: string
 }): string {
   return `${SUNO_SPLIT_PREFIX}${encodeSunoPracticeIdSegment(opts.sunoPracticeId)}/${opts.kind}/${opts.deliveryId}_${opts.versionId}.csv`
+}
+
+/** Derived archive key. Version is a final segment so a same-basename repair cannot collide. */
+export function archiveInboundS3Key(opts: { sourceKey: string; versionId: string }): string {
+  if (opts.versionId.length === 0) {
+    throw new Error('suno-split: archive versionId is required')
+  }
+  if (!isSunoInboundKey(opts.sourceKey)) {
+    throw new Error(`suno-split: archive source is not inbound key=${opts.sourceKey}`)
+  }
+  const decoded = decodeS3ObjectKey(opts.sourceKey)
+  const relative = decoded.slice(SUNO_INBOUND_PREFIX.length)
+  return `${SUNO_ARCHIVE_PREFIX}${relative}/${encodeURIComponent(opts.versionId)}`
 }

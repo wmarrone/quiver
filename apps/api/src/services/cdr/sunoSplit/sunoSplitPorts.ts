@@ -23,6 +23,8 @@ export type SunoSplitObjectStore = {
   listInboundCsvs(): Promise<SunoInboundObjectMeta[]>
   getObjectStream(key: string, versionId: string): Promise<SunoGetObjectResult>
   putObject(key: string, body: Readable, contentLength: number): Promise<void>
+  /** Copy the processed inbound version to archive, then two-branch delete. */
+  archiveInboundObject(key: string, versionId: string): Promise<void>
 }
 
 export type SunoSplitDropInsert = {

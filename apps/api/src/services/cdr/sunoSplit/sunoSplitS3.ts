@@ -1,4 +1,6 @@
 import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
@@ -6,9 +8,27 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3'
 import type { Readable } from 'node:stream'
-import { SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
+import { archiveInboundS3Key, SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
 import { assertNotInboundPut } from './refuseInboundPut'
 import type { SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
+
+export function encodeS3CopySource(bucket: string, key: string, versionId?: string): string {
+  const encodedKey = key
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/')
+  const source = `${bucket}/${encodedKey}`
+  if (versionId == null || versionId.length === 0) return source
+  return `${source}?versionId=${encodeURIComponent(versionId)}`
+}
+
+export function isGoneS3Error(err: unknown): boolean {
+  if (err == null || typeof err !== 'object') return false
+  const name = 'name' in err ? String(err.name) : ''
+  if (name === 'NoSuchKey' || name === 'NotFound' || name === 'NoSuchVersion') return true
+  const meta = (err as { $metadata?: { httpStatusCode?: number } }).$metadata
+  return meta?.httpStatusCode === 404
+}
 
 export function createSunoSplitS3Store(opts: {
   s3: S3Client
@@ -85,6 +105,54 @@ export function createSunoSplitS3Store(opts: {
           ContentType: 'text/csv',
         }),
       )
+    },
+
+    async archiveInboundObject(key: string, versionId: string): Promise<void> {
+      if (versionId.length === 0) {
+        throw new Error('suno-split: archive versionId is required')
+      }
+      if (!isSunoInboundKey(key)) {
+        throw new Error(`suno-split: archive source is not inbound key=${key}`)
+      }
+      const destKey = archiveInboundS3Key({ sourceKey: key, versionId })
+      try {
+        await s3.send(
+          new CopyObjectCommand({
+            Bucket: bucket,
+            Key: destKey,
+            CopySource: encodeS3CopySource(bucket, key, versionId),
+          }),
+        )
+      } catch (err) {
+        if (isGoneS3Error(err)) return
+        throw err
+      }
+
+      let currentVersionId: string | undefined
+      try {
+        const head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+        currentVersionId = head.VersionId
+      } catch (err) {
+        if (isGoneS3Error(err)) return
+        throw err
+      }
+
+      try {
+        if (currentVersionId == null || currentVersionId === versionId) {
+          await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
+        } else {
+          await s3.send(
+            new DeleteObjectCommand({
+              Bucket: bucket,
+              Key: key,
+              VersionId: versionId,
+            }),
+          )
+        }
+      } catch (err) {
+        if (isGoneS3Error(err)) return
+        throw err
+      }
     },
   }
 }

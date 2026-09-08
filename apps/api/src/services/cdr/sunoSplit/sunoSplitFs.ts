@@ -1,9 +1,9 @@
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readdir, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
-import { SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
+import { archiveInboundS3Key, SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
 import { assertNotInboundPut } from './refuseInboundPut'
 import type { SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
 
@@ -89,6 +89,36 @@ export function createSunoSplitFsStore(opts: { root: string }): SunoSplitObjectS
         throw new Error(
           `suno-split: put size mismatch key=${key} expected=${contentLength} size=${st.size}`,
         )
+      }
+    },
+
+    async archiveInboundObject(key: string, versionId: string): Promise<void> {
+      if (versionId.length === 0) {
+        throw new Error('suno-split: archive versionId is required')
+      }
+      if (!isSunoInboundKey(key)) {
+        throw new Error(`suno-split: archive source is not inbound key=${key}`)
+      }
+      const destKey = archiveInboundS3Key({ sourceKey: key, versionId })
+      const src = resolveFileRelayObjectPath(root, key)
+      const dest = resolveFileRelayObjectPath(root, destKey)
+      try {
+        const st = await stat(src)
+        const current = fsObjectVersionId(st.mtimeMs, st.size)
+        if (current !== versionId) {
+          return
+        }
+        await mkdir(path.dirname(dest), { recursive: true })
+        await copyFile(src, dest)
+        const after = await stat(src)
+        if (fsObjectVersionId(after.mtimeMs, after.size) === versionId) {
+          await unlink(src)
+        }
+      } catch (err) {
+        const code =
+          err instanceof Error && 'code' in err ? (err as NodeJS.ErrnoException).code : null
+        if (code === 'ENOENT') return
+        throw err
       }
     },
   }
