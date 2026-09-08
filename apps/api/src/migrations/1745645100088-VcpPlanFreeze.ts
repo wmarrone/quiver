@@ -4,8 +4,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * Slice A freeze: published revision pointer, revision rows, and denormalized
  * frozen unit-months. Working schedules stay on vcp_plan_unit.model JSON.
  */
-export class VcpPlanFreeze1745645100085 implements MigrationInterface {
-  name = 'VcpPlanFreeze1745645100085'
+export class VcpPlanFreeze1745645100088 implements MigrationInterface {
+  name = 'VcpPlanFreeze1745645100088'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

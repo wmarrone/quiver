@@ -9,6 +9,7 @@ A record of decisions that shaped this system, written while the decision was li
 | ADR                                             | Decision                                                        | Status                        |
 | ----------------------------------------------- | --------------------------------------------------------------- | ----------------------------- |
 | [0001](0001-in-process-cdr-ingest-execution.md) | CDR ingest runs in the API process rather than a queue + worker | Accepted (sequential orgs and attended-CSV-in-process superseded by 0008) |
+| [0007](0007-suno-ingest-channels.md) | Nightly SFTP feed is bulk; two precedence regimes; full walk is break-glass | Accepted (feed, merge helper, full-walk demotion unmet; billing gap accepted as warning + delivery evidence) |
 | [0008](0008-per-practice-parallel-ingest-execution.md) | Per-practice parallel scheduled ingest (Shape B) | Accepted |
 | [0002](0002-cognito-email-otp-lambda.md)        | Cognito email OTP runs on Lambda, not Fargate                   | Accepted                      |
 | [0003](0003-guest-auth-plane.md)                | Guest is its own auth plane and product surface                 | Accepted                      |

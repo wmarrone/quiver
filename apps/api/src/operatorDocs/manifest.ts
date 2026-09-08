@@ -128,6 +128,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'integrations',
   },
   {
+    slug: 'suno-file-feed-architecture',
+    title: 'Suno file feed — architecture',
+    sourceFile: 'suno-file-feed-architecture.md',
+    group: 'integrations',
+  },
+  {
     slug: 'noah-kb-export-import',
     title: 'NOAH KB export/import',
     sourceFile: 'noah-kb-export-import.md',

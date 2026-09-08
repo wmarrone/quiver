@@ -41,6 +41,8 @@ data "aws_iam_policy_document" "task_inline" {
   }
 
   statement {
+    # R0.5: bucket-wide until a month of real drops justifies prefix-scope.
+    # Partner isolation is SFTP key_prefix, not this role.
     sid    = "ObjectAccessRelayBuckets"
     effect = "Allow"
     actions = [

@@ -10,6 +10,7 @@ export type PlatformSettingsPayload = {
     autoSyncIntervalMinutes: number
     scheduledHarvestMaxConcurrent: number
     scheduledHarvestMaxConcurrentHeavy: number
+    fileFeedMissingTypeGraceHours: number
   }
 }
 

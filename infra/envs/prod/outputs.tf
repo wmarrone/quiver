@@ -160,6 +160,21 @@ output "sftp_relay_bucket_name" {
   value       = module.sftp_relay.bucket_name
 }
 
+output "suno_split_task_role_arn" {
+  description = "Dedicated Suno splitter task role (inbound Get/GetObjectVersion, split Put)."
+  value       = aws_iam_role.suno_split_task.arn
+}
+
+output "suno_split_task_definition_family" {
+  description = "Suno splitter task definition family."
+  value       = module.suno_split.task_definition_family
+}
+
+output "suno_split_log_group_name" {
+  description = "CloudWatch log group for the Suno splitter."
+  value       = module.observability.suno_split_log_group_name
+}
+
 output "sftp_config_secret_name" {
   description = "Secrets Manager secret for SFTPGo loaddata JSON (users + SSH keys)."
   value       = module.sftp_relay.config_secret_name

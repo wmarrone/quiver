@@ -16,6 +16,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     autoSyncIntervalMinutes: 240,
     scheduledHarvestMaxConcurrent: 2,
     scheduledHarvestMaxConcurrentHeavy: 1,
+    fileFeedMissingTypeGraceHours: 6,
   },
   sources: {
     'suno.apiBaseUrl': 'default',
@@ -25,6 +26,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'suno.autoSyncIntervalMinutes': 'default',
     'suno.scheduledHarvestMaxConcurrent': 'default',
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
+    'suno.fileFeedMissingTypeGraceHours': 'default',
   },
 }
 
@@ -46,6 +48,7 @@ const server = setupServer(
         'suno.autoSyncIntervalMinutes': 'database',
         'suno.scheduledHarvestMaxConcurrent': 'database',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'database',
+        'suno.fileFeedMissingTypeGraceHours': 'database',
       },
     }
     return new HttpResponse(null, { status: 204 })
@@ -94,6 +97,7 @@ describe('AdminPlatformSettingsRoute', () => {
         autoSyncIntervalMinutes: 240,
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))

@@ -10,6 +10,13 @@ locals {
   scheduler_role    = coalesce(var.scheduler_role_name, "${var.name_prefix}-${var.job_name}-scheduler")
   log_stream_prefix = coalesce(var.log_stream_prefix, var.job_name)
   scheduler_policy  = coalesce(var.scheduler_policy_name, "ecs-run-${var.job_name}")
+  # AWS requires aws:SourceArn on a Scheduler execution role to be a schedule
+  # *group* ARN — never a schedule or name prefix. See:
+  # https://docs.aws.amazon.com/scheduler/latest/UserGuide/cross-service-confused-deputy-prevention.html
+  schedule_group_arn = coalesce(
+    try(aws_scheduler_schedule_group.this[0].arn, null),
+    "arn:aws:scheduler:${var.aws_region}:${var.aws_account_id}:schedule-group/default",
+  )
 }
 
 resource "aws_ecs_task_definition" "precompute" {
@@ -27,13 +34,21 @@ resource "aws_ecs_task_definition" "precompute" {
     operating_system_family = "LINUX"
   }
 
+  dynamic "ephemeral_storage" {
+    for_each = var.ephemeral_storage_gib != null ? [var.ephemeral_storage_gib] : []
+    content {
+      size_in_gib = ephemeral_storage.value
+    }
+  }
+
   container_definitions = jsonencode([
     merge(
       {
-        name      = var.container_name
-        image     = local.container_image
-        essential = true
-        command   = var.command
+        name        = var.container_name
+        image       = local.container_image
+        essential   = true
+        command     = var.command
+        stopTimeout = var.stop_timeout
 
         environment = [
           for k, v in var.environment : { name = k, value = v }
@@ -55,12 +70,20 @@ resource "aws_ecs_task_definition" "precompute" {
           for k, v in var.secret_env_mappings : { name = k, valueFrom = v }
         ]
       } : {},
+      length(var.container_ulimits) > 0 ? {
+        ulimits = var.container_ulimits
+      } : {},
     )
   ])
 
   tags = {
     Name = local.task_family
   }
+}
+
+resource "aws_scheduler_schedule_group" "this" {
+  count = var.schedule_group_name != null ? 1 : 0
+  name  = var.schedule_group_name
 }
 
 data "aws_iam_policy_document" "scheduler_assume" {
@@ -70,6 +93,16 @@ data "aws_iam_policy_document" "scheduler_assume" {
     principals {
       type        = "Service"
       identifiers = ["scheduler.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [var.aws_account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [local.schedule_group_arn]
     }
   }
 }
@@ -122,7 +155,7 @@ resource "aws_iam_role_policy" "scheduler_run_task" {
 
 resource "aws_scheduler_schedule" "precompute" {
   name                         = local.schedule_name
-  group_name                   = "default"
+  group_name                   = var.schedule_group_name != null ? aws_scheduler_schedule_group.this[0].name : "default"
   description                  = var.schedule_description
   schedule_expression          = var.schedule_expression
   schedule_expression_timezone = var.schedule_timezone

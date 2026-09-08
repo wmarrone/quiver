@@ -350,6 +350,8 @@ There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location
 
 ## 13. Ingest pipeline (Suno on-demand)
 
+> **Target (not live).** This section is the live HTTP bulk path. The target bulk path is the nightly SFTP feed; watermarked incremental of patient, visit, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). **Bring current** below still describes the live button.
+
 Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) and [`SunoClient`](../apps/api/src/cdr/adapters/suno/SunoClient.ts).
 
 **Credential storage:** per-org bearer token in a KMS-encrypted `bearer_token_ciphertext` column on `org_ehr_connection` (plus preview + last test/sync). See [CDR ingest operations](./cdr-ingest-and-clinical-review-operations.md) and [Secrets and encryption](./secrets-and-encryption.md).
@@ -408,6 +410,8 @@ Index-list `page` / `pageSize` / `sort` live in the URL. Page and sort changes *
 ---
 
 ## 14. Billing import (CSV v1)
+
+> **Target (not live).** This is the UI-report Line Items export (full group). The stale-line sweep — `deactivated_at` on lines removed from the invoice group — is correct here and catastrophic on a nightly **delta**. The feed must not inherit it; tombstones come from `*_discarded_at` only. See [Suno file feed — architecture](./suno-file-feed-architecture.md). This path stays break-glass.
 
 Implemented in [`CdrBillingCsvImportService`](../apps/api/src/services/cdr/CdrBillingCsvImportService.ts) and [`sunoLineItemsCsvParser.ts`](../apps/api/src/cdr/adapters/suno/sunoLineItemsCsvParser.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts).
 
@@ -469,6 +473,8 @@ Operator FAQ: [clinical-data-repository-operations.md § FAQ](./clinical-data-re
 
 ## 15b. Payments import (CSV v1)
 
+> **Target (not live).** Re-import is upsert-only — no deactivation of absent payments. That asymmetry with §14 is the one to cite: the feed follows this half (upsert; tombstones only from `*_discarded_at`), not the line-item stale sweep. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+
 Implemented in [`CdrPaymentsCsvImportService`](../apps/api/src/services/cdr/CdrPaymentsCsvImportService.ts) and [`sunoPaymentsCsvParser.ts`](../apps/api/src/cdr/adapters/suno/sunoPaymentsCsvParser.ts).
 
 | Aspect            | Behavior                                                                                                             |
@@ -516,6 +522,8 @@ Full gap table: [Suno sync § Outstanding API billing gaps](./suno-cdr-patient-s
 
 When Suno ships sales/invoices, products, and payments endpoints, follow-up slices add full `api_harvest` billing. CSV import remains a valid fallback.
 
+> **Target (not live).** `sale.csv` is the invoices endpoint that was never shipped. Payments, refunds, and adjustments arrive as nightly files, not as new Partner list endpoints. UI-report CSV stays break-glass. The live gap table above remains true today. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+
 **Vendor ask:** sales/invoices endpoint, products catalog, payments list, documented status enums, OpenAPI spec.
 
 **Engineering migration:** new hash recipes (`hash_version` bump); native line `ehr_id` may require coexistence strategy with CSV-sourced synthetic ids — do not bulk-delete CSV rows. See [suno-cdr-patient-sync.md § Billing — future API harvest](./suno-cdr-patient-sync.md#billing--future-api-harvest).
@@ -524,7 +532,7 @@ When Suno ships sales/invoices, products, and payments endpoints, follow-up slic
 
 ## 17. Known limitations
 
-- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued fulls. A queued full resync (`pending_full_resync_at`) runs on that same Fargate task. Attended Bring current / Full resync, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live.
+- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued fulls. A queued full resync (`pending_full_resync_at`) runs on that same Fargate task. Attended Bring current / Full resync, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live. **Target (not live):** **Bring current** is removed in Phase 8, not renamed; bulk history arrives as files. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).
