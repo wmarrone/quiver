@@ -15,6 +15,7 @@ import {
   parseSunoVendorFilename,
   practiceFileS3Key,
   resolveSunoInboundKind,
+  sageOutboundS3Key,
   sunoHeaderLookupKey,
   sunoInboundObjectCreatedPattern,
 } from '../sunoFeed.js'
@@ -324,5 +325,16 @@ describe('archiveInboundS3Key', () => {
         versionId: '',
       }),
     ).toThrow('versionId is required')
+  })
+})
+
+describe('sageOutboundS3Key', () => {
+  it('uses the vendor token, nightKey date, and expected job hour', () => {
+    expect(sageOutboundS3Key({ kind: 'sale', nightKey: '2026-09-02' })).toBe(
+      `${SAGE_OUTBOUND_PREFIX}sale_report_09_02_2026_02_00_00.csv`,
+    )
+    expect(sageOutboundS3Key({ kind: 'line_item', nightKey: '2026-09-02' })).toBe(
+      `${SAGE_OUTBOUND_PREFIX}line item_report_09_02_2026_02_00_00.csv`,
+    )
   })
 })

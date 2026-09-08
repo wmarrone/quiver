@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
 import { archiveInboundS3Key, SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
 import { assertNotInboundPut } from './refuseInboundPut'
-import type { SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
+import type { SunoInboundInboxMeta, SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
 
 export function fsObjectVersionId(mtimeMs: number, size: number): string {
   return `${Math.round(mtimeMs)}-${size}`
@@ -62,6 +62,16 @@ export function createSunoSplitFsStore(opts: { root: string }): SunoSplitObjectS
       return out
     },
 
+    async listInboundInbox(): Promise<SunoInboundInboxMeta[]> {
+      const listed = await this.listInboundCsvs()
+      return listed.map((row) => ({
+        key: row.key,
+        lastModified: row.lastModified,
+        size: row.size,
+        versionId: row.versionId,
+      }))
+    },
+
     async getObjectStream(key: string, versionId: string) {
       if (versionId.length === 0) {
         throw new Error('suno-split: VersionId is required for inbound Get')
@@ -72,6 +82,15 @@ export function createSunoSplitFsStore(opts: { root: string }): SunoSplitObjectS
       if (current !== versionId) {
         throw new Error(`suno-split: version mismatch key=${key}`)
       }
+      return {
+        body: createReadStream(abs),
+        contentLength: st.size,
+      }
+    },
+
+    async getObjectStreamByKey(key: string) {
+      const abs = resolveFileRelayObjectPath(root, key)
+      const st = await stat(abs)
       return {
         body: createReadStream(abs),
         contentLength: st.size,

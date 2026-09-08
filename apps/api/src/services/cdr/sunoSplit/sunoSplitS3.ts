@@ -10,7 +10,7 @@ import {
 import type { Readable } from 'node:stream'
 import { archiveInboundS3Key, SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
 import { assertNotInboundPut } from './refuseInboundPut'
-import type { SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
+import type { SunoInboundInboxMeta, SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
 
 export function encodeS3CopySource(bucket: string, key: string, versionId?: string): string {
   const encodedKey = key
@@ -74,6 +74,33 @@ export function createSunoSplitS3Store(opts: {
       return out
     },
 
+    async listInboundInbox(): Promise<SunoInboundInboxMeta[]> {
+      const out: SunoInboundInboxMeta[] = []
+      let token: string | undefined
+      do {
+        const page = await s3.send(
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: SUNO_INBOUND_PREFIX,
+            ContinuationToken: token,
+          }),
+        )
+        for (const obj of page.Contents ?? []) {
+          if (obj.Key == null) continue
+          if (!isSunoInboundKey(obj.Key) || !obj.Key.toLowerCase().endsWith('.csv')) continue
+          if (obj.LastModified == null || obj.Size == null) continue
+          out.push({
+            key: obj.Key,
+            lastModified: obj.LastModified,
+            size: obj.Size,
+            versionId: null,
+          })
+        }
+        token = page.IsTruncated === true ? page.NextContinuationToken : undefined
+      } while (token != null)
+      return out
+    },
+
     async getObjectStream(key: string, versionId: string) {
       if (versionId.length === 0) {
         throw new Error('suno-split: VersionId is required for inbound Get')
@@ -87,6 +114,22 @@ export function createSunoSplitS3Store(opts: {
       )
       if (res.Body == null) {
         throw new Error(`suno-split: empty body key=${key} version=${versionId}`)
+      }
+      return {
+        body: res.Body as Readable,
+        contentLength: res.ContentLength ?? null,
+      }
+    },
+
+    async getObjectStreamByKey(key: string) {
+      const res = await s3.send(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+        }),
+      )
+      if (res.Body == null) {
+        throw new Error(`suno-split: empty body key=${key}`)
       }
       return {
         body: res.Body as Readable,

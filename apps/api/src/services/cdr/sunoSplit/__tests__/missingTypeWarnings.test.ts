@@ -17,7 +17,7 @@ describe('computeMissingTypeWarnings', () => {
     expect(warnings.find((w) => w.nightKey === '2026-09-02')).toBeUndefined()
   })
 
-  it('warns after grace when a type did not arrive, regardless of row counts', () => {
+  it('does not warn after grace when some kinds arrived and others did not (omit-if-empty)', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [
         {
@@ -29,57 +29,16 @@ describe('computeMissingTypeWarnings', () => {
       now: new Date('2026-09-02T08:00:00Z'),
       graceHours: 6,
     })
-    const night = warnings.find((w) => w.nightKey === '2026-09-02')
-    expect(night).toBeDefined()
-    expect(night?.noDrop).toBe(false)
-    expect(night?.missingKinds).toContain('refund')
-    expect(night?.missingKinds).toContain('adjustment')
-    expect(night?.missingKinds).toContain('hearing_aid')
-    expect(night?.missingKinds).not.toContain('patient')
+    expect(warnings.find((w) => w.nightKey === '2026-09-02')).toBeUndefined()
   })
 
-  it('does not warn for a kind that arrived late but before read time after grace', () => {
+  it('does not warn when a late kind arrives before read time after grace', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [
         {
           deliveryId: '09_02_2026_02_00_00',
           receivedAt: new Date('2026-09-02T07:30:00Z'),
           kind: 'patient',
-        },
-        {
-          deliveryId: '09_02_2026_02_00_00',
-          receivedAt: new Date('2026-09-02T07:31:00Z'),
-          kind: 'appointment',
-        },
-        {
-          deliveryId: '09_02_2026_02_00_00',
-          receivedAt: new Date('2026-09-02T07:32:00Z'),
-          kind: 'sale',
-        },
-        {
-          deliveryId: '09_02_2026_02_00_00',
-          receivedAt: new Date('2026-09-02T07:33:00Z'),
-          kind: 'line_item',
-        },
-        {
-          deliveryId: '09_02_2026_02_00_00',
-          receivedAt: new Date('2026-09-02T07:34:00Z'),
-          kind: 'payment',
-        },
-        {
-          deliveryId: '09_02_2026_02_00_00',
-          receivedAt: new Date('2026-09-02T07:35:00Z'),
-          kind: 'refund',
-        },
-        {
-          deliveryId: '09_02_2026_02_00_00',
-          receivedAt: new Date('2026-09-02T07:36:00Z'),
-          kind: 'adjustment',
-        },
-        {
-          deliveryId: '09_02_2026_02_00_00',
-          receivedAt: new Date('2026-09-02T07:37:00Z'),
-          kind: 'hearing_aid',
         },
       ],
       now: new Date('2026-09-02T08:00:00Z'),
@@ -103,7 +62,7 @@ describe('computeMissingTypeWarnings', () => {
     expect(warnings.find((w) => w.nightKey === '2026-08-01')).toBeUndefined()
   })
 
-  it('treats a night with only a non-patient kind as still missing patient (failed drops are omitted by the store)', () => {
+  it('does not warn when only a non-patient kind arrived after grace', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [
         {
@@ -115,9 +74,7 @@ describe('computeMissingTypeWarnings', () => {
       now: new Date('2026-09-02T08:00:00Z'),
       graceHours: 6,
     })
-    const night = warnings.find((w) => w.nightKey === '2026-09-02')
-    expect(night?.missingKinds).toContain('patient')
-    expect(night?.missingKinds).not.toContain('appointment')
+    expect(warnings.find((w) => w.nightKey === '2026-09-02')).toBeUndefined()
   })
 
   it('night-keys leftover MM_DD_YYYY and new YYYY_MM_DD stamps onto the same night', () => {
@@ -137,14 +94,10 @@ describe('computeMissingTypeWarnings', () => {
       now: new Date('2026-09-04T08:00:00Z'),
       graceHours: 6,
     })
-    const night = warnings.find((w) => w.nightKey === '2026-09-04')
-    expect(night).toBeDefined()
-    expect(night?.missingKinds).not.toContain('patient')
-    expect(night?.missingKinds).not.toContain('line_item')
-    expect(night?.missingKinds).toContain('hearing_aid')
+    expect(warnings.find((w) => w.nightKey === '2026-09-04')).toBeUndefined()
   })
 
-  it('warns no nightly drop when grace has elapsed and nothing arrived', () => {
+  it('warns noDrop after grace when nothing arrived', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [],
       now: new Date('2026-09-02T08:00:00Z'),

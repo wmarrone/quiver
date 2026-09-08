@@ -14,6 +14,10 @@ import {
   type CdrDeviceListSortKey,
   type CdrEhrListsResponse,
   type CdrInboundDropsResponse,
+  type CdrInboundInboxResponse,
+  type PutSageExportAllowlistRequest,
+  type SageExportAllowlistResponse,
+  type SageExportPublishListResponse,
   type CdrEhrUserResponse,
   type CdrFeeMappingListResponse,
   type CdrFeeMappingRow,
@@ -172,6 +176,10 @@ export type CdrApi = {
   listEhrUsers(query?: CdrEhrUsersListQuery, xOrgContext?: string): Promise<CdrEhrUserResponse[]>
   listEhrLists(xOrgContext?: string): Promise<CdrEhrListsResponse>
   listInboundDrops(): Promise<CdrInboundDropsResponse>
+  listInboundInbox(): Promise<CdrInboundInboxResponse>
+  listSageExportAllowlist(): Promise<SageExportAllowlistResponse>
+  putSageExportAllowlist(body: PutSageExportAllowlistRequest): Promise<SageExportAllowlistResponse>
+  listSageExportPublishes(): Promise<SageExportPublishListResponse>
   patchEhrUser(
     slug: string,
     body: PatchCdrEhrUserRequest,
@@ -369,6 +377,20 @@ export function createCdrApi(client: ApiRequester): CdrApi {
     },
     listInboundDrops() {
       return client.request<CdrInboundDropsResponse>('GET', '/api/cdr/inbound-drops')
+    },
+    listInboundInbox() {
+      return client.request<CdrInboundInboxResponse>('GET', '/api/cdr/inbound-inbox')
+    },
+    listSageExportAllowlist() {
+      return client.request<SageExportAllowlistResponse>('GET', '/api/cdr/sage-export-allowlist')
+    },
+    putSageExportAllowlist(body) {
+      return client.request<SageExportAllowlistResponse>('PUT', '/api/cdr/sage-export-allowlist', {
+        body,
+      })
+    },
+    listSageExportPublishes() {
+      return client.request<SageExportPublishListResponse>('GET', '/api/cdr/sage-export-publishes')
     },
     patchEhrUser(slug, body, xOrgContext) {
       return client.request<CdrEhrUserResponse>(

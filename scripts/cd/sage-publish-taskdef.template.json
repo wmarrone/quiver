@@ -1,0 +1,45 @@
+{
+  "family": "${TASK_FAMILY}",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "${EXECUTION_ROLE_ARN}",
+  "taskRoleArn": "${TASK_ROLE_ARN}",
+  "ephemeralStorage": { "sizeInGiB": 40 },
+  "containerDefinitions": [
+    {
+      "name": "sage-publish",
+      "image": "${IMAGE_URI}",
+      "essential": true,
+      "stopTimeout": 120,
+      "command": ["node", "dist/jobs/sage-publish/run.js"],
+      "ulimits": [
+        { "name": "nofile", "softLimit": 8192, "hardLimit": 8192 }
+      ],
+      "environment": [
+        { "name": "DB_SSL_CA_PATH", "value": "/opt/aws-rds/global-bundle.pem" },
+        { "name": "QUIVER_ENV", "value": "${ENV_NAME}" },
+        { "name": "AWS_REGION", "value": "${AWS_REGION}" },
+        { "name": "FILE_RELAY_BUCKET", "value": "${FILE_RELAY_BUCKET}" }
+      ],
+      "secrets": [
+        { "name": "DB_HOST", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:host::" },
+        { "name": "DB_PORT", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:port::" },
+        { "name": "DB_USER", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:username::" },
+        { "name": "DB_PASSWORD", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:password::" },
+        { "name": "DB_NAME", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:dbname::" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "${LOG_GROUP}",
+          "awslogs-region": "${AWS_REGION}",
+          "awslogs-stream-prefix": "sage-publish",
+          "mode": "non-blocking",
+          "max-buffer-size": "1m"
+        }
+      }
+    }
+  ]
+}

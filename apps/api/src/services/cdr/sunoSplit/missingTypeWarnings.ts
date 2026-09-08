@@ -46,7 +46,8 @@ function isFeedKind(kind: SunoInboundDropKind): kind is SunoFeedKind {
 
 /**
  * Warnings for today UTC and yesterday UTC after grace.
- * Detection is “did this kind arrive,” not row counts.
+ * Under omit-if-empty, a subset of missing kinds is normal. Warn only when
+ * no feed kind arrived at all (`noDrop`).
  */
 export function computeMissingTypeWarnings(opts: {
   drops: readonly DropNightKindRef[]
@@ -72,12 +73,11 @@ export function computeMissingTypeWarnings(opts: {
     const deadline = graceDeadlineUtc(nightKey, opts.graceHours)
     if (opts.now < deadline) continue
     const have = kindsPresent.get(nightKey) ?? new Set()
-    const missingKinds = SUNO_FEED_KINDS.filter((k) => !have.has(k))
-    if (missingKinds.length === 0) continue
+    if (have.size > 0) continue
     warnings.push({
       nightKey,
-      missingKinds,
-      noDrop: have.size === 0,
+      missingKinds: [...SUNO_FEED_KINDS],
+      noDrop: true,
     })
   }
   return warnings

@@ -1,6 +1,7 @@
 import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
+import { inboxPresenceForDrop, isDropInInbox } from '@/routes/admin/suno-inbound/index'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
-import type { CdrInboundDropsResponse } from '@quiver/types'
+import type { CdrInboundDropsResponse, CdrInboundInboxResponse } from '@quiver/types'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -53,18 +54,41 @@ const nested: CdrInboundDropsResponse = {
       ],
     },
   ],
-  missingTypeWarnings: [
-    {
-      nightKey: '2026-09-02',
-      missingKinds: ['refund', 'adjustment'],
-      noDrop: false,
-    },
-  ],
+  missingTypeWarnings: [],
 }
 
 const empty: CdrInboundDropsResponse = { drops: [], missingTypeWarnings: [] }
 
+const emptyInbox: CdrInboundInboxResponse = {
+  configured: true,
+  objects: [],
+  truncated: false,
+  listedCount: 0,
+}
+
+const unconfiguredInbox: CdrInboundInboxResponse = {
+  configured: false,
+  objects: [],
+  truncated: false,
+  listedCount: 0,
+}
+
+const orphanInbox: CdrInboundInboxResponse = {
+  configured: true,
+  objects: [
+    {
+      key: 'partners/suno/inbound/refund_report_09_02_2026_02_00_00.csv',
+      size: 20,
+      lastModified: '2026-09-02T02:20:00.000Z',
+      versionId: 'orphan-v',
+    },
+  ],
+  truncated: false,
+  listedCount: 1,
+}
+
 let payload: CdrInboundDropsResponse | 'error' | 'forbidden' | 'hang' = nested
+let inboxPayload: CdrInboundInboxResponse | 'error' | 'hang' | 'unconfigured' = emptyInbox
 
 const server = setupServer(
   http.get(`${testApiBase}/api/cdr/inbound-drops`, async () => {
@@ -85,12 +109,64 @@ const server = setupServer(
     }
     return HttpResponse.json(payload)
   }),
+  http.get(`${testApiBase}/api/cdr/inbound-inbox`, async () => {
+    if (inboxPayload === 'hang') {
+      await new Promise(() => undefined)
+    }
+    if (inboxPayload === 'error') {
+      return HttpResponse.json(
+        { type: '/problems/internal', title: 'Broken', status: 500 },
+        { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+      )
+    }
+    if (inboxPayload === 'unconfigured') {
+      return HttpResponse.json(unconfiguredInbox)
+    }
+    return HttpResponse.json(inboxPayload)
+  }),
+  http.get(`${testApiBase}/api/cdr/sage-export-allowlist`, () =>
+    HttpResponse.json({ entries: [] }),
+  ),
+  http.put(`${testApiBase}/api/cdr/sage-export-allowlist`, async ({ request }) => {
+    const body = (await request.json()) as { orgSlugs?: string[] }
+    return HttpResponse.json({
+      entries: (body.orgSlugs ?? []).map((orgSlug) => ({
+        orgSlug,
+        orgName: orgSlug,
+        ehrPracticeId: '1333',
+        publishable: true,
+      })),
+    })
+  }),
+  http.get(`${testApiBase}/api/cdr/sage-export-publishes`, () =>
+    HttpResponse.json({ publishes: [] }),
+  ),
+  http.get(`${testApiBase}/api/orgs`, () =>
+    HttpResponse.json([
+      {
+        id: 2,
+        slug: 'arrow-clinic',
+        name: 'Arrow Clinic',
+        type: 2,
+        isHipaaCe: true,
+        ehrSystem: 1,
+        ehrPracticeId: '1333',
+        isPracticeGroup: false,
+        deactivatedAt: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        userCount: 1,
+        locationCount: 1,
+      },
+    ]),
+  ),
 )
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   payload = nested
+  inboxPayload = emptyInbox
 })
 afterAll(() => server.close())
 
@@ -105,13 +181,14 @@ describe('AdminSunoInboundRoute', () => {
   it('shows loading then nested practice files under the inbound drop', async () => {
     payload = 'hang'
     const { unmount } = renderPage()
-    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(screen.getByText('Loading split log…')).toBeInTheDocument()
     unmount()
 
     payload = nested
     renderPage()
     expect(await screen.findByText('patient_report_09_02_2026_02_00_00.csv')).toBeInTheDocument()
-    expect(screen.getByText(/Night 2026-09-02: missing Refund, Adjustment/)).toBeInTheDocument()
+    expect(screen.queryByText(/missing Refund, Adjustment/)).not.toBeInTheDocument()
+    expect(screen.getByText('archived')).toBeInTheDocument()
 
     const user = userEvent.setup()
     await user.click(screen.getByText('patient_report_09_02_2026_02_00_00.csv'))
@@ -121,12 +198,13 @@ describe('AdminSunoInboundRoute', () => {
     expect(screen.getByText('2001')).toBeInTheDocument()
   })
 
-  it('shows empty copy when no drops are in the last 32 days', async () => {
+  it('shows empty copy when no drops are in the last 90 days', async () => {
     payload = empty
     renderPage()
     expect(
-      await screen.findByText('No inbound CSVs have been split in the last 32 days.'),
+      await screen.findByText('No inbound CSVs have been split in the last 90 days.'),
     ).toBeInTheDocument()
+    expect(screen.getByText('Inbox is clear — ok objects have been archived.')).toBeInTheDocument()
   })
 
   it('shows operator copy on 403', async () => {
@@ -220,5 +298,148 @@ describe('AdminSunoInboundRoute', () => {
     renderPage()
     expect(await screen.findByText('Unable to load inbound drops.')).toBeInTheDocument()
     expect(screen.queryByText('Operator access required.')).not.toBeInTheDocument()
+  })
+
+  it('renders the split log when the inbox List fails', async () => {
+    inboxPayload = 'error'
+    renderPage()
+    expect(await screen.findByText('patient_report_09_02_2026_02_00_00.csv')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Unable to load the live inbox. The split log below is still available./),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('archived')).not.toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+  })
+
+  it('shows unconfigured inbox copy without inventing objects from the split log', async () => {
+    inboxPayload = 'unconfigured'
+    renderPage()
+    expect(await screen.findByText(/File relay is not configured/)).toBeInTheDocument()
+    expect(screen.getByText('patient_report_09_02_2026_02_00_00.csv')).toBeInTheDocument()
+    expect(screen.queryByText('archived')).not.toBeInTheDocument()
+  })
+
+  it('lists an orphan inbox key that has no drop', async () => {
+    inboxPayload = orphanInbox
+    renderPage()
+    expect(
+      await screen.findByText('partners/suno/inbound/refund_report_09_02_2026_02_00_00.csv'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('patient_report_09_02_2026_02_00_00.csv')).toBeInTheDocument()
+    expect(screen.getByText('archived')).toBeInTheDocument()
+  })
+
+  it('shows the Sage allowlist empty copy without a portfolio-graph hint', async () => {
+    renderPage()
+    expect(
+      await screen.findByText(/Allowlist is empty — the publisher will write no outbound objects/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/portfolio/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Sage export')).toBeInTheDocument()
+  })
+
+  it('shows a noDrop warning after grace and not a per-kind missing list', async () => {
+    payload = {
+      drops: [],
+      missingTypeWarnings: [
+        { nightKey: '2026-09-02', missingKinds: ['patient', 'sale'], noDrop: true },
+      ],
+    }
+    renderPage()
+    expect(
+      await screen.findByText(/Night 2026-09-02: no nightly drop after the grace window/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/missing Patient/)).not.toBeInTheDocument()
+  })
+})
+
+describe('inboxPresenceForDrop', () => {
+  it('is unknown when inbox is loading, failed, or unconfigured', () => {
+    const drop = {
+      sourceKey: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+      sourceVersionId: 'v1',
+    }
+    expect(inboxPresenceForDrop(drop, undefined)).toBe('unknown')
+    expect(inboxPresenceForDrop(drop, { configured: false, objects: [] })).toBe('unknown')
+  })
+
+  it('is archived only when List succeeded and the object is gone', () => {
+    expect(
+      inboxPresenceForDrop(
+        {
+          sourceKey: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+          sourceVersionId: 'v1',
+        },
+        { configured: true, objects: [] },
+      ),
+    ).toBe('archived')
+  })
+})
+
+describe('isDropInInbox', () => {
+  it('matches key only when versionId is null (prod ListBucket path)', () => {
+    expect(
+      isDropInInbox(
+        {
+          sourceKey: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+          sourceVersionId: 'v1',
+        },
+        [
+          {
+            key: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+            size: 10,
+            lastModified: '2026-09-02T02:00:00.000Z',
+            versionId: null,
+          },
+        ],
+      ),
+    ).toBe(true)
+  })
+
+  it('is false for an archived ok drop whose object is gone', () => {
+    expect(
+      isDropInInbox(
+        {
+          sourceKey: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+          sourceVersionId: 'v1',
+        },
+        [],
+      ),
+    ).toBe(false)
+  })
+
+  it('matches key+version when the inbox object has a version', () => {
+    expect(
+      isDropInInbox(
+        {
+          sourceKey: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+          sourceVersionId: 'v1',
+        },
+        [
+          {
+            key: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+            size: 10,
+            lastModified: '2026-09-02T02:00:00.000Z',
+            versionId: 'v1',
+          },
+        ],
+      ),
+    ).toBe(true)
+    expect(
+      isDropInInbox(
+        {
+          sourceKey: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+          sourceVersionId: 'v1',
+        },
+        [
+          {
+            key: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+            size: 10,
+            lastModified: '2026-09-02T02:00:00.000Z',
+            versionId: 'other',
+          },
+        ],
+      ),
+    ).toBe(false)
   })
 })

@@ -2,10 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   getFileRelayBackend,
   getFileRelayRoot,
+  tryGetFileRelayBucket,
   readSunoInboundStabilityMsOverride,
 } from '../env'
 
-const KEYS = ['FILE_RELAY_BACKEND', 'FILE_RELAY_ROOT', 'SUNO_INBOUND_STABILITY_MS'] as const
+const KEYS = [
+  'FILE_RELAY_BACKEND',
+  'FILE_RELAY_ROOT',
+  'FILE_RELAY_BUCKET',
+  'SUNO_INBOUND_STABILITY_MS',
+] as const
 
 describe('file-relay env getters', () => {
   const snapshot: Record<string, string | undefined> = {}
@@ -56,5 +62,12 @@ describe('file-relay env getters', () => {
     expect(getFileRelayRoot()).toBeUndefined()
     setEnv({ FILE_RELAY_ROOT: '/tmp/file-relay-root' })
     expect(getFileRelayRoot()).toBe('/tmp/file-relay-root')
+  })
+
+  it('tryGetFileRelayBucket is null when unset so the API inbox can stay empty', () => {
+    setEnv({ FILE_RELAY_BUCKET: undefined })
+    expect(tryGetFileRelayBucket()).toBeNull()
+    setEnv({ FILE_RELAY_BUCKET: 'local-file-relay' })
+    expect(tryGetFileRelayBucket()).toBe('local-file-relay')
   })
 })

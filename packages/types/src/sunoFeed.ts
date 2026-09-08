@@ -5,6 +5,39 @@ export const SUNO_SPLIT_PREFIX = 'cdr/suno/split/'
 export const SUNO_ARCHIVE_PREFIX = 'cdr/suno/archive/'
 export const SAGE_OUTBOUND_PREFIX = 'partners/sage/outbound/'
 
+/** Shared by the split-log GET and the Sage publisher window. Relay current-object lifecycle. */
+export const SUNO_INBOUND_LIST_DAYS = 90
+
+/** Rolling cutoff: `now - SUNO_INBOUND_LIST_DAYS`. Same clock for the page and the publisher. */
+export function inboundListSince(now: Date, days = SUNO_INBOUND_LIST_DAYS): Date {
+  return new Date(now.getTime() - days * 24 * 60 * 60 * 1000)
+}
+
+/** Inbox JSON cap — List is unbounded on purpose; the page must not hang (R0.4). */
+export const SUNO_INBOUND_INBOX_LIST_CAP = 400
+
+/** Sage republish kinds only. Patient / appointment / hearing-aid stay out. */
+export const SAGE_BILLING_KINDS = [
+  'sale',
+  'line_item',
+  'payment',
+  'refund',
+  'adjustment',
+] as const
+
+export type SageBillingKind = (typeof SAGE_BILLING_KINDS)[number]
+
+/** Live vendor filename tokens. `line_item` is two words on disk. */
+export const SAGE_BILLING_VENDOR_TOKEN: Record<SageBillingKind, string> = {
+  sale: 'sale',
+  line_item: 'line item',
+  payment: 'payment',
+  refund: 'refund',
+  adjustment: 'adjustment',
+}
+
+export const SAGE_EXPECTED_JOB_HOUR_UTC = 2
+
 export const SUNO_FEED_KINDS = [
   'patient',
   'appointment',
@@ -274,6 +307,21 @@ export function practiceFileS3Key(opts: {
   versionId: string
 }): string {
   return `${SUNO_SPLIT_PREFIX}${encodeSunoPracticeIdSegment(opts.sunoPracticeId)}/${opts.kind}/${opts.deliveryId}_${opts.versionId}.csv`
+}
+
+/** Canonical Sage outbound key for a night + billing kind. Stamp is the expected job hour. */
+export function sageOutboundS3Key(opts: { kind: SageBillingKind; nightKey: string }): string {
+  const [y, m, d] = opts.nightKey.split('-')
+  if (y == null || m == null || d == null || y.length !== 4 || m.length !== 2 || d.length !== 2) {
+    throw new Error(`sage-publish: invalid nightKey=${opts.nightKey}`)
+  }
+  const token = SAGE_BILLING_VENDOR_TOKEN[opts.kind]
+  const hh = String(SAGE_EXPECTED_JOB_HOUR_UTC).padStart(2, '0')
+  return `${SAGE_OUTBOUND_PREFIX}${token}_report_${m}_${d}_${y}_${hh}_00_00.csv`
+}
+
+export function isSageBillingKind(kind: string): kind is SageBillingKind {
+  return (SAGE_BILLING_KINDS as readonly string[]).includes(kind)
 }
 
 /** Derived archive key. Version is a final segment so a same-basename repair cannot collide. */

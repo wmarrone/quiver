@@ -14,6 +14,14 @@ export type SunoInboundObjectMeta = {
   versionId: string
 }
 
+/** List-only inbox row. S3 ListBucket has no VersionId — `versionId` is then null. */
+export type SunoInboundInboxMeta = {
+  key: string
+  lastModified: Date
+  size: number
+  versionId: string | null
+}
+
 export type SunoGetObjectResult = {
   body: Readable
   contentLength: number | null
@@ -21,7 +29,11 @@ export type SunoGetObjectResult = {
 
 export type SunoSplitObjectStore = {
   listInboundCsvs(): Promise<SunoInboundObjectMeta[]>
+  /** ListBucket / FS readdir only. Never Head or Get. */
+  listInboundInbox(): Promise<SunoInboundInboxMeta[]>
   getObjectStream(key: string, versionId: string): Promise<SunoGetObjectResult>
+  /** Current-object Get by key (Sage publisher: split keys from the DB). */
+  getObjectStreamByKey(key: string): Promise<SunoGetObjectResult>
   putObject(key: string, body: Readable, contentLength: number): Promise<void>
   /** Copy the processed inbound version to archive, then two-branch delete. */
   archiveInboundObject(key: string, versionId: string): Promise<void>

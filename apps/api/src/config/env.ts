@@ -246,9 +246,18 @@ export function readSunoFileFeedMissingTypeGraceHoursOverride(): number | undefi
   return Number.isFinite(n) && n >= 1 && n <= 72 ? n : undefined
 }
 
-export function getFileRelayBucket(): string {
+/** Unset is valid on the API — inbox returns “file relay not configured.” */
+export function tryGetFileRelayBucket(): string | null {
   const name = process.env.FILE_RELAY_BUCKET
   if (name == null || name.length === 0) {
+    return null
+  }
+  return name
+}
+
+export function getFileRelayBucket(): string {
+  const name = tryGetFileRelayBucket()
+  if (name == null) {
     throw new Error('FILE_RELAY_BUCKET is required for the Suno split job')
   }
   return name

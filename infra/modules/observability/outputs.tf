@@ -48,6 +48,16 @@ output "suno_split_log_group_arn" {
   value       = aws_cloudwatch_log_group.suno_split.arn
 }
 
+output "sage_publish_log_group_name" {
+  description = "Name of the Sage publisher CloudWatch log group."
+  value       = aws_cloudwatch_log_group.sage_publish.name
+}
+
+output "sage_publish_log_group_arn" {
+  description = "ARN of the Sage publisher log group."
+  value       = aws_cloudwatch_log_group.sage_publish.arn
+}
+
 output "oncall_sns_topic_arn" {
   description = "On-call SNS topic ARN. Subscribe additional endpoints (Slack, PagerDuty) out-of-band."
   value       = aws_sns_topic.oncall.arn

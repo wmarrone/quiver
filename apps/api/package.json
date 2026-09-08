@@ -21,6 +21,8 @@
     "cdr-harvest:run:dist": "node dist/jobs/cdr-harvest/run.js",
     "suno-split:run": "node --import tsx src/jobs/suno-split/run.ts",
     "suno-split:run:dist": "node dist/jobs/suno-split/run.js",
+    "sage-publish:run": "node --import tsx src/jobs/sage-publish/run.ts",
+    "sage-publish:run:dist": "node dist/jobs/sage-publish/run.js",
     "docs:sync": "tsx scripts/syncOperatorDocs.ts",
     "migration:run": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:run",
     "migration:revert": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:revert",

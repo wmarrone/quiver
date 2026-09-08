@@ -81,6 +81,13 @@ export const CDR_AUDIT_ACTIONS = {
   inboundDrop: {
     list: 'cdr_inbound_drop.list',
   },
+  inboundInbox: {
+    list: 'cdr_inbound_inbox.list',
+  },
+  sageExportAllowlist: {
+    list: 'sage_export_allowlist.list',
+    replace: 'sage_export_allowlist.replace',
+  },
   payment: {
     create: 'cdr_payment.create',
     update: 'cdr_payment.update',

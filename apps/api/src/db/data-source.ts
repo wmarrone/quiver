@@ -36,6 +36,9 @@ import {
   CdrInboundDrop,
   CdrInboundFile,
   CdrSunoSplitLease,
+  SageExportAllowlistEntry,
+  SageExportPublish,
+  SageExportPublishLease,
   ExpressSession,
   FeatureDefault,
   PlatformSetting,
@@ -144,6 +147,7 @@ import { CdrPatientMeasureNoahSource1745645100082 } from '../migrations/17456451
 import { CdrMetadataReferenceTables1745645100083 } from '../migrations/1745645100083-CdrMetadataReferenceTables'
 import { LocationEhrLinkCdrPrimary1745645100084 } from '../migrations/1745645100084-LocationEhrLinkCdrPrimary'
 import { CdrSunoInboundSplitLog1745645100085 } from '../migrations/1745645100085-CdrSunoInboundSplitLog'
+import { SageExportAllowlistAndPublish1745645100086 } from '../migrations/1745645100086-SageExportAllowlistAndPublish'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -264,6 +268,9 @@ export const AppDataSource = new DataSource({
     CdrInboundDrop,
     CdrInboundFile,
     CdrSunoSplitLease,
+    SageExportAllowlistEntry,
+    SageExportPublish,
+    SageExportPublishLease,
     PlatformSetting,
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
@@ -373,6 +380,7 @@ export const AppDataSource = new DataSource({
     CdrMetadataReferenceTables1745645100083,
     LocationEhrLinkCdrPrimary1745645100084,
     CdrSunoInboundSplitLog1745645100085,
+    SageExportAllowlistAndPublish1745645100086,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

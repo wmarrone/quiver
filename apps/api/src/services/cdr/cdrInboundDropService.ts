@@ -1,9 +1,14 @@
 import type { DataSource } from 'typeorm'
 import { In, MoreThanOrEqual } from 'typeorm'
-import type { CdrInboundDropsResponse, CdrInboundPracticeFileRow } from '@quiver/types'
+import {
+  EHR_SYSTEM_BY_KEY,
+  SUNO_INBOUND_LIST_DAYS,
+  inboundListSince,
+  type CdrInboundDropsResponse,
+  type CdrInboundPracticeFileRow,
+} from '@quiver/types'
 import { CdrInboundDrop } from '../../entities/CdrInboundDrop'
 import { Org } from '../../entities/Org'
-import { EHR_SYSTEM_BY_KEY } from '@quiver/types'
 import { computeMissingTypeWarnings, warningLookbackStartUtc } from './sunoSplit/missingTypeWarnings'
 import type { PlatformSettingsService } from '../platformSettings/PlatformSettingsService'
 
@@ -12,7 +17,7 @@ if (sunoEhr == null) {
   throw new Error('EHR catalog is missing suno; cannot join inbound practice ids')
 }
 const SUNO_EHR_CODE = sunoEhr.code
-export const SUNO_INBOUND_LIST_DAYS = 32
+export { SUNO_INBOUND_LIST_DAYS }
 
 function iso(d: Date): string {
   return d.toISOString()
@@ -23,7 +28,7 @@ function isoOrNull(d: Date | null): string | null {
 }
 
 function listSince(now: Date): Date {
-  return new Date(now.getTime() - SUNO_INBOUND_LIST_DAYS * 24 * 60 * 60 * 1000)
+  return inboundListSince(now)
 }
 
 export function createCdrInboundDropService(
