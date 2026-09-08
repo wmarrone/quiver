@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyCdrPaymentUiReportFields,
+  CDR_PAYMENT_UI_REPORT_FIELDS,
   projectCdrPaymentFromSunoCsv,
   sunoCsvPaymentTransactionTypeToKey,
 } from '../sunoPaymentProjections'
+import type { CdrPayment } from '../../../../entities/CdrPayment'
 import type { SunoCsvPaymentPayload } from '../sunoPaymentsCsvParser'
 
 const basePayload: SunoCsvPaymentPayload = {
@@ -77,5 +80,32 @@ describe('projectCdrPaymentFromSunoCsv', () => {
     )
     expect(projected.amountCents).toBe('-4900')
     expect(projected.transactionType).toBe('refund')
+  })
+})
+
+describe('applyCdrPaymentUiReportFields', () => {
+  it('does not copy a populated column outside the declared UI-report set', () => {
+    const existing = {
+      amountCents: '100',
+      deactivatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      futureFeedOwned: 'keep-me',
+    } as unknown as CdrPayment
+    const incoming = {
+      ...projectCdrPaymentFromSunoCsv(basePayload, {
+        patientId: 1,
+        invoiceId: null,
+        lineItemId: null,
+        locationId: null,
+        staffEhrUserId: null,
+      }),
+      deactivatedAt: null,
+    }
+    applyCdrPaymentUiReportFields(existing, incoming)
+    expect((existing as unknown as { futureFeedOwned: string }).futureFeedOwned).toBe('keep-me')
+    expect(existing.deactivatedAt).toBeNull()
+    expect(CDR_PAYMENT_UI_REPORT_FIELDS).toContain('deactivatedAt')
+    expect((CDR_PAYMENT_UI_REPORT_FIELDS as readonly string[]).includes('futureFeedOwned')).toBe(
+      false,
+    )
   })
 })

@@ -6,7 +6,10 @@ import {
   hashSunoPaymentCsvV1Payload,
 } from '../../cdr/adapters/suno/sunoPaymentCsvHashRecipe'
 import { resolvePaymentLineItemId } from '../../cdr/adapters/suno/sunoPaymentLineItemResolve'
-import { projectCdrPaymentFromSunoCsv } from '../../cdr/adapters/suno/sunoPaymentProjections'
+import {
+  applyCdrPaymentUiReportFields,
+  projectCdrPaymentFromSunoCsv,
+} from '../../cdr/adapters/suno/sunoPaymentProjections'
 import {
   parseSunoPaymentsCsv,
   paymentEhrIdForCsvRow,
@@ -237,11 +240,14 @@ export class CdrPaymentsCsvImportService {
     }
 
     if (existing != null) {
-      Object.assign(existing, partial, {
+      applyCdrPaymentUiReportFields(existing as unknown as CdrPayment, {
+        ...(partial as Partial<CdrPayment>),
+        deactivatedAt: null,
+      })
+      Object.assign(existing, {
         orgId,
         ehrSystem,
         sourceCaptureId: captureId,
-        deactivatedAt: null,
       })
       const saved = await repo.save(existing)
       const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }

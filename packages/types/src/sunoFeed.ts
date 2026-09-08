@@ -63,6 +63,15 @@ export const SUNO_BULK_FEED_KINDS = [
 
 export type SunoBulkFeedKind = (typeof SUNO_BULK_FEED_KINDS)[number]
 
+/**
+ * Per-channel capture kinds for the nightly feed. Live harvest/UI-report stay
+ * `patient` / `visit` / `line_item` / `invoice`. Sharing `ehr_record_kind =
+ * 'patient'` with the feed is hash churn. Phase 5 must use these.
+ */
+export const SUNO_FEED_CAPTURE_KINDS = ['patient_feed', 'visit_feed', 'line_item_feed'] as const
+
+export type SunoFeedCaptureKind = (typeof SUNO_FEED_CAPTURE_KINDS)[number]
+
 export const SUNO_INBOUND_DROP_STATUSES = ['ok', 'parked', 'failed'] as const
 export type SunoInboundDropStatus = (typeof SUNO_INBOUND_DROP_STATUSES)[number]
 

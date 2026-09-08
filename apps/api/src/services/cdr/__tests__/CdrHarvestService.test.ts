@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import type { DataSource } from 'typeorm'
 import type { HarvestState, IncrementalHarvestKind } from '@quiver/types'
+import { CdrLineItem } from '../../../entities/CdrLineItem'
+import { CdrPatient } from '../../../entities/CdrPatient'
+import { CdrVisit } from '../../../entities/CdrVisit'
 import {
   CdrHarvestService,
   HARVEST_ORDER,
@@ -166,6 +169,7 @@ const SALE_ITEM_PAYLOAD = {
   quantity: '1.00',
   price: '100.00',
   total: '100.00',
+  updated_at: '2026-06-01T12:00:00.000Z',
 }
 
 function mockSingleSaleItemWindow(): void {
@@ -215,33 +219,35 @@ function callHarvestSaleItemKind(
 
 describe('CdrHarvestService HARVEST_ORDER', () => {
   it('places metadata kinds before patient and excludes patient-scale kinds from the prefix', () => {
-    expect([...METADATA_HARVEST_ORDER]).toEqual([
-      'clinic',
-      'ehr_user',
-      'appointment_type',
-      'tag',
-      'managed_care_plan',
-      'referral_source',
-    ])
+    expect(new Set(METADATA_HARVEST_ORDER)).toEqual(
+      new Set(['clinic', 'ehr_user', 'appointment_type', 'tag', 'managed_care_plan', 'referral_source']),
+    )
     expect((METADATA_HARVEST_ORDER as readonly string[]).includes('patient')).toBe(false)
     expect((METADATA_HARVEST_ORDER as readonly string[]).includes('visit')).toBe(false)
     expect(HARVEST_ORDER.indexOf('tag')).toBeLessThan(HARVEST_ORDER.indexOf('patient'))
   })
 
-  it('includes appointment_type and visit in the correct order', () => {
-    expect([...HARVEST_ORDER]).toEqual([
-      'clinic',
-      'ehr_user',
-      'appointment_type',
-      'tag',
-      'managed_care_plan',
-      'referral_source',
-      'patient',
-      'patient_policy',
-      'visit',
-      'device',
-      'line_item',
-    ])
+  it('is the runner set with metadata before patient and patient before visit/device/line_item', () => {
+    expect(new Set(HARVEST_ORDER)).toEqual(
+      new Set([
+        'clinic',
+        'ehr_user',
+        'appointment_type',
+        'tag',
+        'managed_care_plan',
+        'referral_source',
+        'patient',
+        'patient_policy',
+        'visit',
+        'device',
+        'line_item',
+      ]),
+    )
+    expect(HARVEST_ORDER).not.toContain('hearing_aid')
+    expect(HARVEST_ORDER).not.toContain('noah_clinical')
+    expect(HARVEST_ORDER.indexOf('patient')).toBeLessThan(HARVEST_ORDER.indexOf('visit'))
+    expect(HARVEST_ORDER.indexOf('patient')).toBeLessThan(HARVEST_ORDER.indexOf('device'))
+    expect(HARVEST_ORDER.indexOf('patient')).toBeLessThan(HARVEST_ORDER.indexOf('line_item'))
   })
 })
 
@@ -442,6 +448,254 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
   })
 })
 
+type UpsertFactFn = (
+  manager: { getRepository: (entity: { name?: string }) => unknown },
+  entity: unknown,
+  orgId: number,
+  ehrSystem: number,
+  partial: Record<string, unknown>,
+  captureId: string,
+  options?: { channel?: 'api' | 'csv' | 'ui_report'; onMissingT?: 'fail-loud' | 'skip' },
+) => Promise<{ isNew: boolean; id: string | number | null }>
+
+function makeFactRepo(existing: Record<string, unknown> | null) {
+  const save = vi.fn(async (row: object) => ({ id: existing?.id ?? 'new1', ...row }))
+  const create = vi.fn((row: object) => row)
+  const findOne = vi.fn(async () => existing)
+  return { save, create, findOne, manager: { getRepository: () => ({ findOne, create, save }) } }
+}
+
+describe('CdrHarvestService upsertFact equal-trust', () => {
+  it('API cannot clear an injected csv-owned line-item field', async () => {
+    const existing = {
+      id: 'line1',
+      ehrId: '12345',
+      serialNumber: 'SN-KEEP',
+      deactivatedAt: new Date('2026-02-01T00:00:00.000Z'),
+      sharedFieldsSourceUpdatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    }
+    const { manager, save } = makeFactRepo(existing)
+    const service = makeServiceDefault() as unknown as { upsertFact: UpsertFactFn }
+
+    await service.upsertFact(
+      manager,
+      CdrLineItem,
+      1,
+      1,
+      {
+        ehrId: '12345',
+        serialNumber: null,
+        deactivatedAt: null,
+        description: 'from-api',
+        ehrUpdatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      },
+      'cap1',
+    )
+
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serialNumber: 'SN-KEEP',
+        deactivatedAt: null,
+        description: 'from-api',
+      }),
+    )
+  })
+
+  it('always applies line-item invoiceId attached after projection', async () => {
+    const existing = {
+      id: 'line1',
+      ehrId: '12345',
+      invoiceId: 'old-inv',
+      description: 'keep',
+    }
+    const { manager, save } = makeFactRepo(existing)
+    const service = makeServiceDefault() as unknown as { upsertFact: UpsertFactFn }
+
+    await service.upsertFact(
+      manager,
+      CdrLineItem,
+      1,
+      1,
+      {
+        ehrId: '12345',
+        invoiceId: 'inv-new',
+        description: 'from-api',
+        ehrUpdatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      },
+      'cap1',
+    )
+
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv-new' }))
+  })
+
+  it('always applies visit patientId; fill-null keeps locationId', async () => {
+    const existing = {
+      id: 'v1',
+      ehrId: 'appt1',
+      patientId: 1,
+      locationId: 9,
+      appointmentTypeId: 3,
+    }
+    const { manager, save } = makeFactRepo(existing)
+    const service = makeServiceDefault() as unknown as { upsertFact: UpsertFactFn }
+
+    await service.upsertFact(
+      manager,
+      CdrVisit,
+      1,
+      1,
+      {
+        ehrId: 'appt1',
+        patientId: 2,
+        locationId: null,
+        appointmentTypeId: null,
+        ehrUpdatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      },
+      'cap1',
+    )
+
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        patientId: 2,
+        locationId: 9,
+        appointmentTypeId: 3,
+      }),
+    )
+  })
+
+  it('list/detail missing T throws; embedded hydrate skip does not throw', async () => {
+    const { manager } = makeFactRepo(null)
+    const service = makeServiceDefault() as unknown as { upsertFact: UpsertFactFn }
+
+    await expect(
+      service.upsertFact(manager, CdrPatient, 1, 1, { ehrId: 'p1', givenName: 'Ada' }, 'cap1'),
+    ).rejects.toThrow(/missing record stamp T/)
+
+    await expect(
+      service.upsertFact(
+        manager,
+        CdrPatient,
+        1,
+        1,
+        { ehrId: 'p1', givenName: 'Ada' },
+        'cap1',
+        { channel: 'api', onMissingT: 'skip' },
+      ),
+    ).resolves.toEqual({ isNew: false, id: null })
+  })
+})
+
+type ProjectFactRowFn = (
+  manager: { getRepository: (entity: { name?: string }) => unknown },
+  org: Org,
+  run: CdrIngestionRun,
+  kind: string,
+  payload: unknown,
+  captureId: string,
+  wasNew: boolean,
+) => Promise<string | boolean>
+
+const HARVEST_ORG = { id: 10, ehrSystem: 1, ehrPracticeId: '42' } as Org
+const HARVEST_RUN = {
+  id: '1',
+  slug: 'runslug123456789012345678',
+  orgId: 10,
+  actorUserId: 5,
+  startedAt: new Date('2026-06-06T12:00:00.000Z'),
+} as CdrIngestionRun
+
+describe('CdrHarvestService projectFactRow writers', () => {
+  it('identical patient bytes write nothing; later discarded_at still applies', async () => {
+    const existing = {
+      id: 7,
+      ehrId: '1',
+      givenName: 'Ada',
+      deactivatedAt: null,
+    }
+    const save = vi.fn(async (row: object) => row)
+    const manager = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'CdrPatient') {
+          return {
+            findOne: vi.fn(async () => existing),
+            create: vi.fn((row: object) => row),
+            save,
+          }
+        }
+        return { findOne: vi.fn(), create: vi.fn(), save: vi.fn() }
+      },
+    }
+    const service = makeServiceDefault() as unknown as { projectFactRow: ProjectFactRowFn }
+    const basePayload = {
+      id: 1,
+      first_name: 'Ada',
+      last_name: 'Lovelace',
+      practice: { id: 42 },
+      is_active: true,
+      updated_at: '2026-06-01T12:00:00.000Z',
+    }
+
+    await expect(
+      service.projectFactRow(manager, HARVEST_ORG, HARVEST_RUN, 'patient', basePayload, 'cap1', false),
+    ).resolves.toBe('unchanged')
+    expect(save).not.toHaveBeenCalled()
+
+    await expect(
+      service.projectFactRow(
+        manager,
+        HARVEST_ORG,
+        HARVEST_RUN,
+        'patient',
+        {
+          ...basePayload,
+          is_active: false,
+          discarded_at: '2026-09-01T00:00:00.000Z',
+          updated_at: '2026-09-01T00:00:00.000Z',
+        },
+        'cap2',
+        true,
+      ),
+    ).resolves.toBe('updated')
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ deactivatedAt: expect.any(Date) }))
+  })
+
+  it('appointment-style { id, name } embed without updated_at skips the visit and does not throw', async () => {
+    const visitSave = vi.fn()
+    const patientSave = vi.fn()
+    const manager = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'CdrPatient') {
+          return { findOne: vi.fn(async () => null), create: vi.fn(), save: patientSave }
+        }
+        if (entity.name === 'CdrVisit') {
+          return { findOne: vi.fn(async () => null), create: vi.fn(), save: visitSave }
+        }
+        return { findOne: vi.fn(), create: vi.fn(), save: vi.fn() }
+      },
+    }
+    const service = makeServiceDefault() as unknown as { projectFactRow: ProjectFactRowFn }
+
+    await expect(
+      service.projectFactRow(
+        manager,
+        HARVEST_ORG,
+        HARVEST_RUN,
+        'visit',
+        {
+          id: 99,
+          updated_at: '2026-06-01T12:00:00.000Z',
+          practice: { id: 42 },
+          patient: { id: 501, name: 'Ada Lovelace' },
+        },
+        'cap1',
+        true,
+      ),
+    ).resolves.toBe('skipped')
+    expect(visitSave).not.toHaveBeenCalled()
+    expect(patientSave).not.toHaveBeenCalled()
+  })
+})
+
 describe('CdrHarvestService harvestSaleItemKind', () => {
   beforeEach(() => {
     mockSingleSaleItemWindow()
@@ -528,6 +782,93 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
     expect(counts.line_item.skipped).toBe(1)
     expect(counts.line_item.created).toBe(0)
     expect(upsertCapture).not.toHaveBeenCalled()
+  })
+
+  it('identical-hash replay writes nothing on the sale-item writer', async () => {
+    const counts = emptyKindCounts()
+    vi.spyOn(await import('../CdrCaptureUpsert.js'), 'upsertCdrSourceCapture').mockResolvedValue({
+      captureId: 'cap1',
+      wasNew: false,
+    })
+
+    const lineItemSave = vi.fn()
+    const dataSource = {
+      transaction: vi.fn(async (fn: (m: unknown) => Promise<void>) => {
+        const manager = {
+          getRepository: (entity: { name?: string }) => {
+            if (entity.name === 'CdrInvoice') {
+              return { findOne: vi.fn(async () => ({ id: 'inv1', ehrId: '6789' })) }
+            }
+            if (entity.name === 'CdrLineItem') {
+              return {
+                findOne: vi.fn(async () => ({ id: 'line1', ehrId: '12345', invoiceId: 'old-inv' })),
+                create: vi.fn(),
+                save: lineItemSave,
+              }
+            }
+            return { findOne: vi.fn(), create: vi.fn(), save: vi.fn() }
+          },
+        }
+        await fn(manager)
+      }),
+    } as unknown as DataSource
+
+    const client = {
+      listSaleItems: vi.fn(async function* () {
+        yield SALE_ITEM_PAYLOAD
+      }),
+    } as unknown as SunoClient
+
+    await callHarvestSaleItemKind(makeService(dataSource), { client, counts })
+
+    expect(counts.line_item.unchanged).toBe(1)
+    expect(lineItemSave).not.toHaveBeenCalled()
+  })
+
+  it('later discarded_at payload still applies and attaches invoiceId', async () => {
+    const counts = emptyKindCounts()
+    vi.spyOn(await import('../CdrCaptureUpsert.js'), 'upsertCdrSourceCapture').mockResolvedValue({
+      captureId: 'cap2',
+      wasNew: true,
+    })
+
+    const lineItemSave = vi.fn(async (row: object) => ({ ...row, id: 'line1' }))
+    const dataSource = {
+      transaction: vi.fn(async (fn: (m: unknown) => Promise<void>) => {
+        const manager = {
+          getRepository: (entity: { name?: string }) => {
+            if (entity.name === 'CdrInvoice') {
+              return { findOne: vi.fn(async () => ({ id: 'inv1', ehrId: '6789' })) }
+            }
+            if (entity.name === 'CdrLineItem') {
+              return {
+                findOne: vi.fn(async () => ({
+                  id: 'line1',
+                  ehrId: '12345',
+                  invoiceId: 'old-inv',
+                  description: 'Service A',
+                })),
+                create: vi.fn((row: object) => row),
+                save: lineItemSave,
+              }
+            }
+            return { findOne: vi.fn(), create: vi.fn(), save: vi.fn() }
+          },
+        }
+        await fn(manager)
+      }),
+    } as unknown as DataSource
+
+    const client = {
+      listSaleItems: vi.fn(async function* () {
+        yield { ...SALE_ITEM_PAYLOAD, discarded_at: '2026-09-01T00:00:00.000Z' }
+      }),
+    } as unknown as SunoClient
+
+    await callHarvestSaleItemKind(makeService(dataSource), { client, counts })
+
+    expect(counts.line_item.updated).toBe(1)
+    expect(lineItemSave).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv1' }))
   })
 
   it('returns error without advancing watermark when listSaleItems throws', async () => {

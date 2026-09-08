@@ -116,6 +116,18 @@ export class CdrVisit {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 
+  /** Last CSV-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'csv_source_updated_at' })
+  csvSourceUpdatedAt!: Date | null
+
+  /** Last API-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'api_source_updated_at' })
+  apiSourceUpdatedAt!: Date | null
+
+  /** Stamp of the write that last set shared columns. Not `max()` of the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'shared_fields_source_updated_at' })
+  sharedFieldsSourceUpdatedAt!: Date | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

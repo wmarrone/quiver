@@ -48,6 +48,7 @@ function patientPayload(id: number) {
     last_name: `Family${id}`,
     practice: { id: 42 },
     is_active: true,
+    updated_at: '2026-06-01T12:00:00.000Z',
   }
 }
 
@@ -68,6 +69,71 @@ describe('nested patient policy harvest', () => {
 
   it('keeps the practice-wide insurance-policy list off', () => {
     expect(USE_PRACTICE_WIDE_INSURANCE_POLICY_LIST).toBe(false)
+  })
+
+  it('appointment-style { id, name } embed without updated_at skips the policy and does not throw', async () => {
+    vi.mocked(upsertCdrSourceCapture).mockResolvedValue({ captureId: '2', wasNew: true })
+    const policySave = vi.fn()
+    const patientSave = vi.fn()
+    const manager = {
+      getRepository: (entity: unknown) => {
+        if (entity === CdrPatient) {
+          return {
+            findOne: vi.fn().mockResolvedValue(null),
+            create: (row: object) => row,
+            save: patientSave,
+          }
+        }
+        if (entity === CdrPatientPolicy) {
+          return {
+            findOne: vi.fn().mockResolvedValue(null),
+            create: (row: object) => row,
+            save: policySave,
+          }
+        }
+        return { findOne: vi.fn(), create: (row: object) => row, save: vi.fn() }
+      },
+    }
+    const ds = {
+      transaction: async (fn: (m: typeof manager) => Promise<unknown>) => fn(manager),
+      getRepository: () => ({ update: vi.fn() }),
+    } as unknown as DataSource
+
+    const client = {
+      listInsurancePolicies: async function* () {
+        yield {
+          id: 10,
+          patient: { id: 501, name: 'Ada Lovelace' },
+          plan_name: 'Plan',
+          is_active: true,
+          practice: { id: 42 },
+        }
+      },
+    } as unknown as SunoClient
+
+    const service = new CdrHarvestService({
+      dataSource: ds,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+    const counts = emptyKindCounts()
+
+    await expect(
+      (
+        service as unknown as {
+          harvestPoliciesForPatient: (...args: unknown[]) => Promise<boolean>
+        }
+      ).harvestPoliciesForPatient(
+        { id: 10, ehrSystem: 1, ehrPracticeId: '42' } as Org,
+        { id: '1', actorUserId: 5 } as CdrIngestionRun,
+        client,
+        counts,
+        '501',
+      ),
+    ).resolves.toBe(true)
+
+    expect(policySave).not.toHaveBeenCalled()
+    expect(patientSave).not.toHaveBeenCalled()
   })
 
   it('fetches policies per yielded patient even when the capture hash is unchanged', async () => {

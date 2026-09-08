@@ -2,7 +2,7 @@
 
 Operator runbook for per-practice Suno API credentials, on-demand sync, and reviewing synced patients.
 
-> **Current vs target.** Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Those files are **not imported** into CDR yet — patients, visits, and billing still come from the Partner API. **Bring current**, attended Full resync, and Hydrate metadata below remain the live buttons. After later phases import the files, **Bring current** is removed (not renamed) and replaced by Hydrate metadata / Import pending files now / Refresh API data plus a confirmed break-glass full harvest. Day 0 after the feed is still configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Current vs target.** Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Those files are **not imported** into CDR yet — patients, visits, and billing still come from the Partner API. Harvest of the dual-written three (patient, visit, line item) and UI-report line items now **timestamp-merge** rather than last-writer-wins. **Bring current**, attended Full resync, and Hydrate metadata below remain the live buttons. After later phases import the files, **Bring current** is removed (not renamed) and replaced by Hydrate metadata / Import pending files now / Refresh API data plus a confirmed break-glass full harvest. Day 0 after the feed is still configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 ## Prerequisites
 

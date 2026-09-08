@@ -8,6 +8,8 @@
 
 **Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice` via Line Items CSV; `cdr_line_item` via CSV **and** `/v1/sale-items/` API harvest).
 
+**Phase 4 (live):** harvest of patient, visit, and line item, and the UI-report line-item writer, use equal-trust timestamp merge (`mergeEqualTrust`) instead of last-writer-wins. Bring current **stays** until Phase 8. The nightly feed is still not applied.
+
 **Billing:** Invoices still arrive via Line Items CSV (`batch_file`). Line items can also be harvested incrementally from **`GET /v1/sale-items/`** during **Bring current** / **Full resync**, but only attach to invoices already in CDR (see [§ Sale items — API harvest](#sale-items--api-harvest)). See [§ Outstanding API billing gaps](#outstanding-api-billing-gaps).
 
 Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).

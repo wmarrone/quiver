@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { parseEhrCreatedAt, parseEhrUpdatedAt } from '../sunoEhrTimestamps'
+import {
+  applyFeedEhrTimestamps,
+  parseEhrCreatedAt,
+  parseEhrUpdatedAt,
+  parseFeedEhrCreatedAt,
+  parseFeedEhrUpdatedAt,
+  parseNaiveUtcDateTime,
+} from '../sunoEhrTimestamps'
 import { hashSunoPatientV1Payload } from '../sunoPatientHashRecipe'
 
 describe('parseEhrCreatedAt', () => {
@@ -27,6 +34,46 @@ describe('parseEhrUpdatedAt', () => {
   it('reads updated_at', () => {
     const d = parseEhrUpdatedAt({ updated_at: '2026-04-01T12:00:00.000Z' })
     expect(d?.toISOString()).toBe('2026-04-01T12:00:00.000Z')
+  })
+})
+
+describe('parseNaiveUtcDateTime', () => {
+  it('treats a naive CSV datetime as UTC, not host local', () => {
+    const d = parseNaiveUtcDateTime('2026-09-08 04:01:51')
+    expect(d?.toISOString()).toBe('2026-09-08T04:01:51.000Z')
+  })
+
+  it('keeps an explicit Z instant', () => {
+    expect(parseNaiveUtcDateTime('2026-09-08T04:01:51.000Z')?.toISOString()).toBe(
+      '2026-09-08T04:01:51.000Z',
+    )
+  })
+})
+
+describe('feed timestamp aliases', () => {
+  it('parses patient_updated_at as naive UTC', () => {
+    expect(parseFeedEhrUpdatedAt({ patient_updated_at: '2026-09-08 04:01:51' })?.toISOString()).toBe(
+      '2026-09-08T04:01:51.000Z',
+    )
+  })
+
+  it('parses appointment_created_at as naive UTC', () => {
+    expect(
+      parseFeedEhrCreatedAt({ appointment_created_at: '2026-09-08 04:01:51' })?.toISOString(),
+    ).toBe('2026-09-08T04:01:51.000Z')
+  })
+
+  it('applyFeedEhrTimestamps writes both instants', () => {
+    const out: { ehrCreatedAt?: Date | null; ehrUpdatedAt?: Date | null } = {}
+    applyFeedEhrTimestamps(
+      {
+        sale_item_created_at: '2026-09-08 04:01:51',
+        sale_item_updated_at: '2026-09-08 05:00:00',
+      },
+      out,
+    )
+    expect(out.ehrCreatedAt?.toISOString()).toBe('2026-09-08T04:01:51.000Z')
+    expect(out.ehrUpdatedAt?.toISOString()).toBe('2026-09-08T05:00:00.000Z')
   })
 })
 

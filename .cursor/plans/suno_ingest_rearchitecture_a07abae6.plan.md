@@ -637,6 +637,8 @@ Operator documentation is **not** deferred to the end, and it is also **not writ
 
 ### Phase 4 — Dependency graph, gate, and precedence framework
 
+**Shipped (implementation).** Child: [phase_4_graph_merge_8ef2b18e.plan.md](./phase_4_graph_merge_8ef2b18e.plan.md). Do not rewrite this design gist. Sale-item harvest is on the helper here — Phase 7 must not rebuild it.
+
 - **Goal.** Build the framework importers plug into, before anything is written against it — **and migrate the existing API writers onto it in the same phase.**
 - **Assumes.** Identity equality and record-stamp timestamps are confirmed (§0). Specify timestamp **rendering** (normalize on read in `sunoEhrTimestamps.ts`); do not wait on a vendor email. This phase is **not** blocked on Phase 0.
 - **Delivers.** Declarative graph module with hard and soft edges; topological order replacing `HARVEST_ORDER`; apply-versus-consume and per-row deferral semantics (§5); the gate expressed as an edge; the cross-night window ordering rule; the field ownership map; the three precedence columns on the three dual-written tables; one shared merge helper; **patient, visit, and line-item harvest in [`CdrHarvestService`](apps/api/src/services/cdr/CdrHarvestService.ts) switched off `Object.assign` and onto that helper**; tests for acyclicity, edge satisfaction, replay-is-a-no-op, and the API path not clearing CSV-owned fields.
@@ -685,7 +687,7 @@ Operator documentation is **not** deferred to the end, and it is also **not writ
 - **Goal.** Unwatermarked / full-history API walks leave the happy path. Watermarked incremental of patient, appointment, and line-item **stays**.
 - **Assumes.** Phase 5 — the patient gate is open.
 - **Delivers.** Watermark-init-on-gate-open for the dual-written three (null watermark ≠ scheduled incremental); unwatermarked full walk behind confirmation; `pending_full_resync_at` redefined in place to metadata plus watermarked residual; practice-wide policy list re-enabled with the `patient_policy.updatedThrough` reset trap handled; `has_noah_data=true` narrowing plus the stats-array cap; payer split columns on `cdr_line_item`; 503 handled by narrowing the window instead of retrying. Incremental patient / appointment / line-item harvest remains on the tick.
-- **Out of scope.** Removing those three kinds from the scheduled tick. Chart notes. The NOAH source-rank fix, which **shipped in Phase 1b** and must not be rebuilt here. Any further optimization of the Suno NOAH walk — it is a bridge to Phase H (§11.1), and the 3.2x completeness gap is not a performance problem.
+- **Out of scope.** Removing those three kinds from the scheduled tick. Chart notes. The NOAH source-rank fix, which **shipped in Phase 1b** and must not be rebuilt here. Sale-item harvest is already on the merge helper (Phase 4) — do not rebuild it here. Any further optimization of the Suno NOAH walk — it is a bridge to Phase H (§11.1), and the 3.2x completeness gap is not a performance problem.
 - **Risk: a sale-items watermark reset is the candidate to become the *next* long walk.** Incremental `/v1/sale-items/` stays for intra-day freshness **and** payer-split hydration. Incremental watermarks make the steady state fine; a full sweep for a 200k-patient practice — after any watermark reset, or on break-glass — can still be enormous. Size and record that sweep as break-glass risk. Vendor question 7 (those three columns on `line_item.csv`) drops the gap-fill reason only; it does not delete the residual.
 
 ### Phase 8 — Operator surface consolidation

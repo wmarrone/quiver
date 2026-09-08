@@ -93,6 +93,15 @@ import {
   findCdrPrimaryLocationLink,
   pickCdrPrimaryLocationLink,
 } from '../locations/findCdrPrimaryLocationLink'
+import {
+  coerceRecordStamp,
+  harvestRunnerOrder,
+  mergeEqualTrust,
+  metadataHarvestOrder,
+  type DualWrittenEntity,
+  type MergeChannel,
+  type MissingTPolicy,
+} from './ingestGraph'
 
 export type HarvestKind =
   | 'clinic'
@@ -148,24 +157,10 @@ export function patientKindCountsAsSucceeded(nestedPolicyFailures: number): bool
   return nestedPolicyFailures < NESTED_POLICY_FAILURES_FOR_KIND_ERROR
 }
 
-export const METADATA_HARVEST_ORDER = [
-  'clinic',
-  'ehr_user',
-  'appointment_type',
-  'tag',
-  'managed_care_plan',
-  'referral_source',
-] as const satisfies readonly Exclude<HarvestKind, 'noah_clinical'>[]
+export const METADATA_HARVEST_ORDER = metadataHarvestOrder
 
-/** Kinds harvested by **Run sync now** (clinical measures use dedicated sync actions). */
-const HARVEST_ORDER: readonly Exclude<HarvestKind, 'noah_clinical'>[] = [
-  ...METADATA_HARVEST_ORDER,
-  'patient',
-  'patient_policy',
-  'visit',
-  'device',
-  'line_item',
-]
+/** Derived from the ingest graph runner subgraph. `noah_clinical` is a dedicated action. */
+const HARVEST_ORDER: readonly Exclude<HarvestKind, 'noah_clinical'>[] = harvestRunnerOrder
 
 const ALL_KINDS_FOR_SUMMARY: readonly HarvestKind[] = [...HARVEST_ORDER, 'noah_clinical']
 
@@ -1863,6 +1858,7 @@ export class CdrHarvestService {
                 ehrSystem,
                 patientPartial,
                 captureId,
+                { channel: 'api', onMissingT: 'skip' },
               )
               patient = await manager.getRepository(CdrPatient).findOne({
                 where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
@@ -1929,6 +1925,7 @@ export class CdrHarvestService {
                 ehrSystem,
                 patientPartial,
                 captureId,
+                { channel: 'api', onMissingT: 'skip' },
               )
               patient = await manager.getRepository(CdrPatient).findOne({
                 where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
@@ -2048,6 +2045,13 @@ export class CdrHarvestService {
     }
   }
 
+  private dualWrittenEntity(entity: EntityTarget<unknown>): DualWrittenEntity | null {
+    if (entity === CdrPatient) return 'patient'
+    if (entity === CdrVisit) return 'visit'
+    if (entity === CdrLineItem) return 'line_item'
+    return null
+  }
+
   private async upsertFact<T extends ObjectLiteral>(
     manager: DataSource['manager'],
     entity: EntityTarget<T>,
@@ -2055,6 +2059,7 @@ export class CdrHarvestService {
     ehrSystem: number,
     partial: Partial<T> & { ehrId?: string | null },
     captureId: string,
+    options?: { channel?: MergeChannel; onMissingT?: MissingTPolicy },
   ): Promise<{ isNew: boolean; id: string | number | null }> {
     const repo = manager.getRepository(entity)
     let existing: T | null = null
@@ -2062,6 +2067,44 @@ export class CdrHarvestService {
       existing = await repo.findOne({
         where: { orgId, ehrSystem, ehrId: partial.ehrId } as object,
       })
+    }
+
+    const dual = this.dualWrittenEntity(entity)
+    if (dual != null) {
+      const incomingT = coerceRecordStamp((partial as { ehrUpdatedAt?: Date | null }).ehrUpdatedAt)
+      const merged = mergeEqualTrust({
+        entity: dual,
+        existing: existing as Record<string, unknown> | null,
+        incoming: partial as Record<string, unknown>,
+        channel: options?.channel ?? 'api',
+        incomingT,
+        onMissingT: options?.onMissingT,
+      })
+      if (merged.outcome === 'skipped') {
+        const skippedId =
+          existing != null ? (existing as unknown as { id: string | number }).id : null
+        return { isNew: false, id: skippedId }
+      }
+      if (existing != null) {
+        Object.assign(existing, merged.patch, {
+          orgId,
+          ehrSystem,
+          sourceCaptureId: captureId,
+        })
+        const saved = await repo.save(existing)
+        const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
+        return { isNew: false, id: row.id }
+      }
+      const created = repo.create({
+        ...merged.patch,
+        orgId,
+        ehrSystem,
+        ehrId: partial.ehrId,
+        sourceCaptureId: captureId,
+      } as never)
+      const saved = await repo.save(created)
+      const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
+      return { isNew: true, id: row.id }
     }
 
     if (existing != null) {

@@ -89,6 +89,22 @@ export class OrgEhrConnection {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'metadata_hydrated_at' })
   metadataHydratedAt!: Date | null
 
+  /**
+   * File-level patient-csv wait. Set when a feed patient import applied ≥1
+   * patient row. A header-only `ok` drop does not set it. Not “patients exist
+   * in CDR.” Phase 4 adds the column unset; Phase 5 is the setter. Harvest
+   * does not skip policy / device / NOAH / sale-item when this is null.
+   */
+  @Column({
+    type: 'datetime',
+    precision: 3,
+    nullable: true,
+    name: 'patient_csv_imported_at',
+    comment:
+      'Set when a feed patient import applied ≥1 patient row. Header-only ok drop does not set it. File-level wait, not patients exist in CDR.',
+  })
+  patientCsvImportedAt!: Date | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 
