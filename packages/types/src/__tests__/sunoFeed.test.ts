@@ -105,22 +105,22 @@ describe('sunoInboundObjectCreatedPattern', () => {
     expect(tf).toContain('cdr/suno/archive/*')
     expect(tf).toContain('s3:DeleteObject')
     expect(tf).toContain('s3:DeleteObjectVersion')
-    const listStart = tf.indexOf('sid    = "ListInboundPrefix"')
+    const listStart = tf.search(/sid\s*=\s*"ListInboundPrefix"/)
     const listEnd = tf.indexOf('statement {', listStart + 1)
     const listBlock = tf.slice(listStart, listEnd)
     expect(listBlock).toContain('partners/suno/inbound/')
     expect(listBlock).not.toContain('cdr/suno/archive')
     const deleteMarker = tf.slice(
-      tf.indexOf('sid     = "DeleteInboundCurrentMarker"'),
-      tf.indexOf('sid     = "DeleteInboundNonCurrentVersion"'),
+      tf.search(/sid\s*=\s*"DeleteInboundCurrentMarker"/),
+      tf.search(/sid\s*=\s*"DeleteInboundNonCurrentVersion"/),
     )
     expect(deleteMarker).toContain('s3:DeleteObject')
     expect(deleteMarker).toContain('partners/suno/inbound/*')
     expect(deleteMarker).not.toContain('cdr/suno/archive')
     expect(deleteMarker).not.toContain('cdr/suno/split')
     const versionDelete = tf.slice(
-      tf.indexOf('sid     = "DeleteInboundNonCurrentVersion"'),
-      tf.indexOf('sid    = "S3ViaServiceKms"'),
+      tf.search(/sid\s*=\s*"DeleteInboundNonCurrentVersion"/),
+      tf.search(/sid\s*=\s*"S3ViaServiceKms"/),
     )
     expect(versionDelete).toContain('s3:DeleteObjectVersion')
     expect(versionDelete).toContain('partners/suno/inbound/*')
