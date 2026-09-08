@@ -17,6 +17,7 @@ This file is the **source-of-truth** JSON that Terraform/CDK should merge or att
 | Secrets (read)     | `GetSecretValue`                                                             | `session-secret` + `cognito-app-client` only              |
 | SES                | `SendEmail`, `SendRawEmail`                                                  | Identities in the HIPAA-Prod account                     |
 | Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects    |
+| File-relay inbox   | `ListBucket`, `GetBucketLocation` **only**, prefix-conditioned               | `quiver-<env>-file-relay-<account>` on `partners/suno/inbound/` — **no** inbound Get, no KMS, no split/archive/outbound |
 | Central KMS        | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (documents SSE-KMS)                          |
 | App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                          | Per-environment app-fields CMK (org-scoped DB fields)    |
 

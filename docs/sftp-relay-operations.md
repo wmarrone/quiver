@@ -1,6 +1,6 @@
 # SFTP file relay — operations
 
-Passive HIPAA file relay for partner batch exchange (Suno push → Sage pull). Quiver hosts **SFTPGo on Fargate** backed by a **KMS-encrypted S3 bucket**; application code does not process relay files in v1.
+Passive HIPAA file relay for partner batch exchange (Suno push → Sage pull). Quiver hosts **SFTPGo on Fargate** backed by a **KMS-encrypted S3 bucket**. The Suno inbound prefix is processed by a dedicated splitter task (see [Processor (Suno inbound)](#processor-suno-inbound)). Application code never Reads Sage outbound; only the Sage publisher Puts there.
 
 | Item             | Prod value                                                                     |
 | ---------------- | ------------------------------------------------------------------------------ |
@@ -18,7 +18,7 @@ Suno ──SFTP upload──► NLB ──► SFTPGo (Fargate) ──► S3 …/
 Sage ──SFTP download──► NLB ──► SFTPGo (Fargate) ──► S3 …/partners/sage/outbound/
 ```
 
-Each login sees `/` mapped to its own prefix. Sage does not see Suno uploads. A future processor can copy or transform from inbound to outbound; v1 has no copy job.
+Each login sees `/` mapped to its own prefix. Sage does not see Suno uploads. The Suno splitter writes practice-filtered copies under `cdr/suno/split/` and, after an `ok` drop, moves the vendor object to `cdr/suno/archive/` — never back under inbound, and never into Sage outbound. SFTPGo never writes archive; the splitter does. **Phase 2c (built — security review and prod apply pending):** a dedicated publisher — not the splitter — concatenates **allowlisted** practice slices into `partners/sage/outbound/` for Sage/Wipfli. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Terraform: [`infra/modules/sftp_relay/`](../infra/modules/sftp_relay/) wired in [`infra/envs/prod/sftp_relay.tf`](../infra/envs/prod/sftp_relay.tf).
 
@@ -244,6 +244,8 @@ If a user also has `public_keys` configured:
 | NLB              | Fixed hourly cost plus cross-zone data processing (negligible at nightly batch volume)                                                                                           |
 | Config sync      | `initprovider --loaddata-from` on every task start (mode 0) reloads users from the secret                                                                                        |
 
+Archive is not a longer vault: the same bucket-wide 90-day clock applies to `cdr/suno/archive/` and starts at copy time. Do not change lifecycle for this prefix.
+
 ## Audit and logging
 
 | Source                                       | Contents                                                                                                                 |
@@ -258,11 +260,29 @@ Do **not** forward relay file names, payloads, or partner passwords into applica
 
 Password auth on a public `:22` endpoint is a deliberate partner constraint. When Suno or Sage provide egress CIDRs, tighten [`infra/modules/sftp_relay/security_groups.tf`](../infra/modules/sftp_relay/security_groups.tf) NLB ingress from `0.0.0.0/0` to partner ranges via Terraform.
 
-## Future Quiver processing
+## Processor (Suno inbound)
 
-S3 EventBridge notifications are enabled on the relay bucket. v1 still has no processor.
+S3 EventBridge notifications are enabled on the whole relay bucket. The **subscriber rule** matches `Object Created` **only** under `partners/suno/inbound/`. Nested keys under that prefix are valid (observed: `uploads/<kind>/`); kind comes from the basename, not the folder. Live vendor names use spaces for two reports (`line item_report_…`, `hearing aid_report_…`); job-start stamps are per file. A 15-minute catch-up schedule drains anything the event missed (EventBridge tasks that start inside the 90s stability window no-op; catch-up is the reliable drain). Extra splitter tasks that cannot take the single-row lease exit 0. The test environment creates the splitter log group and a quiet CloudWatch alarm (`treat_missing_data = notBreaching`) but has no SFTP module and does not run the splitter.
 
-**Target (not live):** a worker may subscribe to `Object Created` **only** under `partners/suno/inbound/` (the Suno drop). Split outputs land under `cdr/suno/split/` — outside that rule, so our own writes cannot re-trigger the splitter. `partners/sage/outbound/` is never in the rule. Subscribing under `partners/` would fire on the accountant pickup folder. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+| Item | Prod value |
+| ---- | ---------- |
+| Rule prefix | `partners/suno/inbound/` (the only rule source) |
+| Split prefix | `cdr/suno/split/` (same bucket; not a rule source) |
+| Archive prefix | `cdr/suno/archive/` (same bucket; not a rule source; our write after `ok`) |
+| Task family | `quiver-prod-api-suno-split` |
+| Task role | Dedicated (`quiver-prod-suno-split-task`) — inbound `GetObject` / `GetObjectVersion`, inbound `DeleteObject` / `DeleteObjectVersion`, split and archive `PutObject`, central CMK `Decrypt` / `GenerateDataKey` with `kms:ViaService=s3.us-east-2.amazonaws.com` only |
+| Shared API / harvest role | `ListBucket` + `GetBucketLocation` on the relay bucket, conditioned on `partners/suno/inbound/` only. Must **not** gain inbound Get |
+| History | Platform `/admin/suno-inbound`: live Inbox (current objects) above the split log. No CSV download. |
+
+`partners/sage/outbound/` is never in the rule. Writing split or archive outputs back under inbound would re-enter the splitter. List archive with `aws s3 ls s3://<relay>/cdr/suno/archive/`. See [Suno file feed — architecture](./suno-file-feed-architecture.md). **Do not apply the prod Terraform for the splitter or the Sage publisher until the security review gate passes.** After apply, the first splitter catch-up heals every leftover `ok` inbound object into archive. Historical `parked` and terminal `failed` rows stay in the inbox by design — they show on the Inbox section.
+
+**How to read Inbox.** Current objects under `partners/suno/inbound/`. An empty inbox after a good night is expected: `ok` objects were archived. Failed, parked, and incomplete files stay until they succeed or an operator acts. Orphan keys (object, no split-log row) are catch-up lag or a file the job has not accepted. Unset `FILE_RELAY_BUCKET` on the API shows “file relay not configured,” not a fake list from the DB. The split log still renders if the inbox List fails.
+
+**Sage pickup (Phase 2c — built; security review and prod apply pending).** Outbound is the accountant folder. Only the Sage publisher Puts there, and only practices on the Sage-export allowlist, merged per kind. Arrow-owned is not automatic inclusion. Archive and split stay off the Sage SFTP user’s prefix. Identification and fail-closed rules live on the architecture page; do not copy the full vendor dump to Sage. Pickup is a set per night — a `sale_report` may land minutes before `line_item_report`. Operators edit the allowlist on `/admin/suno-inbound`. Local: `pnpm --filter @quiver/api sage-publish:run` with the same `FILE_RELAY_*` as the splitter.
+
+The SFTPGo task role can still `Get` / `Put` / `Delete` the whole relay bucket. Partner isolation is `key_prefix` on the SFTP user (Suno inbound vs Sage outbound), not IAM. Split and archive PHI live under `cdr/suno/split/` and `cdr/suno/archive/`. Practice slices also transit the splitter task’s ephemeral disk (AWS-managed Fargate key, not the central CMK) — that is a security-review checklist item. Confirm live loaddata homes before apply. Revisit prefix-scoping that IAM after a month of real drops — do not tighten it in this pass.
+
+The CloudWatch alarm matches `[suno-split] failed ` (and `count_mismatch`). A drop that stays `incomplete` past the missing-type grace window logs `reason=incomplete_stale` on every catch-up (unbounded — the alarm stays set until the drop is no longer incomplete) so the night is not silent. Terminal failures (`unknown_kind`, `kind_disagreement`, `record_too_large`) skip later catch-ups: delete the `cdr_inbound_drop` row, or have Suno re-upload (new version id), then run `scripts/cd/run-suno-split-task.sh <test|prod> <image-uri>` with `FILE_RELAY_BUCKET` and the dedicated splitter task role. Do not pass `APP_FIELDS_KMS_KEY_ARN`.
 
 ## Troubleshooting
 

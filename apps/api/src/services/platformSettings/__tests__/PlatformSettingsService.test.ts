@@ -100,6 +100,7 @@ describe('PlatformSettingsService', () => {
       autoSyncIntervalMinutes: 240,
       scheduledHarvestMaxConcurrent: 2,
       scheduledHarvestMaxConcurrentHeavy: 1,
+      fileFeedMissingTypeGraceHours: 6,
     })
     expect(effective.sources['suno.apiBaseUrl']).toBe('default')
     expect(effective.sources['suno.pageDelayMs']).toBe('default')
@@ -215,6 +216,7 @@ describe('PlatformSettingsService', () => {
         { settingKey: 'suno.autoSyncIntervalMinutes', valueJson: 120 },
         { settingKey: 'suno.scheduledHarvestMaxConcurrent', valueJson: 2 },
         { settingKey: 'suno.scheduledHarvestMaxConcurrentHeavy', valueJson: 1 },
+        { settingKey: 'suno.fileFeedMissingTypeGraceHours', valueJson: 6 },
       ])
     const svc = new PlatformSettingsService(ds)
     const result = await svc.replaceAll({
@@ -226,6 +228,7 @@ describe('PlatformSettingsService', () => {
         autoSyncIntervalMinutes: 120,
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
     })
     expect(onDelete).toHaveBeenCalled()
@@ -234,6 +237,7 @@ describe('PlatformSettingsService', () => {
     expect(inserted.map((r) => r.settingKey).sort()).toEqual([
       'suno.apiBaseUrl',
       'suno.autoSyncIntervalMinutes',
+      'suno.fileFeedMissingTypeGraceHours',
       'suno.maxRetries',
       'suno.pageDelayMs',
       'suno.rateLimitMaxRetries',
@@ -260,6 +264,7 @@ describe('PlatformSettingsService', () => {
         autoSyncIntervalMinutes: 240,
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })

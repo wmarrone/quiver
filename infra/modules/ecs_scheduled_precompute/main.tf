@@ -27,13 +27,21 @@ resource "aws_ecs_task_definition" "precompute" {
     operating_system_family = "LINUX"
   }
 
+  dynamic "ephemeral_storage" {
+    for_each = var.ephemeral_storage_gib != null ? [var.ephemeral_storage_gib] : []
+    content {
+      size_in_gib = ephemeral_storage.value
+    }
+  }
+
   container_definitions = jsonencode([
     merge(
       {
-        name      = var.container_name
-        image     = local.container_image
-        essential = true
-        command   = var.command
+        name        = var.container_name
+        image       = local.container_image
+        essential   = true
+        command     = var.command
+        stopTimeout = var.stop_timeout
 
         environment = [
           for k, v in var.environment : { name = k, value = v }
@@ -54,6 +62,9 @@ resource "aws_ecs_task_definition" "precompute" {
         secrets = [
           for k, v in var.secret_env_mappings : { name = k, valueFrom = v }
         ]
+      } : {},
+      length(var.container_ulimits) > 0 ? {
+        ulimits = var.container_ulimits
       } : {},
     )
   ])

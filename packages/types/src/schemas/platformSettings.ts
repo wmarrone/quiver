@@ -23,6 +23,7 @@ const sunoSettingsSchema = z
     autoSyncIntervalMinutes: z.number().int().min(15).max(10080),
     scheduledHarvestMaxConcurrent: z.number().int().min(1).max(16),
     scheduledHarvestMaxConcurrentHeavy: z.number().int().min(1).max(16),
+    fileFeedMissingTypeGraceHours: z.number().int().min(1).max(72),
   })
   .strict()
   .refine((s) => s.scheduledHarvestMaxConcurrentHeavy <= s.scheduledHarvestMaxConcurrent, {

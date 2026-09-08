@@ -16,6 +16,7 @@ const defaultMeta = {
     autoSyncIntervalMinutes: 240,
     scheduledHarvestMaxConcurrent: 2,
     scheduledHarvestMaxConcurrentHeavy: 1,
+    fileFeedMissingTypeGraceHours: 6,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
@@ -25,6 +26,7 @@ const defaultMeta = {
     'suno.autoSyncIntervalMinutes': 'default' as const,
     'suno.scheduledHarvestMaxConcurrent': 'default' as const,
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
+    'suno.fileFeedMissingTypeGraceHours': 'default' as const,
   },
 }
 
@@ -112,6 +114,7 @@ describe('platformSettingsInternalController', () => {
             autoSyncIntervalMinutes: 240,
             scheduledHarvestMaxConcurrent: 2,
             scheduledHarvestMaxConcurrentHeavy: 1,
+            fileFeedMissingTypeGraceHours: 6,
           },
         },
         audit,

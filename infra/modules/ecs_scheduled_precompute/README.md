@@ -8,6 +8,7 @@ Manual / CI one-off runs:
 
 - VCP: `scripts/cd/run-precompute-task.sh`
 - CDR harvest: `scripts/cd/run-cdr-harvest-task.sh` (requires `APP_FIELDS_KMS_KEY_ARN`)
+- Suno inbound splitter: `scripts/cd/run-suno-split-task.sh` (requires `FILE_RELAY_BUCKET`; dedicated task role, no app-fields KMS)
 
 Inputs: cluster, API task/execution roles, private subnets, task SG, image,
 DB secret mappings, log group. Toggle with `enabled`.

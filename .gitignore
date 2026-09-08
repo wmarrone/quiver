@@ -152,5 +152,6 @@ build/
 infra/modules/cognito/lambda_dist/
 
 _sandbox/
+_localdata/
 .claude/skills/quiver-requirement/quiver-requirement.skill
 .claude/skills/quiver-import-prep/quiver-import-prep.skill
