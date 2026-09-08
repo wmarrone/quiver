@@ -1,8 +1,9 @@
 # Phase 2c Sage allowlist republish.
-# Security review is a gate before apply: dedicated task role (not the shared
+# Trigger trust is bound (Scheduler SourceAccount / group SourceArn).
+# Prod apply is still a human gate: dedicated task role (not the shared
 # API/harvest role and not the splitter), Get on cdr/suno/split/* only, Put on
 # partners/sage/outbound/* only, central CMK Decrypt/GenerateDataKey with
-# kms:ViaService=s3.<region>. Do not treat this file's existence as the review.
+# kms:ViaService=s3.<region>.
 
 data "aws_iam_policy_document" "sage_publish_task_assume" {
   statement {
@@ -35,9 +36,9 @@ data "aws_iam_policy_document" "sage_publish_task" {
   }
 
   statement {
-    sid     = "PutSageOutbound"
-    effect  = "Allow"
-    actions = ["s3:PutObject"]
+    sid       = "PutSageOutbound"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
     resources = ["${module.sftp_relay.bucket_arn}/partners/sage/outbound/*"]
   }
 
@@ -118,5 +119,26 @@ module "sage_publish" {
 
   schedule_expression = "rate(15 minutes)"
   schedule_timezone   = "UTC"
+  schedule_group_name = "${local.name_prefix}-sage-publish"
   enabled             = true
+}
+
+resource "aws_cloudwatch_metric_alarm" "sage_publish_scheduler_target_errors" {
+  alarm_name          = "${local.name_prefix}-sage-publish-scheduler-target-errors"
+  alarm_description   = "EventBridge Scheduler failed to invoke the Sage publisher (includes IAM trust failures). AWS/Scheduler metrics are dimensioned by ScheduleGroup only."
+  namespace           = "AWS/Scheduler"
+  metric_name         = "TargetErrorCount"
+  statistic           = "Sum"
+  period              = 900
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    ScheduleGroup = module.sage_publish.schedule_group_name
+  }
+
+  alarm_actions = [module.observability.oncall_sns_topic_arn]
+  ok_actions    = [module.observability.oncall_sns_topic_arn]
 }

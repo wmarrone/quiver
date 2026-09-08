@@ -18,7 +18,7 @@ todos:
     content: SHIPPED 2026-08-31 (4f430bb). Architecture-page landing zone (three prefixes, splitter, manifest, gap warning). Implementation of the splitter is Phase 2 code, not this design todo. Do not rewrite from this parent.
     status: completed
   - id: p2c-sage-republish
-    content: "Phase 2c code is built in the child plan phase_2c_sage_inbox_cc0c42e7.plan.md (allowlist, per-kind omit, inbox listing, noDrop-only warning). This parent todo stays pending until security review and prod Terraform apply — that is when operators may treat Sage pickup as Live. Do not implement from this parent."
+    content: Phase 2c code is built in the child plan phase_2c_sage_inbox_cc0c42e7.plan.md (allowlist, per-kind omit, inbox listing, noDrop-only warning). This parent todo stays pending until security review and prod Terraform apply — that is when operators may treat Sage pickup as Live. Do not implement from this parent.
     status: pending
   - id: p3-metadata-design
     content: "Phase 3 SHIPPED — implementation plans phase_3_metadata_harvest_5d4b1a16.plan.md, Phase 3b with it, ehr_lists_browse_3a0fa41f.plan.md. Architecture page (ADR-0007 drop) points at live Hydrate metadata / EHR lists; do not rewrite as if unshipped. Original ask: Architecture doc content for the practice metadata harvest: clinics, staff, appointment types plus the three uncalled endpoints (tags, managed-care-plans, referral-sources), three new reference tables, the attended Hydrate metadata action on connection setup, scheduled refresh before each sync, and its role resolving CSV name strings (provider_full_name, referral_source, managed_care_plan, insurer, tags) to ids."

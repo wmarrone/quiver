@@ -33,6 +33,15 @@ Developer SSO permission sets that create or reveal org-scoped credentials need 
 
 Application code in `@quiver/api` only **documents** this policy; the running task must receive the real IAM role from infrastructure.
 
+## Trigger trust (Scheduler / Events)
+
+Splitter and Sage-publisher *task* permissions live in Terraform (`infra/envs/prod/suno_split.tf`, `sage_publish.tf`), not in this JSON. The **trigger** roles that `RunTask` those jobs are a separate surface:
+
+- EventBridge Scheduler assume: `aws:SourceAccount` plus `aws:SourceArn` on a **schedule group** ARN. AWS rejects a per-schedule SourceArn ([confused deputy prevention](https://docs.aws.amazon.com/scheduler/latest/UserGuide/cross-service-confused-deputy-prevention.html)). New PHI jobs use a dedicated group; harvest and VCP stay on `default`.
+- Suno inbound Object-Created Events assume: `aws:SourceAccount` plus `ArnLike` on that rule ARN only.
+
+Do not weaken prefix S3/KMS on the task roles when tightening trigger trust. Tests: `apps/api/src/__tests__/iam/triggerTrustPolicies.test.ts` and `fileRelayTaskPolicies.test.ts`.
+
 ## Canonical reference
 
 The runtime expectations for this role — region lock, encryption, secrets paths, Cognito and KMS use — are documented in [identity-and-auth-architecture.md](../identity-and-auth-architecture.md) §10.4 (Identity (IAM)) and [secrets-and-encryption.md](../secrets-and-encryption.md). Operator-facing prose lives in [identity-and-auth-operations.md](../identity-and-auth-operations.md) §10.5.

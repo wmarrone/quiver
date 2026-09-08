@@ -19,6 +19,12 @@ variable "schedule_name" {
   default     = null
 }
 
+variable "schedule_group_name" {
+  description = "Opt-in EventBridge Scheduler group. Null keeps the shared default group (live harvest/VCP schedules). New PHI jobs pass a dedicated group so aws:SourceArn can be group-scoped without sharing default."
+  type        = string
+  default     = null
+}
+
 variable "task_family" {
   description = "Override ECS task definition family. Null keeps $${name_prefix}-api-$${job_name}."
   type        = string
@@ -176,9 +182,9 @@ variable "ephemeral_storage_gib" {
 variable "container_ulimits" {
   description = "Container ulimits (e.g. nofile). Empty keeps ECS defaults."
   type = list(object({
-    name       = string
-    softLimit  = number
-    hardLimit  = number
+    name      = string
+    softLimit = number
+    hardLimit = number
   }))
   default = []
 }

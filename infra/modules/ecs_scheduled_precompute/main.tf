@@ -10,6 +10,13 @@ locals {
   scheduler_role    = coalesce(var.scheduler_role_name, "${var.name_prefix}-${var.job_name}-scheduler")
   log_stream_prefix = coalesce(var.log_stream_prefix, var.job_name)
   scheduler_policy  = coalesce(var.scheduler_policy_name, "ecs-run-${var.job_name}")
+  # AWS requires aws:SourceArn on a Scheduler execution role to be a schedule
+  # *group* ARN — never a schedule or name prefix. See:
+  # https://docs.aws.amazon.com/scheduler/latest/UserGuide/cross-service-confused-deputy-prevention.html
+  schedule_group_arn = coalesce(
+    try(aws_scheduler_schedule_group.this[0].arn, null),
+    "arn:aws:scheduler:${var.aws_region}:${var.aws_account_id}:schedule-group/default",
+  )
 }
 
 resource "aws_ecs_task_definition" "precompute" {
@@ -74,6 +81,11 @@ resource "aws_ecs_task_definition" "precompute" {
   }
 }
 
+resource "aws_scheduler_schedule_group" "this" {
+  count = var.schedule_group_name != null ? 1 : 0
+  name  = var.schedule_group_name
+}
+
 data "aws_iam_policy_document" "scheduler_assume" {
   statement {
     effect  = "Allow"
@@ -81,6 +93,16 @@ data "aws_iam_policy_document" "scheduler_assume" {
     principals {
       type        = "Service"
       identifiers = ["scheduler.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [var.aws_account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [local.schedule_group_arn]
     }
   }
 }
@@ -133,7 +155,7 @@ resource "aws_iam_role_policy" "scheduler_run_task" {
 
 resource "aws_scheduler_schedule" "precompute" {
   name                         = local.schedule_name
-  group_name                   = "default"
+  group_name                   = var.schedule_group_name != null ? aws_scheduler_schedule_group.this[0].name : "default"
   description                  = var.schedule_description
   schedule_expression          = var.schedule_expression
   schedule_expression_timezone = var.schedule_timezone

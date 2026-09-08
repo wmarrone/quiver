@@ -11,7 +11,11 @@ Manual / CI one-off runs:
 - Suno inbound splitter: `scripts/cd/run-suno-split-task.sh` (requires `FILE_RELAY_BUCKET`; dedicated task role, no app-fields KMS)
 
 Inputs: cluster, API task/execution roles, private subnets, task SG, image,
-DB secret mappings, log group. Toggle with `enabled`.
+DB secret mappings, log group. Toggle with `enabled`. Pass `schedule_group_name`
+for a dedicated Scheduler group (new PHI jobs); omit it to stay on `default`
+so live harvest/VCP schedules are not replaced. The scheduler assume role
+requires `aws:SourceAccount` and `aws:SourceArn` on a **schedule group** —
+AWS rejects a per-schedule SourceArn.
 
 VCP callers must pass historical `task_family` / `scheduler_policy_name` so
 Terraform does not replace the live schedule.
