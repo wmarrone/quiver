@@ -54,4 +54,5 @@ Shape A (dispatcher `RunTask` per due practice) is declined. The harvest task ro
 ## Related
 
 - [ADR-0001](./0001-in-process-cdr-ingest-execution.md) — attended in-process; unattended Fargate (remaining clauses)
+- [ADR-0007](./0007-suno-ingest-channels.md) — nightly feed is bulk; two precedence regimes; full walk is break-glass
 - [Engineering standards](../dev/engineering-standards.md) R0.1 / R0.5

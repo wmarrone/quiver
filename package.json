@@ -25,7 +25,9 @@
     "dbup": "pnpm --filter @quiver/api migration:run",
     "updocs": "pnpm --filter @quiver/api docs:sync",
     "import-schemas:sync": "pnpm --filter @quiver/api exec tsx scripts/generateImportSchemas.ts",
-    "vcp:nightly": "pnpm --filter @quiver/api precompute:run"
+    "vcp:nightly": "pnpm --filter @quiver/api precompute:run",
+    "suno:split": "pnpm --filter @quiver/api suno-split:run",
+    "sage:publish": "pnpm --filter @quiver/api sage-publish:run"
   },
   "devDependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.750.0",

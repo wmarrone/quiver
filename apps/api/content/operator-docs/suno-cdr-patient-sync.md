@@ -4,6 +4,8 @@
 
 ## Scope
 
+> **Target (not live).** HTTP remains the live roster source. The target bulk path is the nightly SFTP feed; watermarked incremental of patient, appointment, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). Tables below still describe live harvest.
+
 **Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice` via Line Items CSV; `cdr_line_item` via CSV **and** `/v1/sale-items/` API harvest).
 
 **Billing:** Invoices still arrive via Line Items CSV (`batch_file`). Line items can also be harvested incrementally from **`GET /v1/sale-items/`** during **Bring current** / **Full resync**, but only attach to invoices already in CDR (see [§ Sale items — API harvest](#sale-items--api-harvest)). See [§ Outstanding API billing gaps](#outstanding-api-billing-gaps).
@@ -168,6 +170,8 @@ Suno `/v1/appointments/` supports two query modes:
 
 ### Incremental sync (Bring current)
 
+> **Target (not live).** This button stays until Phase 8. Once bulk is files, **Bring current** cannot bring a practice current — it is watermarked residual, not a roster walk. See [Suno file feed — architecture](./suno-file-feed-architecture.md). The table below is the live button.
+
 **Bring current** (`POST …/ehr-connection/sync` with `{ mode: "incremental" }`, default) pulls only records changed since the last successful run per kind:
 
 | Kind           | Suno endpoint             | Watermark key                                             |
@@ -199,6 +203,8 @@ The former `forwardThroughMoment` forward catch-up cursor is **superseded** by t
 Per-window results appear in `cdr_ingestion_run.errors_summary.appointment_windows[]`. A failed window does not advance its cursor.
 
 ## Sale items — API harvest
+
+> **Target (not live).** Live is attach-only during **Bring current**. Target is watermarked incremental (intra-day freshness plus payer split). A full sweep after a watermark reset is break-glass. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Suno `GET /v1/sale-items/` requires **`after_service_date`** and **`before_service_date`** (max 365-day span, filters on `service_date`). It also supports **`updated_at__gte`** + **`ordering=updated_at`** (confirmed in testing).
 
@@ -274,6 +280,8 @@ Full list: [clinical-data-repository-architecture.md § Billing CSV limitations]
 One capture per row (`ehr_record_kind = payment`). `ehr_id` = `Charge ID` when present, else synthetic `{invoiceNo}:{occurrenceKey}`.
 
 ## Billing — future API harvest
+
+> **Target (not live).** `sale.csv`, `payment.csv`, `refund.csv`, and `adjustment.csv` replace “when Suno ships sales/payments endpoints.” UI-report Line Items / Payments CSV stays break-glass. The checklist below remains the live Partner-API gap list. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 **Vendor ask checklist:**
 

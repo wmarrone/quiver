@@ -10,6 +10,8 @@ This guide explains **what** the CDR stores, **who** may have clinical data, and
 
 **V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest** _or_ **NOAH KB XML batch import**; **billing (invoices + line items) via Line Items CSV upload** (`batch_file`). See [noah-kb-export-import.md](./noah-kb-export-import.md) for KB file import.
 
+> **Target (not live).** Billing still arrives today via the Line Items / Payments UI-report uploads. The target bulk path is the nightly SFTP feed (`sale`, `line_item`, `payment`, `refund`, `adjustment`); those UI-report exports stay break-glass. Patients, appointments, and line items become file-plus-watermarked-API, not HTTP-only. The glossary below is the live model. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+
 Two structural notes that often come up in scoping:
 
 - **Clinics land on the same `location` table everyone else uses.** Suno-harvested clinics attach through `location_ehr_link` (`ehr_system` / `ehr_id` on the link, not on `location`). Manually created Locations have no link until an EHR clinic is mapped. There is no separate `cdr_clinic` table. See [IWMS operations §1a](iwms-operations-and-portfolio-scoping.md#1a-location-vs-ehr-clinic).
