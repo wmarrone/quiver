@@ -111,7 +111,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     field: 'fileFeedMissingTypeGraceHours',
     label: 'File-feed missing-type grace (hours)',
     helpText:
-      'Hours after the expected 02:00 UTC nightly job before a missing report type is a warning. Refund and adjustment stay warnings until Suno answers the zero-row question.',
+      'Hours after the expected 02:00 UTC nightly job before a missing report type is a warning. A header-only file counts as present; a missing kind after grace is still a warning.',
     valueKind: 'number',
     defaultValue: 6,
     envVar: 'SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS',

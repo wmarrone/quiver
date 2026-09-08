@@ -17,6 +17,8 @@ describe('createCdrInboundDropService', () => {
       practiceCount: 2,
       status: 'ok',
       failureReason: null,
+      headerLine: 'practice_id,patient_id',
+      headerNewline: '\n',
       receivedAt: new Date('2026-09-02T02:10:00Z'),
       splitFinishedAt: new Date('2026-09-02T02:11:00Z'),
       files: [
@@ -60,5 +62,8 @@ describe('createCdrInboundDropService', () => {
     expect(res.drops[0]!.files.map((f) => f.sunoPracticeId)).toEqual(['1333', '2001'])
     expect((res as unknown as { files?: unknown }).files).toBeUndefined()
     expect(res.drops[0]!.countMismatch).toBe(false)
+    expect(
+      (res.drops[0] as unknown as { headerLine?: unknown }).headerLine,
+    ).toBeUndefined()
   })
 })

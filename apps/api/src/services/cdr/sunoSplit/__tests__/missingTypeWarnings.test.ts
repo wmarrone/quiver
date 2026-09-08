@@ -17,7 +17,7 @@ describe('computeMissingTypeWarnings', () => {
     expect(warnings.find((w) => w.nightKey === '2026-09-02')).toBeUndefined()
   })
 
-  it('does not warn after grace when some kinds arrived and others did not (omit-if-empty)', () => {
+  it('warns the other seven after grace when only patient arrived (omit disproved)', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [
         {
@@ -29,10 +29,20 @@ describe('computeMissingTypeWarnings', () => {
       now: new Date('2026-09-02T08:00:00Z'),
       graceHours: 6,
     })
-    expect(warnings.find((w) => w.nightKey === '2026-09-02')).toBeUndefined()
+    const night = warnings.find((w) => w.nightKey === '2026-09-02')
+    expect(night?.noDrop).toBe(false)
+    expect(night?.missingKinds).toEqual([
+      'appointment',
+      'sale',
+      'line_item',
+      'payment',
+      'refund',
+      'adjustment',
+      'hearing_aid',
+    ])
   })
 
-  it('does not warn when a late kind arrives before read time after grace', () => {
+  it('counts a late kind as present so that kind is not listed', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [
         {
@@ -44,7 +54,9 @@ describe('computeMissingTypeWarnings', () => {
       now: new Date('2026-09-02T08:00:00Z'),
       graceHours: 6,
     })
-    expect(warnings.filter((w) => w.nightKey === '2026-09-02')).toEqual([])
+    const night = warnings.find((w) => w.nightKey === '2026-09-02')
+    expect(night?.noDrop).toBe(false)
+    expect(night?.missingKinds).not.toContain('patient')
   })
 
   it('does not warn for a historical night outside today and yesterday', () => {
@@ -62,7 +74,7 @@ describe('computeMissingTypeWarnings', () => {
     expect(warnings.find((w) => w.nightKey === '2026-08-01')).toBeUndefined()
   })
 
-  it('does not warn when only a non-patient kind arrived after grace', () => {
+  it('warns the other seven after grace when only appointment arrived', () => {
     const warnings = computeMissingTypeWarnings({
       drops: [
         {
@@ -74,7 +86,17 @@ describe('computeMissingTypeWarnings', () => {
       now: new Date('2026-09-02T08:00:00Z'),
       graceHours: 6,
     })
-    expect(warnings.find((w) => w.nightKey === '2026-09-02')).toBeUndefined()
+    const night = warnings.find((w) => w.nightKey === '2026-09-02')
+    expect(night?.noDrop).toBe(false)
+    expect(night?.missingKinds).toEqual([
+      'patient',
+      'sale',
+      'line_item',
+      'payment',
+      'refund',
+      'adjustment',
+      'hearing_aid',
+    ])
   })
 
   it('night-keys leftover MM_DD_YYYY and new YYYY_MM_DD stamps onto the same night', () => {
@@ -94,7 +116,33 @@ describe('computeMissingTypeWarnings', () => {
       now: new Date('2026-09-04T08:00:00Z'),
       graceHours: 6,
     })
-    expect(warnings.find((w) => w.nightKey === '2026-09-04')).toBeUndefined()
+    const night = warnings.find((w) => w.nightKey === '2026-09-04')
+    expect(night?.noDrop).toBe(false)
+    expect(night?.missingKinds).toEqual([
+      'appointment',
+      'sale',
+      'payment',
+      'refund',
+      'adjustment',
+      'hearing_aid',
+    ])
+  })
+
+  it('does not list a kind that has a header-only-equivalent ok drop', () => {
+    const warnings = computeMissingTypeWarnings({
+      drops: [
+        {
+          deliveryId: '09_02_2026_02_00_00',
+          receivedAt: new Date('2026-09-02T02:05:00Z'),
+          kind: 'refund',
+        },
+      ],
+      now: new Date('2026-09-02T08:00:00Z'),
+      graceHours: 6,
+    })
+    const night = warnings.find((w) => w.nightKey === '2026-09-02')
+    expect(night?.noDrop).toBe(false)
+    expect(night?.missingKinds).not.toContain('refund')
   })
 
   it('warns noDrop after grace when nothing arrived', () => {

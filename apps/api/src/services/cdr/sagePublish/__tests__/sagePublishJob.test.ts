@@ -1,12 +1,17 @@
 import { Readable } from 'node:stream'
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
+import type { DataSource } from 'typeorm'
 import {
   EHR_SYSTEM_BY_KEY,
   SAGE_OUTBOUND_PREFIX,
   SUNO_ARCHIVE_PREFIX,
   sageOutboundS3Key,
 } from '@quiver/types'
+import { CdrInboundDrop } from '../../../../entities/CdrInboundDrop'
+import { Org } from '../../../../entities/Org'
+import { SageExportAllowlistEntry } from '../../../../entities/SageExportAllowlistEntry'
+import { SageExportPublish } from '../../../../entities/SageExportPublish'
 import {
   assertSplitGetKey,
   concatPracticeSlices,
@@ -17,15 +22,24 @@ import {
   includedSlicesFromOkDrops,
   publishablePracticeIdsFromListed,
   receivedAtInListWindow,
+  sagePublishFingerprint,
   sourceSetFingerprint,
+  type OkDropForPublish,
 } from '../sagePublishInclusion'
-import { groupSlices, publishNightKind } from '../sagePublishJob'
+import { groupSlices, publishNightKind, runSagePublishJob } from '../sagePublishJob'
 import type { SunoSplitObjectStore } from '../../sunoSplit/sunoSplitPorts'
 
-function csvStore(files: Record<string, string>): SunoSplitObjectStore {
+type TrackedStore = SunoSplitObjectStore & {
+  puts: Array<{ key: string; body: string }>
+  gets: string[]
+}
+
+function csvStore(files: Record<string, string>): TrackedStore {
   const puts: Array<{ key: string; body: string }> = []
+  const gets: string[] = []
   return {
     async getObjectStreamByKey(key: string) {
+      gets.push(key)
       const body = files[key]
       if (body == null) {
         const err = new Error('missing')
@@ -42,7 +56,8 @@ function csvStore(files: Record<string, string>): SunoSplitObjectStore {
       puts.push({ key, body: Buffer.concat(chunks).toString('utf8') })
     },
     puts,
-  } as unknown as SunoSplitObjectStore & { puts: Array<{ key: string; body: string }> }
+    gets,
+  } as unknown as TrackedStore
 }
 
 const header = 'practice_id,sale_id'
@@ -331,7 +346,7 @@ describe('sage publish decisions', () => {
     expect(slices).toEqual([])
   })
 
-  it('groups slices per night and kind so a missing kind is omit', () => {
+  it('groups slices per night and kind so a missing kind is skip', () => {
     const grouped = groupSlices([
       {
         sunoPracticeId: '1333',
@@ -342,5 +357,268 @@ describe('sage publish decisions', () => {
     ])
     expect(grouped.get('2026-09-02')?.get('sale')).toHaveLength(1)
     expect(grouped.get('2026-09-02')?.get('line_item')).toBeUndefined()
+  })
+
+  it('hashes header+terminator for an empty slice set and never sha256 of empty keys', () => {
+    const emptyKeys = sourceSetFingerprint([])
+    const headerOnly = sagePublishFingerprint({
+      splitKeys: [],
+      headerLine: header,
+      headerNewline: '\r\n',
+    })
+    expect(headerOnly).not.toBeNull()
+    expect(headerOnly).not.toBe(emptyKeys)
+    expect(
+      sagePublishFingerprint({
+        splitKeys: ['cdr/suno/split/1333/sale/a.csv'],
+        headerLine: header,
+        headerNewline: '\r\n',
+      }),
+    ).toBe(sourceSetFingerprint(['cdr/suno/split/1333/sale/a.csv']))
+    expect(
+      sagePublishFingerprint({ splitKeys: [], headerLine: null, headerNewline: '\n' }),
+    ).toBeNull()
+  })
+
+  it('Puts a header-only receipt without Get when slices are empty and the header is stored', async () => {
+    const store = csvStore({
+      'cdr/suno/split/9999/sale/ba.csv': `${header}\n9999,secret\n`,
+    })
+    const outcome = await publishNightKind({
+      store,
+      slices: [],
+      nightKey: '2026-09-08',
+      kind: 'sale',
+      previousFingerprint: null,
+      headerLine: header,
+      headerNewline: '\r\n',
+    })
+    expect(outcome.action).toBe('put')
+    expect(outcome.rowCount).toBe(0)
+    expect(store.puts).toEqual([
+      {
+        key: sageOutboundS3Key({ kind: 'sale', nightKey: '2026-09-08' }),
+        body: `${header}\r\n`,
+      },
+    ])
+    expect(store.gets).toEqual([])
+  })
+
+  it('skips a header-only night when header_line is still NULL (legacy ok drop)', async () => {
+    const store = csvStore({})
+    const outcome = await publishNightKind({
+      store,
+      slices: [],
+      nightKey: '2026-09-08',
+      kind: 'refund',
+      previousFingerprint: null,
+      headerLine: null,
+      headerNewline: null,
+    })
+    expect(outcome.action).toBe('skipped_empty')
+    expect(store.puts).toHaveLength(0)
+  })
+
+  it('overwrites a header-only receipt when allowlisted slices arrive later', async () => {
+    const store = csvStore({
+      'cdr/suno/split/1333/sale/a.csv': sale1333,
+    })
+    const previous = sagePublishFingerprint({
+      splitKeys: [],
+      headerLine: header,
+      headerNewline: '\n',
+    })
+    const outcome = await publishNightKind({
+      store,
+      slices: [
+        {
+          sunoPracticeId: '1333',
+          splitS3Key: 'cdr/suno/split/1333/sale/a.csv',
+          nightKey: '2026-09-02',
+          kind: 'sale',
+        },
+      ],
+      nightKey: '2026-09-02',
+      kind: 'sale',
+      previousFingerprint: previous,
+      headerLine: header,
+      headerNewline: '\n',
+    })
+    expect(outcome.action).toBe('put')
+    expect(store.puts[0]?.body).toContain('1333,s1')
+  })
+})
+
+const sunoCode = EHR_SYSTEM_BY_KEY.get('suno')!.code
+
+function jobDataSource(opts: {
+  allowlistOrgIds: number[]
+  orgs: Array<{ id: number; ehrSystem: number | null; ehrPracticeId: string | null }>
+  drops: OkDropForPublish[]
+  lastFingerprint?: string | null
+  saves: unknown[]
+}): DataSource {
+  return {
+    getRepository(entity: unknown) {
+      const name =
+        typeof entity === 'function'
+          ? entity.name
+          : entity != null && typeof entity === 'object' && 'name' in entity
+            ? String((entity as { name: unknown }).name)
+            : String(entity)
+      if (name === SageExportAllowlistEntry.name) {
+        return {
+          find: async () => opts.allowlistOrgIds.map((orgId) => ({ orgId, deletedAt: null })),
+        }
+      }
+      if (name === Org.name) {
+        return {
+          find: async (q?: { where?: unknown }) => {
+            const where = q?.where
+            if (Array.isArray(where)) {
+              const ids = where.map((w: { id: number }) => w.id)
+              return opts.orgs.filter((o) => ids.includes(o.id))
+            }
+            if (where != null && typeof where === 'object' && 'ehrSystem' in where) {
+              return opts.orgs.filter(
+                (o) => o.ehrSystem === (where as { ehrSystem: number }).ehrSystem,
+              )
+            }
+            return opts.orgs
+          },
+        }
+      }
+      if (name === CdrInboundDrop.name) {
+        return {
+          find: async () => opts.drops,
+        }
+      }
+      if (name === SageExportPublish.name) {
+        return {
+          findOne: async () =>
+            opts.lastFingerprint != null ? { sourceFingerprint: opts.lastFingerprint } : null,
+          create: (row: unknown) => row,
+          save: async (row: unknown) => {
+            opts.saves.push(row)
+            return row
+          },
+        }
+      }
+      throw new Error(`unexpected repo ${name}`)
+    },
+  } as unknown as DataSource
+}
+
+describe('runSagePublishJob', () => {
+  const now = new Date('2026-09-08T12:00:00Z')
+  const headerOnlySale: OkDropForPublish = {
+    id: 8,
+    kind: 'sale',
+    deliveryId: '2026_09_08_04_01_50',
+    receivedAt: new Date('2026-09-08T04:02:00Z'),
+    headerLine: header,
+    headerNewline: '\r\n',
+    files: [
+      {
+        status: 'ok',
+        kind: 'sale',
+        sunoPracticeId: '9999',
+        splitS3Key: 'cdr/suno/split/9999/sale/ba.csv',
+      },
+    ],
+  }
+
+  it('Puts a header-only sale night with zero included slices when the allowlist is non-empty', async () => {
+    const store = csvStore({
+      'cdr/suno/split/9999/sale/ba.csv': `${header}\n9999,secret\n`,
+    })
+    const saves: unknown[] = []
+    const result = await runSagePublishJob({
+      dataSource: jobDataSource({
+        allowlistOrgIds: [1],
+        orgs: [{ id: 1, ehrSystem: sunoCode, ehrPracticeId: '1333' }],
+        drops: [headerOnlySale],
+        saves,
+      }),
+      store,
+      now,
+    })
+    const sale = result.outcomes.find((o) => o.kind === 'sale')
+    expect(sale?.action).toBe('put')
+    expect(store.puts).toHaveLength(1)
+    expect(store.puts[0]?.body).toBe(`${header}\r\n`)
+    expect(store.gets).toEqual([])
+    expect(store.gets).not.toContain('cdr/suno/split/9999/sale/ba.csv')
+    expect(saves).toHaveLength(1)
+  })
+
+  it('Puts nothing when the allowlist is empty even with ok header-only drops', async () => {
+    const store = csvStore({})
+    const result = await runSagePublishJob({
+      dataSource: jobDataSource({
+        allowlistOrgIds: [],
+        orgs: [{ id: 1, ehrSystem: sunoCode, ehrPracticeId: '1333' }],
+        drops: [headerOnlySale],
+        saves: [],
+      }),
+      store,
+      now,
+    })
+    expect(result.outcomes).toEqual([])
+    expect(store.puts).toHaveLength(0)
+  })
+
+  it('does not Put line_item when that kind has no ok drop', async () => {
+    const store = csvStore({})
+    const result = await runSagePublishJob({
+      dataSource: jobDataSource({
+        allowlistOrgIds: [1],
+        orgs: [{ id: 1, ehrSystem: sunoCode, ehrPracticeId: '1333' }],
+        drops: [headerOnlySale],
+        saves: [],
+      }),
+      store,
+      now,
+    })
+    const line = result.outcomes.find((o) => o.kind === 'line_item')
+    expect(line?.action).toBe('skipped_empty')
+    expect(store.puts.every((p) => !p.key.includes('line_item'))).toBe(true)
+  })
+
+  it('still concatenates a sale night that has allowlisted slices', async () => {
+    const store = csvStore({
+      'cdr/suno/split/1333/sale/a.csv': sale1333,
+    })
+    const result = await runSagePublishJob({
+      dataSource: jobDataSource({
+        allowlistOrgIds: [1],
+        orgs: [{ id: 1, ehrSystem: sunoCode, ehrPracticeId: '1333' }],
+        drops: [
+          {
+            id: 2,
+            kind: 'sale',
+            deliveryId: '2026_09_02_02_00_00',
+            receivedAt: new Date('2026-09-02T02:10:00Z'),
+            headerLine: header,
+            headerNewline: '\n',
+            files: [
+              {
+                status: 'ok',
+                kind: 'sale',
+                sunoPracticeId: '1333',
+                splitS3Key: 'cdr/suno/split/1333/sale/a.csv',
+              },
+            ],
+          },
+        ],
+        saves: [],
+      }),
+      store,
+      now,
+    })
+    const sale = result.outcomes.find((o) => o.kind === 'sale')
+    expect(sale?.action).toBe('put')
+    expect(store.puts[0]?.body).toBe(sale1333)
+    expect(store.gets).toEqual(['cdr/suno/split/1333/sale/a.csv'])
   })
 })

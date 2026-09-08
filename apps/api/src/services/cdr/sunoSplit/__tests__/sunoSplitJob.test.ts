@@ -6,6 +6,8 @@ import { runSunoSplitJob, shouldAcceptInboundKey, SUNO_INBOUND_STABILITY_MS } fr
 import type { SunoSplitLogStore, SunoSplitObjectStore } from '../sunoSplitPorts'
 
 const PATIENT_HEADER = 'practice_id,patient_id,patient_updated_at'
+/** Header + trailing CRLF, zero data rows — the observed send-empty shape. */
+const HEADER_ONLY_CRLF = `${PATIENT_HEADER}\r\n`
 const COMPLETE =
   `${PATIENT_HEADER}\n1333,9,2026-09-01 12:00:00\n2001,10,2026-09-01 13:00:00\n`
 /** Extra physical newlines inside a quoted cell — one record, not extra rows. */
@@ -37,6 +39,8 @@ function memoryLog(): SunoSplitLogStore & {
     deliveryId: string | null
     receivedAt: Date
     sourceKey: string
+    headerLine: string | null
+    headerNewline: '\n' | '\r\n' | null
   }>
   files: Array<{ practiceId: string; rowCount: number }>
 } {
@@ -51,6 +55,8 @@ function memoryLog(): SunoSplitLogStore & {
     deliveryId: string | null
     receivedAt: Date
     sourceKey: string
+    headerLine: string | null
+    headerNewline: '\n' | '\r\n' | null
   }> = []
   const files: Array<{ practiceId: string; rowCount: number }> = []
   let nextId = 1
@@ -78,6 +84,8 @@ function memoryLog(): SunoSplitLogStore & {
         existing.deliveryId = row.deliveryId
         existing.receivedAt = row.receivedAt
         existing.sourceKey = row.sourceKey
+        existing.headerLine = row.headerLine
+        existing.headerNewline = row.headerNewline
         files.length = 0
         for (const f of fileRows) {
           files.push({ practiceId: f.sunoPracticeId, rowCount: f.rowCount })
@@ -97,6 +105,8 @@ function memoryLog(): SunoSplitLogStore & {
         deliveryId: row.deliveryId,
         receivedAt: row.receivedAt,
         sourceKey: row.sourceKey,
+        headerLine: row.headerLine,
+        headerNewline: row.headerNewline,
       })
       for (const f of fileRows) {
         files.push({ practiceId: f.sunoPracticeId, rowCount: f.rowCount })
@@ -282,8 +292,35 @@ describe('runSunoSplitJob', () => {
     expect(log.drops).toHaveLength(2)
     expect(log.drops[1]!.status).toBe('ok')
     expect(log.drops[1]!.rowCount).toBe(2)
-    expect(log.files).toHaveLength(2)
-    expect(puts).toHaveLength(2)
+    expect(log.drops[1]!.headerLine).toBe(PATIENT_HEADER)
+    expect(log.drops[1]!.headerNewline).toBe('\n')
+  })
+
+  it('persists header and terminator on a header-only ok drop with zero practice files', async () => {
+    const puts: string[] = []
+    const store = storeFor(HEADER_ONLY_CRLF, {
+      put: async (key, stream) => {
+        await drain(stream)
+        puts.push(key)
+      },
+    })
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store,
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('ok')
+    expect(log.drops).toHaveLength(1)
+    expect(log.drops[0]!.status).toBe('ok')
+    expect(log.drops[0]!.rowCount).toBe(0)
+    expect(log.drops[0]!.headerLine).toBe(PATIENT_HEADER)
+    expect(log.drops[0]!.headerNewline).toBe('\r\n')
+    expect(log.files).toEqual([])
+    expect(puts).toEqual([])
   })
 
   it('marks missing trailing newline as retryable incomplete with no puts', async () => {
@@ -621,6 +658,8 @@ describe('runSunoSplitJob', () => {
         practiceCount: 0,
         status: 'parked',
         failureReason: null,
+        headerLine: null,
+        headerNewline: null,
         receivedAt: new Date('2026-09-02T02:05:00Z'),
         splitFinishedAt: new Date('2026-09-02T02:06:00Z'),
       },
@@ -816,6 +855,8 @@ describe('runSunoSplitJob', () => {
         practiceCount: 0,
         status: 'failed',
         failureReason: 'incomplete',
+        headerLine: null,
+        headerNewline: null,
         receivedAt: new Date('2026-09-01T20:00:00Z'),
         splitFinishedAt: new Date('2026-09-01T20:00:00Z'),
       },
@@ -932,6 +973,8 @@ describe('runSunoSplitJob', () => {
         practiceCount: 2,
         status: 'ok',
         failureReason: null,
+        headerLine: PATIENT_HEADER,
+        headerNewline: '\n',
         receivedAt: new Date('2026-09-02T02:05:00Z'),
         splitFinishedAt: new Date('2026-09-02T02:06:00Z'),
       },
@@ -983,6 +1026,8 @@ describe('runSunoSplitJob', () => {
         practiceCount: 0,
         status: 'parked',
         failureReason: null,
+        headerLine: null,
+        headerNewline: null,
         receivedAt: new Date('2026-09-02T02:05:00Z'),
         splitFinishedAt: new Date('2026-09-02T02:06:00Z'),
       },

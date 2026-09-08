@@ -53,6 +53,8 @@ export type SunoSplitDropInsert = {
   practiceCount: number
   status: SunoInboundDropStatus
   failureReason: SunoInboundFailureReason | null
+  headerLine: string | null
+  headerNewline: '\n' | '\r\n' | null
   receivedAt: Date
   splitFinishedAt: Date | null
 }

@@ -79,10 +79,6 @@ or only in the export covering the discard event? Are hard deletes possible?
 
 Naming and multi-practice layout are confirmed (see §9). Remaining:
 
-- **Zero-row file (the sharpened ask).** One file per report type per night, containing all
-  practices. Does a type with **zero rows across all practices** still produce a file (headers
-  only), or is it omitted? `refund` and `adjustment` can legitimately be empty; until this is
-  answered, a missing type is a warning, not a page.
 - Is there any completion signal — a manifest file, a `.done` marker, or a checksum — so we know a
   file finished uploading rather than reading a partial object?
 - Expected delivery window each night, so we can size the lateness grace window.
@@ -180,3 +176,8 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
 - **`hearing_aid_report` (2026-09-04).** Practice Id / Clinic Id landed. Hearing-aid device
   instances. Quiver splits the file by `Practice Id`. Facts are not applied until Phase 5b;
   devices stay API-only until then. See §5b.
+- **Zero-row / empty file (2026-09-08).** Observed send-empty: a quiet type produced a
+  header-only file (refund and hearing-aid, trailing CRLF) while sibling kinds that night
+  had rows. Omit is disproved. This does **not** prove they never omit a kind later; a
+  missing type after grace is still a warning (accepted false-alarm residual if they omit).
+  Do not re-ask whether empty nights produce a file.
