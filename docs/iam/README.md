@@ -17,6 +17,7 @@ This file is the **source-of-truth** JSON that Terraform/CDK should merge or att
 | Secrets (read)     | `GetSecretValue`                                                             | `session-secret` + `cognito-app-client` only              |
 | SES                | `SendEmail`, `SendRawEmail`                                                  | Identities in the HIPAA-Prod account                     |
 | Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects    |
+| File-relay inbox   | `ListBucket`, `GetBucketLocation` **only**, prefix-conditioned               | `quiver-<env>-file-relay-<account>` on `partners/suno/inbound/` — **no** inbound Get, no KMS, no split/archive/outbound |
 | Central KMS        | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (documents SSE-KMS)                          |
 | App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                          | Per-environment app-fields CMK (org-scoped DB fields)    |
 
@@ -31,6 +32,15 @@ This role has **no** Secrets Manager write actions and no org-scoped paths. Org 
 Developer SSO permission sets that create or reveal org-scoped credentials need `kms:Encrypt`, `kms:Decrypt`, and `kms:DescribeKey` on the **test** app-fields key ARN only (the key behind `alias/quiver-app-fields-test`). Grant those in Identity Center out of band, and list the same role ARNs in `infra/security-audit` as `app_fields_test_developer_role_arns` so the key policy allows them (same pattern as the documents bucket). Do **not** put developer or auditor principals on the prod app-fields key. Local `APP_FIELDS_KMS_KEY_ARN` must be the **test key ARN** (`…:key/<uuid>`), never an alias and never prod.
 
 Application code in `@quiver/api` only **documents** this policy; the running task must receive the real IAM role from infrastructure.
+
+## Trigger trust (Scheduler / Events)
+
+Splitter and Sage-publisher *task* permissions live in Terraform (`infra/envs/prod/suno_split.tf`, `sage_publish.tf`), not in this JSON. The **trigger** roles that `RunTask` those jobs are a separate surface:
+
+- EventBridge Scheduler assume: `aws:SourceAccount` plus `aws:SourceArn` on a **schedule group** ARN. AWS rejects a per-schedule SourceArn ([confused deputy prevention](https://docs.aws.amazon.com/scheduler/latest/UserGuide/cross-service-confused-deputy-prevention.html)). New PHI jobs use a dedicated group; harvest and VCP stay on `default`.
+- Suno inbound Object-Created Events assume: `aws:SourceAccount` plus `ArnLike` on that rule ARN only.
+
+Do not weaken prefix S3/KMS on the task roles when tightening trigger trust. Tests: `apps/api/src/__tests__/iam/triggerTrustPolicies.test.ts` and `fileRelayTaskPolicies.test.ts`.
 
 ## Canonical reference
 

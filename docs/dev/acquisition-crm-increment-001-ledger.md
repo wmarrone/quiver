@@ -103,6 +103,8 @@ Run 33668377260 (`fea0585`) collected 28 tests: overlay HTTP 13/13; auth-flow an
 
 Run 33670069464 on tip `6905bb5` is the first full ci-pr green for this slice: validate, migration-lint, terraform test+prod, and integration **28/28** (Deal HTTP 13/13 plus the eight master files). Overlay assertions were not weakened. Production `acquisition.crm` stays default-off.
 
+After master catch-up (`0c578c69`), FEAT-36 migrations were renumbered to `1745645100088-AcquisitionCrmDealSpine` (CREATE with `org_id`) and `1745645100089-AcquisitionDealNetworkBook` (expand-only, registered) so master’s 0085–0087 CDR/Sage files keep those numbers.
+
 ## Product holes I did not fill
 
 - Ownership-type catalog

@@ -228,10 +228,12 @@ describe('buildShellNav', () => {
         'Feature access',
         'Platform Users',
         'Platform settings',
+        'Suno inbound',
         'Documentation',
       ]),
     )
     expect(adminTitles.indexOf('Platform settings')).toBe(adminTitles.indexOf('Platform Users') + 1)
+    expect(adminTitles.indexOf('Suno inbound')).toBe(adminTitles.indexOf('Platform settings') + 1)
     expect(admin?.items.find((i) => i.title === 'Organizations')?.items).toBeUndefined()
     expect(admin?.items.find((i) => i.title === 'Feature access')?.items).toBeUndefined()
     expect(admin?.items.find((i) => i.title === 'Platform settings')?.items).toBeUndefined()
@@ -243,6 +245,7 @@ describe('buildShellNav', () => {
     expect(t).toContain('Auth Domains')
     expect(t).toContain('Feature access')
     expect(t).toContain('Platform settings')
+    expect(t).toContain('Suno inbound')
     expect(t).toContain('Documentation')
     expect(categoryGroup(groups, 'Clinical')?.items.map((i) => i.title)).toContain(
       'Bullseye Simulator',

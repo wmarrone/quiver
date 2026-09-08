@@ -33,6 +33,12 @@ import {
   OrgEhrConnection,
   CdrOrgIngestLease,
   CdrIngestAcquireLatch,
+  CdrInboundDrop,
+  CdrInboundFile,
+  CdrSunoSplitLease,
+  SageExportAllowlistEntry,
+  SageExportPublish,
+  SageExportPublishLease,
   ExpressSession,
   FeatureDefault,
   PlatformSetting,
@@ -144,8 +150,11 @@ import { CdrOrgIngestLease1745645100081 } from '../migrations/1745645100081-CdrO
 import { CdrPatientMeasureNoahSource1745645100082 } from '../migrations/1745645100082-CdrPatientMeasureNoahSource'
 import { CdrMetadataReferenceTables1745645100083 } from '../migrations/1745645100083-CdrMetadataReferenceTables'
 import { LocationEhrLinkCdrPrimary1745645100084 } from '../migrations/1745645100084-LocationEhrLinkCdrPrimary'
-import { AcquisitionCrmDealSpine1745645100085 } from '../migrations/1745645100085-AcquisitionCrmDealSpine'
-import { AcquisitionDealNetworkBook1745645100086 } from '../migrations/1745645100086-AcquisitionDealNetworkBook'
+import { CdrSunoInboundSplitLog1745645100085 } from '../migrations/1745645100085-CdrSunoInboundSplitLog'
+import { SageExportAllowlistAndPublish1745645100086 } from '../migrations/1745645100086-SageExportAllowlistAndPublish'
+import { CdrInboundDropHeaderLine1745645100087 } from '../migrations/1745645100087-CdrInboundDropHeaderLine'
+import { AcquisitionCrmDealSpine1745645100088 } from '../migrations/1745645100088-AcquisitionCrmDealSpine'
+import { AcquisitionDealNetworkBook1745645100089 } from '../migrations/1745645100089-AcquisitionDealNetworkBook'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -263,6 +272,12 @@ export const AppDataSource = new DataSource({
     OrgEhrConnection,
     CdrOrgIngestLease,
     CdrIngestAcquireLatch,
+    CdrInboundDrop,
+    CdrInboundFile,
+    CdrSunoSplitLease,
+    SageExportAllowlistEntry,
+    SageExportPublish,
+    SageExportPublishLease,
     PlatformSetting,
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
@@ -375,8 +390,11 @@ export const AppDataSource = new DataSource({
     CdrPatientMeasureNoahSource1745645100082,
     CdrMetadataReferenceTables1745645100083,
     LocationEhrLinkCdrPrimary1745645100084,
-    AcquisitionCrmDealSpine1745645100085,
-    AcquisitionDealNetworkBook1745645100086,
+    CdrSunoInboundSplitLog1745645100085,
+    SageExportAllowlistAndPublish1745645100086,
+    CdrInboundDropHeaderLine1745645100087,
+    AcquisitionCrmDealSpine1745645100088,
+    AcquisitionDealNetworkBook1745645100089,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

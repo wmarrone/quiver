@@ -86,6 +86,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       autoSyncIntervalMinutes: data.suno.autoSyncIntervalMinutes,
       scheduledHarvestMaxConcurrent: data.suno.scheduledHarvestMaxConcurrent,
       scheduledHarvestMaxConcurrentHeavy: data.suno.scheduledHarvestMaxConcurrentHeavy,
+      fileFeedMissingTypeGraceHours: data.suno.fileFeedMissingTypeGraceHours,
     },
   }
 }
@@ -127,6 +128,9 @@ export default function AdminPlatformSettingsRoute() {
         ),
         scheduledHarvestMaxConcurrentHeavy: Number(
           platformSettingCatalogDefault('suno.scheduledHarvestMaxConcurrentHeavy'),
+        ),
+        fileFeedMissingTypeGraceHours: Number(
+          platformSettingCatalogDefault('suno.fileFeedMissingTypeGraceHours'),
         ),
       },
     },
@@ -219,6 +223,7 @@ export default function AdminPlatformSettingsRoute() {
                         | 'suno.autoSyncIntervalMinutes'
                         | 'suno.scheduledHarvestMaxConcurrent'
                         | 'suno.scheduledHarvestMaxConcurrentHeavy'
+                        | 'suno.fileFeedMissingTypeGraceHours'
                       const wide = catalog.field === 'apiBaseUrl'
 
                       return (

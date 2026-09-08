@@ -15,6 +15,7 @@ import {
   FlaskConical,
   Fingerprint,
   GitBranch,
+  Inbox,
   KeyRound,
   Landmark,
   Layers,
@@ -179,6 +180,12 @@ export const PLATFORM_SETTINGS_NAV_LINK: NavLinkDefinition = {
   title: 'Platform settings',
   url: '/admin/platform-settings',
   icon: <Settings className="size-4" />,
+}
+
+export const SUNO_INBOUND_NAV_LINK: NavLinkDefinition = {
+  title: 'Suno inbound',
+  url: '/admin/suno-inbound',
+  icon: <Inbox className="size-4" />,
 }
 
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {

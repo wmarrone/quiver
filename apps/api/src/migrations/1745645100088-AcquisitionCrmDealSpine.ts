@@ -4,8 +4,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * FEAT-36 increment 001 — acquisition deal spine.
  * Does not seed `acquisition.crm` grants. The flag stays default off.
  */
-export class AcquisitionCrmDealSpine1745645100085 implements MigrationInterface {
-  name = 'AcquisitionCrmDealSpine1745645100085'
+export class AcquisitionCrmDealSpine1745645100088 implements MigrationInterface {
+  name = 'AcquisitionCrmDealSpine1745645100088'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

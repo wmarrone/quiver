@@ -7,10 +7,12 @@
 > Companion: [suno-billing-csv-vs-api.md](suno-billing-csv-vs-api.md), which covers a **different**
 > path — the Reports → Line Items / Payments exports a human downloads from the Suno UI. Those have
 > different column names from this feed, remain in use as a manual fallback, and are not superseded
-> by it.
+> by it. `hearing_aid_report` column comparison:
+> [suno-hearing-aid-report-vs-other-sources.md](suno-hearing-aid-report-vs-other-sources.md).
 >
 > Drafted 2026-08-30 against the seven sample headers (`adjustment`, `appointment`, `line_item`,
-> `patient`, `payment`, `refund`, `sale`) and Suno API Documentation v2.0.
+> `patient`, `payment`, `refund`, `sale`) and Suno API Documentation v2.0. `hearing_aid_report`
+> headers landed 2026-09-01; CSV datetimes confirmed UTC the same day.
 
 ## Context
 
@@ -26,8 +28,8 @@ adjustment files additionally cover records the API has no endpoint for at all.
 
 Because some entities will arrive through both channels, Quiver will resolve conflicts by comparing
 the **row's own updated timestamp** from each source rather than by which arrived last. Identity
-equality and record-stamp provenance are confirmed (see §9). The remaining questions below are
-about delivery mechanics, rendering, and fields the files do not carry.
+equality, record-stamp provenance, and CSV datetime timezone (UTC) are confirmed (see §9). The
+remaining questions below are about delivery mechanics and fields the files do not carry.
 
 ## 1. Echo the from-timestamp you already use (not blocking)
 
@@ -44,22 +46,15 @@ This is no longer a go/no-go. Quiver accepts the residual gap risk with a missin
 warning, your auto-backfill, re-export on request, and human observation. Echoing the cursor is
 still the cheapest upgrade if you can do it.
 
-## 2. Timestamp rendering (same column, possibly different wire format)
+## 2. Timestamp rendering — answered
 
-Identity and provenance are confirmed (see §9): CSV `*_created_at` / `*_updated_at` are the
-record’s own values, the same database columns the API serializes. What is still open is
-**rendering**, not semantics.
+Confirmed 2026-09-01: datetime fields in the SFTP export files are **UTC**. Provenance was already
+confirmed (see §9): these are the record’s own values, not export-job stamps. Do **not** re-ask
+timezone.
 
-- Does the CSV emit those columns as UTC with an offset (matching the API `Z` convention), or as
-  clinic-local with no offset?
-- What format should we expect — ISO-8601 with an offset, or a fixed local format?
-
-The API documentation notes that business datetimes such as appointment start are clinic-local while
-`created_at` / `updated_at` are UTC. Confirming the CSV follows the same split would let us
-normalize on read rather than guessing. A fixed offset error would make one channel permanently win
-without failing loudly.
-
-Do **not** re-ask whether these are export-job stamps. They are not.
+Quiver parses both channels to absolute instants. A bare CSV datetime is UTC. API `created_at` /
+`updated_at` stay UTC `Z`; API business datetimes such as appointment `start_moment` stay
+clinic-local. Wire format (ISO with an offset versus naive) is a parser concern, not a vendor ask.
 
 ## 3. Id column formatting (same ids, parser concern)
 
@@ -84,10 +79,6 @@ or only in the export covering the discard event? Are hard deletes possible?
 
 Naming and multi-practice layout are confirmed (see §9). Remaining:
 
-- **Zero-row file (the sharpened ask).** One file per report type per night, containing all
-  practices. Does a type with **zero rows across all practices** still produce a file (headers
-  only), or is it omitted? `refund` and `adjustment` can legitimately be empty; until this is
-  answered, a missing type is a warning, not a page.
 - Is there any completion signal — a manifest file, a `.done` marker, or a checksum — so we know a
   file finished uploading rather than reading a partial object?
 - Expected delivery window each night, so we can size the lateness grace window.
@@ -95,14 +86,16 @@ Naming and multi-practice layout are confirmed (see §9). Remaining:
 - Character encoding, quoting, and newline conventions, particularly for free-text fields such as
   `outcome_notes` and `patient_feedback_text`.
 
-## 5b. What is `hearing_aid_report`?
+## 5b. What is `hearing_aid_report`? — answered
 
-Vendor naming includes `hearing_aid_report_MM_DD_YYYY_HH_MM_SS.csv` alongside the seven sampled
-kinds. Our samples were header-only and did not include this file.
+Headers landed 2026-09-01; **Practice Id / Clinic Id landed 2026-09-04**. The file is hearing-aid
+**device instances** (Partner `GET /v1/devices/`), not a new entity and not a billing line. Unique
+yield versus the devices API and `line_item.csv` is sale FKs, device `Discarded At`, and
+`Is Active` / `Is In Use` (proven not always true). Quiver **splits** the file by `Practice Id`.
+Facts are not applied until Phase 5b; devices stay API-only until then. Comparison:
+[suno-hearing-aid-report-vs-other-sources.md](suno-hearing-aid-report-vs-other-sources.md).
 
-**Ask:** please send the header row, and confirm whether these rows correspond to hearing-aid /
-device records (Partner `GET /v1/devices/`). Until the headers land, Quiver does not restructure
-the source map or treat devices as settled API-only.
+Do not re-ask for `practice_id` on this file.
 
 ## 6. Re-export requests
 
@@ -154,7 +147,10 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
 - Re-export of an arbitrary historical window is available on request.
 - The first export for a practice is a full backfill and will be substantially larger than a
   nightly delta.
-- Each file contains multiple practices, distinguished by the `practice_id` column.
+- Each of the seven bulk files contains multiple practices, distinguished by the `practice_id`
+  column. `hearing aid_report` also contains multiple practices, distinguished by Title Case
+  `Practice Id` (and `Clinic Id`; see §5b). It is an eighth **split** kind, not an import
+  candidate until Phase 5b.
 - The previously reported `500` errors on the unscoped insurance-policies list are resolved, and the
   practice-wide list is usable again.
 - **Naming (2026-08-31).** File names are `<report_type>_report_MM_DD_YYYY_HH_MM_SS.csv` with a UTC
@@ -174,5 +170,14 @@ Until one exists, CSV `patient_primary_insurer` / insurer-name columns soft-reso
   `GET /v1/appointments/`; `sale_id` matches the API `sale` field; `clinic_id` matches the API clinic
   id. There is no mapping layer.
 - **Timestamp provenance (2026-08-31).** `*_created_at` / `*_updated_at` are the record’s own
-  values, not stamps applied by the export job. They are a valid precedence discriminator. Remaining
-  residual is **rendering** (see §2), not provenance.
+  values, not stamps applied by the export job. They are a valid precedence discriminator.
+- **Timestamp timezone (2026-09-01).** Datetime fields in the SFTP export files are UTC. Do not
+  re-ask. Wire format is a parser concern. See §2.
+- **`hearing_aid_report` (2026-09-04).** Practice Id / Clinic Id landed. Hearing-aid device
+  instances. Quiver splits the file by `Practice Id`. Facts are not applied until Phase 5b;
+  devices stay API-only until then. See §5b.
+- **Zero-row / empty file (2026-09-08).** Observed send-empty: a quiet type produced a
+  header-only file (refund and hearing-aid, trailing CRLF) while sibling kinds that night
+  had rows. Omit is disproved. This does **not** prove they never omit a kind later; a
+  missing type after grace is still a warning (accepted false-alarm residual if they omit).
+  Do not re-ask whether empty nights produce a file.

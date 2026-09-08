@@ -5,6 +5,8 @@ import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmen
 import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingController'
 import { createCdrEhrUserController } from '../controllers/cdrEhrUserController'
 import { createCdrEhrListController } from '../controllers/cdrEhrListController'
+import { createCdrInboundDropController } from '../controllers/cdrInboundDropController'
+import { createSageExportAllowlistController } from '../controllers/sageExportAllowlistController'
 import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { requireAnyFeature } from '../services/authz/featureGuards'
@@ -12,11 +14,13 @@ import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
 import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
+import type { SunoSplitObjectStore } from '../services/cdr/sunoSplit/sunoSplitPorts'
 
 export type MountCdrRoutesDeps = {
   dataSource: DataSource
   encryptedFields: EncryptedFieldService
   platformSettings: PlatformSettingsService
+  inboundInboxStore?: SunoSplitObjectStore | null
 }
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
@@ -36,6 +40,12 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const feeMappings = createCdrFeeMappingController(d.dataSource)
   const ehrUsers = createCdrEhrUserController(d.dataSource)
   const ehrLists = createCdrEhrListController(d.dataSource)
+  const inboundDrops = createCdrInboundDropController(
+    d.dataSource,
+    d.platformSettings,
+    d.inboundInboxStore,
+  )
+  const sageAllowlist = createSageExportAllowlistController(d.dataSource)
   const invoices = createCdrInvoiceController(d)
   const payments = createCdrPaymentController(d)
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
@@ -57,6 +67,12 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/ehr-users', orgAdmin, ehrUsers.list)
   r.patch('/ehr-users/:slug', orgAdmin, ehrUsers.patch)
   r.get('/ehr-lists', operator, ehrLists.list)
+  // Split log and inbox listing are metadata (keys, sizes, status) — no requirePhiAccess.
+  r.get('/inbound-drops', operator, inboundDrops.list)
+  r.get('/inbound-inbox', operator, inboundDrops.listInbox)
+  r.get('/sage-export-allowlist', operator, sageAllowlist.list)
+  r.put('/sage-export-allowlist', operator, sageAllowlist.replace)
+  r.get('/sage-export-publishes', operator, sageAllowlist.listPublishes)
   r.post('/patients/:slug/sync-clinical-measures', operator, phi, c.syncClinicalMeasures)
   r.get('/clinical-measures-sync-runs/:runSlug', operator, phi, c.getClinicalMeasuresSyncRun)
   return r

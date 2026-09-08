@@ -35,6 +35,17 @@
     "Resource": "arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>"
   },
   {
+    "Sid": "ListSunoInboundInboxOnly",
+    "Effect": "Allow",
+    "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+    "Resource": "arn:aws:s3:::quiver-<env>-file-relay-<hipaa-prod-account-id>",
+    "Condition": {
+      "StringLike": {
+        "s3:prefix": ["partners/suno/inbound/", "partners/suno/inbound/*"]
+      }
+    }
+  },
+  {
     "Effect": "Allow",
     "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
     "Resource": "arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>/*"

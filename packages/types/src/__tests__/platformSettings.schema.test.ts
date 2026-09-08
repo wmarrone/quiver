@@ -23,6 +23,7 @@ describe('platformSettingsCatalog defaults', () => {
     expect(
       PLATFORM_SETTING_BY_KEY.get('suno.scheduledHarvestMaxConcurrentHeavy')?.defaultValue,
     ).toBe(1)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.fileFeedMissingTypeGraceHours')?.defaultValue).toBe(6)
   })
 
   it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
@@ -45,6 +46,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       autoSyncIntervalMinutes: 240,
       scheduledHarvestMaxConcurrent: 2,
       scheduledHarvestMaxConcurrentHeavy: 1,
+      fileFeedMissingTypeGraceHours: 6,
     },
   }
 
@@ -122,6 +124,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         autoSyncIntervalMinutes: 240,
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -131,6 +134,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.autoSyncIntervalMinutes': 'default',
         'suno.scheduledHarvestMaxConcurrent': 'default',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
+        'suno.fileFeedMissingTypeGraceHours': 'default',
       },
     })
     expect(r.success).toBe(true)
@@ -146,6 +150,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         autoSyncIntervalMinutes: 240,
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',
