@@ -351,6 +351,22 @@ describe('AdminSunoInboundRoute', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/missing Patient/)).not.toBeInTheDocument()
   })
+
+  it('lists missing kinds when some types arrived (noDrop false)', async () => {
+    payload = {
+      drops: [],
+      missingTypeWarnings: [
+        {
+          nightKey: '2026-09-02',
+          missingKinds: ['refund', 'hearing_aid'],
+          noDrop: false,
+        },
+      ],
+    }
+    renderPage()
+    expect(await screen.findByText(/Night 2026-09-02: missing Refund, Hearing aid/)).toBeInTheDocument()
+    expect(screen.queryByText(/Did Suno/)).not.toBeInTheDocument()
+  })
 })
 
 describe('inboxPresenceForDrop', () => {

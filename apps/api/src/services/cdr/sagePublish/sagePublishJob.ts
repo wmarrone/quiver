@@ -1,4 +1,5 @@
 import { unlink } from 'node:fs/promises'
+import { Readable } from 'node:stream'
 import {
   SAGE_BILLING_KINDS,
   sageOutboundS3Key,
@@ -8,17 +9,23 @@ import type { DataSource } from 'typeorm'
 import { SageExportPublish } from '../../../entities/SageExportPublish'
 import type { SunoSplitObjectStore } from '../sunoSplit/sunoSplitPorts'
 import {
+  assertSageOutboundPut,
   concatPracticeSlices,
   putConcatenatedOutbound,
   SageHeaderMismatchError,
   SageSplitGoneError,
 } from './sagePublishConcat'
 import {
+  includedSlicesFromOkDrops,
   lastOkFingerprint,
-  loadIncludedSlices,
+  latestOkDropPerNightKind,
+  loadOkBillingDrops,
   loadPublishablePracticeIds,
-  sourceSetFingerprint,
+  nightKeyForPublishDrop,
+  nightKeysFromOkBillingDrops,
+  sagePublishFingerprint,
   type IncludedSlice,
+  type OkDropForPublish,
 } from './sagePublishInclusion'
 
 export type SagePublishKindOutcome = {
@@ -53,12 +60,18 @@ export async function publishNightKind(opts: {
   nightKey: string
   kind: SageBillingKind
   previousFingerprint: string | null
+  headerLine?: string | null
+  headerNewline?: '\n' | '\r\n' | null
 }): Promise<SagePublishKindOutcome> {
-  if (opts.slices.length === 0) {
+  const keys = [...new Set(opts.slices.map((s) => s.splitS3Key))].sort()
+  const fingerprint = sagePublishFingerprint({
+    splitKeys: keys,
+    headerLine: opts.headerLine,
+    headerNewline: opts.headerNewline,
+  })
+  if (fingerprint == null) {
     return { nightKey: opts.nightKey, kind: opts.kind, action: 'skipped_empty' }
   }
-  const keys = [...new Set(opts.slices.map((s) => s.splitS3Key))].sort()
-  const fingerprint = sourceSetFingerprint(keys)
   const outboundKey = sageOutboundS3Key({ kind: opts.kind, nightKey: opts.nightKey })
   if (opts.previousFingerprint === fingerprint) {
     return {
@@ -69,6 +82,19 @@ export async function publishNightKind(opts: {
     }
   }
   try {
+    if (keys.length === 0) {
+      const body = `${opts.headerLine}${opts.headerNewline}`
+      const buf = Buffer.from(body, 'utf8')
+      assertSageOutboundPut(outboundKey)
+      await opts.store.putObject(outboundKey, Readable.from(buf), buf.length)
+      return {
+        nightKey: opts.nightKey,
+        kind: opts.kind,
+        action: 'put',
+        outboundKey,
+        rowCount: 0,
+      }
+    }
     const concat = await concatPracticeSlices({ store: opts.store, splitKeys: keys })
     try {
       await putConcatenatedOutbound({
@@ -105,6 +131,19 @@ export async function publishNightKind(opts: {
   }
 }
 
+function latestByNightKind(
+  drops: readonly OkDropForPublish[],
+  now: Date,
+): Map<string, OkDropForPublish> {
+  const map = new Map<string, OkDropForPublish>()
+  for (const drop of latestOkDropPerNightKind(drops, now)) {
+    const nightKey = nightKeyForPublishDrop(drop)
+    if (nightKey == null) continue
+    map.set(`${nightKey}:${drop.kind}`, drop)
+  }
+  return map
+}
+
 export async function runSagePublishJob(opts: {
   dataSource: DataSource
   store: SunoSplitObjectStore
@@ -116,20 +155,22 @@ export async function runSagePublishJob(opts: {
   if (practiceIds.size === 0) {
     return { outcomes: [] }
   }
-  const slices = await loadIncludedSlices(opts.dataSource, now, practiceIds)
+  const drops = await loadOkBillingDrops(opts.dataSource, now)
+  const slices = includedSlicesFromOkDrops(drops, now, practiceIds)
   const grouped = groupSlices(slices)
+  const latest = latestByNightKind(drops, now)
   const outcomes: SagePublishKindOutcome[] = []
-  const nights = [...grouped.keys()].sort()
+  const nights = nightKeysFromOkBillingDrops(drops, now)
   for (const nightKey of nights) {
     if (opts.shouldStop?.() === true) break
-    const kinds = grouped.get(nightKey)!
     for (const kind of SAGE_BILLING_KINDS) {
       if (opts.shouldStop?.() === true) break
-      const kindSlices = kinds.get(kind) ?? []
-      if (kindSlices.length === 0) {
+      const drop = latest.get(`${nightKey}:${kind}`)
+      if (drop == null) {
         outcomes.push({ nightKey, kind, action: 'skipped_empty' })
         continue
       }
+      const kindSlices = grouped.get(nightKey)?.get(kind) ?? []
       const previous = await lastOkFingerprint(opts.dataSource, nightKey, kind)
       const outcome = await publishNightKind({
         store: opts.store,
@@ -137,17 +178,23 @@ export async function runSagePublishJob(opts: {
         nightKey,
         kind,
         previousFingerprint: previous,
+        headerLine: drop.headerLine ?? null,
+        headerNewline: drop.headerNewline ?? null,
       })
       outcomes.push(outcome)
       if (outcome.action === 'put' || outcome.action === 'failed') {
+        const sourceFingerprint = sagePublishFingerprint({
+          splitKeys: [...new Set(kindSlices.map((s) => s.splitS3Key))].sort(),
+          headerLine: drop.headerLine,
+          headerNewline: drop.headerNewline,
+        })
+        if (sourceFingerprint == null) continue
         await opts.dataSource.getRepository(SageExportPublish).save(
           opts.dataSource.getRepository(SageExportPublish).create({
             nightKey,
             kind,
             outboundKey: outcome.outboundKey ?? sageOutboundS3Key({ kind, nightKey }),
-            sourceFingerprint: sourceSetFingerprint(
-              [...new Set(kindSlices.map((s) => s.splitS3Key))].sort(),
-            ),
+            sourceFingerprint,
             rowCount: outcome.rowCount ?? 0,
             publishedAt: now,
             status: outcome.action === 'put' ? 'ok' : 'failed',

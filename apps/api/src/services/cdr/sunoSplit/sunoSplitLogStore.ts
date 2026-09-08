@@ -20,6 +20,8 @@ function dropFields(row: SunoSplitDropInsert) {
     practiceCount: row.practiceCount,
     status: row.status,
     failureReason: row.failureReason,
+    headerLine: row.headerLine,
+    headerNewline: row.headerNewline,
     receivedAt: row.receivedAt,
     splitFinishedAt: row.splitFinishedAt,
   }

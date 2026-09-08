@@ -202,6 +202,8 @@ function dropBase(
   | 'objectBytes'
   | 'receivedAt'
   | 'splitFinishedAt'
+  | 'headerLine'
+  | 'headerNewline'
 > {
   return {
     sourceBucket: deps.bucket,
@@ -211,6 +213,8 @@ function dropBase(
     objectBytes: String(obj.size),
     receivedAt,
     splitFinishedAt,
+    headerLine: null,
+    headerNewline: null,
   }
 }
 
@@ -352,6 +356,8 @@ async function splitOneObject(
         practiceCount: fileStatuses.filter((f) => f.status === 'ok').length,
         status: dropStatus,
         failureReason,
+        headerLine: result.headerRaw,
+        headerNewline: result.newline,
       },
       fileStatuses.map((file) => ({
         sunoPracticeId: file.slice.sunoPracticeId,

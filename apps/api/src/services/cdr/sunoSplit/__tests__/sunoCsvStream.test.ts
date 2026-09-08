@@ -212,5 +212,22 @@ describe('streamSplitSunoCsv', () => {
     if (!split.ok) return
     expect(split.result.rowCount).toBe(0)
     expect(split.result.slices).toEqual([])
+    expect(split.result.headerRaw).toBe('practice_id,patient_id')
+    expect(split.result.newline).toBe('\n')
+  })
+
+  it('treats a header-only file with a trailing CRLF as complete and records the terminator', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'suno-empty-crlf-'))
+    const split = await streamSplitSunoCsv({
+      source: Readable.from('practice_id,patient_id\r\n'),
+      objectKey: 'partners/suno/inbound/patient_report_09_08_2026_04_01_56.csv',
+      tempDir: dir,
+    })
+    expect(split.ok).toBe(true)
+    if (!split.ok) return
+    expect(split.result.rowCount).toBe(0)
+    expect(split.result.slices).toEqual([])
+    expect(split.result.headerRaw).toBe('practice_id,patient_id')
+    expect(split.result.newline).toBe('\r\n')
   })
 })

@@ -112,7 +112,11 @@ export default function AdminSunoInboundRoute() {
           <ul className="text-sm space-y-1">
             {data.missingTypeWarnings.map((w) => (
               <li key={w.nightKey}>
-                Night {w.nightKey}: no nightly drop after the grace window. Did Suno’s job run?
+                {w.noDrop
+                  ? `Night ${w.nightKey}: no nightly drop after the grace window. Did Suno’s job run?`
+                  : `Night ${w.nightKey}: missing ${w.missingKinds
+                      .map((k) => KIND_LABEL[k] ?? k)
+                      .join(', ')}.`}
               </li>
             ))}
           </ul>

@@ -33,6 +33,27 @@ export function sourceSetFingerprint(keys: readonly string[]): string {
   return createHash('sha256').update(sorted.join('\n'), 'utf8').digest('hex')
 }
 
+/**
+ * Skip-check and `sage_export_publish.source_fingerprint` share this helper.
+ * Empty (0 allowlisted slices): hash header + terminator. Concat: today's key-set
+ * hash so an allowlist add still Puts. Never `sha256("")` of an empty key set.
+ */
+export function sagePublishFingerprint(opts: {
+  splitKeys: readonly string[]
+  headerLine?: string | null
+  headerNewline?: '\n' | '\r\n' | null
+}): string | null {
+  if (opts.splitKeys.length > 0) {
+    return sourceSetFingerprint(opts.splitKeys)
+  }
+  if (opts.headerLine == null || opts.headerLine.length === 0 || opts.headerNewline == null) {
+    return null
+  }
+  return createHash('sha256')
+    .update(`${opts.headerLine}${opts.headerNewline}`, 'utf8')
+    .digest('hex')
+}
+
 /** Same rolling cutoff as the split-log GET (`receivedAt >= inboundListSince`). */
 export function receivedAtInListWindow(receivedAt: Date, now: Date): boolean {
   return receivedAt.getTime() >= inboundListSince(now).getTime()
@@ -81,11 +102,13 @@ export async function loadPublishablePracticeIds(dataSource: DataSource): Promis
   return publishablePracticeIdsFromListed(orgs, claims)
 }
 
-type OkDropForPublish = {
+export type OkDropForPublish = {
   id?: number
   kind: string
   deliveryId: string | null
   receivedAt: Date
+  headerLine?: string | null
+  headerNewline?: '\n' | '\r\n' | null
   files?: ReadonlyArray<{
     status: string
     kind: string
@@ -145,13 +168,11 @@ export function includedSlicesFromOkDrops(
   return out
 }
 
-export async function loadIncludedSlices(
+export async function loadOkBillingDrops(
   dataSource: DataSource,
   now: Date,
-  practiceIds: ReadonlySet<string>,
-): Promise<IncludedSlice[]> {
-  if (practiceIds.size === 0) return []
-  const drops = await dataSource.getRepository(CdrInboundDrop).find({
+): Promise<OkDropForPublish[]> {
+  return dataSource.getRepository(CdrInboundDrop).find({
     relations: { files: true },
     where: {
       status: 'ok',
@@ -159,6 +180,28 @@ export async function loadIncludedSlices(
       receivedAt: MoreThanOrEqual(inboundListSince(now)),
     },
   })
+}
+
+/** Nights that have a latest `ok` billing drop in the list window. */
+export function nightKeysFromOkBillingDrops(
+  drops: ReadonlyArray<OkDropForPublish>,
+  now: Date,
+): string[] {
+  const nights = new Set<string>()
+  for (const drop of latestOkDropPerNightKind(drops, now)) {
+    const nightKey = nightKeyForPublishDrop(drop)
+    if (nightKey != null) nights.add(nightKey)
+  }
+  return [...nights].sort()
+}
+
+export async function loadIncludedSlices(
+  dataSource: DataSource,
+  now: Date,
+  practiceIds: ReadonlySet<string>,
+): Promise<IncludedSlice[]> {
+  if (practiceIds.size === 0) return []
+  const drops = await loadOkBillingDrops(dataSource, now)
   return includedSlicesFromOkDrops(drops, now, practiceIds)
 }
 
