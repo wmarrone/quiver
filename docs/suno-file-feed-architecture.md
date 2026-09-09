@@ -6,7 +6,7 @@
 
 This is the **target** contract for the nightly SFTP CSV feed. Live harvest still lives on [Suno CDR patient sync](suno-cdr-patient-sync.md). Until a slice’s status is **Live**, the **status table is the authority**. After a slice ships, a code disagreement is a **defect against this page**.
 
-The feed is not live. A page that reads as if tonight’s files already apply is wrong.
+Patient and appointment practice files apply on the scheduled harvest tick (Phase 5 Live). Billing kinds do not apply until Phase 6. A page that reads as if tonight’s billing files already write CDR facts is wrong.
 
 ## Implementation status
 
@@ -18,14 +18,16 @@ The feed is not live. A page that reads as if tonight’s files already apply is
 | File-gap risk (missing-file warning + delivery evidence) | Accepted risk — billing moves to the feed; per-kind missing-type warning after grace; header-only `ok` is present |
 | Identity equality and record-stamp timestamps | Confirmed — no mapping layer; timestamp precedence stands |
 | CSV datetime timezone | Confirmed UTC 2026-09-01 — bare CSV datetimes are UTC; API business datetimes stay clinic-local |
-| `hearing_aid` (`hearing aid_report_…` live; `hearing_aid_report_…` still parses) | Split by `Practice Id` — facts not applied until Phase 5b; devices stay API-only until then |
+| `hearing_aid` (`hearing aid_report_…` live; `hearing_aid_report_…` still parses) | Split by `Practice Id`. Phase 5 Live is patient/appointment only. Hearing-aid facts stay API-only until Phase 5b |
 | Remaining Phase 0 vendor asks | Open residuals: id formatting, echo-the-cursor, completion signal. **Zero-row is observed send-empty** (2026-09-08; omit disproved — not “always send empty”). Does not block Phase 2, 2c, or 4 |
 | Landing zone, splitter, split log, gap detection | Built — trigger trust bound; prod apply still a human gate. Inbox listing is built on `/admin/suno-inbound` (same gate) |
 | Sage nightly allowlist republish | Built — trigger trust bound; prod apply still a human gate. Per-kind; header-only receipt when allowlist non-empty and slices are empty; sibling kinds do not gate each other |
-| Graph, gate, timestamp merge helper; API harvest and UI-CSV line-item writer onto the helper; stop payments UI-CSV blind-assign (not the triplet) | Target — Phase 4 |
-| Patient and appointment file importers | Target — Phase 5 |
+| Graph, gate, timestamp merge helper; API harvest and UI-CSV line-item writer onto the helper; stop payments UI-CSV blind-assign (not the triplet) | Live — Phase 4. Gate setter (`patient_csv_imported_at`) is Live — Phase 5. Gate **enforcement** on API kinds is still Target — Phase 7 |
+| Patient and appointment file importers | Live — Phase 5 |
 | Billing chain + identity remap | Target — Phase 6 / 6a |
-| Full-walk hygiene (watermark-init-on-gate-open; incremental dual-write stays) | Target — Phase 7 |
+| Practice-wide insurance-policy list + watermark one-shot | Live — pulled forward from Phase 7 |
+| First-CSV policy-list catch-up + nest only when both watermarks are set | Live — pulled forward from Phase 7 |
+| Full-walk hygiene (watermark-init-on-gate-open; incremental dual-write stays; embedded patient-create off) | Target — Phase 7 |
 | Operator panel consolidation | Target — Phase 8 |
 | HIMSA NOAH ES | Parallel track, not this numbered sequence |
 
@@ -91,7 +93,7 @@ flowchart TB
   end
   subgraph perPractice [Per-practice pipeline]
     Meta["1. Metadata refresh, never gated"] --> Csv["2. CSV import"]
-    Csv --> Gate{"Patients present for this practice?"}
+    Csv --> Gate{"patient.csv applied ≥1 row?"}
     Gate -->|no| Stop["Policies, devices, NOAH, sale-items deferred"]
     Gate -->|yes| Api["3. Patient-dependent API harvest by watermark"]
   end
@@ -116,7 +118,7 @@ flowchart TB
 
 **Sage republish (Phase 2c — built; trigger trust bound; prod apply still a human gate).** Sage/Wipfli collect a nightly **merged** set from `partners/sage/outbound/`. That is not the splitter and not a copy of archive. A dedicated publisher reads `ok` slices under `cdr/suno/split/`, keeps practice ids whose org slug is on the **Sage-export allowlist**, concatenates per kind (one header, raw row text), and Puts vendor-shaped files Sage already knows how to pick up. EventBridge stays inbound-only, so an outbound Put does not re-enter the splitter. The splitter task must not gain outbound Put. The Sage SFTP user must not read split or archive.
 
-Sage inclusion is the **allowlist**, fail closed — not a walk of Arrow’s portfolio tree. An Arrow-owned practice does **not** go to Sage unless it is on the list. BA clients in the dump do not go unless they are on the list (they should not be, by default). Include a `practice_id` only when it is bound on `org.ehr_practice_id` (Suno) to exactly one org whose opaque slug is listed. Org type is not this discriminator ([features, roles, and shells](features-roles-and-shells.md)). `is_hipaa_ce` is not this discriminator. **Claimed is ingest tenancy, not Sage inclusion.** Exclude: not on the list, unclaimed ids, orgs with no Suno practice id, duplicate `ehr_practice_id` claims. Empty list publishes nothing — do not fall back to “all Arrow.” The public handle on the list is the org slug, never the numeric Suno id. Unique `(ehr_system, ehr_practice_id)` is Phase 5; until then duplicates fail closed. Typeahead is `GET /api/orgs`. The graph must not hint membership and must not decide.
+Sage inclusion is the **allowlist**, fail closed — not a walk of Arrow’s portfolio tree. An Arrow-owned practice does **not** go to Sage unless it is on the list. BA clients in the dump do not go unless they are on the list (they should not be, by default). Include a `practice_id` only when it is bound on `org.ehr_practice_id` (Suno) to exactly one org whose opaque slug is listed. Org type is not this discriminator ([features, roles, and shells](features-roles-and-shells.md)). `is_hipaa_ce` is not this discriminator. **Claimed is ingest tenancy, not Sage inclusion.** Exclude: not on the list, unclaimed ids, orgs with no Suno practice id, duplicate `ehr_practice_id` claims. Empty list publishes nothing — do not fall back to “all Arrow.” The public handle on the list is the org slug, never the numeric Suno id. Unique `(ehr_system, ehr_practice_id)` is Live — Phase 5. Duplicates fail closed. Typeahead is `GET /api/orgs`. The graph must not hint membership and must not decide.
 
 Default kinds are the billing five (`sale`, `line_item`, `payment`, `refund`, `adjustment`) — `SAGE_BILLING_KINDS`. Patient, appointment, and hearing-aid stay out until an owner decides minimum necessary. **Per-kind:** publish each billing kind as soon as that kind has a parent drop `ok`. When allowlisted slices exist, concat (one header, raw row text). When the allowlist is **non-empty** and slices are empty (header-only inbound, or only non-allowlisted practices), Put a **header-only** outbound receipt from the persisted inbound `header_line` + terminator — never Get a non-allowlisted split key. A missing kind is skip. Empty allowlist Puts nothing. Do not wait for sibling kinds. Do not wait for missing-type grace. The 15-minute tick is the only debounce. When two `ok` drops share a night+kind (repair / re-export), **latest `receivedAt` (then `id`) wins** — do not concat both. Window is `receivedAt >= inboundListSince(now)` — the same rolling 90-day clock as the split-log GET. Already-`ok` drops written before `header_line` stay `NULL` until the next split of that kind (new version, or delete the drop row). Does not block Phase 4. Does not write CDR facts. Operators edit the list on `/admin/suno-inbound`.
 
@@ -146,12 +148,12 @@ Do not conflate these.
 
 **`deferred` as a file state** is only the two file-level waits:
 
-- the patient gate (whole-kind precondition — no patients yet, so do not run policies / devices / NOAH / sale-items);
-- same-night “the parent file for this window is not yet consumed.”
+- the patient gate (whole-kind precondition — `patient_csv_imported_at` unset until a feed patient import applied ≥1 row; not “`cdr_patient` nonempty”);
+- same-night “the parent file for this window is not yet consumed” (a missing parent window after header-only / send-empty proceeds — do not wait forever on omit).
 
 **Row-level hard-edge pending is not a file `deferred`.** The file stays `importing` (not consumed) if there is no pending-row table.
 
-Remaining pending ages to **`gap`** (file, continuity) or **row error** (row fate). Do not invent a file state named `error` next to `failed`. A permanently missing parent must not hold a kind’s window chain open forever.
+Remaining pending ages to **`gap`** (file, continuity) **14 days after the night key** (`delivery_id` → UTC midnight — not first-import time), or to **row error** (row fate). `PENDING_AGES_TO_GAP_MS` is that constant — not a platform setting. Do not invent a file state named `error` next to `failed`. A permanently missing parent must not hold a kind’s window chain open forever.
 
 **Which states the stability rule may consume from.** Only a pass that reached a clean end of file. A truncated pass must not consume. A same-window new version id is a repair of that window, not a new continuity claim.
 
@@ -229,11 +231,13 @@ Each column on patient, visit, and line item is `csv`, `api`, or `shared`. One d
 
 **API-owned (may only be written by the API):**
 
-- Line item: payer split (`patient_responsibility`, `insurer_responsibility`, `billable`) — three new columns; they exist on no CSV header.
-- Patient: emergency-contact fields, external id, NOAH linkage.
-- Visit: notes, title, and the staff **id** (CSV gives only `provider_full_name`).
+- Line item: payer split (`patient_responsibility`, `insurer_responsibility`, `billable`) — three **new** columns (Phase 7); they exist on no live `CdrLineItem` column and on no CSV header.
+- Patient overlay: `preferredCommunicationMethod`, `doNotEmail`, `doNotMessage`, `photoUrl`, `crmSegment`, `unreadInboundMessageCount`, referral/PCP (`referralSourceEhrId`, `referralSourceName`, `subReferralSourceEhrId`, `subReferralSourceName`, `primaryCarePhysicianName`, `referringPhysicianName`), plus `preferredClinicEhrId` / `preferredProviderEhrId` (harvest already writes them; CSV is a clinic id / a name). Emergency-contact fields and NOAH linkage stay API-owned and are not columns yet except `noahPatientGuid`.
+- Visit: notes, staff **id** (`providerEhrUserId`; CSV gives only `provider_full_name`), API ids (`ehrProviderId`, `ehrAppointmentTypeId`), `ehrStatusCode`, `ehrOutcomeCode` (live column; harvest writes `payload.outcome`), `startedAt` / `endedAt` (API timeline-only). There is no visit `title` column.
 
-**CSV-owned (may only be written by the feed):** visit outcome and companion fields; line-item type/subtype/tier/serial/supplier/paid (not `amount_adjusted` as a fact). Patient display rollups are not columns at all.
+**CSV-owned (may only be written by the feed / UI-report):** visit outcome and companion fields (new Phase 5 columns — not the live `ehrOutcomeCode`); line-item type/subtype/tier/serial/referral/paid-style including `costCents`, `taxableAmountCents`, `lineAmountReturnedCents`. `lineAmountAdjustedCents` is a live UI-report column classified `csv` with `feedMustNotProject` — the feed must not project `amount_adjusted` (rollup vs `adjustment.csv`). Patient display rollups are not columns at all.
+
+**UI-report vs feed on csv-owned is last-writer-wins.** UI-report has no record stamp and cannot advance `csv_source_updated_at`. Nightly feed re-applies csv-owned over a break-glass upload. That is intended, not a Phase 6 merge bug.
 
 **Shared:** a field both channels carry. Written by whichever source’s **row timestamp** is newer. Visit scheduled-at is shared in meaning but not in shape — see locked importer rules.
 
@@ -251,7 +255,7 @@ The helper **replaces** last-writer-wins on those three tables for API harvest *
 
 The payments UI-report importer is the same last-writer-wins **habit**, not the timestamp-triplet **regime** — payments are CSV-only (feed versus UI-report). Stop that importer from blind-assigning over feed-owned payment fields. Do **not** put payments on the triplet.
 
-Give each channel its own capture kind so dedupe is per channel. Replay of identical bytes writes nothing. A later window with discarded-at set still applies — discarded-at is an ordinary field under the timestamp rule, not a side channel.
+Give each channel its own capture kind so dedupe is per channel. Reserved feed kinds: `patient_feed`, `visit_feed`, `line_item_feed`. Live harvest/UI-report invoice capture stay `patient` / `visit` / `line_item` / `invoice`. Sharing `ehr_record_kind = 'patient'` with the feed is hash churn. Replay of identical bytes writes nothing on API/feed. A later window with discarded-at set still applies — discarded-at is an ordinary field under the timestamp rule, not a side channel. UI-report always merges (identical-hash re-import still undeletes).
 
 Phase 4 migrates existing API writers onto the helper **before** the first patient-file apply. A bake where CSV uses the helper while the API still last-writer-wins measures the unmigrated writer, not the rule.
 
@@ -261,7 +265,7 @@ Do not reuse the triplet for measures.
 
 ## 8. Dependency graph
 
-Order and dependencies are declared in one module and derived. The hand-maintained harvest kind list is replaced by a topological sort of that graph. The patient gate is an **edge**, not a special case: “sale-item depends on patient” reads the same on day one and day one thousand.
+Order and dependencies are declared in one module and derived. The hand-maintained harvest kind list is replaced by a topological sort of that graph. The patient gate is an **edge**, not a special case: “sale-item depends on patient” reads the same on day one and day one thousand. Hard edges carry a wait discriminator so Phase 5 cannot encode the gate as `cdr_patient` nonempty: `patient → policy` / `device` / `noah_clinical` / `sale_item` wait on **`patient_csv_imported_at`** (file-level). Other hard edges wait on the parent **row**. Same-night parent *file* wait is a separate predicate — a missing synthetic window (header-only inbound, zero practice slices) proceeds.
 
 **Hard edges defer the row, not the file.** Soft edges write null and backfill. Clinic → patient is soft (an unresolved clinic leaves location null; making it hard would defer the entire roster and starve the gate). Appointment → sale is soft (walk-in accessories, warranty replacements, and phone orders legitimately have no visit). Line item → sale is hard.
 
@@ -269,7 +273,7 @@ Order and dependencies are declared in one module and derived. The hand-maintain
 
 Staff is one edge under four column names (see header inventory). Appointment type → appointment is soft (name). Insurer is a name string on four files and there is no insurers catalog endpoint — the named degrade is soft-resolve against policy carrier name (already recorded in Phase 3). Unresolved names stay null.
 
-**Cross-night.** Pending windows apply in window-from order per kind. A newer window must not be consumed until every older pending window for that kind is consumed or explicitly marked gap. Shared-field precedence is order-independent; tombstones are not. The “or marked gap” clause stops one missing night from blocking every later night forever.
+**Cross-night.** Pending windows apply in window-from order per kind. A newer window must not be consumed until every older pending window for that kind is consumed or explicitly marked gap (14 days from that night’s key). Shared-field precedence is order-independent; tombstones are not. The “or marked gap” clause stops one missing night from blocking every later night forever.
 
 **Satisfaction strategy may differ by trigger.** The edge means the same thing everywhere. A batch trigger defers. A single-patient webhook (the future HIMSA track) may fetch that one patient on demand, then proceed. One patient over HTTP is bounded; deferring would leave a real clinical measure invisible until a nightly file happened to carry that patient. HIMSA is named in prose only here — it is a parallel track, not this numbered sequence.
 
@@ -301,6 +305,7 @@ flowchart LR
   Clinic -.-> Sale
   Clinic -.-> Payment
   ApptType -.-> Appt
+  ApptType -.-> Patient
   Insurer -.-> Payment
   Insurer -.-> Refund
   Insurer -.-> Adj
@@ -347,7 +352,7 @@ Not column maps. Phase 5–6 still own those.
 
 - **Tombstones from discarded-at only.** Absence from tonight’s file is not deletion. The UI-report stale-line sweep is correct for a full export of a group and catastrophic on a delta — copying it would tombstone essentially the entire billing history on the first night and report success. The UI-report path keeps that sweep; the feed does not inherit it.
 - **Two capture dialects, two kinds.** The UI report produces one capture per invoice with lines embedded. The feed splits sale and line item. Sharing one kind means the same vendor id carries two legitimately different hashes.
-- **Visit scheduled-at** needs a compose rule and an owner. The appointment file carries date, start time, and end time as three columns. Compose that CSV triple as a **UTC instant** (feed datetimes are UTC). Do **not** apply the clinic zone to the CSV triple. The API supplies one instant that is clinic-local (`start_moment` / `end_moment`), so that side still needs the clinic zone. Shared meaning, two shapes. Getting the compose wrong shifts every appointment by hours while looking plausible.
+- **Visit scheduled-at** is composed as a **UTC instant** from `appointment_date` + `appointment_start_time` / `appointment_end_time` (12-hour AM/PM; `12:xx AM` → hour 0; `12:xx PM` → hour 12). Empty date or empty clock omits that stamp — do not write null over an API instant. Do **not** apply the clinic zone to the CSV triple. The API supplies one instant that is clinic-local (`start_moment` / `end_moment`). Shared meaning, two shapes. If `scheduledAt` disagrees with API `start_moment` by exactly the clinic offset, that is a compose bug — successor decision, do not apply clinic zone inside Phase 5.
 - **`hearing_test_conducted` is not projected** until a product owner decides. Default: do not. The two signals (vendor flag vs derived clinical events) can disagree.
 - **Refunds stay on the payment table** with transaction type `refund`. Four rules: nullable refund-only columns; namespace payment vs refund ids (`payment:{id}` / `refund:{id}`) because the two sequences are independent and would collide; store the CSV amount as given and let transaction type determine direction; one shared direction helper that every aggregate must use, covering `credit_payment` and failing loud on an unknown fourth. No separate refund table — a future payment-summing consumer would compile fine and overstate revenue.
 - **Adjustments get their own table.** Same foreign keys as payment (invoice, line item, patient, location), adjustment type instead of payment method, no charge id. An adjustment is a ledger correction, not a card transaction.
@@ -360,9 +365,9 @@ Not column maps. Phase 5–6 still own those.
 
 Watermarked incremental of patient, appointment, and line-item **stays** on the tick. When the gate opens, initialize those watermarks to now (or the consumed file’s window-to). A null watermark is break-glass, not scheduled incremental.
 
-Disable embedded patient create on the policy path first, or the gate is bypassed — policy harvest today hydrates a missing patient from the payload’s embedded patient block. The nested policy fetch after a patient exists stays. The one remaining on-demand patient fetch is the HIMSA webhook exception (one patient, bounded).
+**Practice-wide policy list — Live (shipped early).** Canonical harvest is `GET /v1/insurance-policies/` with `updated_at__gte` after a one-shot catch-up (`harvest_state.policyListSource = practice_wide` plus a nulled `patient_policy.updatedThrough`). Nested `?patient=` is **watermarked incremental overlap** (both `patient` and `patient_policy` watermarks set) plus the helper for a later HIMSA/webhook single-patient refresh. Full walks, unscoped patient walks, and the first patient-CSV apply do not nest. The first CSV apply (gate open, `policyCatchUpAfterCsvGate` missing) nulls `patient_policy.updatedThrough` in memory and pulls the unscoped list once; a successful finish keeps the stamp and advances the watermark to run start. Crash retries while the stamp is missing. The same one-shot runs for any already-gated practice that does not yet have the stamp (minutes-to-longer policy list per org after this lands). That catch-up is Live; it is **not** the rest of Phase 7 (watermark-init-on-gate-open for the dual-written three, embedded-create-off, `pending_full_resync_at` redefine). Hydrate metadata does not stamp the channel flag.
 
-Re-enable the practice-wide policy list with the watermark-reset trap handled (the patient walk has been advancing that watermark).
+Disable embedded patient create on the policy path first, or the gate is bypassed — policy harvest today hydrates a missing patient from the payload’s embedded patient block. That disable is still Phase 7. The one remaining on-demand patient **create** exception is the HIMSA webhook (one patient, bounded).
 
 Suno-NOAH investment is the has-noah-data narrowing plus the stats-array cap only. The completeness gap is not a performance problem. The rank fix already shipped.
 
@@ -410,11 +415,17 @@ flowchart LR
 
 `failure_reason` values: terminal `unknown_kind` / `kind_disagreement` / `record_too_large` (skip later catch-ups; recover by deleting the drop row or having Suno re-upload); retryable `incomplete` / `byte_mismatch` / `count_mismatch` / `put_failed` / `internal_error` / `too_many_practices`. Integrity is a byte-length check against `GetObject` `ContentLength` plus a quote-aware record recount of each practice file during `PutObject` (same `splitSunoCsvCompletedRecords` as inbound — a newline inside quotes is not a row), not a tautology over a single pass of counters.
 
-**Later (importers / claim).** Window columns on the inbound-file row (unpopulated — do not build the continuity ledger); claim `org_id` through the existing org EHR practice id; unique `(ehr_system, ehr_practice_id)` before the first file is imported (check duplicate pairs first; multiple NULLs stay allowed). Adjustment table (payment’s foreign keys, adjustment type rather than payment method, no charge id). Optional pending-row store is not required.
+**Live (Phase 5 claim and importer columns).** Unique `(ehr_system, ehr_practice_id)` on `org` (multiple NULLs stay insertable). `cdr_inbound_file` still has **no `org_id`** — the walker joins `org.ehr_practice_id` to `suno_practice_id` with `ehr_system = suno`. Importer columns on that file row: `import_status` (`importing` / `consumed` / `gap`; splitter leaves null), `imported_at`, `applied_row_count`, `deferred_row_count`, `row_error_count`, `import_cursor_row`. Window columns stay unpopulated. Adjustment table and a pending-row store are still later.
 
 Already live: reference tables for tags, managed-care plans, and referral sources; source rank on clinical measures.
 
-Still target: precedence triplet on the three dual-written tables; payer split on line item; visit outcome fields; refund-only nullable columns on payment; the CSV-import gate on the EHR connection. No new refund table. No second practice-id column.
+**Built (Phase 4).** Precedence triplet (`csv_source_updated_at`, `api_source_updated_at`, `shared_fields_source_updated_at`) on `cdr_patient`, `cdr_visit`, `cdr_line_item`.
+
+**Live (Phase 5 gate setter).** `org_ehr_connection.patient_csv_imported_at` is set when a feed patient import applied ≥1 patient row. A header-only / 0-applied file must not set it. Harvest still does **not** skip API kinds when the column is null (enforcement is Phase 7).
+
+**Live (Phase 5 visit csv-owned columns).** Fourteen visit columns, not `ehrOutcomeCode`: `outcome`, `outcome_reason`, `outcome_notes`, `is_opportunity`, `companion_present`, `hearing_aid_demo_performed`, `companion_type`, `companion_name`, `patient_feedback_rating`, `patient_feedback_text`, `referral_source_name`, `sub_referral_source_name`, `created_by_name`, `assigned_tags`. Deliberately unprojected appointment headers: `hearing_test_conducted`, `patient_full_name`, `provider_full_name`, `practice_name`. Store; never log companion, referral, created-by, tags, or feedback text.
+
+Still target: payer split on line item; refund-only nullable columns on payment. No new refund table. No second practice-id column.
 
 ## 14. Tests the design demands
 
@@ -442,6 +453,9 @@ Assertions that encode the decisions above. A component plan cannot quietly drop
 - A three-count mismatch (rows received, rows split, rows applied plus deferred) alarms.
 - A `hearing aid_report` splits by `Practice Id`; Phase 5/6 do not import `kind=hearing_aid` even when the drop is `ok`; facts are not applied until Phase 5b.
 - Phase 5 imports a practice file only when the parent drop is `ok` and the file row is `ok`. A failed drop’s `ok` children are not import candidates. File slugs after a retry are new rows.
+- A thrown apply inside an open chunk (apply, apply, throw before flush) does not advance `import_cursor_row` past uncommitted rows; the next tick retries them. A repeated throw stays at the last committed cursor and is not counted as `row_error` — do not write the cursor onto the failing row in that chunk.
+- Resume-to-EOF with prefix `deferred > 0` stays `importing` and nulls the cursor.
+- A pending window younger than 14 days from its night key stays pending; at 14 days it ages to `gap`.
 
 ## 15. Phased roadmap
 
@@ -459,15 +473,15 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 3 — Practice metadata.** Live (including location attach/merge and EHR lists).
 
-**Phase 4 — Graph, gate, precedence.** Target. Declarative graph; triplet; merge helper; API writers and the UI-CSV line-item writer onto the helper; stop payments UI-CSV blind-assign. CSV UTC is confirmed — normalize on read; visit compose uses UTC for the CSV triple. Out of scope: any CSV **feed** importer. Must land before the first patient-file apply.
+**Phase 4 — Graph, gate, precedence.** Live. Declarative graph; triplet; merge helper; API writers and the UI-CSV line-item writer onto the helper; payments UI-CSV uses a declared field set (not the triplet). CSV UTC is confirmed — normalize on read; visit compose uses UTC for the CSV triple. Gate column is present. Feed import is Phase 5.
 
-**Phase 5 — Patient and appointment importers.** Target. Assumes 2, 3, and 4. Both channels run on purpose (bake). Compose visit `scheduled_at` from the CSV date + time triple as UTC. Does not project `hearing_test_conducted`. Does not demote the API kinds. Walks `SUNO_BULK_FEED_KINDS` only — `hearing_aid` is not an import candidate even when the drop is `ok`. Apply what arrived; absence of rows is not a tombstone; do not wait for sibling kinds. Gate opens on **first successful apply of patient rows** — a 0-row `ok` patient drop must not open it. A missing patient file after grace is a warning.
+**Phase 5 — Patient and appointment importers.** Live. Both channels stay on. Walker is job-only: `runHarvest(..., { importPendingFeedFiles: true, splitGet })` from `harvestDueOrg` (scheduled tick and `cdr-harvest --org`). Default off. Bring current and Hydrate metadata do not import files. Lease class is `full` while this practice has any patient or appointment import candidate (`rowCount >= 1`, drop+file `ok`, `import_status` not `consumed`/`gap`) — including after `patientCsvImportedAt` is set. `mode` and `sourceRef` stay incremental unless `pendingFullResyncAt` is already set. The feed never sets or clears that flag. Mid-file `import_cursor_row` is the last **committed** flush. A thrown apply rolls back the open chunk, persists that cursor, and stops the pass so the next tick retries uncommitted rows. A row that always throws (missing `T`, persistent DB error) therefore stalls at that cursor: it is not counted as `row_error`, the file does not reach EOF, and the practice keeps the heavy lease. That is safer than skipping uncommitted work. Do not move on by writing the cursor onto the failing row in the same chunk. Consume uses **cumulative** deferred/applied (prefix + this pass), not this-pass stream counts. Tombstones are `*_discarded_at` only — `patient_is_active` is not projected; API harvest omits `deactivatedAt` from `is_active` / canceled. Empty discarded-at writes present `deactivatedAt: null`. Nonempty unparseable discarded-at is a row error and omits `deactivatedAt` (do not undelete). Observed dialects: offset `*_updated_at` (`…+00:00`), US date `patient_created_at` (`MM/DD/YYYY`), US date+24h `appointment_created_at`, 12-hour AM/PM compose (`12:xx AM` → hour 0; `12:xx PM` → hour 12). Empty date or clock omits that stamp. Status labels include `Noshow` → `no_show`. Unique claim is the `ehr_practice_id` join (no `org_id` on inbound_file). Walks `SUNO_BULK_FEED_KINDS` but dispatches only `patient` and `appointment`. `hearing_aid` is never a candidate. Gate setter is Live; gate enforcement on API kinds is still Target (Phase 7).
 
 **Phase 5b — Hearing-aid unique columns.** Target. After Phase 5; may run in parallel with Phase 6. Apply sale FKs, `has_sale`, device `discarded_at`, and `is_in_use` onto `cdr_patient_device`. Do not dual-write serial/model/ear from the CSV. Decide `is_active` versus API/`deactivated_at` in that slice.
 
 **Phase 6 / 6a — Billing chain + identity remap.** Target. Assumes Phase 5. No stale-row sweep. Walks `SUNO_BULK_FEED_KINDS` only. 6a is its own slice over live billing rows.
 
-**Phase 7 — Full-walk hygiene.** Target. Watermark-init-on-gate-open; incremental dual-write stays; embedded patient create off; practice-wide policy list; sale-items on the helper. Chart notes out of scope. Do not rebuild NOAH rank.
+**Phase 7 — Full-walk hygiene.** Target. Watermark-init-on-gate-open; incremental dual-write stays; embedded patient create off. Practice-wide policy list, the `policyListSource` watermark one-shot, first-CSV policy-list catch-up, and nest-only-when-both-watermarks-set **already shipped** (do not re-implement). Sale-item harvest is already on the helper (Phase 4). Chart notes out of scope. Do not rebuild NOAH rank.
 
 **Phase 8 — Operator surface consolidation.** Target. Three intent-named actions, full status panel, break-glass confirmations. **Bring current** is removed, not renamed.
 

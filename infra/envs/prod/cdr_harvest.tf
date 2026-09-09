@@ -36,6 +36,8 @@ module "cdr_harvest" {
     AWS_REGION             = local.aws_region
     DB_SSL_CA_PATH         = "/opt/aws-rds/global-bundle.pem"
     APP_FIELDS_KMS_KEY_ARN = local.app_fields_kms_key_arn
+    FILE_RELAY_BUCKET      = module.sftp_relay.bucket_name
+    FILE_RELAY_BACKEND     = "s3"
   }
 
   secret_env_mappings = {

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
+import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import { Org } from '../../../entities/Org'
 import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import {
@@ -22,6 +23,15 @@ import {
 import type * as OrgIngestLeaseModule from '../orgIngestLease'
 import type { CdrHarvestService } from '../CdrHarvestService'
 import type { PlatformSettingsService } from '../../platformSettings/PlatformSettingsService'
+import { tryCreateHarvestSplitGet } from '../sunoSplit/createHarvestSplitGet'
+
+vi.mock('../sunoSplit/createHarvestSplitGet', () => ({
+  tryCreateHarvestSplitGet: vi.fn(() => ({
+    getObjectStreamByKey: async () => {
+      throw new Error('split Get not used in scheduledHarvestJob tests')
+    },
+  })),
+}))
 
 vi.mock('../orgIngestLease', async (importOriginal) => {
   const actual = await importOriginal<typeof OrgIngestLeaseModule>()
@@ -106,6 +116,14 @@ describe('runScheduledHarvestTick', () => {
         opts.runBySlug ?? { status: 'succeeded', recordsSeen: 1, recordsWritten: 1 },
       )
 
+    const inboundQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      innerJoinAndSelect: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getCount: vi.fn().mockResolvedValue(0),
+      getMany: vi.fn().mockResolvedValue([]),
+    }
     const ds = {
       getRepository: (entity: unknown) => {
         if (entity === OrgEhrConnection) {
@@ -120,11 +138,16 @@ describe('runScheduledHarvestTick', () => {
             findOne: runFindOne,
           }
         }
+        if (entity === CdrInboundFile) {
+          return {
+            createQueryBuilder: () => inboundQb,
+          }
+        }
         throw new Error(`unexpected repo ${String(entity)}`)
       },
     } as unknown as DataSource
 
-    return { ds, connUpdate, runUpdate, connections }
+    return { ds, connUpdate, runUpdate, connections, inboundQb }
   }
 
   function tick(
@@ -341,13 +364,114 @@ describe('runScheduledHarvestTick', () => {
     expect(harvest.runHarvest).toHaveBeenCalledWith(
       5,
       null,
-      expect.objectContaining({ mode: 'incremental', leaseHeldByCaller: true }),
+      expect.objectContaining({
+        mode: 'incremental',
+        leaseHeldByCaller: true,
+        importPendingFeedFiles: true,
+      }),
     )
     expect(result.results).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ orgSlug: 'queued-org', skipReason: 'heavy-cap' }),
       ]),
     )
+  })
+
+  it('first-night feed takes lease class full while mode stays incremental', async () => {
+    const { ds, inboundQb } = buildTickDs({
+      connections: [{ org: { id: 9, slug: 'first-night', ehrPracticeId: '1663' } }],
+    })
+    inboundQb.getCount.mockResolvedValue(1)
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-fn' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+    expect(mockedAcquire).toHaveBeenCalledWith(
+      ds,
+      expect.objectContaining({ orgId: 9, class: 'full' }),
+    )
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      9,
+      null,
+      expect.objectContaining({
+        mode: 'incremental',
+        sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+        importPendingFeedFiles: true,
+      }),
+    )
+  })
+
+  it('in-progress feed keeps lease class full after the gate stamp is set', async () => {
+    const { ds, inboundQb } = buildTickDs({
+      connections: [
+        {
+          org: { id: 11, slug: 'still-importing', ehrPracticeId: '1663' },
+          patientCsvImportedAt: new Date('2026-09-08T00:00:00.000Z'),
+        },
+      ],
+    })
+    inboundQb.getCount.mockResolvedValue(1)
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-imp' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+    expect(mockedAcquire).toHaveBeenCalledWith(
+      ds,
+      expect.objectContaining({ orgId: 11, class: 'full' }),
+    )
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      11,
+      null,
+      expect.objectContaining({ mode: 'incremental' }),
+    )
+  })
+
+  it('gate set and no feed candidates uses incremental lease class', async () => {
+    const { ds, inboundQb } = buildTickDs({
+      connections: [
+        {
+          org: { id: 12, slug: 'caught-up', ehrPracticeId: '1663' },
+          patientCsvImportedAt: new Date('2026-09-08T00:00:00.000Z'),
+        },
+      ],
+    })
+    inboundQb.getCount.mockResolvedValue(0)
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-inc' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+    expect(mockedAcquire).toHaveBeenCalledWith(
+      ds,
+      expect.objectContaining({ orgId: 12, class: 'incremental' }),
+    )
+  })
+
+  it('logs a loud skip when split Get is unavailable and still harvests API', async () => {
+    vi.mocked(tryCreateHarvestSplitGet).mockReturnValueOnce(undefined)
+    const { ds } = buildTickDs({
+      connections: [{ org: { id: 13, slug: 'no-relay', ehrPracticeId: '1663' } }],
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-api' }),
+    } as unknown as CdrHarvestService
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await tick(ds, harvest)
+    expect(err).toHaveBeenCalledWith(
+      expect.stringContaining('skip=feed-split-get-unavailable'),
+    )
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      13,
+      null,
+      expect.objectContaining({
+        importPendingFeedFiles: true,
+        splitGet: undefined,
+      }),
+    )
+    err.mockRestore()
   })
 
   it('lost-lease abort does not increment the failure streak or log status=failed', async () => {
@@ -408,13 +532,18 @@ describe('runScheduledHarvestTick', () => {
 
     const result = await tick(ds, harvest)
 
-    expect(harvest.runHarvest).toHaveBeenCalledWith(5, null, {
-      mode: 'incremental',
-      sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
-      awaitCompletion: true,
-      leaseHeldByCaller: true,
-      onHeartbeat: expect.any(Function),
-    })
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      5,
+      null,
+      expect.objectContaining({
+        mode: 'incremental',
+        sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+        awaitCompletion: true,
+        leaseHeldByCaller: true,
+        importPendingFeedFiles: true,
+        onHeartbeat: expect.any(Function),
+      }),
+    )
     expect(result.results[0]?.status).toBe('succeeded')
     expect(connections[0]!.lastScheduledSuccessAt).toEqual(now)
     expect(connections[0]!.scheduledFailureStreak).toBe(0)
@@ -455,13 +584,18 @@ describe('runScheduledHarvestTick', () => {
 
     await tick(ds, harvest)
 
-    expect(harvest.runHarvest).toHaveBeenCalledWith(8, null, {
-      mode: 'full',
-      sourceRef: SCHEDULED_FULL_SOURCE_REF,
-      awaitCompletion: true,
-      leaseHeldByCaller: true,
-      onHeartbeat: expect.any(Function),
-    })
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      8,
+      null,
+      expect.objectContaining({
+        mode: 'full',
+        sourceRef: SCHEDULED_FULL_SOURCE_REF,
+        awaitCompletion: true,
+        leaseHeldByCaller: true,
+        importPendingFeedFiles: true,
+        onHeartbeat: expect.any(Function),
+      }),
+    )
     const [, patch] = connUpdate.mock.calls[0] as [number, Record<string, unknown>]
     expect(patch.pendingFullResyncAt).toBeNull()
   })

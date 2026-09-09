@@ -30,6 +30,7 @@ import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { assertAcceptingNewIngest, assertNoRunningIngestForOrg } from './ingestRunRegistry'
 import { launchAttendedIngestWork, type AttendedIngestLease, LostOrgIngestLeaseError } from './orgIngestLease'
+import { coerceRecordStamp, mergeEqualTrust } from './ingestGraph'
 
 export type BillingImportCounts = {
   invoice: { seen: number; written: number; skipped: number }
@@ -255,6 +256,46 @@ export class CdrBillingCsvImportService {
       existing = await repo.findOne({
         where: { orgId, ehrSystem, ehrId: partial.ehrId } as object,
       })
+    }
+
+    if (entity === CdrLineItem) {
+      const incomingT = coerceRecordStamp((partial as { ehrUpdatedAt?: Date | null }).ehrUpdatedAt)
+      const incoming = {
+        ...(partial as Record<string, unknown>),
+        deactivatedAt: null,
+      }
+      const merged = mergeEqualTrust({
+        entity: 'line_item',
+        existing: existing as Record<string, unknown> | null,
+        incoming,
+        channel: 'ui_report',
+        incomingT,
+      })
+      if (merged.outcome === 'skipped') {
+        return { isNew: false, id: null }
+      }
+      if (existing != null) {
+        Object.assign(existing, merged.patch, {
+          orgId,
+          ehrSystem,
+          sourceCaptureId: captureId,
+        })
+        const saved = await repo.save(existing)
+        const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
+        return { isNew: false, id: row.id }
+      }
+      const createdLine = repo.create({
+        ...merged.patch,
+        orgId,
+        ehrSystem,
+        ehrId: partial.ehrId,
+        sourceCaptureId: captureId,
+      } as never)
+      const savedLine = await repo.save(createdLine)
+      const lineRow = (Array.isArray(savedLine) ? savedLine[0]! : savedLine) as unknown as {
+        id: string | number
+      }
+      return { isNew: true, id: lineRow.id }
     }
 
     if (existing != null) {

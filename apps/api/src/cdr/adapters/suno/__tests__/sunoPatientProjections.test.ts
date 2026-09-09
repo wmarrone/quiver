@@ -59,7 +59,7 @@ describe('projectCdrPatientFromSunoV1', () => {
     expect(p.familyName).toBe('Burden')
     expect(p.preferredClinicEhrId).toBe('2358')
     expect(p.preferredProviderEhrId).toBe('9130')
-    expect(p.deactivatedAt).toBeNull()
+    expect('deactivatedAt' in p).toBe(false)
     expect(p.ehrUpdatedAt).toBeUndefined()
     expect(p.title).toBeNull()
     expect(p.maritalStatus).toBeNull()
