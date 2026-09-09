@@ -26,6 +26,7 @@ Patient and appointment practice files apply on the scheduled harvest tick (Phas
 | Patient and appointment file importers | Live — Phase 5 |
 | Billing chain + identity remap | Target — Phase 6 / 6a |
 | Practice-wide insurance-policy list + watermark one-shot | Live — pulled forward from Phase 7 |
+| First-CSV policy-list catch-up + nest only when both watermarks are set | Live — pulled forward from Phase 7 |
 | Full-walk hygiene (watermark-init-on-gate-open; incremental dual-write stays; embedded patient-create off) | Target — Phase 7 |
 | Operator panel consolidation | Target — Phase 8 |
 | HIMSA NOAH ES | Parallel track, not this numbered sequence |
@@ -364,7 +365,7 @@ Not column maps. Phase 5–6 still own those.
 
 Watermarked incremental of patient, appointment, and line-item **stays** on the tick. When the gate opens, initialize those watermarks to now (or the consumed file’s window-to). A null watermark is break-glass, not scheduled incremental.
 
-**Practice-wide policy list — Live (shipped early).** Canonical harvest is `GET /v1/insurance-policies/` with `updated_at__gte` after a one-shot catch-up (`harvest_state.policyListSource = practice_wide` plus a nulled `patient_policy.updatedThrough`). Nested `?patient=` stays as incremental overlap on yielded patients and as the helper for a later HIMSA/webhook single-patient refresh. Full walks do not nest. Hydrate metadata does not stamp the channel flag.
+**Practice-wide policy list — Live (shipped early).** Canonical harvest is `GET /v1/insurance-policies/` with `updated_at__gte` after a one-shot catch-up (`harvest_state.policyListSource = practice_wide` plus a nulled `patient_policy.updatedThrough`). Nested `?patient=` is **watermarked incremental overlap** (both `patient` and `patient_policy` watermarks set) plus the helper for a later HIMSA/webhook single-patient refresh. Full walks, unscoped patient walks, and the first patient-CSV apply do not nest. The first CSV apply (gate open, `policyCatchUpAfterCsvGate` missing) nulls `patient_policy.updatedThrough` in memory and pulls the unscoped list once; a successful finish keeps the stamp and advances the watermark to run start. Crash retries while the stamp is missing. The same one-shot runs for any already-gated practice that does not yet have the stamp (minutes-to-longer policy list per org after this lands). That catch-up is Live; it is **not** the rest of Phase 7 (watermark-init-on-gate-open for the dual-written three, embedded-create-off, `pending_full_resync_at` redefine). Hydrate metadata does not stamp the channel flag.
 
 Disable embedded patient create on the policy path first, or the gate is bypassed — policy harvest today hydrates a missing patient from the payload’s embedded patient block. That disable is still Phase 7. The one remaining on-demand patient **create** exception is the HIMSA webhook (one patient, bounded).
 
@@ -480,7 +481,7 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 6 / 6a — Billing chain + identity remap.** Target. Assumes Phase 5. No stale-row sweep. Walks `SUNO_BULK_FEED_KINDS` only. 6a is its own slice over live billing rows.
 
-**Phase 7 — Full-walk hygiene.** Target. Watermark-init-on-gate-open; incremental dual-write stays; embedded patient create off. Practice-wide policy list and the `policyListSource` watermark one-shot **already shipped** (do not re-implement). Sale-item harvest is already on the helper (Phase 4). Chart notes out of scope. Do not rebuild NOAH rank.
+**Phase 7 — Full-walk hygiene.** Target. Watermark-init-on-gate-open; incremental dual-write stays; embedded patient create off. Practice-wide policy list, the `policyListSource` watermark one-shot, first-CSV policy-list catch-up, and nest-only-when-both-watermarks-set **already shipped** (do not re-implement). Sale-item harvest is already on the helper (Phase 4). Chart notes out of scope. Do not rebuild NOAH rank.
 
 **Phase 8 — Operator surface consolidation.** Target. Three intent-named actions, full status panel, break-glass confirmations. **Bring current** is removed, not renamed.
 

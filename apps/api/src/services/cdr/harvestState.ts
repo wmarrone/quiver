@@ -9,6 +9,7 @@ import {
   harvestStateSchema,
   incrementalKindStateSchema,
   patientMeasuresHarvestStateSchema,
+  POLICY_CATCH_UP_AFTER_CSV_GATE,
   POLICY_LIST_SOURCE_PRACTICE_WIDE,
 } from '@quiver/types'
 
@@ -122,6 +123,32 @@ export function ensurePracticeWidePolicyListWatermark(current: unknown): Harvest
   return {
     ...base,
     policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
+    incremental,
+  }
+}
+
+/**
+ * First patient-CSV gate open must re-list the unscoped policy catalog.
+ * `policyListSource` is already practice_wide after API harvest, so that one-shot
+ * will not null the watermark. In-memory: stamp + nulled watermark. A successful
+ * finishing write then advances the watermark to run start. Lost-lease / fatal
+ * skip `harvest_state`, so crash retries while the stamp is missing. No-op when
+ * the stamp is already set.
+ */
+export function ensurePolicyCatchUpAfterCsvGate(
+  current: unknown,
+  patientCsvImportedAt: Date | null | undefined,
+): HarvestState {
+  const base = readHarvestState(current)
+  if (patientCsvImportedAt == null) return base
+  if (base.policyCatchUpAfterCsvGate === POLICY_CATCH_UP_AFTER_CSV_GATE) {
+    return base
+  }
+  const incremental = { ...(base.incremental ?? {}) }
+  incremental.patient_policy = { updatedThrough: null }
+  return {
+    ...base,
+    policyCatchUpAfterCsvGate: POLICY_CATCH_UP_AFTER_CSV_GATE,
     incremental,
   }
 }

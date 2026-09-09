@@ -449,6 +449,7 @@ export {
   incrementalKindStateSchema,
   INCREMENTAL_HARVEST_KINDS,
   POLICY_LIST_SOURCE_PRACTICE_WIDE,
+  POLICY_CATCH_UP_AFTER_CSV_GATE,
   policyListSourceSchema,
   patientMeasuresHarvestStateSchema,
   type AppointmentsHarvestState,

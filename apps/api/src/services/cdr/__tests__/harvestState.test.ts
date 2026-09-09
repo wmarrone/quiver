@@ -8,9 +8,10 @@ import {
   mergePendingNestedPolicyPatientEhrIds,
   getIncrementalUpdatedThrough,
   getPendingNestedPolicyPatientEhrIds,
+  ensurePolicyCatchUpAfterCsvGate,
   ensurePracticeWidePolicyListWatermark,
 } from '../harvestState'
-import { POLICY_LIST_SOURCE_PRACTICE_WIDE } from '@quiver/types'
+import { POLICY_CATCH_UP_AFTER_CSV_GATE, POLICY_LIST_SOURCE_PRACTICE_WIDE } from '@quiver/types'
 import type { HarvestState, IncrementalHarvestKind } from '@quiver/types'
 
 describe('harvestState', () => {
@@ -190,6 +191,60 @@ describe('harvestState', () => {
     expect(again.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
     expect(getIncrementalUpdatedThrough(again, 'patient_policy')).toBe(
       '2026-08-01T00:00:00.000Z',
+    )
+  })
+
+  it('parseHarvestState strips an unknown policyCatchUpAfterCsvGate without wiping watermarks', () => {
+    const parsed = parseHarvestState({
+      policyCatchUpAfterCsvGate: 'nope',
+      incremental: { patient: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+    })
+    expect(parsed).not.toEqual({})
+    expect(parsed.policyCatchUpAfterCsvGate).toBeUndefined()
+    expect(getIncrementalUpdatedThrough(parsed, 'patient')).toBe('2026-08-01T00:00:00.000Z')
+  })
+
+  it('ensurePolicyCatchUpAfterCsvGate nulls the policy watermark once when the gate is open', () => {
+    const first = ensurePolicyCatchUpAfterCsvGate(
+      {
+        policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
+        incremental: { patient_policy: { updatedThrough: '2026-07-01T00:00:00.000Z' } },
+        patients: { cursor: 'keep' },
+      },
+      new Date('2026-09-09T00:00:00.000Z'),
+    )
+    expect(first.policyCatchUpAfterCsvGate).toBe(POLICY_CATCH_UP_AFTER_CSV_GATE)
+    expect(first.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
+    expect(getIncrementalUpdatedThrough(first, 'patient_policy')).toBeNull()
+    expect(first.patients).toEqual({ cursor: 'keep' })
+  })
+
+  it('ensurePolicyCatchUpAfterCsvGate is a no-op when the stamp is already set', () => {
+    const again = ensurePolicyCatchUpAfterCsvGate(
+      {
+        policyCatchUpAfterCsvGate: POLICY_CATCH_UP_AFTER_CSV_GATE,
+        policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
+        incremental: { patient_policy: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+      },
+      new Date('2026-09-09T00:00:00.000Z'),
+    )
+    expect(again.policyCatchUpAfterCsvGate).toBe(POLICY_CATCH_UP_AFTER_CSV_GATE)
+    expect(getIncrementalUpdatedThrough(again, 'patient_policy')).toBe(
+      '2026-08-01T00:00:00.000Z',
+    )
+  })
+
+  it('ensurePolicyCatchUpAfterCsvGate is a no-op when the CSV gate is closed', () => {
+    const closed = ensurePolicyCatchUpAfterCsvGate(
+      {
+        policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
+        incremental: { patient_policy: { updatedThrough: '2026-07-01T00:00:00.000Z' } },
+      },
+      null,
+    )
+    expect(closed.policyCatchUpAfterCsvGate).toBeUndefined()
+    expect(getIncrementalUpdatedThrough(closed, 'patient_policy')).toBe(
+      '2026-07-01T00:00:00.000Z',
     )
   })
 
