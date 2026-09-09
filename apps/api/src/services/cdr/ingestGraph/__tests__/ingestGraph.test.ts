@@ -114,13 +114,21 @@ describe('file-level waits', () => {
     ).toBe(true)
   })
 
-  it('ages pending windows to gap after the named constant', () => {
+  it('ages pending windows to gap after 14 days from the night key', () => {
+    expect(PENDING_AGES_TO_GAP_MS).toBe(14 * 24 * 60 * 60 * 1000)
     const windowFrom = new Date('2026-01-01T00:00:00.000Z')
-    const aged = agePendingWindows(
-      [{ kind: 'sale', windowFrom, status: 'pending' }],
-      new Date(windowFrom.getTime() + PENDING_AGES_TO_GAP_MS),
-    )
-    expect(aged[0]?.status).toBe('gap')
+    expect(
+      agePendingWindows(
+        [{ kind: 'sale', windowFrom, status: 'pending' }],
+        new Date(windowFrom.getTime() + PENDING_AGES_TO_GAP_MS - 1),
+      )[0]?.status,
+    ).toBe('pending')
+    expect(
+      agePendingWindows(
+        [{ kind: 'sale', windowFrom, status: 'pending' }],
+        new Date(windowFrom.getTime() + PENDING_AGES_TO_GAP_MS),
+      )[0]?.status,
+    ).toBe('gap')
   })
 
   it('one orphaned row does not defer a whole file', () => {

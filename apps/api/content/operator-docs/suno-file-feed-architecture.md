@@ -151,7 +151,7 @@ Do not conflate these.
 
 **Row-level hard-edge pending is not a file `deferred`.** The file stays `importing` (not consumed) if there is no pending-row table.
 
-Remaining pending ages to **`gap`** (file, continuity) or **row error** (row fate). Do not invent a file state named `error` next to `failed`. A permanently missing parent must not hold a kind’s window chain open forever.
+Remaining pending ages to **`gap`** (file, continuity) **14 days after the night key** (`delivery_id` → UTC midnight — not first-import time), or to **row error** (row fate). `PENDING_AGES_TO_GAP_MS` is that constant — not a platform setting. Do not invent a file state named `error` next to `failed`. A permanently missing parent must not hold a kind’s window chain open forever.
 
 **Which states the stability rule may consume from.** Only a pass that reached a clean end of file. A truncated pass must not consume. A same-window new version id is a repair of that window, not a new continuity claim.
 
@@ -271,7 +271,7 @@ Order and dependencies are declared in one module and derived. The hand-maintain
 
 Staff is one edge under four column names (see header inventory). Appointment type → appointment is soft (name). Insurer is a name string on four files and there is no insurers catalog endpoint — the named degrade is soft-resolve against policy carrier name (already recorded in Phase 3). Unresolved names stay null.
 
-**Cross-night.** Pending windows apply in window-from order per kind. A newer window must not be consumed until every older pending window for that kind is consumed or explicitly marked gap. Shared-field precedence is order-independent; tombstones are not. The “or marked gap” clause stops one missing night from blocking every later night forever.
+**Cross-night.** Pending windows apply in window-from order per kind. A newer window must not be consumed until every older pending window for that kind is consumed or explicitly marked gap (14 days from that night’s key). Shared-field precedence is order-independent; tombstones are not. The “or marked gap” clause stops one missing night from blocking every later night forever.
 
 **Satisfaction strategy may differ by trigger.** The edge means the same thing everywhere. A batch trigger defers. A single-patient webhook (the future HIMSA track) may fetch that one patient on demand, then proceed. One patient over HTTP is bounded; deferring would leave a real clinical measure invisible until a nightly file happened to carry that patient. HIMSA is named in prose only here — it is a parallel track, not this numbered sequence.
 
@@ -453,6 +453,7 @@ Assertions that encode the decisions above. A component plan cannot quietly drop
 - Phase 5 imports a practice file only when the parent drop is `ok` and the file row is `ok`. A failed drop’s `ok` children are not import candidates. File slugs after a retry are new rows.
 - A thrown apply inside an open chunk (apply, apply, throw before flush) does not advance `import_cursor_row` past uncommitted rows; the next tick retries them. A repeated throw stays at the last committed cursor and is not counted as `row_error` — do not write the cursor onto the failing row in that chunk.
 - Resume-to-EOF with prefix `deferred > 0` stays `importing` and nulls the cursor.
+- A pending window younger than 14 days from its night key stays pending; at 14 days it ages to `gap`.
 
 ## 15. Phased roadmap
 

@@ -11,8 +11,12 @@ export type SyntheticWindow = {
   status: SyntheticWindowStatus
 }
 
-/** Named constant. Remaining pending ages to `gap` so one missing night cannot block forever. */
-export const PENDING_AGES_TO_GAP_MS = 7 * 24 * 60 * 60 * 1000
+/**
+ * Remaining pending ages to `gap` so one missing night cannot block forever.
+ * Clock is `now − windowFrom` (the night key, UTC midnight from `delivery_id`),
+ * not first-import time. Not a platform setting.
+ */
+export const PENDING_AGES_TO_GAP_MS = 14 * 24 * 60 * 60 * 1000
 
 /**
  * Gate-open setter is Phase 5. Open only when a feed patient import applied ≥1
@@ -59,6 +63,7 @@ export function canConsumeWindow(
   )
 }
 
+/** Marks pending windows `gap` once they are ≥14 days past the night key. */
 export function agePendingWindows(
   windows: readonly SyntheticWindow[],
   now: Date,
