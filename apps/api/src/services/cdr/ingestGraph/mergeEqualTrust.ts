@@ -130,7 +130,9 @@ export function mergeEqualTrust(params: MergeEqualTrustParams): MergeEqualTrustR
 
   const existingSharedStamp = readStamp(existing, 'sharedFieldsSourceUpdatedAt')
   const applySharedFields = compareInstants(incomingT, existingSharedStamp)
-  const sharedKeysPresent = columnsOfClass(entity, 'shared').some((key) => key in incoming)
+  const sharedKeysPresent = columnsOfClass(entity, 'shared').some(
+    (key) => key in incoming && incoming[key] !== undefined,
+  )
   if (applySharedFields && sharedKeysPresent) {
     applyShared(patch, incoming, entity)
     patch.sharedFieldsSourceUpdatedAt = incomingT

@@ -94,14 +94,15 @@ import {
   pickCdrPrimaryLocationLink,
 } from '../locations/findCdrPrimaryLocationLink'
 import {
-  coerceRecordStamp,
+  applyDualWrittenFact,
   harvestRunnerOrder,
-  mergeEqualTrust,
   metadataHarvestOrder,
   type DualWrittenEntity,
   type MergeChannel,
   type MissingTPolicy,
 } from './ingestGraph'
+import type { SunoSplitGetStore } from './sunoSplit/sunoSplitPorts'
+import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
 
 export type HarvestKind =
   | 'clinic'
@@ -119,6 +120,13 @@ export type HarvestKind =
 
 export type HarvestMode = 'incremental' | 'full'
 export type HarvestProfile = 'all' | 'metadata'
+
+export function shouldRunFeedImport(opts: {
+  importPendingFeedFiles?: boolean
+  splitGet?: SunoSplitGetStore
+}): opts is { importPendingFeedFiles: true; splitGet: SunoSplitGetStore } {
+  return opts.importPendingFeedFiles === true && opts.splitGet != null
+}
 
 export type KindCounts = Record<
   HarvestKind,
@@ -345,6 +353,9 @@ export class CdrHarvestService {
       /** Scheduled tick already holds the per-org lease; do not acquire again. */
       leaseHeldByCaller?: boolean
       onHeartbeat?: () => Promise<void>
+      /** Scheduled tick / `cdr-harvest --org` only. Default off. */
+      importPendingFeedFiles?: boolean
+      splitGet?: SunoSplitGetStore
     } = {},
   ): Promise<{ runSlug: string }> {
     const mode = options.mode ?? 'incremental'
@@ -389,7 +400,11 @@ export class CdrHarvestService {
       await launchIngestWork({
         run,
         awaitCompletion,
-        work: () => this.executeHarvest(org, connection, run, mode, profile, options.onHeartbeat),
+        work: () =>
+          this.executeHarvest(org, connection, run, mode, profile, options.onHeartbeat, {
+            importPendingFeedFiles: options.importPendingFeedFiles,
+            splitGet: options.splitGet,
+          }),
         onUnhandledError: (err) => {
           console.error('CDR harvest background failed', err)
         },
@@ -403,10 +418,21 @@ export class CdrHarvestService {
       createRun,
       awaitCompletion,
       work: (held, lease) =>
-        this.executeHarvest(org, connection, held as CdrIngestionRun, mode, profile, async () => {
-          await lease.renew()
-          await options.onHeartbeat?.()
-        }),
+        this.executeHarvest(
+          org,
+          connection,
+          held as CdrIngestionRun,
+          mode,
+          profile,
+          async () => {
+            await lease.renew()
+            await options.onHeartbeat?.()
+          },
+          {
+            importPendingFeedFiles: options.importPendingFeedFiles,
+            splitGet: options.splitGet,
+          },
+        ),
       onUnhandledError: (err) => {
         console.error('CDR harvest background failed', err)
       },
@@ -529,6 +555,7 @@ export class CdrHarvestService {
     mode: HarvestMode,
     profile: HarvestProfile = 'all',
     onHeartbeat?: () => Promise<void>,
+    feed?: { importPendingFeedFiles?: boolean; splitGet?: SunoSplitGetStore },
   ): Promise<void> {
     const counts = emptyKindCounts()
     let totalSeen = 0
@@ -550,7 +577,25 @@ export class CdrHarvestService {
 
       const harvestOrder = profile === 'metadata' ? METADATA_HARVEST_ORDER : HARVEST_ORDER
       let metadataKindsFinished = 0
+      let feedImported = false
       for (const kind of harvestOrder) {
+        if (
+          !feedImported &&
+          kind === 'patient' &&
+          profile !== 'metadata' &&
+          feed != null &&
+          shouldRunFeedImport(feed)
+        ) {
+          feedImported = true
+          await importPendingFeedFiles({
+            dataSource: this.deps.dataSource,
+            org,
+            connection,
+            run,
+            splitGet: feed.splitGet,
+            onHeartbeat: heartbeat.tick.bind(heartbeat),
+          })
+        }
         try {
           if (kind === 'appointment_type') {
             await this.harvestAppointmentTypeKind(org, run, client, counts, heartbeat)
@@ -2071,40 +2116,18 @@ export class CdrHarvestService {
 
     const dual = this.dualWrittenEntity(entity)
     if (dual != null) {
-      const incomingT = coerceRecordStamp((partial as { ehrUpdatedAt?: Date | null }).ehrUpdatedAt)
-      const merged = mergeEqualTrust({
-        entity: dual,
-        existing: existing as Record<string, unknown> | null,
-        incoming: partial as Record<string, unknown>,
-        channel: options?.channel ?? 'api',
-        incomingT,
-        onMissingT: options?.onMissingT,
-      })
-      if (merged.outcome === 'skipped') {
-        const skippedId =
-          existing != null ? (existing as unknown as { id: string | number }).id : null
-        return { isNew: false, id: skippedId }
-      }
-      if (existing != null) {
-        Object.assign(existing, merged.patch, {
-          orgId,
-          ehrSystem,
-          sourceCaptureId: captureId,
-        })
-        const saved = await repo.save(existing)
-        const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
-        return { isNew: false, id: row.id }
-      }
-      const created = repo.create({
-        ...merged.patch,
+      return applyDualWrittenFact({
+        manager,
+        entity,
+        dual,
         orgId,
         ehrSystem,
-        ehrId: partial.ehrId,
-        sourceCaptureId: captureId,
-      } as never)
-      const saved = await repo.save(created)
-      const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
-      return { isNew: true, id: row.id }
+        existing,
+        incoming: partial,
+        captureId,
+        channel: options?.channel ?? 'api',
+        onMissingT: options?.onMissingT,
+      })
     }
 
     if (existing != null) {

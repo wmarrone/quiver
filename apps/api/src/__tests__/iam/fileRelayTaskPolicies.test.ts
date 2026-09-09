@@ -22,11 +22,18 @@ describe('file-relay task policies', () => {
       'partners/suno/inbound/',
       'partners/suno/inbound/*',
     ])
+    const splitGet = statements.find((s) => s.Sid === 'GetSunoSplitPrefix')
+    expect(splitGet).toBeDefined()
+    const splitActs = Array.isArray(splitGet!.Action) ? splitGet!.Action : [splitGet!.Action]
+    expect(splitActs).toEqual(['s3:GetObject'])
+    expect(splitGet!.Resource).toMatch(/file-relay.*\/cdr\/suno\/split\/\*$/)
     for (const s of statements) {
       const acts = Array.isArray(s.Action) ? s.Action : [s.Action]
       const resources = Array.isArray(s.Resource) ? s.Resource : [s.Resource]
-      const touchesRelay = resources.some((r) => r.includes('file-relay'))
-      if (!touchesRelay) continue
+      const touchesInbound = resources.some(
+        (r) => r.includes('partners/suno/inbound') || r.endsWith('file-relay-<hipaa-prod-account-id>'),
+      )
+      if (!touchesInbound) continue
       expect(acts.some((a) => a === 's3:GetObject' || a === 's3:GetObjectVersion')).toBe(false)
     }
   })

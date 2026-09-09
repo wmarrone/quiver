@@ -39,6 +39,15 @@ export type SunoSplitObjectStore = {
   archiveInboundObject(key: string, versionId: string): Promise<void>
 }
 
+/** Feed walker / Sage concat: Get split keys only. IAM is the real inbound boundary. */
+export type SunoSplitGetStore = Pick<SunoSplitObjectStore, 'getObjectStreamByKey'>
+
+export function asSplitGetStore(store: SunoSplitObjectStore): SunoSplitGetStore {
+  return {
+    getObjectStreamByKey: (key) => store.getObjectStreamByKey(key),
+  }
+}
+
 export type SunoSplitDropInsert = {
   sourceBucket: string
   sourceKey: string

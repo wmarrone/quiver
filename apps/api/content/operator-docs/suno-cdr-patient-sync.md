@@ -63,7 +63,7 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 | `ehr_created_at`                                                            | Suno `created_at` (or `created_on` / `inserted_at`) on all list resources; informational — excluded from hash recipes                                   |
 | `ehr_updated_at`                                                            | Suno `updated_at` (or `modified_at` / `modified_on`) on v1 and/or `/api` overlay; drives incremental sync watermarks; distinct from Quiver `updated_at` |
 
-`deactivated_at` continues to reflect vendor inactive state (e.g. v1 `is_active === false`).
+`deactivated_at` on the patient (and visit) is a **discard** tombstone from feed `*_discarded_at` (empty cell → present null). API harvest does **not** map v1 `is_active` (or appointment canceled) onto `deactivated_at`. `patient_is_active` is a different vendor flag (inactive-but-retained) and is not projected. Policy / clinic / tag / referral catalog rows still map `is_active === false` onto catalog `deactivated_at`.
 
 **Practice scope:** Suno `practice` (including `practice.id`) stays in `cdr_source_capture.raw_payload` and in the v1 **hash** projection (`practice` subset in `sunoPatientHashRecipe.ts`) for dedup. There is **no** `ehr_practice_id` on `cdr_patient`; bind the vendor practice to the org via **`org.ehr_practice_id`** (and `org.ehr_system`) so ingest can assert payloads match the configured practice.
 

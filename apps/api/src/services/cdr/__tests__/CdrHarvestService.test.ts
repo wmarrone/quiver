@@ -501,6 +501,68 @@ describe('CdrHarvestService upsertFact equal-trust', () => {
     )
   })
 
+  it('API cannot clear a populated visit csv-owned column', async () => {
+    const existing = {
+      id: 'visit1',
+      ehrId: '9001',
+      outcome: 'Converted',
+      companionName: 'Ada',
+      sharedFieldsSourceUpdatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    }
+    const { manager, save } = makeFactRepo(existing)
+    const service = makeServiceDefault() as unknown as { upsertFact: UpsertFactFn }
+
+    await service.upsertFact(
+      manager,
+      CdrVisit,
+      1,
+      1,
+      {
+        ehrId: '9001',
+        outcome: null,
+        companionName: null,
+        status: 'completed',
+        ehrUpdatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      },
+      'cap1',
+    )
+
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: 'Converted',
+        companionName: 'Ada',
+        status: 'completed',
+      }),
+    )
+  })
+
+  it('API patient payload without deactivatedAt does not clear a feed tombstone', async () => {
+    const existing = {
+      id: 7,
+      ehrId: '522376',
+      givenName: 'Ada',
+      deactivatedAt: new Date('2026-09-07T04:01:55.000Z'),
+      sharedFieldsSourceUpdatedAt: new Date('2026-09-07T04:01:55.000Z'),
+    }
+    const { manager, save } = makeFactRepo(existing)
+    const service = makeServiceDefault() as unknown as { upsertFact: UpsertFactFn }
+    const incoming = {
+      ehrId: '522376',
+      givenName: 'Ada',
+      ehrUpdatedAt: new Date('2026-09-08T00:00:00.000Z'),
+    }
+    expect('deactivatedAt' in incoming).toBe(false)
+
+    await service.upsertFact(manager, CdrPatient, 1, 1, incoming, 'cap1')
+
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deactivatedAt: existing.deactivatedAt,
+        givenName: 'Ada',
+      }),
+    )
+  })
+
   it('always applies line-item invoiceId attached after projection', async () => {
     const existing = {
       id: 'line1',
@@ -605,7 +667,7 @@ const HARVEST_RUN = {
 } as CdrIngestionRun
 
 describe('CdrHarvestService projectFactRow writers', () => {
-  it('identical patient bytes write nothing; later discarded_at still applies', async () => {
+  it('identical patient bytes write nothing; is_active change applies without stamping deactivatedAt', async () => {
     const existing = {
       id: 7,
       ehrId: '1',
@@ -656,7 +718,13 @@ describe('CdrHarvestService projectFactRow writers', () => {
         true,
       ),
     ).resolves.toBe('updated')
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ deactivatedAt: expect.any(Date) }))
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        givenName: 'Ada',
+        familyName: 'Lovelace',
+        deactivatedAt: null,
+      }),
+    )
   })
 
   it('appointment-style { id, name } embed without updated_at skips the visit and does not throw', async () => {

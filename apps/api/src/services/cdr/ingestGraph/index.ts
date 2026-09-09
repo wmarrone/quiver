@@ -33,6 +33,7 @@ export {
   ownershipEntry,
 } from './ownershipMap'
 export type { DualWrittenEntity, OwnershipClass, OwnershipEntry } from './ownershipMap'
+export { applyDualWrittenFact } from './applyDualWrittenFact'
 export { coerceRecordStamp, mergeEqualTrust } from './mergeEqualTrust'
 export type {
   MergeChannel,

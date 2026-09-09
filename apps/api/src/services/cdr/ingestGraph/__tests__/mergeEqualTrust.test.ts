@@ -183,6 +183,42 @@ describe('mergeEqualTrust', () => {
     expect(result.patch.sharedFieldsSourceUpdatedAt).toEqual(T_NEW)
   })
 
+  it('omitted CSV scheduledAt does not clear a populated API instant', () => {
+    const result = mergeEqualTrust({
+      entity: 'visit',
+      existing: {
+        scheduledAt: new Date('2024-10-03T14:30:00.000Z'),
+        status: 'confirmed',
+        sharedFieldsSourceUpdatedAt: T_OLD,
+      },
+      incoming: { status: 'completed' },
+      channel: 'csv',
+      incomingT: T_NEW,
+    })
+    expect(result.outcome).toBe('applied')
+    if (result.outcome !== 'applied') return
+    expect(result.patch.scheduledAt).toBeUndefined()
+    expect(result.patch.status).toBe('completed')
+  })
+
+  it('undefined shared key does not count as present and does not advance the watermark', () => {
+    const result = mergeEqualTrust({
+      entity: 'patient',
+      existing: {
+        givenName: 'Ada',
+        deactivatedAt: new Date('2026-03-01T00:00:00.000Z'),
+        sharedFieldsSourceUpdatedAt: T_OLD,
+      },
+      incoming: { deactivatedAt: undefined },
+      channel: 'api',
+      incomingT: T_NEW,
+    })
+    expect(result.outcome).toBe('applied')
+    if (result.outcome !== 'applied') return
+    expect(result.patch.deactivatedAt).toBeUndefined()
+    expect(result.patch.sharedFieldsSourceUpdatedAt).toBeUndefined()
+  })
+
   it('feed does not inherit UI-report undelete when deactivatedAt is omitted', () => {
     const result = mergeEqualTrust({
       entity: 'line_item',

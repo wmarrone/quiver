@@ -132,5 +132,13 @@ describe('file-level waits', () => {
       applied: 10,
       windowConsumed: true,
     })
+    expect(fileApplyOutcome({ rowCount: 10, hardEdgeMisses: 1, rowErrors: 2 })).toEqual({
+      applied: 7,
+      windowConsumed: false,
+    })
+    expect(fileApplyOutcome({ rowCount: 10, hardEdgeMisses: 0, rowErrors: 2 })).toEqual({
+      applied: 8,
+      windowConsumed: true,
+    })
   })
 })

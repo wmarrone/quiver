@@ -95,6 +95,20 @@ const VISIT_LIVE_COLUMNS = [
   'status',
   'ehrStatusCode',
   'ehrOutcomeCode',
+  'outcome',
+  'outcomeReason',
+  'outcomeNotes',
+  'isOpportunity',
+  'companionPresent',
+  'hearingAidDemoPerformed',
+  'companionType',
+  'companionName',
+  'patientFeedbackRating',
+  'patientFeedbackText',
+  'referralSourceName',
+  'subReferralSourceName',
+  'createdByName',
+  'assignedTags',
   'notes',
   'ehrUpdatedAt',
   'ehrCreatedAt',
@@ -164,6 +178,22 @@ describe('ownership map', () => {
   it('does not add visit title and classifies ehrOutcomeCode as api', () => {
     expect(columnsOfClass('visit', 'api')).toContain('ehrOutcomeCode')
     expect(columnsOfClass('visit', 'api')).not.toContain('title')
+    expect(columnsOfClass('visit', 'csv')).toEqual([
+      'outcome',
+      'outcomeReason',
+      'outcomeNotes',
+      'isOpportunity',
+      'companionPresent',
+      'hearingAidDemoPerformed',
+      'companionType',
+      'companionName',
+      'patientFeedbackRating',
+      'patientFeedbackText',
+      'referralSourceName',
+      'subReferralSourceName',
+      'createdByName',
+      'assignedTags',
+    ])
   })
 
   it('keeps feedMustNotProject only on lineAmountAdjustedCents', () => {

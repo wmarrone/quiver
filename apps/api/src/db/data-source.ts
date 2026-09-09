@@ -150,6 +150,7 @@ import { CdrSunoInboundSplitLog1745645100085 } from '../migrations/1745645100085
 import { SageExportAllowlistAndPublish1745645100086 } from '../migrations/1745645100086-SageExportAllowlistAndPublish'
 import { CdrInboundDropHeaderLine1745645100087 } from '../migrations/1745645100087-CdrInboundDropHeaderLine'
 import { CdrEqualTrustTripletAndPatientCsvGate1745645100088 } from '../migrations/1745645100088-CdrEqualTrustTripletAndPatientCsvGate'
+import { OrgEhrPracticeUniqueAndFeedImport1745645100089 } from '../migrations/1745645100089-OrgEhrPracticeUniqueAndFeedImport'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -385,6 +386,7 @@ export const AppDataSource = new DataSource({
     SageExportAllowlistAndPublish1745645100086,
     CdrInboundDropHeaderLine1745645100087,
     CdrEqualTrustTripletAndPatientCsvGate1745645100088,
+    OrgEhrPracticeUniqueAndFeedImport1745645100089,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

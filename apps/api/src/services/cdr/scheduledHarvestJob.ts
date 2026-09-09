@@ -20,6 +20,8 @@ import {
   SCHEDULED_FULL_SOURCE_REF,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
+import { hasInProgressFeedImport } from './sunoFeed/feedCandidates'
+import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
 
@@ -154,7 +156,9 @@ async function harvestDueOrg(opts: {
 }): Promise<ScheduledHarvestOrgResult> {
   const { org, connection } = opts.item
   const queuedFull = connection.pendingFullResyncAt != null
-  const leaseClass: OrgIngestLeaseClass = queuedFull ? 'full' : 'incremental'
+  const inProgressFeed =
+    org.ehrPracticeId != null && (await hasInProgressFeedImport(opts.dataSource, org.ehrPracticeId))
+  const leaseClass: OrgIngestLeaseClass = queuedFull || inProgressFeed ? 'full' : 'incremental'
   let held = false
 
   try {
@@ -178,11 +182,18 @@ async function harvestDueOrg(opts: {
     }
     held = true
 
+    const splitGet = tryCreateHarvestSplitGet()
+    if (splitGet == null) {
+      console.error(`[cdr-harvest] org=${org.slug} skip=feed-split-get-unavailable`)
+    }
+
     const { runSlug } = await opts.harvestService.runHarvest(org.id, null, {
       mode: queuedFull ? 'full' : 'incremental',
       sourceRef: queuedFull ? SCHEDULED_FULL_SOURCE_REF : SCHEDULED_INCREMENTAL_SOURCE_REF,
       awaitCompletion: true,
       leaseHeldByCaller: true,
+      importPendingFeedFiles: true,
+      splitGet,
       onHeartbeat: () => renewOrgIngestLease(opts.dataSource, org.id, opts.holder),
     })
 

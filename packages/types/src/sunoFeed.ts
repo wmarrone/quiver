@@ -124,6 +124,10 @@ export function encodeSunoPracticeIdSegment(sunoPracticeId: string): string {
 export const SUNO_INBOUND_FILE_STATUSES = ['ok', 'failed'] as const
 export type SunoInboundFileStatus = (typeof SUNO_INBOUND_FILE_STATUSES)[number]
 
+/** Feed importer state on `cdr_inbound_file`. Splitter leaves this null. */
+export const SUNO_FEED_IMPORT_STATUSES = ['importing', 'consumed', 'gap'] as const
+export type SunoFeedImportStatus = (typeof SUNO_FEED_IMPORT_STATUSES)[number]
+
 /** Required-column subset. Extra vendor columns must not make the file unknown. */
 export const SUNO_FEED_KIND_REQUIRED_HEADERS: Record<SunoFeedKind, readonly string[]> = {
   patient: ['practice_id', 'patient_id'],

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyFeedEhrTimestamps,
+  composeUtcAppointmentInstant,
   parseEhrCreatedAt,
   parseEhrUpdatedAt,
   parseFeedEhrCreatedAt,
@@ -47,6 +48,41 @@ describe('parseNaiveUtcDateTime', () => {
     expect(parseNaiveUtcDateTime('2026-09-08T04:01:51.000Z')?.toISOString()).toBe(
       '2026-09-08T04:01:51.000Z',
     )
+  })
+
+  it('parses offset-form updated_at', () => {
+    expect(parseNaiveUtcDateTime('2025-02-03 16:47:36.070419+00:00')?.toISOString()).toBe(
+      '2025-02-03T16:47:36.070Z',
+    )
+  })
+
+  it('parses US date-only as UTC midnight', () => {
+    expect(parseNaiveUtcDateTime('10/02/2024')?.toISOString()).toBe('2024-10-02T00:00:00.000Z')
+  })
+
+  it('parses US date plus 24-hour time as UTC', () => {
+    expect(parseNaiveUtcDateTime('10/03/2024 21:51:29')?.toISOString()).toBe(
+      '2024-10-03T21:51:29.000Z',
+    )
+  })
+})
+
+describe('composeUtcAppointmentInstant', () => {
+  it('composes 12-hour clocks including 12 AM / 12 PM / 02:30 PM', () => {
+    expect(composeUtcAppointmentInstant('10/03/2024', '02:30 PM')?.toISOString()).toBe(
+      '2024-10-03T14:30:00.000Z',
+    )
+    expect(composeUtcAppointmentInstant('10/03/2024', '12:15 AM')?.toISOString()).toBe(
+      '2024-10-03T00:15:00.000Z',
+    )
+    expect(composeUtcAppointmentInstant('10/03/2024', '12:15 PM')?.toISOString()).toBe(
+      '2024-10-03T12:15:00.000Z',
+    )
+  })
+
+  it('omits when date or time is empty', () => {
+    expect(composeUtcAppointmentInstant('10/03/2024', '')).toBeNull()
+    expect(composeUtcAppointmentInstant('', '02:30 PM')).toBeNull()
   })
 })
 

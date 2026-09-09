@@ -10,6 +10,7 @@ import {
 import type { Readable } from 'node:stream'
 import { archiveInboundS3Key, SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
 import { assertNotInboundPut } from './refuseInboundPut'
+import { assertSplitGetKey } from './assertSplitGetKey'
 import type { SunoInboundInboxMeta, SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
 
 export function encodeS3CopySource(bucket: string, key: string, versionId?: string): string {
@@ -122,6 +123,7 @@ export function createSunoSplitS3Store(opts: {
     },
 
     async getObjectStreamByKey(key: string) {
+      assertSplitGetKey(key)
       const res = await s3.send(
         new GetObjectCommand({
           Bucket: bucket,

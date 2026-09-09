@@ -78,8 +78,10 @@ export function agePendingWindows(
 export function fileApplyOutcome(opts: {
   rowCount: number
   hardEdgeMisses: number
+  rowErrors?: number
 }): { applied: number; windowConsumed: boolean } {
   const misses = Math.min(opts.hardEdgeMisses, opts.rowCount)
-  const applied = opts.rowCount - misses
+  const errors = Math.min(Math.max(opts.rowErrors ?? 0, 0), opts.rowCount - misses)
+  const applied = opts.rowCount - misses - errors
   return { applied, windowConsumed: misses === 0 }
 }
