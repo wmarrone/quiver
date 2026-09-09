@@ -128,7 +128,7 @@ describe('CdrHarvestService executeHarvest metadata profile', () => {
           run: CdrIngestionRun,
           c: SunoClient,
           kind: string,
-        ) => Promise<{ nestedPolicyFailures: number }>
+        ) => Promise<{ nestedPolicyFailedPatientEhrIds: string[] }>
       },
       'harvestKind',
     ).mockImplementation(async (_org: Org, _run: CdrIngestionRun, c: SunoClient, kind: string) => {
@@ -140,7 +140,7 @@ describe('CdrHarvestService executeHarvest metadata profile', () => {
       for await (const _ of iter) {
         break
       }
-      return { nestedPolicyFailures: 0 }
+      return { nestedPolicyFailedPatientEhrIds: [] }
     })
     vi.spyOn(
       service as unknown as { harvestAppointmentTypeKind: () => Promise<void> },
@@ -189,6 +189,10 @@ describe('CdrHarvestService executeHarvest metadata profile', () => {
     expect(connectionPatch?.harvestState?.incremental?.patient?.updatedThrough).toBe(
       '2026-04-01T00:00:00.000Z',
     )
+    expect(
+      (connectionPatch?.harvestState as { policyListSource?: string } | undefined)
+        ?.policyListSource,
+    ).toBeUndefined()
   })
 
   it('sets metadataHydratedAt on a prefix-completed partial run', async () => {
@@ -220,12 +224,12 @@ describe('CdrHarvestService executeHarvest metadata profile', () => {
     ).mockResolvedValue(undefined)
     let calls = 0
     vi.spyOn(
-      service as unknown as { harvestKind: () => Promise<{ nestedPolicyFailures: number }> },
+      service as unknown as { harvestKind: () => Promise<{ nestedPolicyFailedPatientEhrIds: string[] }> },
       'harvestKind',
     ).mockImplementation(async () => {
       calls++
       if (calls === 3) throw new Error('tag list failed')
-      return { nestedPolicyFailures: 0 }
+      return { nestedPolicyFailedPatientEhrIds: [] }
     })
 
     await (
@@ -274,7 +278,7 @@ describe('CdrHarvestService executeHarvest metadata profile', () => {
       'createHarvestClient',
     ).mockResolvedValue(spyClient())
     vi.spyOn(
-      service as unknown as { harvestKind: () => Promise<{ nestedPolicyFailures: number }> },
+      service as unknown as { harvestKind: () => Promise<{ nestedPolicyFailedPatientEhrIds: string[] }> },
       'harvestKind',
     ).mockRejectedValue(new LostOrgIngestLeaseError(1, 'holder-1'))
 
@@ -341,9 +345,9 @@ describe('CdrHarvestService executeHarvest metadata profile', () => {
       'harvestSaleItemKind',
     ).mockResolvedValue({})
     vi.spyOn(
-      service as unknown as { harvestKind: () => Promise<{ nestedPolicyFailures: number }> },
+      service as unknown as { harvestKind: () => Promise<{ nestedPolicyFailedPatientEhrIds: string[] }> },
       'harvestKind',
-    ).mockResolvedValue({ nestedPolicyFailures: 0 })
+    ).mockResolvedValue({ nestedPolicyFailedPatientEhrIds: [] })
 
     await (
       service as unknown as {

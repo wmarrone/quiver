@@ -130,7 +130,7 @@ function toHarvestKind(id: GraphNodeId): HarvestRunnerKind {
 
 /**
  * Runner subgraph only. `hearing_aid` and `noah_clinical` are not in this list.
- * `patient_policy` stays so run-summary keys stay stable.
+ * `patient_policy` is the practice-wide insurance-policy list (canonical harvest).
  */
 export const harvestRunnerOrder: readonly HarvestRunnerKind[] =
   harvestRunnerGraphOrder.map(toHarvestKind)

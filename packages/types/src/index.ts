@@ -448,6 +448,8 @@ export {
   harvestStateSchema,
   incrementalKindStateSchema,
   INCREMENTAL_HARVEST_KINDS,
+  POLICY_LIST_SOURCE_PRACTICE_WIDE,
+  policyListSourceSchema,
   patientMeasuresHarvestStateSchema,
   type AppointmentsHarvestState,
   type AppointmentWindowResult,
@@ -456,6 +458,7 @@ export {
   type IncrementalHarvestState,
   type IncrementalKindState,
   type PatientMeasuresHarvestState,
+  type PolicyListSource,
 } from './cdr/harvestState.js'
 export {
   FEATURES,

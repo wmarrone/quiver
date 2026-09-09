@@ -25,7 +25,8 @@ Patient and appointment practice files apply on the scheduled harvest tick (Phas
 | Graph, gate, timestamp merge helper; API harvest and UI-CSV line-item writer onto the helper; stop payments UI-CSV blind-assign (not the triplet) | Live — Phase 4. Gate setter (`patient_csv_imported_at`) is Live — Phase 5. Gate **enforcement** on API kinds is still Target — Phase 7 |
 | Patient and appointment file importers | Live — Phase 5 |
 | Billing chain + identity remap | Target — Phase 6 / 6a |
-| Full-walk hygiene (watermark-init-on-gate-open; incremental dual-write stays) | Target — Phase 7 |
+| Practice-wide insurance-policy list + watermark one-shot | Live — pulled forward from Phase 7 |
+| Full-walk hygiene (watermark-init-on-gate-open; incremental dual-write stays; embedded patient-create off) | Target — Phase 7 |
 | Operator panel consolidation | Target — Phase 8 |
 | HIMSA NOAH ES | Parallel track, not this numbered sequence |
 
@@ -363,9 +364,9 @@ Not column maps. Phase 5–6 still own those.
 
 Watermarked incremental of patient, appointment, and line-item **stays** on the tick. When the gate opens, initialize those watermarks to now (or the consumed file’s window-to). A null watermark is break-glass, not scheduled incremental.
 
-Disable embedded patient create on the policy path first, or the gate is bypassed — policy harvest today hydrates a missing patient from the payload’s embedded patient block. The nested policy fetch after a patient exists stays. The one remaining on-demand patient fetch is the HIMSA webhook exception (one patient, bounded).
+**Practice-wide policy list — Live (shipped early).** Canonical harvest is `GET /v1/insurance-policies/` with `updated_at__gte` after a one-shot catch-up (`harvest_state.policyListSource = practice_wide` plus a nulled `patient_policy.updatedThrough`). Nested `?patient=` stays as incremental overlap on yielded patients and as the helper for a later HIMSA/webhook single-patient refresh. Full walks do not nest. Hydrate metadata does not stamp the channel flag.
 
-Re-enable the practice-wide policy list with the watermark-reset trap handled (the patient walk has been advancing that watermark).
+Disable embedded patient create on the policy path first, or the gate is bypassed — policy harvest today hydrates a missing patient from the payload’s embedded patient block. That disable is still Phase 7. The one remaining on-demand patient **create** exception is the HIMSA webhook (one patient, bounded).
 
 Suno-NOAH investment is the has-noah-data narrowing plus the stats-array cap only. The completeness gap is not a performance problem. The rank fix already shipped.
 
@@ -479,7 +480,7 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 6 / 6a — Billing chain + identity remap.** Target. Assumes Phase 5. No stale-row sweep. Walks `SUNO_BULK_FEED_KINDS` only. 6a is its own slice over live billing rows.
 
-**Phase 7 — Full-walk hygiene.** Target. Watermark-init-on-gate-open; incremental dual-write stays; embedded patient create off; practice-wide policy list. Sale-item harvest is already on the helper (Phase 4). Chart notes out of scope. Do not rebuild NOAH rank.
+**Phase 7 — Full-walk hygiene.** Target. Watermark-init-on-gate-open; incremental dual-write stays; embedded patient create off. Practice-wide policy list and the `policyListSource` watermark one-shot **already shipped** (do not re-implement). Sale-item harvest is already on the helper (Phase 4). Chart notes out of scope. Do not rebuild NOAH rank.
 
 **Phase 8 — Operator surface consolidation.** Target. Three intent-named actions, full status panel, break-glass confirmations. **Bring current** is removed, not renamed.
 

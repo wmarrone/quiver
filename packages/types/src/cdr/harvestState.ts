@@ -36,11 +36,24 @@ export type IncrementalKindState = z.infer<typeof incrementalKindStateSchema>
 
 export type IncrementalHarvestState = Partial<Record<IncrementalHarvestKind, IncrementalKindState>>
 
+export const POLICY_LIST_SOURCE_PRACTICE_WIDE = 'practice_wide' as const
+
+export const policyListSourceSchema = z.enum([POLICY_LIST_SOURCE_PRACTICE_WIDE])
+
+export type PolicyListSource = z.infer<typeof policyListSourceSchema>
+
 /** Passthrough JSON shape; sibling keys (e.g. future `patients`) are preserved on read/write. */
 export type HarvestState = {
   appointments?: AppointmentsHarvestState
   patientMeasures?: PatientMeasuresHarvestState
   incremental?: IncrementalHarvestState
+  /** Canonical insurance-policy harvest is the practice-wide list once this is set. */
+  policyListSource?: PolicyListSource
+  /**
+   * Suno patient EHR ids whose incremental nested `?patient=` fetch failed.
+   * Retried on a later incremental tick; not a public client handle.
+   */
+  pendingNestedPolicyPatientEhrIds?: string[]
 } & Record<string, unknown>
 
 const incrementalHarvestStateSchema = z.record(z.string(), incrementalKindStateSchema).optional()
@@ -50,6 +63,17 @@ const harvestStateSchema = z
     appointments: appointmentsHarvestStateSchema.optional(),
     patientMeasures: patientMeasuresHarvestStateSchema.optional(),
     incremental: incrementalHarvestStateSchema,
+    policyListSource: z.preprocess(
+      (value) => (value === POLICY_LIST_SOURCE_PRACTICE_WIDE ? value : undefined),
+      policyListSourceSchema.optional(),
+    ),
+    pendingNestedPolicyPatientEhrIds: z.preprocess((value) => {
+      if (!Array.isArray(value)) return undefined
+      const ids = [
+        ...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+      ]
+      return ids.length > 0 ? ids : undefined
+    }, z.array(z.string()).optional()),
   })
   .passthrough()
 

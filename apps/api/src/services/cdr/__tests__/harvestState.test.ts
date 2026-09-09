@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   parseHarvestState,
+  readHarvestState,
   mergeAppointmentsState,
   mergePatientMeasuresState,
   mergeIncrementalState,
+  mergePendingNestedPolicyPatientEhrIds,
   getIncrementalUpdatedThrough,
+  getPendingNestedPolicyPatientEhrIds,
+  ensurePracticeWidePolicyListWatermark,
 } from '../harvestState'
+import { POLICY_LIST_SOURCE_PRACTICE_WIDE } from '@quiver/types'
 import type { HarvestState, IncrementalHarvestKind } from '@quiver/types'
 
 describe('harvestState', () => {
@@ -25,6 +30,23 @@ describe('harvestState', () => {
   it('parseHarvestState returns empty object for invalid input', () => {
     expect(parseHarvestState(null)).toEqual({})
     expect(parseHarvestState('bad')).toEqual({})
+    expect(
+      parseHarvestState({
+        appointments: { backfillFromMoment: 123 },
+        incremental: { visit: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+      }),
+    ).toEqual({})
+  })
+
+  it('readHarvestState preserves siblings when the document fails schema', () => {
+    const read = readHarvestState({
+      appointments: { backfillFromMoment: 123 },
+      patients: { cursor: 'keep' },
+      incremental: { visit: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+    })
+    expect(read).not.toEqual({})
+    expect(read.patients).toEqual({ cursor: 'keep' })
+    expect(getIncrementalUpdatedThrough(read, 'visit')).toBe('2026-08-01T00:00:00.000Z')
   })
 
   it('mergeAppointmentsState patches appointment cursors', () => {
@@ -94,6 +116,96 @@ describe('harvestState', () => {
     expect(getIncrementalUpdatedThrough(merged, 'clinic')).toBe('2026-01-01T00:00:00.000Z')
     expect(getIncrementalUpdatedThrough(merged, 'patient')).toBe(runStartedAt)
     expect(merged.patients).toEqual({ cursor: 'keep' })
+  })
+
+  it('parseHarvestState keeps policyListSource on the typed object', () => {
+    const parsed = parseHarvestState({
+      policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
+      incremental: { patient_policy: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+    })
+    expect(parsed.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
+    expect(getIncrementalUpdatedThrough(parsed, 'patient_policy')).toBe(
+      '2026-08-01T00:00:00.000Z',
+    )
+  })
+
+  it('parseHarvestState strips an unknown policyListSource without wiping watermarks', () => {
+    const parsed = parseHarvestState({
+      policyListSource: 'nope',
+      incremental: { patient: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+    })
+    expect(parsed).not.toEqual({})
+    expect(parsed.policyListSource).toBeUndefined()
+    expect(getIncrementalUpdatedThrough(parsed, 'patient')).toBe('2026-08-01T00:00:00.000Z')
+  })
+
+  it('ensurePracticeWidePolicyListWatermark one-shots after an unknown policyListSource', () => {
+    const next = ensurePracticeWidePolicyListWatermark({
+      policyListSource: 'nope',
+      incremental: {
+        patient: { updatedThrough: '2026-08-01T00:00:00.000Z' },
+        patient_policy: { updatedThrough: '2026-07-01T00:00:00.000Z' },
+      },
+    })
+    expect(next.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
+    expect(getIncrementalUpdatedThrough(next, 'patient_policy')).toBeNull()
+    expect(getIncrementalUpdatedThrough(next, 'patient')).toBe('2026-08-01T00:00:00.000Z')
+  })
+
+  it('ensurePracticeWidePolicyListWatermark preserves siblings when appointments schema fails', () => {
+    const next = ensurePracticeWidePolicyListWatermark({
+      appointments: { backfillFromMoment: 123 },
+      patients: { cursor: 'keep' },
+      incremental: { patient_policy: { updatedThrough: '2026-07-01T00:00:00.000Z' } },
+    })
+    expect(next.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
+    expect(next.patients).toEqual({ cursor: 'keep' })
+    expect(getIncrementalUpdatedThrough(next, 'patient_policy')).toBeNull()
+  })
+
+  it('mergePendingNestedPolicyPatientEhrIds stores unique ids and omits the key when empty', () => {
+    const withIds = mergePendingNestedPolicyPatientEhrIds(
+      { incremental: { patient: { updatedThrough: '2026-08-01T00:00:00.000Z' } } },
+      ['9', '9', '12'],
+    )
+    expect(getPendingNestedPolicyPatientEhrIds(withIds)).toEqual(['12', '9'])
+    const cleared = mergePendingNestedPolicyPatientEhrIds(withIds, [])
+    expect(cleared.pendingNestedPolicyPatientEhrIds).toBeUndefined()
+    expect(getIncrementalUpdatedThrough(cleared, 'patient')).toBe('2026-08-01T00:00:00.000Z')
+  })
+
+  it('ensurePracticeWidePolicyListWatermark nulls the stale policy watermark once', () => {
+    const first = ensurePracticeWidePolicyListWatermark({
+      incremental: { patient_policy: { updatedThrough: '2026-07-01T00:00:00.000Z' } },
+      patients: { cursor: 'keep' },
+    })
+    expect(first.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
+    expect(getIncrementalUpdatedThrough(first, 'patient_policy')).toBeNull()
+    expect(first.patients).toEqual({ cursor: 'keep' })
+
+    const again = ensurePracticeWidePolicyListWatermark({
+      ...first,
+      incremental: { patient_policy: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+    })
+    expect(again.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
+    expect(getIncrementalUpdatedThrough(again, 'patient_policy')).toBe(
+      '2026-08-01T00:00:00.000Z',
+    )
+  })
+
+  it('mergeIncrementalState preserves policyListSource', () => {
+    const merged = mergeIncrementalState(
+      {
+        policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
+        incremental: { patient_policy: { updatedThrough: null } },
+      },
+      'patient_policy',
+      '2026-08-29T00:00:00.000Z',
+    )
+    expect(merged.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
+    expect(getIncrementalUpdatedThrough(merged, 'patient_policy')).toBe(
+      '2026-08-29T00:00:00.000Z',
+    )
   })
 
   it('only advances watermarks for kinds recorded as succeeded', () => {
