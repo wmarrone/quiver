@@ -14,6 +14,7 @@ import { Link } from 'react-router-dom'
 type PatientDetailViewProps = {
   patientSlug: string
   backPath?: string
+  appointmentsListPath?: string
   invoicesListPath?: string
   paymentsListPath?: string
 }
@@ -21,6 +22,7 @@ type PatientDetailViewProps = {
 export function PatientDetailView({
   patientSlug,
   backPath = '/clinical-review',
+  appointmentsListPath = '/clinical-review/appointments',
   invoicesListPath = '/clinical-review/invoices',
   paymentsListPath = '/clinical-review/payments',
 }: PatientDetailViewProps) {
@@ -61,7 +63,11 @@ export function PatientDetailView({
       </div>
       {data != null ? <DemographicsCard data={data} /> : <Skeleton className="h-40 w-full" />}
       {data != null ? <PoliciesCard data={data} /> : <Skeleton className="h-24 w-full" />}
-      <VisitsCard key={`${patientSlug}-visits`} patientSlug={patientSlug} />
+      <VisitsCard
+        key={`${patientSlug}-visits`}
+        patientSlug={patientSlug}
+        appointmentsListPath={appointmentsListPath}
+      />
       <InvoicesCard
         key={`${patientSlug}-invoices`}
         patientSlug={patientSlug}

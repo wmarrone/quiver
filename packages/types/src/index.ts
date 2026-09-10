@@ -711,6 +711,11 @@ export type {
   CdrLineItemListResponse,
 } from './api/cdrInvoices.js'
 export type {
+  CdrVisitListItem,
+  CdrVisitListPatientRef,
+  CdrVisitListResponse,
+} from './api/cdrVisits.js'
+export type {
   CdrPaymentDetailResponse,
   CdrPaymentInvoiceRef,
   CdrPaymentLineItemRef,
@@ -796,6 +801,7 @@ export {
   cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  cdrVisitListResponseSchema,
   offsetPageMetaSchema,
 } from './schemas/cdrResponses.js'
 export type {
@@ -1048,10 +1054,7 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
-export {
-  attachLocationEhrLinkSchema,
-  mergeLocationSchema,
-} from './schemas/locationEhrLinks.js'
+export { attachLocationEhrLinkSchema, mergeLocationSchema } from './schemas/locationEhrLinks.js'
 export {
   createOperatingUnitRequestSchema,
   operatingUnitFormSchema,

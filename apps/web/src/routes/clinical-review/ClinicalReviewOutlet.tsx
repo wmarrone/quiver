@@ -27,8 +27,7 @@ export function ClinicalReviewOutlet() {
   const basePath = useClinicalReviewBasePath()
   const clinical = useClinicalPracticeOptional()
   // Preserve practice on tab nav so Clinical ↔ tabs keep the same portfolio practice.
-  const search =
-    basePath === '/clinical-review' ? practiceSearch(clinical?.practiceSlug) : ''
+  const search = basePath === '/clinical-review' ? practiceSearch(clinical?.practiceSlug) : ''
 
   return (
     <ClinicalPracticeGate>
@@ -36,6 +35,12 @@ export function ClinicalReviewOutlet() {
         <nav className="flex flex-wrap gap-2" aria-label="Clinical data review sections">
           <NavLink to={`${basePath}${search}`} end className={({ isActive }) => tabClass(isActive)}>
             Patients
+          </NavLink>
+          <NavLink
+            to={`${basePath}/appointments${search}`}
+            className={({ isActive }) => tabClass(isActive)}
+          >
+            Appointments
           </NavLink>
           <NavLink
             to={`${basePath}/invoices${search}`}
