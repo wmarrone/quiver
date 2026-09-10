@@ -167,6 +167,7 @@ describe('CdrBillingCsvImportService importInvoiceGroup', () => {
         invoice: (typeof parsed.invoices)[number],
         counts: { invoice: { seen: number; written: number; skipped: number }; line_item: { seen: number; written: number; skipped: number } },
         cache: { locationByName: Map<string, number>; staffByName: Map<string, number> },
+        uiReport: { updateOnly: boolean },
       ) => Promise<void>
     }
 
@@ -181,6 +182,7 @@ describe('CdrBillingCsvImportService importInvoiceGroup', () => {
       invoice,
       counts,
       { locationByName: new Map(), staffByName: new Map() },
+      { updateOnly: false },
     )
 
     expect(lineSave).toHaveBeenCalledWith(expect.objectContaining({ deactivatedAt: null }))

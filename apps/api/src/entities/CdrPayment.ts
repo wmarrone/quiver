@@ -26,6 +26,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_payment_org_invoice_managed_care', ['orgId', 'invoiceId', 'managedCarePlan'])
 @Index('IX_cdr_payment_line_item', ['orgId', 'lineItemId'])
 @Index('IX_cdr_payment_org_paid_at', ['orgId', 'paidAt'])
+@Index('IX_cdr_payment_org_legacy_ehr', ['orgId', 'legacyEhrId'])
 @Index('UQ_cdr_payment_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrPayment {
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -67,6 +68,10 @@ export class CdrPayment {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
 
+  /** Pre-6a Charge ID or synthetic id. Set only by remap. Not unique. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'legacy_ehr_id' })
+  legacyEhrId!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'paid_at' })
   paidAt!: Date | null
 
@@ -90,6 +95,21 @@ export class CdrPayment {
 
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'charge_id' })
   chargeId!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'refund_reason' })
+  refundReason!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'refunded_to' })
+  refundedTo!: string | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  region!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'payment_reference' })
+  paymentReference!: string | null
+
+  @Column({ type: 'text', nullable: true })
+  description!: string | null
 
   @Column({ type: 'bigint', nullable: true, name: 'sale_taxable_total_cents' })
   saleTaxableTotalCents!: string | null

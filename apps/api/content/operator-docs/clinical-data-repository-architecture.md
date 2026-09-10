@@ -411,7 +411,7 @@ Index-list `page` / `pageSize` / `sort` live in the URL. Page and sort changes *
 
 ## 14. Billing import (CSV v1)
 
-> **Target (not live).** This is the UI-report Line Items export (full group). The stale-line sweep — `deactivated_at` on lines removed from the invoice group — is correct here and catastrophic on a nightly **delta**. The feed must not inherit it; tombstones come from `*_discarded_at` only. See [Suno file feed — architecture](./suno-file-feed-architecture.md). This path stays break-glass.
+> **Live (Phase 6).** Nightly `sale.csv` / `line_item.csv` are the bulk writers. This UI-report Line Items export (full group) stays break-glass. After any `billing_ids_remapped_at` stamp (including no-op) it is **update-only** via `legacy_ehr_id` and cannot seed invoices or lines. The stale-line sweep — `deactivated_at` on remapped lines removed from the invoice group — is correct here and catastrophic on a nightly **delta**. The feed must not inherit it; tombstones come from `*_discarded_at` only. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Implemented in [`CdrBillingCsvImportService`](../apps/api/src/services/cdr/CdrBillingCsvImportService.ts) and [`sunoLineItemsCsvParser.ts`](../apps/api/src/cdr/adapters/suno/sunoLineItemsCsvParser.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts).
 
@@ -522,7 +522,7 @@ Full gap table: [Suno sync § Outstanding API billing gaps](./suno-cdr-patient-s
 
 When Suno ships sales/invoices, products, and payments endpoints, follow-up slices add full `api_harvest` billing. CSV import remains a valid fallback.
 
-> **Target (not live).** `sale.csv` is the invoices endpoint that was never shipped. Payments, refunds, and adjustments arrive as nightly files, not as new Partner list endpoints. UI-report CSV stays break-glass. The live gap table above remains true today. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Live (Phase 6).** `sale.csv` is the invoices writer that the Partner API never shipped. Payments, refunds, and adjustments arrive as nightly files, not as new Partner list endpoints. UI-report CSV stays break-glass and, after the remap stamp, is update-only. Sale-item harvest skips until `billing_ids_remapped_at` when billing facts exist. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 **Vendor ask:** sales/invoices endpoint, products catalog, payments list, documented status enums, OpenAPI spec.
 

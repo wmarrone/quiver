@@ -23,6 +23,7 @@ describe('cdrInvoiceSerialize', () => {
 
     const line = {
       slug: 'line1',
+      ehrId: 'si-9',
       description: 'Service',
       cptCode: '92557',
       quantity: '1',
@@ -54,7 +55,11 @@ describe('cdrInvoiceSerialize', () => {
     expect(result.clinicName).toBe('Springfield')
     expect(result.location?.slug).toBe('loc1')
     expect(result.staff?.fullName).toBe('Beth Gidman')
-    const serialized = serializeInvoiceLineItem(line)
+    expect(result.lineItems[0]?.ehrId).toBe('si-9')
+    expect(result.lineItems[0]?.description).toBeNull()
+    const serialized = serializeInvoiceLineItem(line, false)
+    expect(serialized.ehrId).toBe('si-9')
+    expect(serialized.description).toBeNull()
     expect(serialized.cptCode).toBe('92557')
     expect(serialized.lineAmountPaidCents).toBe('10000')
     expect(serialized.returnedAt).toBe('2026-04-01')

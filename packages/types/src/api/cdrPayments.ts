@@ -40,6 +40,11 @@ export type CdrPatientPaymentItem = {
   saleTotalCents: string | null
   saleReturnsTotalCents: string | null
   saleUnpaidTotalTaxRemainingCents: string | null
+  refundReason: string | null
+  refundedTo: string | null
+  region: string | null
+  paymentReference: string | null
+  description: string | null
   invoice: CdrPaymentInvoiceRef | null
   lineItem: CdrPaymentLineItemRef | null
   latestCapture: CdrSourceCaptureSummary | null

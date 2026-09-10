@@ -107,6 +107,7 @@ import {
 } from './ingestGraph'
 import type { SunoSplitGetStore } from './sunoSplit/sunoSplitPorts'
 import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
+import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
 
 export type HarvestKind =
   | 'clinic'
@@ -1634,6 +1635,19 @@ export class CdrHarvestService {
     harvestState: HarvestState,
     heartbeat?: HarvestHeartbeat,
   ): Promise<{ error?: unknown }> {
+    const connection = await this.deps.dataSource.getRepository(OrgEhrConnection).findOne({
+      where: { orgId: org.id },
+    })
+    const hasFacts = await orgHasBillingFacts(this.deps.dataSource, org.id)
+    if (
+      shouldSkipSaleItemHarvest({
+        billingIdsRemappedAt: connection?.billingIdsRemappedAt ?? null,
+        hasBillingFacts: hasFacts,
+      })
+    ) {
+      return {}
+    }
+
     const now = new Date()
     const epoch = getSunoAppointmentBackfillEarliestEpoch()
     const windows = computeAppointmentRangeWindows({

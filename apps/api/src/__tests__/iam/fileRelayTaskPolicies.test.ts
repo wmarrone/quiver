@@ -27,6 +27,11 @@ describe('file-relay task policies', () => {
     const splitActs = Array.isArray(splitGet!.Action) ? splitGet!.Action : [splitGet!.Action]
     expect(splitActs).toEqual(['s3:GetObject'])
     expect(splitGet!.Resource).toMatch(/file-relay.*\/cdr\/suno\/split\/\*$/)
+    const archiveGet = statements.find((s) => s.Sid === 'GetSunoArchivePrefix')
+    expect(archiveGet).toBeDefined()
+    const archiveActs = Array.isArray(archiveGet!.Action) ? archiveGet!.Action : [archiveGet!.Action]
+    expect(archiveActs).toEqual(['s3:GetObject', 's3:GetObjectVersion'])
+    expect(archiveGet!.Resource).toMatch(/file-relay.*\/cdr\/suno\/archive\/\*$/)
     for (const s of statements) {
       const acts = Array.isArray(s.Action) ? s.Action : [s.Action]
       const resources = Array.isArray(s.Resource) ? s.Resource : [s.Resource]

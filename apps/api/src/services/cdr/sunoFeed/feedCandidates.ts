@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm'
 import { nightKeyFromDeliveryId, type SunoFeedKind } from '@quiver/types'
 import { CdrInboundDrop } from '../../../entities/CdrInboundDrop'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
+import { kindsCountedTowardInProgressFeed } from '../billingRemapGate'
 import { FEED_DISPATCH_KINDS, type FeedDispatchKind } from './feedImportConstants'
 
 export type FeedCandidate = {
@@ -12,17 +13,24 @@ export type FeedCandidate = {
   windowFrom: Date
 }
 
-/** Any patient/appointment file still importing — lease class full until consumed/gap. */
+/**
+ * Any dispatched file still importing — lease class full until consumed/gap.
+ * Billing kinds are excluded while `billingIdsRemappedAt` is null so ungated
+ * billing windows cannot hold the heavy lease.
+ */
 export async function hasInProgressFeedImport(
   dataSource: DataSource,
   sunoPracticeId: string,
+  billingIdsRemappedAt?: Date | null,
 ): Promise<boolean> {
+  const kinds = kindsCountedTowardInProgressFeed(billingIdsRemappedAt ?? null)
+  if (kinds.length === 0) return false
   const n = await dataSource
     .getRepository(CdrInboundFile)
     .createQueryBuilder('f')
     .innerJoin(CdrInboundDrop, 'd', 'd.id = f.drop_id')
     .where('f.suno_practice_id = :practiceId', { practiceId: sunoPracticeId })
-    .andWhere('f.kind IN (:...kinds)', { kinds: [...FEED_DISPATCH_KINDS] })
+    .andWhere('f.kind IN (:...kinds)', { kinds })
     .andWhere('f.status = :ok', { ok: 'ok' })
     .andWhere('d.status = :ok')
     .andWhere('f.row_count >= 1')
@@ -81,7 +89,7 @@ export function isDispatchKind(kind: SunoFeedKind | string): kind is FeedDispatc
   return (FEED_DISPATCH_KINDS as readonly string[]).includes(kind)
 }
 
-/** Parent drop + file must both be `ok`; billing and hearing_aid never dispatch. */
+/** Parent drop + file must both be `ok`; hearing_aid never dispatches. */
 export function isFeedImportCandidateRow(input: {
   kind: string
   fileStatus: string

@@ -116,6 +116,47 @@ export function PaymentDetailView({
             <p className="font-mono text-sm">{data.chargeId ?? '—'}</p>
           </div>
           <div>
+            <p className="text-muted-foreground text-xs">EHR ID</p>
+            <p className="font-mono text-sm">{data.ehrId ?? '—'}</p>
+          </div>
+          {data.paymentReference != null ? (
+            <div>
+              <p className="text-muted-foreground text-xs">Payment reference</p>
+              <p className="font-mono text-sm">{data.paymentReference}</p>
+            </div>
+          ) : null}
+          {data.description != null ? (
+            <div>
+              <p className="text-muted-foreground text-xs">Description</p>
+              <p className="text-sm">{data.description}</p>
+            </div>
+          ) : null}
+          {data.transactionType === 'refund' ||
+          data.refundReason != null ||
+          data.refundedTo != null ||
+          data.region != null ? (
+            <>
+              {data.refundReason != null ? (
+                <div>
+                  <p className="text-muted-foreground text-xs">Refund reason</p>
+                  <p className="text-sm">{data.refundReason}</p>
+                </div>
+              ) : null}
+              {data.refundedTo != null ? (
+                <div>
+                  <p className="text-muted-foreground text-xs">Refunded to</p>
+                  <p className="text-sm">{data.refundedTo}</p>
+                </div>
+              ) : null}
+              {data.region != null ? (
+                <div>
+                  <p className="text-muted-foreground text-xs">Region</p>
+                  <p className="text-sm">{data.region}</p>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          <div>
             <p className="text-muted-foreground text-xs">Clinic</p>
             <p className="text-sm">{data.clinicName ?? data.location?.name ?? '—'}</p>
           </div>

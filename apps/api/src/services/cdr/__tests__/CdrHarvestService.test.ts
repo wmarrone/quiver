@@ -59,6 +59,20 @@ function emptyKindCounts(): KindCounts {
   }
 }
 
+function withSaleItemRemapGate(dataSource: Partial<DataSource> = {}): DataSource {
+  return {
+    getRepository: (entity: { name?: string }) => {
+      if (entity.name === 'OrgEhrConnection') {
+        return {
+          findOne: async () => ({ billingIdsRemappedAt: new Date('2026-09-09T00:00:00.000Z') }),
+        }
+      }
+      return { count: async () => 0 }
+    },
+    ...dataSource,
+  } as DataSource
+}
+
 function makeService(dataSource: DataSource): CdrHarvestService {
   return new CdrHarvestService({
     dataSource,
@@ -773,6 +787,33 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
     vi.restoreAllMocks()
   })
 
+  it('does not insert a numeric sibling while remap stamp is null and facts exist', async () => {
+    const counts = emptyKindCounts()
+    const transaction = vi.fn(async () => {
+      throw new Error('harvestSaleItemKind must not run while stamp is null and facts exist')
+    })
+    const dataSource = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'OrgEhrConnection') {
+          return { findOne: async () => ({ billingIdsRemappedAt: null }) }
+        }
+        return { count: async () => 1 }
+      },
+      transaction,
+    } as unknown as DataSource
+    const client = {
+      listSaleItems: vi.fn(async function* () {
+        yield SALE_ITEM_PAYLOAD
+      }),
+    } as unknown as SunoClient
+    const result = await callHarvestSaleItemKind(makeService(dataSource), { client, counts })
+    expect(result.error).toBeUndefined()
+    expect(client.listSaleItems).not.toHaveBeenCalled()
+    expect(transaction).not.toHaveBeenCalled()
+    expect(counts.line_item.seen).toBe(0)
+    expect(counts.line_item.created).toBe(0)
+  })
+
   it('upserts line item when parent invoice exists', async () => {
     const counts = emptyKindCounts()
     const upsertCapture = vi
@@ -806,7 +847,7 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       }),
     } as unknown as SunoClient
 
-    const service = makeService(dataSource)
+    const service = makeService(withSaleItemRemapGate(dataSource))
     const result = await callHarvestSaleItemKind(service, { client, counts })
 
     expect(result.error).toBeUndefined()
@@ -843,7 +884,7 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       }),
     } as unknown as SunoClient
 
-    const service = makeService(dataSource)
+    const service = makeService(withSaleItemRemapGate(dataSource))
     await callHarvestSaleItemKind(service, { client, counts })
 
     expect(counts.line_item.seen).toBe(1)
@@ -887,7 +928,7 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       }),
     } as unknown as SunoClient
 
-    await callHarvestSaleItemKind(makeService(dataSource), { client, counts })
+    await callHarvestSaleItemKind(makeService(withSaleItemRemapGate(dataSource)), { client, counts })
 
     expect(counts.line_item.unchanged).toBe(1)
     expect(lineItemSave).not.toHaveBeenCalled()
@@ -933,7 +974,7 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       }),
     } as unknown as SunoClient
 
-    await callHarvestSaleItemKind(makeService(dataSource), { client, counts })
+    await callHarvestSaleItemKind(makeService(withSaleItemRemapGate(dataSource)), { client, counts })
 
     expect(counts.line_item.updated).toBe(1)
     expect(lineItemSave).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv1' }))
@@ -951,7 +992,7 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       })),
     } as unknown as SunoClient
 
-    const service = makeService({} as DataSource)
+    const service = makeService(withSaleItemRemapGate())
     const result = await callHarvestSaleItemKind(service, { client, counts })
 
     expect(result.error).toBeInstanceOf(Error)

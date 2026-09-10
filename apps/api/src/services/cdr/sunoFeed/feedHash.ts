@@ -4,6 +4,11 @@ import { cellAt, headerIndex } from './csvRow'
 
 export const SUNO_PATIENT_FEED_HASH_VERSION = 1
 export const SUNO_VISIT_FEED_HASH_VERSION = 1
+export const SUNO_SALE_FEED_HASH_VERSION = 1
+export const SUNO_LINE_ITEM_FEED_HASH_VERSION = 1
+export const SUNO_PAYMENT_FEED_HASH_VERSION = 1
+export const SUNO_REFUND_FEED_HASH_VERSION = 1
+export const SUNO_ADJUSTMENT_FEED_HASH_VERSION = 1
 
 const PATIENT_FEED_HASH_KEYS = [
   'practice_id',
@@ -78,4 +83,115 @@ export function hashSunoVisitFeedRow(
   fields: readonly string[],
 ): { hex: string; hashVersion: number } {
   return hashRow(headers, fields, VISIT_FEED_HASH_KEYS, SUNO_VISIT_FEED_HASH_VERSION)
+}
+
+const SALE_FEED_HASH_KEYS = [
+  'practice_id',
+  'sale_id',
+  'patient_id',
+  'clinic_id',
+  'sale_service_date',
+  'status',
+  'claim_status',
+  'payment_source',
+  'payment_source_name',
+  'referral_source',
+  'sub_referral_source',
+  'created_by',
+  'sale_discarded_at',
+] as const
+
+const LINE_ITEM_FEED_HASH_KEYS = [
+  'practice_id',
+  'sale_item_id',
+  'sale_id',
+  'patient_id',
+  'item_type',
+  'item_subtype',
+  'product_tier',
+  'serial_number',
+  'supplier_price',
+  'amount_paid',
+  'assigned_tags',
+  'manufacturer_warranty_expiration',
+  'loss_and_damage_warranty_expiration',
+  'item_discarded_at',
+] as const
+
+const PAYMENT_FEED_HASH_KEYS = [
+  'practice_id',
+  'payment_id',
+  'sale_id',
+  'sale_item_id',
+  'patient_id',
+  'payment_amount',
+  'payment_method',
+  'payer_type',
+  'insurer',
+  'payment_reference',
+  'description',
+  'payment_discarded_at',
+] as const
+
+const REFUND_FEED_HASH_KEYS = [
+  'practice_id',
+  'refund_id',
+  'sale_id',
+  'sale_item_id',
+  'patient_id',
+  'amount',
+  'refund_reason',
+  'refunded_to',
+  'refunded_by',
+  'insurer',
+  'refund_discarded_at',
+] as const
+
+const ADJUSTMENT_FEED_HASH_KEYS = [
+  'practice_id',
+  'adjustment_id',
+  'sale_id',
+  'sale_item_id',
+  'patient_id',
+  'amount',
+  'type',
+  'description',
+  'insurer',
+  'staff',
+  'adjustment_discarded_at',
+] as const
+
+export function hashSunoSaleFeedRow(
+  headers: readonly string[],
+  fields: readonly string[],
+): { hex: string; hashVersion: number } {
+  return hashRow(headers, fields, SALE_FEED_HASH_KEYS, SUNO_SALE_FEED_HASH_VERSION)
+}
+
+export function hashSunoLineItemFeedRow(
+  headers: readonly string[],
+  fields: readonly string[],
+): { hex: string; hashVersion: number } {
+  return hashRow(headers, fields, LINE_ITEM_FEED_HASH_KEYS, SUNO_LINE_ITEM_FEED_HASH_VERSION)
+}
+
+export function hashSunoPaymentFeedRow(
+  headers: readonly string[],
+  fields: readonly string[],
+): { hex: string; hashVersion: number } {
+  return hashRow(headers, fields, PAYMENT_FEED_HASH_KEYS, SUNO_PAYMENT_FEED_HASH_VERSION)
+}
+
+export function hashSunoRefundFeedRow(
+  headers: readonly string[],
+  fields: readonly string[],
+): { hex: string; hashVersion: number } {
+  return hashRow(headers, fields, REFUND_FEED_HASH_KEYS, SUNO_REFUND_FEED_HASH_VERSION)
+}
+
+export function hashSunoAdjustmentFeedRow(
+  headers: readonly string[],
+  fields: readonly string[],
+): { hex: string; hashVersion: number } {
+  return hashRow(headers, fields, ADJUSTMENT_FEED_HASH_KEYS, SUNO_ADJUSTMENT_FEED_HASH_VERSION)
 }

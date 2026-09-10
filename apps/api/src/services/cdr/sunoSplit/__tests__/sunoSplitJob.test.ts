@@ -136,8 +136,16 @@ function memoryLog(): SunoSplitLogStore & {
 }
 
 function withArchive(
-  store: Omit<SunoSplitObjectStore, 'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey'> &
-    Partial<Pick<SunoSplitObjectStore, 'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey'>>,
+  store: Omit<
+    SunoSplitObjectStore,
+    'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey' | 'getArchiveObjectStreamByKey'
+  > &
+    Partial<
+      Pick<
+        SunoSplitObjectStore,
+        'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey' | 'getArchiveObjectStreamByKey'
+      >
+    >,
 ): SunoSplitObjectStore {
   return {
     archiveInboundObject: async () => {},
@@ -146,6 +154,9 @@ function withArchive(
     },
     async getObjectStreamByKey() {
       throw new Error('suno-split test store: getObjectStreamByKey is unused')
+    },
+    async getArchiveObjectStreamByKey() {
+      throw new Error('suno-split test store: getArchiveObjectStreamByKey is unused')
     },
     ...store,
   }
@@ -186,6 +197,9 @@ function trackingStore(
       },
       async getObjectStreamByKey() {
         throw new Error('suno-split test store: getObjectStreamByKey is unused')
+      },
+      async getArchiveObjectStreamByKey() {
+        throw new Error('suno-split test store: getArchiveObjectStreamByKey is unused')
       },
       async putObject(_k, stream) {
         await drain(stream)

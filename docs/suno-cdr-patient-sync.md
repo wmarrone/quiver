@@ -4,13 +4,13 @@
 
 ## Scope
 
-> **Target (not live).** HTTP remains the live roster source. The target bulk path is the nightly SFTP feed; watermarked incremental of patient, appointment, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). Tables below still describe live harvest.
+> **Live (Phase 5 / 6).** HTTP remains the incremental roster source. The nightly SFTP feed applies patient, appointment, and billing practice files on the scheduled tick; watermarked incremental of patient, appointment, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). Tables below still describe live harvest.
 
-**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice` via Line Items CSV; `cdr_line_item` via CSV **and** `/v1/sale-items/` API harvest).
+**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice` / `cdr_line_item` / `cdr_payment` / `cdr_adjustment` via the nightly feed; UI-report Line Items / Payments CSV stays break-glass; `cdr_line_item` also via `/v1/sale-items/` after the remap stamp).
 
-**Phase 4 (live):** harvest of patient, visit, and line item, and the UI-report line-item writer, use equal-trust timestamp merge (`mergeEqualTrust`) instead of last-writer-wins. Bring current **stays** until Phase 8. The nightly feed is still not applied.
+**Phase 4 (live):** harvest of patient, visit, and line item, and the UI-report line-item writer, use equal-trust timestamp merge (`mergeEqualTrust`) instead of last-writer-wins. Bring current **stays** until Phase 8.
 
-**Billing:** Invoices still arrive via Line Items CSV (`batch_file`). Line items can also be harvested incrementally from **`GET /v1/sale-items/`** during **Bring current** / **Full resync**, but only attach to invoices already in CDR (see [§ Sale items — API harvest](#sale-items--api-harvest)). See [§ Outstanding API billing gaps](#outstanding-api-billing-gaps).
+**Billing:** Invoices, lines, payments, refunds, and adjustments apply from the nightly feed. UI-report Line Items / Payments CSV (`batch_file`) stays break-glass and, after any `billing_ids_remapped_at` stamp, is update-only. Sale-item harvest skips while the stamp is null and billing facts exist, then attaches incrementally from **`GET /v1/sale-items/`** during **Bring current** / **Full resync** (see [§ Sale items — API harvest](#sale-items--api-harvest)). See [§ Outstanding API billing gaps](#outstanding-api-billing-gaps).
 
 Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).
 
@@ -206,7 +206,7 @@ Per-window results appear in `cdr_ingestion_run.errors_summary.appointment_windo
 
 ## Sale items — API harvest
 
-> **Target (not live).** Live is attach-only during **Bring current**. Target is watermarked incremental (intra-day freshness plus payer split). A full sweep after a watermark reset is break-glass. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Live (Phase 6).** Attach-only during **Bring current** after `billing_ids_remapped_at`. While that stamp is null and billing facts exist, sale-item harvest skips so it cannot write a numeric sibling beside an unremapped synthetic. Payer-split columns stay Phase 7. A full sweep after a watermark reset is break-glass. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Suno `GET /v1/sale-items/` requires **`after_service_date`** and **`before_service_date`** (max 365-day span, filters on `service_date`). It also supports **`updated_at__gte`** + **`ordering=updated_at`** (confirmed in testing).
 
@@ -283,7 +283,7 @@ One capture per row (`ehr_record_kind = payment`). `ehr_id` = `Charge ID` when p
 
 ## Billing — future API harvest
 
-> **Target (not live).** `sale.csv`, `payment.csv`, `refund.csv`, and `adjustment.csv` replace “when Suno ships sales/payments endpoints.” UI-report Line Items / Payments CSV stays break-glass. The checklist below remains the live Partner-API gap list. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Live (Phase 6).** `sale.csv`, `payment.csv`, `refund.csv`, and `adjustment.csv` replace “when Suno ships sales/payments endpoints.” UI-report Line Items / Payments CSV stays break-glass and update-only after the remap stamp. The checklist below remains the live Partner-API gap list. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 **Vendor ask checklist:**
 

@@ -19,6 +19,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_line_item_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_line_item_invoice', ['orgId', 'invoiceId'])
 @Index('IX_cdr_line_item_org_type_code', ['orgId', 'typeCode', 'deactivatedAt'])
+@Index('IX_cdr_line_item_org_legacy_ehr', ['orgId', 'legacyEhrId'])
 @Index('UQ_cdr_line_item_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrLineItem {
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -42,8 +43,18 @@ export class CdrLineItem {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
 
+  /** Pre-6a synthetic / Charge-style id. Set only by remap. Not unique. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'legacy_ehr_id' })
+  legacyEhrId!: string | null
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   description!: string | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'item_type' })
+  itemType!: string | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'item_subtype' })
+  itemSubtype!: string | null
 
   @Column({ type: 'char', length: 4, nullable: true, name: 'type_code' })
   typeCode!: string | null
@@ -109,6 +120,15 @@ export class CdrLineItem {
   /** Line-level sub-channel label from Line Items CSV — not `cdr_patient.sub_referral_source_name`. */
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'sub_referral_source' })
   subReferralSource!: string | null
+
+  @Column({ type: 'date', nullable: true, name: 'manufacturer_warranty_expiration' })
+  manufacturerWarrantyExpiration!: string | null
+
+  @Column({ type: 'date', nullable: true, name: 'loss_and_damage_warranty_expiration' })
+  lossAndDamageWarrantyExpiration!: string | null
+
+  @Column({ type: 'text', nullable: true, name: 'assigned_tags' })
+  assignedTags!: string | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null

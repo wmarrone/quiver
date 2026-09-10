@@ -123,6 +123,13 @@ export const LINE_ITEM_OWNERSHIP = {
   ehrUpdatedAt: PROVENANCE,
   typeCode: CSV,
   subtypeCode: CSV,
+  itemType: CSV,
+  itemSubtype: CSV,
+  manufacturerWarrantyExpiration: CSV,
+  lossAndDamageWarrantyExpiration: CSV,
+  assignedTags: CSV,
+  /** Set only by Phase 6a. Neither feed nor API harvest may write it. */
+  legacyEhrId: EXCLUDE,
   tier: CSV,
   serialNumber: CSV,
   referralSource: CSV,
