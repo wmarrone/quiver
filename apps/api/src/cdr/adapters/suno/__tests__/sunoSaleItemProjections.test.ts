@@ -17,6 +17,9 @@ describe('projectCdrLineItemFromSunoSaleItemV1', () => {
       tax_rate: '0.00',
       tax_amount: '0.00',
       total: '2500.00',
+      patient_responsibility: '500.00',
+      insurer_responsibility: '2000.00',
+      billable: true,
       created_at: '2025-02-14T10:31:00-05:00',
       updated_at: '2025-02-20T08:00:00-05:00',
     }
@@ -28,6 +31,9 @@ describe('projectCdrLineItemFromSunoSaleItemV1', () => {
     expect(line.unitAmountCents).toBe('250000')
     expect(line.totalAmountCents).toBe('250000')
     expect(line.taxable).toBe(false)
+    expect(line.patientResponsibilityCents).toBe('50000')
+    expect(line.insurerResponsibilityCents).toBe('200000')
+    expect(line.billable).toBe(true)
     expect(line.typeCode).toBeUndefined()
     expect(line.subtypeCode).toBeUndefined()
     expect(line.ehrCreatedAt?.toISOString()).toBe('2025-02-14T15:31:00.000Z')

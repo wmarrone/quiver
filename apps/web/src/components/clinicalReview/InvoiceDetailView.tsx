@@ -231,6 +231,9 @@ export function InvoiceDetailView({
                   <TableHead className="text-right">Tax</TableHead>
                   <TableHead className="text-right">Cost</TableHead>
                   <TableHead className="text-right">Paid</TableHead>
+                  <TableHead className="text-right">Patient resp.</TableHead>
+                  <TableHead className="text-right">Insurer resp.</TableHead>
+                  <TableHead>Billable</TableHead>
                   <TableHead className="text-right">Line total</TableHead>
                 </TableRow>
               </TableHeader>
@@ -265,6 +268,15 @@ export function InvoiceDetailView({
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {formatBillingCents(line.lineAmountPaidCents)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm">
+                      {formatBillingCents(line.patientResponsibilityCents)}
+                    </TableCell>
+                    <TableCell className="text-right text-sm">
+                      {formatBillingCents(line.insurerResponsibilityCents)}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {line.billable == null ? '—' : line.billable ? 'Yes' : 'No'}
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {formatBillingCents(line.totalAmountCents)}

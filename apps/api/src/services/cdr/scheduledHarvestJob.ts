@@ -17,7 +17,6 @@ import {
 } from './orgIngestLease'
 import {
   interruptStaleRunningIngests,
-  SCHEDULED_FULL_SOURCE_REF,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
 import { orgNeedsBillingRemapFullLease } from './billingRemapGate'
@@ -33,12 +32,17 @@ export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[
   return raw.filter((k): k is string => typeof k === 'string')
 }
 
-/** Queued full walks must retry if the patient kind did not finish. */
+/** Queued due-now loop ends when a dual-write kind harvested this tick. */
 export function shouldClearPendingFullResync(
   status: string,
   kindsSucceeded: readonly string[],
 ): boolean {
-  return (status === 'succeeded' || status === 'partial') && kindsSucceeded.includes('patient')
+  return (
+    (status === 'succeeded' || status === 'partial') &&
+    (kindsSucceeded.includes('patient') ||
+      kindsSucceeded.includes('visit') ||
+      kindsSucceeded.includes('line_item'))
+  )
 }
 
 export type ScheduledHarvestOrgResult = {
@@ -156,7 +160,6 @@ async function harvestDueOrg(opts: {
   onAcquired: () => void
 }): Promise<ScheduledHarvestOrgResult> {
   const { org, connection } = opts.item
-  const queuedFull = connection.pendingFullResyncAt != null
   const inProgressFeed =
     org.ehrPracticeId != null &&
     (await hasInProgressFeedImport(
@@ -169,8 +172,7 @@ async function harvestDueOrg(opts: {
     sunoPracticeId: org.ehrPracticeId,
     billingIdsRemappedAt: connection.billingIdsRemappedAt,
   })
-  const leaseClass: OrgIngestLeaseClass =
-    queuedFull || inProgressFeed || remapFull ? 'full' : 'incremental'
+  const leaseClass: OrgIngestLeaseClass = inProgressFeed || remapFull ? 'full' : 'incremental'
   let held = false
 
   try {
@@ -200,8 +202,8 @@ async function harvestDueOrg(opts: {
     }
 
     const { runSlug } = await opts.harvestService.runHarvest(org.id, null, {
-      mode: queuedFull ? 'full' : 'incremental',
-      sourceRef: queuedFull ? SCHEDULED_FULL_SOURCE_REF : SCHEDULED_INCREMENTAL_SOURCE_REF,
+      mode: 'incremental',
+      sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
       awaitCompletion: true,
       leaseHeldByCaller: true,
       importPendingFeedFiles: true,

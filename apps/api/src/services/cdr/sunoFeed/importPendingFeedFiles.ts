@@ -117,6 +117,7 @@ export async function importPendingFeedFiles(opts: {
   onHeartbeat: () => Promise<void>
   now?: () => Date
   budgetMs?: number
+  onPatientCsvGateOpened?: (maxSourceUpdatedAt: Date | null) => void
 }): Promise<void> {
   const practiceId = opts.org.ehrPracticeId
   if (practiceId == null || !orgClaimsSunoPractice(opts.org, practiceId, SUNO_CODE)) return
@@ -189,14 +190,16 @@ export async function importPendingFeedFiles(opts: {
             now: nowFn,
             onHeartbeat: opts.onHeartbeat,
             onApplied: async (n) => {
+              const wasClosed = opts.connection.patientCsvImportedAt == null
               await setPatientCsvGateIfNeeded(
                 opts.dataSource,
                 opts.connection.id,
                 opts.connection.patientCsvImportedAt,
                 n,
               )
-              if (opts.connection.patientCsvImportedAt == null && n >= 1) {
+              if (wasClosed && n >= 1) {
                 opts.connection.patientCsvImportedAt = new Date()
+                opts.onPatientCsvGateOpened?.(candidate.file.maxSourceUpdatedAt ?? null)
               }
             },
           })

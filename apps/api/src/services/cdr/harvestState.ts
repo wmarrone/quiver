@@ -4,6 +4,7 @@ import type {
   IncrementalHarvestKind,
   PatientMeasuresHarvestState,
 } from '@quiver/types'
+import { isPatientCsvGateOpen } from './ingestGraph/fileWaits'
 import {
   appointmentsHarvestStateSchema,
   harvestStateSchema,
@@ -125,6 +126,59 @@ export function ensurePracticeWidePolicyListWatermark(current: unknown): Harvest
     policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
     incremental,
   }
+}
+
+/** Dual-written kinds whose incremental walk requires a non-null watermark. */
+export const DUAL_WRITE_INCREMENTAL_KINDS = ['patient', 'visit', 'line_item'] as const
+
+export type DualWriteIncrementalKind = (typeof DUAL_WRITE_INCREMENTAL_KINDS)[number]
+
+export function isDualWriteIncrementalKind(kind: string): kind is DualWriteIncrementalKind {
+  return (DUAL_WRITE_INCREMENTAL_KINDS as readonly string[]).includes(kind)
+}
+
+/**
+ * After the patient-CSV gate is open, fill null dual-write watermarks so the
+ * next incremental tick is scoped. Never overwrites a non-null watermark.
+ * No-op while the gate is closed. Hydrate metadata must not call this.
+ */
+export function ensureDualWrittenWatermarksOnGateOpen(
+  current: unknown,
+  patientCsvImportedAt: Date | null | undefined,
+  instant: string,
+): HarvestState {
+  const base = readHarvestState(current)
+  if (patientCsvImportedAt == null) return base
+  const incremental = { ...(base.incremental ?? {}) }
+  let changed = false
+  for (const kind of DUAL_WRITE_INCREMENTAL_KINDS) {
+    if (incremental[kind]?.updatedThrough == null) {
+      incremental[kind] = { updatedThrough: instant }
+      changed = true
+    }
+  }
+  if (!changed) return base
+  return { ...base, incremental }
+}
+
+/** Incremental + null watermark on patient / visit / line_item — skip at the runner. */
+export function shouldSkipDualWriteNullWatermark(
+  mode: 'incremental' | 'full',
+  kind: string,
+  harvestState: HarvestState | null | undefined,
+): boolean {
+  if (mode !== 'incremental') return false
+  if (!isDualWriteIncrementalKind(kind)) return false
+  return getIncrementalUpdatedThrough(harvestState, kind) == null
+}
+
+/** Policy / device / sale-item wait on the first applied patient CSV. */
+export function shouldSkipUntilPatientCsvGate(
+  kind: string,
+  patientCsvImportedAt: Date | null | undefined,
+): boolean {
+  if (isPatientCsvGateOpen(patientCsvImportedAt)) return false
+  return kind === 'patient_policy' || kind === 'device' || kind === 'line_item'
 }
 
 /**

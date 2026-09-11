@@ -20,15 +20,26 @@ vi.mock('../../audit/AuditLogWriter', () => ({
   appendAuditEvent: vi.fn().mockResolvedValue(undefined),
 }))
 
-const { mockImportAppliedRows } = vi.hoisted(() => ({ mockImportAppliedRows: { n: 1 } }))
+const { mockImportAppliedRows, mockImportMaxSourceUpdatedAt } = vi.hoisted(() => ({
+  mockImportAppliedRows: { n: 1 },
+  mockImportMaxSourceUpdatedAt: { value: null as Date | null },
+}))
 
 vi.mock('../sunoFeed/importPendingFeedFiles', () => ({
-  importPendingFeedFiles: vi.fn(async (opts: { connection: { patientCsvImportedAt?: Date | null } }) => {
-    if (opts.connection.patientCsvImportedAt == null && mockImportAppliedRows.n >= 1) {
-      opts.connection.patientCsvImportedAt = new Date('2026-09-09T12:00:00.000Z')
-    }
-  }),
+  importPendingFeedFiles: vi.fn(
+    async (opts: {
+      connection: { patientCsvImportedAt?: Date | null }
+      onPatientCsvGateOpened?: (max: Date | null) => void
+    }) => {
+      if (opts.connection.patientCsvImportedAt == null && mockImportAppliedRows.n >= 1) {
+        opts.connection.patientCsvImportedAt = new Date('2026-09-09T12:00:00.000Z')
+        opts.onPatientCsvGateOpened?.(mockImportMaxSourceUpdatedAt.value)
+      }
+    },
+  ),
 }))
+
+const OPEN_GATE = new Date('2026-09-08T00:00:00.000Z')
 
 const WATERMARKED_NEST_STATE = {
   policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
@@ -139,6 +150,7 @@ function harvestKind(
   mode: 'incremental' | 'full',
   counts = emptyKindCounts(),
   harvestState: object = {},
+  patientCsvImportedAt: Date | null = OPEN_GATE,
 ) {
   return (
     service as unknown as {
@@ -155,6 +167,8 @@ function harvestKind(
     counts,
     mode,
     harvestState,
+    undefined,
+    patientCsvImportedAt,
   )
 }
 
@@ -184,9 +198,9 @@ async function executeHarvestOn(
     'harvestVisitKind',
   ).mockResolvedValue({ windows: [], error: null })
   vi.spyOn(
-    service as unknown as { harvestDeviceKind: () => Promise<void> },
+    service as unknown as { harvestDeviceKind: () => Promise<{ skipped?: boolean }> },
     'harvestDeviceKind',
-  ).mockResolvedValue(undefined)
+  ).mockResolvedValue({})
   vi.spyOn(
     service as unknown as { harvestSaleItemKind: () => Promise<{ error?: unknown }> },
     'harvestSaleItemKind',
@@ -424,6 +438,41 @@ describe('practice-wide and nested patient policy harvest', () => {
     expect(listInsurancePolicies).not.toHaveBeenCalled()
   })
 
+  it('harvestKind does not nest when the patient-CSV gate is closed', async () => {
+    const listInsurancePolicies = vi.fn(async function* () {
+      yield policyPayload(10, 1)
+    })
+    const client = {
+      listPatients: async function* () {
+        yield patientPayload(1)
+      },
+      listInsurancePolicies,
+    } as unknown as SunoClient
+
+    const ds = {
+      transaction: async (fn: (m: ReturnType<typeof policyAwareManager>) => Promise<unknown>) =>
+        fn(policyAwareManager()),
+      getRepository: () => ({ update: vi.fn() }),
+    } as unknown as DataSource
+
+    const service = new CdrHarvestService({
+      dataSource: ds,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    const result = await harvestKind(
+      service,
+      client,
+      'incremental',
+      emptyKindCounts(),
+      WATERMARKED_NEST_STATE,
+      null,
+    )
+    expect(result.nestedPatientPolicies).toBe(false)
+    expect(listInsurancePolicies).not.toHaveBeenCalled()
+  })
+
   it('continues the patient walk when one nested policy fetch fails', async () => {
     const listInsurancePolicies = vi.fn(async function* (opts: { patientEhrId?: string }) {
       if (opts.patientEhrId === '1') {
@@ -502,7 +551,12 @@ describe('practice-wide and nested patient policy harvest', () => {
       platformSettings: {} as never,
     })
 
-    await executeHarvestOn(service, { harvestState: null }, 'incremental', client)
+    await executeHarvestOn(
+      service,
+      { patientCsvImportedAt: OPEN_GATE, harvestState: null },
+      'incremental',
+      client,
+    )
 
     const nested = listInsurancePolicies.mock.calls.filter(
       (c) => (c[0] as { patientEhrId?: string } | undefined)?.patientEhrId != null,
@@ -574,6 +628,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     await executeHarvestOn(
       service,
       {
+        patientCsvImportedAt: OPEN_GATE,
         harvestState: {
           incremental: { patient_policy: { updatedThrough: '2026-07-01T00:00:00.000Z' } },
         },
@@ -761,12 +816,8 @@ describe('practice-wide and nested patient policy harvest', () => {
     const listKind = listInsurancePolicies.mock.calls.filter(
       (c) => (c[0] as { patientEhrId?: string } | undefined)?.patientEhrId == null,
     )
-    expect(nested).toHaveLength(1)
-    expect(nested[0][0]).toEqual({ patientEhrId: '9' })
-    expect(listKind).toHaveLength(1)
-    expect((listKind[0][0] as { updatedSince?: Date }).updatedSince).toEqual(
-      new Date('2026-07-01T00:00:00.000Z'),
-    )
+    expect(nested).toHaveLength(0)
+    expect(listKind).toHaveLength(0)
 
     const harvestState = runUpdate.mock.calls
       .map(
@@ -781,7 +832,7 @@ describe('practice-wide and nested patient policy harvest', () => {
       .find((patch) => patch.harvestState != null)?.harvestState
     expect(harvestState?.policyCatchUpAfterCsvGate).toBeUndefined()
     expect(harvestState?.incremental?.patient_policy?.updatedThrough).toBe(
-      '2026-08-29T00:00:00.000Z',
+      '2026-07-01T00:00:00.000Z',
     )
   })
 
@@ -911,6 +962,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     await executeHarvestOn(
       service,
       {
+        patientCsvImportedAt: OPEN_GATE,
         harvestState: {
           policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
           incremental: { patient_policy: { updatedThrough: null } },
@@ -1001,7 +1053,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     expect(nested[0][0]).toEqual({ patientEhrId: '9' })
   })
 
-  it('unscoped patient walk with a watermarked policy list does not nest', async () => {
+  it('gated incremental inits a null patient watermark then nests on a watermarked policy list', async () => {
     const listInsurancePolicies = vi.fn(async function* (opts: {
       patientEhrId?: string
       updatedSince?: Date
@@ -1044,6 +1096,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     await executeHarvestOn(
       service,
       {
+        patientCsvImportedAt: OPEN_GATE,
         harvestState: {
           policyListSource: POLICY_LIST_SOURCE_PRACTICE_WIDE,
           policyCatchUpAfterCsvGate: POLICY_CATCH_UP_AFTER_CSV_GATE,
@@ -1063,7 +1116,8 @@ describe('practice-wide and nested patient policy harvest', () => {
     const listKind = listInsurancePolicies.mock.calls.filter(
       (c) => (c[0] as { patientEhrId?: string } | undefined)?.patientEhrId == null,
     )
-    expect(nested).toHaveLength(0)
+    expect(nested).toHaveLength(1)
+    expect(nested[0][0]).toEqual({ patientEhrId: '9' })
     expect(listKind).toHaveLength(1)
     expect((listKind[0][0] as { updatedSince?: Date }).updatedSince).toEqual(
       new Date('2026-08-01T00:00:00.000Z'),
@@ -1104,7 +1158,12 @@ describe('practice-wide and nested patient policy harvest', () => {
       platformSettings: {} as never,
     })
 
-    await executeHarvestOn(service, { harvestState: null }, 'full', client)
+    await executeHarvestOn(
+      service,
+      { patientCsvImportedAt: OPEN_GATE, harvestState: null },
+      'full',
+      client,
+    )
 
     expect(listInsurancePolicies).toHaveBeenCalledTimes(1)
     expect(listInsurancePolicies.mock.calls[0][0]).toEqual({ updatedSince: undefined })
@@ -1146,7 +1205,12 @@ describe('practice-wide and nested patient policy harvest', () => {
       platformSettings: {} as never,
     })
 
-    await executeHarvestOn(service, { harvestState: null }, 'incremental', client)
+    await executeHarvestOn(
+      service,
+      { patientCsvImportedAt: OPEN_GATE, harvestState: null },
+      'incremental',
+      client,
+    )
 
     const nested = listInsurancePolicies.mock.calls.filter(
       (c) => (c[0] as { patientEhrId?: string } | undefined)?.patientEhrId != null,
@@ -1224,6 +1288,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     await executeHarvestOn(
       service,
       {
+        patientCsvImportedAt: OPEN_GATE,
         harvestState: { ...WATERMARKED_NEST_STATE },
       },
       'incremental',
@@ -1299,6 +1364,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     await executeHarvestOn(
       service,
       {
+        patientCsvImportedAt: OPEN_GATE,
         harvestState: {
           ...WATERMARKED_NEST_STATE,
           pendingNestedPolicyPatientEhrIds: ['9'],
@@ -1365,6 +1431,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     await executeHarvestOn(
       service,
       {
+        patientCsvImportedAt: OPEN_GATE,
         harvestState: {
           incremental: { patient_policy: { updatedThrough: '2026-07-01T00:00:00.000Z' } },
         },

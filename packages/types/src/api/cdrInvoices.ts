@@ -67,6 +67,9 @@ export type CdrLineItemListItem = {
   lineTaxCents: string | null
   costCents: string | null
   lineAmountPaidCents: string | null
+  patientResponsibilityCents: string | null
+  insurerResponsibilityCents: string | null
+  billable: boolean | null
   returnedAt: string | null
   exchangedAt: string | null
   deliveredAt: string | null

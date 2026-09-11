@@ -257,6 +257,15 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
     await user.click(screen.getByRole('button', { name: /queue full resync on next scheduled run/i }))
     expect(screen.getByText(/does not run on the API/i)).toBeInTheDocument()
+    expect(screen.getByText(/due now/i)).toBeInTheDocument()
+    expect(screen.getByText(/watermarked residual patient and visit/i)).toBeInTheDocument()
+    expect(screen.getByText(/policy, device, and sale-item still wait/i)).toBeInTheDocument()
+    expect(screen.getByText(/cancel if you are not waiting on a file/i)).toBeInTheDocument()
+    expect(screen.queryByText(/patient, visit, and sale-item/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/ignore watermarks/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/walk every patient/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/many hours/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/block other orgs/i)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^queue full resync$/i }))
     await waitFor(() => {
       expect(patchBody).toEqual({ pendingFullResync: true })
@@ -293,11 +302,80 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /cancel queued full resync/i }))
-    expect(screen.getByText(/go back to incremental/i)).toBeInTheDocument()
+    expect(screen.getByText(/stops the due-now loop/i)).toBeInTheDocument()
+    expect(screen.getByText(/ordinary interval/i)).toBeInTheDocument()
+    expect(screen.queryByText(/patients not yet walked/i)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /yes, cancel queue/i }))
     await waitFor(() => {
       expect(patchBody).toEqual({ pendingFullResync: false })
     })
+  })
+
+  it('attended Full names the practice and does not promise an ungated sale-item sweep', async () => {
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    const user = userEvent.setup()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^full resync$/i })).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: /^full resync$/i }))
+    expect(screen.getByText(/full resync acme audiology/i)).toBeInTheDocument()
+    expect(screen.getByText(/recovery for acme audiology/i)).toBeInTheDocument()
+    expect(screen.getByText(/hours at ~200k/i)).toBeInTheDocument()
+    expect(screen.getByText(/wait until the first patient csv/i)).toBeInTheDocument()
+    expect(screen.getByText(/sale-item service-date sweep/i)).toBeInTheDocument()
+  })
+
+  it('card blurb says Bring current is watermarked residual and queued work is not a 6-hour walk', async () => {
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    await waitFor(() => {
+      expect(screen.getByText(/watermarked residual \(not a roster walk\)/i)).toBeInTheDocument()
+    })
+    expect(screen.getByText(/not a 6-hour walk/i)).toBeInTheDocument()
+  })
+
+  it('queued status line does not describe a multi-hour unwatermarked walk', async () => {
+    connectionPayload = connection({
+      autoSync: {
+        ...connection().autoSync!,
+        pendingFullResyncAt: '2026-08-23T17:55:00.000Z',
+      },
+    })
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    await waitFor(() => {
+      expect(screen.getByText(/full resync queued/i)).toBeInTheDocument()
+    })
+    expect(screen.getByText(/minutes, not a multi-hour roster walk/i)).toBeInTheDocument()
+    expect(screen.getByText(/cancel if you are not waiting on a patient csv/i)).toBeInTheDocument()
+    expect(screen.queryByText(/ignore watermarks/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/many hours/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/other orgs wait/i)).not.toBeInTheDocument()
+  })
+
+  it('toasts the 422 title when clinical measures sync is ungated', async () => {
+    server.use(
+      http.post(`${testApiBase}/api/orgs/acme/ehr-connection/sync-clinical-measures`, () =>
+        HttpResponse.json(
+          {
+            type: '/problems/validation-failed',
+            title: 'Patient CSV has not been imported',
+            status: 422,
+          },
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+    renderWithProviders(<EhrConnectionPanel org={org} />)
+    const user = userEvent.setup()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /sync all clinical measures/i })).toBeEnabled()
+    })
+    await user.click(screen.getByRole('button', { name: /sync all clinical measures/i }))
+    await user.click(screen.getByRole('button', { name: /start sync/i }))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Patient CSV has not been imported')
+    })
+    expect(screen.getByRole('button', { name: /start sync/i })).toBeInTheDocument()
+    expect(toast.success).not.toHaveBeenCalled()
   })
 
   it('disables queue when auto-sync is off, paused, or re-test is required', async () => {

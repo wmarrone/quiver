@@ -10,6 +10,9 @@ import {
   getPendingNestedPolicyPatientEhrIds,
   ensurePolicyCatchUpAfterCsvGate,
   ensurePracticeWidePolicyListWatermark,
+  ensureDualWrittenWatermarksOnGateOpen,
+  shouldSkipDualWriteNullWatermark,
+  shouldSkipUntilPatientCsvGate,
 } from '../harvestState'
 import { POLICY_CATCH_UP_AFTER_CSV_GATE, POLICY_LIST_SOURCE_PRACTICE_WIDE } from '@quiver/types'
 import type { HarvestState, IncrementalHarvestKind } from '@quiver/types'
@@ -260,6 +263,61 @@ describe('harvestState', () => {
     expect(merged.policyListSource).toBe(POLICY_LIST_SOURCE_PRACTICE_WIDE)
     expect(getIncrementalUpdatedThrough(merged, 'patient_policy')).toBe(
       '2026-08-29T00:00:00.000Z',
+    )
+  })
+
+  it('ensureDualWrittenWatermarksOnGateOpen is a no-op while the gate is closed', () => {
+    const closed = ensureDualWrittenWatermarksOnGateOpen(
+      { incremental: { clinic: { updatedThrough: '2026-08-01T00:00:00.000Z' } } },
+      null,
+      '2026-09-10T00:00:00.000Z',
+    )
+    expect(getIncrementalUpdatedThrough(closed, 'patient')).toBeNull()
+    expect(getIncrementalUpdatedThrough(closed, 'visit')).toBeNull()
+    expect(getIncrementalUpdatedThrough(closed, 'line_item')).toBeNull()
+    expect(getIncrementalUpdatedThrough(closed, 'clinic')).toBe('2026-08-01T00:00:00.000Z')
+  })
+
+  it('ensureDualWrittenWatermarksOnGateOpen stamps null dual-write watermarks and does not overwrite', () => {
+    const next = ensureDualWrittenWatermarksOnGateOpen(
+      {
+        incremental: {
+          patient: { updatedThrough: '2026-08-01T00:00:00.000Z' },
+          clinic: { updatedThrough: '2026-07-01T00:00:00.000Z' },
+        },
+        patients: { cursor: 'keep' },
+      },
+      new Date('2026-09-09T00:00:00.000Z'),
+      '2026-09-10T12:00:00.000Z',
+    )
+    expect(getIncrementalUpdatedThrough(next, 'patient')).toBe('2026-08-01T00:00:00.000Z')
+    expect(getIncrementalUpdatedThrough(next, 'visit')).toBe('2026-09-10T12:00:00.000Z')
+    expect(getIncrementalUpdatedThrough(next, 'line_item')).toBe('2026-09-10T12:00:00.000Z')
+    expect(getIncrementalUpdatedThrough(next, 'clinic')).toBe('2026-07-01T00:00:00.000Z')
+    expect(next.patients).toEqual({ cursor: 'keep' })
+  })
+
+  it('shouldSkipDualWriteNullWatermark is incremental-only on the dual-write three', () => {
+    expect(shouldSkipDualWriteNullWatermark('incremental', 'patient', {})).toBe(true)
+    expect(shouldSkipDualWriteNullWatermark('incremental', 'visit', {})).toBe(true)
+    expect(shouldSkipDualWriteNullWatermark('incremental', 'line_item', {})).toBe(true)
+    expect(shouldSkipDualWriteNullWatermark('full', 'patient', {})).toBe(false)
+    expect(shouldSkipDualWriteNullWatermark('incremental', 'patient_policy', {})).toBe(false)
+    expect(
+      shouldSkipDualWriteNullWatermark('incremental', 'patient', {
+        incremental: { patient: { updatedThrough: '2026-08-01T00:00:00.000Z' } },
+      }),
+    ).toBe(false)
+  })
+
+  it('shouldSkipUntilPatientCsvGate skips policy/device/line_item while ungated', () => {
+    expect(shouldSkipUntilPatientCsvGate('patient_policy', null)).toBe(true)
+    expect(shouldSkipUntilPatientCsvGate('device', null)).toBe(true)
+    expect(shouldSkipUntilPatientCsvGate('line_item', null)).toBe(true)
+    expect(shouldSkipUntilPatientCsvGate('patient', null)).toBe(false)
+    expect(shouldSkipUntilPatientCsvGate('visit', null)).toBe(false)
+    expect(shouldSkipUntilPatientCsvGate('patient_policy', new Date('2026-09-09T00:00:00.000Z'))).toBe(
+      false,
     )
   })
 

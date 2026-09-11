@@ -6,6 +6,14 @@ import type {
   CdrIngestionRunPatientMeasurePatient,
 } from '@quiver/types'
 
+/** Sibling of `patient_measure_patients` — not a wrap of that array. */
+export function extractPatientMeasurePatientsOmitted(
+  errorsSummary: Record<string, unknown> | null,
+): number {
+  const omitted = errorsSummary?.omitted
+  return typeof omitted === 'number' && omitted > 0 ? omitted : 0
+}
+
 export function extractPatientMeasurePatients(
   errorsSummary: Record<string, unknown> | null,
 ): CdrIngestionRunPatientMeasurePatient[] {

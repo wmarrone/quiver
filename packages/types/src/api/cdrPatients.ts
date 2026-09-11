@@ -115,6 +115,9 @@ export type CdrPatientInvoiceLineItem = {
   lineAmountPaidCents: string | null
   lineAmountAdjustedCents: string | null
   lineAmountReturnedCents: string | null
+  patientResponsibilityCents: string | null
+  insurerResponsibilityCents: string | null
+  billable: boolean | null
   typeCode: string | null
   subtypeCode: string | null
   returnedAt: string | null

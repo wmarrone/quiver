@@ -407,8 +407,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       await syncClinicalMeasuresMutation.mutateAsync()
       toast.success('Clinical measures sync started')
       setClinicalMeasuresSyncDialogOpen(false)
-    } catch {
-      toast.error('Failed to start clinical measures sync')
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError
+          ? (e.detail ?? e.title)
+          : 'Failed to start clinical measures sync',
+      )
     }
   }
 
@@ -665,10 +669,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       <div className="space-y-2">
                         <p className="text-sm">
                           Full resync queued{' '}
-                          {formatDateTime(connection.autoSync.pendingFullResyncAt)} — next scheduled
-                          harvest will ignore watermarks and can take many hours. Other orgs wait
-                          behind this lock; prefer triggering off-hours with{' '}
-                          <code className="text-xs">CDR_HARVEST_ORG={org.slug}</code>.
+                          {formatDateTime(connection.autoSync.pendingFullResyncAt)} — the next
+                          dispatcher tick runs metadata plus watermarked residual (minutes, not a
+                          multi-hour roster walk). Due-now each tick until a dual-write kind
+                          harvests; cancel if you are not waiting on a patient CSV.
                         </p>
                         {connection.autoSync.pausedAt != null ? (
                           <p className="text-destructive text-sm">
@@ -753,11 +757,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 <CardDescription>
                   On-demand harvest from Suno. Day 0 reference data (clinics, staff, appointment
                   types, tags, plans, and referral sources) is <strong>Hydrate metadata</strong> on
-                  the connection card — it does not walk patients. <strong>Bring current</strong>{' '}
-                  still walks the full clinical harvest and pulls only records changed since the last
-                  watermark; <strong>Full resync</strong> re-pulls everything. Sale items attach to
-                  invoices already imported via CSV. Clinical measures use the dedicated sync actions
-                  below. The table refreshes every 2 seconds while a run is in progress.
+                  the connection card — it does not walk patients. <strong>Bring current</strong> is
+                  watermarked residual (not a roster walk). Queued work is the same watermarked
+                  residual due-now — not a 6-hour walk. <strong>Full resync</strong> is attended
+                  recovery for this practice. Sale items attach to invoices already imported via
+                  CSV. Clinical measures use the dedicated sync actions below. The table refreshes
+                  every 2 seconds while a run is in progress.
                 </CardDescription>
               </div>
               <Button
@@ -896,6 +901,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                                   {formatPatientMeasureHarvest(stats)}
                                 </li>
                               ))}
+                              {run.patientMeasurePatientsOmitted != null &&
+                              run.patientMeasurePatientsOmitted > 0 ? (
+                                <li>and {run.patientMeasurePatientsOmitted} more</li>
+                              ) : null}
                             </ul>
                           ) : (
                             <span className="text-muted-foreground">—</span>
@@ -1011,11 +1020,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       <Dialog open={fullResyncDialogOpen} onOpenChange={setFullResyncDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Full resync?</DialogTitle>
+            <DialogTitle>Full resync {org.name}?</DialogTitle>
             <DialogDescription>
-              Re-pulls all clinics, staff, patients, policies, visits, and devices from Suno,
-              ignoring incremental watermarks. Slower than Bring current; use when watermarks are
-              stale or after major EHR data corrections.
+              Recovery for {org.name}, not a refresh. Walks this practice without watermarks and
+              can take hours at ~200k patients. Policy, device, and sale-item harvest wait until
+              the first patient CSV is imported; after that file, this is the unwatermarked walk
+              including the sale-item service-date sweep. Do not use this as a routine refresh —
+              Bring current is the watermarked residual.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1034,10 +1045,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Queue full resync on next scheduled run?</DialogTitle>
             <DialogDescription>
-              This does not run on the API. The next scheduled harvest Fargate task will ignore
-              watermarks and walk every patient. Auto-sync must stay enabled and unpaused. A large
-              practice can take many hours and will block other orgs&apos; scheduled sync for that
-              time — prefer triggering off-hours as a forced one-off task.
+              This does not run on the API. The next dispatcher tick harvests metadata plus
+              watermarked residual patient and visit changes — minutes, not a roster walk.
+              Auto-sync must stay enabled and unpaused. Until the first patient CSV is imported,
+              each tick is metadata-only and the queue stays due now; cancel if you are not
+              waiting on a file. If patient or visit watermarks already exist, one queued tick
+              harvests them and then the queue completes (policy, device, and sale-item still wait
+              on the file).
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1060,8 +1074,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Cancel queued full resync?</DialogTitle>
             <DialogDescription>
-              The next scheduled harvest will go back to incremental. Patients not yet walked will
-              not be re-listed until you queue again.
+              Cancel stops the due-now loop. The next scheduled tick follows the ordinary
+              interval.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

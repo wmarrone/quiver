@@ -21,13 +21,18 @@ import { CdrPatientDevice } from '../entities/CdrPatientDevice'
 import { CdrPatientMeasure } from '../entities/CdrPatientMeasure'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { CdrVisit } from '../entities/CdrVisit'
+import { OrgEhrConnection } from '../entities/OrgEhrConnection'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { isPatientCsvGateOpen } from '../services/cdr/ingestGraph'
 import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
 import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
 import { findCdrPrimaryLocationLink } from '../services/locations/findCdrPrimaryLocationLink'
-import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSummary'
+import {
+  extractPatientMeasurePatients,
+  extractPatientMeasurePatientsOmitted,
+} from '../services/cdr/ingestionRunSummary'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
@@ -539,6 +544,23 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         return
       }
 
+      const connection = await dataSource.getRepository(OrgEhrConnection).findOne({
+        where: { orgId: p.effectiveOrgId },
+      })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+      if (!isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.validationFailed,
+          'Patient CSV has not been imported',
+        )
+        return
+      }
+
       try {
         const { runSlug } = await harvestService.runClinicalMeasuresForPatient(
           p.effectiveOrgId,
@@ -585,6 +607,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
 
       const summary = run.errorsSummary ?? {}
       const patientStats = extractPatientMeasurePatients(summary)
+      const omitted = extractPatientMeasurePatientsOmitted(summary)
       const first = patientStats[0]
 
       const payload: CdrClinicalMeasuresSyncRunResponse = {
@@ -593,6 +616,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         finishedAt: run.finishedAt != null ? run.finishedAt.toISOString() : null,
         patientEhrId: first?.patientEhrId ?? null,
         patientMeasurePatients: patientStats,
+        ...(omitted > 0 ? { patientMeasurePatientsOmitted: omitted } : {}),
         fatal: typeof summary.fatal === 'string' ? summary.fatal : null,
       }
       res.json(payload)

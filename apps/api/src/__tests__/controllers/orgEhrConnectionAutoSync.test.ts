@@ -13,12 +13,14 @@ import type { PlatformSettingsService } from '../../services/platformSettings/Pl
 import { testPrincipal } from '../testPrincipal'
 
 const runHarvest = vi.fn()
+const runClinicalMeasuresBackfill = vi.fn()
 
 vi.mock('../../services/cdr/CdrHarvestService', () => ({
   CdrHarvestService: class {
     runHarvest = (...args: unknown[]) => runHarvest(...args)
     runAppointmentBackfill = vi.fn()
     runClinicalMeasuresHarvest = vi.fn()
+    runClinicalMeasuresBackfill = (...args: unknown[]) => runClinicalMeasuresBackfill(...args)
   },
 }))
 
@@ -570,5 +572,103 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
     expect(where.where.importMechanism._value).toBe(
       CDR_IMPORT_MECHANISM_BY_KEY.get('location_merge')!.code,
     )
+  })
+
+  it('listRuns copies omitted as a sibling of the still-array patientMeasurePatients', async () => {
+    const { CDR_IMPORT_MECHANISM_BY_KEY } = await import('@quiver/types')
+    const find = vi.fn().mockResolvedValue([
+      {
+        slug: 'runslug123456789012345678',
+        status: 'succeeded',
+        startedAt: new Date('2026-09-01T00:00:00.000Z'),
+        finishedAt: new Date('2026-09-01T01:00:00.000Z'),
+        recordsSeen: 0,
+        recordsWritten: 0,
+        recordsSkipped: 0,
+        importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
+        sourceRef: 'scheduled',
+        errorsSummary: {
+          patient_measure_patients: [
+            {
+              patientEhrId: '1',
+              noahSessionsPatientEhrId: '1',
+              sessions: 1,
+              actionsSeen: 1,
+              actionsProjectable: 1,
+              measuresWritten: 1,
+              devicesEnriched: 0,
+              skipped: 0,
+              decodeFailures: 0,
+              status: 'ok',
+            },
+          ],
+          truncated: true,
+          omitted: 4,
+        },
+      },
+    ])
+    const ds = {
+      getRepository: (entity: unknown) => {
+        if (entity === Org) {
+          return { findOne: vi.fn().mockResolvedValue(practiceOrg()) }
+        }
+        if (entity === OrgEhrConnection) {
+          return { findOne: vi.fn().mockResolvedValue(baseConnection()) }
+        }
+        if (entity === CdrIngestionRun) {
+          return { find }
+        }
+        throw new Error(`unexpected ${String(entity)}`)
+      },
+    } as unknown as DataSource
+    const c = createOrgEhrConnectionController({
+      dataSource: ds,
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    const req = makeReq({})
+    ;(req as { query: Record<string, string> }).query = {}
+    await c.listRuns(req, res, next)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            patientMeasurePatients: [
+              expect.objectContaining({ patientEhrId: '1' }),
+            ],
+            patientMeasurePatientsOmitted: 4,
+          }),
+        ],
+      }),
+    )
+    const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0]![0] as {
+      items: Array<{ patientMeasurePatients: unknown }>
+    }
+    expect(Array.isArray(payload.items[0]?.patientMeasurePatients)).toBe(true)
+  })
+
+  it('org-wide clinical measures while ungated returns 422 before harvest and never 409', async () => {
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'should-not-run' })
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection: baseConnection({ patientCsvImportedAt: null }) }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.syncClinicalMeasures(makeReq({}), res, next)
+    expect(res.status).toHaveBeenCalledWith(422)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Patient CSV has not been imported',
+        status: 422,
+        type: '/problems/validation-failed',
+      }),
+    )
+    expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
   })
 })

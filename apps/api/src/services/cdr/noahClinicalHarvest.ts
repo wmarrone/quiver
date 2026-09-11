@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { LessThan, MoreThanOrEqual } from 'typeorm'
+import { In } from 'typeorm'
 import type { PatientMeasuresHarvestState } from '@quiver/types'
 import { adaptSunoNoahAction } from '../../cdr/adapters/suno/noahClinicalAction'
 import { isProjectableClinicalAction } from '../../cdr/adapters/suno/noahExportTypeMap'
@@ -221,49 +221,94 @@ export async function harvestNoahClinicalBatch(params: {
   return { stats, decodeFailures: totalDecodeFailures }
 }
 
-export async function selectNoahClinicalPatientBatch(
+export const PATIENT_MEASURE_PATIENTS_CAP = 50
+
+export function capPatientMeasurePatientsForSummary<T>(stats: readonly T[]): {
+  patients: T[]
+  omitted: number
+} {
+  if (stats.length <= PATIENT_MEASURE_PATIENTS_CAP) {
+    return { patients: [...stats], omitted: 0 }
+  }
+  return {
+    patients: stats.slice(0, PATIENT_MEASURE_PATIENTS_CAP),
+    omitted: stats.length - PATIENT_MEASURE_PATIENTS_CAP,
+  }
+}
+
+/** Sibling `truncated` / `omitted` on errors_summary; array stays an array. */
+export function patientMeasurePatientsSummaryFields(
+  stats: readonly NoahClinicalPatientStats[],
+): {
+  patient_measure_patients?: NoahClinicalPatientStats[]
+  truncated?: true
+  omitted?: number
+} {
+  const capped = capPatientMeasurePatientsForSummary(stats)
+  return {
+    ...(capped.patients.length > 0 ? { patient_measure_patients: capped.patients } : {}),
+    ...(capped.omitted > 0 ? { truncated: true as const, omitted: capped.omitted } : {}),
+  }
+}
+
+function patientEhrIdFromListPayload(payload: unknown): string | null {
+  if (!isRecord(payload)) return null
+  if (typeof payload.id === 'number' || typeof payload.id === 'string') {
+    return String(payload.id)
+  }
+  return null
+}
+
+/** Pages `has_noah_data=true`. A 503 here fails the backfill. */
+export async function collectHasNoahDataPatientEhrIds(client: SunoClient): Promise<Set<string>> {
+  const ids = new Set<string>()
+  for await (const payload of client.listPatients({ hasNoahData: true })) {
+    const id = patientEhrIdFromListPayload(payload)
+    if (id != null) ids.add(id)
+  }
+  return ids
+}
+
+export async function loadNoahEligibleLocalPatients(
   dataSource: DataSource,
   orgId: number,
+  noahEhrIds: ReadonlySet<string>,
+): Promise<CdrPatient[]> {
+  if (noahEhrIds.size === 0) return []
+  return dataSource.getRepository(CdrPatient).find({
+    where: { orgId, ehrId: In([...noahEhrIds]) },
+    order: { id: 'ASC' },
+  })
+}
+
+/**
+ * Batch the filtered (has_noah_data ∩ local) list. `nextPatientId` wraps on
+ * this set, not on all `cdr_patient` rows.
+ */
+export function selectNoahClinicalPatientBatch(
+  eligible: readonly CdrPatient[],
   state: PatientMeasuresHarvestState | undefined,
   batchSize: number,
-): Promise<{ patients: CdrPatient[]; nextState: PatientMeasuresHarvestState }> {
-  const repo = dataSource.getRepository(CdrPatient)
+): { patients: CdrPatient[]; nextState: PatientMeasuresHarvestState } {
   const startId = state?.nextPatientId ?? 0
-
-  let patients = await repo.find({
-    where: startId > 0 ? { orgId, id: MoreThanOrEqual(startId) } : { orgId },
-    order: { id: 'ASC' },
-    take: batchSize,
-  })
-
-  if (patients.length < batchSize && startId > 0) {
-    const head = await repo.find({
-      where: { orgId, id: LessThan(startId) },
-      order: { id: 'ASC' },
-      take: batchSize - patients.length,
-    })
-    patients = [...patients, ...head]
-  }
-
-  if (patients.length === 0) {
+  const startIdx = startId > 0 ? eligible.findIndex((p) => p.id >= startId) : 0
+  if (eligible.length === 0 || startIdx < 0 || startIdx >= eligible.length) {
     return {
       patients: [],
       nextState: {
         nextPatientId: null,
         fullPassCompletedAt: new Date().toISOString(),
+        lastSessionDateByPatientEhrId: state?.lastSessionDateByPatientEhrId,
       },
     }
   }
-
-  const maxPatient = await repo.findOne({ where: { orgId }, order: { id: 'DESC' } })
-  const lastProcessed = patients[patients.length - 1]!.id
-  const nextStart = lastProcessed + 1
-  const wrapped = maxPatient == null || nextStart > maxPatient.id
-
+  const patients = eligible.slice(startIdx, startIdx + batchSize)
+  const nextIdx = startIdx + patients.length
+  const wrapped = nextIdx >= eligible.length
   return {
     patients,
     nextState: {
-      nextPatientId: wrapped ? null : nextStart,
+      nextPatientId: wrapped ? null : eligible[nextIdx]!.id,
       fullPassCompletedAt: wrapped
         ? new Date().toISOString()
         : (state?.fullPassCompletedAt ?? null),
@@ -271,6 +316,13 @@ export async function selectNoahClinicalPatientBatch(
     },
   }
 }
+
+export type NoahSelectBatchFn = (
+  dataSource: DataSource,
+  orgId: number,
+  state: PatientMeasuresHarvestState | undefined,
+  batchSize: number,
+) => Promise<{ patients: CdrPatient[]; nextState: PatientMeasuresHarvestState }>
 
 export type NoahClinicalBackfillResult = {
   stats: NoahClinicalPatientStats[]
@@ -290,12 +342,22 @@ export async function harvestAllNoahClinicalPatients(params: {
   actorUserId: number | null
   batchSize: number
   initialState?: PatientMeasuresHarvestState
-  selectBatch?: typeof selectNoahClinicalPatientBatch
+  selectBatch?: NoahSelectBatchFn
   harvestBatch?: typeof harvestNoahClinicalBatch
   onAbort?: () => void | Promise<void>
 }): Promise<NoahClinicalBackfillResult> {
-  const selectBatch = params.selectBatch ?? selectNoahClinicalPatientBatch
   const harvestBatch = params.harvestBatch ?? harvestNoahClinicalBatch
+  let selectBatch = params.selectBatch
+  if (selectBatch == null) {
+    const noahEhrIds = await collectHasNoahDataPatientEhrIds(params.client)
+    const eligible = await loadNoahEligibleLocalPatients(
+      params.dataSource,
+      params.org.id,
+      noahEhrIds,
+    )
+    selectBatch = async (_ds, _orgId, state, batchSize) =>
+      selectNoahClinicalPatientBatch(eligible, state, batchSize)
+  }
   const allStats: NoahClinicalPatientStats[] = []
   let state: PatientMeasuresHarvestState = params.initialState ?? {
     nextPatientId: null,
@@ -311,7 +373,7 @@ export async function harvestAllNoahClinicalPatients(params: {
     if (batch.patients.length === 0) {
       return {
         stats: allStats,
-        nextState: state,
+        nextState: batch.nextState,
         patientsProcessed,
         batchCount,
         decodeFailures: totalDecodeFailures,

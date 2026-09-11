@@ -98,6 +98,18 @@ export class CdrLineItem {
   @Column({ type: 'bigint', nullable: true, name: 'line_amount_returned_cents' })
   lineAmountReturnedCents!: string | null
 
+  /** API-owned. Partner `/v1/sale-items/` `patient_responsibility`. Feed omits. */
+  @Column({ type: 'bigint', nullable: true, name: 'patient_responsibility_cents' })
+  patientResponsibilityCents!: string | null
+
+  /** API-owned. Partner `/v1/sale-items/` `insurer_responsibility`. Feed omits. */
+  @Column({ type: 'bigint', nullable: true, name: 'insurer_responsibility_cents' })
+  insurerResponsibilityCents!: string | null
+
+  /** API-owned. Partner `/v1/sale-items/` `billable`. Feed omits. */
+  @Column({ type: 'boolean', nullable: true })
+  billable!: boolean | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'returned_at' })
   returnedAt!: Date | null
 

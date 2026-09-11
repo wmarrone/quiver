@@ -377,6 +377,9 @@ describe('CDR invoice offset list', () => {
       lineAmountPaidCents: '0',
       lineAmountAdjustedCents: '0',
       lineAmountReturnedCents: '0',
+      patientResponsibilityCents: '4000',
+      insurerResponsibilityCents: '6000',
+      billable: true,
       typeCode: null,
       subtypeCode: null,
       returnedAt: null,
@@ -435,6 +438,9 @@ describe('CDR invoice offset list', () => {
         ehrId: string | null
         description: string | null
         totalAmountCents: string | null
+        patientResponsibilityCents: string | null
+        insurerResponsibilityCents: string | null
+        billable: boolean | null
       }>
       adjustments: Array<{ description: string | null; amountCents: string | null }>
       settlementCents: string
@@ -447,6 +453,9 @@ describe('CDR invoice offset list', () => {
     expect(payload.lineItems[0]?.ehrId).toBe('si-1')
     expect(payload.lineItems[0]?.description).toBeNull()
     expect(payload.lineItems[0]?.totalAmountCents).toBe('10000')
+    expect(payload.lineItems[0]?.patientResponsibilityCents).toBe('4000')
+    expect(payload.lineItems[0]?.insurerResponsibilityCents).toBe('6000')
+    expect(payload.lineItems[0]?.billable).toBe(true)
     expect(payload.adjustments[0]?.description).toBeNull()
     expect(payload.adjustments[0]?.amountCents).toBe('-500')
     expect(payload.settlementCents).toBe('-2000')
