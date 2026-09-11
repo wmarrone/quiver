@@ -193,7 +193,7 @@ Opted-in practices receive unattended **Bring current** without an operator clic
 4. Cancel from the same panel if you queued by mistake.
 5. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
 
-**Forced one-off.** `CDR_HARVEST_ORG=<slug>` (via `scripts/cd/run-cdr-harvest-task.sh`) still ignores the due clock so you can run one practice now. It **honors the caps** — a forced full walk skips `heavy-cap` or `concurrency-cap` rather than stacking on live incrementals. Off-hours forcing is no longer required to protect other practices. To force through a full cluster, lower the cap on Platform settings (or wait).
+**Forced one-off.** `CDR_HARVEST_ORG=<slug>` (via `scripts/cd/run-cdr-harvest-task.sh`) still ignores the due clock so you can run one practice now. It **honors the caps** — a forced full walk skips `heavy-cap` or `concurrency-cap` rather than stacking on live incrementals. Off-hours forcing is no longer required to protect other practices. To force through a full cluster, lower the cap on Platform settings (or wait). Pass `TASK_ROLE_ARN` from `cdr_harvest_task_role_arn` (`quiver-<env>-cdr-harvest-task`), not `api_task_role_arn`. The API role can no longer Get split or archive; a one-off with that role and `FILE_RELAY_BACKEND=s3` fails AccessDenied on feed import. Prod one-offs that should import feeds also set `FILE_RELAY_BUCKET` and `FILE_RELAY_BACKEND=s3`. Omit those on test (no relay bucket).
 
 **Operator setup**
 

@@ -46,7 +46,7 @@ A decrypt failure is a **loud** failure: the API returns an error (typically 502
 If decrypt starts failing broadly:
 
 1. Confirm `APP_FIELDS_KMS_KEY_ARN` still points at the expected per-environment app-fields key.
-2. Confirm the API task role still has `kms:Encrypt` / `kms:Decrypt` / `kms:DescribeKey` on that key.
+2. Confirm the API task role **and** the dedicated harvest task role (`quiver-<env>-cdr-harvest-task`) still have `kms:Encrypt` / `kms:Decrypt` / `kms:DescribeKey` on that key, and that both ARNs are named on the key policy. Apply the env that creates the harvest role before `infra/security-audit`.
 3. Confirm CloudTrail shows the failing `Decrypt` calls and whether encryption context (`env`, `purpose`, `subject`) matches the row.
 
 Do not try to “fix” a failed decrypt by looking up an old Secrets Manager ARN after the migration contract step. Those secrets are deleted.

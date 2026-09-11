@@ -3,7 +3,7 @@ import { CdrPatient } from '../../../entities/CdrPatient'
 import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import { patientCsvGateShouldOpen } from '../ingestGraph/fileWaits'
 import { applyFeedRow } from './applyFeedRow'
-import { numIdCell, headerIndex } from './csvRow'
+import { feedRowPracticeIdEquals, numIdCell, headerIndex } from './csvRow'
 import { isFeedProjectError } from './discardedAtCell'
 import { FEED_IMPORT_CHUNK_SIZE } from './feedImportConstants'
 import { hashSunoPatientFeedRow } from './feedHash'
@@ -33,7 +33,7 @@ export async function importPatientFeedFile(opts: {
 }): Promise<FeedFilePassResult> {
   const file = opts.candidate.file
   const nowFn = opts.now ?? (() => new Date())
-  const got = await opts.splitGet.getObjectStreamByKey(file.splitS3Key)
+  const got = await opts.splitGet.getObjectStreamByKey(file.splitS3Key, file.sunoPracticeId)
   let counters = seedFeedPassCounters(file)
   let committed = cloneFeedPassCounters(counters)
   const qr = opts.dataSource.createQueryRunner()
@@ -75,6 +75,11 @@ export async function importPatientFeedFile(opts: {
         const index = headerIndex(headers)
         const ehrId = numIdCell(fields, index, 'patient_id')
         counters.lastProcessedRow = dataRowIndex
+        if (!feedRowPracticeIdEquals(fields, index, file.sunoPracticeId)) {
+          counters.rowErrors += 1
+          if (inChunk === 0) committed = cloneFeedPassCounters(counters)
+          return 'error'
+        }
         if (ehrId == null) {
           counters.rowErrors += 1
           if (inChunk === 0) committed = cloneFeedPassCounters(counters)

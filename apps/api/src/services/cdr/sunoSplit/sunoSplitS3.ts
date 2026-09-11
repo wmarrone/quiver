@@ -122,8 +122,8 @@ export function createSunoSplitS3Store(opts: {
       }
     },
 
-    async getObjectStreamByKey(key: string) {
-      assertSplitGetKey(key)
+    async getObjectStreamByKey(key: string, claimedPracticeId: string) {
+      assertSplitGetKey(key, claimedPracticeId)
       const res = await s3.send(
         new GetObjectCommand({
           Bucket: bucket,

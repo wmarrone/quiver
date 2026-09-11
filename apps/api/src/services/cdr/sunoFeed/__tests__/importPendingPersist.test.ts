@@ -45,6 +45,7 @@ function candidate(): FeedCandidate {
     file: {
       id: 7,
       slug: 'fileslug12345678901234567',
+      sunoPracticeId: '1663',
       rowCount: 1,
       importCursorRow: 0,
       importedAt: null,
@@ -60,7 +61,11 @@ function ds(): DataSource {
     getMany: vi.fn().mockResolvedValue([]),
   }
   return {
-    getRepository: () => ({ createQueryBuilder: () => qb }),
+    getRepository: () => ({
+      createQueryBuilder: () => qb,
+      count: async () => 0,
+      update: async () => ({}),
+    }),
     transaction: async (fn: (m: unknown) => Promise<unknown>) => fn({}),
   } as unknown as DataSource
 }

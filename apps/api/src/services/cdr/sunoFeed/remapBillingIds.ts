@@ -11,7 +11,7 @@ import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import { BILLING_REMAP_CATALOG_KINDS, orgHasBillingFacts } from '../billingRemapGate'
 import { isGoneS3Error } from '../sunoSplit/sunoSplitS3'
 import type { SunoSplitGetStore } from '../sunoSplit/sunoSplitPorts'
-import { cellAt, headerIndex, numIdCell } from './csvRow'
+import { feedRowPracticeIdEquals, headerIndex, numIdCell } from './csvRow'
 import { FEED_IMPORT_CHUNK_SIZE } from './feedImportConstants'
 import { streamFeedDataRows } from './streamFeedFile'
 import { isChicagoVcpHour } from './chicagoVcpHour'
@@ -258,7 +258,7 @@ async function openCatalogStream(
   drop: CdrInboundDrop,
 ): Promise<{ body: Readable; fromArchive: boolean }> {
   try {
-    const got = await splitGet.getObjectStreamByKey(file.splitS3Key)
+    const got = await splitGet.getObjectStreamByKey(file.splitS3Key, file.sunoPracticeId)
     return { body: got.body, fromArchive: false }
   } catch (err) {
     if (!isGoneObjectError(err)) throw err
@@ -389,11 +389,8 @@ export async function remapBillingIdsForOrg(opts: {
         onRow: async ({ dataRowIndex, headers, fields }) => {
           const index = headerIndex(headers)
           let outcome: 'applied' | 'skipped' = 'skipped'
-          if (opened.fromArchive) {
-            const practice = cellAt(fields, index, 'practice_id')
-            if (practice !== opts.sunoPracticeId) {
-              return afterCatalogRow(fileId, dataRowIndex, outcome)
-            }
+          if (!feedRowPracticeIdEquals(fields, index, opts.sunoPracticeId)) {
+            return afterCatalogRow(fileId, dataRowIndex, outcome)
           }
           const saleId = numIdCell(fields, index, 'sale_id')
           if (saleId != null && kind === 'line_item') {

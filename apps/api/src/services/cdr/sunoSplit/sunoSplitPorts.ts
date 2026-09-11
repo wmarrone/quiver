@@ -32,8 +32,8 @@ export type SunoSplitObjectStore = {
   /** ListBucket / FS readdir only. Never Head or Get. */
   listInboundInbox(): Promise<SunoInboundInboxMeta[]>
   getObjectStream(key: string, versionId: string): Promise<SunoGetObjectResult>
-  /** Current-object Get by key (Sage publisher: split keys from the DB). */
-  getObjectStreamByKey(key: string): Promise<SunoGetObjectResult>
+  /** Current-object Get by key, practice-bound (Sage publisher + feed walker). */
+  getObjectStreamByKey(key: string, claimedPracticeId: string): Promise<SunoGetObjectResult>
   /** Archive-prefix Get for Phase 6a when the split object is gone. Never inbound. */
   getArchiveObjectStreamByKey(key: string): Promise<SunoGetObjectResult>
   putObject(key: string, body: Readable, contentLength: number): Promise<void>
@@ -48,7 +48,8 @@ export type SunoSplitGetStore = Pick<SunoSplitObjectStore, 'getObjectStreamByKey
 
 export function asSplitGetStore(store: SunoSplitObjectStore): SunoSplitGetStore {
   return {
-    getObjectStreamByKey: (key) => store.getObjectStreamByKey(key),
+    getObjectStreamByKey: (key, claimedPracticeId) =>
+      store.getObjectStreamByKey(key, claimedPracticeId),
     getArchiveObjectStreamByKey: (key) => store.getArchiveObjectStreamByKey(key),
   }
 }

@@ -48,6 +48,7 @@ function candidate(cursor: number | null, applied = 0, rowCount = 3): FeedCandid
       id: 4,
       slug: 'saleslug1234567890123456789',
       splitS3Key: 'cdr/suno/split/1663/sale/2026_09_08_v1.csv',
+      sunoPracticeId: '1663',
       rowCount,
       importCursorRow: cursor,
       appliedRowCount: applied,
@@ -128,5 +129,18 @@ describe('sale chunk rollback', () => {
     expect(first.applied).toBe(0)
     expect(first.rowErrors).toBe(0)
     expect(persistMock.mock.calls.some((c) => c[2]?.importCursorRow === 2)).toBe(false)
+  })
+
+  it('foreign practice_id is a row error and does not apply', async () => {
+    applyMock.mockReset()
+    persistMock.mockReset().mockResolvedValue(undefined)
+    const result = await runPass({
+      body: [SALE_HEADER, '4204,1,501,Completed,2026-09-04T04:00:00+00:00,'],
+      cursor: null,
+    })
+    expect(result.reachedEof).toBe(true)
+    expect(result.rowErrors).toBe(1)
+    expect(result.applied).toBe(0)
+    expect(applyMock).not.toHaveBeenCalled()
   })
 })

@@ -14,7 +14,7 @@ import {
 } from '../../../cdr/adapters/suno/sunoMetadataReferenceResolve'
 import { applyFeedRow } from './applyFeedRow'
 import { applyCsvOnlyFeedRow } from './applyCsvOnlyFeedRow'
-import { cellAt, headerIndex, numIdCell } from './csvRow'
+import { cellAt, feedRowPracticeIdEquals, headerIndex, numIdCell } from './csvRow'
 import { isFeedProjectError } from './discardedAtCell'
 import { FEED_IMPORT_CHUNK_SIZE } from './feedImportConstants'
 import {
@@ -93,7 +93,7 @@ export async function importBillingFeedFile(opts: {
 }): Promise<FeedFilePassResult> {
   const file = opts.candidate.file
   const nowFn = opts.now ?? (() => new Date())
-  const got = await opts.splitGet.getObjectStreamByKey(file.splitS3Key)
+  const got = await opts.splitGet.getObjectStreamByKey(file.splitS3Key, file.sunoPracticeId)
   let counters = seedFeedPassCounters(file)
   let committed = cloneFeedPassCounters(counters)
   const cache = await opts.dataSource.transaction(async (manager) =>
@@ -141,6 +141,11 @@ export async function importBillingFeedFile(opts: {
       onRow: async ({ dataRowIndex, headers, fields }) => {
         const index = headerIndex(headers)
         counters.lastProcessedRow = dataRowIndex
+        if (!feedRowPracticeIdEquals(fields, index, file.sunoPracticeId)) {
+          counters.rowErrors += 1
+          if (inChunk === 0) committed = cloneFeedPassCounters(counters)
+          return 'error'
+        }
         try {
           const outcome = await applyBillingRow({
             kind: opts.kind,

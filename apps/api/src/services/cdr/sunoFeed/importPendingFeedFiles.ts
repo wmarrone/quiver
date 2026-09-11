@@ -158,6 +158,13 @@ export async function importPendingFeedFiles(opts: {
     ) {
       continue
     }
+    if (candidate.file.sunoPracticeId !== practiceId) {
+      console.error(
+        `[suno-feed] skip file=${candidate.file.slug} practice mismatch claimed=${practiceId}`,
+      )
+      continue
+    }
+
     const parentKind = parentKindFor(candidate.kind)
     if (parentKind != null) {
       const parent = await parentKindStatus(

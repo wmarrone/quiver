@@ -219,7 +219,8 @@ function catalogFileQb(getMany: () => Promise<unknown[]>) {
 const LINE_ITEM_CATALOG_FILE = {
   id: 1,
   kind: 'line_item',
-  splitS3Key: 'cdr/suno/split/1/line_item/a.csv',
+  sunoPracticeId: '1663',
+  splitS3Key: 'cdr/suno/split/1663/line_item/a.csv',
   drop: {
     sourceKey: 'partners/suno/inbound/line item_report_09_04_2026_04_00_00.csv',
     sourceVersionId: 'v1',
@@ -430,5 +431,149 @@ describe('remapBillingIdsForOrg stamp rules', () => {
     })
     expect(result.status).toBe('budget-stop')
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('skips foreign practice_id on the split catalog, not only archive', async () => {
+    const save = vi.fn()
+    const getObjectStreamByKey = vi.fn(async (key: string, claimedPracticeId: string) => {
+      expect(key).toBe('cdr/suno/split/1663/line_item/a.csv')
+      expect(claimedPracticeId).toBe('1663')
+      return {
+        body: Readable.from('practice_id,sale_id,sale_item_id\n4204,9,9\n'),
+        contentLength: 40,
+      }
+    })
+    const splitGet: SunoSplitGetStore = { getObjectStreamByKey }
+    const update = vi.fn()
+    const ds = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'CdrInvoice' || entity.name === 'CdrLineItem' || entity.name === 'CdrPayment') {
+          return { count: async () => 1 }
+        }
+        if (entity.name === 'OrgEhrConnection') {
+          return {
+            update,
+            findOne: async () => ({ billingRemapCursorFileId: null, billingRemapCursorRow: null }),
+          }
+        }
+        if (entity.name === 'CdrInboundFile') {
+          return catalogFileQb(async () => [LINE_ITEM_CATALOG_FILE])
+        }
+        return {}
+      },
+      createQueryRunner: () => ({
+        connect: async () => {},
+        startTransaction: async () => {},
+        commitTransaction: async () => {},
+        rollbackTransaction: async () => {},
+        release: async () => {},
+        isTransactionActive: true,
+        manager: {
+          getRepository: () => ({
+            findOne: async () => {
+              throw new Error('foreign practice_id must not resolve lines')
+            },
+            find: async () => [],
+            save,
+          }),
+        },
+      }),
+    }
+    const result = await remapBillingIdsForOrg({
+      dataSource: ds as never,
+      orgId: 1,
+      ehrSystem: 1,
+      sunoPracticeId: '1663',
+      connectionId: 9,
+      billingIdsRemappedAt: null,
+      splitGet,
+      deadlineMs: Date.now() + 60_000,
+      now: () => new Date('2026-09-09T18:00:00.000Z'),
+      onHeartbeat: async () => {},
+    })
+    expect(result.status).toBe('finished')
+    expect(save).not.toHaveBeenCalled()
+    expect(getObjectStreamByKey).toHaveBeenCalledWith(
+      'cdr/suno/split/1663/line_item/a.csv',
+      '1663',
+    )
+    expect(update).toHaveBeenCalledWith(
+      9,
+      expect.objectContaining({ billingIdsRemappedAt: expect.any(Date) }),
+    )
+  })
+
+  it('skips foreign practice_id on the archive catalog as well as split', async () => {
+    const save = vi.fn()
+    const gone = Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })
+    const getObjectStreamByKey = vi.fn(async () => {
+      throw gone
+    })
+    const getArchiveObjectStreamByKey = vi.fn(async (key: string) => {
+      expect(key).toMatch(/^cdr\/suno\/archive\//)
+      expect(key).not.toMatch(/partners\/suno\/inbound/)
+      return {
+        body: Readable.from('practice_id,sale_id,sale_item_id\n4204,9,9\n'),
+        contentLength: 40,
+      }
+    })
+    const update = vi.fn()
+    const ds = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'CdrInvoice' || entity.name === 'CdrLineItem' || entity.name === 'CdrPayment') {
+          return { count: async () => 1 }
+        }
+        if (entity.name === 'OrgEhrConnection') {
+          return {
+            update,
+            findOne: async () => ({ billingRemapCursorFileId: null, billingRemapCursorRow: null }),
+          }
+        }
+        if (entity.name === 'CdrInboundFile') {
+          return catalogFileQb(async () => [LINE_ITEM_CATALOG_FILE])
+        }
+        return {}
+      },
+      createQueryRunner: () => ({
+        connect: async () => {},
+        startTransaction: async () => {},
+        commitTransaction: async () => {},
+        rollbackTransaction: async () => {},
+        release: async () => {},
+        isTransactionActive: true,
+        manager: {
+          getRepository: () => ({
+            findOne: async () => {
+              throw new Error('foreign practice_id must not resolve lines')
+            },
+            find: async () => [],
+            save,
+          }),
+        },
+      }),
+    }
+    const result = await remapBillingIdsForOrg({
+      dataSource: ds as never,
+      orgId: 1,
+      ehrSystem: 1,
+      sunoPracticeId: '1663',
+      connectionId: 9,
+      billingIdsRemappedAt: null,
+      splitGet: { getObjectStreamByKey, getArchiveObjectStreamByKey },
+      deadlineMs: Date.now() + 60_000,
+      now: () => new Date('2026-09-09T18:00:00.000Z'),
+      onHeartbeat: async () => {},
+    })
+    expect(result.status).toBe('finished')
+    expect(save).not.toHaveBeenCalled()
+    expect(getObjectStreamByKey).toHaveBeenCalledWith(
+      'cdr/suno/split/1663/line_item/a.csv',
+      '1663',
+    )
+    expect(getArchiveObjectStreamByKey).toHaveBeenCalled()
+    expect(update).toHaveBeenCalledWith(
+      9,
+      expect.objectContaining({ billingIdsRemappedAt: expect.any(Date) }),
+    )
   })
 })

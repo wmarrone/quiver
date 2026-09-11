@@ -48,6 +48,7 @@ function candidate(cursor: number | null): FeedCandidate {
       id: 7,
       slug: 'fileslug12345678901234567',
       splitS3Key: 'cdr/suno/split/1663/appointment/2026_09_08_v1.csv',
+      sunoPracticeId: '1663',
       rowCount: 1,
       importCursorRow: cursor,
       appliedRowCount: cursor == null ? 0 : 0,
@@ -172,6 +173,32 @@ describe('appointment parent_row retry', () => {
     })
     expect(stuck.reachedEof).toBe(true)
     expect(stuck.applied).toBe(0)
+    expect(applyMock).not.toHaveBeenCalled()
+  })
+
+  it('foreign practice_id is a row error and does not apply', async () => {
+    applyMock.mockReset()
+    const result = await importAppointmentFeedFile({
+      dataSource: makeDs({ id: 44 }),
+      orgId: 1,
+      ehrSystem: 1,
+      runId: '1',
+      candidate: candidate(null),
+      splitGet: {
+        getObjectStreamByKey: async () => ({
+          body: csv([
+            APPT_CSV[0]!,
+            '4204,9001,522376,2358,10/03/2024,02:30 PM,03:00 PM,2025-02-03 16:47:36.070419+00:00',
+          ]),
+          contentLength: 10,
+        }),
+      },
+      deadlineMs: Date.now() + 60_000,
+      onHeartbeat: async () => {},
+    })
+    expect(result.reachedEof).toBe(true)
+    expect(result.rowErrors).toBe(1)
+    expect(result.applied).toBe(0)
     expect(applyMock).not.toHaveBeenCalled()
   })
 })

@@ -7,7 +7,7 @@ import {
   resolveClinicId,
 } from '../../../cdr/adapters/suno/sunoMetadataReferenceResolve'
 import { applyFeedRow } from './applyFeedRow'
-import { cellAt, headerIndex, numIdCell } from './csvRow'
+import { cellAt, feedRowPracticeIdEquals, headerIndex, numIdCell } from './csvRow'
 import { isFeedProjectError } from './discardedAtCell'
 import { FEED_IMPORT_CHUNK_SIZE } from './feedImportConstants'
 import { hashSunoVisitFeedRow } from './feedHash'
@@ -36,7 +36,7 @@ export async function importAppointmentFeedFile(opts: {
 }): Promise<FeedFilePassResult> {
   const file = opts.candidate.file
   const nowFn = opts.now ?? (() => new Date())
-  const got = await opts.splitGet.getObjectStreamByKey(file.splitS3Key)
+  const got = await opts.splitGet.getObjectStreamByKey(file.splitS3Key, file.sunoPracticeId)
   let counters = seedFeedPassCounters(file)
   let committed = cloneFeedPassCounters(counters)
   const cache = await opts.dataSource.transaction(async (manager) =>
@@ -81,6 +81,11 @@ export async function importAppointmentFeedFile(opts: {
         const ehrId = numIdCell(fields, index, 'appointment_id')
         const patientEhrId = numIdCell(fields, index, 'patient_id')
         counters.lastProcessedRow = dataRowIndex
+        if (!feedRowPracticeIdEquals(fields, index, file.sunoPracticeId)) {
+          counters.rowErrors += 1
+          if (inChunk === 0) committed = cloneFeedPassCounters(counters)
+          return 'error'
+        }
         if (ehrId == null) {
           counters.rowErrors += 1
           if (inChunk === 0) committed = cloneFeedPassCounters(counters)

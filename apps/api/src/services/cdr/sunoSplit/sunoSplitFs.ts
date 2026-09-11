@@ -89,8 +89,8 @@ export function createSunoSplitFsStore(opts: { root: string }): SunoSplitObjectS
       }
     },
 
-    async getObjectStreamByKey(key: string) {
-      assertSplitGetKey(key)
+    async getObjectStreamByKey(key: string, claimedPracticeId: string) {
+      assertSplitGetKey(key, claimedPracticeId)
       const abs = resolveFileRelayObjectPath(root, key)
       const st = await stat(abs)
       return {
