@@ -30,6 +30,33 @@ describe('mergeEqualTrust', () => {
     expect(result.patch.sharedFieldsSourceUpdatedAt).toEqual(T_NEW)
   })
 
+  it('API cannot clear new csv-owned line-item columns', () => {
+    const result = mergeEqualTrust({
+      entity: 'line_item',
+      existing: {
+        itemType: 'Hearing Aid',
+        assignedTags: 'promo',
+        manufacturerWarrantyExpiration: '2028-01-01',
+      },
+      incoming: {
+        itemType: null,
+        assignedTags: null,
+        manufacturerWarrantyExpiration: null,
+        description: 'from-api',
+      },
+      channel: 'api',
+      incomingT: T_NEW,
+    })
+    expect(result.outcome).toBe('applied')
+    if (result.outcome !== 'applied') return
+    expect(result.patch.itemType).toBeUndefined()
+    expect(result.patch.assignedTags).toBeUndefined()
+    expect(result.patch.manufacturerWarrantyExpiration).toBeUndefined()
+    expect(result.patch.description).toBe('from-api')
+    expect(result.patch.apiSourceUpdatedAt).toEqual(T_NEW)
+    expect(result.patch.sharedFieldsSourceUpdatedAt).toEqual(T_NEW)
+  })
+
   it('older API does not overwrite shared; csv-owned-only write does not advance shared stamp', () => {
     const older = mergeEqualTrust({
       entity: 'patient',

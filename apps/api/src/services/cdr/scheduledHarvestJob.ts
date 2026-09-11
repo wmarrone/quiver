@@ -20,6 +20,7 @@ import {
   SCHEDULED_FULL_SOURCE_REF,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
+import { orgNeedsBillingRemapFullLease } from './billingRemapGate'
 import { hasInProgressFeedImport } from './sunoFeed/feedCandidates'
 import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 
@@ -157,8 +158,19 @@ async function harvestDueOrg(opts: {
   const { org, connection } = opts.item
   const queuedFull = connection.pendingFullResyncAt != null
   const inProgressFeed =
-    org.ehrPracticeId != null && (await hasInProgressFeedImport(opts.dataSource, org.ehrPracticeId))
-  const leaseClass: OrgIngestLeaseClass = queuedFull || inProgressFeed ? 'full' : 'incremental'
+    org.ehrPracticeId != null &&
+    (await hasInProgressFeedImport(
+      opts.dataSource,
+      org.ehrPracticeId,
+      connection.billingIdsRemappedAt,
+    ))
+  const remapFull = await orgNeedsBillingRemapFullLease(opts.dataSource, {
+    orgId: org.id,
+    sunoPracticeId: org.ehrPracticeId,
+    billingIdsRemappedAt: connection.billingIdsRemappedAt,
+  })
+  const leaseClass: OrgIngestLeaseClass =
+    queuedFull || inProgressFeed || remapFull ? 'full' : 'incremental'
   let held = false
 
   try {

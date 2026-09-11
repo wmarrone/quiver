@@ -42,6 +42,7 @@ function candidate(cursor: number | null, applied = 0, rowCount = 3): FeedCandid
       id: 3,
       slug: 'fileslug12345678901234567',
       splitS3Key: 'cdr/suno/split/1663/patient/2026_09_08_v1.csv',
+      sunoPracticeId: '1663',
       rowCount,
       importCursorRow: cursor,
       appliedRowCount: applied,

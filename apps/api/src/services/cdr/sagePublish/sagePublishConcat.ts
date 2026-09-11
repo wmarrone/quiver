@@ -50,11 +50,16 @@ export type SageConcatResult = {
  * First file: header once + raw data lines. Later files: skip header after
  * comparing it to the first. Raw-line copies — no re-serialize.
  */
+export type SageConcatSlice = {
+  splitS3Key: string
+  sunoPracticeId: string
+}
+
 export async function concatPracticeSlices(opts: {
   store: Pick<SunoSplitObjectStore, 'getObjectStreamByKey'>
-  splitKeys: readonly string[]
+  slices: readonly SageConcatSlice[]
 }): Promise<SageConcatResult> {
-  if (opts.splitKeys.length === 0) {
+  if (opts.slices.length === 0) {
     throw new Error('sage-publish: concat called with no split keys')
   }
   const tempPath = path.join(
@@ -79,11 +84,12 @@ export async function concatPracticeSlices(opts: {
   }
 
   try {
-    for (const key of opts.splitKeys) {
-      assertSplitGetKey(key)
+    for (const slice of opts.slices) {
+      const key = slice.splitS3Key
+      assertSplitGetKey(key, slice.sunoPracticeId)
       let got
       try {
-        got = await opts.store.getObjectStreamByKey(key)
+        got = await opts.store.getObjectStreamByKey(key, slice.sunoPracticeId)
       } catch (err) {
         if (isGoneSplitObject(err)) {
           throw new SageSplitGoneError(key)

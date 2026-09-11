@@ -143,7 +143,10 @@ describe('runScheduledHarvestTick', () => {
             createQueryBuilder: () => inboundQb,
           }
         }
-        throw new Error(`unexpected repo ${String(entity)}`)
+        return {
+          count: vi.fn().mockResolvedValue(0),
+          findOne: vi.fn().mockResolvedValue(null),
+        }
       },
     } as unknown as DataSource
 

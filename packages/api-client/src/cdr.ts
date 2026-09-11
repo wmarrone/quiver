@@ -8,6 +8,7 @@ import {
   cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  cdrVisitListResponseSchema,
   type CdrAppointmentTypeMappingListResponse,
   type CdrAppointmentTypeMappingRow,
   type CdrClinicalMeasuresSyncRunResponse,
@@ -34,6 +35,7 @@ import {
   type CdrPaymentListSortKey,
   type CdrPatientDetailResponse,
   type CdrPatientListResponse,
+  type CdrVisitListResponse,
   type CdrVisitListSortKey,
   type ListSortOrder,
   type OrgEhrConnectionSyncResponse,
@@ -93,6 +95,18 @@ export type CdrPaymentsListQuery = OffsetListQuery & {
   includeDeactivated?: boolean
 }
 
+export type CdrVisitsListQuery = OffsetListQuery & {
+  q?: string
+  sort?: CdrVisitListSortKey
+  patientSlug?: string
+  locationSlug?: string
+  staffSlug?: string
+  status?: string
+  scheduledFrom?: string
+  scheduledTo?: string
+  includeDeactivated?: boolean
+}
+
 export type CdrPatientVisitsListQuery = OffsetListQuery & {
   sort?: CdrVisitListSortKey
 }
@@ -139,6 +153,7 @@ function listQueryParams(
 export type CdrApi = {
   listPatients(query?: CdrPatientsListQuery, xOrgContext?: string): Promise<CdrPatientListResponse>
   getPatient(slug: string, xOrgContext?: string): Promise<CdrPatientDetailResponse>
+  listVisits(query?: CdrVisitsListQuery, xOrgContext?: string): Promise<CdrVisitListResponse>
   listPatientVisits(
     slug: string,
     query?: CdrPatientVisitsListQuery,
@@ -222,6 +237,32 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         raw,
         'CdrPatientDetailResponse',
       ) as CdrPatientDetailResponse
+    },
+    async listVisits(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/visits', {
+        ...ctx(xOrgContext),
+        query: {
+          ...(query?.q != null ? { q: query.q } : {}),
+          ...(query?.patientSlug != null ? { patientSlug: query.patientSlug } : {}),
+          ...(query?.locationSlug != null ? { locationSlug: query.locationSlug } : {}),
+          ...(query?.staffSlug != null ? { staffSlug: query.staffSlug } : {}),
+          ...(query?.status != null ? { status: query.status } : {}),
+          ...(query?.scheduledFrom != null ? { scheduledFrom: query.scheduledFrom } : {}),
+          ...(query?.scheduledTo != null ? { scheduledTo: query.scheduledTo } : {}),
+          ...(query?.page != null ? { page: query.page } : {}),
+          ...(query?.limit != null ? { limit: query.limit } : {}),
+          ...(query?.sort != null ? { sort: query.sort } : {}),
+          ...(query?.order != null ? { order: query.order } : {}),
+          ...(query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : {}),
+        },
+      })
+      return parseWithSchema(
+        cdrVisitListResponseSchema,
+        raw,
+        'CdrVisitListResponse',
+      ) as CdrVisitListResponse
     },
     async listPatientVisits(slug, query, xOrgContext) {
       const raw = await client.request<unknown>(

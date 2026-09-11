@@ -144,7 +144,10 @@ describe('CdrPaymentsCsvImportService', () => {
       getRepository: (entity: unknown) => {
         if ((entity as { name?: string }).name === 'CdrIngestionRun') return runRepo
         if ((entity as { name?: string }).name === 'Org') return orgRepo
-        return { update: vi.fn() }
+        if ((entity as { name?: string }).name === 'OrgEhrConnection') {
+          return { findOne: vi.fn(async () => ({ billingIdsRemappedAt: null })) }
+        }
+        return { update: vi.fn(), count: vi.fn(async () => 0), findOne: vi.fn(async () => null) }
       },
       transaction,
     }
@@ -380,7 +383,10 @@ describe('CdrPaymentsCsvImportService', () => {
         if ((entity as { name?: string }).name === 'Org') {
           return { findOneByOrFail: vi.fn(async () => org) }
         }
-        return { update: vi.fn() }
+        if ((entity as { name?: string }).name === 'OrgEhrConnection') {
+          return { findOne: vi.fn(async () => ({ billingIdsRemappedAt: null })) }
+        }
+        return { update: vi.fn(), count: vi.fn(async () => 0), findOne: vi.fn(async () => null) }
       },
       transaction: vi.fn(async (fn: (m: unknown) => Promise<void>) => {
         const manager = {

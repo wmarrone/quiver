@@ -112,7 +112,7 @@ module "ecs_service" {
     DOCUMENTS_BUCKET_NAME = module.documents_bucket.bucket_name
 
     # R0.5: live inbox list beats a 15-minute splitter snapshot. ListBucket only
-    # — no inbound Get. Revisit if API and harvest roles split or operators need download.
+    # — no inbound Get. Harvest has its own role for split/archive Get.
     FILE_RELAY_BUCKET = module.sftp_relay.bucket_name
 
     # App-fields CMK for org-scoped DB field encryption (ADR-0005).

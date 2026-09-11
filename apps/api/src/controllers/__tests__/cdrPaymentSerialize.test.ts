@@ -24,6 +24,11 @@ describe('serializePaymentItem', () => {
         saleTotalCents: '4900',
         saleReturnsTotalCents: '0',
         saleUnpaidTotalTaxRemainingCents: '0',
+        refundReason: 'Patient returned device',
+        refundedTo: 'Visa ending 4242',
+        region: 'Midwest',
+        paymentReference: 'ref-1',
+        description: 'Refund for OtoSet',
       } as never,
       invoice: {
         slug: 'inv1',
@@ -48,6 +53,13 @@ describe('serializePaymentItem', () => {
     expect(dto.transactionType).toBe('refund')
     expect(dto.invoice?.ehrId).toBe('708827')
     expect(dto.lineItem?.typeCode).toBe('SVC')
+    expect(dto.lineItem?.description).toBeNull()
     expect(dto.location?.name).toBe('Springfield')
+    expect(dto.ehrId).toBe('ch_test')
+    expect(dto.refundReason).toBeNull()
+    expect(dto.description).toBeNull()
+    expect(dto.refundedTo).toBe('Visa ending 4242')
+    expect(dto.region).toBe('Midwest')
+    expect(dto.paymentReference).toBe('ref-1')
   })
 })

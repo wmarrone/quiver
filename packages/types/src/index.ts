@@ -703,12 +703,18 @@ export {
   CDR_VISIT_LIST_SORT_KEYS,
 } from './api/offsetPage.js'
 export type {
+  CdrInvoiceAdjustmentItem,
   CdrInvoiceDetailResponse,
   CdrInvoiceListItem,
   CdrInvoiceListResponse,
   CdrLineItemListItem,
   CdrLineItemListResponse,
 } from './api/cdrInvoices.js'
+export type {
+  CdrVisitListItem,
+  CdrVisitListPatientRef,
+  CdrVisitListResponse,
+} from './api/cdrVisits.js'
 export type {
   CdrPaymentDetailResponse,
   CdrPaymentInvoiceRef,
@@ -795,6 +801,7 @@ export {
   cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  cdrVisitListResponseSchema,
   offsetPageMetaSchema,
 } from './schemas/cdrResponses.js'
 export type {
@@ -823,6 +830,7 @@ export {
   SUNO_BULK_KEY_PRECEDENCE,
   SUNO_FEED_KIND_REQUIRED_HEADERS,
   SUNO_FEED_CAPTURE_KINDS,
+  SUNO_CSV_ONLY_FEED_CAPTURE_KINDS,
   SUNO_FEED_IMPORT_STATUSES,
   SUNO_FEED_KINDS,
   SUNO_INBOUND_DROP_STATUSES,
@@ -857,6 +865,7 @@ export {
   type SageBillingKind,
   type SunoBulkFeedKind,
   type SunoFeedCaptureKind,
+  type SunoCsvOnlyFeedCaptureKind,
   type SunoFeedImportStatus,
   type SunoFeedKind,
   type SunoInboundDropKind,
@@ -1045,10 +1054,7 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
-export {
-  attachLocationEhrLinkSchema,
-  mergeLocationSchema,
-} from './schemas/locationEhrLinks.js'
+export { attachLocationEhrLinkSchema, mergeLocationSchema } from './schemas/locationEhrLinks.js'
 export {
   createOperatingUnitRequestSchema,
   operatingUnitFormSchema,

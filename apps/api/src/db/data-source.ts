@@ -24,6 +24,7 @@ import {
   CdrLineItem,
   CdrFeeMapping,
   CdrPayment,
+  CdrAdjustment,
   CdrPatient,
   CdrPatientDevice,
   CdrPatientMeasure,
@@ -151,6 +152,8 @@ import { SageExportAllowlistAndPublish1745645100086 } from '../migrations/174564
 import { CdrInboundDropHeaderLine1745645100087 } from '../migrations/1745645100087-CdrInboundDropHeaderLine'
 import { CdrEqualTrustTripletAndPatientCsvGate1745645100088 } from '../migrations/1745645100088-CdrEqualTrustTripletAndPatientCsvGate'
 import { OrgEhrPracticeUniqueAndFeedImport1745645100089 } from '../migrations/1745645100089-OrgEhrPracticeUniqueAndFeedImport'
+import { CdrBillingFeedAndRemap1745645100090 } from '../migrations/1745645100090-CdrBillingFeedAndRemap'
+import { CdrBillingRemapCursor1745645100091 } from '../migrations/1745645100091-CdrBillingRemapCursor'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -253,6 +256,7 @@ export const AppDataSource = new DataSource({
     CdrInvoice,
     CdrLineItem,
     CdrPayment,
+    CdrAdjustment,
     CdrSourceCapture,
     CdrAppointmentType,
     CdrEhrUser,
@@ -387,6 +391,8 @@ export const AppDataSource = new DataSource({
     CdrInboundDropHeaderLine1745645100087,
     CdrEqualTrustTripletAndPatientCsvGate1745645100088,
     OrgEhrPracticeUniqueAndFeedImport1745645100089,
+    CdrBillingFeedAndRemap1745645100090,
+    CdrBillingRemapCursor1745645100091,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

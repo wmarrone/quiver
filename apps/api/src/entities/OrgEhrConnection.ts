@@ -105,6 +105,34 @@ export class OrgEhrConnection {
   })
   patientCsvImportedAt!: Date | null
 
+  /**
+   * Set when Phase 6a finished the catalog walk (including the no-op stamp
+   * for orgs with zero billing facts). Null means remap is still pending.
+   */
+  @Column({
+    type: 'datetime',
+    precision: 3,
+    nullable: true,
+    name: 'billing_ids_remapped_at',
+    comment:
+      'Set when Phase 6a catalog walk finished (including no-op). Null means remap is still pending.',
+  })
+  billingIdsRemappedAt!: Date | null
+
+  /**
+   * Last catalog file 6a committed progress on. Null until the first flushed
+   * remap chunk. Cleared when `billing_ids_remapped_at` is set.
+   */
+  @Column({ type: 'int', nullable: true, name: 'billing_remap_cursor_file_id' })
+  billingRemapCursorFileId!: number | null
+
+  /**
+   * Last committed catalog data-row index in that file, or `-1` when the file
+   * is fully done (do not Get it again).
+   */
+  @Column({ type: 'int', nullable: true, name: 'billing_remap_cursor_row' })
+  billingRemapCursorRow!: number | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

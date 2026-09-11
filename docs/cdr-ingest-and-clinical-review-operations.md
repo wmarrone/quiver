@@ -2,12 +2,12 @@
 
 Operator runbook for per-practice Suno API credentials, on-demand sync, and reviewing synced patients.
 
-> **Current vs target.** Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Those files are **not imported** into CDR yet — patients, visits, and billing still come from the Partner API. Harvest of the dual-written three (patient, visit, line item) and UI-report line items now **timestamp-merge** rather than last-writer-wins. **Bring current**, attended Full resync, and Hydrate metadata below remain the live buttons. After later phases import the files, **Bring current** is removed (not renamed) and replaced by Hydrate metadata / Import pending files now / Refresh API data plus a confirmed break-glass full harvest. Day 0 after the feed is still configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Current vs target.** Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Patient, appointment, and billing practice files **apply on the scheduled harvest tick** (Phase 5 / Phase 6 Live). Harvest of the dual-written three (patient, visit, line item) and UI-report line items **timestamp-merge** rather than last-writer-wins. After the remap stamp, UI-report cannot seed invoices, lines, or payments. Sale-item harvest skips until that stamp when billing facts exist. **Bring current**, attended Full resync, and Hydrate metadata below remain the live buttons. Phase 8 removes **Bring current** (not renamed) and adds Import pending files now. Day 0 after the feed is still configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 ## Prerequisites
 
 - Organization type: **Audiology Practice** or **ENT Practice**
-- **EHR system** configured on the org (Platform admin → Organizations → org detail → **Edit binding**) so you can store a bearer token. **EHR practice id** is required for a *successful* test and for auto-sync. If it is still blank, run **Test connection** first — an unbound result shows the Suno practice id to copy into Edit binding, then re-test. Do not guess an id.
+- **EHR system** configured on the org (Platform admin → Organizations → org detail → **Edit binding**) so you can store a bearer token. **EHR practice id** is required for a _successful_ test and for auto-sync. If it is still blank, run **Test connection** first — an unbound result shows the Suno practice id to copy into Edit binding, then re-test. Do not guess an id.
 - Suno partner API client settings administered at **Platform admin → Platform settings** (base URL, page delay, retries). Defaults: base URL `https://prod.suno.tech`, page delay `1000` ms, max retries `5`, rate-limit max retries `12`. Environment variables `SUNO_API_BASE_URL`, `SUNO_API_PAGE_DELAY_MS`, `SUNO_API_MAX_RETRIES`, and `SUNO_API_RATE_LIMIT_MAX_RETRIES` remain as break-glass overrides when explicitly set on the API task.
 
 ## Configure bearer token
@@ -153,6 +153,7 @@ Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOC
 Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can open **Clinical Data Review** in the practice shell:
 
 - **Patients** — `/clinical-review` — search (2+ characters), index-backed sort, and a real page-of-N pager; patient detail with demographics, policies, paged visits/invoices/payments/devices, and measures (first 500)
+- **Appointments** — `/clinical-review/appointments` — org-wide visit browse (`GET /api/cdr/visits`). First paint is **upcoming** (from local start of today, `scheduledAt ASC`). **Past** shows history through now (`scheduledAt DESC`). Filter by patient, location, staff, or status (`?patient=`, `?location=`, `?staff=`, `?status=`). Patient-detail **View all appointments** opens this table for that patient with no date bound. There is no appointment detail page — the patient name opens patient detail.
 - **Invoices** — `/clinical-review/invoices` — org-wide invoice browse with the same pager; filter by patient, location, or staff (`?patient=`, `?location=`, `?staff=`); page/sort live in the URL; invoice detail at `/clinical-review/invoices/{slug}`
 - **Line items** — `/clinical-review/line-items` — paged line-item browse with CPT, serial, delivery/return/exchange dates, tier/referral under description, tax, cost, and paid amounts
 - **Payments** — `/clinical-review/payments` — paged payment browse; filter by patient, invoice, line item, location, or staff
@@ -192,7 +193,7 @@ Opted-in practices receive unattended **Bring current** without an operator clic
 4. Cancel from the same panel if you queued by mistake.
 5. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
 
-**Forced one-off.** `CDR_HARVEST_ORG=<slug>` (via `scripts/cd/run-cdr-harvest-task.sh`) still ignores the due clock so you can run one practice now. It **honors the caps** — a forced full walk skips `heavy-cap` or `concurrency-cap` rather than stacking on live incrementals. Off-hours forcing is no longer required to protect other practices. To force through a full cluster, lower the cap on Platform settings (or wait).
+**Forced one-off.** `CDR_HARVEST_ORG=<slug>` (via `scripts/cd/run-cdr-harvest-task.sh`) still ignores the due clock so you can run one practice now. It **honors the caps** — a forced full walk skips `heavy-cap` or `concurrency-cap` rather than stacking on live incrementals. Off-hours forcing is no longer required to protect other practices. To force through a full cluster, lower the cap on Platform settings (or wait). Pass `TASK_ROLE_ARN` from `cdr_harvest_task_role_arn` (`quiver-<env>-cdr-harvest-task`), not `api_task_role_arn`. The API role can no longer Get split or archive; a one-off with that role and `FILE_RELAY_BACKEND=s3` fails AccessDenied on feed import. Prod one-offs that should import feeds also set `FILE_RELAY_BUCKET` and `FILE_RELAY_BACKEND=s3`. Omit those on test (no relay bucket).
 
 **Operator setup**
 

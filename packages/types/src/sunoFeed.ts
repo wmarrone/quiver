@@ -72,6 +72,19 @@ export const SUNO_FEED_CAPTURE_KINDS = ['patient_feed', 'visit_feed', 'line_item
 
 export type SunoFeedCaptureKind = (typeof SUNO_FEED_CAPTURE_KINDS)[number]
 
+/**
+ * CSV-only billing facts. Must not go through applyFeedRow (dual-written helper).
+ * Use applyCsvOnlyFeedRow.
+ */
+export const SUNO_CSV_ONLY_FEED_CAPTURE_KINDS = [
+  'invoice_feed',
+  'payment_feed',
+  'refund_feed',
+  'adjustment_feed',
+] as const
+
+export type SunoCsvOnlyFeedCaptureKind = (typeof SUNO_CSV_ONLY_FEED_CAPTURE_KINDS)[number]
+
 export const SUNO_INBOUND_DROP_STATUSES = ['ok', 'parked', 'failed'] as const
 export type SunoInboundDropStatus = (typeof SUNO_INBOUND_DROP_STATUSES)[number]
 

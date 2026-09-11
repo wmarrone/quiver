@@ -17,7 +17,7 @@ This file is the **source-of-truth** JSON that Terraform/CDK should merge or att
 | Secrets (read)     | `GetSecretValue`                                                             | `session-secret` + `cognito-app-client` only              |
 | SES                | `SendEmail`, `SendRawEmail`                                                  | Identities in the HIPAA-Prod account                     |
 | Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects    |
-| File-relay inbox   | `ListBucket`, `GetBucketLocation` **only**, prefix-conditioned               | `quiver-<env>-file-relay-<account>` on `partners/suno/inbound/` — **no** inbound Get, no KMS, no split/archive/outbound |
+| File-relay inbox   | `ListBucket`, `GetBucketLocation` **only**, prefix-conditioned               | `quiver-<env>-file-relay-<account>` on `partners/suno/inbound/` — **no** inbound Get, no split/archive Get (those live on the harvest role) |
 | Central KMS        | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (documents SSE-KMS)                          |
 | App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                          | Per-environment app-fields CMK (org-scoped DB fields)    |
 
@@ -32,6 +32,19 @@ This role has **no** Secrets Manager write actions and no org-scoped paths. Org 
 Developer SSO permission sets that create or reveal org-scoped credentials need `kms:Encrypt`, `kms:Decrypt`, and `kms:DescribeKey` on the **test** app-fields key ARN only (the key behind `alias/quiver-app-fields-test`). Grant those in Identity Center out of band, and list the same role ARNs in `infra/security-audit` as `app_fields_test_developer_role_arns` so the key policy allows them (same pattern as the documents bucket). Do **not** put developer or auditor principals on the prod app-fields key. Local `APP_FIELDS_KMS_KEY_ARN` must be the **test key ARN** (`…:key/<uuid>`), never an alias and never prod.
 
 Application code in `@quiver/api` only **documents** this policy; the running task must receive the real IAM role from infrastructure.
+
+## `harvest-task-role.policy.json`
+
+Source-of-truth JSON for the **dedicated CDR harvest task role** (`quiver-<env>-cdr-harvest-task`), not the interactive API role. Placeholders: `<env>`, `<hipaa-prod-account-id>`, `<central-cmk-arn>`, `<app-fields-kms-key-arn>`. Test has no SFTP module — do not render this from `module.sftp_relay`.
+
+| Area | Actions (summary) | Resource scope |
+| ---- | ----------------- | -------------- |
+| Split Get | `s3:GetObject` | `…/cdr/suno/split/*` |
+| Archive Get | `s3:GetObject`, `s3:GetObjectVersion` | `…/cdr/suno/archive/*` |
+| Central KMS | `Decrypt` only, `kms:ViaService=s3.us-east-2.amazonaws.com` | Central CMK |
+| App-fields KMS | `Encrypt`, `Decrypt`, `DescribeKey` | Per-environment app-fields CMK |
+
+No inbound List or Get. No documents, Cognito, or SES. Apply the env that creates the role **before** `infra/security-audit` names it on the app-fields key. Prefix-wide Get is the IAM shape (harvest walks many practices); tenancy is the app `assertSplitGetKey(key, claimedPracticeId)` plus row `practice_id`.
 
 ## Trigger trust (Scheduler / Events)
 

@@ -271,7 +271,8 @@ S3 EventBridge notifications are enabled on the whole relay bucket. The **subscr
 | Archive prefix | `cdr/suno/archive/` (same bucket; not a rule source; our write after `ok`) |
 | Task family | `quiver-prod-api-suno-split` |
 | Task role | Dedicated (`quiver-prod-suno-split-task`) — inbound `GetObject` / `GetObjectVersion`, inbound `DeleteObject` / `DeleteObjectVersion`, split and archive `PutObject`, central CMK `Decrypt` / `GenerateDataKey` with `kms:ViaService=s3.us-east-2.amazonaws.com` only |
-| Shared API / harvest role | `ListBucket` + `GetBucketLocation` on the relay bucket, conditioned on `partners/suno/inbound/` only. Must **not** gain inbound Get |
+| API task role | `ListBucket` + `GetBucketLocation` on the relay bucket, conditioned on `partners/suno/inbound/` only. Must **not** gain inbound Get, and must **not** Get split or archive |
+| Harvest task role | Dedicated `quiver-<env>-cdr-harvest-task`. `GetObject` on `cdr/suno/split/*` and `GetObject` / `GetObjectVersion` on `cdr/suno/archive/*`. No inbound List or Get. App-fields KMS for EHR tokens. Apply the env that creates this role before `infra/security-audit` names it on the app-fields key |
 | Scheduler group | Dedicated `quiver-prod-suno-split` (Sage publisher has `quiver-prod-sage-publish`). Harvest and VCP stay on `default`. Scheduler assume `aws:SourceArn` **must** be a schedule **group** ARN — AWS rejects a per-schedule ARN and the task never starts |
 | Trigger trust | Events role: `aws:SourceAccount` + `ArnLike` on the inbound-created rule only. Scheduler roles: `aws:SourceAccount` + `ArnLike` on that job’s schedule group |
 | Trigger alarms | `AWS/Events` `FailedInvocations` on the inbound-created rule; `AWS/Scheduler` `TargetErrorCount` on each dedicated group (log-based job alarms stay green if trust is too narrow and the task never starts) |

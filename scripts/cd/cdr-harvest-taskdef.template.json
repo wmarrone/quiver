@@ -18,7 +18,9 @@
         { "name": "AWS_REGION", "value": "${AWS_REGION}" },
         { "name": "APP_FIELDS_KMS_KEY_ARN", "value": "${APP_FIELDS_KMS_KEY_ARN}" },
         { "name": "CDR_HARVEST_ORG", "value": "${CDR_HARVEST_ORG}" },
-        { "name": "CDR_HARVEST_DRY_RUN", "value": "${CDR_HARVEST_DRY_RUN}" }
+        { "name": "CDR_HARVEST_DRY_RUN", "value": "${CDR_HARVEST_DRY_RUN}" },
+        { "name": "FILE_RELAY_BUCKET", "value": "${FILE_RELAY_BUCKET}" },
+        { "name": "FILE_RELAY_BACKEND", "value": "${FILE_RELAY_BACKEND}" }
       ],
       "secrets": [
         { "name": "DB_HOST", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:host::" },

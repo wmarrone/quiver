@@ -17,7 +17,7 @@ This document describes the Clinical Data Repository **as implemented in the rep
 | **2b (live)** | `cdr_patient_device`, `cdr_patient_measure`                                                                                                                                               | Migrations `1745645100010`, `1745645100011`; Suno `/v1/devices/` + NOAH sessions harvest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **2c (live)** | `cdr_invoice`, `cdr_line_item`                                                                                                                                                            | Migration [`1745645100014-CdrInvoiceAndLineItem.ts`](../apps/api/src/migrations/1745645100014-CdrInvoiceAndLineItem.ts); Suno Line Items CSV via `batch_file` — see [§ Billing import (CSV v1)](#billing-import-csv-v1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **2d (live)** | `cdr_payment`                                                                                                                                                                             | Migration [`1745645100016-CdrPayment.ts`](../apps/api/src/migrations/1745645100016-CdrPayment.ts); Suno Payments CSV via `batch_file`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| **3 (live)**  | `cdr_tag`, `cdr_managed_care_plan`, `cdr_referral_source`; `org_ehr_connection.metadata_hydrated_at`; one EHR clinic → N Locations via `location_ehr_link.is_cdr_primary`                  | Migrations [`1745645100083-CdrMetadataReferenceTables.ts`](../apps/api/src/migrations/1745645100083-CdrMetadataReferenceTables.ts), [`1745645100084-LocationEhrLinkCdrPrimary.ts`](../apps/api/src/migrations/1745645100084-LocationEhrLinkCdrPrimary.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **3 (live)**  | `cdr_tag`, `cdr_managed_care_plan`, `cdr_referral_source`; `org_ehr_connection.metadata_hydrated_at`; one EHR clinic → N Locations via `location_ehr_link.is_cdr_primary`                 | Migrations [`1745645100083-CdrMetadataReferenceTables.ts`](../apps/api/src/migrations/1745645100083-CdrMetadataReferenceTables.ts), [`1745645100084-LocationEhrLinkCdrPrimary.ts`](../apps/api/src/migrations/1745645100084-LocationEhrLinkCdrPrimary.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 All phase-2 CDR fact tables are live. Phase rollout:
 
@@ -28,7 +28,7 @@ All phase-2 CDR fact tables are live. Phase rollout:
 | **2b** | `cdr_patient_device`, `cdr_patient_measure`                                    |
 | **2c** | `cdr_invoice`, `cdr_line_item`                                                 |
 | **2d** | `cdr_payment`                                                                  |
-| **3**  | `cdr_tag`, `cdr_managed_care_plan`, `cdr_referral_source`                       |
+| **3**  | `cdr_tag`, `cdr_managed_care_plan`, `cdr_referral_source`                      |
 
 Sections below describe the **full target model** including live billing tables.
 
@@ -186,15 +186,15 @@ All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for m
 
 `location` is **not** a `cdr_*` table — it is the same org-scoped table used by the manual `/api/locations` admin UI — but the Suno clinic harvest writes into it so we have one place to resolve "clinic" for every org type. EHR clinic identity is **not** stored on `location`. It lives on [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts):
 
-| Column on `location_ehr_link`                  | Role                                                                           |
-| ---------------------------------------------- | ------------------------------------------------------------------------------ |
-| `ehr_system`, `ehr_id`                         | Identify the vendor clinic.                                                    |
-| `location_id`                                  | The operational Location this clinic maps to (many links per Location).        |
+| Column on `location_ehr_link`                  | Role                                                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `ehr_system`, `ehr_id`                         | Identify the vendor clinic.                                                          |
+| `location_id`                                  | The operational Location this clinic maps to (many links per Location).              |
 | `is_cdr_primary`                               | CDR facts follow this link. First harvest insert is primary; extra attaches are not. |
-| `cdr_primary_ehr_id`                           | STORED `IF(is_cdr_primary, ehr_id, NULL)`. Unique with org + `ehr_system`.     |
-| `source_capture_id` → `cdr_source_capture`     | Capture that last projected this link; `RESTRICT` on delete.                   |
-| `ehr_name`, `ehr_updated_at`, `ehr_created_at` | Vendor snapshot. Re-harvest updates the link, not Location descriptive fields. |
-| `deactivated_at`                               | Soft-deactivation of this EHR clinic mapping, not the Location.                |
+| `cdr_primary_ehr_id`                           | STORED `IF(is_cdr_primary, ehr_id, NULL)`. Unique with org + `ehr_system`.           |
+| `source_capture_id` → `cdr_source_capture`     | Capture that last projected this link; `RESTRICT` on delete.                         |
+| `ehr_name`, `ehr_updated_at`, `ehr_created_at` | Vendor snapshot. Re-harvest updates the link, not Location descriptive fields.       |
+| `deactivated_at`                               | Soft-deactivation of this EHR clinic mapping, not the Location.                      |
 
 **Uniqueness:** `UNIQUE (org_id, ehr_system, ehr_id, location_id)` on the link — one vendor clinic may attach to several Locations. Exactly one of those links is the CDR primary (`UNIQUE (org_id, ehr_system, cdr_primary_ehr_id)`). A Location may have many clinic ids. There is no separate `cdr_clinic` table. Visits, billing, and preferred-clinic lookup resolve through the **primary** link. See §9 and [IWMS operations §1a](iwms-operations-and-portfolio-scoping.md#1a-location-vs-ehr-clinic).
 
@@ -202,11 +202,11 @@ All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for m
 
 Hydrate metadata (and the prefix of every scheduled / Bring current harvest) writes three additive catalogs. There is **no** `cdr_clinic` and **no** `cdr_insurer`.
 
-| Table | Role |
-| --- | --- |
-| `cdr_tag` | Vendor tags (`tag_type` is a stored string: Patient, Appointment, Sale, Fax, …). Inactive rows are harvested so historical names still resolve. |
-| `cdr_managed_care_plan` | Managed-care plan catalog. `managed_care_provider_*` is the **payer/network** (`{ id, name }` such as TruHearing), not `cdr_ehr_user`. |
-| `cdr_referral_source` | Referral / sub-referral catalog (`parent_ehr_id` for hierarchy; no self-FK). |
+| Table                   | Role                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cdr_tag`               | Vendor tags (`tag_type` is a stored string: Patient, Appointment, Sale, Fax, …). Inactive rows are harvested so historical names still resolve. |
+| `cdr_managed_care_plan` | Managed-care plan catalog. `managed_care_provider_*` is the **payer/network** (`{ id, name }` such as TruHearing), not `cdr_ehr_user`.          |
+| `cdr_referral_source`   | Referral / sub-referral catalog (`parent_ehr_id` for hierarchy; no self-FK).                                                                    |
 
 Invoice / payment `managed_care_plan` and patient `referral_source_*` stay denormalized varchars. Insurer names soft-resolve against distinct `cdr_patient_policy.carrier_name`. `CdrTag` is not IWMS `LocationTag`.
 
@@ -378,7 +378,7 @@ Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestServ
 
 ### Clinical Review list contract (offset + COUNT)
 
-Index lists (`GET /patients`, `/invoices`, `/payments`, `/line-items`) and per-patient lists (`GET /patients/:slug/visits`, `/patients/:slug/devices`) return `{ items, page, pageSize, total }` — not a cursor. Query parameters:
+Index lists (`GET /patients`, `/visits`, `/invoices`, `/payments`, `/line-items`) and per-patient lists (`GET /patients/:slug/visits`, `/patients/:slug/devices`) return `{ items, page, pageSize, total }` — not a cursor. Query parameters:
 
 | Param            | Default              | Notes                                                                                                              |
 | ---------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -388,14 +388,15 @@ Index lists (`GET /patients`, `/invoices`, `/payments`, `/line-items`) and per-p
 
 **Sort allowlists and the indexes they depend on:**
 
-| Resource              | Sortable columns      | Default            | Index                                                                                                                                                                                                |
-| --------------------- | --------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Patients              | `familyName`, `ehrId` | `familyName ASC`   | `IX_cdr_patient_org_family_given` `(org_id, family_name, given_name)`; `IX_cdr_patient_org_ehr_id` `(org_id, ehr_id)` — the unique key `(org_id, ehr_system, ehr_id)` cannot order by `ehr_id` alone |
-| Invoices              | `issuedAt`            | `issuedAt DESC`    | `IX_cdr_invoice_org_issued`                                                                                                                                                                          |
-| Payments              | `paidAt`              | `paidAt DESC`      | `IX_cdr_payment_org_paid_at`                                                                                                                                                                         |
-| Line items            | `slug`                | `slug ASC`         | unique slug                                                                                                                                                                                          |
-| Visits (per patient)  | `scheduledAt`         | `scheduledAt DESC` | `IX_cdr_visit_patient_scheduled`                                                                                                                                                                     |
-| Devices (per patient) | `observedAt`          | `observedAt DESC`  | per-patient counts are tiny                                                                                                                                                                          |
+| Resource              | Sortable columns      | Default                                                                         | Index                                                                                                                                                                                                |
+| --------------------- | --------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Patients              | `familyName`, `ehrId` | `familyName ASC`                                                                | `IX_cdr_patient_org_family_given` `(org_id, family_name, given_name)`; `IX_cdr_patient_org_ehr_id` `(org_id, ehr_id)` — the unique key `(org_id, ehr_system, ehr_id)` cannot order by `ehr_id` alone |
+| Invoices              | `issuedAt`            | `issuedAt DESC`                                                                 | `IX_cdr_invoice_org_issued`                                                                                                                                                                          |
+| Payments              | `paidAt`              | `paidAt DESC`                                                                   | `IX_cdr_payment_org_paid_at`                                                                                                                                                                         |
+| Line items            | `slug`                | `slug ASC`                                                                      | unique slug                                                                                                                                                                                          |
+| Visits (org-wide)     | `scheduledAt`         | `scheduledAt ASC` when `scheduledFrom` is present, otherwise `scheduledAt DESC` | `IX_cdr_visit_org_scheduled_active` `(org_id, scheduled_at, deactivated_at)`                                                                                                                         |
+| Visits (per patient)  | `scheduledAt`         | `scheduledAt DESC`                                                              | `IX_cdr_visit_patient_scheduled`                                                                                                                                                                     |
+| Devices (per patient) | `observedAt`          | `observedAt DESC`                                                               | per-patient counts are tiny                                                                                                                                                                          |
 
 Amount columns and joined `location.name` / `staff.fullName` are **not** sortable. The UI sets `enableSorting: false` on those headers.
 
@@ -411,7 +412,7 @@ Index-list `page` / `pageSize` / `sort` live in the URL. Page and sort changes *
 
 ## 14. Billing import (CSV v1)
 
-> **Target (not live).** This is the UI-report Line Items export (full group). The stale-line sweep — `deactivated_at` on lines removed from the invoice group — is correct here and catastrophic on a nightly **delta**. The feed must not inherit it; tombstones come from `*_discarded_at` only. See [Suno file feed — architecture](./suno-file-feed-architecture.md). This path stays break-glass.
+> **Live (Phase 6).** Nightly `sale.csv` / `line_item.csv` are the bulk writers. This UI-report Line Items export (full group) stays break-glass. After any `billing_ids_remapped_at` stamp (including no-op) it is **update-only** via `legacy_ehr_id` and cannot seed invoices or lines. The stale-line sweep — `deactivated_at` on remapped lines removed from the invoice group — is correct here and catastrophic on a nightly **delta**. The feed must not inherit it; tombstones come from `*_discarded_at` only. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Implemented in [`CdrBillingCsvImportService`](../apps/api/src/services/cdr/CdrBillingCsvImportService.ts) and [`sunoLineItemsCsvParser.ts`](../apps/api/src/cdr/adapters/suno/sunoLineItemsCsvParser.ts). **Not** part of [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts).
 
@@ -522,7 +523,7 @@ Full gap table: [Suno sync § Outstanding API billing gaps](./suno-cdr-patient-s
 
 When Suno ships sales/invoices, products, and payments endpoints, follow-up slices add full `api_harvest` billing. CSV import remains a valid fallback.
 
-> **Target (not live).** `sale.csv` is the invoices endpoint that was never shipped. Payments, refunds, and adjustments arrive as nightly files, not as new Partner list endpoints. UI-report CSV stays break-glass. The live gap table above remains true today. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Live (Phase 6).** `sale.csv` is the invoices writer that the Partner API never shipped. Payments, refunds, and adjustments arrive as nightly files, not as new Partner list endpoints. UI-report CSV stays break-glass and, after the remap stamp, is update-only. Sale-item harvest skips until `billing_ids_remapped_at` when billing facts exist. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 **Vendor ask:** sales/invoices endpoint, products catalog, payments list, documented status enums, OpenAPI spec.
 

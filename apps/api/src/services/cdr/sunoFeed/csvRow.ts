@@ -19,6 +19,16 @@ export function cellAt(
   return (fields[i] ?? '').trim()
 }
 
+/** CSV practice_id vs the org's claimed Suno practice id. Empty is a miss. */
+export function feedRowPracticeIdEquals(
+  fields: readonly string[],
+  index: Map<string, number>,
+  claimedPracticeId: string,
+): boolean {
+  if (claimedPracticeId.length === 0) return false
+  return cellAt(fields, index, 'practice_id') === claimedPracticeId
+}
+
 /** Empty cell → key stays off the partial. */
 export function nonemptyCell(
   fields: readonly string[],

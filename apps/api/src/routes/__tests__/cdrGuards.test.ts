@@ -7,6 +7,7 @@ const src = readFileSync(join(__dirname, '../cdr.ts'), 'utf8')
 describe('CDR list route guards', () => {
   it('PHI patient lists require the feature gate and requirePhiAccess', () => {
     expect(src).toMatch(/r\.get\('\/patients',\s*read,\s*phi,\s*c\.list\)/)
+    expect(src).toMatch(/r\.get\('\/visits',\s*read,\s*phi,\s*visits\.list\)/)
     expect(src).toMatch(/r\.get\('\/patients\/:slug\/visits',\s*read,\s*phi,\s*c\.listVisits\)/)
     expect(src).toMatch(/r\.get\('\/patients\/:slug\/devices',\s*read,\s*phi,\s*c\.listDevices\)/)
     expect(src).toMatch(/r\.get\('\/patients\/:slug',\s*read,\s*phi,\s*c\.get\)/)

@@ -338,6 +338,121 @@ describe('CDR invoice offset list', () => {
     expect(payload.items[0]?.patient.ehrId).toBeNull()
   })
 
+  it('getInvoice redacts descriptions and patient identity when canAccessPhi is false', async () => {
+    const invoice = {
+      id: '1',
+      slug: 'inv1',
+      ehrId: '9001',
+      locationId: null,
+      staffEhrUserId: null,
+      sourceCaptureId: 'cap1',
+      issuedAt: new Date('2026-05-11T00:00:00.000Z'),
+      status: 'completed',
+      totalAmountCents: '10000',
+      currency: 'USD',
+      clinicName: 'Springfield',
+      staffName: 'Staff',
+      paymentSource: null,
+      paymentSourceName: null,
+      managedCarePlan: null,
+      insurancePolicy: null,
+      patient: {
+        slug: 'pat1',
+        displayFullName: 'Jane Doe',
+        givenName: 'Jane',
+        familyName: 'Doe',
+        ehrId: '501',
+      },
+    }
+    const line = {
+      slug: 'line1',
+      ehrId: 'si-1',
+      description: 'Secret hearing aid',
+      cptCode: '92557',
+      quantity: '1',
+      unitAmountCents: '10000',
+      totalAmountCents: '10000',
+      lineTaxCents: '0',
+      costCents: '0',
+      lineAmountPaidCents: '0',
+      lineAmountAdjustedCents: '0',
+      lineAmountReturnedCents: '0',
+      typeCode: null,
+      subtypeCode: null,
+      returnedAt: null,
+      exchangedAt: null,
+      deliveredAt: null,
+      serialNumber: null,
+      tier: null,
+      referralSource: null,
+      subReferralSource: null,
+    }
+    const getRepository = vi.fn((entity: { name: string }) => {
+      switch (entity.name) {
+        case 'CdrInvoice':
+          return { findOne: vi.fn(async () => invoice) }
+        case 'CdrLineItem':
+          return { find: vi.fn(async () => [line]) }
+        case 'CdrSourceCapture':
+          return { findOneBy: vi.fn(async () => null) }
+        case 'CdrAdjustment':
+          return {
+            find: vi.fn(async () => [
+              {
+                slug: 'adj1',
+                ehrId: 'adj-1',
+                adjustedAt: new Date('2026-05-12T00:00:00.000Z'),
+                amountCents: '-500',
+                adjustmentType: 'writeoff',
+                description: 'Patient hardship note',
+              },
+            ]),
+          }
+        case 'CdrPayment':
+          return {
+            find: vi.fn(async () => [{ transactionType: 'refund', amountCents: '2000' }]),
+          }
+        default:
+          return { findOneBy: vi.fn(async () => null), find: vi.fn(async () => []) }
+      }
+    })
+
+    const c = createCdrInvoiceController(deps(getRepository as never))
+    const { res, body } = makeRes()
+    await c.getInvoice(
+      {
+        principal: testPrincipal({ userId: 1, orgId: 10, canAccessPhi: false }),
+        params: { slug: 'inv1' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    const payload = body.current as {
+      ehrId: string
+      patient: { slug: string; displayFullName: string | null; ehrId: string | null }
+      lineItems: Array<{
+        ehrId: string | null
+        description: string | null
+        totalAmountCents: string | null
+      }>
+      adjustments: Array<{ description: string | null; amountCents: string | null }>
+      settlementCents: string
+      rawPayloadAccess: string
+    }
+    expect(payload.ehrId).toBe('9001')
+    expect(payload.patient.slug).toBe('pat1')
+    expect(payload.patient.displayFullName).toBeNull()
+    expect(payload.patient.ehrId).toBeNull()
+    expect(payload.lineItems[0]?.ehrId).toBe('si-1')
+    expect(payload.lineItems[0]?.description).toBeNull()
+    expect(payload.lineItems[0]?.totalAmountCents).toBe('10000')
+    expect(payload.adjustments[0]?.description).toBeNull()
+    expect(payload.adjustments[0]?.amountCents).toBe('-500')
+    expect(payload.settlementCents).toBe('-2000')
+    expect(payload.rawPayloadAccess).toBe('denied')
+  })
+
   it('rejects an unlisted invoice sort column', async () => {
     const qb = chainQb({ getCount: vi.fn() })
     const c = createCdrInvoiceController(deps(() => ({ createQueryBuilder: () => qb }) as never))

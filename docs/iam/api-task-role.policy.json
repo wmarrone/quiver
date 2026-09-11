@@ -46,12 +46,6 @@
     }
   },
   {
-    "Sid": "GetSunoSplitPrefix",
-    "Effect": "Allow",
-    "Action": ["s3:GetObject"],
-    "Resource": "arn:aws:s3:::quiver-<env>-file-relay-<hipaa-prod-account-id>/cdr/suno/split/*"
-  },
-  {
     "Effect": "Allow",
     "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
     "Resource": "arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>/*"

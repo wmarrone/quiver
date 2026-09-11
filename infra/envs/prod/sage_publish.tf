@@ -1,7 +1,7 @@
 # Phase 2c Sage allowlist republish.
 # Trigger trust is bound (Scheduler SourceAccount / group SourceArn).
-# Prod apply is still a human gate: dedicated task role (not the shared
-# API/harvest role and not the splitter), Get on cdr/suno/split/* only, Put on
+# Prod apply is still a human gate: dedicated task role (not the API or
+# harvest role and not the splitter), Get on cdr/suno/split/* only, Put on
 # partners/sage/outbound/* only, central CMK Decrypt/GenerateDataKey with
 # kms:ViaService=s3.<region>.
 

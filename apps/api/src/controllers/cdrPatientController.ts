@@ -31,7 +31,8 @@ import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSumma
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
-import { toCaptureSummary } from './cdrInvoiceSerialize'
+import { locationRef, staffRef, toCaptureSummary } from './cdrInvoiceSerialize'
+import { appointmentTypeRef, serializePatientVisitItem } from './cdrVisitSerialize'
 
 function patientListItem(p: CdrPatient) {
   return {
@@ -415,34 +416,16 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             ? (providerById.get(visit.providerEhrUserId) ?? null)
             : null
         const appointmentType =
-          visit.appointmentTypeId != null
-            ? (typeById.get(visit.appointmentTypeId) ?? null)
-            : null
+          visit.appointmentTypeId != null ? (typeById.get(visit.appointmentTypeId) ?? null) : null
         const visitCapture = captureById.get(visit.sourceCaptureId) ?? null
-        return {
-          slug: visit.slug,
-          scheduledAt: visit.scheduledAt != null ? visit.scheduledAt.toISOString() : null,
-          scheduledEndAt: visit.scheduledEndAt != null ? visit.scheduledEndAt.toISOString() : null,
-          startedAt: visit.startedAt != null ? visit.startedAt.toISOString() : null,
-          endedAt: visit.endedAt != null ? visit.endedAt.toISOString() : null,
-          status: visit.status,
-          ehrStatusCode: visit.ehrStatusCode,
-          ehrOutcomeCode: visit.ehrOutcomeCode,
-          location: location != null ? { slug: location.slug, name: location.name } : null,
-          provider: provider != null ? { slug: provider.slug, fullName: provider.fullName } : null,
-          appointmentType:
-            appointmentType != null
-              ? {
-                  slug: appointmentType.slug,
-                  name: appointmentType.name,
-                  color: appointmentType.color,
-                  defaultDurationSeconds: appointmentType.defaultDurationSeconds,
-                }
-              : null,
-          ehrAppointmentTypeId: visit.ehrAppointmentTypeId,
+        return serializePatientVisitItem({
+          visit,
+          location: locationRef(location),
+          provider: staffRef(provider),
+          appointmentType: appointmentTypeRef(appointmentType),
           notes: canPhi ? visit.notes : null,
           latestCapture: visitCapture != null ? toCaptureSummary(visitCapture, canPhi) : null,
-        }
+        })
       })
 
       const payload: CdrPatientVisitListResponse = { items, page, pageSize, total }

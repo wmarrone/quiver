@@ -90,6 +90,17 @@ export function eofImportPersist(opts: {
   return { importStatus: 'consumed', resetCursor: false }
 }
 
+/**
+ * Billing files held for 6a must not age from the night key. Age only after the
+ * remap stamp and only for windows that have already been `importing`.
+ */
+export function shouldAgeBillingWindowFromNightKey(opts: {
+  billingIdsRemappedAt: Date | null | undefined
+  importStatus: string | null | undefined
+}): boolean {
+  return opts.billingIdsRemappedAt != null && opts.importStatus != null
+}
+
 export function feedThreeCountOk(opts: {
   rowCount: number
   applied: number

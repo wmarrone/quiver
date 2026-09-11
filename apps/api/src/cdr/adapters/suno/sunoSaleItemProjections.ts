@@ -44,7 +44,6 @@ export function projectCdrLineItemFromSunoSaleItemV1(payload: unknown): Partial<
     returnedAt: parseIsoDateTime(payload.returned_at),
     exchangedAt: parseIsoDateTime(payload.exchanged_at),
     deliveredAt: parseIsoDateTime(payload.delivered_at),
-    deactivatedAt: null,
   }
 
   applyEhrTimestamps(payload, out)

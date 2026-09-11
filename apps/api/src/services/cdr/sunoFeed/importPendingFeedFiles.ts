@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { EHR_SYSTEM_BY_KEY, nightKeyFromDeliveryId } from '@quiver/types'
+import { EHR_SYSTEM_BY_KEY, nightKeyFromDeliveryId, SAGE_BILLING_KINDS } from '@quiver/types'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import type { Org } from '../../../entities/Org'
@@ -14,32 +14,50 @@ import {
 } from '../ingestGraph'
 import type { SunoSplitGetStore } from '../sunoSplit/sunoSplitPorts'
 import {
+  isDispatchKind,
   listFeedImportCandidates,
   orgClaimsSunoPractice,
   type FeedCandidate,
 } from './feedCandidates'
-import { FEED_IMPORT_TICK_BUDGET_MS } from './feedImportConstants'
-import { eofImportPersist, feedThreeCountOk } from './feedImportResult'
+import { FEED_DISPATCH_KINDS, FEED_IMPORT_TICK_BUDGET_MS } from './feedImportConstants'
+import { eofImportPersist, feedThreeCountOk, shouldAgeBillingWindowFromNightKey } from './feedImportResult'
 import { importAppointmentFeedFile } from './importAppointmentFile'
+import { importBillingFeedFile, type BillingFeedKind } from './importBillingFeedFile'
 import { importPatientFeedFile, setPatientCsvGateIfNeeded } from './importPatientFile'
 import { importStatusToSynthetic } from './importStatusMap'
 import { persistFileProgress } from './persistFileProgress'
+import { isChicagoVcpHour } from './chicagoVcpHour'
+import { remapBillingIdsForOrg } from './remapBillingIds'
 
 const SUNO_CODE = EHR_SYSTEM_BY_KEY.get('suno')!.code
 
+const BILLING_KIND_SET = new Set<string>(SAGE_BILLING_KINDS)
+
+function isBillingKind(kind: string): kind is BillingFeedKind {
+  return BILLING_KIND_SET.has(kind)
+}
+
 function sortCandidates(a: FeedCandidate, b: FeedCandidate): number {
-  const ia = feedImportOrder.indexOf(a.kind)
-  const ib = feedImportOrder.indexOf(b.kind)
+  const order = feedImportOrder.filter((k) => isDispatchKind(k))
+  const ia = order.indexOf(a.kind)
+  const ib = order.indexOf(b.kind)
   const sa = ia === -1 ? Number.MAX_SAFE_INTEGER : ia
   const sb = ib === -1 ? Number.MAX_SAFE_INTEGER : ib
   if (sa !== sb) return sa - sb
   return a.nightKey.localeCompare(b.nightKey)
 }
 
+function parentKindFor(kind: string): 'patient' | 'sale' | null {
+  if (kind === 'appointment' || kind === 'sale') return 'patient'
+  if (isBillingKind(kind) && kind !== 'sale') return 'sale'
+  return null
+}
+
 async function loadKindWindows(
   dataSource: DataSource,
   practiceId: string,
   kind: string,
+  opts: { ageNeverImportingBilling: boolean },
 ): Promise<SyntheticWindow[]> {
   const files = await dataSource
     .getRepository(CdrInboundFile)
@@ -53,6 +71,9 @@ async function loadKindWindows(
   const windows: SyntheticWindow[] = []
   for (const file of files) {
     if (file.drop?.deliveryId == null) continue
+    if (isBillingKind(kind) && !opts.ageNeverImportingBilling && file.importStatus == null) {
+      continue
+    }
     const nightKey = nightKeyFromDeliveryId(file.drop.deliveryId)
     if (nightKey == null) continue
     windows.push({
@@ -64,17 +85,18 @@ async function loadKindWindows(
   return windows
 }
 
-async function parentPatientStatus(
+async function parentKindStatus(
   dataSource: DataSource,
   practiceId: string,
   nightKey: string,
+  parentKind: 'patient' | 'sale',
 ): Promise<ReturnType<typeof importStatusToSynthetic> | null> {
   const files = await dataSource
     .getRepository(CdrInboundFile)
     .createQueryBuilder('f')
     .innerJoinAndSelect('f.drop', 'd')
     .where('f.suno_practice_id = :practiceId', { practiceId })
-    .andWhere('f.kind = :kind', { kind: 'patient' })
+    .andWhere('f.kind = :kind', { kind: parentKind })
     .andWhere('f.status = :ok', { ok: 'ok' })
     .andWhere('d.status = :ok')
     .getMany()
@@ -101,15 +123,56 @@ export async function importPendingFeedFiles(opts: {
 
   const nowFn = opts.now ?? (() => new Date())
   const deadlineMs = nowFn().getTime() + (opts.budgetMs ?? FEED_IMPORT_TICK_BUDGET_MS)
-  const candidates = (await listFeedImportCandidates(opts.dataSource, practiceId)).sort(sortCandidates)
 
-  const patients = candidates.filter((c) => c.kind === 'patient')
-  const appointments = candidates.filter((c) => c.kind === 'appointment')
+  if (opts.connection.billingIdsRemappedAt == null) {
+    const remap = await remapBillingIdsForOrg({
+      dataSource: opts.dataSource,
+      orgId: opts.org.id,
+      ehrSystem: SUNO_CODE,
+      sunoPracticeId: practiceId,
+      connectionId: opts.connection.id,
+      billingIdsRemappedAt: opts.connection.billingIdsRemappedAt,
+      splitGet: opts.splitGet,
+      deadlineMs,
+      now: nowFn,
+      onHeartbeat: opts.onHeartbeat,
+    })
+    if (remap.status === 'noop-stamped' || remap.status === 'finished') {
+      opts.connection.billingIdsRemappedAt = nowFn()
+    }
+  }
 
-  for (const candidate of [...patients, ...appointments]) {
+  const candidates = (await listFeedImportCandidates(opts.dataSource, practiceId))
+    .filter((c) => (FEED_DISPATCH_KINDS as readonly string[]).includes(c.kind))
+    .sort(sortCandidates)
+
+  for (const candidate of candidates) {
     if (nowFn().getTime() >= deadlineMs) break
-    if (candidate.kind === 'appointment') {
-      const parent = await parentPatientStatus(opts.dataSource, practiceId, candidate.nightKey)
+    if (isBillingKind(candidate.kind) && opts.connection.billingIdsRemappedAt == null) {
+      continue
+    }
+    if (
+      isBillingKind(candidate.kind) &&
+      candidate.file.importStatus == null &&
+      isChicagoVcpHour(nowFn())
+    ) {
+      continue
+    }
+    if (candidate.file.sunoPracticeId !== practiceId) {
+      console.error(
+        `[suno-feed] skip file=${candidate.file.slug} practice mismatch claimed=${practiceId}`,
+      )
+      continue
+    }
+
+    const parentKind = parentKindFor(candidate.kind)
+    if (parentKind != null) {
+      const parent = await parentKindStatus(
+        opts.dataSource,
+        practiceId,
+        candidate.nightKey,
+        parentKind,
+      )
       if (parentFileWait(parent) === 'wait') continue
     }
 
@@ -137,17 +200,30 @@ export async function importPendingFeedFiles(opts: {
               }
             },
           })
-        : await importAppointmentFeedFile({
-            dataSource: opts.dataSource,
-            orgId: opts.org.id,
-            ehrSystem: SUNO_CODE,
-            runId: String(opts.run.id),
-            candidate,
-            splitGet: opts.splitGet,
-            deadlineMs,
-            now: nowFn,
-            onHeartbeat: opts.onHeartbeat,
-          })
+        : candidate.kind === 'appointment'
+          ? await importAppointmentFeedFile({
+              dataSource: opts.dataSource,
+              orgId: opts.org.id,
+              ehrSystem: SUNO_CODE,
+              runId: String(opts.run.id),
+              candidate,
+              splitGet: opts.splitGet,
+              deadlineMs,
+              now: nowFn,
+              onHeartbeat: opts.onHeartbeat,
+            })
+          : await importBillingFeedFile({
+              dataSource: opts.dataSource,
+              orgId: opts.org.id,
+              ehrSystem: SUNO_CODE,
+              runId: String(opts.run.id),
+              candidate,
+              kind: candidate.kind as BillingFeedKind,
+              splitGet: opts.splitGet,
+              deadlineMs,
+              now: nowFn,
+              onHeartbeat: opts.onHeartbeat,
+            })
 
     if (result.headerError != null) {
       await opts.dataSource.transaction(async (manager) => {
@@ -183,10 +259,20 @@ export async function importPendingFeedFiles(opts: {
       )
     }
 
-    const windows = agePendingWindows(
-      await loadKindWindows(opts.dataSource, practiceId, candidate.kind),
-      nowFn(),
-    )
+    const skipNightKeyAging =
+      isBillingKind(candidate.kind) &&
+      !shouldAgeBillingWindowFromNightKey({
+        billingIdsRemappedAt: opts.connection.billingIdsRemappedAt,
+        importStatus: candidate.file.importStatus,
+      })
+    const windows = skipNightKeyAging
+      ? []
+      : agePendingWindows(
+          await loadKindWindows(opts.dataSource, practiceId, candidate.kind, {
+            ageNeverImportingBilling: false,
+          }),
+          nowFn(),
+        )
     const aged = windows.find((w) => w.windowFrom.getTime() === candidate.windowFrom.getTime())
     const decision = eofImportPersist({
       headerError: false,

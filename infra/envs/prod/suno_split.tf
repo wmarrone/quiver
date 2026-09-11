@@ -1,7 +1,7 @@
 # Phase 2 Suno landing-zone splitter.
 # Trigger trust is bound (Events + Scheduler SourceAccount / group SourceArn).
 # Prod apply is still a human gate: inbound prefix rule, dedicated task
-# role (not the shared API/harvest role), central CMK Decrypt/GenerateDataKey
+# role (not the API or harvest role), central CMK Decrypt/GenerateDataKey
 # only with kms:ViaService=s3.<region>, practice folders written before any
 # org is bound, and practice slices containing PHI transit the task's
 # ephemeral disk (AWS-managed Fargate key, not the central CMK).

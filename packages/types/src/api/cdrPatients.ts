@@ -104,6 +104,7 @@ export type CdrPatientDeviceItem = {
 
 export type CdrPatientInvoiceLineItem = {
   slug: string
+  ehrId: string | null
   description: string | null
   cptCode: string | null
   quantity: string | null

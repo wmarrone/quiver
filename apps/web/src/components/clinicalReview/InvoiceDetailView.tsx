@@ -151,6 +151,10 @@ export function InvoiceDetailView({
             <p className="text-sm font-medium">{formatBillingCents(data.totalAmountCents)}</p>
           </div>
           <div>
+            <p className="text-muted-foreground text-xs">Settlement</p>
+            <p className="text-sm font-medium">{formatBillingCents(data.settlementCents)}</p>
+          </div>
+          <div>
             <p className="text-muted-foreground text-xs">Clinic</p>
             <p className="text-sm">
               {data.location != null ? (
@@ -212,6 +216,7 @@ export function InvoiceDetailView({
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>EHR ID</TableHead>
                   <TableHead>CPT</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead>Qty</TableHead>
@@ -232,6 +237,7 @@ export function InvoiceDetailView({
               <TableBody>
                 {data.lineItems.map((line) => (
                   <TableRow key={line.slug}>
+                    <TableCell className="font-mono text-xs">{line.ehrId ?? '—'}</TableCell>
                     <TableCell className="font-mono text-xs">{line.cptCode ?? '—'}</TableCell>
                     <TableCell className="text-sm">{line.description ?? '—'}</TableCell>
                     <TableCell className="text-sm">{line.quantity ?? '—'}</TableCell>
@@ -262,6 +268,44 @@ export function InvoiceDetailView({
                     </TableCell>
                     <TableCell className="text-right text-sm">
                       {formatBillingCents(line.totalAmountCents)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Adjustments</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {data.adjustments.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No adjustments.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>EHR ID</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Description</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.adjustments.map((adj) => (
+                  <TableRow key={adj.slug}>
+                    <TableCell className="font-mono text-xs">{adj.ehrId ?? '—'}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">
+                      {formatBillingDate(adj.adjustedAt)}
+                    </TableCell>
+                    <TableCell className="text-sm">{adj.adjustmentType ?? '—'}</TableCell>
+                    <TableCell className="text-sm">{adj.description ?? '—'}</TableCell>
+                    <TableCell className="text-right text-sm">
+                      {formatBillingCents(adj.amountCents)}
                     </TableCell>
                   </TableRow>
                 ))}

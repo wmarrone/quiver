@@ -32,19 +32,25 @@ export type SunoSplitObjectStore = {
   /** ListBucket / FS readdir only. Never Head or Get. */
   listInboundInbox(): Promise<SunoInboundInboxMeta[]>
   getObjectStream(key: string, versionId: string): Promise<SunoGetObjectResult>
-  /** Current-object Get by key (Sage publisher: split keys from the DB). */
-  getObjectStreamByKey(key: string): Promise<SunoGetObjectResult>
+  /** Current-object Get by key, practice-bound (Sage publisher + feed walker). */
+  getObjectStreamByKey(key: string, claimedPracticeId: string): Promise<SunoGetObjectResult>
+  /** Archive-prefix Get for Phase 6a when the split object is gone. Never inbound. */
+  getArchiveObjectStreamByKey(key: string): Promise<SunoGetObjectResult>
   putObject(key: string, body: Readable, contentLength: number): Promise<void>
   /** Copy the processed inbound version to archive, then two-branch delete. */
   archiveInboundObject(key: string, versionId: string): Promise<void>
 }
 
-/** Feed walker / Sage concat: Get split keys only. IAM is the real inbound boundary. */
-export type SunoSplitGetStore = Pick<SunoSplitObjectStore, 'getObjectStreamByKey'>
+/** Feed walker: split Get. Phase 6a may also Get archive. Never inbound. */
+export type SunoSplitGetStore = Pick<SunoSplitObjectStore, 'getObjectStreamByKey'> & {
+  getArchiveObjectStreamByKey?: SunoSplitObjectStore['getArchiveObjectStreamByKey']
+}
 
 export function asSplitGetStore(store: SunoSplitObjectStore): SunoSplitGetStore {
   return {
-    getObjectStreamByKey: (key) => store.getObjectStreamByKey(key),
+    getObjectStreamByKey: (key, claimedPracticeId) =>
+      store.getObjectStreamByKey(key, claimedPracticeId),
+    getArchiveObjectStreamByKey: (key) => store.getArchiveObjectStreamByKey(key),
   }
 }
 

@@ -8,9 +8,9 @@
 
 This guide explains **what** the CDR stores, **who** may have clinical data, and **how** imports relate to runs and captures. For table columns and indexes, use the architectural reference.
 
-**V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest** _or_ **NOAH KB XML batch import**; **billing (invoices + line items) via Line Items CSV upload** (`batch_file`). See [noah-kb-export-import.md](./noah-kb-export-import.md) for KB file import.
+**V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest** _or_ **NOAH KB XML batch import**; **billing via the nightly SFTP feed** (`sale`, `line_item`, `payment`, `refund`, `adjustment`) plus break-glass Line Items / Payments UI-report uploads. See [noah-kb-export-import.md](./noah-kb-export-import.md) for KB file import.
 
-> **Target (not live).** Billing still arrives today via the Line Items / Payments UI-report uploads. The target bulk path is the nightly SFTP feed (`sale`, `line_item`, `payment`, `refund`, `adjustment`); those UI-report exports stay break-glass. Patients, appointments, and line items become file-plus-watermarked-API, not HTTP-only. The glossary below is the live model. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Live (Phase 6).** The bulk billing path is the nightly SFTP feed. UI-report Line Items / Payments exports stay break-glass and, after any remap stamp, cannot seed invoices, lines, or payments. Patients and appointments are file-plus-watermarked-API. The glossary below is the live model. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Two structural notes that often come up in scoping:
 

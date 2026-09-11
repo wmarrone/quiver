@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { EHR_SYSTEM_BY_KEY, SUNO_ARCHIVE_PREFIX, SUNO_SPLIT_PREFIX } from '@quiver/types'
 import { shouldRunFeedImport } from '../../CdrHarvestService'
 import {
@@ -9,6 +9,7 @@ import {
   patientCsvGateShouldOpen,
 } from '../../ingestGraph'
 import type { SunoSplitGetStore } from '../../sunoSplit/sunoSplitPorts'
+import { feedRowPracticeIdEquals, headerIndex } from '../csvRow'
 import { hashSunoPatientFeedRow, hashSunoVisitFeedRow } from '../feedHash'
 import { isFeedProjectError } from '../discardedAtCell'
 import { eofImportPersist, feedThreeCountOk, seedFeedPassCounters } from '../feedImportResult'
@@ -19,14 +20,28 @@ import { streamFeedDataRows } from '../streamFeedFile'
 import {
   isDispatchKind,
   isFeedImportCandidateRow,
+  listFeedImportCandidates,
   orgClaimsSunoPractice,
+  type FeedCandidate,
 } from '../feedCandidates'
+import type * as FeedCandidatesModule from '../feedCandidates'
 import { importStatusToSynthetic } from '../importStatusMap'
 import { shouldClearSunoApiDeactivatedAt, SUNO_EHR_SYSTEM_CODE } from '../sunoDeactivatedAtClear'
 import { importPendingFeedFiles } from '../importPendingFeedFiles'
+import type { CdrInboundFile } from '../../../../entities/CdrInboundFile'
 import type { Org } from '../../../../entities/Org'
 import type { OrgEhrConnection } from '../../../../entities/OrgEhrConnection'
 import type { CdrIngestionRun } from '../../../../entities/CdrIngestionRun'
+
+vi.mock('../feedCandidates', async (importOriginal) => {
+  const actual = await importOriginal<typeof FeedCandidatesModule>()
+  return {
+    ...actual,
+    listFeedImportCandidates: vi.fn(),
+  }
+})
+
+const listCandidates = vi.mocked(listFeedImportCandidates)
 
 function csv(lines: string[]): Readable {
   return Readable.from([lines.join('\n') + '\n'])
@@ -278,6 +293,14 @@ describe('gate, parent wait, three-count, dispatch', () => {
     expect(patientCsvGateShouldOpen(1)).toBe(true)
   })
 
+  it('feedRowPracticeIdEquals is fail-closed on empty or foreign cells', () => {
+    const index = headerIndex(['practice_id', 'patient_id'])
+    expect(feedRowPracticeIdEquals(['1663', '1'], index, '1663')).toBe(true)
+    expect(feedRowPracticeIdEquals(['4204', '1'], index, '1663')).toBe(false)
+    expect(feedRowPracticeIdEquals(['', '1'], index, '1663')).toBe(false)
+    expect(feedRowPracticeIdEquals(['1663', '1'], index, '')).toBe(false)
+  })
+
   it('same-night parent wait; missing patient slice proceeds', () => {
     expect(parentFileWait('pending')).toBe('wait')
     expect(parentFileWait('consumed')).toBe('proceed')
@@ -344,11 +367,15 @@ describe('gate, parent wait, three-count, dispatch', () => {
     ).toEqual({ importStatus: 'gap', resetCursor: true })
   })
 
-  it('hearing_aid is never a dispatch kind', () => {
+  it('hearing_aid is never a dispatch kind; the seven bulk kinds are', () => {
     expect(isDispatchKind('hearing_aid')).toBe(false)
     expect(isDispatchKind('patient')).toBe(true)
     expect(isDispatchKind('appointment')).toBe(true)
-    expect(isDispatchKind('sale')).toBe(false)
+    expect(isDispatchKind('sale')).toBe(true)
+    expect(isDispatchKind('line_item')).toBe(true)
+    expect(isDispatchKind('payment')).toBe(true)
+    expect(isDispatchKind('refund')).toBe(true)
+    expect(isDispatchKind('adjustment')).toBe(true)
   })
 
   it('failed drop ok children and hearing_aid are not candidates; new slug after retry is', () => {
@@ -467,18 +494,61 @@ describe('importPendingFeedFiles tenancy', () => {
       onHeartbeat: async () => {},
     })
   })
+
+  it('skips a candidate whose file practice id is not the org claim and never Gets', async () => {
+    const getObjectStreamByKey = vi.fn(async () => {
+      throw new Error('must not Get')
+    })
+    listCandidates.mockResolvedValue([
+      {
+        kind: 'appointment',
+        nightKey: '2026-09-08',
+        windowFrom: new Date('2026-09-08T00:00:00.000Z'),
+        drop: { deliveryId: '2026_09_08_04_01_56' },
+        file: {
+          id: 7,
+          slug: 'fileslug12345678901234567',
+          sunoPracticeId: '4204',
+          rowCount: 1,
+          importCursorRow: 0,
+          importedAt: null,
+        } as CdrInboundFile,
+      } as FeedCandidate,
+    ])
+    await importPendingFeedFiles({
+      dataSource: {
+        getRepository: () => ({
+          count: async () => 0,
+          update: async () => ({}),
+        }),
+      } as never,
+      org: { id: 1, ehrPracticeId: '1663', ehrSystem: 1 } as Org,
+      connection: {
+        id: 1,
+        patientCsvImportedAt: null,
+        billingIdsRemappedAt: new Date('2026-09-01T00:00:00.000Z'),
+      } as OrgEhrConnection,
+      run: { id: '1' } as CdrIngestionRun,
+      splitGet: { getObjectStreamByKey },
+      onHeartbeat: async () => {},
+      now: () => new Date('2026-09-08T12:00:00.000Z'),
+      budgetMs: 60_000,
+    })
+    expect(getObjectStreamByKey).not.toHaveBeenCalled()
+  })
 })
 
 describe('SunoSplitGetStore', () => {
   it('walker port is Get-only — a mock with only getObjectStreamByKey type-checks', async () => {
     const splitGet: SunoSplitGetStore = {
-      getObjectStreamByKey: async (key) => {
+      getObjectStreamByKey: async (key, claimedPracticeId) => {
         expect(key.startsWith(SUNO_SPLIT_PREFIX)).toBe(true)
         expect(key.startsWith(SUNO_ARCHIVE_PREFIX)).toBe(false)
+        expect(claimedPracticeId).toBe('1663')
         return { body: csv(['practice_id,patient_id']), contentLength: 0 }
       },
     }
-    await splitGet.getObjectStreamByKey(`${SUNO_SPLIT_PREFIX}1663/patient/2026_09_04_v1.csv`)
+    await splitGet.getObjectStreamByKey(`${SUNO_SPLIT_PREFIX}1663/patient/2026_09_04_v1.csv`, '1663')
     expect('putObject' in splitGet).toBe(false)
     expect('archiveInboundObject' in splitGet).toBe(false)
     expect('listInboundInbox' in splitGet).toBe(false)
