@@ -337,6 +337,24 @@ describe('runSunoSplitJob', () => {
     expect(puts).toEqual([])
   })
 
+  it('persists a patient header longer than varchar(1024) without truncating', async () => {
+    const longHeader = `${PATIENT_HEADER},${Array.from({ length: 160 }, (_, i) => `extra_${i}`).join(',')}`
+    expect(longHeader.length).toBeGreaterThan(1024)
+    const body = `${longHeader}\n1333,9,2026-09-01 12:00:00\n`
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store: storeFor(body),
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('ok')
+    expect(log.drops[0]!.headerLine).toBe(longHeader)
+    expect(log.drops[0]!.headerLine?.length).toBeGreaterThan(1024)
+  })
+
   it('marks missing trailing newline as retryable incomplete with no puts', async () => {
     const puts: string[] = []
     const store = storeFor(MISSING_TRAILING_NEWLINE, {

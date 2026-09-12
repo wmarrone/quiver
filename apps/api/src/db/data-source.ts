@@ -155,6 +155,7 @@ import { OrgEhrPracticeUniqueAndFeedImport1745645100089 } from '../migrations/17
 import { CdrBillingFeedAndRemap1745645100090 } from '../migrations/1745645100090-CdrBillingFeedAndRemap'
 import { CdrBillingRemapCursor1745645100091 } from '../migrations/1745645100091-CdrBillingRemapCursor'
 import { CdrLineItemPayerSplit1745645100092 } from '../migrations/1745645100092-CdrLineItemPayerSplit'
+import { CdrInboundDropHeaderLineText1745645100093 } from '../migrations/1745645100093-CdrInboundDropHeaderLineText'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -395,6 +396,7 @@ export const AppDataSource = new DataSource({
     CdrBillingFeedAndRemap1745645100090,
     CdrBillingRemapCursor1745645100091,
     CdrLineItemPayerSplit1745645100092,
+    CdrInboundDropHeaderLineText1745645100093,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
