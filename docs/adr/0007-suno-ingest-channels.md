@@ -1,6 +1,6 @@
 # ADR-0007 — Suno ingest channels: nightly feed is bulk; two precedence regimes; full walk is break-glass
 
-**Status:** Accepted (landing-zone splitter is built; remaining conditions below are still unmet)  
+**Status:** Accepted (feed, merge helper, and full-walk demotion / watermark-init are met; billing gap remains accepted as warning + delivery evidence)  
 **Date:** 2026-08-31  
 **Deciders:** mark.gidman@aa
 
@@ -24,9 +24,9 @@ Mechanics — prefixes, the timestamp triplet, the dependency graph, identity eq
 
 Regime 2 (NOAH source rank) is met (Phase 1b). Identity equality and record-stamp timestamps are **confirmed** — no mapping layer; timestamp precedence in Decision 2 stands. CSV datetime timezone is **confirmed UTC** (2026-09-01). `hearing_aid_report` headers landed and the file is parked (2026-09-01). Landing-zone splitter and split log are **built** (Phase 2). Remaining unmet:
 
-- Feed path, splitter, split log — **built** (Phase 2). Patient and appointment practice CSVs are imported (Phase 5). Billing kinds (`sale` / `line_item` / `payment` / `refund` / `adjustment`) are not imported yet.
+- Feed path, splitter, split log — **built** (Phase 2). Patient and appointment practice CSVs are imported (Phase 5). Billing kinds (`sale` / `line_item` / `payment` / `refund` / `adjustment`) are imported (Phase 6 / 6a).
 - Timestamp merge helper / API writers still last-writer-wins — **met** (Phase 4). Patient, visit, and line-item harvest plus UI-report line items use `mergeEqualTrust`. Payments UI-report uses a declared field set (not the triplet).
-- Full-walk demotion / watermark-init-on-gate-open — not shipped; incremental dual-write is the target.
+- Full-walk demotion / watermark-init-on-gate-open — **met** (Phase 7). Scheduled incremental of the dual-written three skips on a null watermark; init uses the patient file’s `max_source_updated_at` when this tick opened the gate, else `run.startedAt`. Queued `pending_full_resync_at` is due-now watermarked incremental.
 - **Billing gap detection — accepted risk (amended 2026-08-31).** Billing (`sale` / `payment` / `refund` / `adjustment`) moves to the feed without a declared-window ledger or a guaranteed empty file. The residual risk is a file that is generated but lost, or that arrives complete while the vendor diff dropped rows. Under a delta that loss is permanent for billing rows that never change again. Compensating controls: (1) a missing-report-type **warning** after a named lateness grace window (kind and night key come from the vendor filename; not a page — `refund` / `adjustment` can legitimately be empty until the zero-row question is answered); (2) Suno's auto-backfill from the last successful run date; (3) re-export of any window on request; (4) human observation — practice staff and managers notice a missing day. Per-practice-per-kind row counts and observed min/max `*_updated_at` are stored on the inbound-file row as vendor-debug evidence and never raise an automated density alarm. The three-count integrity check (rows received / rows split / rows applied plus deferred) may alarm — a mismatch is our defect. **Non-claim:** the warning and the row counts prove delivery, not coverage. A file that arrives complete while their diff dropped rows is undetected.
 
 ## Consequences

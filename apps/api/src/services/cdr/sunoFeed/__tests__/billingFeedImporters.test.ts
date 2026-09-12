@@ -132,6 +132,9 @@ describe('sale / line / payment / refund / adjustment projectors', () => {
     expect(projected.assignedTags).toBe('promo')
     expect(projected.lineAmountPaidCents).toBe('1000')
     expect(projected.lineAmountAdjustedCents).toBeUndefined()
+    expect(projected).not.toHaveProperty('patientResponsibilityCents')
+    expect(projected).not.toHaveProperty('insurerResponsibilityCents')
+    expect(projected).not.toHaveProperty('billable')
   })
 
   it('namespaces payment and refund ehr_id; adjustment uses feed id', () => {

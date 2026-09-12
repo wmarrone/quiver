@@ -331,12 +331,15 @@ export class SunoClient {
   async *listPatients(options?: {
     pageSize?: number
     updatedSince?: Date
+    hasNoahData?: boolean
   }): AsyncIterable<unknown> {
-    yield* this.paginate(
-      '/v1/patients/',
-      options?.pageSize,
-      this.buildIncrementalQuery(options?.updatedSince),
-    )
+    const extra: Record<string, string> = {
+      ...this.buildIncrementalQuery(options?.updatedSince),
+    }
+    if (options?.hasNoahData === true) {
+      extra.has_noah_data = 'true'
+    }
+    yield* this.paginate('/v1/patients/', options?.pageSize, extra)
   }
 
   async getPatient(patientEhrId: string): Promise<unknown> {
@@ -554,6 +557,9 @@ export class SunoClient {
             retryAfterMs ?? undefined,
           )
         }
+        if (res.status === 503) {
+          throw new SunoServerError(`Suno returned ${res.status}`, res.status, request)
+        }
         if (res.status >= 500) {
           throw new SunoServerError(`Suno returned ${res.status}`, res.status, request)
         }
@@ -564,6 +570,9 @@ export class SunoClient {
       } catch (e) {
         lastError = attachSunoRequest(url, e)
         if (!(lastError instanceof SunoError)) {
+          throw lastError
+        }
+        if (lastError instanceof SunoServerError && lastError.status === 503) {
           throw lastError
         }
         const retryable =

@@ -14,7 +14,7 @@ import type { Location } from '../../../entities/Location'
 import type { LocationEhrLink } from '../../../entities/LocationEhrLink'
 import type { Org } from '../../../entities/Org'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
-import type { SunoClient } from '../../../cdr/adapters/suno/SunoClient'
+import { SunoServerError, type SunoClient } from '../../../cdr/adapters/suno/SunoClient'
 import type { SunoClinicProjection } from '../../../cdr/adapters/suno/sunoClinicProjections'
 import { getIncrementalUpdatedThrough, mergeIncrementalState } from '../harvestState'
 import * as appointmentHarvestWindows from '../appointmentHarvestWindows'
@@ -40,7 +40,7 @@ type HarvestSaleItemKindFn = (
   counts: KindCounts,
   mode: 'incremental' | 'full',
   harvestState: HarvestState,
-) => Promise<{ error?: unknown }>
+) => Promise<{ error?: unknown; skipped?: boolean }>
 
 function emptyKindCounts(): KindCounts {
   return {
@@ -206,7 +206,7 @@ function callHarvestSaleItemKind(
     mode?: 'incremental' | 'full'
     harvestState?: HarvestState
   },
-): Promise<{ error?: unknown }> {
+): Promise<{ error?: unknown; skipped?: boolean }> {
   const org = {
     id: 10,
     ehrSystem: 1,
@@ -776,6 +776,50 @@ describe('CdrHarvestService projectFactRow writers', () => {
     expect(visitSave).not.toHaveBeenCalled()
     expect(patientSave).not.toHaveBeenCalled()
   })
+
+  it('policy harvest with an embedded patient and no cdr_patient does not insert a patient', async () => {
+    const patientSave = vi.fn()
+    const policySave = vi.fn()
+    const manager = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'CdrPatient') {
+          return { findOne: vi.fn(async () => null), create: vi.fn(), save: patientSave }
+        }
+        if (entity.name === 'CdrPatientPolicy') {
+          return { findOne: vi.fn(async () => null), create: vi.fn(), save: policySave }
+        }
+        return { findOne: vi.fn(), create: vi.fn(), save: vi.fn() }
+      },
+    }
+    const service = makeServiceDefault() as unknown as { projectFactRow: ProjectFactRowFn }
+
+    await expect(
+      service.projectFactRow(
+        manager,
+        HARVEST_ORG,
+        HARVEST_RUN,
+        'patient_policy',
+        {
+          id: 10,
+          plan_name: 'Plan',
+          is_active: true,
+          practice: { id: 42 },
+          patient: {
+            id: 501,
+            first_name: 'Ada',
+            last_name: 'Lovelace',
+            practice: { id: 42 },
+            is_active: true,
+            updated_at: '2026-06-01T12:00:00.000Z',
+          },
+        },
+        'cap1',
+        true,
+      ),
+    ).resolves.toBe(false)
+    expect(patientSave).not.toHaveBeenCalled()
+    expect(policySave).not.toHaveBeenCalled()
+  })
 })
 
 describe('CdrHarvestService harvestSaleItemKind', () => {
@@ -808,6 +852,7 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
     } as unknown as SunoClient
     const result = await callHarvestSaleItemKind(makeService(dataSource), { client, counts })
     expect(result.error).toBeUndefined()
+    expect(result.skipped).toBe(true)
     expect(client.listSaleItems).not.toHaveBeenCalled()
     expect(transaction).not.toHaveBeenCalled()
     expect(counts.line_item.seen).toBe(0)
@@ -978,6 +1023,40 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
 
     expect(counts.line_item.updated).toBe(1)
     expect(lineItemSave).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv1' }))
+  })
+
+  it('bisects a 365-day 503 into two narrower sale-item windows', async () => {
+    const counts = emptyKindCounts()
+    const listSaleItems = vi.fn(async function* (params: {
+      afterServiceDate: Date
+      beforeServiceDate: Date
+    }) {
+      const from = params.afterServiceDate.toISOString()
+      const to = params.beforeServiceDate.toISOString()
+      if (from === '2024-01-01T00:00:00.000Z' && to === '2024-12-31T00:00:00.000Z') {
+        throw new SunoServerError('Suno returned 503', 503)
+      }
+      yield* []
+    })
+    const client = { listSaleItems } as unknown as SunoClient
+    const result = await callHarvestSaleItemKind(makeService(withSaleItemRemapGate()), { client, counts })
+    expect(result.error).toBeUndefined()
+    expect(listSaleItems).toHaveBeenCalledTimes(3)
+    const windows = listSaleItems.mock.calls.map((call) => {
+      const params = call[0] as { afterServiceDate: Date; beforeServiceDate: Date }
+      return {
+        from: params.afterServiceDate.toISOString(),
+        to: params.beforeServiceDate.toISOString(),
+        span: params.beforeServiceDate.getTime() - params.afterServiceDate.getTime(),
+      }
+    })
+    expect(windows[0]?.from).toBe('2024-01-01T00:00:00.000Z')
+    expect(windows[0]?.to).toBe('2024-12-31T00:00:00.000Z')
+    expect(windows.filter((w) => w.from === windows[0]?.from && w.to === windows[0]?.to)).toHaveLength(
+      1,
+    )
+    expect(windows[1]!.span).toBeLessThan(windows[0]!.span)
+    expect(windows[2]!.span).toBeLessThan(windows[0]!.span)
   })
 
   it('returns error without advancing watermark when listSaleItems throws', async () => {

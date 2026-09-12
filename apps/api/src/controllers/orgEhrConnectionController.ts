@@ -37,6 +37,7 @@ import {
   extractKindErrors,
   extractNoahKbImport,
   extractPatientMeasurePatients,
+  extractPatientMeasurePatientsOmitted,
   extractRunFatal,
 } from '../services/cdr/ingestionRunSummary'
 import {
@@ -60,6 +61,7 @@ import {
 import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
 import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
+import { isPatientCsvGateOpen } from '../services/cdr/ingestGraph'
 import {
   DECRYPT_TEST_ERROR,
   classifyPracticeBinding,
@@ -932,6 +934,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
         return
       }
+      if (!isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.validationFailed,
+          'Patient CSV has not been imported',
+        )
+        return
+      }
 
       try {
         const { runSlug } = await harvestService.runClinicalMeasuresBackfill(
@@ -1125,6 +1136,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           kindErrors: extractKindErrors(run.errorsSummary),
           appointmentWindows: extractAppointmentWindows(run.errorsSummary),
           patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),
+          ...(extractPatientMeasurePatientsOmitted(run.errorsSummary) > 0
+            ? {
+                patientMeasurePatientsOmitted: extractPatientMeasurePatientsOmitted(
+                  run.errorsSummary,
+                ),
+              }
+            : {}),
           noahKbImport: extractNoahKbImport(run.errorsSummary),
           fatal: extractRunFatal(run.errorsSummary),
         })),

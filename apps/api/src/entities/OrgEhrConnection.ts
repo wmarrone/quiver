@@ -78,7 +78,11 @@ export class OrgEhrConnection {
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'auto_sync_pause_reason' })
   autoSyncPauseReason!: string | null
 
-  /** When set, the next scheduled harvest for this org runs in full mode. */
+  /**
+   * When set, the next scheduled harvest for this org is due now and runs as
+   * a watermarked incremental. Cleared when patient, visit, or line_item
+   * lands in kindsSucceeded. Day 0 skip-on-null retains the flag.
+   */
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_full_resync_at' })
   pendingFullResyncAt!: Date | null
 
@@ -92,8 +96,9 @@ export class OrgEhrConnection {
   /**
    * File-level patient-csv wait. Set when a feed patient import applied ≥1
    * patient row. A header-only `ok` drop does not set it. Not “patients exist
-   * in CDR.” Phase 4 adds the column unset; Phase 5 is the setter. Harvest
-   * does not skip policy / device / NOAH / sale-item when this is null.
+   * in CDR.” While null, harvest skips policy / device / sale-item / NOAH.
+   * Incremental patient / visit still run when their watermarks are non-null
+   * (HTTP-first). Nested `?patient=` also requires this gate.
    */
   @Column({
     type: 'datetime',

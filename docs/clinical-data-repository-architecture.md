@@ -350,7 +350,7 @@ There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location
 
 ## 13. Ingest pipeline (Suno on-demand)
 
-> **Target (not live).** This section is the live HTTP bulk path. The target bulk path is the nightly SFTP feed; watermarked incremental of patient, visit, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). **Bring current** below still describes the live button.
+> **Live (Phase 7).** HTTP is residual. The nightly SFTP feed is the bulk path; watermarked incremental of patient, visit, and line-item stays on the tick. A null dual-write watermark is skip-on-null for scheduled incremental, not a 180-day visit bootstrap. See [Suno file feed — architecture](./suno-file-feed-architecture.md). **Bring current** below still describes the live button (removed in Phase 8, not renamed).
 
 Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) and [`SunoClient`](../apps/api/src/cdr/adapters/suno/SunoClient.ts).
 
@@ -533,7 +533,7 @@ When Suno ships sales/invoices, products, and payments endpoints, follow-up slic
 
 ## 17. Known limitations
 
-- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued fulls. A queued full resync (`pending_full_resync_at`) runs on that same Fargate task. Attended Bring current / Full resync, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live. **Target (not live):** **Bring current** is removed in Phase 8, not renamed; bulk history arrives as files. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued orgs (queued still sit in the `fulls` wave, then take an incremental lease). A queued `pending_full_resync_at` is due-now watermarked incremental on that same Fargate task — not `mode: full`. Attended Bring current / Full resync, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live. **Target (not live):** **Bring current** is removed in Phase 8, not renamed; bulk history arrives as files. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).

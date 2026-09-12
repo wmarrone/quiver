@@ -30,6 +30,32 @@ describe('mergeEqualTrust', () => {
     expect(result.patch.sharedFieldsSourceUpdatedAt).toEqual(T_NEW)
   })
 
+  it('CSV cannot clear populated API-owned payer-split fields', () => {
+    const result = mergeEqualTrust({
+      entity: 'line_item',
+      existing: {
+        patientResponsibilityCents: '4000',
+        insurerResponsibilityCents: '6000',
+        billable: true,
+        description: 'keep',
+      },
+      incoming: {
+        patientResponsibilityCents: null,
+        insurerResponsibilityCents: null,
+        billable: false,
+        description: 'from-csv',
+      },
+      channel: 'csv',
+      incomingT: T_NEW,
+    })
+    expect(result.outcome).toBe('applied')
+    if (result.outcome !== 'applied') return
+    expect(result.patch.patientResponsibilityCents).toBeUndefined()
+    expect(result.patch.insurerResponsibilityCents).toBeUndefined()
+    expect(result.patch.billable).toBeUndefined()
+    expect(result.patch.description).toBe('from-csv')
+  })
+
   it('API cannot clear new csv-owned line-item columns', () => {
     const result = mergeEqualTrust({
       entity: 'line_item',
