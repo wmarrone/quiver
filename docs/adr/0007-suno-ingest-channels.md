@@ -1,6 +1,6 @@
 # ADR-0007 — Suno ingest channels: nightly feed is bulk; two precedence regimes; full walk is break-glass
 
-**Status:** Accepted (feed, merge helper, and full-walk demotion / watermark-init are met; billing gap remains accepted as warning + delivery evidence)  
+**Status:** Accepted (feed, merge helper, full-walk demotion / watermark-init, and hearing-aid overlay are met; billing gap remains accepted as warning + delivery evidence)  
 **Date:** 2026-08-31  
 **Deciders:** mark.gidman@aa
 
@@ -20,21 +20,21 @@ Collapsing “file vs API” into one precedence rule is the defect. CSV and API
 
 Mechanics — prefixes, the timestamp triplet, the dependency graph, identity equality, column maps — live on [Suno file feed — architecture](../suno-file-feed-architecture.md). This record does not carry them.
 
-## Conditions currently unmet
+## Conditions
 
-Regime 2 (NOAH source rank) is met (Phase 1b). Identity equality and record-stamp timestamps are **confirmed** — no mapping layer; timestamp precedence in Decision 2 stands. CSV datetime timezone is **confirmed UTC** (2026-09-01). `hearing_aid_report` headers landed and the file is parked (2026-09-01). Landing-zone splitter and split log are **built** (Phase 2). Remaining unmet:
+Regime 2 (NOAH source rank) is **met**. Identity equality and record-stamp timestamps are **confirmed** — no mapping layer; timestamp precedence in Decision 2 stands. CSV datetime timezone is **confirmed UTC** (2026-09-01).
 
-- Feed path, splitter, split log — **built** (Phase 2). Patient and appointment practice CSVs are imported (Phase 5). Billing kinds (`sale` / `line_item` / `payment` / `refund` / `adjustment`) are imported (Phase 6 / 6a).
-- Timestamp merge helper / API writers still last-writer-wins — **met** (Phase 4). Patient, visit, and line-item harvest plus UI-report line items use `mergeEqualTrust`. Payments UI-report uses a declared field set (not the triplet).
-- Full-walk demotion / watermark-init-on-gate-open — **met** (Phase 7). Scheduled incremental of the dual-written three skips on a null watermark; init uses the patient file’s `max_source_updated_at` when this tick opened the gate, else `run.startedAt`. Queued `pending_full_resync_at` is due-now watermarked incremental.
-- **Billing gap detection — accepted risk (amended 2026-08-31).** Billing (`sale` / `payment` / `refund` / `adjustment`) moves to the feed without a declared-window ledger or a guaranteed empty file. The residual risk is a file that is generated but lost, or that arrives complete while the vendor diff dropped rows. Under a delta that loss is permanent for billing rows that never change again. Compensating controls: (1) a missing-report-type **warning** after a named lateness grace window (kind and night key come from the vendor filename; not a page — `refund` / `adjustment` can legitimately be empty until the zero-row question is answered); (2) Suno's auto-backfill from the last successful run date; (3) re-export of any window on request; (4) human observation — practice staff and managers notice a missing day. Per-practice-per-kind row counts and observed min/max `*_updated_at` are stored on the inbound-file row as vendor-debug evidence and never raise an automated density alarm. The three-count integrity check (rows received / rows split / rows applied plus deferred) may alarm — a mismatch is our defect. **Non-claim:** the warning and the row counts prove delivery, not coverage. A file that arrives complete while their diff dropped rows is undetected.
+- Feed path, splitter, split log — **met**. Patient, appointment, and billing practice CSVs are imported. `hearing_aid` unique columns overlay `cdr_patient_device`; serial, model, and ear stay API-owned. That overlay is not a fourth dual-write channel and does not rewrite Decision 2’s three.
+- Timestamp merge helper — **met**. Patient, visit, and line-item harvest plus UI-report line items use `mergeEqualTrust`. Payments UI-report uses a declared field set (not the triplet).
+- Full-walk demotion / watermark-init-on-gate-open — **met**. Scheduled incremental of the dual-written three skips on a null watermark; init uses the patient file’s `max_source_updated_at` when this tick opened the gate, else `run.startedAt`. Queued `pending_full_resync_at` is due-now watermarked incremental.
+- **Billing gap detection — accepted risk (amended 2026-08-31).** Billing (`sale` / `payment` / `refund` / `adjustment`) moves to the feed without a declared-window ledger. Zero-row is observed send-empty (2026-09-08; omit disproved). The residual risk is a file that is generated but lost, or that arrives complete while the vendor diff dropped rows. Under a delta that loss is permanent for billing rows that never change again. Compensating controls: (1) a missing-report-type **warning** after a named lateness grace window (kind and night key come from the vendor filename; a later genuine omit is an accepted false-alarm residual); (2) Suno's auto-backfill from the last successful run date; (3) re-export of any window on request; (4) human observation — practice staff and managers notice a missing day. Per-practice-per-kind row counts and observed min/max `*_updated_at` are stored on the inbound-file row as vendor-debug evidence and never raise an automated density alarm. The three-count integrity check (rows received / rows split / rows applied plus deferred) may alarm — a mismatch is our defect. **Non-claim:** the warning and the row counts prove delivery, not coverage. A file that arrives complete while their diff dropped rows is undetected.
 
 ## Consequences
 
 - Component plans inherit these three. They do not re-derive bulk vs residual, one-regime merge, or “delete the API kinds.” Residual **includes** watermarked dual-write of patient, appointment, and line-item.
 - ADR-0008 remains the execution ADR. This ADR does not reopen Shape B, leases, caps, or the time-only due-check. This ADR owns tick *purpose* (freshness + deferral + API-only kinds). ADR-0008 Context’s “not a freshness requirement” is superseded in purpose only; 0008’s decision body is unedited.
 - Projecting vendor rollups as fact columns is how Decision 1 gets implemented wrong: patient `*_display` strings, `sale.csv` money totals (they would double-count with sums from children), and `line_item.amount_adjusted` versus `adjustment.csv` rows. If a snapshot is ever wanted it is an explicitly named vendor snapshot, never the invoice amount.
-- Operator copy that says **Bring current** can walk a practice current becomes a lie once bulk is files; Phase 8 removes the button. This ADR does not ship that UI.
+- Operator copy that says **Bring current** can walk a practice current becomes a lie once bulk is files. **Bring current** is gone. This ADR does not ship UI.
 
 ## Not decided / parked
 
@@ -55,7 +55,7 @@ Regime 2 (NOAH source rank) is met (Phase 1b). Identity equality and record-stam
 
 - Identity equality or record-stamp provenance is later disproven → successor ADR for precedence, not a mapping layer inside this one. (Confirmed 2026-08-31; not an open spike.)
 - A gap found by a human before the system, a billing reconciliation discrepancy traced to a missing file, or practice count outgrowing human noticing → rebuild a coverage detector (declared window if Suno echoes the cursor, or the API count probe for the dual-written three).
-- Zero-row answer arrives → upgrade the missing-report-type warning to a clean alarm for types that are always sent.
+- A later night proves types are always sent (header-only or omit is no longer the observed case) → upgrade the missing-report-type warning to a clean alarm.
 - Bake shows unexplained dual-write disagreement that is not a timezone or wire-format parse bug. CSV datetimes are UTC (2026-09-01).
 
 ## Related

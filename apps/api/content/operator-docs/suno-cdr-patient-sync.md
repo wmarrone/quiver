@@ -4,7 +4,7 @@
 
 ## Scope
 
-> **Live (Phase 5 / 6).** HTTP remains the incremental roster source. The nightly SFTP feed applies patient, appointment, and billing practice files on the scheduled tick; watermarked incremental of patient, appointment, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). Tables below still describe live harvest.
+> HTTP remains the incremental roster source. The nightly SFTP feed applies patient, appointment, billing, and hearing-aid practice files on the scheduled tick; watermarked incremental of patient, appointment, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). Tables below describe HTTP harvest.
 
 **Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice` / `cdr_line_item` / `cdr_payment` / `cdr_adjustment` via the nightly feed; UI-report Line Items / Payments CSV stays break-glass; `cdr_line_item` also via `/v1/sale-items/` after the remap stamp).
 
@@ -12,7 +12,7 @@
 
 **Billing:** Invoices, lines, payments, refunds, and adjustments apply from the nightly feed. UI-report Line Items / Payments CSV (`batch_file`) stays break-glass and, after any `billing_ids_remapped_at` stamp, is update-only. Sale-item harvest skips while the stamp is null and billing facts exist, then attaches incrementally from **`GET /v1/sale-items/`** during **Refresh API data** / **Break-glass full harvest** (see [§ Sale items — API harvest](#sale-items--api-harvest)). See [§ Outstanding API billing gaps](#outstanding-api-billing-gaps).
 
-Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).
+[Suno file feed — architecture](./suno-file-feed-architecture.md) — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`). Patient `*_display` rollups are not projected.
 
 ## Suno surfaces — assumptions and vendor checklist
 
