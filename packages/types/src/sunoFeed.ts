@@ -19,6 +19,13 @@ export const SUNO_INBOUND_INBOX_LIST_CAP = 400
 /** Split-log GET cap — 90-day `find` is unbounded without this; the page must not hang (R0.4). */
 export const SUNO_INBOUND_DROP_LIST_CAP = 400
 
+/**
+ * Consumed-history cap on the org file-pipeline GET. Upcoming and gap are
+ * uncapped in the same 90-day window — hiding an older importing night is a
+ * defect (R0.4). 800 covers 8 kinds × 90 nights plus repairs.
+ */
+export const SUNO_ORG_INBOUND_FILE_LIST_CAP = 800
+
 /** Sage republish kinds only. Patient / appointment / hearing-aid stay out. */
 export const SAGE_BILLING_KINDS = [
   'sale',

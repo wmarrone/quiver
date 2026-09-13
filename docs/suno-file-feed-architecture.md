@@ -404,7 +404,7 @@ Live actions on the org EHR connection. Runbooks live on the operations pages.
 Live actions:
 
 - **Hydrate metadata** — attended, in-process. Day 0 step.
-- **Import pending files now** — due-now **and** CSV-first drain. Reaches harvest by a flag, not `ecs:RunTask`. Cancel restores the next wake; it does not abort an in-flight drain. Enabling scheduled sync is not enough for first-night. Residual may wait until the next wake after a long walker.
+- **Import pending files now** — due-now **and** CSV-first drain. Lives on **File pipeline** (`/admin/orgs/{slug}/file-pipeline`) and on EHR connection. Reaches harvest by a flag, not `ecs:RunTask`. Cancel restores the next wake; it does not abort an in-flight drain. Enabling scheduled sync is not enough for first-night. Residual may wait until the next wake after a long walker.
 - **Refresh API data** — watermarked incremental of the dual-written three plus API-only kinds. Minutes. Does not import files. Disabled (UI + 422) while the patient gate is closed **or** Import pending is queued. Break-glass, appointment backfill, and clinical measures stay clickable while queued (409 if a drain is in flight).
 - **Break-glass full harvest** — unwatermarked walk, hours at 200k, behind a confirmation that names the practice. Recovery, not refresh.
 - **Data file imports** — **Import NOAH KB export** stays visible. **Import billing CSV** and **Import payments CSV** sit behind **Break-glass UI-report CSVs** (closed by default). Nightly feed is the billing path; after remap those uploads are update-only.
@@ -417,7 +417,7 @@ flowchart LR
   inbound --> split[Splitter]
   split --> files[Per-practice files]
   files --> tick[Harvest Fargate]
-  tick --> pipeline[Org EHR pipeline card]
+  tick --> pipeline[File pipeline page]
   tick --> api[Watermarked API residual]
 ```
 
@@ -457,9 +457,9 @@ flowchart TD
   apiq -->|Recovery| glass[Break-glass full harvest]
 ```
 
-A **split-log readout** is built at platform **`/admin/suno-inbound`**: a live **Inbox** list of current objects under `partners/suno/inbound/` (keys, sizes, last modified — no CSV cells), then inbound CSVs (kind, version, size, row count, status, failure reason, in-inbox vs archived) and the practice files we wrote (practice id, optional Quiver org name when `org.ehr_practice_id` matches, path, row count). Inbox List is capped at `SUNO_INBOUND_INBOX_LIST_CAP` (400); the split-log GET is capped at `SUNO_INBOUND_DROP_LIST_CAP` (400) over the same 90-day window — both return `truncated` / `listedCount` and the page shows a loud banner. After grace: a **noDrop** warning when nothing arrived (“Did Suno’s job run?”); otherwise list the **missing kinds**. An `incomplete` drop is visible and retries every 15 minutes. The **Sage export** section on the same page is the allowlist and last-publish log. Scope of this GET: no CSV download, no deferred-row list, no inbound header line. Pipeline and gate live on the org EHR connection, not here. Min/max `*_updated_at` on a practice file are vendor-debug only. Archive listing stays `aws s3 ls`.
+A **split-log readout** is built at platform **`/admin/suno-inbound`**: a live **Inbox** list of current objects under `partners/suno/inbound/` (keys, sizes, last modified — no CSV cells), then inbound CSVs (kind, version, size, row count, status, failure reason, in-inbox vs archived) and the practice files we wrote (practice id, optional Quiver org name when `org.ehr_practice_id` matches, path, row count). Inbox List is capped at `SUNO_INBOUND_INBOX_LIST_CAP` (400); the split-log GET is capped at `SUNO_INBOUND_DROP_LIST_CAP` (400) over the same 90-day window — both return `truncated` / `listedCount` and the page shows a loud banner. After grace: a **noDrop** warning when nothing arrived (“Did Suno’s job run?”); otherwise list the **missing kinds**. An `incomplete` drop is visible and retries every 15 minutes. The **Sage export** section on the same page is the allowlist and last-publish log. Scope of this GET: no CSV download, no deferred-row list, no inbound header line. Import history for one practice is **File pipeline** (`/admin/orgs/{slug}/file-pipeline`) — upcoming vs consumed vs gap, same-night wait, `drop_not_ok` for `ok` children of a failed drop. EHR connection keeps last-file-per-kind plus gate / next due. Missing kinds and inbox stay here. Min/max `*_updated_at` on a practice file are vendor-debug only. Archive listing stays `aws s3 ls`.
 
-`partial` on a harvest run means some **API kinds** failed after writes. File consume vs defer vs row error is on the pipeline card, not a second run-status enum.
+`partial` on a harvest run means some **API kinds** failed after writes. File consume vs defer vs row error is on File pipeline, not a second run-status enum.
 
 **Day 0:** configure, test, hydrate, enable the tick immediately (diagrams above). There is no deferred “come back tomorrow and enable sync” step. The gate holds API residual until the first patient **rows** apply.
 
@@ -481,11 +481,11 @@ Already live: reference tables for tags, managed-care plans, and referral source
 
 **Live (Phase 5 gate setter; Phase 7 enforcement).** `org_ehr_connection.patient_csv_imported_at` is set when a feed patient import applied ≥1 patient row. A header-only / 0-applied file must not set it. Harvest skips `patient_policy` / `device` / `line_item` / NOAH when the column is null.
 
-**Live (Phase 8).** `org_ehr_connection.pending_file_import_at` is the Import-pending due-now flag **and** the CSV-first drain switch. It clears only when remaining candidates are 0 **and** `errors_summary.feed_drain.skipResidual` is explicitly false (missing `feed_drain` retains). A queued tick that cannot run CSV (`splitGet` unavailable) still writes `feed_drain` with `skipResidual: false` so honor-once / empty remaining can clear. The connection GET nests last-file-per-kind pipeline (slugs, counts, timestamps — no `splitS3Key`). Weekday gated orgs are due every EventBridge wake.
+**Live (Phase 8).** `org_ehr_connection.pending_file_import_at` is the Import-pending due-now flag **and** the CSV-first drain switch. It clears only when remaining candidates are 0 **and** `errors_summary.feed_drain.skipResidual` is explicitly false (missing `feed_drain` retains). A queued tick that cannot run CSV (`splitGet` unavailable) still writes `feed_drain` with `skipResidual: false` so honor-once / empty remaining can clear. The connection GET nests last-file-per-kind pipeline (slugs, counts, timestamps — no `splitS3Key`). `GET /api/orgs/:slug/ehr-connection/inbound-files` lists the 90-day practice history for a Suno-claimed org (empty when unbound or another EHR): upcoming and gap uncapped, consumed capped at `SUNO_ORG_INBOUND_FILE_LIST_CAP`. File pipeline polls that GET while ingest is running or Import pending is queued, and refetches when the connection goes idle so a short drain does not leave stale upcoming rows. Weekday gated orgs are due every EventBridge wake.
 
 **Live (Phase 7 payer split).** `cdr_line_item` adds nullable `patient_responsibility_cents`, `insurer_responsibility_cents` (bigint), and `billable` (boolean). API-owned; the feed omits them. Invoice detail renders null split / billable as empty, not `$0` / false.
 
-**Live (Phase 5b hearing-aid unique columns).** `cdr_patient_device` adds nullable `has_sale`, `is_in_use`, `is_active`, `discarded_at`, `invoice_id` → `cdr_invoice` (`ON DELETE SET NULL`), `line_item_id` → `cdr_line_item` (`ON DELETE SET NULL`). Indexes `(org_id, invoice_id)` / `(org_id, line_item_id)`. Capture kind `hearing_aid_feed` (not in `SUNO_FEED_CAPTURE_KINDS`). Pipeline wait reasons include `patient_gate_closed` and `billing_remap_pending`.
+**Live (Phase 5b hearing-aid unique columns).** `cdr_patient_device` adds nullable `has_sale`, `is_in_use`, `is_active`, `discarded_at`, `invoice_id` → `cdr_invoice` (`ON DELETE SET NULL`), `line_item_id` → `cdr_line_item` (`ON DELETE SET NULL`). Indexes `(org_id, invoice_id)` / `(org_id, line_item_id)`. Capture kind `hearing_aid_feed` (not in `SUNO_FEED_CAPTURE_KINDS`). Pipeline wait reasons include `patient_gate_closed`, `billing_remap_pending`, and `drop_not_ok`.
 
 **Live (Phase 5 visit csv-owned columns).** Fourteen visit columns, not `ehrOutcomeCode`: `outcome`, `outcome_reason`, `outcome_notes`, `is_opportunity`, `companion_present`, `hearing_aid_demo_performed`, `companion_type`, `companion_name`, `patient_feedback_rating`, `patient_feedback_text`, `referral_source_name`, `sub_referral_source_name`, `created_by_name`, `assigned_tags`. Deliberately unprojected appointment headers: `hearing_test_conducted`, `patient_full_name`, `provider_full_name`, `practice_name`. Store; never log companion, referral, created-by, tags, or feedback text.
 

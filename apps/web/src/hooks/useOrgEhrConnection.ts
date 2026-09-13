@@ -25,6 +25,23 @@ export function orgEhrConnectionRunsRefetchInterval(
   return false
 }
 
+/**
+ * When the connection goes idle (or the due-now flag clears), inbound-files
+ * polling stops. Invalidate so File pipeline gets a final refetch instead of
+ * leaving `importing` / not-started rows on screen.
+ */
+export function shouldInvalidateOrgEhrInboundFiles(
+  previous: OrgEhrConnectionResponse | undefined,
+  next: OrgEhrConnectionResponse,
+): boolean {
+  if (previous == null) return false
+  if (next.ingestRunning && !previous.ingestRunning) return true
+  if (previous.ingestRunning && !next.ingestRunning) return true
+  return (
+    previous.autoSync?.pendingFileImportAt != null && next.autoSync?.pendingFileImportAt == null
+  )
+}
+
 export function useOrgEhrConnection(orgSlug: string | undefined, enabled = true) {
   const client = useApiClient()
   const qc = useQueryClient()
@@ -35,6 +52,9 @@ export function useOrgEhrConnection(orgSlug: string | undefined, enabled = true)
       const previous = qc.getQueryData<OrgEhrConnectionResponse>(['orgEhrConnection', orgSlug])
       if (result.ingestRunning && !previous?.ingestRunning) {
         void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+      }
+      if (shouldInvalidateOrgEhrInboundFiles(previous, result)) {
+        void qc.invalidateQueries({ queryKey: ['orgEhrInboundFiles', orgSlug] })
       }
       return result
     },
@@ -58,6 +78,7 @@ export function useOrgEhrConnectionRuns(orgSlug: string | undefined, enabled = t
       const nowRunning = result.items.some((r) => r.status === 'running')
       if (wasRunning && !nowRunning) {
         void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
+        void qc.invalidateQueries({ queryKey: ['orgEhrInboundFiles', orgSlug] })
       }
       return result
     },
@@ -90,7 +111,22 @@ export function usePatchOrgEhrPendingFileImportMutation(orgSlug: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
       void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+      void qc.invalidateQueries({ queryKey: ['orgEhrInboundFiles', orgSlug] })
     },
+  })
+}
+
+export function useOrgEhrInboundFiles(orgSlug: string | undefined, enabled = true) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  return useQuery({
+    queryKey: ['orgEhrInboundFiles', orgSlug],
+    queryFn: () => client.orgEhrConnections.listInboundFiles(orgSlug!),
+    enabled: enabled && orgSlug != null && orgSlug.length > 0,
+    refetchInterval: () =>
+      orgEhrConnectionRefetchInterval(
+        qc.getQueryData<OrgEhrConnectionResponse>(['orgEhrConnection', orgSlug]),
+      ),
   })
 }
 

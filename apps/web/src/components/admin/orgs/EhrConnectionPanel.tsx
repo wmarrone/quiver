@@ -20,7 +20,6 @@ import type {
   OrgEhrConnectionCountsByKind,
   CdrIngestionRunPatientMeasurePatient,
   OrgEhrConnectionProbes,
-  OrgEhrPipelineFile,
   OrgResponse,
   PatientMeasuresHarvestStateResponse,
 } from '@quiver/types'
@@ -190,19 +189,6 @@ function staffPatientWarning(probes: OrgEhrConnectionProbes): string | null {
     parts.push(`Patients: ${probes.patient.error ?? 'failed'}`)
   }
   return parts.length > 0 ? parts.join(' ') : null
-}
-
-function pipelineWaitCopy(file: OrgEhrPipelineFile): string | null {
-  if (file.wait === 'patient_gate_closed') {
-    return 'Patient CSV gate is closed — hearing-aid file not applied yet.'
-  }
-  if (file.wait === 'billing_remap_pending') {
-    return 'Billing identity remap is still running — hearing-aid file not applied yet.'
-  }
-  if (file.wait === 'parent_not_consumed') {
-    return 'Same-night parent file is not consumed yet — not deferred rows in this file.'
-  }
-  return null
 }
 
 function lastTestBadgeVariant(status: string): 'default' | 'destructive' | 'secondary' {
@@ -793,9 +779,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 {connection.autoSync?.nextDueAt != null
                   ? ` · Next job we expect ${formatDateTime(connection.autoSync.nextDueAt)}`
                   : ''}
-                . Last file per kind — ids, counts, and timestamps only.{' '}
-                <Link to="/admin/suno-inbound" className="underline underline-offset-2">
-                  Open inbound inbox
+                . Latest file per kind only.{' '}
+                <Link
+                  to={`/admin/orgs/${encodeURIComponent(org.slug)}/file-pipeline`}
+                  className="underline underline-offset-2"
+                >
+                  Open file pipeline
                 </Link>
               </CardDescription>
             </CardHeader>
@@ -809,42 +798,14 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   No practice files yet — waiting on tonight’s drop.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Kind</TableHead>
-                      <TableHead>Slug</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Rows</TableHead>
-                      <TableHead>Wait</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {connection.pipeline.files.map((file) => (
-                      <TableRow key={file.slug}>
-                        <TableCell>{file.kind}</TableCell>
-                        <TableCell className="font-mono text-xs">{file.slug}</TableCell>
-                        <TableCell>
-                          {file.importStatus ?? file.status}
-                          {file.dropStatus != null ? ` · drop ${file.dropStatus}` : ''}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground text-xs">
-                          {file.rowCount} rows
-                          {file.appliedRowCount != null ? ` · ${file.appliedRowCount} applied` : ''}
-                          {file.deferredRowCount != null && file.deferredRowCount > 0
-                            ? ` · ${file.deferredRowCount} deferred (hard-edge rows, file may stay importing)`
-                            : ''}
-                          {file.rowErrorCount != null && file.rowErrorCount > 0
-                            ? ` · ${file.rowErrorCount} row errors (row fate, not a file state named error)`
-                            : ''}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground text-xs">
-                          {pipelineWaitCopy(file) ?? '—'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <p className="text-sm">
+                  {
+                    connection.pipeline.files.filter(
+                      (file) => file.importStatus !== 'consumed' && file.importStatus !== 'gap',
+                    ).length
+                  }{' '}
+                  of {connection.pipeline.files.length} latest files still pending.
+                </p>
               )}
             </CardContent>
           </Card>
@@ -966,7 +927,14 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   </li>
                   <li>
                     A <strong>partial</strong> run means some API kinds failed after writes. File
-                    consume, defer, and row error live on the pipeline card.
+                    consume, defer, and row error live on{' '}
+                    <Link
+                      to={`/admin/orgs/${encodeURIComponent(org.slug)}/file-pipeline`}
+                      className="underline underline-offset-2"
+                    >
+                      File pipeline
+                    </Link>
+                    .
                   </li>
                   <li>
                     This table refreshes every 2 seconds while a run is in progress, and about every

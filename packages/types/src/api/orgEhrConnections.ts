@@ -97,6 +97,7 @@ export type OrgEhrPipelineFileWait =
   | 'parent_not_consumed'
   | 'patient_gate_closed'
   | 'billing_remap_pending'
+  | 'drop_not_ok'
 
 export type OrgEhrPipelineFile = {
   slug: string
@@ -113,6 +114,11 @@ export type OrgEhrPipelineFile = {
   importedAt: string | null
   wait: OrgEhrPipelineFileWait | null
 }
+
+export type {
+  OrgEhrInboundFileRow,
+  OrgEhrInboundFilesResponse,
+} from '../schemas/orgEhrInboundFiles.js'
 
 export type OrgEhrPipelineResponse = {
   files: OrgEhrPipelineFile[]

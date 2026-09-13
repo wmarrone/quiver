@@ -383,6 +383,10 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     await waitFor(() => {
       expect(screen.getByText(/no practice files yet — waiting on tonight/i)).toBeInTheDocument()
     })
+    expect(screen.getByRole('link', { name: /open file pipeline/i })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/file-pipeline',
+    )
     connectionPayload = connection({
       pipeline: { files: [], error: 'Could not load practice files' },
     })
@@ -392,7 +396,7 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
   })
 
-  it('renders hearing-aid wait copy when the patient CSV gate is closed', async () => {
+  it('pipeline strip shows N of M latest files still pending and links to file pipeline', async () => {
     connectionPayload = connection({
       pipeline: {
         files: [
@@ -411,18 +415,34 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
             importedAt: null,
             wait: 'patient_gate_closed',
           },
+          {
+            slug: 'filepat001234567890123',
+            kind: 'patient',
+            status: 'ok',
+            dropStatus: 'ok',
+            importStatus: 'consumed',
+            rowCount: 10,
+            appliedRowCount: 10,
+            deferredRowCount: 0,
+            rowErrorCount: 0,
+            minSourceUpdatedAt: null,
+            maxSourceUpdatedAt: null,
+            importedAt: '2026-09-15T08:00:00.000Z',
+            wait: null,
+          },
         ],
       },
     })
     renderWithProviders(<EhrConnectionPanel org={org} />)
     await waitFor(() => {
-      expect(
-        screen.getByText(/patient csv gate is closed — hearing-aid file not applied yet/i),
-      ).toBeInTheDocument()
+      expect(screen.getByText(/1 of 2 latest files still pending/i)).toBeInTheDocument()
     })
-    expect(screen.getByText('fileha0012345678901234')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /open file pipeline/i })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/file-pipeline',
+    )
+    expect(screen.queryByText('fileha0012345678901234')).not.toBeInTheDocument()
     expect(screen.queryByText(/phase 5b/i)).not.toBeInTheDocument()
-    expect(screen.getByText('hearing_aid')).toBeInTheDocument()
   })
 
   it('toasts the 422 title when clinical measures sync is ungated', async () => {

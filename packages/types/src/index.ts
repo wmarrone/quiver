@@ -841,6 +841,7 @@ export {
   SUNO_ARCHIVE_PREFIX,
   SUNO_INBOUND_DROP_LIST_CAP,
   SUNO_INBOUND_INBOX_LIST_CAP,
+  SUNO_ORG_INBOUND_FILE_LIST_CAP,
   SUNO_INBOUND_LIST_DAYS,
   SUNO_INBOUND_PREFIX,
   SUNO_INBOUND_RETRYABLE_FAILURES,
@@ -963,6 +964,8 @@ export type {
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
+  OrgEhrInboundFileRow,
+  OrgEhrInboundFilesResponse,
   OrgEhrPipelineFile,
   OrgEhrPipelineFileWait,
   OrgEhrPipelineResponse,
@@ -972,6 +975,11 @@ export type {
   SyncHarvestRequest,
 } from './api/orgEhrConnections.js'
 export { syncAppointmentsFromSchema, syncHarvestSchema } from './api/orgEhrConnections.js'
+export {
+  orgEhrInboundFileRowSchema,
+  orgEhrInboundFilesResponseSchema,
+  orgEhrPipelineFileWaitSchema,
+} from './schemas/orgEhrInboundFiles.js'
 export {
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
   AUTO_SYNC_INTERVAL_MIN_MINUTES,

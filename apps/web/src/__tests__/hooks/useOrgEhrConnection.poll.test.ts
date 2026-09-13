@@ -3,6 +3,7 @@ import type { OrgEhrConnectionResponse } from '@quiver/types'
 import {
   orgEhrConnectionRefetchInterval,
   orgEhrConnectionRunsRefetchInterval,
+  shouldInvalidateOrgEhrInboundFiles,
 } from '@/hooks/useOrgEhrConnection'
 
 function connection(
@@ -64,5 +65,19 @@ describe('org EHR poll intervals', () => {
         }),
       ),
     ).toBe(false)
+  })
+
+  it('invalidates inbound files when ingest starts, goes idle, or the due-now flag clears', () => {
+    const idle = connection({
+      ingestRunning: false,
+      autoSync: { ...connection().autoSync!, pendingFileImportAt: null },
+    })
+    const queued = connection()
+    const running = connection({ ingestRunning: true })
+    expect(shouldInvalidateOrgEhrInboundFiles(undefined, running)).toBe(false)
+    expect(shouldInvalidateOrgEhrInboundFiles(idle, running)).toBe(true)
+    expect(shouldInvalidateOrgEhrInboundFiles(running, idle)).toBe(true)
+    expect(shouldInvalidateOrgEhrInboundFiles(queued, idle)).toBe(true)
+    expect(shouldInvalidateOrgEhrInboundFiles(idle, idle)).toBe(false)
   })
 })

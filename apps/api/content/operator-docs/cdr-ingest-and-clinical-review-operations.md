@@ -2,7 +2,7 @@
 
 Operator runbook for per-practice Suno API credentials, on-demand sync, and reviewing synced patients.
 
-> Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Patient, appointment, and billing practice files **apply on the scheduled harvest tick**. Dual-written kinds timestamp-merge. Live buttons: **Hydrate metadata**, **Import pending files now**, **Refresh API data**, and **Break-glass full harvest**. **Bring current** is gone. Day 0 is configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Patient, appointment, and billing practice files **apply on the scheduled harvest tick**. Dual-written kinds timestamp-merge. Live buttons: **Hydrate metadata**, **Import pending files now** (File pipeline and EHR connection), **Refresh API data**, and **Break-glass full harvest**. **Bring current** is gone. Practice file history is **File pipeline**. Day 0 is configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 ## Prerequisites
 
@@ -84,17 +84,18 @@ The lists default to **active** rows. Harvest still stores inactive rows so hist
 
 **Refresh API data** starts an **incremental** background harvest and returns immediately; the **Recent sync runs** table polls every 2 seconds while a run is `running`. It is watermarked API residual (minutes). It does **not** import practice files. While the patient CSV gate is closed the button is disabled and the API returns 422. **Break-glass full harvest** is recovery: it re-pulls list data without `updated_at__gte` and, on success, **advances succeeded kinds' watermarks** to the run start time. Use it only when you mean recovery for the named practice. The unwatermarked sale-item service-date sweep is this path after the gate is open, not a refresh.
 
-A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on the **Practice file pipeline** card:
+A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on **File pipeline** (`/admin/orgs/{slug}/file-pipeline`):
 
 - `wait: parent_not_consumed` — the same-night parent file is still pending. Not “this file has deferred rows.”
 - `wait: patient_gate_closed` — the patient CSV gate is closed, so tonight’s hearing-aid file is not applied yet.
 - `wait: billing_remap_pending` — billing identity remap is still running, so the hearing-aid file is not applied yet.
+- `wait: drop_not_ok` — the parent drop is not `ok`; this slice is not an import candidate. Repair the drop on Suno inbound.
 - `deferredRowCount` — rows inside this file left behind a hard edge; the file may stay `importing`.
 - `rowErrorCount` — row fate, not a file state named `error`.
 
 Hearing-aid unique columns (sale link, in-use, active, discarded) apply from the nightly `hearing_aid` file once the gate is open and remap is not in flight. Serial, model, and ear still come from **Refresh API data** (`/v1/devices/`). The Clinical Review **Devices** card shows those columns; invoice navigation reuses the existing invoice detail page. A consumed hearing-aid file is not “Phase 5b not applied.”
 
-Empty pipeline files with no `pipeline.error` means waiting on tonight’s drop. If `pipeline.error` is set, the inbound read failed — do not treat that as an empty night.
+Empty File pipeline (Suno-bound org, no files) means waiting on tonight’s drop. Unbound orgs and practices bound to another EHR (CounselEAR, Blueprint, Sycle) have distinct empty states — this page is the Suno nightly feed only. If the inbound-files GET returns `error`, the inbound read failed — do not treat that as an empty night. A connection GET failure does not invent a closed gate; wait reasons on the rows still come from the server. EHR connection still shows last-file-per-kind counts and links here. **Import pending files now** is on File pipeline and on EHR connection.
 
 `POST /api/orgs/:slug/ehr-connection/sync` body: `{ "mode": "incremental" }` (default) or `{ "mode": "full" }`.
 
