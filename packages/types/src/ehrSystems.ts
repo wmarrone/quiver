@@ -47,6 +47,15 @@ export function isEhrSystemKey(value: string): value is EhrSystemKey {
   return EHR_SYSTEM_BY_KEY.has(value)
 }
 
+/** Fail closed at module load when the catalog has no Suno row. */
+export function requireSunoEhrSystem(): EhrSystemDefinition {
+  const suno = EHR_SYSTEM_BY_KEY.get('suno')
+  if (suno == null) {
+    throw new Error('EHR catalog is missing suno')
+  }
+  return suno
+}
+
 /** Fields needed to format an org / practice display name with EHR binding. */
 export type EhrBindingNameFields = {
   name?: string | null

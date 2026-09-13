@@ -50,4 +50,6 @@ module "vcp_precompute" {
   schedule_expression = "cron(0 2 * * ? *)"
   schedule_timezone   = "America/Chicago"
   enabled             = true
+
+  depends_on = [terraform_data.require_prod_image_digests]
 }

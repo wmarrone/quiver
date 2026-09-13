@@ -1,9 +1,10 @@
 import type { DataSource } from 'typeorm'
 import { In, MoreThanOrEqual } from 'typeorm'
 import {
-  EHR_SYSTEM_BY_KEY,
+  SUNO_INBOUND_DROP_LIST_CAP,
   SUNO_INBOUND_LIST_DAYS,
   inboundListSince,
+  requireSunoEhrSystem,
   type CdrInboundDropsResponse,
   type CdrInboundPracticeFileRow,
 } from '@quiver/types'
@@ -12,11 +13,7 @@ import { Org } from '../../entities/Org'
 import { computeMissingTypeWarnings, warningLookbackStartUtc } from './sunoSplit/missingTypeWarnings'
 import type { PlatformSettingsService } from '../platformSettings/PlatformSettingsService'
 
-const sunoEhr = EHR_SYSTEM_BY_KEY.get('suno')
-if (sunoEhr == null) {
-  throw new Error('EHR catalog is missing suno; cannot join inbound practice ids')
-}
-const SUNO_EHR_CODE = sunoEhr.code
+const SUNO_EHR_CODE = requireSunoEhrSystem().code
 export { SUNO_INBOUND_LIST_DAYS }
 
 function iso(d: Date): string {
@@ -38,11 +35,20 @@ export function createCdrInboundDropService(
   return {
     async listDrops(now: Date = new Date()): Promise<CdrInboundDropsResponse> {
       const dropRepo = dataSource.getRepository(CdrInboundDrop)
+      const since = listSince(now)
+      const listedCount = await dropRepo.count({
+        where: { receivedAt: MoreThanOrEqual(since) },
+      })
+      // `take` + `relations` is a LIMIT on the joined row set (TypeORM). `truncated`
+      // is still from `count()`. If a night's file fan-out ever under-returns parent
+      // drops, ID-select then hydrate — do not drop the cap.
       const drops = await dropRepo.find({
         relations: { files: true },
-        where: { receivedAt: MoreThanOrEqual(listSince(now)) },
+        where: { receivedAt: MoreThanOrEqual(since) },
         order: { receivedAt: 'DESC', id: 'DESC' },
+        take: SUNO_INBOUND_DROP_LIST_CAP,
       })
+      const truncated = listedCount > SUNO_INBOUND_DROP_LIST_CAP
 
       const warningDrops = await dropRepo.find({
         select: { deliveryId: true, receivedAt: true, kind: true },
@@ -127,6 +133,8 @@ export function createCdrInboundDropService(
           }
         }),
         missingTypeWarnings,
+        truncated,
+        listedCount,
       }
     },
   }
