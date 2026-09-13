@@ -17,6 +17,8 @@ export type OpsWriteTarget = {
   ownerOrgId: number
   ownerOrgSlug: string
   ownerName: string
+  ownerEhrSystem: number | null
+  ownerEhrPracticeId: string | null
   ownerType: number
   /** True when the owner is a practice (location/practice scope must target a practice). */
   isPractice: boolean
@@ -103,6 +105,8 @@ export async function resolveOpsWriteTarget(
     ownerOrgId: owner.id,
     ownerOrgSlug: owner.slug,
     ownerName: owner.name,
+    ownerEhrSystem: owner.ehrSystem ?? null,
+    ownerEhrPracticeId: owner.ehrPracticeId ?? null,
     ownerType: owner.type,
     isPractice: isPracticeOrgTypeCode(owner.type),
     scope,
@@ -150,19 +154,31 @@ async function assertCrossOrgWriteAccess(
 }
 
 /** Load owner slug/name map for a set of org ids (list enrichment). */
+export type OrgOwnerLabel = {
+  slug: string
+  name: string
+  ehrSystem: number | null
+  ehrPracticeId: string | null
+}
+
 export async function loadOrgOwnerLabels(
   dataSource: DataSource,
   orgIds: number[],
-): Promise<Map<number, { slug: string; name: string }>> {
-  const map = new Map<number, { slug: string; name: string }>()
+): Promise<Map<number, OrgOwnerLabel>> {
+  const map = new Map<number, OrgOwnerLabel>()
   if (orgIds.length === 0) return map
   const unique = [...new Set(orgIds)]
   const rows = await dataSource.getRepository(Org).find({
     where: unique.map((id) => ({ id })),
-    select: ['id', 'slug', 'name'],
+    select: ['id', 'slug', 'name', 'ehrSystem', 'ehrPracticeId'],
   })
   for (const r of rows) {
-    map.set(r.id, { slug: r.slug, name: r.name })
+    map.set(r.id, {
+      slug: r.slug,
+      name: r.name,
+      ehrSystem: r.ehrSystem,
+      ehrPracticeId: r.ehrPracticeId,
+    })
   }
   return map
 }

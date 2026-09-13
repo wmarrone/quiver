@@ -15,7 +15,7 @@ let equipmentPosts = 0
 const server = setupServer(
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
-      practices: [{ orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', isSelf: false }],
+      practices: [{ orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false }],
       selfOrgId: 10,
       selfOrgSlug: 'arrow-network',
       selfName: 'Arrow Network',

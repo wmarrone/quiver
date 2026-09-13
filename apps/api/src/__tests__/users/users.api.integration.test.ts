@@ -6,6 +6,9 @@ import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
+import { CdrEhrUser } from '../../entities/CdrEhrUser'
+import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
@@ -136,6 +139,51 @@ async function makeLocation(
   l.email = null
   l.deactivatedAt = null
   return AppDataSource.getRepository(Location).save(l)
+}
+
+async function makeEhrUser(
+  orgId: number,
+  email: string | null,
+  isProvider = false,
+): Promise<CdrEhrUser> {
+  const run = new CdrIngestionRun()
+  run.orgId = orgId
+  run.slug = generateSlug()
+  run.importMechanism = 2
+  run.sourceRef = 'test'
+  run.startedAt = new Date()
+  run.status = 'running'
+  await AppDataSource.getRepository(CdrIngestionRun).save(run)
+
+  const cap = new CdrSourceCapture()
+  cap.orgId = orgId
+  cap.slug = generateSlug()
+  cap.firstRunId = run.id
+  cap.lastRunId = run.id
+  cap.ehrSystem = 1
+  cap.ehrRecordKind = 'ehr_user'
+  cap.ehrRecordId = generateSlug()
+  cap.payloadHash = 'c'.repeat(64)
+  cap.hashVersion = 1
+  cap.rawPayload = { id: cap.ehrRecordId }
+  cap.firstSeenAt = new Date()
+  cap.lastSeenAt = new Date()
+  await AppDataSource.getRepository(CdrSourceCapture).save(cap)
+
+  const staff = new CdrEhrUser()
+  staff.orgId = orgId
+  staff.slug = generateSlug()
+  staff.sourceCaptureId = cap.id
+  staff.ehrSystem = 1
+  staff.ehrId = cap.ehrRecordId
+  staff.givenName = 'Test'
+  staff.familyName = 'Staff'
+  staff.fullName = 'Test Staff'
+  staff.email = email
+  staff.isProvider = isProvider
+  staff.isProviderOverridden = false
+  staff.deactivatedAt = null
+  return AppDataSource.getRepository(CdrEhrUser).save(staff)
 }
 
 describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL required)', () => {
@@ -546,5 +594,96 @@ describeOrSkip('users & locations admin APIs (set QUIVER_INTEGRATION_DB=1, MySQL
     expect(res.status).toBe(409)
     const home = await repo.findOne({ where: { userId: u.id, orgId: practiceOrg.id } })
     expect(home?.deactivatedAt).toBeNull()
+  })
+
+  it('POST /api/users/invite-from-ehr 201 invited user linked to EHR staff', async () => {
+    const ehr = await makeEhrUser(practiceOrg.id, `ehr-${generateSlug()}@${allowedDomain}`, true)
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app)
+      .post('/api/users/invite-from-ehr')
+      .send({ ehrUserSlug: ehr.slug })
+    expect(res.status).toBe(201)
+    expect(res.body.provisioningStatus).toBe('invited')
+    expect(res.body.ehrUserSlug).toBe(ehr.slug)
+    expect(res.body.isProvider).toBe(true)
+    expect(res.body.email).toBe(ehr.email)
+    const membership = await AppDataSource.getRepository(UserOrgMembership).findOne({
+      where: { userId: res.body.id as number, orgId: practiceOrg.id },
+    })
+    expect(membership?.cdrEhrUserId).toBe(ehr.id)
+    const audit = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'USER_CREATED', resourceId: res.body.id as number },
+      order: { id: 'DESC' },
+    })
+    expect(audit).not.toBeNull()
+  })
+
+  it('POST /api/users/invite-from-ehr 400 when EHR staff has no email', async () => {
+    const ehr = await makeEhrUser(practiceOrg.id, null)
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app)
+      .post('/api/users/invite-from-ehr')
+      .send({ ehrUserSlug: ehr.slug })
+    expect(res.status).toBe(400)
+  })
+
+  it('POST /api/users/invite-from-ehr 422 when email domain is not allowed', async () => {
+    const ehr = await makeEhrUser(practiceOrg.id, `ehr-${generateSlug()}@evil-not-allowed.example`)
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app)
+      .post('/api/users/invite-from-ehr')
+      .send({ ehrUserSlug: ehr.slug })
+    expect(res.status).toBe(422)
+    expect(res.body.type).toContain('domain-not-allowed')
+  })
+
+  it('POST /api/users/invite-from-ehr 403 without users.manage', async () => {
+    const u = await makeUser(practiceOrg.id, false)
+    const ehr = await makeEhrUser(practiceOrg.id, `ehr-${generateSlug()}@${allowedDomain}`)
+    const app = makeTestApp(() =>
+      testPrincipal({
+        userId: u.id,
+        orgId: practiceOrg.id,
+        orgSlug: practiceOrg.slug,
+        isAdmin: false,
+        isProvider: false,
+        roleKeys: roleKeysForUser(2, false, false),
+        orgType: 2,
+        effectiveOrgId: practiceOrg.id,
+        effectiveOrgSlug: practiceOrg.slug,
+        effectiveOrgType: 2,
+        isCrossOrg: false,
+        canAccessPhi: true,
+      }),
+    )
+    const res = await request(app)
+      .post('/api/users/invite-from-ehr')
+      .send({ ehrUserSlug: ehr.slug })
+    expect(res.status).toBe(403)
+  })
+
+  it('POST /api/users/invite-from-ehr is idempotent 200 when already invited', async () => {
+    const ehr = await makeEhrUser(practiceOrg.id, `ehr-idemp-${generateSlug()}@${allowedDomain}`)
+    const app = makeTestApp(() => practicePrincipal)
+    const first = await request(app)
+      .post('/api/users/invite-from-ehr')
+      .send({ ehrUserSlug: ehr.slug })
+    expect(first.status).toBe(201)
+    const second = await request(app)
+      .post('/api/users/invite-from-ehr')
+      .send({ ehrUserSlug: ehr.slug })
+    expect(second.status).toBe(200)
+    expect(second.body.id).toBe(first.body.id)
+    expect(second.body.provisioningStatus).toBe('invited')
+    expect(second.body.ehrUserSlug).toBe(ehr.slug)
+  })
+
+  it('POST /api/users/from-ehr-user still creates ehr_imported', async () => {
+    const ehr = await makeEhrUser(practiceOrg.id, `eq-${generateSlug()}@${allowedDomain}`)
+    const app = makeTestApp(() => practicePrincipal)
+    const res = await request(app).post('/api/users/from-ehr-user').send({ ehrUserSlug: ehr.slug })
+    expect(res.status).toBe(201)
+    expect(res.body.provisioningStatus).toBe('ehr_imported')
+    expect(res.body.ehrUserSlug).toBe(ehr.slug)
   })
 })

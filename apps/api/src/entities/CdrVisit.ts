@@ -104,6 +104,48 @@ export class CdrVisit {
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_outcome_code' })
   ehrOutcomeCode!: number | null
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  outcome!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'outcome_reason' })
+  outcomeReason!: string | null
+
+  @Column({ type: 'text', nullable: true, name: 'outcome_notes' })
+  outcomeNotes!: string | null
+
+  @Column({ type: 'boolean', nullable: true, name: 'is_opportunity' })
+  isOpportunity!: boolean | null
+
+  @Column({ type: 'boolean', nullable: true, name: 'companion_present' })
+  companionPresent!: boolean | null
+
+  @Column({ type: 'boolean', nullable: true, name: 'hearing_aid_demo_performed' })
+  hearingAidDemoPerformed!: boolean | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'companion_type' })
+  companionType!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'companion_name' })
+  companionName!: string | null
+
+  @Column({ type: 'varchar', length: 32, nullable: true, name: 'patient_feedback_rating' })
+  patientFeedbackRating!: string | null
+
+  @Column({ type: 'text', nullable: true, name: 'patient_feedback_text' })
+  patientFeedbackText!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'referral_source_name' })
+  referralSourceName!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'sub_referral_source_name' })
+  subReferralSourceName!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'created_by_name' })
+  createdByName!: string | null
+
+  @Column({ type: 'text', nullable: true, name: 'assigned_tags' })
+  assignedTags!: string | null
+
   @Column({ type: 'text', nullable: true })
   notes!: string | null
 
@@ -115,6 +157,18 @@ export class CdrVisit {
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
+
+  /** Last CSV-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'csv_source_updated_at' })
+  csvSourceUpdatedAt!: Date | null
+
+  /** Last API-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'api_source_updated_at' })
+  apiSourceUpdatedAt!: Date | null
+
+  /** Stamp of the write that last set shared columns. Not `max()` of the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'shared_fields_source_updated_at' })
+  sharedFieldsSourceUpdatedAt!: Date | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

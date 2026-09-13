@@ -5,6 +5,7 @@ export {
   ORG_TYPE_BY_CODE,
   ORG_TYPE_BY_KEY,
   PLATFORM_ORG_TYPE_CODE,
+  formatOrgTypeLabel,
   isPlatformOrgTypeCode,
   type OrgTypeDefinition,
   type OrgTypeKey,
@@ -298,7 +299,12 @@ export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,
   EHR_SYSTEM_BY_KEY,
+  MISSING_ORG_NAME,
+  formatEhrBindingLabel,
+  formatOrgNameWithEhrBinding,
   isEhrSystemKey,
+  truncateOrgNameWithEhrBinding,
+  type EhrBindingNameFields,
   type EhrSystemDefinition,
   type EhrSystemKey,
 } from './ehrSystems.js'
@@ -442,6 +448,9 @@ export {
   harvestStateSchema,
   incrementalKindStateSchema,
   INCREMENTAL_HARVEST_KINDS,
+  POLICY_LIST_SOURCE_PRACTICE_WIDE,
+  POLICY_CATCH_UP_AFTER_CSV_GATE,
+  policyListSourceSchema,
   patientMeasuresHarvestStateSchema,
   type AppointmentsHarvestState,
   type AppointmentWindowResult,
@@ -450,6 +459,7 @@ export {
   type IncrementalHarvestState,
   type IncrementalKindState,
   type PatientMeasuresHarvestState,
+  type PolicyListSource,
 } from './cdr/harvestState.js'
 export {
   FEATURES,
@@ -576,9 +586,15 @@ export type {
   UserOrgMembershipResponse,
 } from './api/userOrgMemberships.js'
 export type {
+  AttachLocationEhrLinkRequest,
   CreateLocationRequest,
+  LocationEhrLinkListResponse,
+  LocationEhrLinkResponse,
   LocationHoursEntry,
+  LocationMergeResponse,
+  LocationMergeRunResponse,
   LocationResponse,
+  MergeLocationRequest,
   PatchLocationRequest,
 } from './api/locations.js'
 export type {
@@ -648,8 +664,10 @@ export type {
   CdrPatientListResponse,
   CdrPatientPolicyItem,
   CdrPatientVisitItem,
+  CdrPatientVisitListResponse,
   CdrPatientMeasureItem,
   CdrPatientDeviceItem,
+  CdrPatientDeviceListResponse,
   CdrPatientInvoiceItem,
   CdrPatientInvoiceLineItem,
   CdrPatientPaymentItem,
@@ -663,12 +681,40 @@ export {
   CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
 } from './api/cdrPatients.js'
 export type {
+  CdrDeviceListSortKey,
+  CdrInvoiceListSortKey,
+  CdrLineItemListSortKey,
+  CdrPatientListSortKey,
+  CdrPaymentListSortKey,
+  CdrVisitListSortKey,
+  ListSortOrder,
+  OffsetPageMeta,
+  OffsetPageResponse,
+} from './api/offsetPage.js'
+export {
+  CDR_DEVICE_LIST_SORT_KEYS,
+  CDR_INVOICE_LIST_SORT_KEYS,
+  CDR_LINE_ITEM_LIST_SORT_KEYS,
+  CDR_LIST_DEFAULT_PAGE_SIZE,
+  CDR_LIST_MAX_PAGE_SIZE,
+  CDR_LIST_MIN_SEARCH_LENGTH,
+  CDR_PATIENT_LIST_SORT_KEYS,
+  CDR_PAYMENT_LIST_SORT_KEYS,
+  CDR_VISIT_LIST_SORT_KEYS,
+} from './api/offsetPage.js'
+export type {
+  CdrInvoiceAdjustmentItem,
   CdrInvoiceDetailResponse,
   CdrInvoiceListItem,
   CdrInvoiceListResponse,
   CdrLineItemListItem,
   CdrLineItemListResponse,
 } from './api/cdrInvoices.js'
+export type {
+  CdrVisitListItem,
+  CdrVisitListPatientRef,
+  CdrVisitListResponse,
+} from './api/cdrVisits.js'
 export type {
   CdrPaymentDetailResponse,
   CdrPaymentInvoiceRef,
@@ -748,10 +794,15 @@ export {
 export {
   cdrInvoiceDetailResponseSchema,
   cdrInvoiceListResponseSchema,
+  cdrLineItemListResponseSchema,
   cdrPatientDetailResponseSchema,
+  cdrPatientDeviceListResponseSchema,
   cdrPatientListResponseSchema,
+  cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  cdrVisitListResponseSchema,
+  offsetPageMetaSchema,
 } from './schemas/cdrResponses.js'
 export type {
   CdrAppointmentTypeMappingListResponse,
@@ -765,6 +816,86 @@ export type {
 } from './api/cdrFeeMappings.js'
 export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUsers.js'
 export type {
+  CdrEhrListManagedCarePlanRow,
+  CdrEhrListReferralSourceRow,
+  CdrEhrListsResponse,
+  CdrEhrListTagRow,
+} from './api/cdrEhrLists.js'
+export {
+  SAGE_BILLING_KINDS,
+  SAGE_BILLING_VENDOR_TOKEN,
+  SAGE_EXPECTED_JOB_HOUR_UTC,
+  SAGE_OUTBOUND_PREFIX,
+  SUNO_BULK_FEED_KINDS,
+  SUNO_BULK_KEY_PRECEDENCE,
+  SUNO_FEED_KIND_REQUIRED_HEADERS,
+  SUNO_FEED_CAPTURE_KINDS,
+  SUNO_CSV_ONLY_FEED_CAPTURE_KINDS,
+  SUNO_HEARING_AID_FEED_CAPTURE_KIND,
+  SUNO_FEED_IMPORT_STATUSES,
+  SUNO_FEED_KINDS,
+  SUNO_INBOUND_DROP_STATUSES,
+  SUNO_INBOUND_FAILURE_REASONS,
+  SUNO_INBOUND_FILE_STATUSES,
+  SUNO_ARCHIVE_PREFIX,
+  SUNO_INBOUND_INBOX_LIST_CAP,
+  SUNO_INBOUND_LIST_DAYS,
+  SUNO_INBOUND_PREFIX,
+  SUNO_INBOUND_RETRYABLE_FAILURES,
+  SUNO_INBOUND_TERMINAL_FAILURES,
+  SUNO_SPLIT_PREFIX,
+  archiveInboundS3Key,
+  decodeS3ObjectKey,
+  encodeSunoPracticeIdSegment,
+  impliedBulkKind,
+  inboundListSince,
+  inboundRowCountOk,
+  isRetryableInboundFailure,
+  isSageBillingKind,
+  isSunoInboundKey,
+  missingRequiredHeaders,
+  nightKeyFromDeliveryId,
+  normalizeSunoHeaderName,
+  parseSunoVendorFilename,
+  practiceFileS3Key,
+  resolveSunoInboundKind,
+  sageOutboundS3Key,
+  sunoHeaderLookupKey,
+  vendorStampToDeliveryId,
+  sunoInboundObjectCreatedPattern,
+  type SageBillingKind,
+  type SunoBulkFeedKind,
+  type SunoFeedCaptureKind,
+  type SunoCsvOnlyFeedCaptureKind,
+  type SunoHearingAidFeedCaptureKind,
+  type SunoFeedImportStatus,
+  type SunoFeedKind,
+  type SunoInboundDropKind,
+  type SunoInboundDropStatus,
+  type SunoInboundFailureReason,
+  type SunoInboundFileStatus,
+  type SunoInboundKindResolve,
+} from './sunoFeed.js'
+export type {
+  CdrInboundDropRow,
+  CdrInboundDropsResponse,
+  CdrInboundInboxObject,
+  CdrInboundInboxResponse,
+  CdrInboundMissingTypeWarning,
+  CdrInboundPracticeFileRow,
+} from './api/cdrInboundDrops.js'
+export type {
+  PutSageExportAllowlistRequest,
+  SageExportAllowlistEntry,
+  SageExportAllowlistResponse,
+  SageExportPublishListResponse,
+  SageExportPublishRow,
+} from './api/sageExport.js'
+export {
+  putSageExportAllowlistRequestSchema,
+  type PutSageExportAllowlistRequestInput,
+} from './schemas/sageExport.js'
+export type {
   VcpActiveDatabaseDeclineMonthlySnapshot,
   VcpActiveDatabaseMonthlySnapshot,
   VcpNewPatientChannelMonthlySnapshot,
@@ -776,12 +907,14 @@ export type {
   VcpRevenueMonthlySnapshot,
 } from './api/vcpPlanner.js'
 export type {
+  CreateVcpPlanFromBreakoutRequest,
   CreateVcpPlanGroupRequest,
   CreateVcpPlanRequest,
   CreateVcpPlanUnitRequest,
   PatchVcpPlanGroupRequest,
   PatchVcpPlanRequest,
   PatchVcpPlanUnitRequest,
+  RefreshVcpPlanFromActualsRequest,
   SetVcpPlanStatusRequest,
   VcpPlanDetailResponse,
   VcpPlanGroupResponse,
@@ -797,7 +930,10 @@ export type {
 } from './api/vcpPlan.js'
 export {
   effectiveUnitInputs,
+  isVcpPlanUnitUnattributed,
   normalizeVcpPlanActiveScenarioId,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
+  VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
   vcpPlanUnitScopeKey,
 } from './api/vcpPlan.js'
 export {
@@ -819,9 +955,15 @@ export type {
   OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
+  OrgEhrConnectionProbe,
+  OrgEhrConnectionProbes,
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
+  OrgEhrPipelineFile,
+  OrgEhrPipelineFileWait,
+  OrgEhrPipelineResponse,
+  OrgEhrObservedPractice,
   PatientMeasuresHarvestStateResponse,
   SyncAppointmentsFromRequest,
   SyncHarvestRequest,
@@ -833,8 +975,12 @@ export {
   BEARER_TOKEN_MAX_BYTES,
   BEARER_TOKEN_MAX_LENGTH,
   patchAutoSyncSchema,
+  patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   putBearerTokenSchema,
   type PatchAutoSyncRequest,
+  type PatchPendingFullResyncRequest,
+  type PatchPendingFileImportRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
@@ -915,6 +1061,7 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
+export { attachLocationEhrLinkSchema, mergeLocationSchema } from './schemas/locationEhrLinks.js'
 export {
   createOperatingUnitRequestSchema,
   operatingUnitFormSchema,
@@ -1026,6 +1173,7 @@ export {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_LEVER_ROWS,
   ARCHIMEDES_TPA_LEVER_KEYS,
+  ARCHIMEDES_USED_HOURS_DEFINITION,
   improvedLeverValue,
   isLeverImprovementNoop,
   type ArchimedesInputs,
@@ -1033,11 +1181,17 @@ export {
   type ArchimedesLeverGroup,
   type ArchimedesLeverKey,
   type ArchimedesLeverRowSpec,
+  type ArchimedesUsedHoursDefinition,
   type ArchimedesHydrationCalibration,
   type ArchimedesHydrationCalibrationMethod,
   type ArchimedesMetaResponse,
   type ArchimedesMonthPoint,
+  type ArchimedesPlannerBreakoutNode,
+  type ArchimedesPlannerBreakoutNodeKind,
+  type ArchimedesPlannerBreakoutResponse,
   type ArchimedesPlannerHydrateResponse,
+  type ArchimedesPlannerSimulateEntryInput,
+  type ArchimedesPlannerSimulateEntryResult,
   type ArchimedesPulledKey,
   type ArchimedesScenarioInput,
   type ArchimedesScenarioSimInput,

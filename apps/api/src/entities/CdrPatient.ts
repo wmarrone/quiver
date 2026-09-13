@@ -16,6 +16,8 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Entity('cdr_patient')
 @Index('IX_cdr_patient_org_deactivated', ['orgId', 'deactivatedAt'])
 @Index('IX_cdr_patient_org_created', ['orgId', 'createdAt'])
+@Index('IX_cdr_patient_org_family_given', ['orgId', 'familyName', 'givenName'])
+@Index('IX_cdr_patient_org_ehr_id', ['orgId', 'ehrId'])
 @Index('UQ_cdr_patient_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrPatient {
   @PrimaryGeneratedColumn()
@@ -172,6 +174,18 @@ export class CdrPatient {
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
+
+  /** Last CSV-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'csv_source_updated_at' })
+  csvSourceUpdatedAt!: Date | null
+
+  /** Last API-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'api_source_updated_at' })
+  apiSourceUpdatedAt!: Date | null
+
+  /** Stamp of the write that last set shared columns. Not `max()` of the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'shared_fields_source_updated_at' })
+  sharedFieldsSourceUpdatedAt!: Date | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

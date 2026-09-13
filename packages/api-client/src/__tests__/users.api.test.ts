@@ -74,6 +74,26 @@ describe('users', () => {
     expect(res.domains).toEqual([{ domain: 'acme.example.com' }])
   })
 
+  it('inviteFromEhrUser', async () => {
+    server.use(
+      http.post(`${baseUrl}/api/users/invite-from-ehr`, async ({ request }) => {
+        expect(request.headers.get('X-Org-Context')).toBe('acme')
+        const body = (await request.json()) as { ehrUserSlug: string }
+        expect(body.ehrUserSlug).toBe('ehr1')
+        return HttpResponse.json(
+          { ...user, ehrUserSlug: 'ehr1', provisioningStatus: 'invited' },
+          {
+            status: 201,
+          },
+        )
+      }),
+    )
+    const client = new ApiClient({ baseUrl })
+    const u = await client.users.inviteFromEhrUser({ ehrUserSlug: 'ehr1' }, 'acme')
+    expect(u.provisioningStatus).toBe('invited')
+    expect(u.ehrUserSlug).toBe('ehr1')
+  })
+
   it('get', async () => {
     server.use(http.get(`${baseUrl}/api/users/usr`, () => HttpResponse.json(user)))
     const client = new ApiClient({ baseUrl })

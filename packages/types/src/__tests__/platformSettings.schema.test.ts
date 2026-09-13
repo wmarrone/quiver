@@ -19,6 +19,11 @@ describe('platformSettingsCatalog defaults', () => {
     expect(PLATFORM_SETTING_BY_KEY.get('suno.maxRetries')?.defaultValue).toBe(5)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.rateLimitMaxRetries')?.defaultValue).toBe(12)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.autoSyncIntervalMinutes')?.defaultValue).toBe(240)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.scheduledHarvestMaxConcurrent')?.defaultValue).toBe(2)
+    expect(
+      PLATFORM_SETTING_BY_KEY.get('suno.scheduledHarvestMaxConcurrentHeavy')?.defaultValue,
+    ).toBe(1)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.fileFeedMissingTypeGraceHours')?.defaultValue).toBe(6)
   })
 
   it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
@@ -39,6 +44,9 @@ describe('putPlatformSettingsRequestSchema', () => {
       maxRetries: 5,
       rateLimitMaxRetries: 12,
       autoSyncIntervalMinutes: 240,
+      scheduledHarvestMaxConcurrent: 2,
+      scheduledHarvestMaxConcurrentHeavy: 1,
+      fileFeedMissingTypeGraceHours: 6,
     },
   }
 
@@ -92,6 +100,17 @@ describe('putPlatformSettingsRequestSchema', () => {
     })
     expect(r.success).toBe(false)
   })
+
+  it('rejects heavy concurrency above the steady-state cap', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      suno: {
+        ...valid.suno,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 3,
+      },
+    })
+    expect(r.success).toBe(false)
+  })
 })
 
 describe('platformSettingsMetaPayloadSchema', () => {
@@ -103,6 +122,9 @@ describe('platformSettingsMetaPayloadSchema', () => {
         maxRetries: 5,
         rateLimitMaxRetries: 12,
         autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -110,6 +132,9 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'default',
         'suno.autoSyncIntervalMinutes': 'default',
+        'suno.scheduledHarvestMaxConcurrent': 'default',
+        'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
+        'suno.fileFeedMissingTypeGraceHours': 'default',
       },
     })
     expect(r.success).toBe(true)
@@ -123,6 +148,9 @@ describe('platformSettingsMetaPayloadSchema', () => {
         maxRetries: 5,
         rateLimitMaxRetries: 12,
         autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',
@@ -130,6 +158,8 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.maxRetries': 'default',
         'suno.rateLimitMaxRetries': 'default',
         'suno.autoSyncIntervalMinutes': 'default',
+        'suno.scheduledHarvestMaxConcurrent': 'default',
+        'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
       },
     })
     expect(r.success).toBe(false)

@@ -7,6 +7,8 @@ import { createOrgRelationshipController } from '../controllers/orgRelationshipC
 import { createOrgNetworkController } from '../controllers/orgNetworkController'
 import { createOrgFeatureAccessController } from '../controllers/orgFeatureAccessController'
 import { requireOperator } from '../services/authz/operatorAccess'
+import { requirePhiAccess } from '../services/authz/withinOrg'
+import { createOrgLocationEhrController } from '../controllers/orgLocationEhrController'
 import { buildAuthDomainControllerDeps, type MountAuthDomainRoutesDeps } from './authDomains'
 
 /**
@@ -23,6 +25,17 @@ export function createOrgsRouter(
   const netC = createOrgNetworkController(dataSource)
   const fac = createOrgFeatureAccessController(dataSource)
   const operator = requireOperator()
+  const locEhrC = createOrgLocationEhrController(dataSource)
+  const phi = requirePhiAccess()
+  r.get('/:slug/location-ehr-links', operator, locEhrC.listLinks)
+  r.post('/:slug/locations/:locationSlug/ehr-links', operator, locEhrC.attach)
+  r.patch(
+    '/:slug/locations/:locationSlug/ehr-links/:linkSlug/cdr-primary',
+    operator,
+    locEhrC.setCdrPrimary,
+  )
+  r.get('/:slug/locations/merges/:runSlug', operator, phi, locEhrC.getMerge)
+  r.post('/:slug/locations/:sourceSlug/merge', operator, phi, locEhrC.merge)
   if (hasAuthDomains) {
     const adC = createAuthDomainController(
       buildAuthDomainControllerDeps(d as MountAuthDomainRoutesDeps),
@@ -33,8 +46,11 @@ export function createOrgsRouter(
     r.get('/:slug/ehr-connection', operator, ehrC.get)
     r.put('/:slug/ehr-connection', operator, ehrC.put)
     r.patch('/:slug/ehr-connection/auto-sync', operator, ehrC.patchAutoSync)
+    r.patch('/:slug/ehr-connection/full-resync', operator, ehrC.patchPendingFullResync)
+    r.patch('/:slug/ehr-connection/pending-file-import', operator, ehrC.patchPendingFileImport)
     r.delete('/:slug/ehr-connection', operator, ehrC.remove)
     r.post('/:slug/ehr-connection/test', operator, ehrC.test)
+    r.post('/:slug/ehr-connection/hydrate-metadata', operator, ehrC.hydrateMetadata)
     r.post('/:slug/ehr-connection/sync', operator, ehrC.sync)
     r.post('/:slug/ehr-connection/sync-appointments', operator, ehrC.syncAppointments)
     r.post('/:slug/ehr-connection/sync-clinical-measures', operator, ehrC.syncClinicalMeasures)

@@ -15,6 +15,7 @@ import {
 import { Location } from '../entities/Location'
 import { OperatingUnit } from '../entities/OperatingUnit'
 import { Org } from '../entities/Org'
+import { OrgEhrConnection } from '../entities/OrgEhrConnection'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -33,6 +34,12 @@ import {
   checkSupportServiceClinicalBa,
 } from '../services/featureAccess/supportServiceClinicalBa'
 import { replaceOrgFeatureGrants } from '../services/featureAccess/materializeOrgFeatureGrants'
+import {
+  EHR_PRACTICE_CLAIM_DETAIL,
+  EHR_PRACTICE_CLAIM_TITLE,
+  findConflictingEhrPracticeClaim,
+  isEhrPracticeClaimDuplicateKey,
+} from '../services/orgs/ehrPracticeClaim'
 
 const AUD_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
@@ -242,6 +249,17 @@ export function createOrgController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ehrCheck.message)
         return
       }
+      const claimTaken = await findConflictingEhrPracticeClaim(repo, ehrSystem, ehrPracticeId)
+      if (claimTaken != null) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          EHR_PRACTICE_CLAIM_TITLE,
+          EHR_PRACTICE_CLAIM_DETAIL,
+        )
+        return
+      }
       const networkTypeCode = ORG_TYPE_BY_KEY.get('network')!.code
       const isPracticeGroup =
         parsed.value.type === networkTypeCode ? (parsed.value.isPracticeGroup ?? false) : false
@@ -260,6 +278,16 @@ export function createOrgController(dataSource: DataSource): {
       try {
         await repo.save(o)
       } catch (e) {
+        if (isEhrPracticeClaimDuplicateKey(e)) {
+          sendProblem(
+            res,
+            409,
+            PROBLEM_TYPES.conflict,
+            EHR_PRACTICE_CLAIM_TITLE,
+            EHR_PRACTICE_CLAIM_DETAIL,
+          )
+          return
+        }
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
             res,
@@ -443,6 +471,24 @@ export function createOrgController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', ehrCheck.message)
         return
       }
+      const claimTaken = await findConflictingEhrPracticeClaim(
+        repo,
+        nextEhrSystem,
+        nextEhrPracticeId,
+        o.id,
+      )
+      if (claimTaken != null) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          EHR_PRACTICE_CLAIM_TITLE,
+          EHR_PRACTICE_CLAIM_DETAIL,
+        )
+        return
+      }
+      const ehrBindingChanged =
+        o.ehrSystem !== nextEhrSystem || o.ehrPracticeId !== nextEhrPracticeId
       o.ehrSystem = nextEhrSystem
       o.ehrPracticeId = nextEhrPracticeId
 
@@ -463,6 +509,12 @@ export function createOrgController(dataSource: DataSource): {
       try {
         await dataSource.transaction(async (manager) => {
           await manager.getRepository(Org).save(o)
+          if (ehrBindingChanged) {
+            await manager.getRepository(OrgEhrConnection).update(
+              { orgId: o.id },
+              { lastTestAt: null, lastTestStatus: null, lastTestError: null },
+            )
+          }
           if (enablingPracticeGroup) {
             const result = await manager
               .getRepository(UserOrgMembership)
@@ -477,6 +529,16 @@ export function createOrgController(dataSource: DataSource): {
           }
         })
       } catch (e) {
+        if (isEhrPracticeClaimDuplicateKey(e)) {
+          sendProblem(
+            res,
+            409,
+            PROBLEM_TYPES.conflict,
+            EHR_PRACTICE_CLAIM_TITLE,
+            EHR_PRACTICE_CLAIM_DETAIL,
+          )
+          return
+        }
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
             res,

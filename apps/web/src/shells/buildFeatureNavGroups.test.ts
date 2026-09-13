@@ -80,9 +80,9 @@ describe('buildFeatureNavGroups', () => {
       features: { features: ['vcp.calculator', 'vcp.planner'] },
     })
     const financial = groups.find((g) => g.label === 'Financial')
-    const vcp = financial?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'VCP Planner', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/planner', '/vcp/plans'])
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(financial?.items.every((i) => i.items == null)).toBe(true)
   })
 
   it('emits primary Calculator link for platform staff when only calculator is enabled', () => {
@@ -92,9 +92,31 @@ describe('buildFeatureNavGroups', () => {
       features: { features: ['vcp.calculator'] },
     })
     const financial = groups.find((g) => g.label === 'Financial')
-    const vcp = financial?.items.find((i) => i.title === 'VCP')
-    expect(vcp?.items?.map((s) => s.title)).toEqual(['VCP Calculator', 'Plans'])
-    expect(vcp?.items?.map((s) => s.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+  })
+
+  it('emits flat VCP links for operator when calculator is enabled', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: { features: ['vcp.calculator'] },
+    })
+    const financial = groups.find((g) => g.label === 'Financial')
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+  })
+
+  it('omits standalone Plans for operator when org-detail already has them', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'operator',
+      principal: principal({ homeIsAdmin: true }),
+      features: { features: ['vcp.calculator'] },
+      omitStandaloneVcpPlans: true,
+    })
+    const financial = groups.find((g) => g.label === 'Financial')
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator'])
+    expect(financial?.items[0]?.items).toBeUndefined()
   })
 
   it('omits operator-only sections on practice shell', () => {
@@ -205,7 +227,7 @@ describe('buildFeatureNavGroups', () => {
     const titles = groups.flatMap((g) => g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]))
     expect(titles).toContain('VCP Calculator')
     expect(titles).not.toContain('VCP Planner')
-    expect(titles).toContain('Plans')
+    expect(titles).toContain('VCP Plans')
     expect(titles).not.toContain('Users')
     expect(titles).not.toContain('Locations')
     expect(titles).toContain('Clinical Data Review')

@@ -13,9 +13,14 @@ export const cdrPatientListItemSchema = z.object({
   deactivatedAt: nullableString,
 })
 
-export const cdrPatientListResponseSchema = z.object({
+export const offsetPageMetaSchema = z.object({
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+})
+
+export const cdrPatientListResponseSchema = offsetPageMetaSchema.extend({
   items: z.array(cdrPatientListItemSchema),
-  nextCursor: z.string().nullable(),
 })
 
 /** Patient detail is large; validate envelope fields and keep nested arrays opaque. */
@@ -23,11 +28,7 @@ export const cdrPatientDetailResponseSchema = z
   .object({
     patient: z.object({ slug: z.string() }).passthrough(),
     policies: z.array(z.unknown()),
-    visits: z.array(z.unknown()),
     measures: z.array(z.unknown()),
-    devices: z.array(z.unknown()),
-    invoices: z.array(z.unknown()),
-    payments: z.array(z.unknown()),
     rawPayloadAccess: z.enum(['granted', 'denied']),
   })
   .passthrough()
@@ -47,9 +48,38 @@ export const cdrInvoiceListItemSchema = z
   })
   .passthrough()
 
-export const cdrInvoiceListResponseSchema = z.object({
+export const cdrInvoiceListResponseSchema = offsetPageMetaSchema.extend({
   items: z.array(cdrInvoiceListItemSchema),
-  nextCursor: z.string().nullable(),
+})
+
+export const cdrLineItemListItemSchema = z
+  .object({
+    slug: z.string(),
+    patient: z.object({ slug: z.string() }).passthrough(),
+  })
+  .passthrough()
+
+export const cdrLineItemListResponseSchema = offsetPageMetaSchema.extend({
+  items: z.array(cdrLineItemListItemSchema),
+})
+
+export const cdrPatientVisitListResponseSchema = offsetPageMetaSchema.extend({
+  items: z.array(z.object({ slug: z.string() }).passthrough()),
+})
+
+export const cdrVisitListItemSchema = z
+  .object({
+    slug: z.string(),
+    patient: z.object({ slug: z.string() }).passthrough(),
+  })
+  .passthrough()
+
+export const cdrVisitListResponseSchema = offsetPageMetaSchema.extend({
+  items: z.array(cdrVisitListItemSchema),
+})
+
+export const cdrPatientDeviceListResponseSchema = offsetPageMetaSchema.extend({
+  items: z.array(z.object({ slug: z.string() }).passthrough()),
 })
 
 export const cdrInvoiceDetailResponseSchema = z
@@ -67,9 +97,8 @@ export const cdrPaymentListItemSchema = z
   })
   .passthrough()
 
-export const cdrPaymentListResponseSchema = z.object({
+export const cdrPaymentListResponseSchema = offsetPageMetaSchema.extend({
   items: z.array(cdrPaymentListItemSchema),
-  nextCursor: z.string().nullable(),
 })
 
 export const cdrPaymentDetailResponseSchema = z

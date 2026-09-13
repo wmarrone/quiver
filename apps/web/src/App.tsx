@@ -12,6 +12,7 @@ import AdminOrgNetworkPanelRoute from '@/routes/admin/orgs/[slug]/network'
 import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships'
 import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
 import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
+import AdminOrgEhrListsRoute from '@/routes/admin/orgs/[slug]/ehr-lists'
 import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
 import AdminOrgCohortCacheRoute from '@/routes/admin/orgs/[slug]/cohort-cache'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
@@ -24,12 +25,14 @@ import AdminOrgLocationTagsRoute from '@/routes/admin/orgs/[slug]/location-tags'
 import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-tags/[tagSlug]'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
+import AdminClinicalReviewAppointmentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/appointments'
 import AdminClinicalReviewInvoicesRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices'
 import AdminClinicalReviewInvoiceDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices/[invoiceSlug]'
 import AdminClinicalReviewLineItemsRoute from '@/routes/admin/orgs/[slug]/clinical-review/line-items'
 import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOutlet'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
+import ClinicalReviewAppointmentsRoute from '@/routes/clinical-review/appointments'
 import ClinicalReviewInvoicesRoute from '@/routes/clinical-review/invoices'
 import ClinicalReviewInvoiceDetailRoute from '@/routes/clinical-review/invoices/[invoiceSlug]'
 import ClinicalReviewLineItemsRoute from '@/routes/clinical-review/line-items'
@@ -43,6 +46,7 @@ import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
+import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
@@ -253,6 +257,7 @@ export default function App() {
                   <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                     <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
                       <Route index element={<ClinicalReviewRoute />} />
+                      <Route path="appointments" element={<ClinicalReviewAppointmentsRoute />} />
                       <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
                       <Route
                         path="invoices/:invoiceSlug"
@@ -284,6 +289,7 @@ export default function App() {
                     <Route path="relationships" element={<AdminOrgRelationshipsRoute />} />
                     <Route path="auth-domains" element={<AdminOrgAuthDomainsRoute />} />
                     <Route path="ehr" element={<AdminOrgEhrRoute />} />
+                    <Route path="ehr-lists" element={<AdminOrgEhrListsRoute />} />
                     <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />
                     <Route path="cohort-cache" element={<AdminOrgCohortCacheRoute />} />
                     <Route element={<RequireFeatureLayout feature="org-admin.users.manage" />}>
@@ -322,18 +328,28 @@ export default function App() {
                       <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                         <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
                           <Route index element={<AdminClinicalReviewRoute />} />
+                          <Route
+                            path="appointments"
+                            element={<AdminClinicalReviewAppointmentsRoute />}
+                          />
                           <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
                           <Route
                             path="invoices/:invoiceSlug"
                             element={<AdminClinicalReviewInvoiceDetailRoute />}
                           />
-                          <Route path="line-items" element={<AdminClinicalReviewLineItemsRoute />} />
+                          <Route
+                            path="line-items"
+                            element={<AdminClinicalReviewLineItemsRoute />}
+                          />
                           <Route path="payments" element={<AdminClinicalReviewPaymentsRoute />} />
                           <Route
                             path="payments/:paymentSlug"
                             element={<AdminClinicalReviewPaymentDetailRoute />}
                           />
-                          <Route path=":patientSlug" element={<AdminClinicalReviewPatientRoute />} />
+                          <Route
+                            path=":patientSlug"
+                            element={<AdminClinicalReviewPatientRoute />}
+                          />
                         </Route>
                       </Route>
                       <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
@@ -356,6 +372,7 @@ export default function App() {
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                   <Route path="platform-settings" element={<AdminPlatformSettingsRoute />} />
+                  <Route path="suno-inbound" element={<AdminSunoInboundRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
                   <Route element={<RequirePhiAccess />}>

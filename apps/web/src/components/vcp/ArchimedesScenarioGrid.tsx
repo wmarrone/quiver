@@ -36,6 +36,7 @@ import {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_LEVER_ROWS,
   ARCHIMEDES_TPA_LEVER_KEYS,
+  ARCHIMEDES_USED_HOURS_DEFINITION,
 } from '@quiver/types'
 import { CopyIcon, PencilIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
 import {
@@ -148,6 +149,8 @@ export type ArchimedesScenarioGridProps = {
   headerRef?: Ref<HTMLDivElement>
   /** Extra controls rendered before the "Scenario inputs" heading. */
   headerActions?: ReactNode
+  /** Help control rendered after the "Scenario inputs" heading. */
+  titleHelp?: ReactNode
   /** Planner actuals — enables trend chart buttons on lever column headers. */
   actuals?: VcpPlannerActualsResponse | null
   onTrendOpen?: (key: ArchimedesTrendMetricKey) => void
@@ -195,12 +198,7 @@ function LeverCell({
       ? ARCHIMEDES_LEVER_DEFINITION_BY_KEY[col.key]
       : {
           key: 'usedHours' as const,
-          label: 'Provider hours used',
-          unit: 'hrs / month',
-          min: 0,
-          max: 400,
-          step: 1,
-          help: 'Provider hours currently used for patient care each month.',
+          ...ARCHIMEDES_USED_HOURS_DEFINITION,
         }
   const editKey: LeverEditKey = col.kind === 'lever' ? col.key : 'usedHours'
   const effectiveMax = max ?? def.max
@@ -233,36 +231,26 @@ function LeverCell({
   return (
     <TableCell size="compact" edge={edge}>
       <div className="flex items-center gap-0.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Input
-              type="number"
-              className={cn(
-                'h-7 w-[4.75rem] px-1.5 text-right text-xs tabular-nums',
-                changed && 'border-2',
-              )}
-              style={accentStyle}
-              value={cellNumber(value, def.step)}
-              min={def.min}
-              max={effectiveMax}
-              step={def.step}
-              aria-label={`${def.label} for ${rowName}`}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => {
-                const next = e.target.valueAsNumber
-                if (Number.isNaN(next)) return
-                const clamped = Math.min(effectiveMax, Math.max(def.min, next))
-                onEditValue(targetId, editKey, clamped)
-              }}
-            />
-          </TooltipTrigger>
-          <TooltipContent side="top" className="max-w-xs">
-            <p className="font-medium">
-              {def.label} <span className="text-muted-foreground font-normal">({def.unit})</span>
-            </p>
-            <p className="text-muted-foreground mt-1 text-xs">{def.help}</p>
-          </TooltipContent>
-        </Tooltip>
+        <Input
+          type="number"
+          className={cn(
+            'h-7 w-[4.75rem] px-1.5 text-right text-xs tabular-nums',
+            changed && 'border-2',
+          )}
+          style={accentStyle}
+          value={cellNumber(value, def.step)}
+          min={def.min}
+          max={effectiveMax}
+          step={def.step}
+          aria-label={`${def.label} for ${rowName}`}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const next = e.target.valueAsNumber
+            if (Number.isNaN(next)) return
+            const clamped = Math.min(effectiveMax, Math.max(def.min, next))
+            onEditValue(targetId, editKey, clamped)
+          }}
+        />
         {changed && onReset != null ? (
           <Button
             type="button"
@@ -303,6 +291,7 @@ export function ArchimedesScenarioGrid({
   maxUtilizationInputs = null,
   headerRef,
   headerActions,
+  titleHelp,
   actuals = null,
   onTrendOpen,
 }: ArchimedesScenarioGridProps) {
@@ -358,6 +347,7 @@ export function ArchimedesScenarioGrid({
         <div className="flex min-w-0 items-center gap-1.5">
           {headerActions}
           <h3 className="text-base font-semibold tracking-tight sm:text-lg">Scenario inputs</h3>
+          {titleHelp}
         </div>
         <div className="flex items-center gap-2">
           {simFetching ? <Spinner className="text-muted-foreground size-4" /> : null}

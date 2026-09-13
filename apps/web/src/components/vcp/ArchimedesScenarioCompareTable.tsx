@@ -18,6 +18,7 @@ import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
   ArchimedesInputs,
+  ArchimedesPlannerSimulateResponse,
   ArchimedesScenarioInput,
   ArchimedesSimResult,
   ArchimedesSimulateResponse,
@@ -26,7 +27,7 @@ import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import { useMemo, type CSSProperties, type ReactNode } from 'react'
 
 export type ArchimedesScenarioCompareTableProps = {
-  data: ArchimedesSimulateResponse
+  data: ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
   base: ArchimedesInputs
   scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
@@ -242,12 +243,16 @@ export function ArchimedesScenarioCompareTable({
   const spans = useMemo(() => groupSpans(columns, colGroupKey), [columns])
   const groupedColumns = useMemo(() => columns.filter((c) => c.group != null), [columns])
 
-  const maxInputs: ArchimedesInputs = {
-    ...base,
-    availNew: data.maxUtilization.availNewResolved,
-    tpaNew: data.maxUtilization.tpaNewResolved,
-    usedHours: data.maxUtilization.usedHoursResolved,
-  }
+  const maxUtil = data.maxUtilization
+  const maxInputs: ArchimedesInputs | null =
+    maxUtil == null
+      ? null
+      : {
+          ...base,
+          availNew: maxUtil.availNewResolved,
+          tpaNew: maxUtil.tpaNewResolved,
+          usedHours: maxUtil.usedHoursResolved,
+        }
 
   const rows: CompareRow[] = []
   rows.push({
@@ -258,12 +263,12 @@ export function ArchimedesScenarioCompareTable({
     inputs: base,
     isBaselineDelta: true,
   })
-  if (mode === 'planner') {
+  if (mode === 'planner' && maxUtil != null && maxInputs != null) {
     rows.push({
       id: 'max',
       name: 'Max Utilization',
       swatchClass: 'bg-forest-600',
-      sim: data.maxUtilization,
+      sim: maxUtil,
       inputs: maxInputs,
       isBaselineDelta: false,
     })

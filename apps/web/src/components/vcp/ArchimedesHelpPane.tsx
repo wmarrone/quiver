@@ -1,0 +1,140 @@
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@quiver/core-ui/components/ui/sheet'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
+import { cn } from '@quiver/core-ui/lib/utils'
+import {
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  ARCHIMEDES_LEVER_GROUPS,
+  ARCHIMEDES_USED_HOURS_DEFINITION,
+} from '@quiver/types'
+import { CircleHelp } from 'lucide-react'
+
+export const ARCHIMEDES_HELP_TITLE = 'Inputs and how the engine works'
+
+export function ArchimedesHelpToggle({
+  pressed,
+  onClick,
+  className,
+}: {
+  pressed: boolean
+  onClick: () => void
+  className?: string
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          className={cn('text-muted-foreground shrink-0', className)}
+          onClick={onClick}
+          aria-label={ARCHIMEDES_HELP_TITLE}
+          aria-pressed={pressed}
+        >
+          <CircleHelp className="size-4" aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{ARCHIMEDES_HELP_TITLE}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function preventDismiss(event: { preventDefault: () => void }) {
+  event.preventDefault()
+}
+
+export function ArchimedesHelpPane({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  return (
+    <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        overlay={false}
+        side="right"
+        data-archimedes-help-pane=""
+        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 data-[side=right]:sm:max-w-xl"
+        onInteractOutside={preventDismiss}
+        onPointerDownOutside={preventDismiss}
+      >
+        <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pr-14 pt-6">
+          <SheetTitle>{ARCHIMEDES_HELP_TITLE}</SheetTitle>
+          <SheetDescription>
+            How VCP projections turn clinic inputs into monthly results, and what each input means.
+          </SheetDescription>
+        </SheetHeader>
+        <div className="text-muted-foreground min-h-0 flex-1 overflow-y-auto px-6 py-4 text-sm">
+          <div className="flex flex-col gap-6">
+            <section className="flex flex-col gap-2.5">
+              <h3 className="text-foreground text-sm font-semibold tracking-tight">
+                How the engine works
+              </h3>
+              <p>
+                <span className="text-foreground font-medium">Monthly engine.</span> Inputs are
+                normalized to months. Annual figures convert (existing-patient time ÷12, annual
+                decline → monthly equivalent); repurchase is already monthly.
+              </p>
+              <p>
+                <span className="text-foreground font-medium">Capacity is the constraint.</span>{' '}
+                Each month, provider minutes are allocated in order: existing-patient maintenance,
+                repurchase fittings, then new-patient acquisition. Surplus demand shows up as wasted
+                opportunities when the schedule is full.
+              </p>
+              <p>
+                <span className="text-foreground font-medium">Revenue &amp; payer mix.</span>{' '}
+                Private-pay and TPA opportunities are separate counts. Private buyers earn ATP; TPA
+                fittings earn the fitting fee plus add-ons. Both draw on the same capacity.
+              </p>
+              <p>
+                <span className="text-foreground font-medium">Database dynamics.</span> Each month
+                the active database loses patients to decline and gains new buyers, so a growing
+                database tightens capacity for new acquisition over time.
+              </p>
+            </section>
+
+            {ARCHIMEDES_LEVER_GROUPS.map((group) => {
+              const items = ARCHIMEDES_LEVER_DEFINITIONS.filter((d) => d.group === group)
+              return (
+                <section key={group} className="flex flex-col gap-3">
+                  <h3 className="text-foreground text-sm font-semibold tracking-tight">{group}</h3>
+                  {items.map((item) => (
+                    <div key={item.key} className="flex flex-col gap-0.5">
+                      <div className="text-foreground text-sm font-medium">
+                        {item.label}{' '}
+                        <span className="text-muted-foreground font-normal">({item.unit})</span>
+                      </div>
+                      <p className="text-xs leading-relaxed">{item.help}</p>
+                    </div>
+                  ))}
+                  {group === 'Capacity' ? (
+                    <div className="flex flex-col gap-0.5">
+                      <div className="text-foreground text-sm font-medium">
+                        {ARCHIMEDES_USED_HOURS_DEFINITION.label}{' '}
+                        <span className="text-muted-foreground font-normal">
+                          ({ARCHIMEDES_USED_HOURS_DEFINITION.unit})
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed">
+                        {ARCHIMEDES_USED_HOURS_DEFINITION.help}
+                      </p>
+                    </div>
+                  ) : null}
+                </section>
+              )
+            })}
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}

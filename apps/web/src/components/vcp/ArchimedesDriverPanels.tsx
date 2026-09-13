@@ -9,6 +9,7 @@ import { ScenarioMetricRow, bestIds } from '@/components/vcp/archimedesScenarioM
 import { relativeChange } from '@/lib/format'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
+  ArchimedesPlannerSimulateResponse,
   ArchimedesScenarioInput,
   ArchimedesSimResult,
   ArchimedesSimulateResponse,
@@ -77,7 +78,7 @@ function haidEndAnnual(sim: ArchimedesSimResult): number {
 }
 
 export type ArchimedesDriverPanelsProps = {
-  data: ArchimedesSimulateResponse
+  data: ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
   scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
   mode?: 'calculator' | 'planner'
@@ -106,7 +107,7 @@ export function ArchimedesDriverPanels({
       isBaseline: true,
     },
   ]
-  if (mode === 'planner') {
+  if (mode === 'planner' && data.maxUtilization != null) {
     entries.push({
       id: 'max',
       name: 'Max Utilization',

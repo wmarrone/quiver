@@ -187,7 +187,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'cdr.clinical-review.read',
     label: 'Clinical Data Review',
-    description: 'Search and review patients synced from the connected EHR.',
+    description: 'Search and review patients and appointments synced from the connected EHR.',
     navSection: 'clinical-data',
   },
   {
@@ -200,7 +200,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'vcp.planner',
     label: 'VCP Planner',
-    description: 'Org-scoped Value Creation Plan with hydrated actuals from billing data.',
+    description:
+      'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
     navSection: 'vcp',
   },
   {

@@ -1,23 +1,43 @@
 import {
   cdrInvoiceDetailResponseSchema,
   cdrInvoiceListResponseSchema,
+  cdrLineItemListResponseSchema,
   cdrPatientDetailResponseSchema,
+  cdrPatientDeviceListResponseSchema,
   cdrPatientListResponseSchema,
+  cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  cdrVisitListResponseSchema,
   type CdrAppointmentTypeMappingListResponse,
   type CdrAppointmentTypeMappingRow,
   type CdrClinicalMeasuresSyncRunResponse,
+  type CdrDeviceListSortKey,
+  type CdrEhrListsResponse,
+  type CdrInboundDropsResponse,
+  type CdrInboundInboxResponse,
+  type PutSageExportAllowlistRequest,
+  type SageExportAllowlistResponse,
+  type SageExportPublishListResponse,
   type CdrEhrUserResponse,
   type CdrFeeMappingListResponse,
   type CdrFeeMappingRow,
   type CdrInvoiceDetailResponse,
   type CdrInvoiceListResponse,
+  type CdrInvoiceListSortKey,
   type CdrLineItemListResponse,
+  type CdrLineItemListSortKey,
+  type CdrPatientDeviceListResponse,
+  type CdrPatientListSortKey,
+  type CdrPatientVisitListResponse,
   type CdrPaymentDetailResponse,
   type CdrPaymentListResponse,
+  type CdrPaymentListSortKey,
   type CdrPatientDetailResponse,
   type CdrPatientListResponse,
+  type CdrVisitListResponse,
+  type CdrVisitListSortKey,
+  type ListSortOrder,
   type OrgEhrConnectionSyncResponse,
   type PatchCdrAppointmentTypeMappingRequest,
   type PatchCdrEhrUserRequest,
@@ -26,10 +46,16 @@ import {
 import type { ApiRequester } from './client.js'
 import { parseWithSchema } from './parseResponse.js'
 
-export type CdrPatientsListQuery = {
-  q?: string
+type OffsetListQuery = {
+  page?: number
   limit?: number
-  cursor?: string
+  sort?: string
+  order?: ListSortOrder
+}
+
+export type CdrPatientsListQuery = OffsetListQuery & {
+  q?: string
+  sort?: CdrPatientListSortKey
   includeDeactivated?: boolean
   /** When true, only patients with at least one active insurance policy row. */
   hasInsurancePolicy?: boolean
@@ -37,39 +63,56 @@ export type CdrPatientsListQuery = {
   hasRemsMeasures?: boolean
 }
 
-export type CdrInvoicesListQuery = {
+export type CdrInvoicesListQuery = OffsetListQuery & {
   q?: string
+  sort?: CdrInvoiceListSortKey
   patientSlug?: string
   locationSlug?: string
   staffSlug?: string
-  limit?: number
-  cursor?: string
   includeDeactivated?: boolean
 }
 
-export type CdrLineItemsListQuery = {
+export type CdrLineItemsListQuery = OffsetListQuery & {
   q?: string
+  sort?: CdrLineItemListSortKey
   patientSlug?: string
   invoiceSlug?: string
   lineItemSlug?: string
   locationSlug?: string
   staffSlug?: string
-  limit?: number
-  cursor?: string
   includeDeactivated?: boolean
 }
 
-export type CdrPaymentsListQuery = {
+export type CdrPaymentsListQuery = OffsetListQuery & {
   q?: string
+  sort?: CdrPaymentListSortKey
   patientSlug?: string
   invoiceSlug?: string
   lineItemSlug?: string
   locationSlug?: string
   staffSlug?: string
   transactionType?: string
-  limit?: number
-  cursor?: string
   includeDeactivated?: boolean
+}
+
+export type CdrVisitsListQuery = OffsetListQuery & {
+  q?: string
+  sort?: CdrVisitListSortKey
+  patientSlug?: string
+  locationSlug?: string
+  staffSlug?: string
+  status?: string
+  scheduledFrom?: string
+  scheduledTo?: string
+  includeDeactivated?: boolean
+}
+
+export type CdrPatientVisitsListQuery = OffsetListQuery & {
+  sort?: CdrVisitListSortKey
+}
+
+export type CdrPatientDevicesListQuery = OffsetListQuery & {
+  sort?: CdrDeviceListSortKey
 }
 
 export type CdrEhrUsersListQuery = {
@@ -90,8 +133,10 @@ function listQueryParams(
     ...(query.patientSlug != null ? { patientSlug: query.patientSlug } : {}),
     ...(query.locationSlug != null ? { locationSlug: query.locationSlug } : {}),
     ...(query.staffSlug != null ? { staffSlug: query.staffSlug } : {}),
+    ...(query.page != null ? { page: query.page } : {}),
     ...(query.limit != null ? { limit: query.limit } : {}),
-    ...(query.cursor != null ? { cursor: query.cursor } : {}),
+    ...(query.sort != null ? { sort: query.sort } : {}),
+    ...(query.order != null ? { order: query.order } : {}),
     ...(query.includeDeactivated != null ? { includeDeactivated: query.includeDeactivated } : {}),
     ...('invoiceSlug' in query && query.invoiceSlug != null
       ? { invoiceSlug: query.invoiceSlug }
@@ -108,6 +153,17 @@ function listQueryParams(
 export type CdrApi = {
   listPatients(query?: CdrPatientsListQuery, xOrgContext?: string): Promise<CdrPatientListResponse>
   getPatient(slug: string, xOrgContext?: string): Promise<CdrPatientDetailResponse>
+  listVisits(query?: CdrVisitsListQuery, xOrgContext?: string): Promise<CdrVisitListResponse>
+  listPatientVisits(
+    slug: string,
+    query?: CdrPatientVisitsListQuery,
+    xOrgContext?: string,
+  ): Promise<CdrPatientVisitListResponse>
+  listPatientDevices(
+    slug: string,
+    query?: CdrPatientDevicesListQuery,
+    xOrgContext?: string,
+  ): Promise<CdrPatientDeviceListResponse>
   listInvoices(query?: CdrInvoicesListQuery, xOrgContext?: string): Promise<CdrInvoiceListResponse>
   getInvoice(slug: string, xOrgContext?: string): Promise<CdrInvoiceDetailResponse>
   listLineItems(
@@ -133,6 +189,12 @@ export type CdrApi = {
   listFeeMappings(xOrgContext?: string): Promise<CdrFeeMappingListResponse>
   putFeeMapping(body: PutCdrFeeMappingRequest, xOrgContext?: string): Promise<CdrFeeMappingRow>
   listEhrUsers(query?: CdrEhrUsersListQuery, xOrgContext?: string): Promise<CdrEhrUserResponse[]>
+  listEhrLists(xOrgContext?: string): Promise<CdrEhrListsResponse>
+  listInboundDrops(): Promise<CdrInboundDropsResponse>
+  listInboundInbox(): Promise<CdrInboundInboxResponse>
+  listSageExportAllowlist(): Promise<SageExportAllowlistResponse>
+  putSageExportAllowlist(body: PutSageExportAllowlistRequest): Promise<SageExportAllowlistResponse>
+  listSageExportPublishes(): Promise<SageExportPublishListResponse>
   patchEhrUser(
     slug: string,
     body: PatchCdrEhrUserRequest,
@@ -147,8 +209,10 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         ...ctx(xOrgContext),
         query: {
           ...(query?.q != null ? { q: query.q } : {}),
+          ...(query?.page != null ? { page: query.page } : {}),
           ...(query?.limit != null ? { limit: query.limit } : {}),
-          ...(query?.cursor != null ? { cursor: query.cursor } : {}),
+          ...(query?.sort != null ? { sort: query.sort } : {}),
+          ...(query?.order != null ? { order: query.order } : {}),
           ...(query?.includeDeactivated != null
             ? { includeDeactivated: query.includeDeactivated }
             : {}),
@@ -174,6 +238,72 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         'CdrPatientDetailResponse',
       ) as CdrPatientDetailResponse
     },
+    async listVisits(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/visits', {
+        ...ctx(xOrgContext),
+        query: {
+          ...(query?.q != null ? { q: query.q } : {}),
+          ...(query?.patientSlug != null ? { patientSlug: query.patientSlug } : {}),
+          ...(query?.locationSlug != null ? { locationSlug: query.locationSlug } : {}),
+          ...(query?.staffSlug != null ? { staffSlug: query.staffSlug } : {}),
+          ...(query?.status != null ? { status: query.status } : {}),
+          ...(query?.scheduledFrom != null ? { scheduledFrom: query.scheduledFrom } : {}),
+          ...(query?.scheduledTo != null ? { scheduledTo: query.scheduledTo } : {}),
+          ...(query?.page != null ? { page: query.page } : {}),
+          ...(query?.limit != null ? { limit: query.limit } : {}),
+          ...(query?.sort != null ? { sort: query.sort } : {}),
+          ...(query?.order != null ? { order: query.order } : {}),
+          ...(query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : {}),
+        },
+      })
+      return parseWithSchema(
+        cdrVisitListResponseSchema,
+        raw,
+        'CdrVisitListResponse',
+      ) as CdrVisitListResponse
+    },
+    async listPatientVisits(slug, query, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/patients/${encodeURIComponent(slug)}/visits`,
+        {
+          ...ctx(xOrgContext),
+          query: {
+            ...(query?.page != null ? { page: query.page } : {}),
+            ...(query?.limit != null ? { limit: query.limit } : {}),
+            ...(query?.sort != null ? { sort: query.sort } : {}),
+            ...(query?.order != null ? { order: query.order } : {}),
+          },
+        },
+      )
+      return parseWithSchema(
+        cdrPatientVisitListResponseSchema,
+        raw,
+        'CdrPatientVisitListResponse',
+      ) as CdrPatientVisitListResponse
+    },
+    async listPatientDevices(slug, query, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/patients/${encodeURIComponent(slug)}/devices`,
+        {
+          ...ctx(xOrgContext),
+          query: {
+            ...(query?.page != null ? { page: query.page } : {}),
+            ...(query?.limit != null ? { limit: query.limit } : {}),
+            ...(query?.sort != null ? { sort: query.sort } : {}),
+            ...(query?.order != null ? { order: query.order } : {}),
+          },
+        },
+      )
+      return parseWithSchema(
+        cdrPatientDeviceListResponseSchema,
+        raw,
+        'CdrPatientDeviceListResponse',
+      ) as CdrPatientDeviceListResponse
+    },
     async listInvoices(query, xOrgContext) {
       const raw = await client.request<unknown>('GET', '/api/cdr/invoices', {
         ...ctx(xOrgContext),
@@ -197,11 +327,16 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         'CdrInvoiceDetailResponse',
       ) as CdrInvoiceDetailResponse
     },
-    listLineItems(query, xOrgContext) {
-      return client.request<CdrLineItemListResponse>('GET', '/api/cdr/line-items', {
+    async listLineItems(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/line-items', {
         ...ctx(xOrgContext),
         query: listQueryParams(query),
       })
+      return parseWithSchema(
+        cdrLineItemListResponseSchema,
+        raw,
+        'CdrLineItemListResponse',
+      ) as CdrLineItemListResponse
     },
     async listPayments(query, xOrgContext) {
       const raw = await client.request<unknown>('GET', '/api/cdr/payments', {
@@ -277,6 +412,26 @@ export function createCdrApi(client: ApiRequester): CdrApi {
           ...(query?.isProvider != null ? { isProvider: query.isProvider } : {}),
         },
       })
+    },
+    listEhrLists(xOrgContext) {
+      return client.request<CdrEhrListsResponse>('GET', '/api/cdr/ehr-lists', ctx(xOrgContext))
+    },
+    listInboundDrops() {
+      return client.request<CdrInboundDropsResponse>('GET', '/api/cdr/inbound-drops')
+    },
+    listInboundInbox() {
+      return client.request<CdrInboundInboxResponse>('GET', '/api/cdr/inbound-inbox')
+    },
+    listSageExportAllowlist() {
+      return client.request<SageExportAllowlistResponse>('GET', '/api/cdr/sage-export-allowlist')
+    },
+    putSageExportAllowlist(body) {
+      return client.request<SageExportAllowlistResponse>('PUT', '/api/cdr/sage-export-allowlist', {
+        body,
+      })
+    },
+    listSageExportPublishes() {
+      return client.request<SageExportPublishListResponse>('GET', '/api/cdr/sage-export-publishes')
     },
     patchEhrUser(slug, body, xOrgContext) {
       return client.request<CdrEhrUserResponse>(

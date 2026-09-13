@@ -6,12 +6,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
 /** Fetch org planner actuals (including monthly series) for Archimedes Planner. */
-export function useArchimedesPlannerActuals(horizon: VcpActualsHorizon) {
+export function useArchimedesPlannerActuals(horizon: VcpActualsHorizon, enabled = true) {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const { xOrgContext } = useOrgContext()
 
   useEffect(() => {
+    if (!enabled) return
     for (const other of VCP_ACTUALS_HORIZONS) {
       if (other === horizon) continue
       void queryClient.prefetchQuery({
@@ -24,7 +25,7 @@ export function useArchimedesPlannerActuals(horizon: VcpActualsHorizon) {
         staleTime: 60_000,
       })
     }
-  }, [client, horizon, queryClient, xOrgContext])
+  }, [client, enabled, horizon, queryClient, xOrgContext])
 
   return useQuery({
     queryKey: ['archimedes', 'planner', 'actuals', xOrgContext, horizon],
@@ -33,6 +34,7 @@ export function useArchimedesPlannerActuals(horizon: VcpActualsHorizon) {
       toastLiveFallbackIfNeeded(data.source)
       return data
     },
+    enabled,
     staleTime: 60_000,
     placeholderData: (previousData) => previousData,
   })

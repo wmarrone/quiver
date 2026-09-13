@@ -27,6 +27,7 @@ export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelatio
 export type { AuthDomainsApi } from './authDomains.js'
 export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'
 export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locations.js'
+export type { OrgLocationsApi } from './orgLocations.js'
 export type {
   OperatingUnitsApi,
   OperatingUnitGetQuery,
@@ -62,8 +63,11 @@ export type {
   CdrEhrUsersListQuery,
   CdrInvoicesListQuery,
   CdrLineItemsListQuery,
-  CdrPaymentsListQuery,
+  CdrPatientDevicesListQuery,
   CdrPatientsListQuery,
+  CdrPatientVisitsListQuery,
+  CdrPaymentsListQuery,
+  CdrVisitsListQuery,
 } from './cdr.js'
 export type { BullseyeApi } from './bullseye.js'
 export type { ArrowSpeechIndexApi } from './arrowSpeechIndex.js'

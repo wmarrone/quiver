@@ -131,7 +131,7 @@ Users may belong to more than one org. Each row is one membership; role flags ar
 
 Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org. New memberships stay `nonclinical_scope = none` until an admin grants practice-wide or selected units.
 
-When scope is `units`, rows in `user_operating_unit_grant` `(user_id, org_id, operating_unit_id)` name the units. The grant hangs off the **hat**, not the user row — the same person can be Waterloo-only in practice A and practice-wide in practice B. `user_location` remains “where they work” (scheduling / future staff roster) and is **not** an access boundary.
+When scope is `units`, rows in `user_operating_unit_grant` `(user_id, org_id, operating_unit_id)` name the units. The grant hangs off the **hat**, not the user row — the same person can be Riverton-only in practice A and practice-wide in practice B. `user_location` remains “where they work” (scheduling / future staff roster) and is **not** an access boundary.
 
 **Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts), [apps/api/src/entities/UserOperatingUnitGrant.ts](../apps/api/src/entities/UserOperatingUnitGrant.ts).
 
@@ -561,6 +561,7 @@ Controllers use `principal.effectiveOrgId` for "list mine / get mine / create he
 
 - `GET /api/users` → `WHERE u.org_id = principal.effectiveOrgId` (then a **non-clinical** visibility filter — see below).
 - `GET /api/locations` (and other IWMS portfolio lists) → `WHERE l.org_id IN` the org ids from [`resolveOpsScope`](../apps/api/src/services/operational/resolveOpsScope.ts) for the effective org (Network hat lists the whole portfolio). Practice-owned **creates** still bind `org_id` to a named practice via `ownerPracticeSlug` (or to `scope.self` when the hat is itself that practice). Controllers do **not** read `X-Org-Context` to pick the owner row.
+- **VCP plans** → plan row `org_id = principal.effectiveOrgId`. Unit `targetOrgId` must be in `resolveOpsScopeOrgIds` (same membership as IWMS location lists). That bind is attribution, not a session switch and not ownership transfer: do not call CrossOrgAccessResolver from plan-unit bind (see §6.4). The VCP SPA does not send `X-Org-Context` (a global switch would collapse a multi-practice plan); controllers must not read that header to pick a bind target.
 - `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
 
 This means that when an org admin operates under their own org, `effectiveOrgId === orgId` and they only see their own data (or, for IWMS lists, their ops-scope). When a platform admin sets `X-Org-Context: <other-slug>`, or a **customer** Clinical Review / Bullseye Viewer sets it from the portfolio practice gate, `effectiveOrgId` becomes that target org and they see the target org's data — without elevating to "see all orgs". Operator cross-org sessions are **unrestricted** at the operating-unit layer. A unit-scoped practice-group (or practice) home grant is intersected with the target org’s locations so downward drill-in cannot reveal sites outside the grant.
@@ -615,6 +616,8 @@ There is **no persisted "app" layer** — capabilities are feature keys only. Th
 ### 6.6 Email-domain enforcement on user creation
 
 When an org admin creates a new user via `POST /api/users`, [assertEmailMatchesOrgAuthDomain](../apps/api/src/services/users/DomainMatchValidator.ts) requires that the user's email domain matches an **active** `auth_domain` and that the target org has a row in `auth_domain_org_membership` for that domain (not merely `auth_domain.org_id`). **If an active auth domain exists for the email, Platform is not exempt** — a customer email cannot be homed on Platform. The Platform skip applies only when no active auth domain is bound to that email (operator staff invites). Operators inviting users under a shared domain use `GET /api/users/invite-eligible-orgs?email=...` (which includes `isPrimaryForJit`) and `X-Org-Context`; the invite dialog defaults to the Primary JIT org. Failures return `422` with type `/problems/domain-not-allowed`.
+
+The Users roster hides **Add user** (and disables EHR **Invite**) when the **effective** org is not Platform and `GET /api/users/invite-domains` is empty — only **active** domains count. Operators can open **Configure auth domain** from `/admin/orgs/:slug/users`; org admins cannot create auth domains. `POST /api/users/invite-from-ehr` invites an unmatched EHR staff row (`ehrUserSlug`): same domain gate, EHR names, `provisioningStatus` `invited`, and `user_org_membership.cdr_ehr_user_id`. `POST /api/users/from-ehr-user` stays equipment materialization (`ehr_imported`, no domain check).
 
 `DELETE /api/users/:slug/memberships/:orgSlug` returns `409` when the membership is the user's **home org** (`user.org_id`). Change home org first. Platform operators move home org with `PUT /api/users/:slug/home-org` `{ "orgSlug" }` (`requireOperator` — not a customer feature; impersonating sessions are denied).
 
@@ -808,6 +811,8 @@ All `/api/me/*` routes sit behind the same `/api` principal + impersonation + or
 | Method               | Path                                    | Purpose                                                         |
 | -------------------- | --------------------------------------- | --------------------------------------------------------------- |
 | GET                  | `/api/users/invite-eligible-orgs`       | Orgs eligible for invite by email domain (shared auth domains)  |
+| GET                  | `/api/users/invite-domains`             | Active auth domains the effective org may invite onto           |
+| POST                 | `/api/users/invite-from-ehr`            | Invite unmatched EHR staff (`ehrUserSlug`) as an `invited` user |
 | GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
 | GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
 | GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |

@@ -1,9 +1,8 @@
 import { canAccessFeature } from '@/lib/featureAccess'
 import type { NavGroup, NavMainItem } from '@quiver/core-ui/layouts'
 import type { FeatureAccessResponse } from '@quiver/types'
-import { ORG_TYPE_BY_CODE } from '@quiver/types'
+import { ORG_TYPE_BY_CODE, truncateOrgNameWithEhrBinding } from '@quiver/types'
 import {
-  Calculator,
   Calendar,
   CircleDollarSign,
   ClipboardList,
@@ -14,6 +13,7 @@ import {
   GitBranch,
   Layers,
   LayoutDashboard,
+  List,
   MapPin,
   Network,
   RefreshCw,
@@ -27,6 +27,10 @@ export type BuildOrgDetailNavOptions = {
   orgSlug: string
   orgName: string
   orgType: number | undefined
+  ehrSystem?: number | null
+  ehrPracticeId?: string | null
+  /** Practice-group Network (`is_practice_group`); units live on this org. */
+  isPracticeGroup?: boolean
   features: string[]
 }
 
@@ -35,16 +39,19 @@ function isPracticeOrg(orgType: number | undefined): boolean {
   return key === 'aud_practice' || key === 'ent_practice'
 }
 
-function truncateLabel(name: string, max = 28): string {
-  const trimmed = name.trim()
-  if (trimmed.length <= max) {
-    return trimmed
-  }
-  return `${trimmed.slice(0, max - 1)}…`
-}
-
 function basePath(orgSlug: string): string {
   return `/admin/orgs/${encodeURIComponent(orgSlug)}`
+}
+
+/** True when org-detail already has a VCP Plans item (practice orgs only today). */
+export function orgDetailNavHasVcpPlans(groups: NavGroup[]): boolean {
+  return groups.some((g) =>
+    g.items.some(
+      (i) =>
+        i.url.endsWith('/vcp/plans') ||
+        (i.items?.some((s) => s.url.endsWith('/vcp/plans')) ?? false),
+    ),
+  )
 }
 
 /**
@@ -52,13 +59,18 @@ function basePath(orgSlug: string): string {
  * platform operator is inside `/admin/orgs/:slug`.
  */
 export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
-  const { orgSlug, orgName, orgType, features } = opts
+  const { orgSlug, orgName, orgType, ehrSystem, ehrPracticeId, isPracticeGroup = false, features } =
+    opts
   const base = basePath(orgSlug)
   const practice = isPracticeOrg(orgType)
   const ac: FeatureAccessResponse = { features }
+  const navOrgName = orgName.trim().length > 0 ? orgName : 'Organization'
 
   const overviewGroup: NavGroup = {
-    label: truncateLabel(orgName.length > 0 ? orgName : 'Organization'),
+    label: truncateOrgNameWithEhrBinding(
+      { name: navOrgName, ehrSystem, ehrPracticeId },
+      28,
+    ),
     surface: 'org-context',
     items: [
       {
@@ -125,6 +137,12 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         icon: <Clock className="size-4" />,
       },
     )
+  } else if (isPracticeGroup) {
+    adminItems.push({
+      title: 'Operating units',
+      url: `${base}/operating-units`,
+      icon: <Layers className="size-4" />,
+    })
   }
 
   const groups: NavGroup[] = [
@@ -143,6 +161,11 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         title: 'Data imports',
         url: `${base}/data-imports`,
         icon: <FileUp className="size-4" />,
+      },
+      {
+        title: 'EHR lists',
+        url: `${base}/ehr-lists`,
+        icon: <List className="size-4" />,
       },
       {
         title: 'Clinical review',
@@ -165,13 +188,6 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
     groups.push({ label: 'Clinical data', surface: 'org-context', items: clinicalItems })
 
     const analyticsItems: NavMainItem[] = []
-    if (canAccessFeature(ac, 'vcp.planner')) {
-      analyticsItems.push({
-        title: 'VCP Planner',
-        url: `${base}/vcp/planner`,
-        icon: <Calculator className="size-4" />,
-      })
-    }
     if (canAccessFeature(ac, 'vcp.planner') || canAccessFeature(ac, 'vcp.calculator')) {
       analyticsItems.push({
         title: 'VCP Plans',

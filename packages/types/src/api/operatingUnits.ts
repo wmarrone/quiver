@@ -24,6 +24,10 @@ export type OperatingUnitResponse = {
   ownerOrgSlug: string
   /** Owning org display name. */
   ownerName: string
+  /** Owning org `EHR_SYSTEMS` code; null when unset. */
+  ownerEhrSystem: number | null
+  /** Owning org vendor practice id; null when unset. */
+  ownerEhrPracticeId: string | null
   name: string
   /** Optional short code for imports / displays. */
   code: string | null

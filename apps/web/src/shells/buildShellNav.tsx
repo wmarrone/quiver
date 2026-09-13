@@ -8,6 +8,8 @@ export type NavBuildContext = {
   shell: ShellKey
   principal: SessionPrincipal
   features: FeatureAccessResponse
+  /** When org-detail already has VCP Plans, omit the standalone `/vcp/plans` link. */
+  omitStandaloneVcpPlans?: boolean
 }
 
 /** Collect nav item URLs from built groups (landing page only). */
@@ -22,6 +24,7 @@ export function buildShellNav(ctx: NavBuildContext): NavGroup[] {
     shell: ctx.shell,
     principal: ctx.principal,
     features: ctx.features,
+    omitStandaloneVcpPlans: ctx.omitStandaloneVcpPlans,
   })
 }
 

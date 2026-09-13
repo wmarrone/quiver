@@ -10,6 +10,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import { cn } from '@quiver/core-ui/lib/utils'
 import type {
+  ArchimedesPlannerSimulateResponse,
   ArchimedesScenarioInput,
   ArchimedesSimResult,
   ArchimedesSimulateResponse,
@@ -18,7 +19,7 @@ import type { CSSProperties } from 'react'
 import { fmt$, fmt$k, pct } from '@/lib/vcp/chartFormat'
 
 export type ArchimedesCompareTableProps = {
-  data: ArchimedesSimulateResponse
+  data: ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
   scenarios: ArchimedesScenarioInput[]
   horizon: number
   activeId: string
@@ -77,12 +78,13 @@ export function ArchimedesCompareTable({
   activeId,
   mode = 'planner',
 }: ArchimedesCompareTableProps) {
-  const showMax = mode !== 'calculator'
+  const showMax = mode !== 'calculator' && data.maxUtilization != null
   const baselineName = archimedesBaselineLabel(mode)
   // Calculator: only worth showing once there are scenarios to compare against the
   // baseline. Planner: also show when Max Utilization diverges from Current Actuals.
   const show = showMax
-    ? data.scenarios.length > 0 || Math.abs(data.maxUtilization.cumRev - data.base.cumRev) > 1
+    ? data.scenarios.length > 0 ||
+      Math.abs(data.maxUtilization!.cumRev - data.base.cumRev) > 1
     : data.scenarios.length > 0
   if (!show) return null
 
@@ -121,8 +123,8 @@ export function ArchimedesCompareTable({
                 active={activeId === 'max'}
                 swatchClass="bg-forest-600"
                 name="Max Utilization"
-                sim={data.maxUtilization}
-                delta={data.maxUtilization.cumRev - data.base.cumRev}
+                sim={data.maxUtilization!}
+                delta={data.maxUtilization!.cumRev - data.base.cumRev}
               />
             ) : null}
             {data.scenarios.map((scn) => {

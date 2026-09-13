@@ -8,6 +8,11 @@ output "schedule_arn" {
   value       = aws_scheduler_schedule.precompute.arn
 }
 
+output "schedule_group_name" {
+  description = "Scheduler group this job uses (dedicated group or default)."
+  value       = var.schedule_group_name != null ? aws_scheduler_schedule_group.this[0].name : "default"
+}
+
 output "task_definition_family" {
   description = "Precompute task definition family."
   value       = aws_ecs_task_definition.precompute.family

@@ -14,6 +14,7 @@ import {
   FlaskConical,
   Fingerprint,
   GitBranch,
+  Inbox,
   KeyRound,
   Landmark,
   Layers,
@@ -126,7 +127,7 @@ export const EXTERNAL_CREDENTIALS_NAV_LINK: NavLinkDefinition = {
 }
 
 export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
-  title: 'Plans',
+  title: 'VCP Plans',
   url: '/vcp/plans',
   icon: <ClipboardList className="size-4" />,
 }
@@ -180,6 +181,12 @@ export const PLATFORM_SETTINGS_NAV_LINK: NavLinkDefinition = {
   icon: <Settings className="size-4" />,
 }
 
+export const SUNO_INBOUND_NAV_LINK: NavLinkDefinition = {
+  title: 'Suno inbound',
+  url: '/admin/suno-inbound',
+  icon: <Inbox className="size-4" />,
+}
+
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   'org-admin.users.manage': {
     title: 'Users',
@@ -200,6 +207,7 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'VCP Calculator',
     url: '/vcp',
     icon: <Calculator className="size-4" />,
+    matchEnd: true,
   },
   'vcp.planner': {
     title: 'VCP Planner',

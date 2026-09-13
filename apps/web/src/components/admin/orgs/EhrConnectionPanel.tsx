@@ -3,19 +3,24 @@ import {
   useOrgEhrConnection,
   useOrgEhrConnectionRuns,
   usePatchOrgEhrAutoSyncMutation,
+  usePatchOrgEhrPendingFileImportMutation,
   usePutOrgEhrConnectionMutation,
   useSyncOrgEhrAppointmentsFromMutation,
   useSyncOrgEhrClinicalMeasuresMutation,
+  useHydrateOrgEhrMetadataMutation,
   useSyncOrgEhrConnectionMutation,
   useTestOrgEhrConnectionMutation,
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { ApiError } from '@quiver/api-client'
 import type {
   AppointmentsHarvestStateResponse,
   IncrementalHarvestStateResponse,
   OrgEhrConnectionCountsByKind,
   CdrIngestionRunPatientMeasurePatient,
+  OrgEhrConnectionProbes,
+  OrgEhrPipelineFile,
   OrgResponse,
   PatientMeasuresHarvestStateResponse,
 } from '@quiver/types'
@@ -68,6 +73,9 @@ const KIND_LABELS: Record<keyof OrgEhrConnectionCountsByKind, string> = {
   clinic: 'clinics',
   ehr_user: 'users',
   appointment_type: 'types',
+  tag: 'tags',
+  managed_care_plan: 'plans',
+  referral_source: 'referral sources',
   patient: 'patients',
   patient_policy: 'policies',
   visit: 'visits',
@@ -169,6 +177,36 @@ function formatPatientMeasuresHarvestState(state: PatientMeasuresHarvestStateRes
   return 'Not yet harvested.'
 }
 
+function staffPatientWarning(probes: OrgEhrConnectionProbes): string | null {
+  const parts: string[] = []
+  if (!probes.staff.ok) {
+    parts.push(`Staff: ${probes.staff.error ?? 'failed'}`)
+  }
+  if (!probes.patient.ok) {
+    parts.push(`Patients: ${probes.patient.error ?? 'failed'}`)
+  }
+  return parts.length > 0 ? parts.join(' ') : null
+}
+
+function pipelineWaitCopy(file: OrgEhrPipelineFile): string | null {
+  if (file.wait === 'patient_gate_closed') {
+    return 'Patient CSV gate is closed — hearing-aid file not applied yet.'
+  }
+  if (file.wait === 'billing_remap_pending') {
+    return 'Billing identity remap is still running — hearing-aid file not applied yet.'
+  }
+  if (file.wait === 'parent_not_consumed') {
+    return 'Same-night parent file is not consumed yet — not deferred rows in this file.'
+  }
+  return null
+}
+
+function lastTestBadgeVariant(status: string): 'default' | 'destructive' | 'secondary' {
+  if (status === 'success') return 'default'
+  if (status === 'failed') return 'destructive'
+  return 'secondary'
+}
+
 function formatRunDuration(startedAt: string, finishedAt: string | null): string {
   const startMs = Date.parse(startedAt)
   if (!Number.isFinite(startMs)) return '—'
@@ -207,8 +245,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   )
   const putMutation = usePutOrgEhrConnectionMutation(org.slug)
   const autoSyncMutation = usePatchOrgEhrAutoSyncMutation(org.slug)
+  const pendingFileImportMutation = usePatchOrgEhrPendingFileImportMutation(org.slug)
   const deleteMutation = useDeleteOrgEhrConnectionMutation(org.slug)
   const testMutation = useTestOrgEhrConnectionMutation(org.slug)
+  const hydrateMetadataMutation = useHydrateOrgEhrMetadataMutation(org.slug)
   const syncMutation = useSyncOrgEhrConnectionMutation(org.slug)
   const syncAppointmentsMutation = useSyncOrgEhrAppointmentsFromMutation(org.slug)
   const syncClinicalMeasuresMutation = useSyncOrgEhrClinicalMeasuresMutation(org.slug)
@@ -219,6 +259,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const [appointmentSyncDialogOpen, setAppointmentSyncDialogOpen] = useState(false)
   const [clinicalMeasuresSyncDialogOpen, setClinicalMeasuresSyncDialogOpen] = useState(false)
   const [fullResyncDialogOpen, setFullResyncDialogOpen] = useState(false)
+  const [queueFileImportDialogOpen, setQueueFileImportDialogOpen] = useState(false)
+  const [cancelFileImportDialogOpen, setCancelFileImportDialogOpen] = useState(false)
   const [appointmentSyncFromDate, setAppointmentSyncFromDate] = useState('')
   const [bearerToken, setBearerToken] = useState('')
   const [autoSyncIntervalDraft, setAutoSyncIntervalDraft] = useState('')
@@ -230,6 +272,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
     (runsQuery.data?.items.some((r) => r.status === 'running') ?? false)
   const showConnectionLoading = bound && connectionQuery.isLoading
   const syncDisabled = !connection?.bearerTokenConfigured || running
+  const patientCsvGateOpen = connection?.patientCsvImportedAt != null
+  const refreshDisabled = syncDisabled || !patientCsvGateOpen
 
   useEffect(() => {
     const minutes = connection?.autoSync?.intervalMinutes
@@ -282,19 +326,67 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
     }
   }
 
+  async function handleQueueFileImport() {
+    try {
+      await pendingFileImportMutation.mutateAsync({ pendingFileImport: true })
+      toast.success('File import queued for the next harvest wake')
+      setQueueFileImportDialogOpen(false)
+    } catch {
+      toast.error('Could not queue file import')
+    }
+  }
+
+  async function handleCancelQueuedFileImport() {
+    try {
+      await pendingFileImportMutation.mutateAsync({ pendingFileImport: false })
+      toast.success('Queued file import cancelled')
+      setCancelFileImportDialogOpen(false)
+    } catch {
+      toast.error('Could not cancel queued file import')
+    }
+  }
+
   async function handleTest() {
     try {
       const result = await testMutation.mutateAsync()
-      toast.success(`Connected to practice ${result.practice.id}`)
-    } catch {
-      toast.error('Connection test failed')
+      if (result.status === 'unbound') {
+        const name = result.practice.name != null ? ` — ${result.practice.name}` : ''
+        const tz = result.practice.timezone != null ? ` (${result.practice.timezone})` : ''
+        const warning = staffPatientWarning(result.probes)
+        const title = `Suno practice ${result.practice.id}${name}${tz}. Enter this id as the org EHR practice id (Edit binding), then Test connection again.`
+        if (warning != null) {
+          toast.message(title, { description: warning })
+        } else {
+          toast.message(title)
+        }
+        return
+      }
+      const warning = staffPatientWarning(result.probes)
+      if (warning != null) {
+        toast.success(`Connected to practice ${result.practice.id}`, { description: warning })
+      } else {
+        toast.success(`Connected to practice ${result.practice.id}`)
+      }
+    } catch (e) {
+      toast.error(e instanceof ApiError && e.detail != null ? e.detail : 'Connection test failed')
+    }
+  }
+
+  async function handleHydrateMetadata() {
+    try {
+      await hydrateMetadataMutation.mutateAsync()
+      toast.success('Metadata hydrate started')
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError && e.detail != null ? e.detail : 'Failed to start metadata hydrate',
+      )
     }
   }
 
   async function handleSync(mode: 'incremental' | 'full' = 'incremental') {
     try {
       await syncMutation.mutateAsync({ mode })
-      toast.success(mode === 'full' ? 'Full resync started' : 'Incremental sync started')
+      toast.success(mode === 'full' ? 'Break-glass full harvest started' : 'API refresh started')
       if (mode === 'full') {
         setFullResyncDialogOpen(false)
       }
@@ -331,8 +423,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       await syncClinicalMeasuresMutation.mutateAsync()
       toast.success('Clinical measures sync started')
       setClinicalMeasuresSyncDialogOpen(false)
-    } catch {
-      toast.error('Failed to start clinical measures sync')
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError
+          ? (e.detail ?? e.title)
+          : 'Failed to start clinical measures sync',
+      )
     }
   }
 
@@ -418,14 +514,57 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 </div>
 
                 {connection?.lastTest != null ? (
+                  <div className="space-y-2">
+                    <p className="text-muted-foreground text-sm">
+                      Last test:{' '}
+                      <Badge variant={lastTestBadgeVariant(connection.lastTest.status)}>
+                        {connection.lastTest.status}
+                      </Badge>{' '}
+                      {formatDateTime(connection.lastTest.at)}
+                    </p>
+                    {connection.lastTest.error != null ? (
+                      <p
+                        className={
+                          connection.lastTest.status === 'failed'
+                            ? 'text-destructive text-sm'
+                            : 'text-muted-foreground text-sm'
+                        }
+                      >
+                        {connection.lastTest.error}
+                      </p>
+                    ) : null}
+                    {connection.lastTest.status === 'unbound' &&
+                    connection.lastTest.practice != null ? (
+                      <div className="bg-muted/40 space-y-1 rounded-md border p-3 text-sm">
+                        <p className="font-medium">Suno practice (copy into Edit binding)</p>
+                        <p>
+                          Practice id:{' '}
+                          <span className="font-mono">{connection.lastTest.practice.id}</span>
+                        </p>
+                        {connection.lastTest.practice.name != null ? (
+                          <p>Name: {connection.lastTest.practice.name}</p>
+                        ) : null}
+                        {connection.lastTest.practice.timezone != null ? (
+                          <p>Timezone: {connection.lastTest.practice.timezone}</p>
+                        ) : null}
+                        <p className="text-muted-foreground">
+                          Enter this id as the org EHR practice id, then Test connection again.{' '}
+                          <button
+                            type="button"
+                            className="underline underline-offset-2"
+                            onClick={() => setBindingDialogOpen(true)}
+                          >
+                            Edit binding
+                          </button>
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {connection?.metadataHydratedAt != null ? (
                   <p className="text-muted-foreground text-sm">
-                    Last test:{' '}
-                    <Badge
-                      variant={connection.lastTest.status === 'success' ? 'default' : 'destructive'}
-                    >
-                      {connection.lastTest.status}
-                    </Badge>{' '}
-                    {formatDateTime(connection.lastTest.at)}
+                    Last metadata hydrate: {formatDateTime(connection.metadataHydratedAt)}
                   </p>
                 ) : null}
 
@@ -473,21 +612,26 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       <div className="space-y-1">
                         <p className="text-sm font-medium">Scheduled incremental sync</p>
                         <p className="text-muted-foreground text-xs">
-                          Platform tick every 30 minutes; this org harvests when due (default{' '}
-                          {connection.autoSync.effectiveIntervalMinutes} min). Incremental only —
-                          not full resync or clinical measures.
+                          Gated practices harvest every ~30-minute job during weekday 08:00–18:00
+                          Chicago. Overnight, weekend, and ungated orgs use the interval below
+                          (default {connection.autoSync.effectiveIntervalMinutes} min). Harvest
+                          still applies files — it is not paused overnight.
                         </p>
                       </div>
                       <Switch
                         checked={connection.autoSync.enabled}
-                        disabled={autoSyncMutation.isPending}
+                        disabled={
+                          autoSyncMutation.isPending ||
+                          (!connection.autoSync.enabled &&
+                            connection.lastTest?.status !== 'success')
+                        }
                         onCheckedChange={(checked) => void handleAutoSyncToggle(checked)}
                       />
                     </div>
                     {connection.autoSync.retestRequired ? (
                       <p className="text-destructive text-sm">
-                        Re-test required — bearer token was rotated. Auto-sync stays enabled but
-                        scheduled runs skip this org until Test connection succeeds.
+                        Re-test required — last test is not a matching success. Auto-sync stays
+                        enabled but scheduled runs skip this org until Test connection succeeds.
                       </p>
                     ) : null}
                     {connection.autoSync.pausedAt != null ? (
@@ -502,7 +646,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     ) : null}
                     {connection.autoSync.nextDueAt != null ? (
                       <p className="text-muted-foreground text-sm">
-                        Next due: {formatDateTime(connection.autoSync.nextDueAt)} (
+                        Next job we expect: {formatDateTime(connection.autoSync.nextDueAt)} (
                         {formatRelativeTime(connection.autoSync.nextDueAt)})
                       </p>
                     ) : null}
@@ -517,7 +661,9 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     ) : null}
                     <div className="flex flex-wrap items-end gap-2">
                       <div className="space-y-1">
-                        <Label htmlFor="auto-sync-interval">Interval override (minutes)</Label>
+                        <Label htmlFor="auto-sync-interval">
+                          Overnight / weekend / ungated interval (minutes)
+                        </Label>
                         <Input
                           id="auto-sync-interval"
                           className="w-40"
@@ -537,6 +683,49 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                         Save interval
                       </Button>
                     </div>
+                    {connection.autoSync.pendingFileImportAt != null ? (
+                      <div className="space-y-2">
+                        <p className="text-sm">
+                          File import queued {formatDateTime(connection.autoSync.pendingFileImportAt)}{' '}
+                          — due-now each harvest wake until pending practice files are consumed or
+                          gapped. The flag does not import until the next harvest wake (up to ~30
+                          minutes). Cancel if you are not waiting on a file.
+                        </p>
+                        {connection.autoSync.pausedAt != null ? (
+                          <p className="text-destructive text-sm">
+                            Queued, but auto-sync is paused — the scheduled job will not pick this
+                            up until the pause is cleared.
+                          </p>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={pendingFileImportMutation.isPending}
+                          onClick={() => setCancelFileImportDialogOpen(true)}
+                        >
+                          {pendingFileImportMutation.isPending ? (
+                            <Spinner className="mr-2 size-4" />
+                          ) : null}
+                          Cancel file import queue
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          pendingFileImportMutation.isPending ||
+                          !connection.autoSync.enabled ||
+                          connection.autoSync.pausedAt != null ||
+                          connection.autoSync.retestRequired
+                        }
+                        onClick={() => setQueueFileImportDialogOpen(true)}
+                      >
+                        Import pending files now
+                      </Button>
+                    )}
                   </div>
                 ) : null}
 
@@ -552,76 +741,226 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     {testMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
                     Test connection
                   </Button>
+                  <Button
+                    variant="outline"
+                    disabled={syncDisabled || hydrateMetadataMutation.isPending}
+                    onClick={() => void handleHydrateMetadata()}
+                  >
+                    {hydrateMetadataMutation.isPending || running ? (
+                      <Spinner className="mr-2 size-4" />
+                    ) : null}
+                    Hydrate metadata
+                  </Button>
                   {connection?.bearerTokenConfigured ? (
                     <Button variant="destructive" onClick={() => setDeleteDialogOpen(true)}>
                       Delete connection
                     </Button>
                   ) : null}
                 </div>
+                <p className="text-muted-foreground text-xs">
+                  Hydrate metadata pulls clinics, staff, appointment types, tags, plans, and
+                  referral sources only — not patients.
+                </p>
               </>
             )}
           </CardContent>
         </Card>
 
-        {showSyncSection ? (
-          <Card id="org-ehr-sync-runs" className="scroll-mt-4">
-            <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-              <div className="space-y-1">
-                <CardTitle>Recent EHR Sync Runs</CardTitle>
-                <CardDescription>
-                  On-demand harvest from Suno. <strong>Bring current</strong> pulls only records
-                  changed since the last watermark; <strong>Full resync</strong> re-pulls
-                  everything. Sale items attach to invoices already imported via CSV. Clinical
-                  measures use the dedicated sync actions below. The table refreshes every 2 seconds
-                  while a run is in progress.
-                </CardDescription>
-              </div>
-              <Button
-                size="sm"
-                disabled={syncDisabled || syncMutation.isPending}
-                onClick={() => void handleSync('incremental')}
-              >
-                {syncMutation.isPending || running ? <Spinner className="mr-2 size-4" /> : null}
-                Bring current
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={syncDisabled || syncMutation.isPending}
-                onClick={() => setFullResyncDialogOpen(true)}
-              >
-                Full resync
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={
-                  syncDisabled ||
-                  syncAppointmentsMutation.isPending ||
-                  syncClinicalMeasuresMutation.isPending
-                }
-                onClick={() => setAppointmentSyncDialogOpen(true)}
-              >
-                {syncAppointmentsMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
-                Sync appointments from date
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={
-                  syncDisabled ||
-                  syncAppointmentsMutation.isPending ||
-                  syncClinicalMeasuresMutation.isPending
-                }
-                onClick={() => setClinicalMeasuresSyncDialogOpen(true)}
-              >
-                {syncClinicalMeasuresMutation.isPending ? (
-                  <Spinner className="mr-2 size-4" />
-                ) : null}
-                Sync all clinical measures
-              </Button>
+        {showSyncSection && connection != null ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Practice file pipeline</CardTitle>
+              <CardDescription>
+                Patient CSV gate:{' '}
+                {connection.patientCsvImportedAt != null
+                  ? `open since ${formatDateTime(connection.patientCsvImportedAt)}`
+                  : 'closed — waiting on a patient file with at least one applied row'}
+                {connection.autoSync?.nextDueAt != null
+                  ? ` · Next job we expect ${formatDateTime(connection.autoSync.nextDueAt)}`
+                  : ''}
+                . Last file per kind — ids, counts, and timestamps only.{' '}
+                <Link to="/admin/suno-inbound" className="underline underline-offset-2">
+                  Open inbound inbox
+                </Link>
+              </CardDescription>
             </CardHeader>
             <CardContent>
+              {connectionQuery.isError ? (
+                <p className="text-destructive text-sm">Could not load the connection.</p>
+              ) : connection.pipeline.error != null ? (
+                <p className="text-destructive text-sm">{connection.pipeline.error}</p>
+              ) : connection.pipeline.files.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  No practice files yet — waiting on tonight’s drop.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Kind</TableHead>
+                      <TableHead>Slug</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Rows</TableHead>
+                      <TableHead>Wait</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {connection.pipeline.files.map((file) => (
+                      <TableRow key={file.slug}>
+                        <TableCell>{file.kind}</TableCell>
+                        <TableCell className="font-mono text-xs">{file.slug}</TableCell>
+                        <TableCell>
+                          {file.importStatus ?? file.status}
+                          {file.dropStatus != null ? ` · drop ${file.dropStatus}` : ''}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground text-xs">
+                          {file.rowCount} rows
+                          {file.appliedRowCount != null ? ` · ${file.appliedRowCount} applied` : ''}
+                          {file.deferredRowCount != null && file.deferredRowCount > 0
+                            ? ` · ${file.deferredRowCount} deferred (hard-edge rows, file may stay importing)`
+                            : ''}
+                          {file.rowErrorCount != null && file.rowErrorCount > 0
+                            ? ` · ${file.rowErrorCount} row errors (row fate, not a file state named error)`
+                            : ''}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground text-xs">
+                          {pipelineWaitCopy(file) ?? '—'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {showSyncSection ? (
+          <Card id="org-ehr-sync-runs" className="scroll-mt-4">
+            <CardHeader className="gap-3">
+              <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                <CardTitle>Recent EHR Sync Runs</CardTitle>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span>
+                          <Button
+                            size="sm"
+                            disabled={refreshDisabled || syncMutation.isPending}
+                            onClick={() => void handleSync('incremental')}
+                          >
+                            {syncMutation.isPending || running ? (
+                              <Spinner className="mr-2 size-4" />
+                            ) : null}
+                            Refresh API data
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      {!patientCsvGateOpen ? (
+                        <TooltipContent>
+                          Patient CSV has not been imported yet. Use Import pending files now.
+                        </TooltipContent>
+                      ) : null}
+                    </Tooltip>
+                  </TooltipProvider>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={syncDisabled || syncMutation.isPending}
+                    onClick={() => setFullResyncDialogOpen(true)}
+                  >
+                    Break-glass full harvest
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      syncDisabled ||
+                      syncAppointmentsMutation.isPending ||
+                      syncClinicalMeasuresMutation.isPending
+                    }
+                    onClick={() => setAppointmentSyncDialogOpen(true)}
+                  >
+                    {syncAppointmentsMutation.isPending ? (
+                      <Spinner className="mr-2 size-4" />
+                    ) : null}
+                    Sync appointments from date
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      syncDisabled ||
+                      syncAppointmentsMutation.isPending ||
+                      syncClinicalMeasuresMutation.isPending
+                    }
+                    onClick={() => setClinicalMeasuresSyncDialogOpen(true)}
+                  >
+                    {syncClinicalMeasuresMutation.isPending ? (
+                      <Spinner className="mr-2 size-4" />
+                    ) : null}
+                    Sync all clinical measures
+                  </Button>
+                </div>
+              </div>
+              <CardDescription className="w-full space-y-3">
+                <p>
+                  On-demand harvest from the Suno API. Nightly practice files apply on the scheduled
+                  tick (or <strong>Import pending files now</strong> on the connection card), not
+                  from these buttons.
+                </p>
+                <dl className="grid gap-x-10 gap-y-3 sm:grid-cols-2">
+                  <div className="space-y-0.5">
+                    <dt className="text-foreground font-medium">Refresh API data</dt>
+                    <dd>
+                      Records changed since the last successful run (usually minutes of intra-day
+                      residual). Does not import practice files.
+                    </dd>
+                  </div>
+                  <div className="space-y-0.5">
+                    <dt className="text-foreground font-medium">Break-glass full harvest</dt>
+                    <dd>
+                      Attended recovery for this practice. Walks the API without watermarks and can
+                      take hours. Do not use as a routine refresh.
+                    </dd>
+                  </div>
+                  <div className="space-y-0.5">
+                    <dt className="text-foreground font-medium">Sync appointments from date</dt>
+                    <dd>
+                      Visits only, from a chosen date through today. Does not harvest patients or
+                      other kinds.
+                    </dd>
+                  </div>
+                  <div className="space-y-0.5">
+                    <dt className="text-foreground font-medium">Sync all clinical measures</dt>
+                    <dd>
+                      NOAH sessions for every synced patient. Not included in Refresh API data.
+                    </dd>
+                  </div>
+                </dl>
+                <ul className="list-disc space-y-1 pl-4">
+                  <li>
+                    <strong>Hydrate metadata</strong> lives on the connection card above — it is not
+                    one of these buttons.
+                  </li>
+                  <li>
+                    A <strong>partial</strong> run means some API kinds failed after writes. File
+                    consume, defer, and row error live on the pipeline card.
+                  </li>
+                  <li>
+                    This table refreshes every 2 seconds while a run is in progress, and about every
+                    15 seconds while a file import is queued.
+                  </li>
+                </ul>
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {!patientCsvGateOpen ? (
+                <p className="text-muted-foreground mb-3 text-xs">
+                  Patient CSV has not been imported yet. Use Import pending files now.
+                </p>
+              ) : null}
               {!connection?.bearerTokenConfigured ? (
                 <p className="text-muted-foreground text-sm">
                   Set a bearer token on the EHR connection above before running a sync.
@@ -712,6 +1051,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                                   {formatPatientMeasureHarvest(stats)}
                                 </li>
                               ))}
+                              {run.patientMeasurePatientsOmitted != null &&
+                              run.patientMeasurePatientsOmitted > 0 ? (
+                                <li>and {run.patientMeasurePatientsOmitted} more</li>
+                              ) : null}
                             </ul>
                           ) : (
                             <span className="text-muted-foreground">—</span>
@@ -794,9 +1137,9 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
             <DialogTitle>Sync appointments from date</DialogTitle>
             <DialogDescription>
               Pulls appointments from the chosen date through today in 180-day windows for explicit
-              historical backfill. Ongoing visit catch-up uses incremental watermarks during Bring
-              current / Full resync. Does not run clinic, patient, or other harvest steps. Maximum
-              lookback is {APPOINTMENT_SYNC_MAX_YEARS} years.
+              historical backfill. Ongoing visit catch-up uses incremental watermarks during Refresh
+              API data / Break-glass full harvest. Does not run clinic, patient, or other harvest
+              steps. Maximum lookback is {APPOINTMENT_SYNC_MAX_YEARS} years.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -827,11 +1170,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       <Dialog open={fullResyncDialogOpen} onOpenChange={setFullResyncDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Full resync?</DialogTitle>
+            <DialogTitle>Break-glass full harvest {org.name}?</DialogTitle>
             <DialogDescription>
-              Re-pulls all clinics, staff, patients, policies, visits, and devices from Suno,
-              ignoring incremental watermarks. Slower than Bring current; use when watermarks are
-              stale or after major EHR data corrections.
+              Recovery for {org.name}, not a refresh. Walks this practice without watermarks and
+              can take hours at ~200k patients. Policy, device, and sale-item harvest wait until
+              the first patient CSV is imported; after that file, this is the unwatermarked walk
+              including the sale-item service-date sweep. Do not use this as a routine refresh —
+              Refresh API data is the watermarked residual.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -839,7 +1184,57 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
               Cancel
             </Button>
             <Button disabled={syncMutation.isPending} onClick={() => void handleSync('full')}>
-              Start full resync
+              Start break-glass full harvest
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={queueFileImportDialogOpen} onOpenChange={setQueueFileImportDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import pending files now?</DialogTitle>
+            <DialogDescription>
+              This does not import instantly. The next harvest wake (up to ~30 minutes) applies
+              pending practice files for this org and stays due-now until those files are consumed
+              or gapped. Enable scheduled sync first if it is off. Cancel if you are not waiting on
+              a file.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setQueueFileImportDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={pendingFileImportMutation.isPending}
+              onClick={() => void handleQueueFileImport()}
+            >
+              {pendingFileImportMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
+              Import pending files now
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={cancelFileImportDialogOpen} onOpenChange={setCancelFileImportDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel file import queue?</DialogTitle>
+            <DialogDescription>
+              Cancel stops the due-now file-import loop. The next scheduled tick follows the
+              ordinary cadence.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelFileImportDialogOpen(false)}>
+              Keep queued
+            </Button>
+            <Button
+              disabled={pendingFileImportMutation.isPending}
+              onClick={() => void handleCancelQueuedFileImport()}
+            >
+              {pendingFileImportMutation.isPending ? <Spinner className="mr-2 size-4" /> : null}
+              Yes, cancel queue
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,5 +1,9 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { OperatingUnitForm } from '@/components/operational/OperatingUnitForm'
+import {
+  OPERATING_UNIT_LIST_SUBTITLE,
+  type OperatingUnitHelpVariant,
+} from '@/components/operational/operatingUnitHelp'
 import { OperatingUnitSummaryCard } from '@/components/operational/OperatingUnitSummaryCard'
 import { OpsMetricStrip } from '@/components/operational/OpsMetricStrip'
 import { buildOpsSignals } from '@/components/operational/opsSignals'
@@ -18,6 +22,8 @@ type OperationalOperatingUnitsListProps = {
   ownerPracticeSlug?: string
   /** Admin / operator viewing a practice-group Network (session home may not be the group). */
   isPracticeGroup?: boolean
+  /** Empty-state copy. Defaults from isPracticeGroup / scoped owner. */
+  variant?: OperatingUnitHelpVariant
   /** Detail href for a unit card. Defaults to `/operational/operating-units/:slug`. */
   unitHref?: (unitSlug: string) => string
 }
@@ -25,6 +31,7 @@ type OperationalOperatingUnitsListProps = {
 export function OperationalOperatingUnitsList({
   ownerPracticeSlug,
   isPracticeGroup = false,
+  variant,
   unitHref,
 }: OperationalOperatingUnitsListProps = {}) {
   const [formOpen, setFormOpen] = useState(false)
@@ -93,7 +100,11 @@ export function OperationalOperatingUnitsList({
       ) : cards.length === 0 ? (
         <EmptyState
           title="No operating units yet"
-          description="Create operating units to partition practice locations (for example Midwest Region vs ENT-based clinics)."
+          description={
+            OPERATING_UNIT_LIST_SUBTITLE[
+              variant ?? (isPracticeGroup ? 'practiceGroup' : 'practice')
+            ]
+          }
           icon={Layers}
         />
       ) : (

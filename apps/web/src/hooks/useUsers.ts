@@ -67,6 +67,15 @@ export function useDeactivateUserMutation() {
   })
 }
 
+export function useInviteDomainsQuery() {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: ['invite-domains', xOrgContext ?? null],
+    queryFn: () => client.users.inviteDomains(xOrgContext),
+  })
+}
+
 export function useEnsureUserFromEhrUserMutation() {
   const client = useApiClient()
   const qc = useQueryClient()
@@ -74,6 +83,20 @@ export function useEnsureUserFromEhrUserMutation() {
   return useMutation({
     mutationFn: (body: { ehrUserSlug: string }) =>
       client.users.ensureFromEhrUser(body, xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['users'] })
+      void qc.invalidateQueries({ queryKey: ['cdr-ehr-users'] })
+    },
+  })
+}
+
+export function useInviteUserFromEhrUserMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: (body: { ehrUserSlug: string }) =>
+      client.users.inviteFromEhrUser(body, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['users'] })
       void qc.invalidateQueries({ queryKey: ['cdr-ehr-users'] })

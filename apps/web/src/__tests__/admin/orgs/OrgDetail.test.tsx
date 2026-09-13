@@ -42,12 +42,35 @@ const server = setupServer(
   http.get(`${testApiBase}/api/equipment`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
-      practices: [{ orgId: 1, orgSlug: 'acme', name: 'Acme', isSelf: true }],
+      practices: [{ orgId: 1, orgSlug: 'acme', name: 'Acme', ehrSystem: null, ehrPracticeId: null, isSelf: true }],
       selfOrgId: 1,
       selfOrgSlug: 'acme',
       selfName: 'Acme',
       canOwnNetworkScope: false,
       operationalScopeOrgCount: 1,
+    }),
+  ),
+  http.get(`${testApiBase}/auth/session`, () =>
+    HttpResponse.json({
+      principal: {
+        id: 1,
+        slug: 'op-1',
+        email: 'op@example.com',
+        firstName: 'Op',
+        lastName: 'erator',
+        orgId: 99,
+        orgSlug: 'platform',
+        orgType: 0,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 99,
+        homeOrgType: 0,
+        homeIsAdmin: true,
+      },
+      impersonation: null,
     }),
   ),
 )
@@ -75,6 +98,56 @@ describe('Admin org detail section routes', () => {
     expect(document.querySelector('#org-relationships')).toBeNull()
     expect(screen.queryByText('How this org connects')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /open users page/i })).not.toBeInTheDocument()
+  })
+
+  it('overview heading includes EHR binding when set', async () => {
+    const bound = { ...org, ehrSystem: 1, ehrPracticeId: '1333' }
+    server.use(
+      http.get(`${testApiBase}/api/orgs/acme`, () => HttpResponse.json(bound)),
+      http.get(`${testApiBase}/api/orgs/acme/network`, () =>
+        HttpResponse.json({ orgs: [bound], relationships: [] }),
+      ),
+      http.get(`${testApiBase}/api/orgs`, () => HttpResponse.json([bound])),
+    )
+    renderWithProviders(<AdminOrgOverviewRoute />, {
+      path: '/admin/orgs/:slug',
+      initialEntries: ['/admin/orgs/acme'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Acme (Suno 1333)' })).toBeInTheDocument(),
+    )
+  })
+
+  it('practice-group overview links operating units and does not add location tags', async () => {
+    const groupOrg = {
+      ...org,
+      slug: 'arrow-group',
+      name: 'Arrow Group',
+      type: 1,
+      isHipaaCe: true,
+      isPracticeGroup: true,
+    }
+    server.use(
+      http.get(`${testApiBase}/api/orgs/arrow-group`, () => HttpResponse.json(groupOrg)),
+      http.get(`${testApiBase}/api/orgs/arrow-group/relationships`, () => HttpResponse.json([])),
+      http.get(`${testApiBase}/api/orgs/arrow-group/network`, () =>
+        HttpResponse.json({ orgs: [groupOrg], relationships: [] }),
+      ),
+      http.get(`${testApiBase}/api/orgs/arrow-group/auth-domains`, () => HttpResponse.json([])),
+    )
+    renderWithProviders(<AdminOrgOverviewRoute />, {
+      path: '/admin/orgs/:slug',
+      initialEntries: ['/admin/orgs/arrow-group'],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Arrow Group' })).toBeInTheDocument(),
+    )
+    expect(screen.getByText('Practice Group')).toBeInTheDocument()
+    expect(screen.getByText('Operating units')).toBeInTheDocument()
+    expect(screen.queryByText('Location tags')).not.toBeInTheDocument()
+    const groupingLinks = screen.getAllByRole('link', { name: 'View and edit' })
+    expect(groupingLinks).toHaveLength(1)
+    expect(groupingLinks[0]).toHaveAttribute('href', '/admin/orgs/arrow-group/operating-units')
   })
 
   it('relationships section shows relationship actions', async () => {
@@ -124,6 +197,8 @@ describe('Admin org detail section routes', () => {
       orgId: 1,
       ownerOrgSlug: 'acme',
       ownerName: 'Acme',
+      ownerEhrSystem: null,
+      ownerEhrPracticeId: null,
       name: 'Core',
       code: null,
       kind: 'leaf' as const,
@@ -156,6 +231,8 @@ describe('Admin org detail section routes', () => {
       orgId: 1,
       ownerOrgSlug: 'acme',
       ownerName: 'Acme',
+      ownerEhrSystem: null,
+      ownerEhrPracticeId: null,
       name: 'Core',
       code: null,
       kind: 'leaf' as const,
@@ -208,6 +285,8 @@ describe('Admin org detail section routes', () => {
       orgId: 1,
       ownerOrgSlug: 'acme',
       ownerName: 'Acme',
+      ownerEhrSystem: null,
+      ownerEhrPracticeId: null,
       name: 'Ohio market',
       deactivatedAt: null,
       createdAt: '2025-01-01T00:00:00.000Z',
@@ -234,6 +313,8 @@ describe('Admin org detail section routes', () => {
       orgId: 1,
       ownerOrgSlug: 'acme',
       ownerName: 'Acme',
+      ownerEhrSystem: null,
+      ownerEhrPracticeId: null,
       name: 'Ohio market',
       deactivatedAt: null,
       createdAt: '2025-01-01T00:00:00.000Z',

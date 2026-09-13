@@ -1,9 +1,10 @@
-import { CursorListFooter } from '@/components/common/CursorListFooter'
 import { useCdrPatients } from '@/hooks/useCdrPatients'
+import { CDR_LIST_DEFAULT_PAGE_SIZE, CDR_LIST_MIN_SEARCH_LENGTH } from '@quiver/types'
+import type { WorkflowVerificationPolicy } from '@quiver/types'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
-import type { WorkflowVerificationPolicy } from '@quiver/types'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 export function policyNeedsSubjectPatient(policy: WorkflowVerificationPolicy): boolean {
   return policy === 'knowledge' || policy === 'knowledge_and_otp'
@@ -30,6 +31,7 @@ export function WorkflowSubjectPatientField({
 }: WorkflowSubjectPatientFieldProps) {
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [cachedLabel, setCachedLabel] = useState<{ slug: string; label: string } | null>(null)
 
   useEffect(() => {
@@ -37,15 +39,20 @@ export function WorkflowSubjectPatientField({
     return () => clearTimeout(t)
   }, [search])
 
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch])
+
+  const q = debouncedSearch.length >= CDR_LIST_MIN_SEARCH_LENGTH ? debouncedSearch : undefined
   const listQuery = useCdrPatients({
-    q: debouncedSearch.length > 0 ? debouncedSearch : undefined,
-    limit: 50,
+    q,
+    page,
+    limit: CDR_LIST_DEFAULT_PAGE_SIZE,
   })
 
-  const patients = useMemo(
-    () => listQuery.data?.pages.flatMap((p) => p.items) ?? [],
-    [listQuery.data],
-  )
+  const patients = listQuery.data?.items ?? []
+  const total = listQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / CDR_LIST_DEFAULT_PAGE_SIZE))
   const selectedMissing =
     patientSlug != null && patientSlug.length > 0 && !patients.some((p) => p.slug === patientSlug)
 
@@ -91,13 +98,33 @@ export function WorkflowSubjectPatientField({
           </option>
         ))}
       </select>
-      <CursorListFooter
-        shownCount={patients.length}
-        hasMore={listQuery.hasNextPage === true}
-        isFetchingMore={listQuery.isFetchingNextPage}
-        onLoadMore={() => void listQuery.fetchNextPage()}
-        noun="patients"
-      />
+      {total > CDR_LIST_DEFAULT_PAGE_SIZE ? (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-muted-foreground text-xs">
+            Page {page} of {pageCount}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page <= 1 || listQuery.isFetching}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page >= pageCount || listQuery.isFetching}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </Field>
   )
 }

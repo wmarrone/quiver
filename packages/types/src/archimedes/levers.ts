@@ -256,6 +256,18 @@ export const ARCHIMEDES_LEVER_DEFINITION_BY_KEY: Readonly<
   ArchimedesLeverDefinition
 >
 
+/** Synthetic Capacity control — not a ranked lever key. */
+export const ARCHIMEDES_USED_HOURS_DEFINITION = {
+  label: 'Provider hours used',
+  unit: 'hrs / month',
+  help: 'Provider hours currently used for patient care each month.',
+  min: 0,
+  max: 400,
+  step: 1,
+} as const
+
+export type ArchimedesUsedHoursDefinition = typeof ARCHIMEDES_USED_HOURS_DEFINITION
+
 export type ArchimedesInputs = Record<ArchimedesLeverKey, number> & {
   declineIsAnnual: boolean
   tpaEnabled: boolean

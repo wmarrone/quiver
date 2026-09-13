@@ -19,6 +19,8 @@ const existing: LocationResponse = {
   orgId: 1,
   ownerOrgSlug: 'org',
   ownerName: 'Test Org',
+  ownerEhrSystem: null,
+  ownerEhrPracticeId: null,
   name: 'Branch',
   type: 'physical',
   addressLine1: '1 Main',
@@ -58,7 +60,7 @@ const server = setupServer(
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
       practices: [
-        { orgId: 1, orgSlug: 'org', name: 'Test Org', isSelf: true },
+        { orgId: 1, orgSlug: 'org', name: 'Test Org', ehrSystem: null, ehrPracticeId: null, isSelf: true },
       ],
       selfOrgId: 1,
       selfOrgSlug: 'org',
@@ -78,6 +80,8 @@ const server = setupServer(
         orgId: 1,
         ownerOrgSlug: 'org',
         ownerName: 'Test Org',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         name: (postBody as { name: string }).name,
         type: (postBody as { type: string }).type,
         addressLine1: null,

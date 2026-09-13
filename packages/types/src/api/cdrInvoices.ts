@@ -31,7 +31,18 @@ export type CdrInvoiceListItem = {
 
 export type CdrInvoiceListResponse = {
   items: CdrInvoiceListItem[]
-  nextCursor: string | null
+  page: number
+  pageSize: number
+  total: number
+}
+
+export type CdrInvoiceAdjustmentItem = {
+  slug: string
+  ehrId: string | null
+  adjustedAt: string | null
+  amountCents: string | null
+  adjustmentType: string | null
+  description: string | null
 }
 
 export type CdrInvoiceDetailResponse = CdrPatientInvoiceItem & {
@@ -39,11 +50,15 @@ export type CdrInvoiceDetailResponse = CdrPatientInvoiceItem & {
     CdrPatientListItem,
     'slug' | 'displayFullName' | 'givenName' | 'familyName' | 'ehrId'
   >
+  adjustments: CdrInvoiceAdjustmentItem[]
+  /** Sum of signed payment/refund amounts on this invoice. */
+  settlementCents: string | null
   rawPayloadAccess: 'granted' | 'denied'
 }
 
 export type CdrLineItemListItem = {
   slug: string
+  ehrId: string | null
   description: string | null
   cptCode: string | null
   quantity: string | null
@@ -52,6 +67,9 @@ export type CdrLineItemListItem = {
   lineTaxCents: string | null
   costCents: string | null
   lineAmountPaidCents: string | null
+  patientResponsibilityCents: string | null
+  insurerResponsibilityCents: string | null
+  billable: boolean | null
   returnedAt: string | null
   exchangedAt: string | null
   deliveredAt: string | null
@@ -74,7 +92,9 @@ export type CdrLineItemListItem = {
 
 export type CdrLineItemListResponse = {
   items: CdrLineItemListItem[]
-  nextCursor: string | null
+  page: number
+  pageSize: number
+  total: number
 }
 
 export type { CdrPatientInvoiceLineItem, CdrSourceCaptureSummary }

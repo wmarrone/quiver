@@ -7,7 +7,6 @@ import { useMyOrgsQuery, useSetActiveOrgMutation } from '@/hooks/useMyOrgs'
 import { useOrg } from '@/hooks/useOrg'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
-import { MISSING_LABEL, displayLabel } from '@/lib/display'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { resetAllQueries } from '@/lib/resetAppState'
 import { useApiClient } from '@/providers/ApiClientProvider'
@@ -17,11 +16,17 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
-import { ORG_TYPE_BY_CODE, roleKeyDisplayLabel, roleKeysForUser } from '@quiver/types'
+import {
+  MISSING_ORG_NAME,
+  formatOrgNameWithEhrBinding,
+  ORG_TYPE_BY_CODE,
+  roleKeyDisplayLabel,
+  roleKeysForUser,
+} from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { useMemo, useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { buildOrgDetailNav } from './buildOrgDetailNav'
+import { buildOrgDetailNav, orgDetailNavHasVcpPlans } from './buildOrgDetailNav'
 import { buildShellNav } from './buildShellNav'
 import { pickShell } from './pickShell'
 
@@ -74,16 +79,24 @@ export function ShellSelector() {
     if (principal == null || shell == null) return null
     const displayName =
       [principal.firstName, principal.lastName].filter(Boolean).join(' ') || principal.email
-    const baseNav = buildShellNav({ shell, principal, features: featureAccess })
     const orgNav =
       orgDetailSlug != null
         ? buildOrgDetailNav({
             orgSlug: orgDetailSlug,
             orgName: orgDetailQuery.data?.name ?? '',
             orgType: orgDetailQuery.data?.type,
+            ehrSystem: orgDetailQuery.data?.ehrSystem,
+            ehrPracticeId: orgDetailQuery.data?.ehrPracticeId,
+            isPracticeGroup: orgDetailQuery.data?.isPracticeGroup === true,
             features: featureList,
           })
         : []
+    const baseNav = buildShellNav({
+      shell,
+      principal,
+      features: featureAccess,
+      omitStandaloneVcpPlans: orgDetailNavHasVcpPlans(orgNav),
+    })
     const navGroups =
       orgNav.length > 0 && baseNav.length > 0
         ? [...orgNav, { ...baseNav[0]!, separatorBefore: true }, ...baseNav.slice(1)]
@@ -98,9 +111,13 @@ export function ShellSelector() {
     principal,
     shell,
     featureAccess,
+    featureList,
     orgDetailSlug,
     orgDetailQuery.data?.name,
     orgDetailQuery.data?.type,
+    orgDetailQuery.data?.ehrSystem,
+    orgDetailQuery.data?.ehrPracticeId,
+    orgDetailQuery.data?.isPracticeGroup,
   ])
 
   const onSelectOrg = useCallback(
@@ -122,7 +139,11 @@ export function ShellSelector() {
       activeId: principal?.orgSlug ?? '',
       options: orgs.map((o) => ({
         id: o.orgSlug,
-        label: o.orgName,
+        label: formatOrgNameWithEhrBinding({
+          name: o.orgName,
+          ehrSystem: o.ehrSystem,
+          ehrPracticeId: o.ehrPracticeId,
+        }),
         description: membershipRoleDescription(o.orgType, o.isAdmin, o.isProvider),
       })),
       pending: setActiveOrg.isPending,
@@ -133,9 +154,13 @@ export function ShellSelector() {
   const activeOrgName = useMemo(() => {
     const slug = principal?.orgSlug
     if (slug == null || slug.length === 0) return undefined
-    const fromList = myOrgs?.orgs?.find((o) => o.orgSlug === slug)?.orgName
-    const label = displayLabel(fromList)
-    return label === MISSING_LABEL ? undefined : label
+    const fromList = myOrgs?.orgs?.find((o) => o.orgSlug === slug)
+    const label = formatOrgNameWithEhrBinding(
+      fromList != null
+        ? { name: fromList.orgName, ehrSystem: fromList.ehrSystem, ehrPracticeId: fromList.ehrPracticeId }
+        : null,
+    )
+    return label === MISSING_ORG_NAME ? undefined : label
   }, [principal?.orgSlug, myOrgs?.orgs])
 
   const pageTitle = useMemo(() => {

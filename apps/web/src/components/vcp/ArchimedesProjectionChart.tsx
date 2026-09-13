@@ -9,7 +9,7 @@ import {
 } from '@quiver/core-ui/components/ui/chart'
 import { Card, CardContent, CardHeader } from '@quiver/core-ui/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
-import type { ArchimedesScenarioInput, ArchimedesSimulateResponse } from '@quiver/types'
+import type { ArchimedesPlannerSimulateResponse, ArchimedesScenarioInput, ArchimedesSimulateResponse } from '@quiver/types'
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from '@quiver/core-ui/components/charts'
 import { useMemo } from 'react'
 import { fmt$, fmt$k } from '@/lib/vcp/chartFormat'
@@ -17,7 +17,7 @@ import { fmt$, fmt$k } from '@/lib/vcp/chartFormat'
 export type ArchimedesChartMode = 'cumRev' | 'revenue' | 'DB'
 
 export type ArchimedesProjectionChartProps = {
-  data: ArchimedesSimulateResponse
+  data: ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
   scenarios: ArchimedesScenarioInput[]
   chartMode: ArchimedesChartMode
   onChartModeChange: (mode: ArchimedesChartMode) => void
@@ -34,7 +34,7 @@ export function ArchimedesProjectionChart({
   onChartModeChange,
   mode = 'planner',
 }: ArchimedesProjectionChartProps) {
-  const showMax = mode !== 'calculator'
+  const showMax = mode !== 'calculator' && data.maxUtilization != null
   const baselineLabel = archimedesBaselineLabel(mode)
 
   const chartData = useMemo(() => {
@@ -43,7 +43,7 @@ export function ArchimedesProjectionChart({
     for (let i = 0; i < len; i++) {
       const row: Record<string, number> = { month: i + 1 }
       row.current = data.base.series[i]![chartMode]
-      if (showMax) row.max = data.maxUtilization.series[i]![chartMode]
+      if (showMax) row.max = data.maxUtilization!.series[i]![chartMode]
       for (const scn of data.scenarios) {
         row[scn.id] = scn.sim.series[i]![chartMode]
       }

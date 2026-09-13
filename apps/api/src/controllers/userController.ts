@@ -214,6 +214,7 @@ export function createUserController(dataSource: DataSource): {
   update: RequestHandler
   remove: RequestHandler
   ensureFromEhrUser: RequestHandler
+  inviteFromEhrUser: RequestHandler
   grantPracticeWide: RequestHandler
   setHomeOrg: RequestHandler
 } {
@@ -743,6 +744,103 @@ export function createUserController(dataSource: DataSource): {
             resourceType: 'user',
             resourceId: u.id,
             details: { ehrUserSlug, created: existingBefore == null },
+          },
+          p,
+        )
+      }
+
+      const lids = await loadActiveLocationIds(dataSource, u.id, orgId)
+      const ehrSlugByUserId = await loadEhrUserSlugMap(dataSource, orgId, [u.id])
+      const grant = await loadGrantDisplay(dataSource, u.id, orgId)
+      const body = userToResponseWithMeta(u, lids, ehrSlugByUserId.get(u.id) ?? ehrUserSlug, grant)
+      if (existingBefore == null) {
+        res.status(201).json(body)
+      } else {
+        res.status(200).json(body)
+      }
+    },
+
+    inviteFromEhrUser: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      const orgId = p.effectiveOrgId
+      const parsed = parseBody(req.body, ensureUserFromEhrUserRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const ehrUserSlug = parsed.value.ehrUserSlug
+      const ehr = await dataSource.getRepository(CdrEhrUser).findOne({
+        where: { orgId, slug: ehrUserSlug, deactivatedAt: IsNull() },
+      })
+      if (ehr == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'EHR user not found')
+        return
+      }
+      const email = ehr.email?.trim().toLowerCase() ?? ''
+      if (email.length === 0) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', 'EHR user has no email')
+        return
+      }
+      try {
+        await assertEmailMatchesOrgAuthDomain(dataSource, orgId, email)
+      } catch (e) {
+        if (e instanceof DomainNotAllowedError) {
+          problems.domainNotAllowed(res)
+          return
+        }
+        throw e
+      }
+
+      const existingBefore = await findExistingPlatformUserForEhrUser(
+        dataSource,
+        orgId,
+        ehrUserSlug,
+      )
+      let result: Awaited<ReturnType<typeof ensurePlatformUserForEhrUser>>
+      try {
+        result = await dataSource.transaction(async (em) =>
+          ensurePlatformUserForEhrUser(em, orgId, ehrUserSlug, { invite: true }),
+        )
+      } catch (e) {
+        if (isMysqlDuplicateKeyError(e)) {
+          problems.duplicateEmail(res)
+          return
+        }
+        throw e
+      }
+      if ('error' in result) {
+        if (result.error === 'no_email') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'EHR user has no email',
+          )
+          return
+        }
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'EHR user not found')
+        return
+      }
+
+      const { user: u } = result
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: existingBefore == null ? 'USER_CREATED' : 'USER_ENSURED_FROM_EHR',
+            resourceType: 'user',
+            resourceId: u.id,
+            details: { ehrUserSlug, created: existingBefore == null, invited: true },
           },
           p,
         )

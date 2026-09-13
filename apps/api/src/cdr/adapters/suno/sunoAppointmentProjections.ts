@@ -76,15 +76,6 @@ export function projectCdrVisitFromSunoAppointmentV1(payload: unknown): Partial<
   const statusKey = sunoAppointmentStatusToVisitStatusKey(payload.status)
   const ehrStatusCode = parseTinyInt(payload.status)
 
-  let deactivatedAt: Date | null | undefined
-  if (payload.is_active === false) {
-    deactivatedAt = new Date()
-  } else if (statusKey === 'canceled') {
-    deactivatedAt = new Date()
-  } else if (ehrStatusCode != null) {
-    deactivatedAt = null
-  }
-
   const out: Partial<CdrVisit> = {
     ehrId: numIdToString(payload.id),
     scheduledAt: parseIsoDateTime(payload.start_moment),
@@ -97,7 +88,6 @@ export function projectCdrVisitFromSunoAppointmentV1(payload: unknown): Partial<
     ehrProviderId: extractSunoAppointmentProviderEhrId(payload),
     ehrAppointmentTypeId: extractSunoAppointmentTypeEhrId(payload),
     notes: trim(payload.notes),
-    deactivatedAt,
   }
 
   applyEhrTimestamps(payload, out)

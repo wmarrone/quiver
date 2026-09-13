@@ -1,6 +1,6 @@
 # Quiver — Capabilities by Persona
 
-> **As of:** 2026-07-20 · **Status:** Living reference — kept in sync with shipped capabilities.
+> **As of:** 2026-08-26 · **Status:** Living reference — kept in sync with shipped capabilities.
 
 > **Purpose:** Presentation source material describing what the Quiver platform (by Arrow Audiology)
 > can do today, organized by the people we build for. This is a capability catalog, not a technical
@@ -191,7 +191,7 @@ Same clinical residual as `p:HCP`: CDR stays practice-wide; unit grants only nar
 
 Oversees multiple clinic locations. **Organization admin** + optionally clinical provider. Practice
 shell (or Portfolio if managing a network org). **May be unit-scoped:** the same persona can hold
-`is_admin` for Waterloo only and never see AudHQ on IWMS, user admin, or planner actuals. Clinical
+`is_admin` for Riverton only and never see Lakeside on IWMS, user admin, or planner actuals. Clinical
 review stays practice-wide (accepted residual — see [IWMS §2a](iwms-operations-and-portfolio-scoping.md)).
 
 **Feature keys (default-on for practice manager):** all provider/PCC clinical features **plus**
@@ -219,8 +219,8 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 
 | Capability                                | Status                        | Notes                                                                                      |
 | ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
-| Import billing (Line Items CSV)           | Shipped                       | Suno Reports → Sales → Line Items; creates invoices + line items with capture-level dedupe |
-| Import payments (CSV)                     | Shipped                       | Refunds & credits; auto-links to line items by product type/description                    |
+| Import billing (Line Items CSV)           | Shipped                       | Break-glass under Data file imports; nightly `sale` / `line_item` is the bulk path; update-only after remap |
+| Import payments (CSV)                     | Shipped                       | Break-glass under Data file imports; nightly `payment` / `refund` is the bulk path         |
 | API line-item sync                        | Shipped                       | Attach/update line items on existing invoices via Suno harvest                             |
 | Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                 |
 | Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                  |
@@ -275,12 +275,12 @@ support.
 | Capability                                                                         | Status         | Notes                                                                                  |
 | ---------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------- |
 | Connect a practice EHR (Suno)                                                      | Shipped        | Set/rotate bearer token (KMS-encrypted DB column), test connection, verify practice id |
-| On-demand incremental & full sync                                                  | Shipped        | "Bring current" (incremental) and "Full resync"; per-kind watermarks and run summaries |
+| On-demand incremental & full sync                                                  | Shipped        | "Refresh API data" (incremental) and "Break-glass full harvest"; per-kind watermarks and run summaries |
 | Ingest clinics, staff, appt types, patients, policies, visits, devices, line items | Shipped        | Ordered harvest so references resolve                                                  |
 | Backfill appointment history from a date                                           | Shipped        | Up to 10-year lookback, windowed background job                                        |
 | Bulk clinical-measure sync (org-wide)                                              | Shipped        | "Sync all clinical measures" — NOAH history per patient in batches                     |
 | NOAH KB XML import                                                                 | Shipped        | Bulk-hydrate AUDG/REMS/TYMP/SPCH without API throttling; GUID/name+DOB matching        |
-| Billing & payments backfill                                                        | Shipped        | Line Items + Payments CSV; re-runnable with dedupe                                     |
+| Billing & payments backfill                                                        | Shipped        | Nightly feed is bulk; UI-report Line Items / Payments CSV stay break-glass (collapsed) |
 | Model acquired structures                                                          | Shipped        | Multiple EHR instances → practice orgs grouped under Networks; practice-group flag     |
 | Data-fidelity tooling                                                              | Shipped (docs) | Vendor code-set → Quiver vocabulary mapping; NOAH/Suno fidelity references             |
 | Comparable-vendor readiness                                                        | Modeled        | Sycle, CounselEAR, Blueprint, Auditdata, QuickBooks categorized for planning           |
@@ -362,8 +362,8 @@ Defaults are enabled per org-type and role; every cell can be overridden per org
 | `bullseye.simulator`            | Bullseye Simulator    | Clinical             | platform (standalone)                              |
 | `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC                  |
 | `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) |
-| `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone                |
-| `vcp.planner`                   | VCP Planner           | Financial            | customer roles                                     |
+| `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
+| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page |
 | `org-admin.users.manage`        | Manage users          | Admin                | org admin / practice manager                       |
 | `org-admin.locations.manage`    | Manage locations      | Admin                | practice manager                                   |
 | `operational.facilities.manage` | Facilities management | Operational          | practice manager / org admin / user                |

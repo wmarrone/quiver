@@ -8,7 +8,9 @@
 
 This guide explains **what** the CDR stores, **who** may have clinical data, and **how** imports relate to runs and captures. For table columns and indexes, use the architectural reference.
 
-**V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest** _or_ **NOAH KB XML batch import**; **billing (invoices + line items) via Line Items CSV upload** (`batch_file`). See [noah-kb-export-import.md](./noah-kb-export-import.md) for KB file import.
+**V1 scope:** clinics, vendor staff, patients, insurance policies, visits, devices, and audiologic measures via **API harvest** _or_ **NOAH KB XML batch import**; **billing via the nightly SFTP feed** (`sale`, `line_item`, `payment`, `refund`, `adjustment`) plus break-glass Line Items / Payments UI-report uploads. See [noah-kb-export-import.md](./noah-kb-export-import.md) for KB file import.
+
+> **Live (Phase 6).** The bulk billing path is the nightly SFTP feed. UI-report Line Items / Payments exports stay break-glass and, after any remap stamp, cannot seed invoices, lines, or payments. Patients and appointments are file-plus-watermarked-API. The glossary below is the live model. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Two structural notes that often come up in scoping:
 
@@ -146,10 +148,10 @@ Same PHI rules as the rest of the chart — role-gated in the application layer 
 In the same `location` table the admin UI uses. Harvest creates or reuses a Location and upserts a `location_ehr_link` with `ehr_system`, `ehr_id`, and a pointer to the capture. Manually created Locations have no link until an EHR clinic is mapped. Patient detail resolves “preferred clinic” by looking up `(org_id, ehr_system, preferred_clinic_ehr_id)` on `location_ehr_link`, then the linked Location.
 
 **Can a Quiver user be linked to their EHR staff record?**  
-Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched.
+Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched. On the Users roster, **Invite** on an unmatched EHR staff row creates that link and pre-provisions an `invited` Quiver user when the email is on an active auth domain.
 
 **Why don't invoices appear after sync?**  
-Billing is not part of API harvest. Export **Suno → Reports → Sales → Line Items** (all filters off) from Suno and use **Import billing CSV** under **Data file imports** on the org admin page. The patient must already exist from clinical sync.
+Billing is not part of API harvest. Invoices come from the nightly `sale` file — use **Import pending files now** on the EHR connection when a drop is already here. **Import billing CSV** (Suno Reports → Line Items) stays under **Break-glass UI-report CSVs** on **Data file imports**; after remap it cannot seed invoices. The patient must already exist.
 
 **Can I re-upload the same billing file?**  
 Yes — unchanged invoices dedupe at the capture layer; changed rows re-project; lines removed from an invoice group get `deactivated_at`.
@@ -158,4 +160,4 @@ Yes — unchanged invoices dedupe at the capture layer; changed rows re-project;
 Yes — unchanged invoices dedupe (no duplicate fact rows). Each upload creates a new run; `records_written` reflects only new/changed captures.
 
 **What's missing vs Suno for billing?**  
-Manual export and upload — no automatic billing refresh until partner API harvest ships.
+Intra-day payment and invoice creates wait on tonight’s drop (or break-glass UI-report upload). Watermarked sale-item harvest attaches lines after remap. There is no Partner payments endpoint.

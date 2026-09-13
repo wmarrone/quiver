@@ -98,6 +98,7 @@ describe('rollupPlanDrivers', () => {
           operatingUnitSlug: null,
           operatingUnitName: null,
           scopeKey: null,
+          unattributed: false,
           model: { base: baseInputs({ closeRate: 40, atp: 4000 }) },
           sortOrder: 0,
           createdAt: '',
@@ -117,6 +118,7 @@ describe('rollupPlanDrivers', () => {
           operatingUnitSlug: null,
           operatingUnitName: null,
           scopeKey: null,
+          unattributed: false,
           model: {
             base: baseInputs({ closeRate: 60, atp: 5000 }),
             activeScenarioId: 'goal',

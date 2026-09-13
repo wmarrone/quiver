@@ -11,6 +11,7 @@ import {
 import { Field, FieldLabel } from '@quiver/core-ui/components/ui/field'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { Building2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -113,7 +114,12 @@ function ClinicalPracticeControl() {
     return (
       <Field className="max-w-md">
         <FieldLabel>Practice</FieldLabel>
-        <Input readOnly value={single.name} disabled aria-label={`Practice: ${single.name}`} />
+        <Input
+          readOnly
+          value={formatOrgNameWithEhrBinding(single)}
+          disabled
+          aria-label={`Practice: ${formatOrgNameWithEhrBinding(single)}`}
+        />
       </Field>
     )
   }
@@ -137,7 +143,7 @@ function ClinicalPracticeControl() {
           </SelectItem>
           {practices.map((p) => (
             <SelectItem key={p.orgSlug} value={p.orgSlug}>
-              {p.name}
+              {formatOrgNameWithEhrBinding(p)}
             </SelectItem>
           ))}
         </SelectContent>

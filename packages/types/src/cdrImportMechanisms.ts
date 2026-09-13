@@ -25,6 +25,12 @@ export const CDR_IMPORT_MECHANISMS: readonly CdrImportMechanismDefinition[] = [
     name: 'Manual UI',
     description: 'Entered or corrected through Quiver UI workflows.',
   },
+  {
+    code: 4,
+    key: 'location_merge',
+    name: 'Location merge',
+    description: 'Operator merge of two Locations; not an EHR harvest.',
+  },
 ] as const
 
 export type CdrImportMechanismKey = (typeof CDR_IMPORT_MECHANISMS)[number]['key']

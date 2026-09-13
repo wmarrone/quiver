@@ -1,5 +1,6 @@
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { ApiError } from '@quiver/api-client'
 import type { OrgResponse } from '@quiver/types'
 import { EHR_SYSTEMS, ehrBindingFormSchema, type EhrBindingFormValues } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -80,11 +81,16 @@ export function EhrBindingDialog({ org, open, onOpenChange }: EhrBindingDialogPr
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['org', org.slug] })
       await qc.invalidateQueries({ queryKey: ['orgs'] })
+      await qc.invalidateQueries({ queryKey: ['orgEhrConnection', org.slug] })
       toast.success('EHR binding saved.')
       onOpenChange(false)
     },
-    onError: () => {
-      toast.error('Could not save EHR binding.')
+    onError: (err) => {
+      const detail = err instanceof ApiError ? err.detail : undefined
+      toast.error(detail != null && detail.length > 0 ? detail : 'Could not save EHR binding.')
+      if (err instanceof ApiError && err.status === 409 && err.detail != null) {
+        form.setError('ehrPracticeId', { type: 'server', message: err.detail })
+      }
     },
   })
 

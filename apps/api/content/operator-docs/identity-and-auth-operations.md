@@ -1,6 +1,6 @@
 # Identity & Authentication — Operations & Admin Guide
 
-> Last reviewed against code: 2026-08-17
+> Last reviewed against code: 2026-08-29
 >
 > Audience: business analysts, customer-success staff, platform administrators, deployment engineers, and on-call support.
 >
@@ -65,12 +65,14 @@ When that happens, practice orgs can be grouped under a **Network** org using **
 
 The `org` row stores optional **`ehr_system`** (numeric code from `EHR_SYSTEMS` in `@quiver/types`) and **`ehr_practice_id`** (vendor tenant / practice identifier, e.g. Suno `practice.id`); see [`clinical-data-repository-architecture.md`](clinical-data-repository-architecture.md). When `ehr_practice_id` is set, `ehr_system` must be set so ingest can resolve the vendor. Platform and other non-practice org types typically leave both null.
 
+When both are set, the Organizations list shows an **EHR** column (`Suno 1333`). Practice and org **display names** — headings, breadcrumbs, the hat switcher, Select org, active-org subcopy, org-context nav, practice cards, the Clinical Review picker, and location/unit/tag “owned by” subtitles — append `(Suno 1333)` after the legal name. Edit dialogs and stored names stay the legal name.
+
 ### 2.3 Networks
 
 The **Network** org type is a generic way to **group practice orgs for administrative purposes**. It plays several related roles:
 
 - **Ownership grouping** — multiple legally distinct **practice orgs** under shared governance (Portfolio to practices; Holding only when the child is also a Network of practices).
-- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Flag the wrapper Network `is_practice_group` and `is_hipaa_ce` (one legal covered entity). Leaf operating units stay on each member practice; **group units** on that Network compose leaf units across EHRs (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)).
+- **Single business, multiple EHR instances** — one real-world business whose Quiver representation is several practice orgs (per §2.2). Flag the wrapper Network `is_practice_group` and `is_hipaa_ce` (one legal covered entity). Leaf operating units stay on each member practice; **group units** on that Network compose leaf units across EHRs (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)). The Organizations list (and org overview Type field) shows **Practice Group** instead of **Network** for those rows; the catalog type remains Network.
 - **Holding child for a set of practices** — only when someone needs a **home org** that reaches those practice orgs (e.g. a regional president). Do **not** create Holding children for region, brand, or prior-ownership slices **inside one practice** — use operating units (exclusive + grants) or location tags (filter-only).
 
 Networks do not deliver clinical care themselves; they exist so other org types can attach **once** to a group of practices (portfolio, support service, stakeholder, or parent network) instead of repeating edges to every clinic row.
@@ -278,7 +280,7 @@ JIT is **opt-in per auth domain** (controlled by the `allow_jit_provisioning` fl
 | `last_name`    | From the IdP's `family_name` claim; falls back to the **email local-part** if the claim is absent                                              |
 | `location_ids` | Empty list — must be assigned manually by an org admin                                                                                         |
 | `org_id`       | The **primary JIT target** org from `auth_domain_org_membership` (see §6.7), or the sole eligible org when only one membership has JIT enabled |
-| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false, **non-clinical access `none`**) |
+| Membership     | A `user_org_membership` row in the JIT target org (`is_admin` / `is_provider` false, **non-clinical access `none`**)                           |
 | `cognito_sub`  | Bound on the first login (same as pre-provisioned users)                                                                                       |
 
 ### 6.3 Enabling JIT for an auth domain
@@ -397,11 +399,11 @@ Decide what other orgs touch this one. Common patterns:
 - A new practice that receives RCM from a support-service org → add a **Support service** relationship from the RCM org to the new practice (or to the practice's parent **Network**). Mark **HIPAA BA = true** if the support service handles PHI under a Business-Associate Agreement.
 - An investor needs portfolio read into a network or practice → create an **Investor**-typed org if needed, then add a **Stakeholder** relationship from that investor to each network or practice they should see. Stakeholder relationships **cannot** be HIPAA BA and always imply **read-only** cross-organization access with **health-information views limited** when viewing downstream orgs.
 
-| Real-world situation                         | Relationship to create                                                             |
-| -------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Parent holds clinics in portfolio            | **Portfolio:** `network` org → `aud_practice` or `ent_practice`                    |
-| RCM / billing vendor (operates in your data) | **Support service:** `support_service` org → practice or `network`                 |
-| Fund / investor visibility                   | **Stakeholder:** `investor` org → `network`, `aud_practice`, or `ent_practice`     |
+| Real-world situation                         | Relationship to create                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------ |
+| Parent holds clinics in portfolio            | **Portfolio:** `network` org → `aud_practice` or `ent_practice`                |
+| RCM / billing vendor (operates in your data) | **Support service:** `support_service` org → practice or `network`             |
+| Fund / investor visibility                   | **Stakeholder:** `investor` org → `network`, `aud_practice`, or `ent_practice` |
 
 Each relationship is created via `POST /api/org-relationships`. Audit row: `RELATIONSHIP_CREATED`.
 
@@ -471,9 +473,11 @@ If Cognito returns an error during provisioning (including failure to attach the
 
 For each end user the customer needs:
 
-1. UI route: from the org detail page, click **Users** → opens [`/admin/orgs/:slug/users`](../apps/web/src/routes/admin/orgs/[slug]/users.tsx).
-2. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations. Set **Non-clinical access** separately: **None** (default), **Entire practice**, or **Selected operating units**. Location checklists are “where they work” and do not change access.
-3. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list. Platform is **not** a valid home org for a customer email domain. For shared domains, the invite dialog defaults to the **Primary JIT** organization; confirm or change it before saving. When the domain has exactly one eligible organization and you are working in a different one, the dialog names the organization the user will land in — the invite follows the email domain, not the page you are on. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
+1. UI route: from the org detail page, click **Users** → opens [`/admin/orgs/:slug/users`](../apps/web/src/routes/admin/orgs/[slug]/users.tsx). The customer shell uses `/users`.
+2. If the organization has **no active auth domain**, **Add user** is hidden. Operators see a link to configure the auth domain on the org; org admins are told a platform administrator must add one first. Finish §3–§4 (the domain must be **active**, not merely drafted) before inviting anyone. Platform is the exception: it can invite operator staff without an auth domain when that email is not bound to a customer domain.
+3. Provide **email**, decide whether they are an org admin, and (optionally) assign them to one or more locations. Set **Non-clinical access** separately: **None** (default), **Entire practice**, or **Selected operating units**. Location checklists are “where they work” and do not change access.
+4. On a practice roster, unmatched EHR staff rows show **Invite** when the staff record has an email on an eligible domain. That creates a linked Quiver user (`invited`) with the EHR name; they complete sign-in via SSO. Rows with no email keep Invite disabled.
+5. The API enforces that the user's email domain matches an **active** auth domain and that the target org is in that domain's **eligible organizations** list. Platform is **not** a valid home org for a customer email domain. For shared domains, the invite dialog defaults to the **Primary JIT** organization; confirm or change it before saving. When the domain has exactly one eligible organization and you are working in a different one, the dialog names the organization the user will land in — the invite follows the email domain, not the page you are on. If you forgot to verify the auth domain first, this step will fail — finish §3–§4 first.
 
 The auth-domain detail page lists every user whose email is on that domain, including their home org, with **Show deactivated** for users who have been soft-deleted. If a user was homed on the wrong org (or on Platform before the affiliation check), open them from that roster and use **Change home organization**. That action is platform-operator only. Removing the home-org membership is blocked until you move home first.
 
@@ -482,14 +486,14 @@ The auth-domain detail page lists every user whose email is on that domain, incl
 **Go-live grant checklist (before the first cohort signs in):**
 
 1. For each practice, grant **Entire practice** to finance, exec, and practice-wide managers.
-2. Grant **Selected operating units** to unit managers (e.g. AudHQ / Waterloo) — including Organization admins who should not see the other unit.
+2. Grant **Selected operating units** to unit managers (e.g. Lakeside / Riverton) — including Organization admins who should not see the other unit.
 3. Optional operator cutover: `POST /api/users/grant-practice-wide` grants practice-wide to all current members of the org (`requireOperator`). Use this once when turning the filter on for an already-populated practice; new invites still start at `none`.
 
 The migration does **not** backfill. Existing members without a grant lose IWMS / planner / user-admin until granted. Clinical nav is unchanged.
 
 For locations: [`/admin/orgs/:slug/locations`](../apps/web/src/routes/admin/orgs/[slug]/locations.tsx). Each location has a name, a type (`physical` or `virtual`), and optional address/phone fields.
 
-User creation audits `USER_CREATED`. The user record is created with placeholder name `"Pending User"`; the user's actual name fills in from their identity-provider claims on first sign-in.
+User creation audits `USER_CREATED`. **Add user** still creates the row with placeholder name `"Pending User"`; the actual name fills in from identity-provider claims on first sign-in. **Invite** from an EHR staff row copies the EHR name instead; first sign-in can still overwrite names from those claims.
 
 ### Step 6 — Test end-user login
 
@@ -524,11 +528,11 @@ To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 On the user create/edit dialog and the memberships panel, **Non-clinical access** is separate from the Locations checklist. Grants apply on **practice** hats and **practice-group Network** hats. Regular (non-group) Networks stay unrestricted.
 
-| Grant | Effect |
-| ----- | ------ |
-| **None** (default; new invites) | Clinical nav works. Operational, Financial dashboards, Admin users/locations, and VCP planner are hidden. APIs return `403 /problems/operating-unit-scope-required`. |
-| **Entire practice** / **Entire practice group** | Unrestricted within that hat, including future units and Unattributed / needs-assignment locations. Same stored enum (`practice`); UI label only. |
-| **Selected operating units** | IWMS lists and planner actuals limited to those units’ locations. On a practice-group hat the checklist is **group units** only (expanded to member leaf locations). Unassigned locations are hidden. Plan CRUD and operating-unit create/deactivate stay unrestricted-only. |
+| Grant                                           | Effect                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **None** (default; new invites)                 | Clinical nav works. Operational, Financial dashboards, Admin users/locations, and VCP planner are hidden. APIs return `403 /problems/operating-unit-scope-required`.                                                                                                         |
+| **Entire practice** / **Entire practice group** | Unrestricted within that hat, including future units and Unattributed / needs-assignment locations. Same stored enum (`practice`); UI label only.                                                                                                                            |
+| **Selected operating units**                    | IWMS lists and planner actuals limited to those units’ locations. On a practice-group hat the checklist is **group units** only (expanded to member leaf locations). Unassigned locations are hidden. Plan CRUD and operating-unit create/deactivate stay unrestricted-only. |
 
 Who may write grants on a practice or practice-group membership:
 
@@ -536,7 +540,7 @@ Who may write grants on a practice or practice-group membership:
 - Unit-scoped admins: only `units` whose set is a **subset of their own units**. Cannot set `practice`. Cannot assign a unit they do not hold. Cannot change flags/grants on a practice-wide / entire-group user.
 - Non-admins: cannot write grants.
 
-A Waterloo manager can be Organization admin without seeing AudHQ. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Waterloo group grant does not reveal AudHQ. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out. The same upgrade runs when an operator later flips `is_practice_group` on. A home grant of `none` on a practice-typed org now stays `none` under `X-Org-Context` (it used to become unrestricted).
+A Riverton manager can be Organization admin without seeing Lakeside. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Riverton group grant does not reveal Lakeside. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out. The same upgrade runs when an operator later flips `is_practice_group` on. A home grant of `none` on a practice-typed org now stays `none` under `X-Org-Context` (it used to become unrestricted).
 
 ### 9.3 Deactivating a location
 
@@ -646,7 +650,7 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 | `COGNITO_APP_CLIENT_SECRET`            | (read from Secrets Manager)               | Only when the app client is confidential **and** Secrets Manager is unavailable.                                                           |
 | `AUTH_SYSTEM_AUDIT_ORG_ID`             | `1`                                       | Used as `actor_org_id` for pre-login audit rows (e.g., login failures by unknown users). Should be the platform org's id in production.    |
 | `TRUST_PROXY`                          | unset                                     | Set to `1` (or `true`) when the API runs behind a load balancer / reverse proxy so `secure: true` cookies and IP detection work correctly. |
-| `SUNO_API_BASE_URL`                    | unset (catalog `https://prod.suno.tech`)  | Break-glass override for Platform settings. Leave unset so **Platform admin → Platform settings** takes effect. |
+| `SUNO_API_BASE_URL`                    | unset (catalog `https://prod.suno.tech`)  | Break-glass override for Platform settings. Leave unset so **Platform admin → Platform settings** takes effect.                            |
 | `SUNO_API_PAGE_DELAY_MS`               | unset (catalog `1000`)                    | Same — harvest page delay.                                                                                                                 |
 | `SUNO_API_MAX_RETRIES`                 | unset (catalog `5`)                       | Same — 5xx / network retries.                                                                                                              |
 | `SUNO_API_RATE_LIMIT_MAX_RETRIES`      | unset (catalog `12`)                      | Same — 429 retries.                                                                                                                        |
@@ -655,8 +659,8 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 
 All three are read by the API at runtime, and all three are **system-wide** — one per environment, not one per customer:
 
-| Path                              | Contents                                                     |
-| --------------------------------- | ------------------------------------------------------------ |
+| Path                              | Contents                                                      |
+| --------------------------------- | ------------------------------------------------------------- |
 | `quiver/{env}/db-credentials`     | DB user / password JSON. Read at startup.                     |
 | `quiver/{env}/session-secret`     | Express session signing secret. Read at startup; cached.      |
 | `quiver/{env}/cognito-app-client` | `{ clientId, clientSecret }` JSON for the central app client. |
@@ -843,25 +847,25 @@ A **Holding** relationship between two Networks is rejected at write time if it 
 
 Use this table when you know the **business intent** but not which org types and edges to create. For design rationale (multi-hat, collections, clinical vs business families), see [Organization multi-capacity, collections, and lifecycle](org-multi-capacity-and-lifecycle.md).
 
-| Intent                          | Create                                                                    | Relate                                                                                        | Memberships                                                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Own a new clinic                | Aud/ENT practice via **Single EHR instance** from the owning Network (or list-create, then **Set parent**) | **Portfolio** from owning Network → practice (`parentOrgSlug` when created from the parent) | Clinic staff in the practice; network users per the families chosen at create                                                       |
-| Multi-EHR one legal practice    | Network via **Multiple EHR instances** (`is_practice_group`)              | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network. Create units on each member practice — not one unit across EHRs                                   |
-| Region / brand inside one practice | — (do not create a Network)                                            | —                                                                                             | Operating units or location tags on that practice after locations exist                                                             |
-| Region of practice orgs         | Child Network only if those practices need their own home org             | **Holding** from parent; **Portfolio** to the practices                                       | Regional president on the child Network                                                                                             |
-| RCM / HR / facilities vendor    | Support service org                                                       | **Support service** → Network or practice; **HIPAA BA required if the clinical family is on** | Vendor users in the Support service org only — not practice memberships                                                             |
-| PE / investor visibility        | Investor org                                                              | **Stakeholder** → Network (preferred) or practice                                             | Investor users in the Investor org only. Financial visibility only                                                                  |
-| Same email, two hats            | — (shared auth domain co-tenants first)                                   | Auth domain: every Arrow org that shares the email domain as owner or co-tenant               | Two+ `user_org_membership` rows via admin **Memberships** UI or `POST /api/users/:slug/memberships`; set Admin/Provider **per hat** |
+| Intent                             | Create                                                                                                     | Relate                                                                                        | Memberships                                                                                                                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Own a new clinic                   | Aud/ENT practice via **Single EHR instance** from the owning Network (or list-create, then **Set parent**) | **Portfolio** from owning Network → practice (`parentOrgSlug` when created from the parent)   | Clinic staff in the practice; network users per the families chosen at create                                                                                                                                                          |
+| Multi-EHR one legal practice       | Network via **Multiple EHR instances** (`is_practice_group`)                                               | **Portfolio** from that Network → each practice                                               | Owners / managers on the Network. Leaf units on each member practice; **group units** on the Network compose those leaves (see [IWMS §2a](iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags)) |
+| Region / brand inside one practice | — (do not create a Network)                                                                                | —                                                                                             | Operating units or location tags on that practice after locations exist                                                                                                                                                                |
+| Region of practice orgs            | Child Network only if those practices need their own home org                                              | **Holding** from parent; **Portfolio** to the practices                                       | Regional president on the child Network                                                                                                                                                                                                |
+| RCM / HR / facilities vendor       | Support service org                                                                                        | **Support service** → Network or practice; **HIPAA BA required if the clinical family is on** | Vendor users in the Support service org only — not practice memberships                                                                                                                                                                |
+| PE / investor visibility           | Investor org                                                                                               | **Stakeholder** → Network (preferred) or practice                                             | Investor users in the Investor org only. Financial visibility only                                                                                                                                                                     |
+| Same email, two hats               | — (shared auth domain co-tenants first)                                                                    | Auth domain: every Arrow org that shares the email domain as owner or co-tenant               | Two+ `user_org_membership` rows via admin **Memberships** UI or `POST /api/users/:slug/memberships`; set Admin/Provider **per hat**                                                                                                    |
 
 **Admin UI entry points**
 
-| Step                         | Route                                                                             |
-| ---------------------------- | --------------------------------------------------------------------------------- |
-| Create org (scenario wizard) | [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx) — list launch has no parent |
-| Create child from parent     | Org Overview / Relationships / Network — **Create practice** / **Create practice group** |
-| Relationships                | Org detail → Relationships (link existing; **Set parent** for list-created orphans) |
-| Multi-hat memberships        | Org users → open user → **Memberships** tab (`/admin/orgs/:slug/users/:userSlug`) |
-| Auth domain co-tenants       | [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/)               |
+| Step                              | Route                                                                                         |
+| --------------------------------- | --------------------------------------------------------------------------------------------- |
+| Create org (scenario wizard)      | [`/admin/orgs/new`](../apps/web/src/routes/admin/orgs/new.tsx) — list launch has no parent    |
+| Create child from parent          | Org Overview / Relationships / Network — **Create practice** / **Create practice group**      |
+| Relationships                     | Org detail → Relationships (link existing; **Set parent** for list-created orphans)           |
+| Multi-hat memberships             | Org users → open user → **Memberships** tab (`/admin/orgs/:slug/users/:userSlug`)             |
+| Auth domain co-tenants            | [`/admin/auth-domains`](../apps/web/src/routes/admin/auth-domains/)                           |
 | Platform settings (Suno tunables) | [`/admin/platform-settings`](../apps/web/src/routes/admin/platform-settings/index.tsx) — §9.8 |
 
 ---
@@ -872,19 +876,19 @@ Answer in order; stop at the first match.
 
 1. **Is this Quiver itself (platform operators)?** → **Platform** (seeded; not creatable in admin).
 2. **Is this a clinic / care delivery site that holds PHI and maps 1:1 to an EHR practice instance?** → **Audiology Practice** or **ENT Practice**. After create, slice locations with operating units or tags — do not add a Network for region/brand.
-3. **Is this one legal practice on multiple EHR instances?** → **Practice-group Network** (`is_practice_group`). Units stay per member practice.
+3. **Is this one legal practice on multiple EHR instances?** → **Practice-group Network** (`is_practice_group`). Leaf units stay per member practice; group units on the Network compose them.
 4. **Are these separate practice orgs that need a shared home org / ownership parent?** → **Network**. Holding only when the child is also a Network of practices.
 5. **Is this an external vendor (HR, RCM, facilities, IT) operating under contract?** → **Support Service**. Prefer targeting a Network when coverage is portfolio-wide. Clinical family requires HIPAA BA on every outgoing client edge (and at least one client). With that in place, Clinical appears on the Support Service portfolio sidebar.
 6. **Is this a PE/VC fund that needs read-only financial visibility?** → **Investor** + Stakeholder edges (never practice home memberships).
 
 **Use when / don’t use when (short)**
 
-| Type            | Use when                                                              | Don’t use when                                         |
-| --------------- | --------------------------------------------------------------------- | ------------------------------------------------------ |
-| Practice        | One EHR practice instance; PHI boundary                               | Merging retail + ENT + consulting into one org; using a Network for in-practice region/brand |
+| Type            | Use when                                                               | Don’t use when                                                                                                |
+| --------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Practice        | One EHR practice instance; PHI boundary                                | Merging retail + ENT + consulting into one org; using a Network for in-practice region/brand                  |
 | Network         | Ownership of **separate practice orgs**, or a multi-EHR practice group | Region/brand/prior ownership **inside one practice** (use units/tags); PE financial-only packs (use Investor) |
-| Support Service | External partner access                                               | Giving partners practice memberships “for convenience” |
-| Investor        | Fund visibility                                                       | Expecting clinical / PHI tools or IWMS writes via Stakeholder         |
+| Support Service | External partner access                                                | Giving partners practice memberships “for convenience”                                                        |
+| Investor        | Fund visibility                                                        | Expecting clinical / PHI tools or IWMS writes via Stakeholder                                                 |
 
 ---
 

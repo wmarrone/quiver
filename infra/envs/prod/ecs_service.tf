@@ -73,6 +73,8 @@ module "ecs_service" {
     module.observability.migrations_log_group_arn,
     module.observability.precompute_log_group_arn,
     module.observability.cdr_harvest_log_group_arn,
+    module.observability.suno_split_log_group_arn,
+    module.observability.sage_publish_log_group_arn,
   ]
   kms_key_arn = local.central_cmk_arn
 
@@ -108,6 +110,10 @@ module "ecs_service" {
     # Operational documents bucket (presigned PUT/GET). See
     # docs/operational-documents-storage.md.
     DOCUMENTS_BUCKET_NAME = module.documents_bucket.bucket_name
+
+    # R0.5: live inbox list beats a 15-minute splitter snapshot. ListBucket only
+    # — no inbound Get. Harvest has its own role for split/archive Get.
+    FILE_RELAY_BUCKET = module.sftp_relay.bucket_name
 
     # App-fields CMK for org-scoped DB field encryption (ADR-0005).
     APP_FIELDS_KMS_KEY_ARN = local.app_fields_kms_key_arn

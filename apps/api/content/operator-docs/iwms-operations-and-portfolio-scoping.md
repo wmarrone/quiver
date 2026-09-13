@@ -1,6 +1,6 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-08-17
+> Last reviewed against code: 2026-09-01
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
@@ -39,19 +39,17 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 
 ### 1a. Location vs EHR clinic
 
-IWMS **Locations** are physical places (building or suite) used for facilities, leases, licenses, and equipment. Admin → Locations & scheduling can still mark a row `type = virtual` for service areas; IWMS copy treats Locations as physical.
+A **Location** is a physical site — a building or suite — used for facilities, leases, licenses, and equipment. Admin → Locations & scheduling can still mark a row `type = virtual` for service areas; IWMS copy treats Locations as physical. EHR clinics are not a second location table. Harvest maps vendor clinic records onto Locations through `location_ehr_link`.
 
-EHR clinics are **not** a second location table. Harvest maps vendor clinic records onto Locations through [`location_ehr_link`](../apps/api/src/entities/LocationEhrLink.ts):
+- **Location 1 ← N EHR clinics** still holds. One physical Location can absorb several vendor clinic ids (duplicates, a rename, a second EHR).
+- **One EHR clinic → many Locations** is also allowed (the same Suno clinic at different buildings on different days) via extra links. Exactly one of those links is the **CDR primary**. Extra links are **IWMS-only**.
+- Harvest creates a Location the first time it sees a new clinic id and does **not** match by name. Re-harvest updates every matching link’s snapshot (`ehr_name`, timestamps, `source_capture_id`) and does not create another Location. Weekly hours stay on Admin → Locations & scheduling and are not overwritten by harvest.
+- Soft-deactivating a link (`location_ehr_link.deactivated_at`) retires that vendor clinic mapping. It does not deactivate the Location. A first insert of a clinic that is already inactive in the EHR creates the Location already deactivated, so a long-closed clinic does not appear as a live IWMS site.
+- **Visits, billing, and preferred-clinic lookup follow the primary.** Attach does **not** split visit history by weekday. Setting a new primary does **not** rewrite historical `cdr_visit.location_id`.
 
-- **Location 1 ← N EHR clinics.** One physical Location can absorb several vendor clinic ids (duplicates, a rename, a second EHR).
-- **One EHR clinic → exactly one Location.** `UNIQUE (org_id, ehr_system, ehr_id)` — that clinic id cannot appear on a second Location in the same org.
-- Harvest seeds descriptive Location fields on first create only (name, address, phone, email); operators own those fields after that. Re-harvest updates the **link** snapshot (`ehr_name`, timestamps, `source_capture_id`), not the Location. Weekly hours stay on Admin → Locations & scheduling and are not overwritten by harvest.
-- Soft-deactivating a link (`location_ehr_link.deactivated_at`) retires that vendor clinic mapping. It does not deactivate the Location.
-- CDR visits, billing, and preferred-clinic lookup resolve the vendor clinic id through the link to a single `location_id`.
+Attach, set-primary, and merge are **platform operator** actions on `/admin/orgs/:slug/locations`. Operational Locations authors create extra buildings, then **ask a platform operator** to attach the clinic id. Practice-admin Locations and Operational Locations do not expose those controls. Holding `org-admin.locations.manage` or `operational.facilities.manage` is not enough to attach or merge.
 
-This does **not** model one vendor clinic that is really several buildings. Extra physical Locations can still be created by hand (leases, equipment, hours, operating units); they will not share that EHR clinic id. Clinical facts for that clinic stay on the one linked Location.
-
-The Operational Locations page documents this for operators (help next to the heading). Practice and operating-unit dashboards use a **Locations** section (not Sites).
+The Operational Locations page documents this for operators (help next to the heading). The Operational Operating units page uses the same CircleHelp pattern for leaf vs group units. Practice and operating-unit dashboards use a **Locations** section (not Sites).
 
 ---
 
@@ -100,12 +98,38 @@ Portfolio and holding edges group **above** the practice. When one EHR practice 
 
 Lists for locations, contracts, licenses, and equipment accept operating-unit and tag filters so operators can slice a practice without inventing extra orgs. Practice and operating-unit dashboards sit alongside the existing Practices / Locations Operational nav.
 
-**Two altitudes (practice groups).** A practice-group Network (`is_practice_group`) wraps member practices (one per EHR). Operating units exist at two exclusive altitudes — not a recursive tree, and never on a regular (non-group) Network:
+**Same table, two altitudes.** Leaf and group units are both `operating_unit` rows. Kind is **derived** from the owning org — it is not a column on the unit. A practice org owns a **leaf** unit. A practice-group Network (`is_practice_group`) owns a **group** unit. Regular (non-group) Networks cannot own operating units. This is not a recursive tree: a group unit cannot contain another group unit.
 
-- **Leaf units** stay practice-owned (`location.operating_unit_id`). They still partition one EHR practice and still reconcile to that practice.
-- **Group units** live only on the practice-group Network. Compose them **leaf-first** from member practices’ leaf units (e.g. Waterloo on Suno plus Waterloo on CounselEAR). Direct location members are only for sites with no leaf unit (harvest / Unattributed). A leaf unit or a direct location belongs to at most one group unit.
+A practice-group Network wraps member practices (one per EHR). Riverton-across-EHRs is a group unit on that Network plus a leaf unit on each member practice — not a shadow Network:
 
-Create a spanning unit while working as the practice-group Network (owner **This practice group**, omit `ownerPracticeSlug`). Location forms and paste import still assign only leaf units of the location’s practice. Clearing `is_practice_group` is blocked while any group units exist on that Network. Turning `is_practice_group` **on** later upgrades that Network’s memberships still at `none` to entire-group so users are not locked out of IWMS.
+```mermaid
+flowchart TB
+  pgNet[Practice group Network]
+  groupOu[Group unit Riverton]
+  leafA[Leaf Riverton on Suno practice]
+  leafB[Leaf Riverton on CounselEAR practice]
+  locA1[Location A]
+  locA2[Location B]
+  locB1[Location C]
+  pgNet --> groupOu
+  groupOu --> leafA
+  groupOu --> leafB
+  leafA --> locA1
+  leafA --> locA2
+  leafB --> locB1
+```
+
+| | Leaf unit | Group unit |
+| --- | --- | --- |
+| **Who owns it** | An Audiology or ENT practice | The practice-group Network only |
+| **How locations attach** | `location.operating_unit_id` (exclusive) | Join tables: member leaf units first; unassigned locations only as an exception |
+| **What it rolls up to** | Sum of its locations; practice = leaf units + Unattributed | Union of member leaf locations (plus optional unassigned sites). A **cross-cut**, not a practice total |
+| **Who creates it** | Working as that practice, or as a Network choosing that practice as Owner | Working as the practice-group Network (owner **This practice group**, omit `ownerPracticeSlug`) |
+
+- **Leaf units** still partition one EHR practice and still reconcile to that practice.
+- **Group units** compose **leaf-first** from member practices’ leaf units (Riverton on Suno plus Riverton on CounselEAR). Direct location members are only for sites with no leaf unit (harvest / Unattributed). A leaf unit or a direct location belongs to at most one group unit.
+
+Location forms and paste import still assign only leaf units of the location’s practice. Clearing `is_practice_group` is blocked while any group units exist on that Network. Turning `is_practice_group` **on** later upgrades that Network’s memberships still at `none` to entire-group so users are not locked out of IWMS.
 
 **Group-unit membership cascade.** Member rows stay valid only while the leaf’s (or location’s) owning org is still in the practice-group’s ops scope (portfolio and holding, up to 5 hops). Removing a Portfolio or Holding edge, or deactivating a member practice, **prunes** memberships that would otherwise keep non-clinical access to the departed practice. Deactivating a location also deletes its direct group-unit membership so another group can claim it and reactivation does not silently rejoin the old group. Pruning is **lossy**: reactivating the practice, location, or relationship does not restore the join rows — re-add members after the graph is valid again. Deactivating the practice-group Network itself does **not** wipe its own composition (so a later reactivate still has the units).
 
@@ -154,7 +178,7 @@ Contracts, licenses, equipment, and locations list across the effective org **an
 The portfolio shell exposes facilities-manager dashboards (client-derived signals from the unpaginated list endpoints — no extra APIs):
 
 - **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes locations, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, and collapsible-header sections for Locations / Contracts / Licenses / Equipment / Documents / Practice profile — the header toggles the section; the body is the management table or form).
-- **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped collapsible-header sections. Operating-unit detail (`/operational/operating-units/:slug`) uses the same pattern; its Locations / Members section stays always expanded.
+- **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped collapsible-header sections. Operating-unit detail (`/operational/operating-units/:slug`) uses the same pattern; its Locations / Members section stays always expanded. The list view includes a **Zip** column. **Download CSV** on this page (and on the practice Locations section) exports the loaded listing: address including postal code, plus the location’s phone, extension, phone type, email, fax, and website. Table search is not applied to the file.
 
 Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses), and **needs assignment** for locations with no operating unit (including harvest-created locations). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
@@ -215,7 +239,7 @@ Implementation: [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps
 - Collects practice-typed orgs; continues through Network→Network holdings.
 - Mirror of upward [`resolveMasterDataScopeOrgIds`](../apps/api/src/services/masterData/resolveMasterDataScope.ts) (practice-group contact/vendor elevation).
 
-API surface for the picker: `GET /api/ops-scope/practices` (gated by facilities or equipment manage).
+API surface for the picker: `GET /api/ops-scope/practices` (gated by facilities, equipment, `vcp.calculator`, or `vcp.planner` — VCP uses the count for From clinic actuals visibility).
 
 ---
 

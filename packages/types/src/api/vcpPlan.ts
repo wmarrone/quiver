@@ -4,6 +4,7 @@ import type {
   ArchimedesSimResult,
   ArchimedesThroughputSource,
 } from '../archimedes/types.js'
+import type { VcpActualsHorizon } from '../vcp/metrics.js'
 import type { VcpPlanKind, VcpPlanStatus } from '../vcp/planStatuses.js'
 
 export type VcpPlanUnitModel = {
@@ -29,6 +30,8 @@ export type VcpPlanUnitResponse = {
   operatingUnitId: number | null
   operatingUnitSlug: string | null
   operatingUnitName: string | null
+  /** Derived from scopeKey `org:{id}:unattributed`; never bind with locationId 0. */
+  unattributed: boolean
   scopeKey: string | null
   model: VcpPlanUnitModel
   sortOrder: number
@@ -124,8 +127,10 @@ export type CreateVcpPlanUnitRequest = {
   groupSlug?: string | null
   targetOrgId?: number | null
   locationId?: number | null
-  /** Bind to an operating unit within targetOrgId; mutually exclusive with locationId. */
+  /** Bind to an operating unit within targetOrgId; mutually exclusive with locationId and unattributed. */
   operatingUnitId?: number | null
+  /** Practice-scoped unattributed bucket; mutually exclusive with locationId and operatingUnitId. */
+  unattributed?: boolean
   model?: VcpPlanUnitModel
   sortOrder?: number
 }
@@ -135,11 +140,28 @@ export type PatchVcpPlanUnitRequest = {
   groupSlug?: string | null
   targetOrgId?: number | null
   locationId?: number | null
-  /** Bind to an operating unit within targetOrgId; mutually exclusive with locationId. */
+  /** Bind to an operating unit within targetOrgId; mutually exclusive with locationId and unattributed. */
   operatingUnitId?: number | null
+  /** Practice-scoped unattributed bucket; mutually exclusive with locationId and operatingUnitId. */
+  unattributed?: boolean
   model?: VcpPlanUnitModel
   sortOrder?: number
 }
+
+export type CreateVcpPlanFromBreakoutRequest = {
+  name: string
+  actualsHorizon: VcpActualsHorizon
+  projectionMonths?: 12 | 24 | 36 | 60
+}
+
+export type RefreshVcpPlanFromActualsRequest = {
+  actualsHorizon: VcpActualsHorizon
+}
+
+/** Seeded on every unit created from clinic actuals; refresh updates vals.usedHours only. */
+export const VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID = 'max-utilization'
+
+export const VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR = 'var(--forest)'
 
 export type VcpPlanUnitProjection = {
   unitSlug: string
@@ -200,11 +222,17 @@ export function vcpPlanUnitScopeKey(
   targetOrgId: number | null | undefined,
   locationId: number | null | undefined,
   operatingUnitId?: number | null | undefined,
+  unattributed?: boolean,
 ): string | null {
   if (targetOrgId == null) return null
+  if (unattributed === true) return `org:${targetOrgId}:unattributed`
   if (locationId != null) return `org:${targetOrgId}:loc:${locationId}`
   if (operatingUnitId != null) return `org:${targetOrgId}:ou:${operatingUnitId}`
   return `org:${targetOrgId}`
+}
+
+export function isVcpPlanUnitUnattributed(scopeKey: string | null | undefined): boolean {
+  return scopeKey != null && scopeKey.endsWith(':unattributed')
 }
 
 /**

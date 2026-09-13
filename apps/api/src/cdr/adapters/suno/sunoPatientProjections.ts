@@ -45,13 +45,6 @@ export function projectCdrPatientFromSunoV1(payload: unknown): Partial<CdrPatien
   const genderOther = trim(payload.gender_other)
   const gender = genderRaw ?? genderOther
 
-  let deactivatedAt: Date | null | undefined
-  if (payload.is_active === false) {
-    deactivatedAt = new Date()
-  } else if (payload.is_active === true) {
-    deactivatedAt = null
-  }
-
   const out: Partial<CdrPatient> = {
     ehrId: numIdToString(payload.id),
     givenName: trim(payload.first_name),
@@ -77,10 +70,6 @@ export function projectCdrPatientFromSunoV1(payload: unknown): Partial<CdrPatien
     postalCode: trim(payload.zip_code),
     preferredClinicEhrId: isRecord(preferredClinic) ? numIdToString(preferredClinic.id) : null,
     preferredProviderEhrId: numIdToString(preferredProvider),
-  }
-
-  if (deactivatedAt !== undefined) {
-    out.deactivatedAt = deactivatedAt
   }
 
   applyEhrTimestamps(payload, out)

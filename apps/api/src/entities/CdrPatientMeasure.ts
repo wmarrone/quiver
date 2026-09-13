@@ -51,6 +51,10 @@ export class CdrPatientMeasure {
   @Column({ type: 'bigint', nullable: true, name: 'source_capture_id' })
   sourceCaptureId!: string | null
 
+  /** Last source that won the measure. Rank is derived in noahMeasureSourceRank. */
+  @Column({ type: 'varchar', length: 32, name: 'noah_source', default: 'suno_api' })
+  noahSource!: string
+
   @Column({ type: 'tinyint', unsigned: true, nullable: true, name: 'ehr_system' })
   ehrSystem!: number | null
 

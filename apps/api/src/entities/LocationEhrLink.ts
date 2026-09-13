@@ -16,11 +16,18 @@ import { Org } from './Org'
 
 /**
  * Maps one EHR clinic record onto an operational {@link Location}.
- * A Location may have many links; each (org, ehr_system, ehr_id) is unique.
+ * A Location may have many clinic ids. One clinic id may attach to several
+ * Locations; exactly one link per (org, ehr_system, ehr_id) is the CDR primary
+ * (`cdr_primary_ehr_id` generated unique). Extra links are IWMS-only.
  */
 @Entity('location_ehr_link')
 @Index('IX_location_ehr_link_org_location', ['orgId', 'locationId'])
-@Index('UQ_location_ehr_link_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
+@Index('UQ_location_ehr_link_org_ehr_location', ['orgId', 'ehrSystem', 'ehrId', 'locationId'], {
+  unique: true,
+})
+@Index('UQ_location_ehr_link_org_ehr_primary', ['orgId', 'ehrSystem', 'cdrPrimaryEhrId'], {
+  unique: true,
+})
 export class LocationEhrLink {
   @PrimaryGeneratedColumn()
   id!: number
@@ -58,6 +65,27 @@ export class LocationEhrLink {
   /** Soft-deactivation of this EHR clinic record (not the operational Location). */
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
+
+  /** CDR facts (visits, preferred clinic) follow this link when true. */
+  @Column({ type: 'boolean', name: 'is_cdr_primary', default: true })
+  isCdrPrimary!: boolean
+
+  /**
+   * STORED `IF(is_cdr_primary, ehr_id, NULL)`. Unique with org + ehr_system so
+   * two primaries cannot exist for the same clinic id in one org.
+   */
+  @Column({
+    type: 'varchar',
+    length: 128,
+    nullable: true,
+    name: 'cdr_primary_ehr_id',
+    insert: false,
+    update: false,
+    select: true,
+    generatedType: 'STORED',
+    asExpression: 'IF(`is_cdr_primary`, `ehr_id`, NULL)',
+  })
+  cdrPrimaryEhrId!: string | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

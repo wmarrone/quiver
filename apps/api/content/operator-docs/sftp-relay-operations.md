@@ -1,22 +1,24 @@
 # SFTP file relay — operations
 
-Passive HIPAA file relay for partner batch exchange (Suno push → Sage pull). Quiver hosts **SFTPGo on Fargate** backed by a **KMS-encrypted S3 bucket**; application code does not process relay files in v1.
+Passive HIPAA file relay for partner batch exchange (Suno push → Sage pull). Quiver hosts **SFTPGo on Fargate** backed by a **KMS-encrypted S3 bucket**. The Suno inbound prefix is processed by a dedicated splitter task (see [Processor (Suno inbound)](#processor-suno-inbound)). Application code never Reads Sage outbound; only the Sage publisher Puts there.
 
 | Item             | Prod value                                                                     |
 | ---------------- | ------------------------------------------------------------------------------ |
 | Hostname         | `sftp.arrowaud.io`                                                             |
 | Port             | `22` (TCP)                                                                     |
 | Auth             | **Username + password** (default for partners); SSH public key optional        |
-| S3 prefix        | `partners/suno/aa/`                                                            |
+| S3 prefixes      | Suno write: `partners/suno/inbound/`; Sage read: `partners/sage/outbound/`     |
 | Retention        | 90 days per version (versioned; see [Retention and cost](#retention-and-cost)) |
 | Account / region | AA-HIPAA-Production `419022575367` / `us-east-2`                               |
 
 ## Architecture
 
 ```text
-Suno ──SFTP upload──► NLB ──► SFTPGo (Fargate) ──► S3 quiver-prod-file-relay-*
-Sage ──SFTP download──► (same path, read-only user)
+Suno ──SFTP upload──► NLB ──► SFTPGo (Fargate) ──► S3 …/partners/suno/inbound/
+Sage ──SFTP download──► NLB ──► SFTPGo (Fargate) ──► S3 …/partners/sage/outbound/
 ```
+
+Each login sees `/` mapped to its own prefix. Sage does not see Suno uploads. The Suno splitter writes practice-filtered copies under `cdr/suno/split/` and, after an `ok` drop, moves the vendor object to `cdr/suno/archive/` — never back under inbound, and never into Sage outbound. SFTPGo never writes archive; the splitter does. **Phase 2c (Live — `v2026.09.10.1`):** a dedicated publisher — not the splitter — concatenates **allowlisted** practice slices into `partners/sage/outbound/` for Sage/Wipfli. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Terraform: [`infra/modules/sftp_relay/`](../infra/modules/sftp_relay/) wired in [`infra/envs/prod/sftp_relay.tf`](../infra/envs/prod/sftp_relay.tf).
 
@@ -121,7 +123,7 @@ Start from [`infra/containers/sftp-relay/loaddata.example.json`](../infra/contai
 
 **Default auth:** each user has a `password` field (plain text in the JSON you upload — SFTPGo hashes it on import). Passwords must be **at least 24 characters** (enforced in [`sftpgo.json`](../infra/containers/sftp-relay/sftpgo.json)). Generate strong random values; never commit them to git.
 
-Bucket/prefix placeholders (`REPLACE_RELAY_BUCKET`, `REPLACE_RELAY_PREFIX`) are substituted at container start from task env vars, or inline the real bucket and `partners/suno/aa/`.
+`REPLACE_RELAY_BUCKET` is substituted at container start from `SFTPGO_RELAY_BUCKET`. Prefixes are **per user** in the loaddata JSON (Suno `partners/suno/inbound/`, Sage `partners/sage/outbound/`) — do not stamp one prefix onto every user.
 
 ```bash
 BUCKET="$(terraform output -raw sftp_relay_bucket_name)"
@@ -135,11 +137,14 @@ jq \
   --arg suno "$SUNO_PASS" \
   --arg sage "$SAGE_PASS" \
   '.users |= map(
-     if .username == "suno" then .password = $suno
-     elif .username == "sage" then .password = $sage
+     if .username == "suno" then
+       .password = $suno
+       | .filesystem.s3config.key_prefix = "partners/suno/inbound/"
+     elif .username == "sage" then
+       .password = $sage
+       | .filesystem.s3config.key_prefix = "partners/sage/outbound/"
      else . end
      | .filesystem.s3config.bucket = $bucket
-     | .filesystem.s3config.key_prefix = "partners/suno/aa/"
    )' \
   infra/containers/sftp-relay/loaddata.example.json > /tmp/sftp-loaddata.json
 
@@ -156,6 +161,8 @@ echo "Sage password (store in vault): ${SAGE_PASS}"
 ```
 
 **Optional SSH keys:** add a `public_keys` array to a user (see [SFTPGo user docs](https://docs.sftpgo.com/)) for partners that prefer key auth. Password and keys can coexist on the same user.
+
+If accounts and passwords already exist and you only need Sage on a new prefix: `get-secret-value`, set the Sage user’s `filesystem.s3config.key_prefix` to `partners/sage/outbound/`, leave Suno’s prefix and both passwords unchanged, `put-secret-value`, then force ECS redeploy. Do not regenerate passwords or host keys.
 
 ### 5. Redeploy ECS to load config
 
@@ -176,7 +183,8 @@ printf 'put /dev/stdin smoke.txt\n' <<< smoke-test | sftp -o StrictHostKeyChecki
 # enter Suno password when prompted
 
 sftp -o StrictHostKeyChecking=accept-new sage@sftp.arrowaud.io
-# enter Sage password, then: get smoke.txt
+# enter Sage password, then: ls
+# Sage must not list smoke.txt (different prefix). get smoke.txt should fail.
 ```
 
 Non-interactive check (requires `sshpass`, local dev only):
@@ -185,10 +193,11 @@ Non-interactive check (requires `sshpass`, local dev only):
 sshpass -p "$SUNO_PASS" sftp -o StrictHostKeyChecking=accept-new suno@sftp.arrowaud.io <<< $'put /dev/stdin smoke.txt'
 ```
 
-Verify object in S3:
+Verify objects in S3 — Suno upload under inbound only; Sage prefix empty:
 
 ```bash
-aws s3 ls "s3://${BUCKET}/partners/suno/aa/" --profile "$AWS_PROFILE"
+aws s3 ls "s3://${BUCKET}/partners/suno/inbound/" --profile "$AWS_PROFILE"
+aws s3 ls "s3://${BUCKET}/partners/sage/outbound/" --profile "$AWS_PROFILE"
 ```
 
 ## Partner connection sheet (share with Suno / Sage)
@@ -200,9 +209,9 @@ aws s3 ls "s3://${BUCKET}/partners/suno/aa/" --profile "$AWS_PROFILE"
 | Port     | `22`                                                                                              |
 | Username | `suno` (push) or `sage` (pull)                                                                    |
 | Auth     | Password (provided separately via secure channel); host key fingerprint provided for verification |
-| Path     | `/` (maps to `partners/suno/aa/` in S3)                                                           |
+| Path     | `/` (Suno maps to `partners/suno/inbound/`; Sage maps to `partners/sage/outbound/`)               |
 
-Most vendor SFTP schedulers accept hostname, port, username, and password without SSH keys.
+Most vendor SFTP schedulers accept hostname, port, username, and password without SSH keys. Path `/` is the SFTP home; it is a **different S3 prefix per login**.
 
 ## Adding another SFTP user (same bucket, different prefix)
 
@@ -235,6 +244,8 @@ If a user also has `public_keys` configured:
 | NLB              | Fixed hourly cost plus cross-zone data processing (negligible at nightly batch volume)                                                                                           |
 | Config sync      | `initprovider --loaddata-from` on every task start (mode 0) reloads users from the secret                                                                                        |
 
+Archive is not a longer vault: the same bucket-wide 90-day clock applies to `cdr/suno/archive/` and starts at copy time. Do not change lifecycle for this prefix.
+
 ## Audit and logging
 
 | Source                                       | Contents                                                                                                                 |
@@ -249,9 +260,33 @@ Do **not** forward relay file names, payloads, or partner passwords into applica
 
 Password auth on a public `:22` endpoint is a deliberate partner constraint. When Suno or Sage provide egress CIDRs, tighten [`infra/modules/sftp_relay/security_groups.tf`](../infra/modules/sftp_relay/security_groups.tf) NLB ingress from `0.0.0.0/0` to partner ranges via Terraform.
 
-## Future Quiver processing
+## Processor (Suno inbound)
 
-S3 EventBridge notifications are enabled on the relay bucket. A future worker can subscribe to `Object Created` under `partners/` without changing partner endpoints.
+S3 EventBridge notifications are enabled on the whole relay bucket. The **subscriber rule** matches `Object Created` **only** under `partners/suno/inbound/`. Nested keys under that prefix are valid (observed: `uploads/<kind>/`); kind comes from the basename, not the folder. Live vendor names use spaces for two reports (`line item_report_…`, `hearing aid_report_…`); job-start stamps are per file. A 15-minute catch-up schedule drains anything the event missed (EventBridge tasks that start inside the 90s stability window no-op; catch-up is the reliable drain). Extra splitter tasks that cannot take the single-row lease exit 0. The test environment creates the splitter log group and a quiet CloudWatch alarm (`treat_missing_data = notBreaching`) but has no SFTP module and does not run the splitter.
+
+| Item | Prod value |
+| ---- | ---------- |
+| Rule prefix | `partners/suno/inbound/` (the only rule source) |
+| Split prefix | `cdr/suno/split/` (same bucket; not a rule source) |
+| Archive prefix | `cdr/suno/archive/` (same bucket; not a rule source; our write after `ok`) |
+| Task family | `quiver-prod-api-suno-split` |
+| Task role | Dedicated (`quiver-prod-suno-split-task`) — inbound `GetObject` / `GetObjectVersion`, inbound `DeleteObject` / `DeleteObjectVersion`, split and archive `PutObject`, central CMK `Decrypt` / `GenerateDataKey` with `kms:ViaService=s3.us-east-2.amazonaws.com` only |
+| API task role | `ListBucket` + `GetBucketLocation` on the relay bucket, conditioned on `partners/suno/inbound/` only. Must **not** gain inbound Get, and must **not** Get split or archive |
+| Harvest task role | Dedicated `quiver-<env>-cdr-harvest-task`. `GetObject` on `cdr/suno/split/*` and `GetObject` / `GetObjectVersion` on `cdr/suno/archive/*`. No inbound List or Get. App-fields KMS for EHR tokens. Apply the env that creates this role before `infra/security-audit` names it on the app-fields key |
+| Scheduler group | Dedicated `quiver-prod-suno-split` (Sage publisher has `quiver-prod-sage-publish`). Harvest and VCP stay on `default`. Scheduler assume `aws:SourceArn` **must** be a schedule **group** ARN — AWS rejects a per-schedule ARN and the task never starts |
+| Trigger trust | Events role: `aws:SourceAccount` + `ArnLike` on the inbound-created rule only. Scheduler roles: `aws:SourceAccount` + `ArnLike` on that job’s schedule group |
+| Trigger alarms | `AWS/Events` `FailedInvocations` on the inbound-created rule; `AWS/Scheduler` `TargetErrorCount` on each dedicated group (log-based job alarms stay green if trust is too narrow and the task never starts) |
+| History | Platform `/admin/suno-inbound`: live Inbox (current objects) above the split log. No CSV download. |
+
+`partners/sage/outbound/` is never in the rule. Writing split or archive outputs back under inbound would re-enter the splitter. List archive with `aws s3 ls s3://<relay>/cdr/suno/archive/`. See [Suno file feed — architecture](./suno-file-feed-architecture.md). **Live as of `v2026.09.10.1`** (`release-prod.yml` applied `suno_split.tf` and `sage_publish.tf`). Rule `quiver-prod-suno-inbound-created` and schedulers `quiver-prod-suno-split` / `quiver-prod-sage-publish` are ENABLED. The first catch-up archived leftover `ok` inbound objects. Historical `parked` and terminal `failed` rows stay in the inbox by design — they show on the Inbox section. A `TargetErrorCount` or `FailedInvocations` alarm means the trigger could not `RunTask` (including a too-narrow assume condition) — the log-based `[suno-split] failed` alarm will not fire if the task never starts.
+
+**How to read Inbox.** Current objects under `partners/suno/inbound/`. An empty inbox after a good night is expected: `ok` objects were archived. Failed, parked, and incomplete files stay until they succeed or an operator acts. Orphan keys (object, no split-log row) are catch-up lag or a file the job has not accepted. Unset `FILE_RELAY_BUCKET` on the API shows “file relay not configured,” not a fake list from the DB. The split log still renders if the inbox List fails.
+
+**Sage pickup (Phase 2c — Live).** Outbound is the accountant folder. Only the Sage publisher Puts there, and only practices on the Sage-export allowlist, merged per kind. Arrow-owned is not automatic inclusion. Archive and split stay off the Sage SFTP user’s prefix. Identification and fail-closed rules live on the architecture page; do not copy the full vendor dump to Sage. Pickup is a set per night — a `sale_report` may land minutes before `line_item_report`. Operators edit the allowlist on `/admin/suno-inbound`. Local: `pnpm --filter @quiver/api sage-publish:run` with the same `FILE_RELAY_*` as the splitter.
+
+The SFTPGo task role can still `Get` / `Put` / `Delete` the whole relay bucket. Partner isolation is `key_prefix` on the SFTP user (Suno inbound vs Sage outbound), not IAM. Split and archive PHI live under `cdr/suno/split/` and `cdr/suno/archive/`. Practice slices also transit the splitter task’s ephemeral disk (AWS-managed Fargate key, not the central CMK) — that is a security-review checklist item. Confirm live loaddata homes before apply. Revisit prefix-scoping that IAM after a month of real drops — do not tighten it in this pass.
+
+The CloudWatch alarm matches `[suno-split] failed ` (and `count_mismatch`). A drop that stays `incomplete` past the missing-type grace window logs `reason=incomplete_stale` on every catch-up (unbounded — the alarm stays set until the drop is no longer incomplete) so the night is not silent. Terminal failures (`unknown_kind`, `kind_disagreement`, `record_too_large`) skip later catch-ups: delete the `cdr_inbound_drop` row, or have Suno re-upload (new version id), then run `scripts/cd/run-suno-split-task.sh <test|prod> <image-uri>` with `FILE_RELAY_BUCKET` and the dedicated splitter task role. Do not pass `APP_FIELDS_KMS_KEY_ARN`.
 
 ## Troubleshooting
 

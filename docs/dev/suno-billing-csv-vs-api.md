@@ -4,6 +4,12 @@
 > Suno report CSVs give Quiver that the Partner v1 API does not, and the reverse. It is **not**
 > the ingest contract and not operator documentation; do not add it to the operator-docs manifest.
 >
+> **Scope:** this file describes the Suno **UI report** exports (Reports → Line Items / Payments),
+> not the nightly SFTP feed. Those are different column names. This path stays break-glass and is
+> **not** superseded. After any `billing_ids_remapped_at` stamp (including no-op) it is
+> **update-only** via `legacy_ehr_id` and cannot seed invoices, lines, or payments. The nightly
+> feed has its own page ([suno-file-feed-architecture.md](../suno-file-feed-architecture.md)).
+>
 > **Do not implement new ingest behavior from this file.** The live contract is
 > [suno-cdr-patient-sync.md](../suno-cdr-patient-sync.md) and
 > [clinical-data-repository-architecture.md](../clinical-data-repository-architecture.md) §§15–16.

@@ -11,6 +11,7 @@ import {
 } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Building2 } from 'lucide-react'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 
@@ -89,7 +90,13 @@ export function SelectOrgPage() {
                   }`}
                   onClick={() => setSelected(o.orgSlug)}
                 >
-                  <span className="font-medium">{o.orgName}</span>
+                  <span className="font-medium">
+                    {formatOrgNameWithEhrBinding({
+                      name: o.orgName,
+                      ehrSystem: o.ehrSystem,
+                      ehrPracticeId: o.ehrPracticeId,
+                    })}
+                  </span>
                   {o.isAdmin ? (
                     <span className="text-muted-foreground ml-2 text-xs">Admin</span>
                   ) : null}

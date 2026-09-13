@@ -2,10 +2,12 @@
 
 Operator runbook for per-practice Suno API credentials, on-demand sync, and reviewing synced patients.
 
+> Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Patient, appointment, and billing practice files **apply on the scheduled harvest tick**. Dual-written kinds timestamp-merge. Live buttons: **Hydrate metadata**, **Import pending files now**, **Refresh API data**, and **Break-glass full harvest**. **Bring current** is gone. Day 0 is configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+
 ## Prerequisites
 
 - Organization type: **Audiology Practice** or **ENT Practice**
-- `EHR system` and **EHR practice id** configured on the org (Platform admin → Organizations → org detail → Edit)
+- **EHR system** configured on the org (Platform admin → Organizations → org detail → **Edit binding**) so you can store a bearer token. **EHR practice id** is required for a _successful_ test and for auto-sync. If it is still blank, run **Test connection** first — an unbound result shows the Suno practice id to copy into Edit binding, then re-test. Do not guess an id.
 - Suno partner API client settings administered at **Platform admin → Platform settings** (base URL, page delay, retries). Defaults: base URL `https://prod.suno.tech`, page delay `1000` ms, max retries `5`, rate-limit max retries `12`. Environment variables `SUNO_API_BASE_URL`, `SUNO_API_PAGE_DELAY_MS`, `SUNO_API_MAX_RETRIES`, and `SUNO_API_RATE_LIMIT_MAX_RETRIES` remain as break-glass overrides when explicitly set on the API task.
 
 ## Configure bearer token
@@ -21,11 +23,78 @@ Only a **preview** is stored in cleartext and shown in the UI, e.g. `abcd…wxyz
 
 ## Test connection
 
-Click **Test connection**. A successful test confirms the token works and returns the Suno `practice.id` embedded in the API response. Compare that id to the org’s configured **EHR practice id**.
+Click **Test connection**. The API probes Suno in parallel (`GET /v1/clinics/?limit=1`, `/v1/staff/`, `/v1/patients/`) with harvest retries turned off so the operator is not left hanging.
+
+**Success** (`lastTestStatus = success`) requires clinics HTTP 200, a first clinic row (`results[0]`, not `count`), a nested `practice.id`, and that id matching the org’s configured **EHR practice id**. Only then can you enable scheduled incremental sync.
+
+**Unbound** (HTTP 200, `lastTestStatus = unbound`): the token and clinics probe worked, but this org has no EHR practice id yet. The panel shows the Suno practice id, name, and timezone. Copy the id into **Edit binding** on this org, then Test again. Unbound is not success — auto-sync stays off.
+
+**Failure** (HTTP 502, `lastTestStatus = failed`): clinics 401/403, empty clinics, missing practice id, decrypt or network errors, or a **practice id mismatch** (the token is scoped to a different Hub practice). A mismatch blocks auto-sync. Staff and patient probes are diagnostics only; they never flip overall success or failure.
+
+Test connection never writes `org.ehr_practice_id`. Operators set that only on the org **Edit binding** form. Changing the EHR system or practice id on that form clears last-test so scheduled harvest skips until you re-test.
+
+Decrypt failure does not call Suno (`Failed to decrypt stored token; Suno was not called.`). Network errors include the request URL and `cause.code` when present (`ENOTFOUND`, `ETIMEDOUT`, …).
+
+The last-test error or warning string is shown on the panel. A success with staff or patient warnings still counts as success for auto-sync — key off status, not “an error string is present.”
+
+## Hydrate metadata (Day 0 reference data)
+
+**Hydrate metadata** sits on the connection card **after Test connection**. It pulls clinics, staff, appointment types, tags, managed-care plans, and referral sources only — **not patients**. It is not a full sync and does not walk the roster.
+
+Day 0 on a new practice is four explicit steps: configure the bearer token → Test connection → **Hydrate metadata** → enable scheduled incremental sync. Test connection never starts a hydrate. If tonight’s files are already inbound, click **Import pending files now** so the next harvest wake applies them (up to ~30 minutes — not instant). **Refresh API data** stays disabled until the first patient file applies at least one row.
+
+```mermaid
+flowchart LR
+  Config["Configure bearer"] --> Test["Test connection"]
+  Test --> Hydrate["Hydrate metadata"]
+  Hydrate --> Enable["Enable scheduled tick"]
+  Enable --> Files["Import pending or wait for tonight"]
+  Files --> Gate["Gate opens on applied patient rows"]
+```
+
+```mermaid
+flowchart TD
+  q[Where is my data?] --> night{Tonight's drop on inbound?}
+  night -->|No| inbox[Suno inbound inbox]
+  night -->|Yes| applied{Practice file consumed?}
+  applied -->|parent_not_consumed| wait[Same-night parent still pending]
+  applied -->|Deferred rows| defer[Hard-edge rows in this file]
+  applied -->|Row errors| rowerr[Row fate]
+  applied -->|Consumed| apiq{Need intra-day residual?}
+  apiq -->|Gate open| refresh[Refresh API data]
+  apiq -->|Gate closed| importNow[Import pending files now]
+  apiq -->|Recovery| glass[Break-glass full harvest]
+```
+
+A hydrate run does **not** write `lastSyncAt` / `lastSyncStatus`. **Recent sync runs** still list it (`source_ref = suno-metadata-hydrate`); do not read last-sync as “hydrate failed” or “hydrate was empty.” The panel shows **Last metadata hydrate** when the metadata prefix has finished at least once (including a `partial` run that still completed the prefix). Scheduled incremental and **Refresh API data** also set that timestamp when they finish the same prefix, so a practice that has been syncing for months already has it.
+
+Existing practices that need historical `clinic_id` resolution (closed clinics whose `updated_at` is behind the clinic watermark) should **Hydrate once** before the file importers land. Incremental clinic harvest will not backfill those rows.
+
+`POST /api/orgs/:slug/ehr-connection/hydrate-metadata` returns `202` with `{ runSlug }` and uses the same busy lock as other attended ingest (`409` if a run is already in progress).
+
+## EHR lists (harvested catalogs)
+
+Platform operators can browse the three Phase 3 catalogs on the practice **Clinical data** nav: **EHR lists** (`/admin/orgs/{slug}/ehr-lists`). Tabs are **Tags**, **Managed care plans**, and **Referral sources**. This is a read-only view of harvested EHR/Suno reference rows — not a mapping screen, and **not** Administration → Location tags (those are IWMS `location_tag` rows).
+
+The lists default to **active** rows. Harvest still stores inactive rows so historical CSV names resolve — turn on **Show inactive** to see them. Empty tabs mean that catalog has not been written yet — run **Hydrate metadata** on **EHR connection**. Tag color shows as a dot when the vendor sent a hex; type is the stored vendor `tag_type` string. Referral sources show a parent name when `parent_ehr_id` matches another row in the same catalog.
+
+`GET /api/cdr/ehr-lists` is platform-operator only (`requireOperator`). Catalogs are not patient rows.
 
 ## Run sync (on-demand)
 
-**Bring current** (default) starts an **incremental** background harvest and returns immediately; the **Recent sync runs** table polls every 2 seconds while a run is `running`. **Full resync** re-pulls all list data (ignoring incremental `updated_at__gte` filters) and, on success, **advances all incremental watermarks** to the run start time so subsequent **Bring current** runs are cheap. Use Full resync after major EHR corrections, when watermarks are stale, or **after importing billing/Line Items CSV** so previously-orphaned API line items can attach (confirm dialog in UI).
+**Refresh API data** starts an **incremental** background harvest and returns immediately; the **Recent sync runs** table polls every 2 seconds while a run is `running`. It is watermarked API residual (minutes). It does **not** import practice files. While the patient CSV gate is closed the button is disabled and the API returns 422. **Break-glass full harvest** is recovery: it re-pulls list data without `updated_at__gte` and, on success, **advances succeeded kinds' watermarks** to the run start time. Use it only when you mean recovery for the named practice. The unwatermarked sale-item service-date sweep is this path after the gate is open, not a refresh.
+
+A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on the **Practice file pipeline** card:
+
+- `wait: parent_not_consumed` — the same-night parent file is still pending. Not “this file has deferred rows.”
+- `wait: patient_gate_closed` — the patient CSV gate is closed, so tonight’s hearing-aid file is not applied yet.
+- `wait: billing_remap_pending` — billing identity remap is still running, so the hearing-aid file is not applied yet.
+- `deferredRowCount` — rows inside this file left behind a hard edge; the file may stay `importing`.
+- `rowErrorCount` — row fate, not a file state named `error`.
+
+Hearing-aid unique columns (sale link, in-use, active, discarded) apply from the nightly `hearing_aid` file once the gate is open and remap is not in flight. Serial, model, and ear still come from **Refresh API data** (`/v1/devices/`). The Clinical Review **Devices** card shows those columns; invoice navigation reuses the existing invoice detail page. A consumed hearing-aid file is not “Phase 5b not applied.”
+
+Empty pipeline files with no `pipeline.error` means waiting on tonight’s drop. If `pipeline.error` is set, the inbound read failed — do not treat that as an empty night.
 
 `POST /api/orgs/:slug/ehr-connection/sync` body: `{ "mode": "incremental" }` (default) or `{ "mode": "full" }`.
 
@@ -36,15 +105,20 @@ Each run processes record kinds **in order** (Suno list pagination uses `limit` 
 1. **Clinics** (`/v1/clinics/`) → upserts org **`location`** rows (EHR id + source capture)
 2. **EHR users** (`/v1/staff/`) → upserts **`cdr_ehr_user`**
 3. **Appointment types** (`/v1/clinics/{id}/appointment-types/`) → upserts **`cdr_appointment_type`** (full per-clinic pull)
-4. **Patients** (`/v1/patients/`)
-5. **Patient insurance policies** (`/v1/insurance-policies/`)
-6. **Visits / appointments** → upserts **`cdr_visit`** (incremental `updated_at__gte` in Bring current; windowed bootstrap on first run)
-7. **Devices** (`/v1/devices/`) → upserts **`cdr_patient_device`**
-8. **Sale items / line items** (`/v1/sale-items/`) → upserts **`cdr_line_item`** when parent invoice exists (attach-only; see [Suno sync § Sale items](./suno-cdr-patient-sync.md#sale-items--api-harvest))
+4. **Tags** (`/v1/tags/`) → upserts **`cdr_tag`** (full catalog every run; includes inactive)
+5. **Managed-care plans** (`/v1/managed-care-plans/`) → upserts **`cdr_managed_care_plan`** (full catalog every run)
+6. **Referral sources** (`/v1/referral-sources/`) → upserts **`cdr_referral_source`** (full catalog every run)
+7. **Patients** (`/v1/patients/`) — on a **watermarked incremental** walk (both `patient` and `patient_policy` watermarks set), after each patient row commits, harvest also fetches that patient's policies (`/v1/insurance-policies/?patient={ehrId}`). Unscoped incremental walks, first patient-CSV apply, and full walks are list-only. A nested 500 skips that patient, increments `patient_policy` skipped, logs `CDR harvest nested patient_policy failed`, records `nested_patient_policy_failures` on the run, and continues the walk. It does **not** hold the patient watermark, put `patient_policy` in `kind_errors`, or mark the run `partial` by itself. Failed nested ids are retried on a later watermarked incremental tick (or cleared when this run's unscoped/full policy list succeeds).
+8. **Patient insurance policies** (`/v1/insurance-policies/`) — practice-wide list. Incremental uses `updated_at__gte` after both one-shot catch-ups: when `harvest_state.policyListSource` is not yet `practice_wide`, and again when the patient-CSV gate is open and `policyCatchUpAfterCsvGate` is missing. This kind owns `patient_policy.updatedThrough`. A successful catch-up finishes with the stamp (or `policyListSource`) and a live run-start watermark, not a null one.
+9. **Visits / appointments** → upserts **`cdr_visit`** (incremental `updated_at__gte` in Refresh API data; windowed bootstrap on first run)
+10. **Devices** (`/v1/devices/`) → upserts **`cdr_patient_device`**
+11. **Sale items / line items** (`/v1/sale-items/`) → upserts **`cdr_line_item`** when parent invoice exists (attach-only; see [Suno sync § Sale items](./suno-cdr-patient-sync.md#sale-items--api-harvest))
 
-In **incremental** mode, kinds 1–2 and 4–8 pass `updated_at__gte` from their watermark (when set) plus `ordering=updated_at`. Sale items additionally sweep service-date windows (≤365 days each) on every run.
+**Hydrate metadata** stops after step 6. Scheduled incremental and **Refresh API data** still run the full order.
 
-**Clinical measures** are **not** part of **Bring current**. Use **Sync all clinical measures** (org-wide onboarding) or **Sync from EHR** on a patient in Clinical Data Review (platform operators).
+In **incremental** mode, kinds 1–2, 7–8, and 9–11 pass `updated_at__gte` from their watermark (when set) plus `ordering=updated_at`. Nested policy fetches on a watermarked incremental patient walk do **not** send `updated_at__gte`. Sale items additionally sweep service-date windows (≤365 days each) on every run. Tags, plans, and referral sources always pull the full catalog (no incremental watermark).
+
+**Clinical measures** are **not** part of **Refresh API data**. Use **Sync all clinical measures** (org-wide onboarding) or **Sync from EHR** on a patient in Clinical Data Review (platform operators).
 
 This order ensures patient detail can resolve preferred clinic, provider, and appointment-type names from locally stored reference rows.
 
@@ -52,15 +126,15 @@ This order ensures patient detail can resolve preferred clinic, provider, and ap
 
 The **EHR connection** panel shows **Incremental sync watermarks** — per-kind `updatedThrough` timestamps from the last successful incremental run (`harvest_state.incremental`).
 
-After each kind completes without error, its watermark advances to the run start time (both **Bring current** and **Full resync**). Failed kinds retain the previous watermark so the next run retries from the last good point.
+After each kind completes without error, its watermark advances to the run start time (both **Refresh API data** and **Break-glass full harvest**). Failed kinds retain the previous watermark so the next run retries from the last good point. **The policy list owns `patient_policy.updatedThrough`.** The first run after the practice-wide list shipped is an unscoped policy-list catch-up (not a full patient walk). The first patient-CSV apply does the same (`policyCatchUpAfterCsvGate`; crash retries while that stamp is missing; a successful finish advances the policy watermark to run start). Already-gated practices missing the stamp take that one-time unscoped list on the next incremental. Later watermarked incrementals use `updated_at__gte` and nest `?patient=` for patients yielded this tick, and retry nested fetches that 500'd on a previous watermarked incremental.
 
-**Billing CSV + API line items:** import **Line Items CSV** first to create `cdr_invoice` rows. If **Bring current** ran before invoices existed, API sale items were skipped as orphans and will not reappear on incremental runs unless their `updated_at` advances past the watermark. Run **Full resync** after CSV import to attach those lines and establish a current watermark.
+**Billing + API line items:** invoices come from the nightly `sale` file (or break-glass **Import billing CSV**). If **Refresh API data** ran before invoices existed, API sale items were skipped as orphans and will not reappear on incremental runs unless their `updated_at` advances past the watermark. After invoices exist, run **Break-glass full harvest** to attach those lines and establish a current watermark.
 
 Run summaries show **created / updated** counts per kind (e.g. `12 new, 340 updated patients`).
 
 ### Historical appointment backfill state
 
-When **Sync appointments from date** has run, the panel may show **Historical appointment backfill** progress via `harvest_state.appointments` (`backfillFromMoment`, `backfillCompletedAt`). Ongoing visit catch-up during **Bring current** uses the visit incremental watermark, not a forward cursor.
+When **Sync appointments from date** has run, the panel may show **Historical appointment backfill** progress via `harvest_state.appointments` (`backfillFromMoment`, `backfillCompletedAt`). Ongoing visit catch-up during **Refresh API data** uses the visit incremental watermark, not a forward cursor.
 
 ### Sync appointments from date
 
@@ -70,13 +144,13 @@ Use **Sync appointments from date** when you need to pull visit history for a sp
 2. Choose a start date (maximum lookback **10 years**; must not be in the future).
 3. Click **Start sync**.
 
-The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path updates `harvest_state.appointments` backfill cursors only — it does **not** replace incremental visit watermarks used by **Bring current**.
+The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path updates `harvest_state.appointments` backfill cursors only — it does **not** replace incremental visit watermarks used by **Refresh API data**.
 
 ### Sync all clinical measures
 
 Use **Sync all clinical measures** when onboarding a new clinic and you need every patient's NOAH history in one job. This runs **clinical measures + NOAH device enrichment only** — it does not re-harvest clinics, staff, patients, visits, or the practice-wide device inventory.
 
-1. Run **Bring current** at least once so patients (and ideally devices) exist locally.
+1. Run **Refresh API data** at least once so patients (and ideally devices) exist locally.
 2. Click **Sync all clinical measures**.
 3. Confirm **Start sync**.
 
@@ -107,15 +181,17 @@ Per-kind counts (created / updated per kind) appear in the runs table and in `cd
 
 ### Audit footprint of a harvest run
 
-Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED`) on the same `audit_log` table as the manual `/api/locations` admin UI, with `details.source = 'harvest'`. Audit rows fire **only when the capture's payload hash changed** for that clinic, so a no-op nightly re-sync over an unchanged Suno dataset does not bloat the audit log. New **appointment types** and **visits** emit `cdr_appointment_type.create` and `cdr_visit.create` respectively when the source capture is new. Harvested **staff/patient/policy** rows do not currently emit per-record audit events — the `cdr_ingestion_run` row is the audit footprint for those kinds.
+Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED`) on the same `audit_log` table as the manual `/api/locations` admin UI, with `details.source = 'harvest'`. Audit rows fire **only when the capture's payload hash changed** for that clinic, so a no-op nightly re-sync over an unchanged Suno dataset does not bloat the audit log. New **appointment types**, **visits**, and **patient policies** emit `cdr_appointment_type.create`, `cdr_visit.create`, and `cdr_patient_policy.create` when the source capture and fact row are new (`ehrId` in `details`, no PHI). Harvested **staff/patient** rows do not currently emit per-record audit events — the `cdr_ingestion_run` row is the audit footprint for those kinds. Queueing or cancelling a scheduled full resync emits `org_ehr_connection.full_resync_queued` / `org_ehr_connection.full_resync_cancelled`.
 
 ## Clinical Data Review (practice users)
 
 Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can open **Clinical Data Review** in the practice shell:
 
-- **Patients** — `/clinical-review` — list / search patients; patient detail with demographics, policies, visits, **invoices**, devices, measures
-- **Invoices** — `/clinical-review/invoices` — org-wide invoice browse; filter by patient, location, or staff (`?patient=`, `?location=`, `?staff=`); invoice detail at `/clinical-review/invoices/{slug}`
-- **Line items** — `/clinical-review/line-items` — flat line-item browse with CPT, serial, delivery/return/exchange dates, tier/referral under description, tax, cost, and paid amounts
+- **Patients** — `/clinical-review` — search (2+ characters), index-backed sort, and a real page-of-N pager; patient detail with demographics, policies, paged visits/invoices/payments/devices, and measures (first 500)
+- **Appointments** — `/clinical-review/appointments` — org-wide visit browse (`GET /api/cdr/visits`). First paint is **upcoming** (from local start of today, `scheduledAt ASC`). **Past** shows history through now (`scheduledAt DESC`). Filter by patient, location, staff, or status (`?patient=`, `?location=`, `?staff=`, `?status=`). Patient-detail **View all appointments** opens this table for that patient with no date bound. There is no appointment detail page — the patient name opens patient detail.
+- **Invoices** — `/clinical-review/invoices` — org-wide invoice browse with the same pager; filter by patient, location, or staff (`?patient=`, `?location=`, `?staff=`); page/sort live in the URL; invoice detail at `/clinical-review/invoices/{slug}`
+- **Line items** — `/clinical-review/line-items` — paged line-item browse with CPT, serial, delivery/return/exchange dates, tier/referral under description, tax, cost, and paid amounts
+- **Payments** — `/clinical-review/payments` — paged payment browse; filter by patient, invoice, line item, location, or staff
 
 Platform operators reach the same UI from **Platform admin → Organizations → {practice} → Clinical Data Review** on the org detail page (Audiology / ENT practices), or directly at `/admin/orgs/{slug}/clinical-review` (uses `X-Org-Context`).
 
@@ -128,31 +204,44 @@ After deploying billing projection changes, **re-upload** the Line Items CSV (sa
 
 ## Stuck runs (`running`) and `interrupted`
 
-Attended harvest still runs in-process on the API task. On graceful shutdown (`SIGTERM` / deploy), in-flight runs are marked **`interrupted`** before the database connection closes. On hard kill (OOM / `SIGKILL` after the 30s stop timeout), a **6-hour stale sweeper** on API boot and on each scheduled-harvest tick marks leftover `running` rows as `interrupted`.
+Attended harvest still runs in-process on the API task. On graceful shutdown (`SIGTERM` / deploy), in-flight runs are marked **`interrupted`** and **that task’s** per-org ingest leases are released before the database connection closes (each API task has its own holder, so one task exiting does not drop leases owned by the others). A live harvest heartbeats the run row (`updated_at` plus progress counts, about every 30 seconds) and renews **that org’s** lease, including attended clicks. The **stale sweeper** on API boot and on each scheduled-harvest tick marks leftover `running` rows as `interrupted` only when the last heartbeat is older than **6 hours** — a live 12-hour full walk is not interrupted. Taking over an expired lease also leaves a still-heartbeating run alone. A dead task stops heartbeating and is still swept.
 
-Do **not** hand-edit the database. Re-run **Bring current** (or wait for the next scheduled tick for opted-in orgs). A failed or interrupted **scheduled** run stays due until it succeeds, or until three consecutive scheduled failures **pause** auto-sync (clear the pause from the EHR connection panel after fixing the cause).
+Do **not** hand-edit the database. Re-run **Refresh API data** (or wait for the next scheduled tick for opted-in orgs). A failed or interrupted **scheduled** run stays due until it succeeds, or until three consecutive scheduled failures **pause** auto-sync (clear the pause from the EHR connection panel after fixing the cause).
 
 ## Scheduled incremental sync
 
-Opted-in practices receive unattended **Bring current** (incremental only) without an operator click.
+Opted-in practices receive unattended incremental harvest without an operator click. **Import pending files now** also runs on this same Fargate task — never as an HTTP call into the API.
 
 **How it works**
 
 1. **EventBridge Scheduler** fires every **30 minutes** (`rate(30 minutes)`, `America/Chicago`) in the HIPAA region.
-2. It starts a **one-off Fargate task** (`node dist/jobs/cdr-harvest/run.js`) from the same API image — the same pattern as VCP Planner precompute. It does **not** call an HTTP endpoint on the API.
-3. The job takes a leased global lock, selects orgs with `auto_sync_enabled`, a successful last Test connection, and a due interval, then awaits incremental harvest for each org **sequentially** (same watermarks as **Bring current**).
-4. `source_ref = suno-scheduled-incremental`, `actor_user_id` null. Full resync, appointment history, clinical measures, and billing/payments CSV stay manual.
+2. It starts a **one-off Fargate task** (`node dist/jobs/cdr-harvest/run.js`) from the same API image — the same pattern as VCP Planner precompute. It does **not** call an HTTP endpoint on the API. Overlapping fires are allowed: tick 2 may harvest practice B while tick 1 is still walking A.
+3. The job selects orgs with `auto_sync_enabled`, a successful last Test connection, and a due clock: due-now flags, weekday 08:00–18:00 Chicago when the patient CSV gate is open, otherwise last success + interval (overnight / weekend / ungated). It acquires a **per-org** lease under a cluster-wide cap, then awaits harvest for each acquired org. Incrementals acquire first; only `pending_full_resync_at` sits in the `fulls` wave. File-import-only orgs stay incremental. Lease class `full` is only for in-progress feed import or remap. Caps are `suno.scheduledHarvestMaxConcurrent` (default 2) and `suno.scheduledHarvestMaxConcurrentHeavy` (default 1) on **Platform settings** — they protect the Aurora writer shared with live traffic, not Suno. Lowering a cap does not kill in-flight work.
+4. Scheduled runs use `source_ref = suno-scheduled-incremental` and `mode: incremental`. `actor_user_id` is null. Appointment history, clinical measures, and billing/payments CSV stay manual and take `class = attended` (outside the cap). **Refresh API data** still 409s if that practice is already running; the same lease backs the click and the tick.
+5. Skip reasons `already-running`, `concurrency-cap`, and `heavy-cap` leave the due clock and failure streak unchanged. They log `status=skipped`, not `status=failed` (the CloudWatch alarm matches `status=failed`). If a heartbeat renew finds the lease gone, that org’s run is **`interrupted`** (`lost_lease`) and is not a pause-after-3 failure.
+
+**Import pending files now**
+
+1. Auto-sync must be enabled, unpaused, and last Test connection successful. The panel rejects the queue otherwise (400, not the Refresh 422).
+2. On the org **EHR connection** panel, click **Import pending files now** and confirm. This sets `pending_file_import_at` and makes the org **due immediately** each harvest wake. The flag does not import until that wake (up to ~30 minutes).
+3. Each tick runs `mode: incremental` with file apply. The flag clears when `listFeedImportCandidates` is empty after a harvest that actually ran (honor-once if nothing was pending). Remaining dispatch candidates retain, including billing held while remap is null. Skip / lost-lease retain. The flag does not clear `pending_full_resync_at` by itself.
+4. **Cancel file import queue** if you are not waiting on a file. Cancel stops the due-now loop.
+5. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
+
+`PATCH /full-resync` remains as an API escape hatch. It is not on the panel.
+
+**Forced one-off.** `CDR_HARVEST_ORG=<slug>` (via `scripts/cd/run-cdr-harvest-task.sh`) still ignores the due clock so you can run one practice now. It **honors the caps** — a forced full walk skips `heavy-cap` or `concurrency-cap` rather than stacking on live incrementals. Off-hours forcing is no longer required to protect other practices. To force through a full cluster, lower the cap on Platform settings (or wait). Pass `TASK_ROLE_ARN` from `cdr_harvest_task_role_arn` (`quiver-<env>-cdr-harvest-task`), not `api_task_role_arn`. The API role can no longer Get split or archive; a one-off with that role and `FILE_RELAY_BACKEND=s3` fails AccessDenied on feed import. Prod one-offs that should import feeds also set `FILE_RELAY_BUCKET` and `FILE_RELAY_BACKEND=s3`. Omit those on test (no relay bucket).
 
 **Operator setup**
 
-1. Configure bearer token and run **Test connection** successfully.
-2. On the org **EHR connection** panel, enable **Scheduled incremental sync**. Optionally override the interval (minutes); blank uses the platform default (`suno.autoSyncIntervalMinutes`, default 240).
-3. Rotating the bearer clears last-test status — auto-sync may stay enabled but scheduled runs **skip** until you re-test (“re-test required”). You can still change the interval while a re-test is outstanding; only turning auto-sync back on from off requires a successful test.
-4. Three consecutive scheduled failures **pause** auto-sync. Clear the pause after fixing the token or waiting out a Suno outage, either by running **Test connection** successfully or by switching auto-sync off and back on. Saving an interval does not clear a pause.
+1. Configure bearer token and run **Test connection** successfully (matching practice id — not unbound).
+2. On the org **EHR connection** panel, enable **Scheduled incremental sync**. Optionally override the overnight / weekend / ungated interval (minutes); blank uses the platform default (`suno.autoSyncIntervalMinutes`, default 240). Weekday gated practices harvest every ~30-minute job from 08:00–18:00 Chicago.
+3. Rotating the bearer, or changing the EHR system / practice id on **Edit binding**, clears last-test status — auto-sync may stay enabled but scheduled runs **skip** until you re-test (“re-test required”). Unbound and failed last tests are not success. You can still change the interval while a re-test is outstanding; only turning auto-sync back on from off requires a successful test.
+4. Three consecutive scheduled failures **pause** auto-sync. Clear the pause after fixing the token or waiting out a Suno outage, either by running **Test connection** successfully or by switching auto-sync off and back on. Saving an interval does not clear a pause. A queued file import that fails three times is then stuck until the pause is cleared.
 
 **Observability:** Recent sync runs show scheduled vs operator via `source_ref`. Interrupted / failed scheduled runs also feed a CloudWatch alarm on the harvest log group.
 
-**Checking the schedule without running it:** a one-off task with `CDR_HARVEST_DRY_RUN=true` (via `scripts/cd/run-cdr-harvest-task.sh`) lists the orgs a real tick would harvest. A dry run is read-only: it takes no lock and writes nothing. `CDR_HARVEST_ORG=<slug>` forces one org, ignoring the due clock but still honoring pause, re-test, and the per-org run mutex.
+**Checking the schedule without running it:** a one-off task with `CDR_HARVEST_DRY_RUN=true` (via `scripts/cd/run-cdr-harvest-task.sh`) lists the orgs a real tick would harvest. A dry run is read-only: it takes no latch, no leases, and writes nothing. `CDR_HARVEST_ORG=<slug>` forces one org, ignoring the due clock but still honoring pause, re-test, leases, and caps.
 
 ## FAQ
 
@@ -163,7 +252,7 @@ At least one ingest phase threw an error after others wrote data. Check **Recent
 Large practices issue many paginated requests. The client waits between pages (`suno.pageDelayMs` / `SUNO_API_PAGE_DELAY_MS`) and retries 429s with exponential backoff (and Suno's `Retry-After` when present). Tune these under **Platform admin → Platform settings** (visible within ~60 seconds on each API task; an in-flight harvest finishes on the values it started with). If a kind still fails, re-run sync later or increase page delay (e.g. `1500`). Environment variables still win when set.
 
 **Policies in Suno but empty `cdr_patient_policy`?**  
-Harvest always stores captures in `cdr_source_capture` (`ehr_record_kind = patient_policy`). Rows land in `cdr_patient_policy` when the policy links to a patient in `cdr_patient`, or when Suno embeds a `patient` object on the policy (we upsert that patient from the embed if they were missing from the `/v1/patients/` harvest). Check API logs for `CDR harvest patient_policy skipped`. Re-run sync — projection runs even when the capture already exists.
+Policies come from the practice-wide `GET /v1/insurance-policies/` list. The first incremental after the list shipped is an unscoped catch-up (one endpoint, paginated — minutes-to-longer, not a 6-hour patient walk). The first patient-CSV apply forces the same unscoped catch-up (`harvest_state.policyCatchUpAfterCsvGate`) and does **not** nest; crash retries while the stamp is missing. After a successful catch-up the stamp is present and the policy watermark is the run start. Already-gated practices that do not yet have the stamp take that unscoped list once on the next incremental. After both catch-ups, only policies whose `updated_at` moved are re-listed; a **watermarked** incremental also nests `?patient=` for patients yielded this tick. Harvest stores captures in `cdr_source_capture` (`ehr_record_kind = patient_policy`). Rows land in `cdr_patient_policy` when the policy links to a patient in `cdr_patient`, or when Suno embeds a `patient` object on the policy. A nested 500 increments skipped counts, logs `CDR harvest nested patient_policy failed`, and records `nested_patient_policy_failures` on the run; it does **not** put `patient_policy` in `kind_errors` or mark the run `partial` by itself — look at that count, skipped counts, and harvest logs. Harvest retries those patients' nested fetches on a later watermarked incremental tick. A successful unscoped or full policy list on the same run covers the catalog and clears the retry list. A failed **list** kind is a `patient_policy` kind error and holds the policy watermark; do not queue a full patient walk to heal policies.
 
 **Why don’t I see patients after sync?**
 
@@ -179,37 +268,37 @@ Not in v1; customer org-admin EHR settings are deferred.
 
 ## Import billing CSV
 
-**Invoices and initial line items** still require CSV import. The API sale-items harvest (step 8 of **Bring current**) can **update or add line items** on invoices already in CDR but cannot create invoices.
+Nightly `sale.csv` / `line_item.csv` are the bulk writers. **Import billing CSV** is break-glass: a Suno **Reports → Sales → Line Items** export, not the nightly file. After any `billing_ids_remapped_at` stamp it is update-only and cannot seed invoices or lines. The API sale-items harvest can attach lines on invoices that already exist.
 
-Billing CSV is **not** part of **Bring current** itself. Operators import Suno **Line Items** exports separately:
+The buttons sit behind **Break-glass UI-report CSVs** (closed by default) on **Data file imports**. Prefer **Import pending files now** on the EHR connection when a drop is already here.
 
 1. In Suno: **Reports → Sales → Line Items** → turn off all report filters → download CSV.
 2. In Quiver: **Platform admin → Organizations → {practice} → Data file imports**.
-3. Click **Import billing CSV** and choose the file.
+3. Expand **Break-glass UI-report CSVs**, click **Import billing CSV**, and choose the file.
 4. Watch **Recent file imports** in the same section (or **Recent EHR Sync Runs** for all ingestion activity) — billing runs use `import_mechanism = batch_file` and show `invoice` / `line_item` counts.
 
 **Prerequisites:** run clinical sync first so `cdr_patient` rows exist. Invoices whose `Patient ID` is unknown are skipped (check `records_skipped`).
 
 **Re-import:** unchanged invoices dedupe; changed invoices re-project; lines removed from an invoice group get `deactivated_at`.
 
-**Clinical Data Review:** patient detail shows an **Invoices** card (50 most recent) when `cdr.clinical-review.read` is enabled.
+**Clinical Data Review:** patient detail shows a paged **Invoices** card (25 per page, index-backed sort by service date) when `cdr.clinical-review.read` is enabled. Expanding a row loads that invoice’s line items. **View all invoices** opens the org invoice table filtered to the patient.
 
 Limitations: [clinical-data-repository-architecture.md § Billing CSV limitations](./clinical-data-repository-architecture.md#billing-csv-limitations-v1).
 
 ## Import payments CSV
 
-Payments are imported separately from line items.
+Nightly `payment.csv` / `refund.csv` are the bulk writers. **Import payments CSV** is break-glass (Suno **Reports → Payments**). After remap it is update-only.
 
 1. In Suno: **Reports → Payments** → enable **Refunds** and **Credit Payments** filters → include all columns → download CSV.
 2. In Quiver: **Platform admin → Organizations → {practice} → Data file imports**.
-3. Click **Import payments CSV** and choose the file.
+3. Expand **Break-glass UI-report CSVs**, click **Import payments CSV**, and choose the file.
 4. **Recent file imports** shows `payment` counts (uses `countsSeenByKind`, so re-uploads appear even when captures dedupe).
 
 **Prerequisites:** clinical sync for patients; line-items import recommended so `invoice_id` and `line_item_id` FKs resolve. Unknown `Patient ID` rows are skipped.
 
 **Line-item linking:** import matches `Product Type` / `Product Subtype` / `Description` from the payments CSV to `Type` / `Subtype` / `Item` on line items within the same invoice. Ambiguous or invoice-level payments (`Multiple`/`Multiple`) stay unlinked.
 
-**Clinical Data Review:** **Payments** tab plus a **Payments** card on patient detail (50 most recent).
+**Clinical Data Review:** **Payments** tab plus a paged **Payments** card on patient detail (25 per page, sort by paid date). **View all payments** opens the org payment table filtered to the patient.
 
 Limitations: [clinical-data-repository-architecture.md § Payments CSV limitations](./clinical-data-repository-architecture.md#payments-csv-limitations-v1).
 
@@ -217,7 +306,7 @@ Limitations: [clinical-data-repository-architecture.md § Payments CSV limitatio
 
 Bulk-hydrate clinical measures (AUDG, REMS, TYMP, SPCH) from a NOAH ES Knowledge Base practice XML export without Suno API throttling.
 
-1. **Prerequisite:** Run **Bring current** so patients exist in CDR (org-wide Noah measure sync not required).
+1. **Prerequisite:** Run **Refresh API data** so patients exist in CDR (org-wide Noah measure sync not required).
 2. Export practice KB from NOAH ES (one XML file per upload, max 50 MB).
 3. **Platform admin → Organizations → {practice} → Data file imports** → **Import NOAH KB export**.
 4. Review **Recent file imports** — type **NOAH KB export**.

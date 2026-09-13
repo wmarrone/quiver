@@ -7,6 +7,10 @@ export type LocationTagResponse = {
   ownerOrgSlug: string
   /** Owning practice display name. */
   ownerName: string
+  /** Owning practice `EHR_SYSTEMS` code; null when unset. */
+  ownerEhrSystem: number | null
+  /** Owning practice vendor practice id; null when unset. */
+  ownerEhrPracticeId: string | null
   name: string
   deactivatedAt: string | null
   createdAt: string

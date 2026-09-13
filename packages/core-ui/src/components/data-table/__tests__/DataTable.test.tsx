@@ -3,7 +3,7 @@ import { DataTableColumnHeader } from '../DataTableColumnHeader'
 import type { ColumnDef } from '@tanstack/react-table'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 type Row = { id: string; name: string; city: string }
 
@@ -155,6 +155,96 @@ describe('DataTable', () => {
       />,
     )
     expect(screen.getByText('Nothing here')).toBeInTheDocument()
+  })
+
+  it('server mode: pager shows total and pages when parent owns paging', async () => {
+    const user = userEvent.setup()
+    const onPaginationChange = vi.fn()
+    const page: Row[] = [{ id: '1', name: 'Alpha Clinic', city: 'Austin' }]
+    render(
+      <DataTable
+        data={page}
+        columns={columns}
+        getRowId={(r) => r.id}
+        accessibleName="Clinics"
+        enableColumnVisibility={false}
+        showSearch={false}
+        manualPagination
+        pageCount={3}
+        rowCount={51}
+        pagination={{ pageIndex: 0, pageSize: 25 }}
+        onPaginationChange={onPaginationChange}
+        pageSizeOptions={[25, 50, 100]}
+      />,
+    )
+
+    expect(screen.getByText(/51 rows/)).toBeInTheDocument()
+    expect(screen.getByText(/Page 1 of 3/)).toBeInTheDocument()
+    expect(screen.getByText('Alpha Clinic')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+    expect(onPaginationChange).toHaveBeenCalled()
+  })
+
+  it('server mode: arriving page data does not reset the parent to page 1', () => {
+    const onPaginationChange = vi.fn()
+    const { rerender } = render(
+      <DataTable
+        data={[{ id: '1', name: 'Page one', city: 'Austin' }]}
+        columns={columns}
+        getRowId={(r) => r.id}
+        accessibleName="Clinics"
+        enableColumnVisibility={false}
+        showSearch={false}
+        manualPagination
+        pageCount={2}
+        rowCount={26}
+        pagination={{ pageIndex: 1, pageSize: 25 }}
+        onPaginationChange={onPaginationChange}
+      />,
+    )
+
+    rerender(
+      <DataTable
+        data={[{ id: '26', name: 'Page two', city: 'Dallas' }]}
+        columns={columns}
+        getRowId={(r) => r.id}
+        accessibleName="Clinics"
+        enableColumnVisibility={false}
+        showSearch={false}
+        manualPagination
+        pageCount={2}
+        rowCount={26}
+        pagination={{ pageIndex: 1, pageSize: 25 }}
+        onPaginationChange={onPaginationChange}
+      />,
+    )
+
+    expect(screen.getByText('Page two')).toBeInTheDocument()
+    expect(screen.getByText(/Page 2 of 2/)).toBeInTheDocument()
+    expect(onPaginationChange).not.toHaveBeenCalled()
+  })
+
+  it('server mode: pager survives an empty page when total is non-zero', () => {
+    render(
+      <DataTable
+        data={[]}
+        columns={columns}
+        getRowId={(r) => r.id}
+        accessibleName="Clinics"
+        enableColumnVisibility={false}
+        showSearch={false}
+        manualPagination
+        pageCount={3}
+        rowCount={51}
+        pagination={{ pageIndex: 2, pageSize: 25 }}
+        emptyState={<div>No results on this page</div>}
+      />,
+    )
+
+    expect(screen.getByText('No results on this page')).toBeInTheDocument()
+    expect(screen.getByText(/51 rows/)).toBeInTheDocument()
+    expect(screen.getByText(/Page 3 of 3/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to first page' })).toBeEnabled()
   })
 
   it('toggles column visibility', async () => {

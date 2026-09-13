@@ -151,8 +151,8 @@ export function OperatingUnitForm({
           <DialogTitle>{isEdit ? 'Edit operating unit' : 'Add operating unit'}</DialogTitle>
           <DialogDescription>
             {isPracticeGroup
-              ? 'A practice-group unit spans EHR instances (compose leaf units). A leaf unit still partitions one practice.'
-              : "Non-overlapping partition of a practice's locations for IWMS and VCP Planner."}
+              ? 'Choose This practice group to span EHR practices, or a member practice for a unit inside one EHR.'
+              : 'A non-overlapping group of this practice’s locations.'}
           </DialogDescription>
         </DialogHeader>
         <form

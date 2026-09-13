@@ -1,0 +1,461 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DataSource, EntityManager } from 'typeorm'
+import type { NoahClinicalAction } from '../../../cdr/adapters/suno/noahClinicalAction'
+import type * as FittingMeasureProjections from '../../../cdr/adapters/suno/sunoFittingMeasureProjections'
+import type { SunoNoahActionSlimCapture } from '../../../cdr/adapters/suno/sunoNoahActionSlimCapture'
+import type * as PatientMeasureProjections from '../../../cdr/adapters/suno/sunoPatientMeasureProjections'
+import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
+import type { CdrPatient } from '../../../entities/CdrPatient'
+import type { CdrPatientMeasure } from '../../../entities/CdrPatientMeasure'
+import type { Org } from '../../../entities/Org'
+
+const {
+  upsertCdrSourceCapture,
+  buildMeasureCaptureFromClinicalAction,
+  buildFittingMeasureFromClinicalAction,
+} = vi.hoisted(() => ({
+  upsertCdrSourceCapture: vi.fn(),
+  buildMeasureCaptureFromClinicalAction: vi.fn(),
+  buildFittingMeasureFromClinicalAction: vi.fn(),
+}))
+
+vi.mock('../CdrCaptureUpsert', () => ({
+  upsertCdrSourceCapture,
+}))
+
+vi.mock('../../../cdr/adapters/suno/sunoPatientMeasureProjections', async (importOriginal) => {
+  const actual = await importOriginal<typeof PatientMeasureProjections>()
+  return { ...actual, buildMeasureCaptureFromClinicalAction }
+})
+
+vi.mock('../../../cdr/adapters/suno/sunoFittingMeasureProjections', async (importOriginal) => {
+  const actual = await importOriginal<typeof FittingMeasureProjections>()
+  return { ...actual, buildFittingMeasureFromClinicalAction }
+})
+
+import {
+  emptyNoahClinicalUpsertCounters,
+  upsertMeasureRow,
+  upsertNoahClinicalAction,
+} from '../noahClinicalUpsert'
+
+const richEars = [
+  {
+    earSide: 'left',
+    tonePoints: [
+      { frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false },
+      { frequencyHz: 1000, levelDb: 25, status: 'Normal', masked: false },
+    ],
+  },
+]
+
+const thinEars = [
+  {
+    earSide: 'left',
+    tonePoints: [{ frequencyHz: 1000, levelDb: 25, status: 'Normal', masked: false }],
+  },
+]
+
+const SUNO_UUID = '11111111-1111-1111-1111-111111111111'
+const observedAt = new Date('2024-12-20T21:16:01.000Z')
+
+const capture: SunoNoahActionSlimCapture = {
+  id: 1,
+  action_id: SUNO_UUID,
+  action_date: '2024-12-20T21:16:01.000Z',
+  action_description: 'Pure tone audiometry',
+  data_type: 1,
+  data_type_display: 'Audiogram',
+  _session: {
+    session_id: 9,
+    session_date: '2024-12-20',
+    patient_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  },
+  normalized: { ToneThresholdAudiogram: {} },
+  sourceUsed: 'decoded_detail_data',
+}
+
+function org(): Org {
+  return { id: 8, ehrSystem: 1 } as Org
+}
+
+function patient(): CdrPatient {
+  return { id: 486 } as CdrPatient
+}
+
+function run(): CdrIngestionRun {
+  return { id: '50', actorUserId: null } as CdrIngestionRun
+}
+
+function measureResult(data: Record<string, unknown>, ehrId = SUNO_UUID) {
+  return {
+    partial: {
+      ehrId,
+      classCode: 'DIAG',
+      typeCode: 'AUDG',
+      data,
+      dataSchemaVersion: 1,
+      observedAt,
+    },
+    capture,
+    observedAt,
+    earSide: 'left' as const,
+  }
+}
+
+function existingMeasure(overrides: Partial<CdrPatientMeasure> = {}): CdrPatientMeasure {
+  return {
+    id: '1',
+    orgId: 8,
+    ehrSystem: 1,
+    ehrId: SUNO_UUID,
+    classCode: 'DIAG',
+    typeCode: 'AUDG',
+    data: { ears: richEars, noahStandardVersion: '500' },
+    dataSchemaVersion: 1,
+    noahSource: 'noah_kb_export',
+    visitId: null,
+    deviceId: null,
+    observedAt,
+    ehrCreatedAt: null,
+    ehrUpdatedAt: null,
+    sourceCaptureId: '10',
+    deactivatedAt: null,
+    ...overrides,
+  } as CdrPatientMeasure
+}
+
+function mockManager(stored: { current: CdrPatientMeasure | null }): EntityManager {
+  const repo = {
+    findOne: async () => stored.current,
+    save: async (row: CdrPatientMeasure) => {
+      stored.current = row
+      if (row.id == null) row.id = '2'
+      return row
+    },
+    create: (row: Partial<CdrPatientMeasure>) => ({ id: '2', ...row }) as CdrPatientMeasure,
+  }
+  return {
+    getRepository: () => repo,
+  } as unknown as EntityManager
+}
+
+function storeManager(store: { rows: CdrPatientMeasure[] }): EntityManager {
+  let windowStart: Date | undefined
+  let windowEnd: Date | undefined
+  const qb = {
+    where: () => qb,
+    andWhere: (_clause: string, params?: Record<string, unknown>) => {
+      if (params?.windowStart instanceof Date) windowStart = params.windowStart
+      if (params?.windowEnd instanceof Date) windowEnd = params.windowEnd
+      return qb
+    },
+    getMany: async () => {
+      if (windowStart != null && windowEnd != null) {
+        return store.rows.filter(
+          (row) =>
+            row.observedAt != null && row.observedAt >= windowStart! && row.observedAt <= windowEnd!,
+        )
+      }
+      return store.rows
+    },
+  }
+  const repo = {
+    createQueryBuilder: () => qb,
+    findOne: async ({ where }: { where: { ehrId?: string } }) =>
+      store.rows.find((row) => row.ehrId === where.ehrId) ?? null,
+    save: async (row: CdrPatientMeasure) => {
+      const idx = store.rows.findIndex((r) => r.id === row.id)
+      if (idx >= 0) store.rows[idx] = row
+      else {
+        if (row.id == null) row.id = String(store.rows.length + 10)
+        store.rows.push(row)
+      }
+      return row
+    },
+    create: (row: Partial<CdrPatientMeasure>) =>
+      ({ id: String(store.rows.length + 10), ...row }) as CdrPatientMeasure,
+  }
+  return { getRepository: () => repo } as unknown as EntityManager
+}
+
+function dataSourceFor(manager: EntityManager): DataSource {
+  return {
+    transaction: async <T>(fn: (m: EntityManager) => Promise<T>) => fn(manager),
+  } as unknown as DataSource
+}
+
+function kbClinical(): NoahClinicalAction {
+  return {
+    source: 'noah_kb_export',
+    canonicalEhrId: 'noah-kb:abc',
+    dataType: 1,
+    typeOfData: 'Audiogram',
+    actionDescription: 'Pure tone audiometry',
+    actionDate: observedAt,
+    sessionDate: null,
+    noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    sunoRowId: null,
+    actionId: null,
+    normalized: { ToneThresholdAudiogram: {} },
+    sourceUsed: 'noah_kb_export',
+    captureFields: {
+      id: null,
+      action_id: null,
+      action_date: '2024-12-20T21:16:01.000Z',
+      data_type: 1,
+      data_type_display: 'Audiogram',
+      session_id: null,
+      patient_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    },
+  }
+}
+
+function sunoAudgClinical(): NoahClinicalAction {
+  return {
+    source: 'suno_api',
+    canonicalEhrId: SUNO_UUID,
+    dataType: 1,
+    typeOfData: 'Audiogram',
+    actionDescription: 'Pure tone audiometry',
+    actionDate: observedAt,
+    sessionDate: '2024-12-20',
+    noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    sunoRowId: '1',
+    actionId: SUNO_UUID,
+    normalized: { ToneThresholdAudiogram: {} },
+    sourceUsed: 'decoded_detail_data',
+    captureFields: {
+      id: 1,
+      action_id: SUNO_UUID,
+      action_date: '2024-12-20T21:16:01.000Z',
+      data_type: 1,
+      data_type_display: 'Audiogram',
+      session_id: 9,
+      patient_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    },
+  }
+}
+
+function sunoFitgClinical(): NoahClinicalAction {
+  return {
+    source: 'suno_api',
+    canonicalEhrId: SUNO_UUID,
+    dataType: 131,
+    typeOfData: 'Hearing instrument fitting',
+    actionDescription: 'Fitting',
+    actionDate: observedAt,
+    sessionDate: '2024-12-20',
+    noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    sunoRowId: '1',
+    actionId: SUNO_UUID,
+    normalized: { HearingInstrumentFitting: { '@Version': '500' } },
+    sourceUsed: 'decoded_detail_data',
+    captureFields: {
+      id: 1,
+      action_id: SUNO_UUID,
+      action_date: '2024-12-20T21:16:01.000Z',
+      data_type: 131,
+      data_type_display: 'Hearing instrument fitting',
+      session_id: 9,
+      patient_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    },
+  }
+}
+
+describe('upsertMeasureRow rank merge', () => {
+  beforeEach(() => {
+    upsertCdrSourceCapture.mockReset()
+    upsertCdrSourceCapture.mockResolvedValue({ captureId: '99', wasNew: true })
+    buildMeasureCaptureFromClinicalAction.mockReset()
+    buildFittingMeasureFromClinicalAction.mockReset()
+  })
+
+  it('a lower-ranked write through upsertMeasureRow cannot clear a populated data key', async () => {
+    const stored = { current: existingMeasure() }
+
+    const result = await upsertMeasureRow({
+      dataSource: {} as DataSource,
+      manager: mockManager(stored),
+      org: org(),
+      run: run(),
+      patient: patient(),
+      measureResult: measureResult({ ears: thinEars, noahStandardVersion: '500' }),
+      visits: [],
+      devicesForMeasures: [],
+      auditSource: 'harvest',
+      clinicalSource: 'suno_api',
+    })
+
+    expect(result.applied).toBe('skip')
+    expect(result.wasNew).toBe(true)
+    expect(stored.current?.data.ears).toEqual(richEars)
+    expect(stored.current?.noahSource).toBe('noah_kb_export')
+    expect(stored.current?.sourceCaptureId).toBe('10')
+  })
+
+  it('stamps noah_source from clinical.source on insert', async () => {
+    const stored = { current: null as CdrPatientMeasure | null }
+
+    const result = await upsertMeasureRow({
+      dataSource: {} as DataSource,
+      manager: mockManager(stored),
+      org: org(),
+      run: run(),
+      patient: patient(),
+      measureResult: measureResult({ ears: richEars }),
+      visits: [],
+      devicesForMeasures: [],
+      auditSource: 'noah_kb_import',
+      clinicalSource: 'noah_kb_export',
+    })
+
+    expect(result.applied).toBe('full')
+    expect(stored.current?.noahSource).toBe('noah_kb_export')
+    expect(stored.current?.data.ears).toEqual(richEars)
+  })
+})
+
+describe('KB content-dedup identity then rank', () => {
+  beforeEach(() => {
+    upsertCdrSourceCapture.mockReset()
+    upsertCdrSourceCapture.mockResolvedValue({ captureId: '99', wasNew: true })
+    buildMeasureCaptureFromClinicalAction.mockReset()
+    buildFittingMeasureFromClinicalAction.mockReset()
+  })
+
+  it('adopts a Suno UUID and rank-merges a richer KB blob onto the thinner row', async () => {
+    const store = {
+      rows: [
+        existingMeasure({
+          noahSource: 'suno_api',
+          data: { ears: thinEars, noahStandardVersion: '500' },
+        }),
+      ],
+    }
+    const manager = storeManager(store)
+
+    buildMeasureCaptureFromClinicalAction.mockReturnValue(
+      measureResult({ ears: richEars, noahStandardVersion: '500' }, 'noah-kb:abc'),
+    )
+
+    const counters = emptyNoahClinicalUpsertCounters()
+    await upsertNoahClinicalAction({
+      dataSource: dataSourceFor(manager),
+      org: org(),
+      run: run(),
+      patient: patient(),
+      clinical: kbClinical(),
+      scope: { clinicalMeasures: true, fitgMeasures: false, deviceEnrichment: false },
+      visits: [],
+      devicesForMeasures: [],
+      counters,
+      auditSource: 'noah_kb_import',
+    })
+
+    expect(store.rows).toHaveLength(1)
+    expect(store.rows[0]?.ehrId).toBe(SUNO_UUID)
+    expect(store.rows[0]?.data.ears).toEqual(richEars)
+    expect(store.rows[0]?.noahSource).toBe('noah_kb_export')
+    expect(store.rows[0]?.sourceCaptureId).toBe('99')
+    expect(counters.measuresWritten).toBe(1)
+    expect(counters.written).toBe(1)
+  })
+})
+
+describe('measure write counters follow fact apply, not capture wasNew', () => {
+  beforeEach(() => {
+    upsertCdrSourceCapture.mockReset()
+    upsertCdrSourceCapture.mockResolvedValue({ captureId: '99', wasNew: true })
+    buildMeasureCaptureFromClinicalAction.mockReset()
+    buildFittingMeasureFromClinicalAction.mockReset()
+  })
+
+  it('a no-op lower-rank harvest does not increment measuresWritten', async () => {
+    const store = { rows: [existingMeasure()] }
+    const manager = storeManager(store)
+
+    buildMeasureCaptureFromClinicalAction.mockReturnValue(
+      measureResult({ ears: thinEars, noahStandardVersion: '500' }),
+    )
+
+    const counters = emptyNoahClinicalUpsertCounters()
+    await upsertNoahClinicalAction({
+      dataSource: dataSourceFor(manager),
+      org: org(),
+      run: run(),
+      patient: patient(),
+      clinical: sunoAudgClinical(),
+      scope: { clinicalMeasures: true, fitgMeasures: false, deviceEnrichment: false },
+      visits: [],
+      devicesForMeasures: [],
+      counters,
+      auditSource: 'harvest',
+    })
+
+    expect(store.rows[0]?.data.ears).toEqual(richEars)
+    expect(store.rows[0]?.noahSource).toBe('noah_kb_export')
+    expect(counters.measuresWritten).toBe(0)
+    expect(counters.written).toBe(0)
+  })
+})
+
+describe('FITG rank merge through upsertNoahClinicalAction', () => {
+  beforeEach(() => {
+    upsertCdrSourceCapture.mockReset()
+    upsertCdrSourceCapture.mockResolvedValue({ captureId: '99', wasNew: true })
+    buildMeasureCaptureFromClinicalAction.mockReset()
+    buildFittingMeasureFromClinicalAction.mockReset()
+  })
+
+  it('a lower-ranked FITG write cannot clear a populated data key and still fills a missing one', async () => {
+    const fitgEhrId = `${SUNO_UUID}:fitg`
+    const store = {
+      rows: [
+        existingMeasure({
+          ehrId: fitgEhrId,
+          classCode: 'VERI',
+          typeCode: 'FITG',
+          data: { payload: { gain: 12 }, noahStandardVersion: '500' },
+        }),
+      ],
+    }
+    const manager = storeManager(store)
+
+    buildFittingMeasureFromClinicalAction.mockReturnValue({
+      partial: {
+        ehrId: fitgEhrId,
+        classCode: 'VERI',
+        typeCode: 'FITG',
+        data: { payload: { gain: 1 }, noahStandardVersion: '500', privateBlobEnrichment: { format: 2 } },
+        dataSchemaVersion: 1,
+        observedAt,
+      },
+      capture: { ...capture, data_type: 131, action_id: SUNO_UUID },
+      observedAt,
+      earSide: 'left' as const,
+    })
+
+    const counters = emptyNoahClinicalUpsertCounters()
+    await upsertNoahClinicalAction({
+      dataSource: dataSourceFor(manager),
+      org: org(),
+      run: run(),
+      patient: patient(),
+      clinical: sunoFitgClinical(),
+      scope: { clinicalMeasures: false, fitgMeasures: true, deviceEnrichment: false },
+      visits: [],
+      devicesForMeasures: [],
+      counters,
+      auditSource: 'harvest',
+    })
+
+    expect(store.rows).toHaveLength(1)
+    expect(store.rows[0]?.data.payload).toEqual({ gain: 12 })
+    expect(store.rows[0]?.data.privateBlobEnrichment).toEqual({ format: 2 })
+    expect(store.rows[0]?.noahSource).toBe('noah_kb_export')
+    expect(store.rows[0]?.sourceCaptureId).toBe('10')
+    expect(counters.measuresWritten).toBe(1)
+    expect(counters.written).toBe(1)
+  })
+})

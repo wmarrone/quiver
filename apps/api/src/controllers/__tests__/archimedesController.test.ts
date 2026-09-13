@@ -8,9 +8,14 @@ import { DEFAULT_INPUTS } from '../../services/archimedes/defaults'
 import { testPrincipal } from '../../__tests__/testPrincipal'
 
 const getActuals = vi.fn()
+const getBreakout = vi.fn()
 
 vi.mock('../../services/vcp/vcpPlannerActualsService', () => ({
   createVcpPlannerActualsService: () => ({ getActuals }),
+}))
+
+vi.mock('../../services/vcp/vcpPlannerBreakoutService', () => ({
+  createVcpPlannerBreakoutService: () => ({ getBreakout }),
 }))
 
 function makeRes(): { res: Response; bag: { body?: unknown; status?: number } } {
@@ -48,6 +53,14 @@ describe('archimedesController planner routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    getBreakout.mockResolvedValue({
+      nodes: [],
+      periodStart: '2025-07-01',
+      periodEnd: '2026-06-30',
+      practiceOrgCount: 0,
+      actualsHorizon: 'T12',
+      source: 'snapshot',
+    })
     getActuals.mockResolvedValue({
       horizon: 'T12',
       computedAt: '2026-07-16T00:00:00.000Z',
@@ -152,6 +165,54 @@ describe('archimedesController planner routes', () => {
     await controller.plannerHydrate(makeReq(nonePrincipal, { query: { horizon: 'T12' } }), res, vi.fn())
     expect(bag.status).toBe(403)
     expect(getActuals).not.toHaveBeenCalled()
+  })
+
+  it('plannerBreakout loads hierarchy nodes for the effective org', async () => {
+    const { res, bag } = makeRes()
+    await controller.plannerBreakout(makeReq(principal, { query: { horizon: 'T12' } }), res, vi.fn())
+
+    expect(getBreakout).toHaveBeenCalledOnce()
+    expect(getBreakout).toHaveBeenCalledWith(10, 'T12', null)
+    expect(bag.body).toMatchObject({
+      actualsHorizon: 'T12',
+      nodes: [],
+    })
+  })
+
+  it('plannerBreakout passes granted location ids from non-clinical scope', async () => {
+    const unitPrincipal = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      nonclinicalScope: {
+        kind: 'units',
+        operatingUnitIds: [7],
+        operatingUnitSlugs: ['waterloo'],
+        locationIds: [101, 102],
+      },
+    })
+    const { res } = makeRes()
+    await controller.plannerBreakout(
+      makeReq(unitPrincipal, { query: { horizon: 'T12' } }),
+      res,
+      vi.fn(),
+    )
+    expect(getBreakout).toHaveBeenCalledWith(10, 'T12', [101, 102])
+  })
+
+  it('plannerBreakout 403 when the caller has no non-clinical grant', async () => {
+    const nonePrincipal = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      nonclinicalScope: { kind: 'none' },
+    })
+    const { res, bag } = makeRes()
+    await controller.plannerBreakout(
+      makeReq(nonePrincipal, { query: { horizon: 'T12' } }),
+      res,
+      vi.fn(),
+    )
+    expect(bag.status).toBe(403)
+    expect(getBreakout).not.toHaveBeenCalled()
   })
 
   it('plannerSimulate does not call getActuals', () => {

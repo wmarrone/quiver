@@ -13,6 +13,7 @@ import {
 import { relativeChange } from '@/lib/format'
 import { dbGrowthKind, dbNowFromSim } from '@/lib/archimedes/dbGrowth'
 import type {
+  ArchimedesPlannerSimulateResponse,
   ArchimedesScenarioInput,
   ArchimedesSimResult,
   ArchimedesSimulateResponse,
@@ -31,7 +32,7 @@ type ScenarioEntry = {
 }
 
 export type ArchimedesScenarioMetricCardsProps = {
-  data: ArchimedesSimulateResponse
+  data: ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
   scenarios: ArchimedesScenarioInput[]
   horizonMonths: number
   mode?: 'calculator' | 'planner'
@@ -68,7 +69,7 @@ export function ArchimedesScenarioMetricCards({
       isBaseline: true,
     },
   ]
-  if (mode === 'planner') {
+  if (mode === 'planner' && data.maxUtilization != null) {
     entries.push({
       id: 'max',
       name: 'Max Utilization',

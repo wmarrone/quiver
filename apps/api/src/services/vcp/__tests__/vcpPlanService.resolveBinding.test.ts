@@ -7,8 +7,12 @@ import { Org } from '../../../entities/Org'
 import { VcpPlan } from '../../../entities/VcpPlan'
 import { VcpPlanGroup } from '../../../entities/VcpPlanGroup'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
-import { createVcpPlanService, VcpPlanValidationError } from '../vcpPlanService'
-import type { ArchimedesInputs, VcpPlanUnitModel } from '@quiver/types'
+import {
+  createVcpPlanService,
+  VcpPlanForbiddenError,
+  VcpPlanValidationError,
+} from '../vcpPlanService'
+import { PLATFORM_ORG_TYPE_CODE, type ArchimedesInputs, type VcpPlanUnitModel } from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 
 vi.mock('../../operational/resolveOpsScope', () => ({
@@ -126,6 +130,9 @@ function makeBindingDataSource(seed: Seed) {
           units.filter((u) => u.planId === opts.where.planId && u.deactivatedAt == null),
         findOne: async () => null,
         createQueryBuilder: () => {
+          let planId: number | undefined
+          let scopeKey: string | undefined
+          let excludeUnitId: number | undefined
           const qb = {
             select() {
               return qb
@@ -133,10 +140,14 @@ function makeBindingDataSource(seed: Seed) {
             addSelect() {
               return qb
             },
-            where() {
+            where(_sql: string, params?: { planId?: number; scopeKey?: string }) {
+              if (params?.planId != null) planId = params.planId
+              if (params?.scopeKey != null) scopeKey = params.scopeKey
               return qb
             },
-            andWhere() {
+            andWhere(_sql: string, params?: { scopeKey?: string; excludeUnitId?: number }) {
+              if (params?.scopeKey != null) scopeKey = params.scopeKey
+              if (params?.excludeUnitId != null) excludeUnitId = params.excludeUnitId
               return qb
             },
             groupBy() {
@@ -149,7 +160,15 @@ function makeBindingDataSource(seed: Seed) {
               return []
             },
             async getOne() {
-              return null
+              return (
+                units.find(
+                  (u) =>
+                    u.deactivatedAt == null &&
+                    u.planId === planId &&
+                    u.scopeKey === scopeKey &&
+                    (excludeUnitId == null || u.id !== excludeUnitId),
+                ) ?? null
+              )
             },
           }
           return qb
@@ -338,6 +357,87 @@ describe('VcpPlanService resolveBinding (via createUnit)', () => {
         operatingUnitId: 11,
       }),
     ).rejects.toThrow(/operatingUnitId not found on target organization/)
+  })
+
+  it('rejects locationId 0 as not a location row', async () => {
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Sentinel',
+        targetOrgId: ORG_ID,
+        locationId: 0,
+      }),
+    ).rejects.toThrow(/locationId not found/)
+  })
+
+  it('rejects unattributed together with locationId', async () => {
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Both',
+        targetOrgId: ORG_ID,
+        locationId: 9,
+        unattributed: true,
+      }),
+    ).rejects.toThrow(/mutually exclusive/)
+  })
+
+  it('creates an unattributed unit with org scope key', async () => {
+    const after = await service.createUnit(principal, planSlug, {
+      label: 'Unattributed bucket',
+      targetOrgId: ORG_ID,
+      unattributed: true,
+    })
+    const unit = after.units.find((u) => u.label === 'Unattributed bucket')
+    expect(unit).toBeDefined()
+    expect(unit!.unattributed).toBe(true)
+    expect(unit!.scopeKey).toBe(`org:${ORG_ID}:unattributed`)
+    expect(unit!.locationId).toBeNull()
+  })
+
+  it('rejects a second unattributed unit on the same practice', async () => {
+    await service.createUnit(principal, planSlug, {
+      label: 'First unattributed',
+      targetOrgId: ORG_ID,
+      unattributed: true,
+    })
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Second unattributed',
+        targetOrgId: ORG_ID,
+        unattributed: true,
+      }),
+    ).rejects.toThrow(/already exists/)
+  })
+
+  it('rejects a target org outside operational scope', async () => {
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Other practice',
+        targetOrgId: 999,
+      }),
+    ).rejects.toBeInstanceOf(VcpPlanForbiddenError)
+    await expect(
+      service.createUnit(principal, planSlug, {
+        label: 'Other practice',
+        targetOrgId: 999,
+      }),
+    ).rejects.toThrow(/outside operational scope/)
+  })
+
+  it('rejects an out-of-scope target for an operator switched into the customer hat', async () => {
+    const operatorOnCustomer = testPrincipal({
+      userId: 99,
+      orgId: ORG_ID,
+      effectiveOrgId: ORG_ID,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      actingAsUserId: null,
+    })
+    await expect(
+      service.createUnit(operatorOnCustomer, planSlug, {
+        label: 'Other practice',
+        targetOrgId: 999,
+      }),
+    ).rejects.toBeInstanceOf(VcpPlanForbiddenError)
   })
 
   it('accepts a same-org operating unit binding', async () => {

@@ -21,21 +21,31 @@ import {
 type DataTablePaginationProps<TData> = {
   table: Table<TData>
   pageSizeOptions?: number[]
+  isFetching?: boolean
 }
 
 export function DataTablePagination<TData>({
   table,
   pageSizeOptions = [10, 25, 50],
+  isFetching = false,
 }: DataTablePaginationProps<TData>) {
   const pageCount = table.getPageCount()
-  const total = table.getFilteredRowModel().rows.length
+  const options = table.options
+  const total =
+    options.manualPagination === true
+      ? (options.rowCount ?? 0)
+      : table.getFilteredRowModel().rows.length
   if (total === 0) return null
 
   const pageIndex = table.getState().pagination.pageIndex
   const pageSize = table.getState().pagination.pageSize
+  const pagerDisabled = isFetching
 
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div
+      className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      aria-busy={isFetching || undefined}
+    >
       <p className="text-muted-foreground text-sm" aria-live="polite">
         {total} row{total === 1 ? '' : 's'}
         {pageCount > 1 ? ` · Page ${pageIndex + 1} of ${pageCount}` : null}
@@ -50,6 +60,7 @@ export function DataTablePagination<TData>({
             onValueChange={(value) => {
               table.setPageSize(Number(value))
             }}
+            disabled={pagerDisabled}
           >
             <SelectTrigger size="sm" className="w-20" id="data-table-page-size">
               <SelectValue placeholder={pageSize} />
@@ -73,7 +84,7 @@ export function DataTablePagination<TData>({
               size="icon"
               className="hidden size-8 lg:flex"
               onClick={() => table.setPageIndex(0)}
-              disabled={!table.getCanPreviousPage()}
+              disabled={pagerDisabled || !table.getCanPreviousPage()}
             >
               <span className="sr-only">Go to first page</span>
               <ChevronsLeftIcon className="size-4" />
@@ -84,7 +95,7 @@ export function DataTablePagination<TData>({
               size="icon"
               className="size-8"
               onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
+              disabled={pagerDisabled || !table.getCanPreviousPage()}
             >
               <span className="sr-only">Go to previous page</span>
               <ChevronLeftIcon className="size-4" />
@@ -95,7 +106,7 @@ export function DataTablePagination<TData>({
               size="icon"
               className="size-8"
               onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
+              disabled={pagerDisabled || !table.getCanNextPage()}
             >
               <span className="sr-only">Go to next page</span>
               <ChevronRightIcon className="size-4" />
@@ -106,7 +117,7 @@ export function DataTablePagination<TData>({
               size="icon"
               className="hidden size-8 lg:flex"
               onClick={() => table.setPageIndex(pageCount - 1)}
-              disabled={!table.getCanNextPage()}
+              disabled={pagerDisabled || !table.getCanNextPage()}
             >
               <span className="sr-only">Go to last page</span>
               <ChevronsRightIcon className="size-4" />

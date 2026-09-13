@@ -8,6 +8,8 @@ import type {
   OrgEhrConnectionTestResponse,
   PutBearerTokenRequest,
   PatchAutoSyncRequest,
+  PatchPendingFullResyncRequest,
+  PatchPendingFileImportRequest,
   SyncAppointmentsFromRequest,
   SyncHarvestRequest,
 } from '@quiver/types'
@@ -17,8 +19,17 @@ export type OrgEhrConnectionsApi = {
   get(orgSlug: string): Promise<OrgEhrConnectionResponse>
   put(orgSlug: string, body: PutBearerTokenRequest): Promise<OrgEhrConnectionResponse>
   patchAutoSync(orgSlug: string, body: PatchAutoSyncRequest): Promise<OrgEhrConnectionResponse>
+  patchPendingFullResync(
+    orgSlug: string,
+    body: PatchPendingFullResyncRequest,
+  ): Promise<OrgEhrConnectionResponse>
+  patchPendingFileImport(
+    orgSlug: string,
+    body: PatchPendingFileImportRequest,
+  ): Promise<OrgEhrConnectionResponse>
   remove(orgSlug: string): Promise<void>
   test(orgSlug: string): Promise<OrgEhrConnectionTestResponse>
+  hydrateMetadata(orgSlug: string): Promise<OrgEhrConnectionSyncResponse>
   sync(orgSlug: string, body?: SyncHarvestRequest): Promise<OrgEhrConnectionSyncResponse>
   syncAppointments(
     orgSlug: string,
@@ -57,11 +68,29 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
         body,
       })
     },
+    patchPendingFullResync(orgSlug, body) {
+      return client.request<OrgEhrConnectionResponse>('PATCH', `${base(orgSlug)}/full-resync`, {
+        body,
+      })
+    },
+    patchPendingFileImport(orgSlug, body) {
+      return client.request<OrgEhrConnectionResponse>(
+        'PATCH',
+        `${base(orgSlug)}/pending-file-import`,
+        { body },
+      )
+    },
     remove(orgSlug) {
       return client.request<void>('DELETE', base(orgSlug))
     },
     test(orgSlug) {
       return client.request<OrgEhrConnectionTestResponse>('POST', `${base(orgSlug)}/test`)
+    },
+    hydrateMetadata(orgSlug) {
+      return client.request<OrgEhrConnectionSyncResponse>(
+        'POST',
+        `${base(orgSlug)}/hydrate-metadata`,
+      )
     },
     sync(orgSlug, body) {
       return client.request<OrgEhrConnectionSyncResponse>('POST', `${base(orgSlug)}/sync`, {

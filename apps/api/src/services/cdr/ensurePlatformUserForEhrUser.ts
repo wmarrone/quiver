@@ -37,20 +37,50 @@ export function provisioningStatusKey(code: number): UserProvisioningStatusKey {
   return USER_PROVISIONING_STATUS_BY_CODE.get(code)?.key ?? 'active'
 }
 
+function ehrEmail(ehr: CdrEhrUser): string | null {
+  const email = ehr.email?.trim().toLowerCase() ?? null
+  return email != null && email.length > 0 ? email : null
+}
+
+async function maybePromoteToInvited(
+  em: EntityManager,
+  user: User,
+  invite: boolean,
+): Promise<User> {
+  if (!invite) {
+    return user
+  }
+  const invited = USER_PROVISIONING_STATUS_BY_KEY.get('invited')!.code
+  const ehrImported = USER_PROVISIONING_STATUS_BY_KEY.get('ehr_imported')!.code
+  if (user.provisioningStatus === ehrImported) {
+    user.provisioningStatus = invited
+    return em.getRepository(User).save(user)
+  }
+  return user
+}
+
 /**
  * Ensure a platform User exists for an org-scoped EHR staff row.
- * Returns existing linked or email-matched user, or creates an ehr_imported user.
+ * Default: returns existing linked or email-matched user, or creates an ehr_imported user.
+ * When `invite` is true: require an email, create/promote as invited.
  */
 export async function ensurePlatformUserForEhrUser(
   em: EntityManager,
   orgId: number,
   ehrUserSlug: string,
-): Promise<{ user: User; ehrUserSlug: string } | { error: 'not_found' }> {
+  opts?: { invite?: boolean },
+): Promise<{ user: User; ehrUserSlug: string } | { error: 'not_found' | 'no_email' }> {
+  const invite = opts?.invite === true
   const ehr = await em.getRepository(CdrEhrUser).findOne({
     where: { orgId, slug: ehrUserSlug, deactivatedAt: IsNull() },
   })
   if (ehr == null) {
     return { error: 'not_found' }
+  }
+
+  const email = ehrEmail(ehr)
+  if (invite && email == null) {
+    return { error: 'no_email' }
   }
 
   const linkedMembership = await em.getRepository(UserOrgMembership).findOne({
@@ -61,12 +91,11 @@ export async function ensurePlatformUserForEhrUser(
       where: { id: linkedMembership.userId, deactivatedAt: IsNull() },
     })
     if (linkedUser != null) {
-      return { user: linkedUser, ehrUserSlug: ehr.slug }
+      return { user: await maybePromoteToInvited(em, linkedUser, invite), ehrUserSlug: ehr.slug }
     }
   }
 
-  const email = ehr.email?.trim().toLowerCase() ?? null
-  if (email != null && email.length > 0) {
+  if (email != null) {
     const byEmail = await em
       .getRepository(User)
       .createQueryBuilder('u')
@@ -87,22 +116,24 @@ export async function ensurePlatformUserForEhrUser(
         membership.cdrEhrUserId = ehr.id
         await em.save(membership)
       }
-      return { user: byEmail, ehrUserSlug: ehr.slug }
+      return { user: await maybePromoteToInvited(em, byEmail, invite), ehrUserSlug: ehr.slug }
     }
   }
 
   const names = splitEhrNames(ehr)
-  const ehrImported = USER_PROVISIONING_STATUS_BY_KEY.get('ehr_imported')!.code
+  const provisioningStatus = USER_PROVISIONING_STATUS_BY_KEY.get(
+    invite ? 'invited' : 'ehr_imported',
+  )!.code
   const userRepo = em.getRepository(User)
   const created = userRepo.create({
-    email: email != null && email.length > 0 ? email : null,
+    email,
     firstName: names.firstName,
     lastName: names.lastName,
     orgId,
     isAdmin: false,
     isProvider: ehr.isProvider === true,
     cognitoSub: null,
-    provisioningStatus: ehrImported,
+    provisioningStatus,
     deactivatedAt: null,
   })
   const saved = await userRepo.save(created)

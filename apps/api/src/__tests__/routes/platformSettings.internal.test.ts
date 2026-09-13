@@ -21,6 +21,9 @@ const meta = {
     maxRetries: 5,
     rateLimitMaxRetries: 12,
     autoSyncIntervalMinutes: 240,
+    scheduledHarvestMaxConcurrent: 2,
+    scheduledHarvestMaxConcurrentHeavy: 1,
+    fileFeedMissingTypeGraceHours: 6,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
@@ -28,6 +31,9 @@ const meta = {
     'suno.maxRetries': 'default' as const,
     'suno.rateLimitMaxRetries': 'default' as const,
     'suno.autoSyncIntervalMinutes': 'default' as const,
+    'suno.scheduledHarvestMaxConcurrent': 'default' as const,
+    'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
+    'suno.fileFeedMissingTypeGraceHours': 'default' as const,
   },
 }
 
@@ -90,6 +96,8 @@ describe('platform-settings internal routes requireOperator', () => {
           maxRetries: 5,
           rateLimitMaxRetries: 12,
           autoSyncIntervalMinutes: 240,
+          scheduledHarvestMaxConcurrent: 2,
+          scheduledHarvestMaxConcurrentHeavy: 1,
         },
       })
       .timeout(3000)
@@ -139,6 +147,8 @@ describe('platform-settings internal routes requireOperator', () => {
           maxRetries: 5,
           rateLimitMaxRetries: 12,
           autoSyncIntervalMinutes: 240,
+          scheduledHarvestMaxConcurrent: 2,
+          scheduledHarvestMaxConcurrentHeavy: 1,
         },
       })
       .timeout(3000)

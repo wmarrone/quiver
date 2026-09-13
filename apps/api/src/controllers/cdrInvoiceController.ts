@@ -1,20 +1,26 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { IsNull } from 'typeorm'
-import type {
-  CdrInvoiceDetailResponse,
-  CdrInvoiceListResponse,
-  CdrLineItemListResponse,
+import {
+  CDR_INVOICE_LIST_SORT_KEYS,
+  CDR_LINE_ITEM_LIST_SORT_KEYS,
+  type CdrInvoiceDetailResponse,
+  type CdrInvoiceListResponse,
+  type CdrLineItemListResponse,
 } from '@quiver/types'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { CdrInvoice } from '../entities/CdrInvoice'
+import { CdrAdjustment } from '../entities/CdrAdjustment'
 import { CdrLineItem } from '../entities/CdrLineItem'
+import { CdrPayment } from '../entities/CdrPayment'
 import { CdrPatient } from '../entities/CdrPatient'
+import { billingTransactionSignedCents } from '../services/cdr/billingTransactionSignedCents'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { Location } from '../entities/Location'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
+import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
 import {
   patientSummaryRef,
@@ -41,8 +47,15 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
       const locationSlug =
         typeof req.query.locationSlug === 'string' ? req.query.locationSlug.trim() : ''
       const staffSlug = typeof req.query.staffSlug === 'string' ? req.query.staffSlug.trim() : ''
-      const limit = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 100)
-      const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : null
+      const paging = parseOffsetListQuery(req.query, CDR_INVOICE_LIST_SORT_KEYS, {
+        sort: 'issuedAt',
+        order: 'DESC',
+      })
+      if (!paging.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, paging.message)
+        return
+      }
+      const { page, pageSize, order } = paging.value
 
       const qb = dataSource
         .getRepository(CdrInvoice)
@@ -53,9 +66,6 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
         .addSelect(['location.slug', 'location.name'])
         .addSelect(['staff.slug', 'staff.fullName'])
         .where('invoice.orgId = :orgId', { orgId: p.effectiveOrgId })
-        .orderBy('invoice.issuedAt', 'DESC')
-        .addOrderBy('invoice.slug', 'DESC')
-        .take(limit + 1)
 
       if (!includeDeactivated) {
         qb.andWhere('invoice.deactivatedAt IS NULL')
@@ -75,16 +85,15 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
       if (staffSlug.length > 0) {
         qb.andWhere('staff.slug = :staffSlug', { staffSlug })
       }
-      if (cursor != null) {
-        qb.andWhere('invoice.slug < :cursor', { cursor })
-      }
 
-      const { entities: rows, raw: rawRows } = await qb.getRawAndEntities()
-      const hasMore = rows.length > limit
-      const page = hasMore ? rows.slice(0, limit) : rows
-      const rawPage = hasMore ? rawRows.slice(0, limit) : rawRows
+      const total = await qb.clone().getCount()
+      qb.orderBy('invoice.issuedAt', order).addOrderBy('invoice.slug', order)
+      const { entities: pageRows, raw: rawPage } = await qb
+        .skip(offsetSkip(page, pageSize))
+        .take(pageSize)
+        .getRawAndEntities()
 
-      const invoiceIds = page.map((inv) => inv.id)
+      const invoiceIds = pageRows.map((inv) => inv.id)
       const lineCounts = new Map<string, number>()
       if (invoiceIds.length > 0) {
         const counts = await dataSource
@@ -103,7 +112,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
       }
 
       const canPhi = p.canAccessPhi === true
-      const items = page.map((invoice, index) => {
+      const items = pageRows.map((invoice, index) => {
         const raw = rawPage[index] as Record<string, unknown>
         const location =
           raw.location_slug != null
@@ -138,7 +147,9 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
 
       const payload: CdrInvoiceListResponse = {
         items,
-        nextCursor: hasMore ? (items[items.length - 1]?.slug ?? null) : null,
+        page,
+        pageSize,
+        total,
       }
       if (req.audit != null) {
         await req.audit.log(
@@ -148,6 +159,9 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
             resourceId: 0,
             details: {
               count: items.length,
+              page,
+              pageSize,
+              sort: paging.value.sort,
               filters: {
                 q: q.length > 0,
                 patientSlug: patientSlug.length > 0,
@@ -179,7 +193,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
         return
       }
 
-      const [location, staff, lineItems, invoiceCapture] = await Promise.all([
+      const [location, staff, lineItems, invoiceCapture, adjustments, payments] = await Promise.all([
         invoice.locationId != null
           ? dataSource.getRepository(Location).findOneBy({ id: invoice.locationId })
           : Promise.resolve(null),
@@ -191,9 +205,23 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
           order: { slug: 'ASC' },
         }),
         dataSource.getRepository(CdrSourceCapture).findOneBy({ id: invoice.sourceCaptureId }),
+        dataSource.getRepository(CdrAdjustment).find({
+          where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
+          order: { slug: 'ASC' },
+        }),
+        dataSource.getRepository(CdrPayment).find({
+          where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
+        }),
       ])
 
       const canPhi = p.canAccessPhi === true
+      let settlement = 0
+      for (const pay of payments) {
+        if (pay.transactionType == null || pay.amountCents == null) continue
+        const n = Number(pay.amountCents)
+        if (!Number.isFinite(n)) continue
+        settlement += billingTransactionSignedCents(pay.transactionType, n)
+      }
       const payload: CdrInvoiceDetailResponse = {
         ...serializeInvoiceItem({
           invoice,
@@ -204,6 +232,15 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
           canPhi,
         }),
         patient: patientSummaryRef(invoice.patient, canPhi),
+        adjustments: adjustments.map((adj) => ({
+          slug: adj.slug,
+          ehrId: adj.ehrId,
+          adjustedAt: adj.adjustedAt != null ? adj.adjustedAt.toISOString() : null,
+          amountCents: adj.amountCents,
+          adjustmentType: adj.adjustmentType,
+          description: canPhi ? adj.description : null,
+        })),
+        settlementCents: String(settlement),
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
       }
       if (req.audit != null) {
@@ -235,8 +272,15 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
       const locationSlug =
         typeof req.query.locationSlug === 'string' ? req.query.locationSlug.trim() : ''
       const staffSlug = typeof req.query.staffSlug === 'string' ? req.query.staffSlug.trim() : ''
-      const limit = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 100)
-      const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : null
+      const paging = parseOffsetListQuery(req.query, CDR_LINE_ITEM_LIST_SORT_KEYS, {
+        sort: 'slug',
+        order: 'ASC',
+      })
+      if (!paging.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, paging.message)
+        return
+      }
+      const { page, pageSize, order } = paging.value
 
       const qb = dataSource
         .getRepository(CdrLineItem)
@@ -261,8 +305,6 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
           'staff.fullName',
         ])
         .where('line.orgId = :orgId', { orgId: p.effectiveOrgId })
-        .orderBy('line.slug', 'ASC')
-        .take(limit + 1)
 
       if (!includeDeactivated) {
         qb.andWhere('line.deactivatedAt IS NULL').andWhere('invoice.deactivatedAt IS NULL')
@@ -288,18 +330,17 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
       if (staffSlug.length > 0) {
         qb.andWhere('staff.slug = :staffSlug', { staffSlug })
       }
-      if (cursor != null) {
-        qb.andWhere('line.slug > :cursor', { cursor })
-      }
 
-      const { entities: lines, raw } = await qb.getRawAndEntities()
-      const hasMore = lines.length > limit
-      const pageLines = hasMore ? lines.slice(0, limit) : lines
-      const pageRaw = hasMore ? raw.slice(0, limit) : raw
+      const total = await qb.clone().getCount()
+      qb.orderBy('line.slug', order)
+      const { entities: pageLines, raw: pageRaw } = await qb
+        .skip(offsetSkip(page, pageSize))
+        .take(pageSize)
+        .getRawAndEntities()
 
       const items = pageLines.map((line, index) => {
         const row = pageRaw[index] as Record<string, unknown>
-        const serialized = serializeInvoiceLineItem(line)
+        const serialized = serializeInvoiceLineItem(line, p.canAccessPhi === true)
         return {
           ...serialized,
           invoice: {
@@ -347,7 +388,34 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
 
       const payload: CdrLineItemListResponse = {
         items,
-        nextCursor: hasMore ? (items[items.length - 1]?.slug ?? null) : null,
+        page,
+        pageSize,
+        total,
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.lineItem.list,
+            resourceType: 'cdr_line_item',
+            resourceId: 0,
+            details: {
+              count: items.length,
+              page,
+              pageSize,
+              sort: paging.value.sort,
+              filters: {
+                q: q.length > 0,
+                patientSlug: patientSlug.length > 0,
+                invoiceSlug: invoiceSlug.length > 0,
+                lineItemSlug: lineItemSlug.length > 0,
+                locationSlug: locationSlug.length > 0,
+                staffSlug: staffSlug.length > 0,
+                includeDeactivated,
+              },
+            },
+          },
+          p,
+        )
       }
       res.json(payload)
     },

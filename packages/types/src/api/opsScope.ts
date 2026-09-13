@@ -3,6 +3,10 @@ export type OpsScopePractice = {
   orgId: number
   orgSlug: string
   name: string
+  /** `EHR_SYSTEMS` code when this practice is bound to an EHR instance; otherwise null. */
+  ehrSystem: number | null
+  /** Vendor practice / tenant id; null when unset. */
+  ehrPracticeId: string | null
   /** True when this entry is the caller's effective org (not a downward portfolio practice). */
   isSelf: boolean
 }

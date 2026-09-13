@@ -1,13 +1,13 @@
 # NOAH ES → Suno API → Quiver CDR: data fidelity review
 
-This document compares three layers for a single patient using local sandbox captures (not committed to git):
+This document compares three layers for a single patient (local analysis captures are not part of the operator docs):
 
-| Layer                      | File                                                                                           | Role                                                                  |
-| -------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| NOAH Knowledge Base export | `_sandbox/hub-api-responses/noah-export-kb.xml`                                                | Ground truth from NOAH ES (legacy XML export)                         |
-| Suno Partner API           | `_sandbox/hub-api-responses/noah_sessions_for_patient.json`                                    | `GET /v1/patients/{id}/noah-sessions/` (+ nested actions)             |
-| Quiver processing          | `apps/api/src/cdr/adapters/suno/*`, `apps/api/src/services/cdr/noahClinicalHarvest.ts`         | Decode, route, project → `cdr_patient_measure` / `cdr_patient_device` |
-| Quiver KB import           | [`CdrNoahKbExportImportService`](../apps/api/src/services/cdr/CdrNoahKbExportImportService.ts) | Batch XML file → same projections as API harvest                      |
+| Layer                      | Role                                                                  |
+| -------------------------- | --------------------------------------------------------------------- |
+| NOAH Knowledge Base export | Ground truth from NOAH ES (legacy XML export)                         |
+| Suno Partner API           | `GET /v1/patients/{id}/noah-sessions/` (+ nested actions)             |
+| Quiver processing          | Decode, route, project → `cdr_patient_measure` / `cdr_patient_device` |
+| Quiver KB import           | Batch XML file → same projections as API harvest                      |
 
 **KB import path:** see [noah-kb-export-import.md](./noah-kb-export-import.md).
 
@@ -20,6 +20,18 @@ This document compares three layers for a single patient using local sandbox cap
 | XML in Suno API date window only | —                                 | **334** (still 3.2× Suno) |
 
 Suno API coverage: `2024-12-20` → `2025-12-22`. NOAH export: `2024-10-15` → `2026-02-04`.
+
+## Source rank (Phase 1b)
+
+The three NOAH sources are not equal. Completeness and freshness point in opposite directions — Suno is thinner by 3.2× inside its own window — so last-writer-wins was a live defect: a scheduled harvest could replace a richer KB-uploaded measure and report success.
+
+Rank, best to worst: **HIMSA NOAH ES direct** (reserved, September track) > **NOAH KB file upload** > **Suno pass-through**.
+
+- A lower-ranked write may fill missing top-level `data` keys and null visit/device links. It must not overwrite a populated key or retarget provenance.
+- A higher-ranked write replaces `data` as a blob and stamps `noah_source`. A later KB import can therefore replace Suno `privateBlob`-only keys on an overlapping action. That residual is accepted; do not restore the old “export not richer → skip” gate as a second rule.
+- Same-source revisions apply when the capture hash is new (decode / projection upgrades). Identical bytes are a no-op.
+
+Each `cdr_patient_measure` row stores `noah_source`. See [noah-kb-export-import.md](./noah-kb-export-import.md) for the operator workflow.
 
 **Quick links:** [§5 In export but not in Suno API](#5-in-noah-export-but-not-available-via-suno-api) · [§6 Questions for Suno](#6-questions-for-the-suno-team)
 

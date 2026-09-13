@@ -6,7 +6,10 @@ import {
   hashSunoPaymentCsvV1Payload,
 } from '../../cdr/adapters/suno/sunoPaymentCsvHashRecipe'
 import { resolvePaymentLineItemId } from '../../cdr/adapters/suno/sunoPaymentLineItemResolve'
-import { projectCdrPaymentFromSunoCsv } from '../../cdr/adapters/suno/sunoPaymentProjections'
+import {
+  applyCdrPaymentUiReportFields,
+  projectCdrPaymentFromSunoCsv,
+} from '../../cdr/adapters/suno/sunoPaymentProjections'
 import {
   parseSunoPaymentsCsv,
   paymentEhrIdForCsvRow,
@@ -25,14 +28,19 @@ import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPayment } from '../../entities/CdrPayment'
 import { Org } from '../../entities/Org'
+import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
-import {
-  assertAcceptingNewIngest,
-  assertNoRunningIngestForOrg,
-  launchIngestWork,
-} from './ingestRunRegistry'
+import { assertAcceptingNewIngest, assertNoRunningIngestForOrg } from './ingestRunRegistry'
+import { launchAttendedIngestWork, type AttendedIngestLease, LostOrgIngestLeaseError } from './orgIngestLease'
+import { canMergeUiReportOntoBillingFact, isBillingUiReportUpdateOnly } from './billingUiReportMode'
+import { orgHasBillingFacts } from './billingRemapGate'
+import { findPaymentForUiReportUpdate } from './sunoFeed/remapBillingIds'
+
+type PaymentsUiReportContext = {
+  updateOnly: boolean
+}
 
 export type PaymentsImportCounts = {
   payment: { seen: number; written: number; skipped: number }
@@ -69,33 +77,38 @@ export class CdrPaymentsCsvImportService {
     const parsed = parseSunoPaymentsCsv(input.csvText)
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
-    const run = runRepo.create({
+    const run = await launchAttendedIngestWork({
+      dataSource: this.deps.dataSource,
       orgId: input.orgId,
-      ehrSystem: org.ehrSystem,
-      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('batch_file')!.code,
-      sourceRef: input.fileName,
-      actorUserId: input.actorUserId,
-      startedAt: new Date(),
-      status: 'running',
-    })
-    await runRepo.save(run)
-
-    await launchIngestWork({
-      run,
+      createRun: async () => {
+        const created = runRepo.create({
+          orgId: input.orgId,
+          ehrSystem: org.ehrSystem,
+          importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('batch_file')!.code,
+          sourceRef: input.fileName,
+          actorUserId: input.actorUserId,
+          startedAt: new Date(),
+          status: 'running',
+        })
+        await runRepo.save(created)
+        return created
+      },
       awaitCompletion: false,
-      work: () => this.executeImportBackground(org, run, parsed),
+      work: (held, lease) =>
+        this.executeImportBackground(org, held as CdrIngestionRun, parsed, lease),
       onUnhandledError: (err) => {
         console.error('CDR payments CSV import background failed', err)
       },
     })
 
-    return { runSlug: run.slug }
+    return { runSlug: (run as CdrIngestionRun).slug }
   }
 
   private async executeImportBackground(
     org: Org,
     run: CdrIngestionRun,
     parsed: ParsedSunoPaymentsCsv,
+    lease: AttendedIngestLease,
   ): Promise<void> {
     const counts = emptyPaymentsCounts()
     let fatal: string | null = null
@@ -108,15 +121,33 @@ export class CdrPaymentsCsvImportService {
         org.id,
         org.ehrSystem!,
       )
+      const uiReport = await this.loadPaymentsUiReportContext(org.id)
 
       for (const payment of parsed.payments) {
-        await this.importPaymentRow(org, run, payment, counts, referenceCache)
+        lease.throwIfAborted()
+        await this.importPaymentRow(org, run, payment, counts, referenceCache, uiReport)
       }
 
       await this.finalizeRun(run, parsed.rowCount, counts, 'succeeded', null)
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) throw e
       fatal = e instanceof Error ? e.message : String(e)
       await this.finalizeRun(run, parsed.rowCount, counts, 'failed', fatal)
+    }
+  }
+
+  private async loadPaymentsUiReportContext(orgId: number): Promise<PaymentsUiReportContext> {
+    const connection = await this.deps.dataSource.getRepository(OrgEhrConnection).findOne({
+      where: { orgId },
+    })
+    const remappedAt = connection?.billingIdsRemappedAt ?? null
+    const hasBillingFacts =
+      remappedAt == null ? await orgHasBillingFacts(this.deps.dataSource, orgId) : false
+    return {
+      updateOnly: isBillingUiReportUpdateOnly({
+        billingIdsRemappedAt: remappedAt,
+        hasBillingFacts,
+      }),
     }
   }
 
@@ -126,6 +157,7 @@ export class CdrPaymentsCsvImportService {
     payment: SunoCsvPaymentPayload,
     counts: PaymentsImportCounts,
     referenceCache: BillingCsvReferenceCache,
+    uiReport: PaymentsUiReportContext,
   ): Promise<void> {
     await this.deps.dataSource.transaction(async (manager) => {
       const patient = await manager.getRepository(CdrPatient).findOne({
@@ -165,6 +197,9 @@ export class CdrPaymentsCsvImportService {
           productSubtype: payment.product_subtype,
           description: payment.description,
         })
+      } else if (uiReport.updateOnly) {
+        counts.payment.skipped++
+        return
       }
 
       const slimPayload = buildSunoPaymentCsvSlimCapture(payment)
@@ -190,6 +225,46 @@ export class CdrPaymentsCsvImportService {
         locationId: refs.locationId,
         staffEhrUserId: refs.staffEhrUserId,
       })
+
+      if (uiReport.updateOnly) {
+        delete paymentPartial.deactivatedAt
+        const paymentRepo = manager.getRepository(CdrPayment)
+        const found = await findPaymentForUiReportUpdate(paymentRepo, {
+          orgId: org.id,
+          ehrSystem: org.ehrSystem!,
+          syntheticEhrId: paymentPartial.ehrId ?? null,
+          chargeId: payment.charge_id,
+          kind: paymentPartial.transactionType === 'refund' ? 'refund' : 'payment',
+        })
+        if (found == null || !canMergeUiReportOntoBillingFact(found.legacyEhrId)) {
+          counts.payment.skipped++
+          return
+        }
+        delete paymentPartial.ehrId
+        const { id: paymentId, isNew: paymentIsNew } = await this.upsertFact(
+          manager,
+          CdrPayment,
+          org.id,
+          org.ehrSystem!,
+          paymentPartial,
+          captureId,
+          { existing: found, updateOnly: true },
+        )
+        if (paymentId == null) {
+          counts.payment.skipped++
+          return
+        }
+        if (wasNew && paymentIsNew) {
+          counts.payment.written++
+          await this.auditFact(org.id, run.actorUserId, {
+            action: CDR_AUDIT_ACTIONS.payment.create,
+            resourceType: 'cdr_payment',
+            resourceId: paymentId,
+            ehrId: ehrRecordId,
+          })
+        }
+        return
+      }
 
       const { id: paymentId, isNew: paymentIsNew } = await this.upsertFact(
         manager,
@@ -223,21 +298,30 @@ export class CdrPaymentsCsvImportService {
     ehrSystem: number,
     partial: Partial<T> & { ehrId?: string | null },
     captureId: string,
+    opts?: { existing?: T | null; updateOnly?: boolean },
   ): Promise<{ isNew: boolean; id: string | number | null }> {
     const repo = manager.getRepository(entity)
-    let existing: T | null = null
-    if (partial.ehrId != null) {
+    let existing: T | null = opts?.existing ?? null
+    if (existing == null && partial.ehrId != null) {
       existing = await repo.findOne({
         where: { orgId, ehrSystem, ehrId: partial.ehrId } as object,
       })
     }
 
+    if (opts?.updateOnly === true && existing == null) {
+      return { isNew: false, id: null }
+    }
+
     if (existing != null) {
-      Object.assign(existing, partial, {
+      const incoming: Partial<CdrPayment> = { ...(partial as Partial<CdrPayment>) }
+      if (opts?.updateOnly !== true) {
+        incoming.deactivatedAt = null
+      }
+      applyCdrPaymentUiReportFields(existing as unknown as CdrPayment, incoming)
+      Object.assign(existing, {
         orgId,
         ehrSystem,
         sourceCaptureId: captureId,
-        deactivatedAt: null,
       })
       const saved = await repo.save(existing)
       const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }

@@ -9,6 +9,8 @@ const ENV_KEYS = [
   'SUNO_API_MAX_RETRIES',
   'SUNO_API_RATE_LIMIT_MAX_RETRIES',
   'SUNO_AUTO_SYNC_INTERVAL_MINUTES',
+  'SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT',
+  'SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT_HEAVY',
 ] as const
 
 function clearSunoEnv(): void {
@@ -96,12 +98,17 @@ describe('PlatformSettingsService', () => {
       maxRetries: 5,
       rateLimitMaxRetries: 12,
       autoSyncIntervalMinutes: 240,
+      scheduledHarvestMaxConcurrent: 2,
+      scheduledHarvestMaxConcurrentHeavy: 1,
+      fileFeedMissingTypeGraceHours: 6,
     })
     expect(effective.sources['suno.apiBaseUrl']).toBe('default')
     expect(effective.sources['suno.pageDelayMs']).toBe('default')
     expect(effective.sources['suno.maxRetries']).toBe('default')
     expect(effective.sources['suno.rateLimitMaxRetries']).toBe('default')
     expect(effective.sources['suno.autoSyncIntervalMinutes']).toBe('default')
+    expect(effective.sources['suno.scheduledHarvestMaxConcurrent']).toBe('default')
+    expect(effective.sources['suno.scheduledHarvestMaxConcurrentHeavy']).toBe('default')
   })
 
   it('prefers DB over catalog default', async () => {
@@ -154,6 +161,20 @@ describe('PlatformSettingsService', () => {
     })
   })
 
+  it('clamps heavy concurrency to the steady-state cap', async () => {
+    const ds = mockDataSource({
+      rows: [
+        { settingKey: 'suno.scheduledHarvestMaxConcurrent', valueJson: 2 },
+        { settingKey: 'suno.scheduledHarvestMaxConcurrentHeavy', valueJson: 8 },
+      ],
+    })
+    const svc = new PlatformSettingsService(ds)
+    await expect(svc.getScheduledHarvestCaps()).resolves.toEqual({
+      maxConcurrent: 2,
+      maxConcurrentHeavy: 2,
+    })
+  })
+
   it('caches DB rows within TTL and refetches after clearCache', async () => {
     const ds = mockDataSource({
       rows: [{ settingKey: 'suno.pageDelayMs', valueJson: 1500 }],
@@ -193,6 +214,9 @@ describe('PlatformSettingsService', () => {
         { settingKey: 'suno.maxRetries', valueJson: 3 },
         { settingKey: 'suno.rateLimitMaxRetries', valueJson: 8 },
         { settingKey: 'suno.autoSyncIntervalMinutes', valueJson: 120 },
+        { settingKey: 'suno.scheduledHarvestMaxConcurrent', valueJson: 2 },
+        { settingKey: 'suno.scheduledHarvestMaxConcurrentHeavy', valueJson: 1 },
+        { settingKey: 'suno.fileFeedMissingTypeGraceHours', valueJson: 6 },
       ])
     const svc = new PlatformSettingsService(ds)
     const result = await svc.replaceAll({
@@ -202,6 +226,9 @@ describe('PlatformSettingsService', () => {
         maxRetries: 3,
         rateLimitMaxRetries: 8,
         autoSyncIntervalMinutes: 120,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
     })
     expect(onDelete).toHaveBeenCalled()
@@ -210,9 +237,12 @@ describe('PlatformSettingsService', () => {
     expect(inserted.map((r) => r.settingKey).sort()).toEqual([
       'suno.apiBaseUrl',
       'suno.autoSyncIntervalMinutes',
+      'suno.fileFeedMissingTypeGraceHours',
       'suno.maxRetries',
       'suno.pageDelayMs',
       'suno.rateLimitMaxRetries',
+      'suno.scheduledHarvestMaxConcurrent',
+      'suno.scheduledHarvestMaxConcurrentHeavy',
     ])
     expect(result.changes['suno.apiBaseUrl']?.after).toBe('https://alt.suno.tech')
     expect(result.changes['suno.pageDelayMs']?.after).toBe(500)
@@ -232,6 +262,9 @@ describe('PlatformSettingsService', () => {
         maxRetries: 5,
         rateLimitMaxRetries: 12,
         autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
       },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })

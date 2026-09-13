@@ -1,5 +1,12 @@
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useVcpPlanMutations, useVcpPlansQuery } from '@/hooks/useVcpPlans'
+import { canCreateVcpPlanFromActuals } from '@/lib/vcpPlanAccess'
+import { vcpPlanKindLabel } from '@/lib/vcpPlanKind'
+import { ApiError } from '@quiver/api-client'
 import { formatDateTime } from '@/lib/format'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -14,6 +21,7 @@ import {
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
+import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import {
   Table,
   TableBody,
@@ -22,10 +30,11 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { VCP_PLAN_STATUSES, type VcpPlanStatus } from '@quiver/types'
+import { VCP_PLAN_STATUSES, type VcpActualsHorizon, type VcpPlanStatus } from '@quiver/types'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
+
+const PLAN_HORIZONS = [12, 24, 36, 60] as const
 
 function statusBadgeVariant(
   status: VcpPlanStatus,
@@ -36,24 +45,50 @@ function statusBadgeVariant(
   return 'secondary'
 }
 
+type CreateMode = 'actuals' | 'empty'
+
 export function VcpPlansListView() {
   const [statusFilter, setStatusFilter] = useState<VcpPlanStatus | 'all'>('all')
   const [newName, setNewName] = useState('')
-  const [newUnitLabel, setNewUnitLabel] = useState('Primary site')
+  const [createMode, setCreateMode] = useState<CreateMode>('actuals')
+  const [actualsHorizon, setActualsHorizon] = useState<VcpActualsHorizon>('T12')
+  const [projectionMonths, setProjectionMonths] = useState<12 | 24 | 36 | 60>(36)
+  const featureAccess = useFeatureAccessQuery()
+  const session = useSessionQuery()
+  const opsScope = useOpsScopePracticesQuery()
+  const canFromActuals = canCreateVcpPlanFromActuals({
+    features: featureAccess.data,
+    nonclinicalScopeKind: session.data?.principal.nonclinicalScopeKind,
+    operationalScopeOrgCount: opsScope.data?.operationalScopeOrgCount,
+    opsScopeReady: opsScope.isSuccess,
+  })
   const query = useVcpPlansQuery(statusFilter === 'all' ? undefined : statusFilter)
-  const { createPlan } = useVcpPlanMutations()
+  const { createPlan, createPlanFromBreakout } = useVcpPlanMutations()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { detailPath } = vcpPlansPaths(pathname)
 
+  const effectiveMode: CreateMode =
+    canFromActuals ? createMode : 'empty'
+
+  const createPending = createPlan.isPending || createPlanFromBreakout.isPending
+  const createError = createPlan.error ?? createPlanFromBreakout.error
+
   const onCreate = async () => {
     const name = newName.trim()
     if (name.length === 0) return
-    const detail = await createPlan.mutateAsync({
-      name,
-      kind: 'calculator',
-      initialUnit: { label: newUnitLabel.trim() || 'Primary site' },
-    })
+    const detail =
+      effectiveMode === 'actuals'
+        ? await createPlanFromBreakout.mutateAsync({
+            name,
+            actualsHorizon,
+            projectionMonths,
+          })
+        : await createPlan.mutateAsync({
+            name,
+            kind: 'calculator',
+            projectionMonths,
+          })
     setNewName('')
     void navigate(detailPath(detail.slug))
   }
@@ -64,8 +99,8 @@ export function VcpPlansListView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Value Creation Plans</h1>
           <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-            Named plans with statuses, virtual groups, and site-level models. Save from the
-            Calculator or create a draft here.
+            Start from measured clinic actuals or an empty structure, then model scenarios per site
+            in Plan Details.
           </p>
         </div>
         <Button type="button" variant="outline" size="sm" asChild>
@@ -77,40 +112,109 @@ export function VcpPlansListView() {
         <CardHeader>
           <CardTitle className="text-base">New plan</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <Label htmlFor="plan-name">Plan name</Label>
-            <Input
-              id="plan-name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="FY27 acquisition model"
-            />
+        <CardContent className="flex flex-col gap-4">
+          {canFromActuals ? (
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={effectiveMode}
+              onValueChange={(v) => {
+                if (v === 'actuals' || v === 'empty') setCreateMode(v)
+              }}
+              aria-label="Create plan mode"
+            >
+              <ToggleGroupItem value="actuals">From clinic actuals</ToggleGroupItem>
+              <ToggleGroupItem value="empty">Empty plan</ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:min-w-[14rem]">
+              <Label htmlFor="plan-name">Plan name</Label>
+              <Input
+                id="plan-name"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="FY27 acquisition model"
+              />
+            </div>
+
+            {effectiveMode === 'actuals' ? (
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Label>Actuals horizon</Label>
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  size="sm"
+                  value={actualsHorizon}
+                  onValueChange={(v) => {
+                    if (v === 'T3' || v === 'T12') setActualsHorizon(v)
+                  }}
+                >
+                  <ToggleGroupItem value="T3">T3</ToggleGroupItem>
+                  <ToggleGroupItem value="T12">T12</ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+            ) : null}
+
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label>Projection horizon</Label>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={String(projectionMonths)}
+                onValueChange={(v) => {
+                  const n = Number.parseInt(v, 10)
+                  if (n === 12 || n === 24 || n === 36 || n === 60) setProjectionMonths(n)
+                }}
+              >
+                {PLAN_HORIZONS.map((m) => (
+                  <ToggleGroupItem key={m} value={String(m)}>
+                    {m} mo
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+
+            <Button
+              type="button"
+              onClick={() => void onCreate()}
+              disabled={newName.trim().length === 0 || createPending}
+            >
+              {createPending ? (
+                <Spinner className="size-4" />
+              ) : effectiveMode === 'actuals' ? (
+                'Create from actuals'
+              ) : (
+                'Create empty plan'
+              )}
+            </Button>
           </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <Label htmlFor="unit-label">Initial site label</Label>
-            <Input
-              id="unit-label"
-              value={newUnitLabel}
-              onChange={(e) => setNewUnitLabel(e.target.value)}
-              placeholder="Primary site"
-            />
-          </div>
-          <Button
-            type="button"
-            onClick={() => void onCreate()}
-            disabled={newName.trim().length === 0 || createPlan.isPending}
-          >
-            {createPlan.isPending ? <Spinner className="size-4" /> : 'Create draft'}
-          </Button>
+
+          {effectiveMode === 'actuals' ? (
+            <p className="text-muted-foreground text-xs">
+              Builds groups and site units from your org breakout, including Unattributed when it
+              has activity.
+            </p>
+          ) : (
+            <p className="text-muted-foreground text-xs">
+              Starts with no sites. Add groups and locations in Breakout on Plan Details.
+            </p>
+          )}
         </CardContent>
       </Card>
 
-      {createPlan.isError ? (
+      {createError ? (
         <Alert variant="destructive">
           <AlertTitle>Could not create plan</AlertTitle>
           <AlertDescription>
-            {createPlan.error instanceof Error ? createPlan.error.message : 'Unexpected error'}
+            {createError instanceof ApiError
+              ? (createError.detail ?? createError.message)
+              : createError instanceof Error
+                ? createError.message
+                : 'Unexpected error'}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -154,6 +258,7 @@ export function VcpPlansListView() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
+                  <TableHead>Type</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Sites</TableHead>
                   <TableHead className="text-right">Groups</TableHead>
@@ -163,8 +268,8 @@ export function VcpPlansListView() {
               <TableBody>
                 {(query.data?.plans ?? []).length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground text-sm">
-                      No plans yet. Create a draft above or save from the Calculator.
+                    <TableCell colSpan={6} className="text-muted-foreground text-sm">
+                      No plans yet. Create one above or save from the Calculator.
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -177,6 +282,11 @@ export function VcpPlansListView() {
                         >
                           {p.name}
                         </Link>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={p.kind === 'planner' ? 'default' : 'outline'}>
+                          {vcpPlanKindLabel(p.kind)}
+                        </Badge>
                       </TableCell>
                       <TableCell>
                         <Badge variant={statusBadgeVariant(p.status)}>

@@ -14,6 +14,8 @@ vi.mock('@/hooks/useLocations', () => ({
         name: 'Main Clinic',
         slug: 'main',
         ownerName: 'Hub Hearing',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         ownerOrgSlug: 'hub',
       },
     ],
@@ -29,6 +31,8 @@ vi.mock('@/hooks/useOperatingUnits', () => ({
         name: 'Midwest Region',
         slug: 'midwest',
         ownerName: 'Hub Hearing',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
         ownerOrgSlug: 'hub',
       },
     ],
@@ -70,6 +74,7 @@ const PLAN: VcpPlanDetailResponse = {
       operatingUnitSlug: null,
       operatingUnitName: null,
       scopeKey: null,
+      unattributed: false,
       model: {
         base: {
           closeRate: 55,
@@ -361,6 +366,7 @@ describe('VcpPlanStructureTree smoke', () => {
       targetOrgId: 1,
       locationId: null,
       operatingUnitId: null,
+      unattributed: false,
     })
   })
 

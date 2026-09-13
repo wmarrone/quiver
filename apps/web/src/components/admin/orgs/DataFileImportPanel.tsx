@@ -15,6 +15,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@quiver/core-ui/components/ui/card'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@quiver/core-ui/components/ui/collapsible'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import {
   Table,
@@ -24,7 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Upload } from 'lucide-react'
+import { ChevronDown, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { toast } from 'sonner'
 import { formatDateTime } from '@/lib/format'
@@ -177,76 +182,13 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
       <CardHeader>
         <CardTitle>Data file imports</CardTitle>
         <CardDescription>
-          Upload exported files into the clinical data repository. These imports use{' '}
-          <code className="text-xs">batch_file</code> ingestion — separate from live EHR API sync.
+          NOAH KB stays here. Billing facts come from the nightly feed — use{' '}
+          <strong>Import pending files now</strong> on the EHR connection when a drop is already
+          here. These uploads use <code className="text-xs">batch_file</code> ingestion, separate
+          from live EHR API sync.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-8">
-        <div className="space-y-3 rounded-lg border p-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-medium">Suno line items (billing)</h3>
-            <p className="text-muted-foreground text-sm">
-              In Suno, open <strong>Reports → Sales → Line Items</strong>, turn off all report
-              filters, then download CSV and upload here. Patients must be synced via EHR connection
-              first; unknown Patient IDs are skipped. Re-uploads dedupe unchanged invoices.
-            </p>
-          </div>
-          <div>
-            <input
-              ref={billingCsvInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => void handleBillingCsvSelected(e.target.files?.[0])}
-            />
-            <Button
-              variant="outline"
-              disabled={importBillingCsvMutation.isPending}
-              onClick={() => billingCsvInputRef.current?.click()}
-            >
-              {importBillingCsvMutation.isPending ? (
-                <Spinner className="mr-2 size-4" />
-              ) : (
-                <Upload className="mr-2 size-4" />
-              )}
-              Import billing CSV
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-3 rounded-lg border p-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-medium">Suno payments</h3>
-            <p className="text-muted-foreground text-sm">
-              In Suno, open <strong>Reports → Payments</strong>. Enable filters for{' '}
-              <strong>Refunds</strong> and <strong>Credit Payments</strong>, include all columns in
-              the download, then upload CSV here. Import line items first for best invoice and
-              line-item linking.
-            </p>
-          </div>
-          <div>
-            <input
-              ref={paymentsCsvInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => void handlePaymentsCsvSelected(e.target.files?.[0])}
-            />
-            <Button
-              variant="outline"
-              disabled={importPaymentsCsvMutation.isPending}
-              onClick={() => paymentsCsvInputRef.current?.click()}
-            >
-              {importPaymentsCsvMutation.isPending ? (
-                <Spinner className="mr-2 size-4" />
-              ) : (
-                <Upload className="mr-2 size-4" />
-              )}
-              Import payments CSV
-            </Button>
-          </div>
-        </div>
-
         <div className="space-y-3 rounded-lg border p-4">
           <div className="space-y-1">
             <h3 className="text-sm font-medium">NOAH Knowledge Base export</h3>
@@ -279,6 +221,93 @@ export function DataFileImportPanel({ org }: DataFileImportPanelProps) {
             </Button>
           </div>
         </div>
+
+        <Collapsible className="rounded-lg border">
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <div className="space-y-1">
+                <span className="text-sm font-medium">Break-glass UI-report CSVs</span>
+                <span className="text-muted-foreground block text-sm">
+                  Suno Reports Line Items and Payments — recovery only, not the nightly path.
+                </span>
+              </div>
+              <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform [[data-state=open]_&]:rotate-180" />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-6 border-t px-4 py-4">
+            <p className="text-muted-foreground text-sm">
+              After a billing remap stamp these uploads cannot seed invoices, lines, or payments —
+              they update existing rows. The Line Items stale-line sweep is for a full group export;
+              do not treat it like tonight’s delta.
+            </p>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-medium">Suno line items (billing)</h3>
+                <p className="text-muted-foreground text-sm">
+                  In Suno, open <strong>Reports → Sales → Line Items</strong>, turn off all report
+                  filters, then download CSV and upload here. Patients must already exist; unknown
+                  Patient IDs are skipped. Re-uploads dedupe unchanged invoices.
+                </p>
+              </div>
+              <div>
+                <input
+                  ref={billingCsvInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="hidden"
+                  onChange={(e) => void handleBillingCsvSelected(e.target.files?.[0])}
+                />
+                <Button
+                  variant="outline"
+                  disabled={importBillingCsvMutation.isPending}
+                  onClick={() => billingCsvInputRef.current?.click()}
+                >
+                  {importBillingCsvMutation.isPending ? (
+                    <Spinner className="mr-2 size-4" />
+                  ) : (
+                    <Upload className="mr-2 size-4" />
+                  )}
+                  Import billing CSV
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-medium">Suno payments</h3>
+                <p className="text-muted-foreground text-sm">
+                  In Suno, open <strong>Reports → Payments</strong>. Enable filters for{' '}
+                  <strong>Refunds</strong> and <strong>Credit Payments</strong>, include all columns
+                  in the download, then upload CSV here. Import line items first for best invoice
+                  and line-item linking.
+                </p>
+              </div>
+              <div>
+                <input
+                  ref={paymentsCsvInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="hidden"
+                  onChange={(e) => void handlePaymentsCsvSelected(e.target.files?.[0])}
+                />
+                <Button
+                  variant="outline"
+                  disabled={importPaymentsCsvMutation.isPending}
+                  onClick={() => paymentsCsvInputRef.current?.click()}
+                >
+                  {importPaymentsCsvMutation.isPending ? (
+                    <Spinner className="mr-2 size-4" />
+                  ) : (
+                    <Upload className="mr-2 size-4" />
+                  )}
+                  Import payments CSV
+                </Button>
+              </div>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
 
         <div className="space-y-3">
           <h3 className="text-sm font-medium">Recent file imports</h3>

@@ -19,7 +19,7 @@ import { parseNoahKbExportActionDate } from './noahKbExportParser'
 import { isRecord } from './guards'
 import type { NoahKbExportActionBlock } from './noahKbExportParser'
 
-export type NoahClinicalActionSource = 'suno_api' | 'noah_kb_export'
+export type NoahClinicalActionSource = 'suno_api' | 'noah_kb_export' | 'noah_es_api'
 
 /** Source-agnostic Noah clinical action for projection and upsert. */
 export type NoahClinicalAction = {

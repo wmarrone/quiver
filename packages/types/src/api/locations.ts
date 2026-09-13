@@ -23,6 +23,10 @@ export type LocationResponse = {
   ownerOrgSlug: string
   /** Owning practice display name. */
   ownerName: string
+  /** Owning practice `EHR_SYSTEMS` code; null when unset. */
+  ownerEhrSystem: number | null
+  /** Owning practice vendor practice id; null when unset. */
+  ownerEhrPracticeId: string | null
   name: string
   type: LocationType
   addressLine1: string | null
@@ -58,6 +62,44 @@ export type LocationResponse = {
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string
+  /** EHR clinic links when the list/get hydrates them. Absent on older payloads. */
+  ehrLinks?: LocationEhrLinkResponse[]
+}
+
+export type LocationEhrLinkResponse = {
+  slug: string
+  locationSlug: string
+  ehrId: string
+  ehrName: string | null
+  isCdrPrimary: boolean
+  deactivatedAt: string | null
+}
+
+export type AttachLocationEhrLinkRequest = {
+  ehrId?: string
+  sourceLocationSlug?: string
+}
+
+export type MergeLocationRequest = {
+  survivorSlug: string
+}
+
+export type LocationMergeResponse = {
+  runSlug: string
+}
+
+export type LocationMergeRunResponse = {
+  slug: string
+  status: string
+  startedAt: string
+  finishedAt: string | null
+  recordsWritten: number
+  fatal: string | null
+  rowCounts: Record<string, number> | null
+}
+
+export type LocationEhrLinkListResponse = {
+  items: LocationEhrLinkResponse[]
 }
 
 export type CreateLocationRequest = {

@@ -60,12 +60,10 @@ vi.mock('@/hooks/useFeatureAccess', () => ({
 
 vi.mock('@/hooks/useCdrPatients', () => ({
   useCdrPatients: () => ({
-    data: { pages: [{ items: [], nextCursor: null }], pageParams: [undefined] },
+    data: { items: [], page: 1, pageSize: 25, total: 0 },
     isLoading: false,
+    isFetching: false,
     isError: false,
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
     refetch: vi.fn(),
   }),
   useCdrPatient: (slug?: string) => useCdrPatientMock(slug),

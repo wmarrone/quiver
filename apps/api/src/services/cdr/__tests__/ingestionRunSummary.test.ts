@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   extractNoahKbImport,
   extractPatientMeasurePatients,
+  extractPatientMeasurePatientsOmitted,
   extractRunFatal,
 } from '../ingestionRunSummary'
 
@@ -26,6 +27,23 @@ describe('extractPatientMeasurePatients', () => {
     expect(stats).toHaveLength(1)
     expect(stats[0]?.measuresWritten).toBe(22)
     expect(stats[0]?.sessions).toBe(15)
+  })
+
+  it('stays array-only and ignores a wrapped object', () => {
+    expect(
+      extractPatientMeasurePatients({
+        patient_measure_patients: { items: [], truncated: true, omitted: 3 },
+      }),
+    ).toEqual([])
+  })
+})
+
+describe('extractPatientMeasurePatientsOmitted', () => {
+  it('reads the sibling omitted count and ignores non-positive values', () => {
+    expect(extractPatientMeasurePatientsOmitted({ omitted: 12, truncated: true })).toBe(12)
+    expect(extractPatientMeasurePatientsOmitted({ omitted: 0 })).toBe(0)
+    expect(extractPatientMeasurePatientsOmitted({ patient_measure_patients: [] })).toBe(0)
+    expect(extractPatientMeasurePatientsOmitted(null)).toBe(0)
   })
 })
 

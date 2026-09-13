@@ -34,8 +34,12 @@ export class SunoError extends Error {
 }
 
 export class SunoAuthError extends SunoError {
-  constructor(message = 'Suno authentication failed', request?: SunoRequestContext) {
-    super(message, 401, 'auth', request)
+  constructor(
+    message = 'Suno authentication failed',
+    request?: SunoRequestContext,
+    status: 401 | 403 = 401,
+  ) {
+    super(message, status, 'auth', request)
     this.name = 'SunoAuthError'
   }
 }
@@ -65,27 +69,120 @@ export class SunoClientError extends SunoError {
   }
 }
 
+function attachCause(target: Error, source: unknown): Error {
+  if (source instanceof Error && source.cause !== undefined) {
+    target.cause = source.cause
+  }
+  return target
+}
+
 function attachSunoRequest(url: string, e: unknown): Error {
   const request = sunoRequestContextFromUrl(url)
   if (e instanceof SunoRateLimitError) {
     if (e.request != null) return e
-    return new SunoRateLimitError(e.message, request, e.retryAfterMs)
+    return attachCause(new SunoRateLimitError(e.message, request, e.retryAfterMs), e)
   }
   if (e instanceof SunoError) {
     if (e.request != null) return e
-    if (e instanceof SunoAuthError) return new SunoAuthError(e.message, request)
+    if (e instanceof SunoAuthError)
+      return attachCause(new SunoAuthError(e.message, request, (e.status as 401 | 403) ?? 401), e)
     if (e instanceof SunoServerError)
-      return new SunoServerError(e.message, e.status ?? 500, request)
+      return attachCause(new SunoServerError(e.message, e.status ?? 500, request), e)
     if (e instanceof SunoClientError)
-      return new SunoClientError(e.message, e.status ?? 400, request)
-    return new SunoError(e.message, e.status, e.code, request)
+      return attachCause(new SunoClientError(e.message, e.status ?? 400, request), e)
+    return attachCause(new SunoError(e.message, e.status, e.code, request), e)
   }
   const message = e instanceof Error ? e.message : String(e)
-  return new SunoError(message, undefined, undefined, request)
+  return attachCause(new SunoError(message, undefined, undefined, request), e)
+}
+
+function errorCauseCode(e: unknown): string | undefined {
+  const readCode = (v: unknown): string | undefined => {
+    if (v != null && typeof v === 'object' && 'code' in v) {
+      const code = (v as { code: unknown }).code
+      if (typeof code === 'string' && code.length > 0) return code
+    }
+    return undefined
+  }
+  if (e instanceof Error) {
+    return readCode(e.cause) ?? readCode(e)
+  }
+  return readCode(e)
+}
+
+function formatRequestLoc(req?: SunoRequestContext): string {
+  if (req == null) return ''
+  const qs = Object.entries(req.params)
+    .map(([k, v]) => `${k}=${v}`)
+    .join('&')
+  return qs.length > 0 ? ` GET ${req.url} (${qs})` : ` GET ${req.url}`
+}
+
+/** Operator-safe one-line probe error (no response bodies). */
+export function formatSunoProbeError(e: unknown, fallbackRequest?: SunoRequestContext): string {
+  if (e instanceof SunoError) {
+    const loc = formatRequestLoc(e.request ?? fallbackRequest)
+    if (e.status != null) {
+      return `Suno returned ${e.status}${loc}`
+    }
+    const code = errorCauseCode(e)
+    return `Network error${loc}: ${e.message}${code != null ? ` (${code})` : ''}`
+  }
+  const message = e instanceof Error ? e.message : String(e)
+  const code = errorCauseCode(e)
+  const loc = formatRequestLoc(fallbackRequest)
+  return `Network error${loc}: ${message}${code != null ? ` (${code})` : ''}`
+}
+
+export type SunoProbeOutcome = {
+  ok: boolean
+  error?: string
+}
+
+export type SunoConnectionProbes = {
+  clinic: SunoProbeOutcome
+  staff: SunoProbeOutcome
+  patient: SunoProbeOutcome
+}
+
+export type SunoObservedPractice = {
+  id: string
+  name?: string
+  timezone?: string
+}
+
+export type SunoConnectionProbeResult = {
+  probes: SunoConnectionProbes
+  practice: SunoObservedPractice | null
+}
+
+function extractPracticeBlock(row: unknown): SunoObservedPractice | null {
+  if (row == null || typeof row !== 'object') return null
+  const practice = (row as Record<string, unknown>).practice
+  if (practice == null || typeof practice !== 'object') return null
+  const p = practice as Record<string, unknown>
+  if (p.id == null) return null
+  const id = String(p.id).trim()
+  if (id.length === 0) return null
+  return {
+    id,
+    ...(typeof p.name === 'string' && p.name.trim().length > 0 ? { name: p.name.trim() } : {}),
+    ...(typeof p.timezone === 'string' && p.timezone.trim().length > 0
+      ? { timezone: p.timezone.trim() }
+      : {}),
+  }
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function catalogRowId(row: unknown): string | null {
+  if (row == null || typeof row !== 'object') return null
+  const id = (row as Record<string, unknown>).id
+  if (typeof id === 'number' && Number.isFinite(id)) return String(id)
+  if (typeof id === 'string' && id.trim().length > 0) return id.trim()
+  return null
 }
 
 /** Suno sale-items date params expect `YYYY-MM-DD`. */
@@ -108,37 +205,119 @@ export class SunoClient {
     this.pageDelayMs = options.pageDelayMs ?? 1000
   }
 
-  async verifyCredentials(): Promise<{ practice: { id: string; name?: string } }> {
-    const url = this.buildUrl('/v1/patients/', { limit: '1' })
-    const request = sunoRequestContextFromUrl(url)
-    const data = await this.requestJson<SunoPaginatedResponse<Record<string, unknown>>>(url)
-    const first = data.results?.[0]
+  /**
+   * Parallel `limit=1` probes of clinics, staff, and patients. Staff/patient
+   * failures are isolated — they never throw. Clinics must return `results[0]`
+   * with a nested `practice.id` for `practice` to be set.
+   */
+  async probeConnection(): Promise<SunoConnectionProbeResult> {
+    const [clinicSettled, staffSettled, patientSettled] = await Promise.allSettled([
+      this.probeListPage('/v1/clinics/'),
+      this.probeListPage('/v1/staff/'),
+      this.probeListPage('/v1/patients/'),
+    ])
+
+    const staff = this.listProbeOutcome(staffSettled, '/v1/staff/')
+    const patient = this.listProbeOutcome(patientSettled, '/v1/patients/')
+
+    if (clinicSettled.status === 'rejected') {
+      return {
+        probes: {
+          clinic: {
+            ok: false,
+            error: formatSunoProbeError(
+              clinicSettled.reason,
+              sunoRequestContextFromUrl(this.buildUrl('/v1/clinics/', { limit: '1' })),
+            ),
+          },
+          staff,
+          patient,
+        },
+        practice: null,
+      }
+    }
+
+    const clinicPage = clinicSettled.value
+    const clinicRequest = sunoRequestContextFromUrl(this.buildUrl('/v1/clinics/', { limit: '1' }))
+    const first = clinicPage.results?.[0]
     if (first == null) {
-      throw new SunoClientError('No patients returned; cannot verify practice scope', 400, request)
+      return {
+        probes: {
+          clinic: {
+            ok: false,
+            error: `No clinics returned; cannot verify practice scope${formatRequestLoc(clinicRequest)}`,
+          },
+          staff,
+          patient,
+        },
+        practice: null,
+      }
     }
-    const practice = first.practice
-    if (practice == null || typeof practice !== 'object') {
-      throw new SunoClientError('Patient response missing practice block', 400, request)
-    }
-    const p = practice as Record<string, unknown>
-    const id = p.id != null ? String(p.id) : null
-    if (id == null) {
-      throw new SunoClientError('Practice block missing id', 400, request)
+    const practice = extractPracticeBlock(first)
+    if (practice == null) {
+      return {
+        probes: {
+          clinic: {
+            ok: false,
+            error: `Clinic response missing practice id${formatRequestLoc(clinicRequest)}`,
+          },
+          staff,
+          patient,
+        },
+        practice: null,
+      }
     }
     return {
-      practice: {
-        id,
-        name: typeof p.name === 'string' ? p.name : undefined,
-      },
+      probes: { clinic: { ok: true }, staff, patient },
+      practice,
+    }
+  }
+
+  private async probeListPage(
+    path: string,
+  ): Promise<SunoPaginatedResponse<Record<string, unknown>>> {
+    return this.requestJson<SunoPaginatedResponse<Record<string, unknown>>>(
+      this.buildUrl(path, { limit: '1' }),
+    )
+  }
+
+  private listProbeOutcome(
+    settled: PromiseSettledResult<SunoPaginatedResponse<Record<string, unknown>>>,
+    path: string,
+  ): SunoProbeOutcome {
+    if (settled.status === 'fulfilled') {
+      return { ok: true }
+    }
+    return {
+      ok: false,
+      error: formatSunoProbeError(
+        settled.reason,
+        sunoRequestContextFromUrl(this.buildUrl(path, { limit: '1' })),
+      ),
     }
   }
 
   async *listClinics(options?: { pageSize?: number; updatedSince?: Date }): AsyncIterable<unknown> {
-    yield* this.paginate(
+    yield* this.listCatalogUnionById(
       '/v1/clinics/',
       options?.pageSize,
       this.buildIncrementalQuery(options?.updatedSince),
     )
+  }
+
+  async *listTags(options?: { pageSize?: number }): AsyncIterable<unknown> {
+    // Same two-pass union as clinics/plans: vendor copy says `is_active=false`
+    // includes inactive, but live Suno is Django-style only-inactive. The omit
+    // pass is what returns live tags.
+    yield* this.listCatalogUnionById('/v1/tags/', options?.pageSize)
+  }
+
+  async *listManagedCarePlans(options?: { pageSize?: number }): AsyncIterable<unknown> {
+    yield* this.listCatalogUnionById('/v1/managed-care-plans/', options?.pageSize)
+  }
+
+  async *listReferralSources(options?: { pageSize?: number }): AsyncIterable<unknown> {
+    yield* this.listCatalogUnionById('/v1/referral-sources/', options?.pageSize)
   }
 
   async *listUsers(options?: { pageSize?: number; updatedSince?: Date }): AsyncIterable<unknown> {
@@ -152,12 +331,15 @@ export class SunoClient {
   async *listPatients(options?: {
     pageSize?: number
     updatedSince?: Date
+    hasNoahData?: boolean
   }): AsyncIterable<unknown> {
-    yield* this.paginate(
-      '/v1/patients/',
-      options?.pageSize,
-      this.buildIncrementalQuery(options?.updatedSince),
-    )
+    const extra: Record<string, string> = {
+      ...this.buildIncrementalQuery(options?.updatedSince),
+    }
+    if (options?.hasNoahData === true) {
+      extra.has_noah_data = 'true'
+    }
+    yield* this.paginate('/v1/patients/', options?.pageSize, extra)
   }
 
   async getPatient(patientEhrId: string): Promise<unknown> {
@@ -167,13 +349,16 @@ export class SunoClient {
 
   async *listInsurancePolicies(options?: {
     pageSize?: number
+    patientEhrId?: string
     updatedSince?: Date
   }): AsyncIterable<unknown> {
-    yield* this.paginate(
-      '/v1/insurance-policies/',
-      options?.pageSize,
-      this.buildIncrementalQuery(options?.updatedSince),
-    )
+    const extra: Record<string, string> = {
+      ...this.buildIncrementalQuery(options?.updatedSince),
+    }
+    if (options?.patientEhrId != null) {
+      extra.patient = options.patientEhrId
+    }
+    yield* this.paginate('/v1/insurance-policies/', options?.pageSize, extra)
   }
 
   async *listAppointments(params: {
@@ -264,6 +449,34 @@ export class SunoClient {
     }
   }
 
+  /**
+   * Union omit + `is_active=false` by record id. Suno is Django BooleanFilter:
+   * omit = active only, `is_active=false` = inactive only. Vendor copy that
+   * `false` “includes inactive” is wrong (clinics, tags). The omit pass is
+   * what returns live rows.
+   */
+  private async *listCatalogUnionById(
+    path: string,
+    pageSize?: number,
+    extraQuery?: Record<string, string>,
+  ): AsyncIterable<unknown> {
+    const seen = new Set<string>()
+    for await (const row of this.paginate(path, pageSize, extraQuery)) {
+      const id = catalogRowId(row)
+      if (id != null) seen.add(id)
+      yield row
+    }
+    for await (const row of this.paginate(path, pageSize, {
+      ...(extraQuery ?? {}),
+      is_active: 'false',
+    })) {
+      const id = catalogRowId(row)
+      if (id != null && seen.has(id)) continue
+      if (id != null) seen.add(id)
+      yield row
+    }
+  }
+
   private async *paginate(
     path: string,
     pageSize = 100,
@@ -276,7 +489,14 @@ export class SunoClient {
     while (nextUrl) {
       const currentUrl: string = nextUrl
       const page = await this.requestJson<SunoPaginatedResponse<unknown>>(currentUrl)
-      for (const item of page.results ?? []) {
+      if (!Array.isArray(page.results)) {
+        throw new SunoClientError(
+          `Expected results array, got ${page.results === undefined ? 'undefined' : typeof page.results}`,
+          400,
+          sunoRequestContextFromUrl(currentUrl),
+        )
+      }
+      for (const item of page.results) {
         yield item
       }
       const rawNext = extractSunoNextLink(page)
@@ -327,7 +547,7 @@ export class SunoClient {
           },
         })
         if (res.status === 401 || res.status === 403) {
-          throw new SunoAuthError(`Suno returned ${res.status}`, request)
+          throw new SunoAuthError(`Suno returned ${res.status}`, request, res.status)
         }
         if (res.status === 429) {
           const retryAfterMs = parseRetryAfterMs(res.headers)
@@ -336,6 +556,9 @@ export class SunoClient {
             request,
             retryAfterMs ?? undefined,
           )
+        }
+        if (res.status === 503) {
+          throw new SunoServerError(`Suno returned ${res.status}`, res.status, request)
         }
         if (res.status >= 500) {
           throw new SunoServerError(`Suno returned ${res.status}`, res.status, request)
@@ -347,6 +570,9 @@ export class SunoClient {
       } catch (e) {
         lastError = attachSunoRequest(url, e)
         if (!(lastError instanceof SunoError)) {
+          throw lastError
+        }
+        if (lastError instanceof SunoServerError && lastError.status === 503) {
           throw lastError
         }
         const retryable =

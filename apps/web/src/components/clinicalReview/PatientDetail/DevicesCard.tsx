@@ -1,16 +1,24 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
-import { formatDateTime } from '@/lib/format'
-import type { CdrPatientDetailResponse } from '@quiver/types'
-import { PRODUCT_SUBTYPE_BY_CODE, PRODUCT_TYPE_BY_CODE, EAR_SIDE_BY_CODE } from '@quiver/types'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { QueryError } from '@/components/common/QueryError'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
+  CDR_TABLE_PAGE_SIZE_OPTIONS,
+  useCdrCardListPaging,
+  useClampLocalPage,
+} from '@/hooks/useCdrListPaging'
+import { useCdrPatient, useCdrPatientDevices } from '@/hooks/useCdrPatients'
+import { formatDateTime } from '@/lib/format'
+import type { CdrPatientDeviceItem } from '@quiver/types'
+import { EAR_SIDE_BY_CODE, PRODUCT_SUBTYPE_BY_CODE, PRODUCT_TYPE_BY_CODE } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+  type PaginationState,
+  type SortingState,
+} from '@quiver/core-ui/components/data-table'
+import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 
 function formatEar(code: number | null): string {
   if (code == null) return '—'
@@ -27,8 +35,175 @@ function formatProductSubtype(code: string | null): string {
   return PRODUCT_SUBTYPE_BY_CODE.get(code)?.name ?? code
 }
 
-export function DevicesCard({ data }: { data: CdrPatientDetailResponse }) {
-  const canPhi = data.rawPayloadAccess === 'granted'
+function formatFlag(value: boolean | null | undefined): string {
+  if (value == null) return '—'
+  return value ? 'Yes' : 'No'
+}
+
+export function DevicesCard({
+  patientSlug,
+  invoicesListPath = '/clinical-review/invoices',
+}: {
+  patientSlug: string
+  invoicesListPath?: string
+}) {
+  const { page, setPage, pageSize, setPageSize, order, setOrder } =
+    useCdrCardListPaging(patientSlug)
+  const detailQuery = useCdrPatient(patientSlug)
+  const listQuery = useCdrPatientDevices(patientSlug, {
+    page,
+    limit: pageSize,
+    sort: 'observedAt',
+    order,
+  })
+  useClampLocalPage(page, pageSize, listQuery.data?.total, setPage)
+  const canPhi = detailQuery.data?.rawPayloadAccess === 'granted'
+  const rawPayloadAccess = detailQuery.data?.rawPayloadAccess ?? 'denied'
+  const rows = listQuery.data?.items ?? []
+  const total = listQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+
+  const columns = useMemo((): ColumnDef<CdrPatientDeviceItem>[] => {
+    return [
+      {
+        id: 'observedAt',
+        accessorKey: 'observedAt',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Observed" />,
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-xs">
+            {formatDateTime(row.original.observedAt)}
+          </span>
+        ),
+        meta: { label: 'Observed' },
+      },
+      {
+        id: 'model',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Model" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="text-sm">{row.original.model ?? '—'}</span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'Model' },
+      },
+      {
+        id: 'serial',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Serial" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="text-sm">{row.original.serialNumber ?? '—'}</span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'Serial' },
+      },
+      {
+        id: 'type',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+        cell: ({ row }) => (
+          <span className="text-sm">{formatProductType(row.original.typeCode)}</span>
+        ),
+        meta: { label: 'Type' },
+      },
+      {
+        id: 'subtype',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Subtype" />,
+        cell: ({ row }) => (
+          <span className="text-sm">{formatProductSubtype(row.original.subtypeCode)}</span>
+        ),
+        meta: { label: 'Subtype' },
+      },
+      {
+        id: 'ear',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Ear" />,
+        cell: ({ row }) => <span className="text-sm">{formatEar(row.original.ear)}</span>,
+        meta: { label: 'Ear' },
+      },
+      {
+        id: 'inUse',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="In use" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="text-sm">{formatFlag(row.original.isInUse)}</span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'In use' },
+      },
+      {
+        id: 'active',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Active" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="text-sm">{formatFlag(row.original.isActive)}</span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'Active' },
+      },
+      {
+        id: 'discardedAt',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Discarded" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="whitespace-nowrap text-xs">
+              {formatDateTime(row.original.discardedAt ?? null)}
+            </span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'Discarded' },
+      },
+      {
+        id: 'invoice',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Invoice" />,
+        cell: ({ row }) => {
+          if (!canPhi) {
+            return <span className="text-muted-foreground text-xs">Restricted</span>
+          }
+          const invoiceSlug = row.original.invoiceSlug
+          if (invoiceSlug == null) return <span className="text-sm">—</span>
+          return (
+            <Link
+              className="text-primary text-sm hover:underline"
+              to={`${invoicesListPath}/${encodeURIComponent(invoiceSlug)}`}
+            >
+              Sale
+            </Link>
+          )
+        },
+        meta: { label: 'Invoice' },
+      },
+      {
+        id: 'source',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Source" />,
+        cell: ({ row }) => (
+          <RawPayloadTrigger
+            title="Device raw payload"
+            recordLabel={row.original.serialNumber ?? 'Device'}
+            recordSlug={row.original.slug}
+            rawPayloadAccess={rawPayloadAccess}
+            latestCapture={row.original.latestCapture}
+          />
+        ),
+        meta: { label: 'Source' },
+      },
+    ]
+  }, [canPhi, invoicesListPath, rawPayloadAccess])
+
+  const pagination: PaginationState = { pageIndex: page - 1, pageSize }
+  const sorting: SortingState = [{ id: 'observedAt', desc: order === 'DESC' }]
 
   return (
     <Card>
@@ -36,64 +211,41 @@ export function DevicesCard({ data }: { data: CdrPatientDetailResponse }) {
         <CardTitle>Devices</CardTitle>
       </CardHeader>
       <CardContent>
-        {data.devices.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No hearing devices on file.</p>
+        {listQuery.isError ? (
+          <QueryError message="Failed to load devices." onRetry={() => void listQuery.refetch()} />
         ) : (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Observed</TableHead>
-                  <TableHead>Model</TableHead>
-                  <TableHead>Serial</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Subtype</TableHead>
-                  <TableHead>Ear</TableHead>
-                  <TableHead className="w-[7rem] text-right">Source</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.devices.map((device) => (
-                  <TableRow key={device.slug}>
-                    <TableCell className="whitespace-nowrap text-xs">
-                      {formatDateTime(device.observedAt)}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {canPhi ? (
-                        (device.model ?? '—')
-                      ) : (
-                        <span className="text-muted-foreground text-xs">Restricted</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {canPhi ? (
-                        (device.serialNumber ?? '—')
-                      ) : (
-                        <span className="text-muted-foreground text-xs">Restricted</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-sm">{formatProductType(device.typeCode)}</TableCell>
-                    <TableCell className="text-sm">
-                      {formatProductSubtype(device.subtypeCode)}
-                    </TableCell>
-                    <TableCell className="text-sm">{formatEar(device.ear)}</TableCell>
-                    <TableCell className="text-right">
-                      <RawPayloadTrigger
-                        title="Device raw payload"
-                        recordLabel={device.serialNumber ?? 'Device'}
-                        recordSlug={device.slug}
-                        rawPayloadAccess={data.rawPayloadAccess}
-                        latestCapture={device.latestCapture}
-                      />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {data.devices.length >= 50 ? (
-              <p className="text-muted-foreground mt-3 text-xs">Showing 50 most recent devices.</p>
-            ) : null}
-          </>
+          <DataTable
+            data={rows}
+            columns={columns}
+            getRowId={(r) => r.slug}
+            accessibleName="Devices"
+            showSearch={false}
+            enableGlobalFilter={false}
+            enableColumnVisibility={false}
+            manualPagination
+            manualSorting
+            pageCount={pageCount}
+            rowCount={total}
+            pagination={pagination}
+            onPaginationChange={(updater) => {
+              const next = typeof updater === 'function' ? updater(pagination) : updater
+              setPage(next.pageIndex + 1)
+              setPageSize(next.pageSize)
+            }}
+            sorting={sorting}
+            onSortingChange={(updater) => {
+              const next = typeof updater === 'function' ? updater(sorting) : updater
+              const first = next[0]
+              setPage(1)
+              setOrder(first?.desc === false ? 'ASC' : 'DESC')
+            }}
+            pageSizeOptions={[...CDR_TABLE_PAGE_SIZE_OPTIONS]}
+            isLoading={listQuery.isLoading}
+            isFetching={listQuery.isFetching && !listQuery.isLoading}
+            emptyState={
+              <p className="text-muted-foreground text-sm">No hearing devices on file.</p>
+            }
+          />
         )}
       </CardContent>
     </Card>

@@ -20,6 +20,7 @@ import {
 } from '@quiver/core-ui/components/ui/dialog'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { OrgDetailSectionHeader } from './OrgDetailSectionHeader'
@@ -66,7 +67,7 @@ export default function AdminOrgAuthDomainsRoute() {
 
   return (
     <>
-      <OrgDetailSectionHeader orgSlug={org.slug} orgName={org.name} section="Auth domains" />
+      <OrgDetailSectionHeader orgSlug={org.slug} orgName={formatOrgNameWithEhrBinding(org)} section="Auth domains" />
 
       <Card id="org-auth-domains" className="scroll-mt-4">
         <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">

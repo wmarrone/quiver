@@ -15,7 +15,9 @@ export type CdrPatientListItem = {
 
 export type CdrPatientListResponse = {
   items: CdrPatientListItem[]
-  nextCursor: string | null
+  page: number
+  pageSize: number
+  total: number
 }
 
 export type CdrPatientClinicRef = {
@@ -91,17 +93,32 @@ export type CdrPatientMeasureItem = {
 
 export type CdrPatientDeviceItem = {
   slug: string
-  model: string | null
-  serialNumber: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  model?: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  serialNumber?: string | null
   ear: number | null
   typeCode: string | null
   subtypeCode: string | null
   observedAt: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  hasSale?: boolean | null
+  /** Omitted when `canAccessPhi` is false. */
+  isInUse?: boolean | null
+  /** Omitted when `canAccessPhi` is false. */
+  isActive?: boolean | null
+  /** Omitted when `canAccessPhi` is false. */
+  discardedAt?: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  invoiceSlug?: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  lineItemSlug?: string | null
   latestCapture: CdrSourceCaptureSummary | null
 }
 
 export type CdrPatientInvoiceLineItem = {
   slug: string
+  ehrId: string | null
   description: string | null
   cptCode: string | null
   quantity: string | null
@@ -112,6 +129,9 @@ export type CdrPatientInvoiceLineItem = {
   lineAmountPaidCents: string | null
   lineAmountAdjustedCents: string | null
   lineAmountReturnedCents: string | null
+  patientResponsibilityCents: string | null
+  insurerResponsibilityCents: string | null
+  billable: boolean | null
   typeCode: string | null
   subtypeCode: string | null
   returnedAt: string | null
@@ -164,13 +184,23 @@ export type CdrPatientDetailResponse = {
   policies: CdrPatientPolicyItem[]
   preferredClinic: CdrPatientClinicRef | null
   preferredProvider: CdrPatientProviderRef | null
-  visits: CdrPatientVisitItem[]
   measures: CdrPatientMeasureItem[]
-  devices: CdrPatientDeviceItem[]
-  invoices: CdrPatientInvoiceItem[]
-  payments: CdrPatientPaymentItem[]
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
+}
+
+export type CdrPatientVisitListResponse = {
+  items: CdrPatientVisitItem[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export type CdrPatientDeviceListResponse = {
+  items: CdrPatientDeviceItem[]
+  page: number
+  pageSize: number
+  total: number
 }
 
 /** Max measures on patient detail (Clinical Review, Bullseye). Pagination deferred. */

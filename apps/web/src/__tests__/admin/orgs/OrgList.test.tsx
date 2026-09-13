@@ -37,6 +37,36 @@ const orgs = [
     userCount: 0,
     locationCount: 0,
   },
+  {
+    id: 3,
+    slug: 'gamma',
+    name: 'Gamma Clinic',
+    type: 2,
+    isHipaaCe: true,
+    ehrSystem: 1,
+    ehrPracticeId: '1333',
+    isPracticeGroup: false,
+    deactivatedAt: null,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+    userCount: 1,
+    locationCount: 1,
+  },
+  {
+    id: 4,
+    slug: 'delta-group',
+    name: 'Delta Group',
+    type: 1,
+    isHipaaCe: true,
+    ehrSystem: null,
+    ehrPracticeId: null,
+    isPracticeGroup: true,
+    deactivatedAt: null,
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+    userCount: 2,
+    locationCount: 0,
+  },
 ]
 
 const server = setupServer(
@@ -84,6 +114,19 @@ describe('OrgList', () => {
       'href',
       '/admin/orgs/beta/locations',
     )
+    expect(screen.getByText('Suno 1333')).toBeInTheDocument()
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
+    expect(screen.getByText('Practice Group')).toBeInTheDocument()
+    expect(screen.getAllByText('Network').length).toBeGreaterThan(0)
+  })
+
+  it('search matches EHR practice id', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<OrgList onCreateClick={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('Gamma Clinic')).toBeInTheDocument())
+    await user.type(screen.getByPlaceholderText('Name or slug'), '1333')
+    expect(screen.getByText('Gamma Clinic')).toBeInTheDocument()
+    expect(screen.queryByText('Alpha Clinic')).not.toBeInTheDocument()
   })
 
   it('empty state when filter yields no rows', async () => {

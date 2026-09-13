@@ -9,6 +9,7 @@ import {
   BreadcrumbSeparator,
 } from '@quiver/core-ui/components/ui/breadcrumb'
 import { Link, useParams } from 'react-router-dom'
+import { formatOrgNameWithEhrBinding } from '@quiver/types'
 
 export default function AdminClinicalReviewPatientRoute() {
   const { slug: slugParam, patientSlug: patientSlugParam } = useParams()
@@ -17,7 +18,7 @@ export default function AdminClinicalReviewPatientRoute() {
   const orgQuery = useOrg(orgSlug.length > 0 ? orgSlug : undefined)
   const orgDetailPath = `/admin/orgs/${encodeURIComponent(orgSlug)}`
   const listPath = `${orgDetailPath}/clinical-review`
-  const orgCrumbLabel = orgQuery.data?.name?.trim() || '—'
+  const orgCrumbLabel = formatOrgNameWithEhrBinding(orgQuery.data)
 
   if (pSlug == null) return null
 
@@ -51,6 +52,7 @@ export default function AdminClinicalReviewPatientRoute() {
       <PatientDetailView
         patientSlug={pSlug}
         backPath={listPath}
+        appointmentsListPath={`${listPath}/appointments`}
         invoicesListPath={`${listPath}/invoices`}
         paymentsListPath={`${listPath}/payments`}
       />

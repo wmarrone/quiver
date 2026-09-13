@@ -24,11 +24,8 @@ import {
   upsertNoahClinicalAction,
   type NoahClinicalUpsertCounters,
 } from './noahClinicalUpsert'
-import {
-  assertAcceptingNewIngest,
-  assertNoRunningIngestForOrg,
-  launchIngestWork,
-} from './ingestRunRegistry'
+import { assertAcceptingNewIngest, assertNoRunningIngestForOrg } from './ingestRunRegistry'
+import { launchAttendedIngestWork, type AttendedIngestLease, LostOrgIngestLeaseError } from './orgIngestLease'
 
 export type NoahKbImportRunStats = NoahKbExportPatientResolveStats & {
   patientsEmpty: number
@@ -67,33 +64,38 @@ export class CdrNoahKbExportImportService {
     const parsed = parseNoahKbExportXml(input.xmlText)
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
-    const run = runRepo.create({
+    const run = await launchAttendedIngestWork({
+      dataSource: this.deps.dataSource,
       orgId: input.orgId,
-      ehrSystem: org.ehrSystem,
-      importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('batch_file')!.code,
-      sourceRef: input.fileName,
-      actorUserId: input.actorUserId,
-      startedAt: new Date(),
-      status: 'running',
-    })
-    await runRepo.save(run)
-
-    await launchIngestWork({
-      run,
+      createRun: async () => {
+        const created = runRepo.create({
+          orgId: input.orgId,
+          ehrSystem: org.ehrSystem,
+          importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('batch_file')!.code,
+          sourceRef: input.fileName,
+          actorUserId: input.actorUserId,
+          startedAt: new Date(),
+          status: 'running',
+        })
+        await runRepo.save(created)
+        return created
+      },
       awaitCompletion: false,
-      work: () => this.executeImportBackground(org, run, parsed),
+      work: (held, lease) =>
+        this.executeImportBackground(org, held as CdrIngestionRun, parsed, lease),
       onUnhandledError: (err) => {
         console.error('CDR NOAH KB export import background failed', err)
       },
     })
 
-    return { runSlug: run.slug }
+    return { runSlug: (run as CdrIngestionRun).slug }
   }
 
   private async executeImportBackground(
     org: Org,
     run: CdrIngestionRun,
     parsed: ParsedNoahKbExport,
+    lease: AttendedIngestLease,
   ): Promise<void> {
     const stats: NoahKbImportRunStats = {
       patientsSeen: 0,
@@ -126,6 +128,7 @@ export class CdrNoahKbExportImportService {
       const resolver = await NoahKbExportPatientResolver.load(this.deps.dataSource.manager, org.id)
 
       for (const block of parsed.patients) {
+        lease.throwIfAborted()
         stats.patientsSeen++
         const outcome = resolver.resolve(block)
 
@@ -221,6 +224,7 @@ export class CdrNoahKbExportImportService {
 
       await this.finalizeRun(run, stats, aggregateCounters, 'succeeded', null)
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError) throw e
       fatal = e instanceof Error ? e.message : String(e)
       await this.finalizeRun(run, stats, aggregateCounters, 'failed', fatal)
     }

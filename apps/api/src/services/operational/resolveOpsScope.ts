@@ -19,6 +19,19 @@ export type OpsScopeOrg = {
   slug: string
   name: string
   type: number
+  ehrSystem: number | null
+  ehrPracticeId: string | null
+}
+
+function toOpsScopeOrg(o: Org): OpsScopeOrg {
+  return {
+    id: o.id,
+    slug: o.slug,
+    name: o.name,
+    type: o.type,
+    ehrSystem: o.ehrSystem,
+    ehrPracticeId: o.ehrPracticeId,
+  }
 }
 
 export type OpsScopeResolution = {
@@ -81,12 +94,7 @@ export async function resolveOpsScope(
     return null
   }
 
-  const selfOrg: OpsScopeOrg = {
-    id: self.id,
-    slug: self.slug,
-    name: self.name,
-    type: self.type,
-  }
+  const selfOrg = toOpsScopeOrg(self)
 
   const practicesById = new Map<number, OpsScopeOrg>()
   for (const p of await collectDownwardPractices(db, effectiveOrgId, 0)) {
@@ -168,22 +176,12 @@ async function collectSupportServiceCoverage(
     }
 
     if (isPracticeOrgTypeCode(next.type)) {
-      practicesById.set(next.id, {
-        id: next.id,
-        slug: next.slug,
-        name: next.name,
-        type: next.type,
-      })
+      practicesById.set(next.id, toOpsScopeOrg(next))
       continue
     }
 
     if (next.type === NETWORK_ORG_TYPE) {
-      coverageById.set(next.id, {
-        id: next.id,
-        slug: next.slug,
-        name: next.name,
-        type: next.type,
-      })
+      coverageById.set(next.id, toOpsScopeOrg(next))
       for (const p of await collectDownwardPractices(db, next.id, 1)) {
         practicesById.set(p.id, p)
       }
@@ -235,12 +233,7 @@ async function collectDownwardPractices(
       }
 
       if (isPracticeOrgTypeCode(next.type)) {
-        practicesById.set(next.id, {
-          id: next.id,
-          slug: next.slug,
-          name: next.name,
-          type: next.type,
-        })
+        practicesById.set(next.id, toOpsScopeOrg(next))
         // Practices are leaves for IWMS portfolio purposes; do not traverse further.
         continue
       }
@@ -253,4 +246,205 @@ async function collectDownwardPractices(
   }
 
   return [...practicesById.values()]
+}
+
+export type ContainmentOrgNode = {
+  id: number
+  slug: string
+  name: string
+  type: number
+  /** Parent network org id, or null when the node attaches to the synthetic planner root. */
+  parentOrgId: number | null
+}
+
+export type OpsContainmentGraph = {
+  /** Network orgs encountered on directed portfolio/holding walks (intermediate tiers included). */
+  networks: ContainmentOrgNode[]
+  /** Practices on those walks, with their containing network when one exists. */
+  practices: ContainmentOrgNode[]
+}
+
+/**
+ * Directed containment graph for planner breakout arrangement.
+ *
+ * Walks the same forward portfolio/holding edges as {@link resolveOpsScope} and
+ * records **network** orgs plus **practice** orgs with parent edges. Support
+ * Service coverage practices are included but never parented under the SS org.
+ *
+ * Does not change {@link OpsScopeResolution} — IWMS callers keep the flat shape.
+ */
+export async function resolveOpsContainmentGraph(
+  db: Db,
+  effectiveOrgId: number,
+): Promise<OpsContainmentGraph> {
+  const orgRepo = db.getRepository(Org)
+  const self = await orgRepo.findOne({
+    where: { id: effectiveOrgId, deactivatedAt: IsNull() },
+  })
+  if (self == null) {
+    return { networks: [], practices: [] }
+  }
+
+  const networksById = new Map<number, ContainmentOrgNode>()
+  const practicesById = new Map<number, ContainmentOrgNode>()
+
+  if (self.type === NETWORK_ORG_TYPE) {
+    registerNetworkNode(networksById, self, null)
+  } else if (isPracticeOrgTypeCode(self.type)) {
+    registerPracticeNode(practicesById, self, null)
+  }
+
+  await walkContainmentDown(
+    db,
+    effectiveOrgId,
+    self.type === NETWORK_ORG_TYPE ? self.id : null,
+    0,
+    networksById,
+    practicesById,
+    new Set([effectiveOrgId]),
+  )
+
+  if (self.type === SUPPORT_SERVICE_ORG_TYPE) {
+    await walkSupportServiceContainment(db, effectiveOrgId, networksById, practicesById)
+  }
+
+  const networks = [...networksById.values()].sort((a, b) => a.name.localeCompare(b.name))
+  const practices = [...practicesById.values()].sort((a, b) => a.name.localeCompare(b.name))
+  return { networks, practices }
+}
+
+async function walkSupportServiceContainment(
+  db: Db,
+  startOrgId: number,
+  networksById: Map<number, ContainmentOrgNode>,
+  practicesById: Map<number, ContainmentOrgNode>,
+): Promise<void> {
+  const relRepo = db.getRepository(OrgRelationship)
+  const orgRepo = db.getRepository(Org)
+  const edges = await relRepo.find({
+    where: {
+      sourceOrgId: startOrgId,
+      context: SUPPORT_SERVICE_CONTEXT_CODE,
+      deactivatedAt: IsNull(),
+    },
+  })
+
+  for (const edge of edges) {
+    const next = await orgRepo.findOne({
+      where: { id: edge.targetOrgId, deactivatedAt: IsNull() },
+    })
+    if (next == null) continue
+
+    if (isPracticeOrgTypeCode(next.type)) {
+      registerPracticeNode(practicesById, next, null)
+      continue
+    }
+
+    if (next.type === NETWORK_ORG_TYPE) {
+      registerNetworkNode(networksById, next, null)
+      await walkContainmentDown(
+        db,
+        next.id,
+        next.id,
+        1,
+        networksById,
+        practicesById,
+        new Set([startOrgId, next.id]),
+      )
+    }
+  }
+}
+
+function registerNetworkNode(
+  networksById: Map<number, ContainmentOrgNode>,
+  org: Org,
+  parentOrgId: number | null,
+): void {
+  if (org.type !== NETWORK_ORG_TYPE) return
+  const existing = networksById.get(org.id)
+  if (existing != null) {
+    if (existing.parentOrgId == null && parentOrgId != null) {
+      existing.parentOrgId = parentOrgId
+    }
+    return
+  }
+  networksById.set(org.id, {
+    id: org.id,
+    slug: org.slug,
+    name: org.name,
+    type: org.type,
+    parentOrgId,
+  })
+}
+
+function registerPracticeNode(
+  practicesById: Map<number, ContainmentOrgNode>,
+  org: Org,
+  parentOrgId: number | null,
+): void {
+  if (!isPracticeOrgTypeCode(org.type)) return
+  const existing = practicesById.get(org.id)
+  if (existing != null) {
+    if (existing.parentOrgId == null && parentOrgId != null) {
+      existing.parentOrgId = parentOrgId
+    }
+    return
+  }
+  practicesById.set(org.id, {
+    id: org.id,
+    slug: org.slug,
+    name: org.name,
+    type: org.type,
+    parentOrgId,
+  })
+}
+
+async function walkContainmentDown(
+  db: Db,
+  startOrgId: number,
+  parentNetworkOrgId: number | null,
+  startDepth: number,
+  networksById: Map<number, ContainmentOrgNode>,
+  practicesById: Map<number, ContainmentOrgNode>,
+  visited: Set<number>,
+): Promise<void> {
+  const relRepo = db.getRepository(OrgRelationship)
+  const orgRepo = db.getRepository(Org)
+
+  const queue: Array<{ orgId: number; parentNetworkId: number | null; depth: number }> = [
+    { orgId: startOrgId, parentNetworkId: parentNetworkOrgId, depth: startDepth },
+  ]
+
+  while (queue.length > 0) {
+    const { orgId, parentNetworkId, depth } = queue.shift()!
+    if (depth >= MAX_DEPTH) continue
+
+    const edges = await relRepo.find({
+      where: [
+        { sourceOrgId: orgId, context: PORTFOLIO_CONTEXT_CODE, deactivatedAt: IsNull() },
+        { sourceOrgId: orgId, context: HOLDING_CONTEXT_CODE, deactivatedAt: IsNull() },
+      ],
+    })
+
+    for (const edge of edges) {
+      const nextId = edge.targetOrgId
+      if (visited.has(nextId)) continue
+      visited.add(nextId)
+
+      const next = await orgRepo.findOne({
+        where: { id: nextId, deactivatedAt: IsNull() },
+      })
+      if (next == null) continue
+
+      if (isPracticeOrgTypeCode(next.type)) {
+        registerPracticeNode(practicesById, next, parentNetworkId)
+        continue
+      }
+
+      if (next.type === NETWORK_ORG_TYPE) {
+        registerNetworkNode(networksById, next, parentNetworkId)
+        queue.push({ orgId: next.id, parentNetworkId: next.id, depth: depth + 1 })
+      }
+    }
+  }
 }

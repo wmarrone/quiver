@@ -43,12 +43,22 @@ describe('sunoAppointmentProjections', () => {
     expect(partial.notes).toBe('Patient prefers afternoon')
   })
 
-  it('sets deactivatedAt when is_active is false', () => {
-    const partial = projectCdrVisitFromSunoAppointmentV1({
-      id: 1,
-      status: 2,
-      is_active: false,
-    })
-    expect(partial.deactivatedAt).toBeInstanceOf(Date)
+  it('omits deactivatedAt for is_active and canceled — tombstones are discarded_at only', () => {
+    expect(
+      'deactivatedAt' in
+        projectCdrVisitFromSunoAppointmentV1({
+          id: 1,
+          status: 2,
+          is_active: false,
+        }),
+    ).toBe(false)
+    expect(
+      'deactivatedAt' in
+        projectCdrVisitFromSunoAppointmentV1({
+          id: 2,
+          status: 3,
+          is_active: true,
+        }),
+    ).toBe(false)
   })
 })

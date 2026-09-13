@@ -7,22 +7,19 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/hooks/useCdrPatients', () => ({
   useCdrPatients: () => ({
     data: {
-      pages: [
+      items: [
         {
-          items: [
-            {
-              slug: 'pat-in-list',
-              displayFullName: 'Listed Patient',
-              givenName: 'Listed',
-              familyName: 'Patient',
-            },
-          ],
+          slug: 'pat-in-list',
+          displayFullName: 'Listed Patient',
+          givenName: 'Listed',
+          familyName: 'Patient',
         },
       ],
+      page: 1,
+      pageSize: 25,
+      total: 1,
     },
-    hasNextPage: false,
-    isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
+    isFetching: false,
   }),
 }))
 

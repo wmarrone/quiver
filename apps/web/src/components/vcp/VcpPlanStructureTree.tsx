@@ -5,16 +5,12 @@ import {
   opsFromSim,
   type GroupBreakoutRollup,
 } from '@/lib/archimedes/breakoutMetrics'
-import { formatRelativeChangePct, relativeChange, relativeChangeTone } from '@/lib/format'
-import { fmt$, fmt$k, pct } from '@/lib/vcp/chartFormat'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
 import {
   accumulateGroupDbTotals,
-  dbGrowthKind,
   dbNowFromSim,
   sumUnitDbTotals,
-  type DbGrowthKind,
 } from '@/lib/archimedes/dbGrowth'
 import {
   accumulateGroupDriverRollups,
@@ -43,13 +39,13 @@ import {
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import {
   Table,
-  TableCell,
-  TableGroupHead,
-  TableHead,
   TableHeader,
-  TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { groupEdge, groupSpans } from '@quiver/core-ui/lib/tableGroups'
+import {
+  BreakoutMetricsCells,
+  BreakoutNameLabel,
+  BreakoutTableHeader,
+} from '@/components/vcp/VcpBreakoutTable'
 import { Tree, TreeItem, TreeItemActions } from '@quiver/core-ui/components/ui/tree'
 import type {
   CreateVcpPlanGroupRequest,
@@ -68,50 +64,13 @@ import {
   FolderPlus,
   MapPin,
   MapPinPlus,
-  Minus,
   Pencil,
   Trash2,
-  TrendingDown,
-  TrendingUp,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 export const PLAN_TREE_ROOT_ID = 'root'
-
-type BreakoutColKey =
-  | 'cum'
-  | 'annual'
-  | 'annualDelta'
-  | 'rph'
-  | 'rphDelta'
-  | 'util'
-  | 'waste'
-  | 'trend'
-  | 'decline'
-  | 'close'
-
-type BreakoutCol = {
-  key: BreakoutColKey
-  label: string
-  group: 'Revenue' | 'Capacity' | 'Database' | 'Efficiency'
-  title?: string
-}
-
-const BREAKOUT_COLUMNS: BreakoutCol[] = [
-  { key: 'cum', label: 'Cum. $', group: 'Revenue' },
-  { key: 'annual', label: 'Final annual', group: 'Revenue' },
-  { key: 'annualDelta', label: 'Δ%', group: 'Revenue', title: 'Plan vs baseline' },
-  { key: 'rph', label: '$/hour', group: 'Revenue' },
-  { key: 'rphDelta', label: 'Δ%', group: 'Revenue', title: 'Plan vs baseline' },
-  { key: 'util', label: 'Util', group: 'Capacity' },
-  { key: 'waste', label: 'Waste', group: 'Capacity', title: 'New opps wasted / mo' },
-  { key: 'trend', label: 'Trend', group: 'Database' },
-  { key: 'decline', label: 'Decline', group: 'Efficiency' },
-  { key: 'close', label: 'Close', group: 'Efficiency' },
-]
-
-const BREAKOUT_SPANS = groupSpans(BREAKOUT_COLUMNS, (c) => c.group)
 
 export type GroupNode = VcpPlanGroupResponse & {
   units: VcpPlanUnitResponse[]
@@ -160,6 +119,9 @@ export function buildPlanTree(plan: VcpPlanDetailResponse): {
 
 /** Bound-target subtitle only; unbound sites omit a subtitle for now. */
 function unitScopeLabel(u: VcpPlanUnitResponse): string | null {
+  if (u.unattributed && u.targetOrgName != null) {
+    return `${u.targetOrgName} · Unattributed`
+  }
   if (u.targetOrgName != null && u.locationName != null) {
     return `${u.targetOrgName} · ${u.locationName}`
   }
@@ -188,7 +150,7 @@ type AddDialogState =
   | { kind: 'group'; parentGroupSlug: string | null; parentLabel: string }
   | { kind: 'site'; groupSlug: string | null; parentLabel: string }
 
-type BindKind = 'none' | 'practice' | 'location' | 'operating_unit'
+type BindKind = 'none' | 'practice' | 'location' | 'operating_unit' | 'unattributed'
 
 type PracticeBindCandidate = { id: number; name: string }
 
@@ -256,6 +218,8 @@ export function VcpPlanStructureTree({
     bindKind === 'none' ||
     (bindKind === 'practice' &&
       (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
+    (bindKind === 'unattributed' &&
+      (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
     (bindKind === 'location' && bindLocationId !== '') ||
     (bindKind === 'operating_unit' && bindOperatingUnitId !== '')
 
@@ -269,8 +233,9 @@ export function VcpPlanStructureTree({
     targetOrgId?: number | null
     locationId?: number | null
     operatingUnitId?: number | null
+    unattributed?: boolean
   } {
-    if (bindKind === 'practice') {
+    if (bindKind === 'practice' || bindKind === 'unattributed') {
       const orgId =
         practiceCandidates.length === 1
           ? practiceCandidates[0]!.id
@@ -282,6 +247,7 @@ export function VcpPlanStructureTree({
         targetOrgId: orgId,
         locationId: null,
         operatingUnitId: null,
+        unattributed: bindKind === 'unattributed' ? true : undefined,
       }
     }
     if (bindKind === 'location' && bindLocationId !== '') {
@@ -306,7 +272,12 @@ export function VcpPlanStructureTree({
   }
 
   function hydrateBindFromUnit(unit: VcpPlanUnitResponse) {
-    if (unit.operatingUnitId != null) {
+    if (unit.unattributed && unit.targetOrgId != null) {
+      setBindKind('unattributed')
+      setBindPracticeOrgId(String(unit.targetOrgId))
+      setBindLocationId('')
+      setBindOperatingUnitId('')
+    } else if (unit.operatingUnitId != null) {
       setBindKind('operating_unit')
       setBindOperatingUnitId(String(unit.operatingUnitId))
       setBindLocationId('')
@@ -449,6 +420,7 @@ export function VcpPlanStructureTree({
         body.targetOrgId = bind.targetOrgId
         body.locationId = bind.locationId ?? null
         body.operatingUnitId = bind.operatingUnitId ?? null
+        if (bind.unattributed === true) body.unattributed = true
       }
       await onCreateUnit(body)
     }
@@ -466,6 +438,11 @@ export function VcpPlanStructureTree({
       targetOrgId: bind.targetOrgId ?? null,
       locationId: bind.locationId ?? null,
       operatingUnitId: bind.operatingUnitId ?? null,
+      ...(bindKind === 'unattributed'
+        ? { unattributed: true }
+        : bindKind === 'none'
+          ? {}
+          : { unattributed: false }),
     })
     setEditBindDialog(null)
     setBindKind('none')
@@ -479,32 +456,7 @@ export function VcpPlanStructureTree({
     <div className="flex flex-col gap-2">
       <Table role="treegrid" aria-label="Plan breakout" className="min-w-max">
         <TableHeader sticky>
-          <TableRow className="hover:bg-transparent">
-            <TableHead rowSpan={2} sticky="left" size="compact" className="min-w-56 align-bottom">
-              Group / site
-            </TableHead>
-            {BREAKOUT_SPANS.map((g) => (
-              <TableGroupHead key={g.group} colSpan={g.span}>
-                {g.group}
-              </TableGroupHead>
-            ))}
-            <TableHead rowSpan={2} sticky="right" size="compact" className="w-24 align-bottom">
-              Actions
-            </TableHead>
-          </TableRow>
-          <TableRow className="hover:bg-transparent">
-            {BREAKOUT_COLUMNS.map((col, index) => (
-              <TableHead
-                key={col.key}
-                size="compact"
-                align="right"
-                edge={groupEdge(BREAKOUT_COLUMNS, index, (c) => c.group)}
-                title={col.title}
-              >
-                {col.label}
-              </TableHead>
-            ))}
-          </TableRow>
+          <BreakoutTableHeader showDeltaColumns actionsWidthClass="w-24" />
         </TableHeader>
         <Tree
           variant="table"
@@ -515,10 +467,11 @@ export function VcpPlanStructureTree({
         >
           <TreeItem
             id={PLAN_TREE_ROOT_ID}
-            label={<ProjectionNameLabel name={plan.name} subtitle="Plan" />}
+            label={<BreakoutNameLabel name={plan.name} subtitle="Plan" />}
             icon={rootOpen ? <FolderOpen /> : <Folder />}
             cells={
-              <MetricsCells
+              <BreakoutMetricsCells
+                showDeltaColumns
                 metrics={
                   projection != null &&
                   planDbTotals != null &&
@@ -662,12 +615,14 @@ export function VcpPlanStructureTree({
                   <SelectContent>
                     <SelectItem value="none">Unbound (virtual)</SelectItem>
                     <SelectItem value="practice">Practice</SelectItem>
+                    <SelectItem value="unattributed">Unattributed</SelectItem>
                     <SelectItem value="operating_unit">Operating unit</SelectItem>
                     <SelectItem value="location">Location</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              {bindKind === 'practice' && practiceCandidates.length > 1 ? (
+              {(bindKind === 'practice' || bindKind === 'unattributed') &&
+              practiceCandidates.length > 1 ? (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="bind-practice">Practice</Label>
                   <Select value={bindPracticeOrgId} onValueChange={setBindPracticeOrgId}>
@@ -781,12 +736,14 @@ export function VcpPlanStructureTree({
                 <SelectContent>
                   <SelectItem value="none">Unbound (virtual)</SelectItem>
                   <SelectItem value="practice">Practice</SelectItem>
+                  <SelectItem value="unattributed">Unattributed</SelectItem>
                   <SelectItem value="operating_unit">Operating unit</SelectItem>
                   <SelectItem value="location">Location</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            {bindKind === 'practice' && practiceCandidates.length > 1 ? (
+            {(bindKind === 'practice' || bindKind === 'unattributed') &&
+            practiceCandidates.length > 1 ? (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="edit-bind-practice">Practice</Label>
                 <Select value={bindPracticeOrgId} onValueChange={setBindPracticeOrgId}>
@@ -897,167 +854,6 @@ function FolderAddActions({
   )
 }
 
-type ProjectionMetrics = {
-  cumRev: number
-  /** Plan (active scenario) horizon annual. */
-  finalAnnual: number
-  /** Baseline horizon annual — Δ% is plan vs this. */
-  baselineFinalAnnual: number
-  revPerHourFinal: number | null
-  baselineRevPerHourFinal: number | null
-  utilFinal: number | null
-  dbNow: number
-  finalDB: number
-  wasteNow: number
-  closeRate: number | null
-  declineRate: number | null
-}
-
-function fmtInputPct(v: number | null): string {
-  if (v == null) return '—'
-  return `${Math.round(v)}%`
-}
-
-function deltaToneClass(tone: 'up' | 'down' | 'flat'): string {
-  if (tone === 'up') return 'text-forest'
-  if (tone === 'down') return 'text-destructive'
-  return 'text-muted-foreground'
-}
-
-function ChangePctCell({ change }: { change: number | null }) {
-  if (change == null) {
-    return <span className="text-muted-foreground text-sm">—</span>
-  }
-  return (
-    <span
-      className={`text-sm font-semibold tabular-nums tracking-tight ${deltaToneClass(relativeChangeTone(change))}`}
-    >
-      {formatRelativeChangePct(change)}
-    </span>
-  )
-}
-
-function GrowthCell({ kind }: { kind: DbGrowthKind }) {
-  if (kind === 'growing') {
-    return (
-      <span className="text-forest inline-flex items-center justify-end gap-1 text-sm font-semibold">
-        <TrendingUp className="size-3.5 shrink-0" aria-hidden />
-        Growing
-      </span>
-    )
-  }
-  if (kind === 'shrinking') {
-    return (
-      <span className="text-destructive inline-flex items-center justify-end gap-1 text-sm font-semibold">
-        <TrendingDown className="size-3.5 shrink-0" aria-hidden />
-        Shrinking
-      </span>
-    )
-  }
-  return (
-    <span className="text-muted-foreground inline-flex items-center justify-end gap-1 text-sm font-medium">
-      <Minus className="size-3.5 shrink-0" aria-hidden />
-      Flat
-    </span>
-  )
-}
-
-function MetricsCells({
-  metrics,
-  emphasize = false,
-}: {
-  metrics: ProjectionMetrics | null
-  emphasize?: boolean
-}) {
-  const valueClass = emphasize
-    ? 'text-foreground text-sm font-semibold tabular-nums tracking-tight'
-    : 'text-foreground/90 text-sm font-semibold tabular-nums tracking-tight'
-  const empty = <span className="text-muted-foreground text-sm">—</span>
-
-  const annualChange =
-    metrics != null ? relativeChange(metrics.baselineFinalAnnual, metrics.finalAnnual) : null
-  const rphChange =
-    metrics != null && metrics.baselineRevPerHourFinal != null && metrics.revPerHourFinal != null
-      ? relativeChange(metrics.baselineRevPerHourFinal, metrics.revPerHourFinal)
-      : null
-
-  const content = (key: BreakoutColKey): ReactNode => {
-    if (metrics == null) {
-      if (key === 'annualDelta' || key === 'rphDelta' || key === 'trend') {
-        return empty
-      }
-      return empty
-    }
-    switch (key) {
-      case 'cum':
-        return fmt$k(metrics.cumRev)
-      case 'annual':
-        return fmt$(metrics.finalAnnual)
-      case 'annualDelta':
-        return <ChangePctCell change={annualChange} />
-      case 'rph':
-        return metrics.revPerHourFinal != null ? fmt$(metrics.revPerHourFinal) : empty
-      case 'rphDelta':
-        return <ChangePctCell change={rphChange} />
-      case 'util':
-        return metrics.utilFinal != null ? pct(metrics.utilFinal) : empty
-      case 'waste':
-        return Math.round(metrics.wasteNow).toLocaleString()
-      case 'trend':
-        return <GrowthCell kind={dbGrowthKind(metrics.dbNow, metrics.finalDB)} />
-      case 'decline':
-        return fmtInputPct(metrics.declineRate)
-      case 'close':
-        return fmtInputPct(metrics.closeRate)
-    }
-  }
-
-  return (
-    <>
-      {BREAKOUT_COLUMNS.map((col, index) => {
-        const isDeltaOrTrend =
-          col.key === 'annualDelta' || col.key === 'rphDelta' || col.key === 'trend'
-        return (
-          <TableCell
-            key={col.key}
-            size="compact"
-            align="right"
-            edge={groupEdge(BREAKOUT_COLUMNS, index, (c) => c.group)}
-            className={metrics != null && !isDeltaOrTrend ? valueClass : undefined}
-            title={col.title}
-          >
-            {content(col.key)}
-          </TableCell>
-        )
-      })}
-    </>
-  )
-}
-
-function ProjectionNameLabel({
-  name,
-  subtitle,
-  afterName,
-}: {
-  name: string
-  subtitle?: string
-  afterName?: ReactNode
-}) {
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium" title={name}>
-          {name}
-        </span>
-        {subtitle != null ? (
-          <span className="text-muted-foreground truncate text-xs font-normal">{subtitle}</span>
-        ) : null}
-      </span>
-      {afterName != null ? <div className="w-36 shrink-0">{afterName}</div> : null}
-    </div>
-  )
-}
-
 const BASE_SCENARIO_VALUE = 'base'
 
 function UnitScenarioSelect({
@@ -1159,10 +955,11 @@ function GroupTreeItem({
   return (
     <TreeItem
       id={node.slug}
-      label={<ProjectionNameLabel name={node.name} subtitle="Group" />}
+      label={<BreakoutNameLabel name={node.name} subtitle="Group" />}
       icon={open ? <FolderOpen /> : <Folder />}
       cells={
-        <MetricsCells
+        <BreakoutMetricsCells
+          showDeltaColumns
           metrics={
             sub != null && db != null && rollup != null && drivers != null
               ? {
@@ -1261,7 +1058,7 @@ function UnitTreeItem({
       isLeaf
       icon={<MapPin />}
       label={
-        <ProjectionNameLabel
+        <BreakoutNameLabel
           name={unit.label}
           subtitle={unitScopeLabel(unit) ?? undefined}
           afterName={
@@ -1281,7 +1078,8 @@ function UnitTreeItem({
         />
       }
       cells={
-        <MetricsCells
+        <BreakoutMetricsCells
+          showDeltaColumns
           emphasize
           metrics={
             projection != null

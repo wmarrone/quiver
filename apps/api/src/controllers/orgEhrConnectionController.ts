@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
+import { Not } from 'typeorm'
 import type {
   CdrIngestionRunListResponse,
   OrgEhrConnectionImportBillingCsvResponse,
@@ -12,13 +13,16 @@ import type {
 import {
   putBearerTokenSchema,
   patchAutoSyncSchema,
+  patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   syncAppointmentsFromSchema,
   syncHarvestSchema,
   CDR_IMPORT_MECHANISM_BY_CODE,
+  CDR_IMPORT_MECHANISM_BY_KEY,
   INCREMENTAL_HARVEST_KINDS,
 } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
-import { SunoClient, SunoAuthError } from '../cdr/adapters/suno'
+import { SunoClient } from '../cdr/adapters/suno'
 import { getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { Org } from '../entities/Org'
@@ -34,13 +38,18 @@ import {
   extractKindErrors,
   extractNoahKbImport,
   extractPatientMeasurePatients,
+  extractPatientMeasurePatientsOmitted,
   extractRunFatal,
 } from '../services/cdr/ingestionRunSummary'
 import {
   getOrgEhrBearerTokenPlaintext,
   putOrgEhrBearerTokenCiphertext,
 } from '../services/cdr/OrgEhrSecretStore'
-import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
+import {
+  CiphertextCorruptError,
+  FieldDecryptFailedError,
+  type EncryptedFieldService,
+} from '../services/crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 
@@ -53,7 +62,19 @@ import {
 import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
 import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
+import { isPatientCsvGateOpen } from '../services/cdr/ingestGraph'
+import {
+  DECRYPT_TEST_ERROR,
+  classifyPracticeBinding,
+  formatMismatchError,
+  formatProbeSummary,
+  formatUnboundLastTestError,
+  parseUnboundPracticeFromError,
+  staffPatientWarning,
+} from '../services/cdr/ehrConnectionTest'
 import { toAutoSyncResponse } from '../services/cdr/autoSyncSchedule'
+import { orgHasBillingFacts } from '../services/cdr/billingRemapGate'
+import { loadOrgEhrPipeline } from '../services/cdr/sunoFeed/latestInboundFiles'
 import {
   parseAppointmentRangeFromMoment,
   validateAppointmentRangeFromMoment,
@@ -70,6 +91,9 @@ function emptyCountsByKind() {
     clinic: 0,
     ehr_user: 0,
     appointment_type: 0,
+    tag: 0,
+    managed_care_plan: 0,
+    referral_source: 0,
     patient: 0,
     patient_policy: 0,
     visit: 0,
@@ -111,6 +135,9 @@ function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null):
   clinic: number
   ehr_user: number
   appointment_type: number
+  tag: number
+  managed_care_plan: number
+  referral_source: number
   patient: number
   patient_policy: number
   visit: number
@@ -129,6 +156,9 @@ function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null):
     clinic: s.clinic ?? 0,
     ehr_user: s.ehr_user ?? 0,
     appointment_type: s.appointment_type ?? 0,
+    tag: s.tag ?? 0,
+    managed_care_plan: s.managed_care_plan ?? 0,
+    referral_source: s.referral_source ?? 0,
     patient: s.patient ?? 0,
     patient_policy: s.patient_policy ?? 0,
     visit: s.visit ?? 0,
@@ -148,6 +178,9 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
   clinic: number
   ehr_user: number
   appointment_type: number
+  tag: number
+  managed_care_plan: number
+  referral_source: number
   patient: number
   patient_policy: number
   visit: number
@@ -166,6 +199,9 @@ function extractCountsByKind(errorsSummary: Record<string, unknown> | null): {
     clinic: w.clinic ?? 0,
     ehr_user: w.ehr_user ?? 0,
     appointment_type: w.appointment_type ?? 0,
+    tag: w.tag ?? 0,
+    managed_care_plan: w.managed_care_plan ?? 0,
+    referral_source: w.referral_source ?? 0,
     patient: w.patient ?? 0,
     patient_policy: w.patient_policy ?? 0,
     visit: w.visit ?? 0,
@@ -187,6 +223,9 @@ function extractCountsCreatedByKind(errorsSummary: Record<string, unknown> | nul
     clinic: c.clinic ?? 0,
     ehr_user: c.ehr_user ?? 0,
     appointment_type: c.appointment_type ?? 0,
+    tag: c.tag ?? 0,
+    managed_care_plan: c.managed_care_plan ?? 0,
+    referral_source: c.referral_source ?? 0,
     patient: c.patient ?? 0,
     patient_policy: c.patient_policy ?? 0,
     visit: c.visit ?? 0,
@@ -208,6 +247,9 @@ function extractCountsUpdatedByKind(errorsSummary: Record<string, unknown> | nul
     clinic: u.clinic ?? 0,
     ehr_user: u.ehr_user ?? 0,
     appointment_type: u.appointment_type ?? 0,
+    tag: u.tag ?? 0,
+    managed_care_plan: u.managed_care_plan ?? 0,
+    referral_source: u.referral_source ?? 0,
     patient: u.patient ?? 0,
     patient_policy: u.patient_policy ?? 0,
     visit: u.visit ?? 0,
@@ -229,11 +271,16 @@ function extractIncrementalHarvestState(
   return out
 }
 
-function connectionToResponse(
+async function connectionToResponse(
   connection: OrgEhrConnection | null,
   lastRun: CdrIngestionRun | null,
-  opts: { platformAutoSyncIntervalMinutes: number; ingestRunning: boolean },
-): OrgEhrConnectionResponse {
+  opts: {
+    platformAutoSyncIntervalMinutes: number
+    ingestRunning: boolean
+    org?: { ehrPracticeId: string | null; ehrSystem: number | null }
+    dataSource?: DataSource
+  },
+): Promise<OrgEhrConnectionResponse> {
   if (connection == null) {
     return {
       bearerTokenConfigured: false,
@@ -246,6 +293,9 @@ function connectionToResponse(
       incrementalHarvestState: null,
       autoSync: null,
       ingestRunning: false,
+      metadataHydratedAt: null,
+      patientCsvImportedAt: null,
+      pipeline: { files: [] },
     }
   }
 
@@ -264,8 +314,18 @@ function connectionToResponse(
       connection.lastTestAt != null
         ? {
             at: connection.lastTestAt.toISOString(),
-            status: connection.lastTestStatus ?? 'unknown',
+            status: (connection.lastTestStatus ?? 'unknown') as
+              | 'success'
+              | 'failed'
+              | 'unbound'
+              | 'unknown',
             ...(connection.lastTestError != null ? { error: connection.lastTestError } : {}),
+            ...(connection.lastTestStatus === 'unbound'
+              ? (() => {
+                  const practice = parseUnboundPracticeFromError(connection.lastTestError)
+                  return practice != null ? { practice } : {}
+                })()
+              : {}),
           }
         : null,
     lastSync:
@@ -290,6 +350,20 @@ function connectionToResponse(
     incrementalHarvestState: extractIncrementalHarvestState(parsedHarvestState),
     autoSync: toAutoSyncResponse(connection, opts.platformAutoSyncIntervalMinutes),
     ingestRunning: opts.ingestRunning,
+    metadataHydratedAt:
+      connection.metadataHydratedAt != null ? connection.metadataHydratedAt.toISOString() : null,
+    patientCsvImportedAt:
+      connection.patientCsvImportedAt != null
+        ? connection.patientCsvImportedAt.toISOString()
+        : null,
+    pipeline:
+      opts.dataSource != null
+        ? await loadOrgEhrPipeline(opts.dataSource, opts.org, {
+            patientCsvImportedAt: connection.patientCsvImportedAt,
+            billingIdsRemappedAt: connection.billingIdsRemappedAt,
+            hasBillingFacts: await orgHasBillingFacts(opts.dataSource, connection.orgId),
+          })
+        : { files: [] },
   }
 }
 
@@ -297,8 +371,11 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   get: RequestHandler
   put: RequestHandler
   patchAutoSync: RequestHandler
+  patchPendingFullResync: RequestHandler
+  patchPendingFileImport: RequestHandler
   remove: RequestHandler
   test: RequestHandler
+  hydrateMetadata: RequestHandler
   sync: RequestHandler
   syncAppointments: RequestHandler
   syncClinicalMeasures: RequestHandler
@@ -356,7 +433,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
       const { connection, lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     put: async (req: Request, res: Response) => {
@@ -437,7 +520,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
 
       const { lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     patchAutoSync: async (req: Request, res: Response) => {
@@ -510,7 +599,181 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         })
       }
 
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
+    },
+
+    patchPendingFullResync: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const body = parseBody(req.body, patchPendingFullResyncSchema)
+      if (!body.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', body.message)
+        return
+      }
+
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+
+      const { connection, lastRun } = await loadConnection(org.id)
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      if (body.value.pendingFullResync) {
+        if (!connection.autoSyncEnabled) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync required',
+            'Queue a full resync only when scheduled incremental sync is enabled.',
+          )
+          return
+        }
+        if (connection.autoSyncPausedAt != null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync is paused',
+            'Clear the auto-sync pause before queueing a full resync.',
+          )
+          return
+        }
+        if (connection.lastTestStatus !== 'success') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Test connection required',
+            'Queue a full resync only after a successful Test connection.',
+          )
+          return
+        }
+      }
+
+      const before = connection.pendingFullResyncAt?.toISOString() ?? null
+      connection.pendingFullResyncAt = body.value.pendingFullResync ? new Date() : null
+      await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        pendingFullResyncAt: connection.pendingFullResyncAt,
+      })
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: body.value.pendingFullResync
+            ? CDR_AUDIT_ACTIONS.orgEhrConnection.fullResyncQueued
+            : CDR_AUDIT_ACTIONS.orgEhrConnection.fullResyncCancelled,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: {
+            orgSlug: org.slug,
+            before,
+            after: connection.pendingFullResyncAt?.toISOString() ?? null,
+          },
+        })
+      }
+
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
+    },
+
+    patchPendingFileImport: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const body = parseBody(req.body, patchPendingFileImportSchema)
+      if (!body.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', body.message)
+        return
+      }
+
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+
+      const { connection, lastRun } = await loadConnection(org.id)
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      if (body.value.pendingFileImport) {
+        if (!connection.autoSyncEnabled) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync required',
+            'Queue a file import only when scheduled incremental sync is enabled.',
+          )
+          return
+        }
+        if (connection.autoSyncPausedAt != null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync is paused',
+            'Clear the auto-sync pause before queueing a file import.',
+          )
+          return
+        }
+        if (connection.lastTestStatus !== 'success') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Test connection required',
+            'Queue a file import only after a successful Test connection.',
+          )
+          return
+        }
+      }
+
+      const before = connection.pendingFileImportAt?.toISOString() ?? null
+      connection.pendingFileImportAt = body.value.pendingFileImport ? new Date() : null
+      await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        pendingFileImportAt: connection.pendingFileImportAt,
+      })
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: body.value.pendingFileImport
+            ? CDR_AUDIT_ACTIONS.orgEhrConnection.fileImportQueued
+            : CDR_AUDIT_ACTIONS.orgEhrConnection.fileImportCancelled,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: {
+            orgSlug: org.slug,
+            before,
+            after: connection.pendingFileImportAt?.toISOString() ?? null,
+          },
+        })
+      }
+
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     remove: async (req: Request, res: Response) => {
@@ -559,49 +822,9 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
 
-      try {
-        const token = await getOrgEhrBearerTokenPlaintext(
-          deps.encryptedFields,
-          org.slug,
-          connection.bearerTokenCiphertext,
-        )
-        const opts = await deps.platformSettings.getSunoClientOptions()
-        const client = new SunoClient({
-          baseUrl: opts.baseUrl,
-          token,
-          maxRetries: opts.maxRetries,
-          maxRateLimitRetries: opts.maxRateLimitRetries,
-          pageDelayMs: opts.pageDelayMs,
-        })
-        const result = await client.verifyCredentials()
-        const now = new Date()
-        // A successful test is the other way out of a consecutive-failure pause: the
-        // token demonstrably works, so scheduled runs may resume without a toggle.
-        const clearsFailurePause = connection.autoSyncPauseReason === 'consecutive_failures'
-        await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
-          lastTestAt: now,
-          lastTestStatus: 'success',
-          lastTestError: null,
-          ...(clearsFailurePause
-            ? { autoSyncPausedAt: null, autoSyncPauseReason: null, scheduledFailureStreak: 0 }
-            : {}),
-        })
-        if (req.audit != null) {
-          await req.audit.log({
-            action: CDR_AUDIT_ACTIONS.orgEhrConnection.testSucceeded,
-            resourceType: 'org_ehr_connection',
-            resourceId: connection.id,
-            details: { orgSlug: org.slug, practiceId: result.practice.id },
-          })
-        }
-        const payload: OrgEhrConnectionTestResponse = {
-          status: 'success',
-          practice: result.practice,
-        }
-        res.json(payload)
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e)
-        await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+      const repo = deps.dataSource.getRepository(OrgEhrConnection)
+      const failTest = async (message: string, auditDetails: Record<string, unknown>) => {
+        await repo.update(connection.id, {
           lastTestAt: new Date(),
           lastTestStatus: 'failed',
           lastTestError: message,
@@ -611,11 +834,143 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
             action: CDR_AUDIT_ACTIONS.orgEhrConnection.testFailed,
             resourceType: 'org_ehr_connection',
             resourceId: connection.id,
-            details: { orgSlug: org.slug, error: message },
+            details: { orgSlug: org.slug, ...auditDetails, error: message },
           })
         }
-        const status = e instanceof SunoAuthError ? 401 : 502
-        sendProblem(res, status, PROBLEM_TYPES.upstreamError, 'Connection test failed', message)
+        sendProblem(res, 502, PROBLEM_TYPES.upstreamError, 'Connection test failed', message)
+      }
+
+      let token: string
+      try {
+        token = await getOrgEhrBearerTokenPlaintext(
+          deps.encryptedFields,
+          org.slug,
+          connection.bearerTokenCiphertext,
+        )
+      } catch (e) {
+        if (!(e instanceof FieldDecryptFailedError || e instanceof CiphertextCorruptError)) {
+          throw e
+        }
+        await failTest(DECRYPT_TEST_ERROR, {})
+        return
+      }
+
+      try {
+        const opts = await deps.platformSettings.getSunoClientOptions()
+        const client = new SunoClient({
+          baseUrl: opts.baseUrl,
+          token,
+          maxRetries: 0,
+          maxRateLimitRetries: 0,
+          pageDelayMs: 0,
+        })
+        const result = await client.probeConnection()
+        const now = new Date()
+
+        if (!result.probes.clinic.ok || result.practice == null) {
+          await failTest(formatProbeSummary(result.probes), { probes: result.probes })
+          return
+        }
+
+        const binding = classifyPracticeBinding(result.practice.id, org.ehrPracticeId)
+        if (binding === 'mismatch') {
+          await failTest(
+            formatMismatchError(result.practice, org.ehrPracticeId!, result.probes),
+            {
+              probes: result.probes,
+              practiceMismatch: true,
+              practiceId: result.practice.id,
+              expectedPracticeId: org.ehrPracticeId!.trim(),
+            },
+          )
+          return
+        }
+
+        const warning = staffPatientWarning(result.probes)
+        if (binding === 'unbound') {
+          await repo.update(connection.id, {
+            lastTestAt: now,
+            lastTestStatus: 'unbound',
+            lastTestError: formatUnboundLastTestError(result.practice),
+          })
+          if (req.audit != null) {
+            await req.audit.log({
+              action: CDR_AUDIT_ACTIONS.orgEhrConnection.testSucceeded,
+              resourceType: 'org_ehr_connection',
+              resourceId: connection.id,
+              details: {
+                orgSlug: org.slug,
+                practiceId: result.practice.id,
+                unbound: true,
+                probes: result.probes,
+              },
+            })
+          }
+          const payload: OrgEhrConnectionTestResponse = {
+            status: 'unbound',
+            practice: result.practice,
+            probes: result.probes,
+          }
+          res.json(payload)
+          return
+        }
+
+        const clearsFailurePause = connection.autoSyncPauseReason === 'consecutive_failures'
+        await repo.update(connection.id, {
+          lastTestAt: now,
+          lastTestStatus: 'success',
+          lastTestError: warning,
+          ...(clearsFailurePause
+            ? { autoSyncPausedAt: null, autoSyncPauseReason: null, scheduledFailureStreak: 0 }
+            : {}),
+        })
+        if (req.audit != null) {
+          await req.audit.log({
+            action: CDR_AUDIT_ACTIONS.orgEhrConnection.testSucceeded,
+            resourceType: 'org_ehr_connection',
+            resourceId: connection.id,
+            details: { orgSlug: org.slug, practiceId: result.practice.id, probes: result.probes },
+          })
+        }
+        const payload: OrgEhrConnectionTestResponse = {
+          status: 'success',
+          practice: result.practice,
+          probes: result.probes,
+        }
+        res.json(payload)
+      } catch (e) {
+        if (res.headersSent) return
+        const message = e instanceof Error ? e.message : String(e)
+        await failTest(message, {})
+      }
+    },
+
+    hydrateMetadata: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const connection = await deps.dataSource
+        .getRepository(OrgEhrConnection)
+        .findOne({ where: { orgId: org.id } })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      try {
+        const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
+          mode: 'full',
+          profile: 'metadata',
+          sourceRef: 'suno-metadata-hydrate',
+        })
+        const payload: OrgEhrConnectionSyncResponse = { runSlug }
+        res.status(202).json(payload)
+      } catch (e) {
+        sendIngestLaunchProblem(res, e, 'Hydrate metadata failed')
       }
     },
 
@@ -642,6 +997,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           return
         }
         const mode = parsed.value.mode ?? 'incremental'
+        if (mode === 'incremental' && !isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+          sendProblem(
+            res,
+            422,
+            PROBLEM_TYPES.validationFailed,
+            'Patient CSV has not been imported yet. Use Import pending files now.',
+          )
+          return
+        }
         const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
           mode,
         })
@@ -708,6 +1072,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         .findOne({ where: { orgId: org.id } })
       if (connection == null) {
         sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+      if (!isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.validationFailed,
+          'Patient CSV has not been imported',
+        )
         return
       }
 
@@ -879,8 +1252,9 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
       const limit = Math.min(parseInt(String(req.query.limit ?? '20'), 10) || 20, 100)
+      const mergeCode = CDR_IMPORT_MECHANISM_BY_KEY.get('location_merge')!.code
       const runs = await deps.dataSource.getRepository(CdrIngestionRun).find({
-        where: { orgId: org.id },
+        where: { orgId: org.id, importMechanism: Not(mergeCode) },
         order: { startedAt: 'DESC' },
         take: limit,
       })
@@ -902,6 +1276,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           kindErrors: extractKindErrors(run.errorsSummary),
           appointmentWindows: extractAppointmentWindows(run.errorsSummary),
           patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),
+          ...(extractPatientMeasurePatientsOmitted(run.errorsSummary) > 0
+            ? {
+                patientMeasurePatientsOmitted: extractPatientMeasurePatientsOmitted(
+                  run.errorsSummary,
+                ),
+              }
+            : {}),
           noahKbImport: extractNoahKbImport(run.errorsSummary),
           fatal: extractRunFatal(run.errorsSummary),
         })),

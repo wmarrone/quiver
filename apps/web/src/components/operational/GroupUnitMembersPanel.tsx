@@ -97,13 +97,15 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <p className="text-sm font-medium">Leaf operating units</p>
+        <p className="text-sm font-medium">Matching units on each EHR practice</p>
         <p className="text-muted-foreground mb-2 text-xs">
-          Preferred: compose this group from each EHR practice&apos;s matching unit.
+          Preferred: add the matching unit from each EHR practice.
         </p>
         <div className="flex max-h-48 flex-col gap-2 overflow-y-auto rounded-md border p-3">
           {leafCandidates.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No leaf units in this practice group.</p>
+            <p className="text-muted-foreground text-sm">
+              No matching units on the member practices yet.
+            </p>
           ) : (
             leafCandidates.map((ou) => (
               <label key={ou.slug} className="flex cursor-pointer items-center gap-2 text-sm">
@@ -124,9 +126,9 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
         </div>
       </div>
       <div>
-        <p className="text-sm font-medium">Unassigned locations</p>
+        <p className="text-sm font-medium">Sites that do not have a unit yet</p>
         <p className="text-muted-foreground mb-2 text-xs">
-          Escape hatch for harvested sites that do not have a leaf unit yet.
+          Use only for sites that have not been assigned to a practice unit.
         </p>
         <div className="flex max-h-36 flex-col gap-2 overflow-y-auto rounded-md border p-3">
           {unassignedLocations.length === 0 ? (

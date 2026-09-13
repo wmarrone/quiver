@@ -33,6 +33,11 @@ output "api_task_role_arn" {
   value       = module.ecs_service.task_role_arn
 }
 
+output "cdr_harvest_task_role_arn" {
+  description = "Dedicated CDR harvest task role (split/archive Get + app-fields KMS). Not the API task role."
+  value       = aws_iam_role.cdr_harvest_task.arn
+}
+
 output "app_fields_kms_key_arn" {
   description = "Per-env app-fields CMK key ARN (ADR-0005). Use it to check the value this composition put on the API task."
   value       = local.app_fields_kms_key_arn
@@ -158,6 +163,21 @@ output "sftp_hostname" {
 output "sftp_relay_bucket_name" {
   description = "S3 bucket backing the SFTP relay."
   value       = module.sftp_relay.bucket_name
+}
+
+output "suno_split_task_role_arn" {
+  description = "Dedicated Suno splitter task role (inbound Get/GetObjectVersion, split Put)."
+  value       = aws_iam_role.suno_split_task.arn
+}
+
+output "suno_split_task_definition_family" {
+  description = "Suno splitter task definition family."
+  value       = module.suno_split.task_definition_family
+}
+
+output "suno_split_log_group_name" {
+  description = "CloudWatch log group for the Suno splitter."
+  value       = module.observability.suno_split_log_group_name
 }
 
 output "sftp_config_secret_name" {

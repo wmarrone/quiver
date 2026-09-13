@@ -9,7 +9,10 @@ import {
 import { toScenarioSimInputs } from '@/lib/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
+import { canPersistVcpPlans } from '@/lib/vcpPlanAccess'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -49,6 +52,12 @@ export function ArchimedesCalculatorView() {
   const planDetailQuery = useVcpPlanDetailQuery(planSlugParam)
   const planMutations = useVcpPlanMutations(planSlugParam)
   const createMutations = useVcpPlanMutations()
+  const featureAccess = useFeatureAccessQuery()
+  const session = useSessionQuery()
+  const canPersistPlans = canPersistVcpPlans(
+    featureAccess.data,
+    session.data?.principal.nonclinicalScopeKind,
+  )
 
   const [base, setBase] = useState<ArchimedesInputs | null>(null)
   const [difficulty, setDifficulty] = useState<Record<
@@ -397,7 +406,7 @@ export function ArchimedesCalculatorView() {
 
   return (
     <>
-      {!editingExisting ? (
+      {!editingExisting && canPersistPlans ? (
         <Dialog open={showSavePlan} onOpenChange={setShowSavePlan}>
           <DialogContent className="sm:max-w-md" showCloseButton>
             <DialogHeader>
@@ -469,7 +478,7 @@ export function ArchimedesCalculatorView() {
           ) : undefined
         }
         headerExtra={
-          !editingExisting ? (
+          !canPersistPlans ? undefined : !editingExisting ? (
             <Button
               type="button"
               variant="outline"

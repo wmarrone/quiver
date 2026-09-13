@@ -28,6 +28,8 @@ function locationTagToResponse(
   row: LocationTag,
   ownerOrgSlug: string,
   ownerName: string,
+  ownerEhrSystem: number | null,
+  ownerEhrPracticeId: string | null,
 ): LocationTagResponse {
   return {
     id: row.id,
@@ -35,6 +37,8 @@ function locationTagToResponse(
     orgId: row.orgId,
     ownerOrgSlug,
     ownerName,
+    ownerEhrSystem,
+    ownerEhrPracticeId,
     name: row.name,
     deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
@@ -76,7 +80,13 @@ export function createLocationTagController(dataSource: DataSource): {
       res.json(
         rows.map((row) => {
           const owner = ownerLabels.get(row.orgId)
-          return locationTagToResponse(row, owner?.slug ?? '', owner?.name ?? '')
+          return locationTagToResponse(
+            row,
+            owner?.slug ?? '',
+            owner?.name ?? '',
+            owner?.ehrSystem ?? null,
+            owner?.ehrPracticeId ?? null,
+          )
         }),
       )
     },
@@ -106,7 +116,15 @@ export function createLocationTagController(dataSource: DataSource): {
       }
       const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
       const owner = ownerLabels.get(row.orgId)
-      res.json(locationTagToResponse(row, owner?.slug ?? '', owner?.name ?? ''))
+      res.json(
+        locationTagToResponse(
+          row,
+          owner?.slug ?? '',
+          owner?.name ?? '',
+          owner?.ehrSystem ?? null,
+          owner?.ehrPracticeId ?? null,
+        ),
+      )
     },
 
     create: async (req: Request, res: Response) => {
@@ -181,7 +199,15 @@ export function createLocationTagController(dataSource: DataSource): {
           p,
         )
       }
-      res.status(201).json(locationTagToResponse(saved, target.ownerOrgSlug, target.ownerName))
+      res.status(201).json(
+        locationTagToResponse(
+          saved,
+          target.ownerOrgSlug,
+          target.ownerName,
+          target.ownerEhrSystem,
+          target.ownerEhrPracticeId,
+        ),
+      )
     },
 
     update: async (req: Request, res: Response) => {
@@ -257,7 +283,15 @@ export function createLocationTagController(dataSource: DataSource): {
           )
         }
       }
-      res.json(locationTagToResponse(existing, target.ownerOrgSlug, target.ownerName))
+      res.json(
+        locationTagToResponse(
+          existing,
+          target.ownerOrgSlug,
+          target.ownerName,
+          target.ownerEhrSystem,
+          target.ownerEhrPracticeId,
+        ),
+      )
     },
 
     remove: async (req: Request, res: Response) => {

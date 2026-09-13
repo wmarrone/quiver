@@ -53,12 +53,9 @@ export function ArchimedesDifficultyDialog({
               key={m.key}
               className="border-border flex items-start gap-3 border-b py-2.5 last:border-b-0"
             >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                  <span>{m.label}</span>
-                  <ArchimedesDifficultyBadge difficulty={difficulty[m.key]} labels={diffLabels} />
-                </div>
-                <p className="text-muted-foreground mt-1 text-xs">{m.help}</p>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm font-semibold">
+                <span>{m.label}</span>
+                <ArchimedesDifficultyBadge difficulty={difficulty[m.key]} labels={diffLabels} />
               </div>
               <Select
                 value={String(difficulty[m.key])}
