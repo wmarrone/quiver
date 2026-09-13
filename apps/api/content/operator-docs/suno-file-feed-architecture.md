@@ -28,7 +28,7 @@ Patient, appointment, and billing practice files apply on the scheduled harvest 
 | Practice-wide insurance-policy list + watermark one-shot | Live — pulled forward from Phase 7 |
 | First-CSV policy-list catch-up + nest only when both watermarks are set | Live — pulled forward from Phase 7 |
 | Full-walk hygiene (watermark-init-on-gate-open; incremental dual-write stays; embedded patient-create off; payer split; 503 narrowing) | Live — Phase 7 |
-| Operator panel consolidation | Target — Phase 8 |
+| Operator panel consolidation | Live — Phase 8 |
 | HIMSA NOAH ES | Parallel track, not this numbered sequence |
 
 ## Table of contents
@@ -65,7 +65,14 @@ Three reasons, all first-class:
 2. **The deferral retry loop.** An unmet hard edge retries on the next run. A long per-org interval makes deferral resolution slow.
 3. **Kinds with no applied CSV file** — insurance policies, devices, and NOAH sessions. Retiring the tick would drop them. A vendor `hearing aid_report` is hearing-aid device instances; the splitter writes per-practice files, but facts are not applied until Phase 5b, so devices stay API-only until then.
 
-How “due” is decided stays time-only: files can wait up to one per-org interval. **Import pending files now** is the operator escape hatch. Nothing is lost; the inbound-file row persists. Hourly during business hours is an allowed operating range for the per-org auto-sync interval (the platform setting operators already edit). Overnight-off is a later revisit.
+How “due” is decided stays a **time** predicate — still not a files-pending disjunct. Files can wait; nothing is lost; the inbound-file row persists.
+
+1. Auto-sync on, unpaused, last test success.
+2. Due-now if `pending_file_import_at` or `pending_full_resync_at` is set (24/7).
+3. Else if Monday–Friday 08:00–18:00 `America/Chicago` (inclusive start, exclusive end) **and** `patient_csv_imported_at` is set → due every EventBridge wake (~30 minutes). The per-org interval does **not** apply during this window.
+4. Else last success + interval (default 240 minutes) — overnight, weekend, and ungated orgs.
+
+Caps still apply; a skipped org waits until the next wake. Harvest stays on overnight — the job is the nightly CDR apply. The interval picker is overnight / weekend / ungated only. `nextDueAt` on the panel is “next job we expect” (a Chicago `:00` / `:30` approximation), not a reconstruction of EventBridge `rate(30 minutes)`. **Import pending files now** is the operator escape hatch for files that should not wait an interval. Overnight-off is still a later revisit.
 
 ## 3. Pipeline and prefixes
 
@@ -385,31 +392,69 @@ Chart notes stay parked.
 
 ## 12. Operator surface (specify, not runbooks)
 
-Implementation phases write the operator pages for what they actually shipped. This section is the specification, not destination-state runbooks.
+Implementation phases write the operator pages for what they actually shipped. This section is the specification; the operations pages are destination-state.
 
-Target actions on the connection card:
+Live actions:
 
-- **Hydrate metadata** — attended, in-process, live today. Day 0 step.
-- **Import pending files now** — process anything in the inbound-file table not yet consumed for this practice. Reaches the harvest task by a **due-now flag**, not by launching the harvest task from the API.
-- **Refresh API data** — watermarked incremental of the dual-written three plus API-only kinds. Minutes. Disabled with a visible reason while the patient gate is closed.
+- **Hydrate metadata** — attended, in-process. Day 0 step.
+- **Import pending files now** — process inbound-file rows not yet consumed for this practice. Reaches harvest by a **due-now flag**, not `ecs:RunTask`.
+- **Refresh API data** — watermarked incremental of the dual-written three plus API-only kinds. Minutes. Does not import files. Disabled (UI + 422) while the patient gate is closed.
 - **Break-glass full harvest** — unwatermarked walk, hours at 200k, behind a confirmation that names the practice. Recovery, not refresh.
+- **Data file imports** — **Import NOAH KB export** stays visible. **Import billing CSV** and **Import payments CSV** sit behind **Break-glass UI-report CSVs** (closed by default). Nightly feed is the billing path; after remap those uploads are update-only.
 
-**Bring current** is removed in Phase 8, not renamed. A button that cannot bring a practice current must not claim to.
+**Bring current** is removed, not renamed. A button that cannot bring a practice current must not claim to.
 
-A **split-log readout** is built at platform **`/admin/suno-inbound`**: a live **Inbox** list of current objects under `partners/suno/inbound/` (keys, sizes, last modified — no CSV cells), then inbound CSVs (kind, version, size, row count, status, failure reason, in-inbox vs archived) and the practice files we wrote (practice id, optional Quiver org name when `org.ehr_practice_id` matches, path, row count). After grace: a **noDrop** warning when nothing arrived (“Did Suno’s job run?”); otherwise list the **missing kinds**. An `incomplete` drop is visible and retries every 15 minutes. The **Sage export** section on the same page is the allowlist and last-publish log. No org EHR card, no CSV download, no deferred-row list, no gate column, no inbound header line — those wait for later phases or stay off this GET. Min/max `*_updated_at` on a practice file are vendor-debug only. Archive listing stays `aws s3 ls`.
-
-`partial` needs a definition before an operator can read it. A run now spans nightly files and API kinds, so “partial” could mean some kinds succeeded, some files consumed and others deferred, or rows within an importing file left pending behind a hard edge. Those want different responses.
-
-**Day 0:** configure, test, hydrate, enable the tick immediately. There is no deferred “come back tomorrow and enable sync” step. The gate holds the tick until the first patient **rows** apply.
+```mermaid
+flowchart LR
+  sftp[Suno SFTP drop] --> inbound[partners/suno/inbound]
+  inbound --> split[Splitter]
+  split --> files[Per-practice files]
+  files --> tick[Harvest Fargate]
+  tick --> pipeline[Org EHR pipeline card]
+  tick --> api[Watermarked API residual]
+```
 
 ```mermaid
 flowchart LR
   Config["Configure bearer token"] --> Test["Test connection"]
   Test --> Hydrate["Hydrate metadata"]
   Hydrate --> Enable["Enable scheduled tick"]
+  Enable --> ImportPending["Import pending files now if a drop is already here"]
   Enable --> Idle["Tick no-ops until files arrive"]
   Idle --> GateOpen["Gate opens on first applied patient rows"]
+  GateOpen --> Weekday["Weekday 08:00–18:00 CT: due every wake"]
 ```
+
+```mermaid
+flowchart TD
+  patient[patient.csv] --> appointment[appointment.csv]
+  patient --> sale[sale.csv]
+  sale --> line[line_item.csv]
+  sale --> payment[payment.csv]
+  sale --> refund[refund.csv]
+  sale --> adj[adjustment.csv]
+  hearing[hearing_aid.csv] --> later[Facts not applied until Phase 5b]
+```
+
+```mermaid
+flowchart TD
+  q[Where is my data?] --> night{Tonight's drop on inbound?}
+  night -->|No| inbox[Suno inbound inbox / noDrop]
+  night -->|Yes| applied{Practice file consumed?}
+  applied -->|Wait parent_not_consumed| wait[Same-night parent still pending]
+  applied -->|Deferred rows| defer[Hard-edge rows in this file]
+  applied -->|Row errors| rowerr[Row fate — not a file state named error]
+  applied -->|Consumed| apiq{Need intra-day residual?}
+  apiq -->|Yes and gate open| refresh[Refresh API data]
+  apiq -->|Gate closed| importNow[Import pending files now]
+  apiq -->|Recovery| glass[Break-glass full harvest]
+```
+
+A **split-log readout** is built at platform **`/admin/suno-inbound`**: a live **Inbox** list of current objects under `partners/suno/inbound/` (keys, sizes, last modified — no CSV cells), then inbound CSVs (kind, version, size, row count, status, failure reason, in-inbox vs archived) and the practice files we wrote (practice id, optional Quiver org name when `org.ehr_practice_id` matches, path, row count). After grace: a **noDrop** warning when nothing arrived (“Did Suno’s job run?”); otherwise list the **missing kinds**. An `incomplete` drop is visible and retries every 15 minutes. The **Sage export** section on the same page is the allowlist and last-publish log. No org EHR card, no CSV download, no deferred-row list, no gate column, no inbound header line — those wait for later phases or stay off this GET. Min/max `*_updated_at` on a practice file are vendor-debug only. Archive listing stays `aws s3 ls`.
+
+`partial` on a harvest run means some **API kinds** failed after writes. File consume vs defer vs row error is on the pipeline card, not a second run-status enum.
+
+**Day 0:** configure, test, hydrate, enable the tick immediately (diagrams above). There is no deferred “come back tomorrow and enable sync” step. The gate holds API residual until the first patient **rows** apply.
 
 ## 13. Schema inventory
 
@@ -428,6 +473,8 @@ Already live: reference tables for tags, managed-care plans, and referral source
 **Built (Phase 4).** Precedence triplet (`csv_source_updated_at`, `api_source_updated_at`, `shared_fields_source_updated_at`) on `cdr_patient`, `cdr_visit`, `cdr_line_item`.
 
 **Live (Phase 5 gate setter; Phase 7 enforcement).** `org_ehr_connection.patient_csv_imported_at` is set when a feed patient import applied ≥1 patient row. A header-only / 0-applied file must not set it. Harvest skips `patient_policy` / `device` / `line_item` / NOAH when the column is null.
+
+**Live (Phase 8).** `org_ehr_connection.pending_file_import_at` is the Import-pending due-now flag. The connection GET nests last-file-per-kind pipeline (slugs, counts, timestamps — no `splitS3Key`). Weekday gated orgs are due every EventBridge wake.
 
 **Live (Phase 7 payer split).** `cdr_line_item` adds nullable `patient_responsibility_cents`, `insurer_responsibility_cents` (bigint), and `billable` (boolean). API-owned; the feed omits them. Invoice detail renders null split / billable as empty, not `$0` / false.
 
@@ -489,7 +536,7 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 4 — Graph, gate, precedence.** Live. Declarative graph; triplet; merge helper; API writers and the UI-CSV line-item writer onto the helper; payments UI-CSV uses a declared field set (not the triplet). CSV UTC is confirmed — normalize on read; visit compose uses UTC for the CSV triple. Gate column is present. Feed import is Phase 5.
 
-**Phase 5 — Patient and appointment importers.** Live. Both channels stay on. Walker is job-only: `runHarvest(..., { importPendingFeedFiles: true, splitGet })` from `harvestDueOrg` (scheduled tick and `cdr-harvest --org`). Default off. Bring current and Hydrate metadata do not import files. Lease class is `full` while this practice has any patient or appointment import candidate (`rowCount >= 1`, drop+file `ok`, `import_status` not `consumed`/`gap`) — including after `patientCsvImportedAt` is set. `mode` and `sourceRef` stay incremental even when `pendingFullResyncAt` is set — queued work is due-now watermarked incremental, not a mode change. The feed never sets or clears that flag. Mid-file `import_cursor_row` is the last **committed** flush. A thrown apply rolls back the open chunk, persists that cursor, and stops the pass so the next tick retries uncommitted rows. A row that always throws (missing `T`, persistent DB error) therefore stalls at that cursor: it is not counted as `row_error`, the file does not reach EOF, and the practice keeps the heavy lease. That is safer than skipping uncommitted work. Do not move on by writing the cursor onto the failing row in the same chunk. Consume uses **cumulative** deferred/applied (prefix + this pass), not this-pass stream counts. Tombstones are `*_discarded_at` only — `patient_is_active` is not projected; API harvest omits `deactivatedAt` from `is_active` / canceled. Empty discarded-at writes present `deactivatedAt: null`. Nonempty unparseable discarded-at is a row error and omits `deactivatedAt` (do not undelete). Observed dialects: offset `*_updated_at` (`…+00:00`), US date `patient_created_at` (`MM/DD/YYYY`), US date+24h `appointment_created_at`, 12-hour AM/PM compose (`12:xx AM` → hour 0; `12:xx PM` → hour 12). Empty date or clock omits that stamp. Status labels include `Noshow` → `no_show`. Unique claim is the `ehr_practice_id` join (no `org_id` on inbound_file). Phase 5 shipped dispatching only `patient` and `appointment`; Phase 6 expands `FEED_DISPATCH_KINDS` to the seven bulk kinds. `hearing_aid` is never a candidate. Gate setter is Live; gate enforcement on API kinds is Live (Phase 7).
+**Phase 5 — Patient and appointment importers.** Live. Both channels stay on. Walker is job-only: `runHarvest(..., { importPendingFeedFiles: true, splitGet })` from `harvestDueOrg` (scheduled tick and `cdr-harvest --org`). Default off. Refresh API data and Hydrate metadata do not import files. Lease class is `full` while this practice has any patient or appointment import candidate (`rowCount >= 1`, drop+file `ok`, `import_status` not `consumed`/`gap`) — including after `patientCsvImportedAt` is set. `mode` and `sourceRef` stay incremental even when `pendingFullResyncAt` is set — queued work is due-now watermarked incremental, not a mode change. The feed never sets or clears that flag. Mid-file `import_cursor_row` is the last **committed** flush. A thrown apply rolls back the open chunk, persists that cursor, and stops the pass so the next tick retries uncommitted rows. A row that always throws (missing `T`, persistent DB error) therefore stalls at that cursor: it is not counted as `row_error`, the file does not reach EOF, and the practice keeps the heavy lease. That is safer than skipping uncommitted work. Do not move on by writing the cursor onto the failing row in the same chunk. Consume uses **cumulative** deferred/applied (prefix + this pass), not this-pass stream counts. Tombstones are `*_discarded_at` only — `patient_is_active` is not projected; API harvest omits `deactivatedAt` from `is_active` / canceled. Empty discarded-at writes present `deactivatedAt: null`. Nonempty unparseable discarded-at is a row error and omits `deactivatedAt` (do not undelete). Observed dialects: offset `*_updated_at` (`…+00:00`), US date `patient_created_at` (`MM/DD/YYYY`), US date+24h `appointment_created_at`, 12-hour AM/PM compose (`12:xx AM` → hour 0; `12:xx PM` → hour 12). Empty date or clock omits that stamp. Status labels include `Noshow` → `no_show`. Unique claim is the `ehr_practice_id` join (no `org_id` on inbound_file). Phase 5 shipped dispatching only `patient` and `appointment`; Phase 6 expands `FEED_DISPATCH_KINDS` to the seven bulk kinds. `hearing_aid` is never a candidate. Gate setter is Live; gate enforcement on API kinds is Live (Phase 7).
 
 **Phase 5b — Hearing-aid unique columns.** Target. After Phase 5; may run in parallel with Phase 6. Apply sale FKs, `has_sale`, device `discarded_at`, and `is_in_use` onto `cdr_patient_device`. Do not dual-write serial/model/ear from the CSV. Decide `is_active` versus API/`deactivated_at` in that slice.
 
@@ -497,6 +544,6 @@ Implementation phases. This page describes them; each becomes its own plan after
 
 **Phase 7 — Full-walk hygiene.** Live. Watermark-init-on-gate-open (`max_source_updated_at` this tick, else `run.startedAt`); incremental dual-write stays; skip-on-null at the runner; embedded patient create off; queued `pending_full_resync_at` is due-now watermarked incremental; `has_noah_data` then intersect then batch; payer-split columns live; 503 is not retried and windowed harvest bisects. Practice-wide policy list, the `policyListSource` watermark one-shot, first-CSV policy-list catch-up, and nest-only-when-both-watermarks-set **already shipped** (do not re-implement). Sale-item harvest is already on the helper (Phase 4). Chart notes out of scope. Do not rebuild NOAH rank.
 
-**Phase 8 — Operator surface consolidation.** Target. Three intent-named actions, full status panel, break-glass confirmations. **Bring current** is removed, not renamed.
+**Phase 8 — Operator surface consolidation.** Live. Three intent-named actions, pipeline card on the org EHR connection, break-glass confirmations. **Bring current** is removed, not renamed. **Refresh API data** is attended incremental (422 while the patient CSV gate is closed). **Import pending files now** is a due-now flag harvested by Fargate. **Queue full resync** left the panel (`PATCH /full-resync` remains as an API escape hatch). Weekday gated due is every EventBridge wake; overnight / weekend / ungated stay on the interval.
 
 **Parallel track — HIMSA NOAH ES.** Different vendor, different auth, different execution shape. It retires the Suno NOAH pass-through as a primary source. It does not retire the KB file upload. The rank member is already reserved; the write path is this track. Watched-practice configuration is real state and is designed there, not here.

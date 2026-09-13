@@ -777,6 +777,109 @@ describe('runScheduledHarvestTick', () => {
     expect(result.results[0]).toMatchObject({ status: 'skipped', skipReason: 'heavy-cap' })
   })
 
+  it('clears pendingFileImportAt when the walker ran and no candidates remain', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'files-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-files' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+    expect(connUpdate).toHaveBeenCalledWith(10, expect.objectContaining({ pendingFileImportAt: null }))
+  })
+
+  it('retains pendingFileImportAt when only billing candidates remain and remap is null', async () => {
+    const { ds, connUpdate, inboundQb } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'billing-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+          billingIdsRemappedAt: null,
+        },
+      ],
+    })
+    inboundQb.getMany.mockResolvedValue([
+      {
+        kind: 'line_item',
+        status: 'ok',
+        importStatus: null,
+        slug: 'filebill001',
+        drop: { status: 'ok', deliveryId: '2026_09_15_02_00_00' },
+      },
+    ])
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-billing' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+  })
+
+  it('retains pendingFileImportAt on skip and does not clear pendingFullResyncAt by itself', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'skip-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+          pendingFullResyncAt: new Date('2026-08-23T17:50:00.000Z'),
+        },
+      ],
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockRejectedValue(new OrgIngestBusyError(5)),
+    } as unknown as CdrHarvestService
+
+    const result = await tick(ds, harvest)
+    expect(result.results[0]).toMatchObject({ status: 'skipped', skipReason: 'already-running' })
+    expect(connUpdate).not.toHaveBeenCalled()
+  })
+
+  it('file-import-only org stays in the incremental wave', async () => {
+    const { ds } = buildTickDs({
+      connections: [
+        { org: { id: 5, slug: 'inc-org' } },
+        {
+          org: { id: 8, slug: 'files-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+        {
+          org: { id: 9, slug: 'queued-org' },
+          pendingFullResyncAt: new Date('2026-08-23T17:50:00.000Z'),
+        },
+      ],
+    })
+    let releaseInc!: () => void
+    const incGate = new Promise<void>((resolve) => {
+      releaseInc = resolve
+    })
+    const acquireOrder: string[] = []
+    mockedAcquire.mockImplementation(async (_ds, opts) => {
+      acquireOrder.push(`${opts.orgId}:${opts.class}`)
+      if (opts.orgId === 5) await incGate
+      return { ok: true, tookOverStale: false }
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-inc' }),
+    } as unknown as CdrHarvestService
+
+    const pending = tick(ds, harvest)
+    await vi.waitFor(() => {
+      expect(acquireOrder).toContain('8:incremental')
+    })
+    expect(acquireOrder).toContain('5:incremental')
+    expect(acquireOrder).not.toContain('9:incremental')
+    releaseInc()
+    await pending
+    expect(acquireOrder.indexOf('8:incremental')).toBeLessThan(acquireOrder.indexOf('9:incremental'))
+    expect(harvest.runHarvest).toHaveBeenCalledTimes(3)
+  })
+
   it('heartbeat hook renews the per-org lease', async () => {
     const { ds } = buildTickDs({
       connections: [{ org: { id: 5, slug: 'due-org' } }],

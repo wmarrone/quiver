@@ -20,7 +20,7 @@ import {
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
 import { orgNeedsBillingRemapFullLease } from './billingRemapGate'
-import { hasInProgressFeedImport } from './sunoFeed/feedCandidates'
+import { hasInProgressFeedImport, listFeedImportCandidates } from './sunoFeed/feedCandidates'
 import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
@@ -146,6 +146,22 @@ async function recordScheduledOutcome(
   })
 }
 
+async function maybeClearPendingFileImport(
+  dataSource: DataSource,
+  org: Org,
+  connection: OrgEhrConnection,
+): Promise<void> {
+  if (connection.pendingFileImportAt == null) return
+  const practiceId = org.ehrPracticeId
+  if (practiceId == null) return
+  const remaining = await listFeedImportCandidates(dataSource, practiceId)
+  if (remaining.length > 0) return
+  connection.pendingFileImportAt = null
+  await dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+    pendingFileImportAt: null,
+  })
+}
+
 function logSkip(orgSlug: string, reason: string): void {
   console.log(`[cdr-harvest] org=${orgSlug} status=skipped skip=${reason}`)
 }
@@ -222,6 +238,7 @@ async function harvestDueOrg(opts: {
       opts.nowFn(),
       kindsSucceededFromErrorsSummary(runRow?.errorsSummary),
     )
+    await maybeClearPendingFileImport(opts.dataSource, org, connection)
 
     console.log(
       `[cdr-harvest] org=${org.slug} run=${runSlug} status=${status}` +
@@ -250,6 +267,7 @@ async function harvestDueOrg(opts: {
     }
     const message = err instanceof Error ? err.message : String(err)
     await recordScheduledOutcome(opts.dataSource, connection, 'failed', opts.nowFn())
+    await maybeClearPendingFileImport(opts.dataSource, org, connection)
     // Keep `status=failed` in the message: the CloudWatch metric filter matches it.
     console.error(`[cdr-harvest] org=${org.slug} status=failed`, message)
     return {

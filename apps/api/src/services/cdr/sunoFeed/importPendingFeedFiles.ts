@@ -27,6 +27,7 @@ import { importPatientFeedFile, setPatientCsvGateIfNeeded } from './importPatien
 import { importStatusToSynthetic } from './importStatusMap'
 import { persistFileProgress } from './persistFileProgress'
 import { isChicagoVcpHour } from './chicagoVcpHour'
+import { parentKindFor } from './feedParentKind'
 import { remapBillingIdsForOrg } from './remapBillingIds'
 
 const SUNO_CODE = EHR_SYSTEM_BY_KEY.get('suno')!.code
@@ -45,12 +46,6 @@ function sortCandidates(a: FeedCandidate, b: FeedCandidate): number {
   const sb = ib === -1 ? Number.MAX_SAFE_INTEGER : ib
   if (sa !== sb) return sa - sb
   return a.nightKey.localeCompare(b.nightKey)
-}
-
-function parentKindFor(kind: string): 'patient' | 'sale' | null {
-  if (kind === 'appointment' || kind === 'sale') return 'patient'
-  if (isBillingKind(kind) && kind !== 'sale') return 'sale'
-  return null
 }
 
 async function loadKindWindows(

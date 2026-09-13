@@ -958,6 +958,9 @@ export type {
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
+  OrgEhrPipelineFile,
+  OrgEhrPipelineFileWait,
+  OrgEhrPipelineResponse,
   OrgEhrObservedPractice,
   PatientMeasuresHarvestStateResponse,
   SyncAppointmentsFromRequest,
@@ -971,9 +974,11 @@ export {
   BEARER_TOKEN_MAX_LENGTH,
   patchAutoSyncSchema,
   patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   putBearerTokenSchema,
   type PatchAutoSyncRequest,
   type PatchPendingFullResyncRequest,
+  type PatchPendingFileImportRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'

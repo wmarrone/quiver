@@ -47,6 +47,7 @@ export function createOrgsRouter(
     r.put('/:slug/ehr-connection', operator, ehrC.put)
     r.patch('/:slug/ehr-connection/auto-sync', operator, ehrC.patchAutoSync)
     r.patch('/:slug/ehr-connection/full-resync', operator, ehrC.patchPendingFullResync)
+    r.patch('/:slug/ehr-connection/pending-file-import', operator, ehrC.patchPendingFileImport)
     r.delete('/:slug/ehr-connection', operator, ehrC.remove)
     r.post('/:slug/ehr-connection/test', operator, ehrC.test)
     r.post('/:slug/ehr-connection/hydrate-metadata', operator, ehrC.hydrateMetadata)

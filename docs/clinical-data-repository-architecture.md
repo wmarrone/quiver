@@ -200,7 +200,7 @@ All fact tables include `org_id`, `slug`, `ehr_system`, `ehr_id` (nullable for m
 
 ### 2.5 Practice metadata reference tables
 
-Hydrate metadata (and the prefix of every scheduled / Bring current harvest) writes three additive catalogs. There is **no** `cdr_clinic` and **no** `cdr_insurer`.
+Hydrate metadata (and the prefix of every scheduled / Refresh API data harvest) writes three additive catalogs. There is **no** `cdr_clinic` and **no** `cdr_insurer`.
 
 | Table                   | Role                                                                                                                                            |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -350,7 +350,7 @@ There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location
 
 ## 13. Ingest pipeline (Suno on-demand)
 
-> **Live (Phase 7).** HTTP is residual. The nightly SFTP feed is the bulk path; watermarked incremental of patient, visit, and line-item stays on the tick. A null dual-write watermark is skip-on-null for scheduled incremental, not a 180-day visit bootstrap. See [Suno file feed — architecture](./suno-file-feed-architecture.md). **Bring current** below still describes the live button (removed in Phase 8, not renamed).
+> **Live (Phase 8).** HTTP is residual. The nightly SFTP feed is the bulk path; watermarked incremental of patient, visit, and line-item stays on the tick. A null dual-write watermark is skip-on-null for scheduled incremental, not a 180-day visit bootstrap. See [Suno file feed — architecture](./suno-file-feed-architecture.md). The attended incremental button is **Refresh API data**.
 
 Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) and [`SunoClient`](../apps/api/src/cdr/adapters/suno/SunoClient.ts).
 
@@ -358,7 +358,7 @@ Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestServ
 
 **Run lifecycle:** `POST /api/orgs/:slug/ehr-connection/sync` accepts optional `{ mode: "incremental" | "full" }` (default `incremental`). Creates `cdr_ingestion_run` (`import_mechanism = api_harvest`, `sourceRef = suno-incremental-sync` or `suno-full-resync`), returns `202` with `runSlug`, and continues in a fire-and-forget Promise on the API task.
 
-**Incremental sync:** per-kind `updated_at__gte` watermarks in `org_ehr_connection.harvest_state.incremental`. **Full resync** re-pulls without `updated_at__gte` filters and, on success, advances all succeeded kinds' watermarks to the run start time (same merge path as incremental). See [Suno — CDR patient sync § Incremental sync](./suno-cdr-patient-sync.md#incremental-sync-bring-current).
+**Incremental sync:** per-kind `updated_at__gte` watermarks in `org_ehr_connection.harvest_state.incremental`. **Full resync** re-pulls without `updated_at__gte` filters and, on success, advances all succeeded kinds' watermarks to the run start time (same merge path as incremental). See [Suno — CDR patient sync § Incremental sync](./suno-cdr-patient-sync.md#incremental-sync-refresh-api-data).
 
 **Order:** `clinic` → `ehr_user` → `appointment_type` → `tag` → `managed_care_plan` → `referral_source` → `patient` → `patient_policy` → `visit` → `device` → `line_item`. **Hydrate metadata** iterates only the six kinds through `referral_source`. **Invoices and payments are not in this order** — invoices via CSV; payments via CSV. See [§ Billing import (CSV v1)](#billing-import-csv-v1) and [Suno sync § Sale items — API harvest](./suno-cdr-patient-sync.md#sale-items--api-harvest). Clinics project into **`location`**; staff into **`cdr_ehr_user`**; appointment types into **`cdr_appointment_type`**; tags / plans / referral sources into the §2.5 catalogs; appointments into **`cdr_visit`**; sale-items into **`cdr_line_item`** (attach-only when parent invoice exists).
 
@@ -419,7 +419,7 @@ Implemented in [`CdrBillingCsvImportService`](../apps/api/src/services/cdr/CdrBi
 | Aspect                | Behavior                                                                                                                                                                                                                                                                |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Mechanism**         | `import_mechanism = batch_file` (`CDR_IMPORT_MECHANISMS.batch_file`)                                                                                                                                                                                                    |
-| **Operator path**     | `POST /api/orgs/:slug/ehr-connection/import-billing-csv` (raw CSV body, ~10 MB limit)                                                                                                                                                                                   |
+| **Operator path**     | `POST /api/orgs/:slug/ehr-connection/import-billing-csv` (raw CSV body, ~10 MB limit). UI: **Data file imports** → **Break-glass UI-report CSVs** (closed) → **Import billing CSV**.                                                                                                                                                                                   |
 | **Source**            | Suno **Reports → Sales → Line Items** export, all filters off (42-column header, case-sensitive)                                                                                                                                                                        |
 | **Capture kind**      | One `cdr_source_capture` row per **grouped invoice** (`ehr_record_kind = invoice`) with embedded `lines[]` in `raw_payload` — not one capture per CSV row                                                                                                               |
 | **Hash**              | [`sunoInvoiceCsvHashRecipe`](../apps/api/src/cdr/adapters/suno/sunoInvoiceCsvHashRecipe.ts) v1 over header + canonical line fields + occurrence index                                                                                                                   |
@@ -455,8 +455,8 @@ Full operator + engineering reference: [noah-kb-export-import.md](./noah-kb-expo
 
 | Limitation                    | Impact                                                                                                                                                                             |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Manual operator workflow      | Export **Reports → Sales → Line Items** (all filters off) from Suno and upload CSV — required to create **`cdr_invoice`** rows                                                     |
-| Partial API line-item harvest | **`GET /v1/sale-items/`** runs during **Bring current** but attach-only (needs existing invoice); see [Suno sync § Sale items](./suno-cdr-patient-sync.md#sale-items--api-harvest) |
+| Manual operator workflow      | Nightly `sale.csv` creates **`cdr_invoice`** rows. UI-report Line Items upload is break-glass and, after remap, update-only                                                         |
+| Partial API line-item harvest | **`GET /v1/sale-items/`** runs during **Refresh API data** but attach-only (needs existing invoice); see [Suno sync § Sale items](./suno-cdr-patient-sync.md#sale-items--api-harvest) |
 | Patients must pre-exist       | Unknown `Patient ID` skips the invoice group                                                                                                                                       |
 | CSV synthetic line `ehr_id`   | CSV lines use `{invoiceNo}:{occurrence}`; API lines use Suno numeric `id` — both may coexist                                                                                       |
 | Fragile header contract       | Parser rejects files whose header ≠ exact 42 columns                                                                                                                               |
@@ -481,7 +481,7 @@ Implemented in [`CdrPaymentsCsvImportService`](../apps/api/src/services/cdr/CdrP
 | Aspect            | Behavior                                                                                                             |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
 | **Mechanism**     | `import_mechanism = batch_file`                                                                                      |
-| **Operator path** | `POST /api/orgs/:slug/ehr-connection/import-payments-csv`                                                            |
+| **Operator path** | `POST /api/orgs/:slug/ehr-connection/import-payments-csv`. UI: **Data file imports** → **Break-glass UI-report CSVs** → **Import payments CSV**. |
 | **Source**        | Suno **Reports → Payments** — enable Refunds + Credit Payments; all 29 columns                                       |
 | **Capture kind**  | One `cdr_source_capture` row per payment row (`ehr_record_kind = payment`)                                           |
 | **Line linking**  | `Product Type` / `Product Subtype` / `Description` → `cdr_payment.line_item_id` when uniquely matched within invoice |
@@ -505,7 +505,7 @@ Implemented in [`CdrPaymentsCsvImportService`](../apps/api/src/services/cdr/CdrP
 
 ## 16. Billing — path to API harvest
 
-**Live (partial):** `GET /v1/sale-items/` — incremental `line_item` harvest during **Bring current** (attach-only; service-date window + `updated_at__gte` watermark). Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) + [`sunoSaleItemProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoSaleItemProjections.ts).
+**Live (partial):** `GET /v1/sale-items/` — incremental `line_item` harvest during **Refresh API data** (attach-only; service-date window + `updated_at__gte` watermark). Implemented in [`CdrHarvestService`](../apps/api/src/services/cdr/CdrHarvestService.ts) + [`sunoSaleItemProjections.ts`](../apps/api/src/cdr/adapters/suno/sunoSaleItemProjections.ts).
 
 **Still CSV-only / blocked:**
 
@@ -533,7 +533,7 @@ When Suno ships sales/invoices, products, and payments endpoints, follow-up slic
 
 ## 17. Known limitations
 
-- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued orgs (queued still sit in the `fulls` wave, then take an incremental lease). A queued `pending_full_resync_at` is due-now watermarked incremental on that same Fargate task — not `mode: full`. Attended Bring current / Full resync, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live. **Target (not live):** **Bring current** is removed in Phase 8, not renamed; bulk history arrives as files. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+- Scheduled harvest is a one-off Fargate task (EventBridge every 30 minutes) for orgs that opt in. Due practices harvest concurrently under cluster-wide caps (`suno.scheduledHarvestMaxConcurrent` / `MaxConcurrentHeavy`); incrementals acquire before queued orgs (queued still sit in the `fulls` wave, then take an incremental lease). A queued `pending_full_resync_at` is due-now watermarked incremental on that same Fargate task — not `mode: full`. Attended Refresh API data / Break-glass full harvest, clinical measures, and billing CSV stay on-demand buttons and take a per-org lease (`class = attended`) outside those caps; that lease is unique per API task and is renewed while the run is live. **Bring current** is removed. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 - No S3 archival worker, no rehydration API.
 - No DB-level enforcement of org-type eligibility or cross-table `org_id` equality.
 - No automated integrity job for org mismatches (optional follow-up).
