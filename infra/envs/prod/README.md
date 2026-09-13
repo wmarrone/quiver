@@ -94,14 +94,18 @@ aws sso login --profile <hipaa-prod-sso>
 aws sso login --profile <management-sso>
 
 terraform plan
-terraform apply
+# First stand-up of an empty account only. After ECS is digest-pinned, never
+# pass this flag on a laptop apply — a null digest plus this flag can still
+# retag live tasks to :bootstrap. Day-two applies use gitignored tfvars pins
+# from `pnpm tf:sync-prod-digests`.
+terraform apply -var allow_bootstrap_image=true
 ```
 
 The first apply takes **10–15 minutes** — Aurora cluster (provisioned writer + reader) and CloudFront distribution dominate; ACM DNS validation is usually under 60s now that the records are written by the same apply.
 
 #### Possible staged apply
 
-The test composition needed a multi-stage apply on first run because several `count` / `for_each` expressions depend on resource-derived values that Terraform can't plan when they're `(known after apply)`. Prod hit the same pattern on 2026-05-17. Fall back to this four-stage sequence — note that `module.observability` is **not** targeted as a whole module, because the alarms inside it have `count = var.alb_arn_suffix == null ? 0 : 1` which can't plan until the ALB exists; target the non-alarm subresources explicitly instead and let the alarms land in stage 4.
+The test composition needed a multi-stage apply on first run because several `count` / `for_each` expressions depend on resource-derived values that Terraform can't plan when they're `(known after apply)`. Prod hit the same pattern on 2026-05-17. Fall back to this four-stage sequence — note that `module.observability` is **not** targeted as a whole module, because the alarms inside it have `count = var.alb_arn_suffix == null ? 0 : 1` which can't plan until the ALB exists; target the non-alarm subresources explicitly instead and let the alarms land in stage 4. Add `-var allow_bootstrap_image=true` to every apply in this first-stand-up sequence.
 
 ```bash
 terraform apply -target=module.cognito \
@@ -214,7 +218,7 @@ are **rebuilt on purpose** so prod `VITE_*` values (`VITE_API_BASE_URL=https://a
 `VITE_APP_ENV=prod`, `VITE_APP_VERSION=<tag>`) are baked in; the test bundles
 point at `api.arwaud.com` and cannot be reused.
 
-1. **Cut the tag from green master.** `pnpm release` runs `scripts/release/tag.sh`, which refuses to tag unless local master is up to date with origin/master, the working tree is clean, and HEAD isn't already tagged. It creates the annotated tag locally and prints the `git push origin <tag>` command — pushing is a separate operator step because that's what triggers the deploy.
+1. **Cut the tag from green master.** `pnpm release` runs `scripts/release/tag.sh`, which refuses to tag unless local master is up to date with origin/master, the working tree is clean, and HEAD isn't already tagged. It creates the annotated tag locally and prints the `git push origin <tag>` command — pushing is a separate operator step because that's what triggers the deploy. After `release-prod.yml` is green, run `pnpm tf:sync-prod-digests` before any local apply so gitignored `terraform.tfvars` tracks the new API digest (SFTP stays on the running relay pin until you rebuild that image).
 2. **Tag push fires `release-prod.yml`.** GitHub pauses the job at the reviewer gate. Approve.
 3. **The workflow promotes the test image by digest** — `aws ecr describe-images --repository-name quiver-api-test` finds the image whose tag matches `sha-<tag-commit>-*`, captures its digest, then `docker pull` / `docker tag` / `docker push` re-tags it as `vYYYY.MM.DD.N` in `quiver-api-prod`. No rebuild.
 4. **Build SPA (prod-pinned)** — `pnpm --filter @quiver/web build` with `VITE_API_BASE_URL=https://api.arrowaud.io`, `VITE_APP_ENV=prod`, and `VITE_APP_VERSION=<tag>` baked in.
@@ -226,6 +230,7 @@ point at `api.arwaud.com` and cannot be reused.
    ```bash
    terraform apply -auto-approve \
      -var "api_image_digest=sha256:<hex>" \
+     -var "sftp_relay_image_digest=sha256:<running-relay-hex>" \
      -var "api_version=vYYYY.MM.DD.N" \
      -var "management_assume_role_arn=arn:aws:iam::183992491952:role/quiver-deploy-management"
    ```

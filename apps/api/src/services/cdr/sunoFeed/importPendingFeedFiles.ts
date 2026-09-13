@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { EHR_SYSTEM_BY_KEY, nightKeyFromDeliveryId, SAGE_BILLING_KINDS } from '@quiver/types'
+import { nightKeyFromDeliveryId, requireSunoEhrSystem, SAGE_BILLING_KINDS } from '@quiver/types'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import type { Org } from '../../../entities/Org'
@@ -37,7 +37,7 @@ import { isChicagoVcpHour } from './chicagoVcpHour'
 import { parentKindFor } from './feedParentKind'
 import { remapBillingIdsForOrg } from './remapBillingIds'
 
-const SUNO_CODE = EHR_SYSTEM_BY_KEY.get('suno')!.code
+const SUNO_CODE = requireSunoEhrSystem().code
 
 const BILLING_KIND_SET = new Set<string>(SAGE_BILLING_KINDS)
 

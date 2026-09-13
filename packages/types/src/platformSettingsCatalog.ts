@@ -78,7 +78,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     field: 'autoSyncIntervalMinutes',
     label: 'Auto-sync interval (minutes)',
     helpText:
-      'Default interval between scheduled incremental harvests for orgs that enable auto-sync. Orgs may override per connection.',
+      'Default interval between scheduled incremental harvests for orgs that enable auto-sync. Cannot be faster than the 30-minute EventBridge Scheduler tick. Orgs may override per connection with the same 30-minute floor.',
     valueKind: 'number',
     defaultValue: 240,
     envVar: 'SUNO_AUTO_SYNC_INTERVAL_MINUTES',

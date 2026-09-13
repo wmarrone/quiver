@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm'
 import {
-  EHR_SYSTEM_BY_KEY,
   nightKeyFromDeliveryId,
+  requireSunoEhrSystem,
   SUNO_FEED_KINDS,
   type OrgEhrPipelineFile,
   type OrgEhrPipelineFileWait,
@@ -14,7 +14,7 @@ import { parentFileWait } from '../ingestGraph'
 import { parentKindFor } from './feedParentKind'
 import { importStatusToSynthetic } from './importStatusMap'
 
-const SUNO_CODE = EHR_SYSTEM_BY_KEY.get('suno')!.code
+const SUNO_CODE = requireSunoEhrSystem().code
 const FEED_KIND_SET = new Set<string>(SUNO_FEED_KINDS)
 
 export type LatestInboundFileRow = {

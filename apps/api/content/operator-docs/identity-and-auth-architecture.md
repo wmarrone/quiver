@@ -722,7 +722,7 @@ Any other state (`unverified`, `verifying`, `verified`, `provisioning`, `deprovi
 | -------------------------- | --------------------------------------------------- | ------------------------------- |
 | Controller in HTTP context | `req.audit.log(event, principal)`                   | Most actions on `/api/*`        |
 | Pre-login / non-HTTP code  | `recordAuditEvent({ dataSource, request? }, event)` | Login failures, callback errors |
-| Standalone (jobs)          | `appendAuditEvent(dataSource, eventWithIp)`         | Maintenance scripts             |
+| Standalone (jobs)          | `appendAuditEvent(dataSource, eventWithIp)`         | Maintenance scripts; scheduled CDR harvest (`actor_user_id` null) |
 
 [recordAuditEvent](../apps/api/src/services/audit/recordAuditEvent.ts) is the recommended entry point: it prefers a bound writer, then falls back to `req.audit`, then to building a row directly from the request, then finally to `appendAuditEvent` if there is neither request nor writer (in which case `ipAddress` must be provided explicitly).
 

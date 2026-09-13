@@ -37,6 +37,11 @@ export const CDR_AUDIT_ACTIONS = {
     start: 'cdr_ingestion_run.start',
     finish: 'cdr_ingestion_run.finish',
   },
+  /** Unattended EventBridge tick — not an ingestion-run row (skips have none). */
+  scheduledHarvest: {
+    tickStart: 'cdr_scheduled_harvest.tick_start',
+    orgTerminal: 'cdr_scheduled_harvest.org_terminal',
+  },
   sourceCapture: {
     archive: 'cdr_source_capture.archive',
   },

@@ -11,7 +11,7 @@ HIPAA-aligned passive SFTP file relay: **SFTPGo on Fargate** behind an internet-
 - ECS service on an **existing** cluster (typically the API cluster)
 - Dedicated task + execution IAM roles (S3, KMS, config secret read)
 
-Per-user S3 prefix isolation is enforced in **SFTPGo config**, not IAM — the task role can access the whole relay bucket.
+Partner isolation is still SFTP `key_prefix` (Suno inbound vs Sage outbound). The task role is also prefix-scoped: List/Get/Put/Delete only on `partners/suno/inbound/` and `partners/sage/outbound/`. It must not List, Get, Put, or Delete `cdr/suno/split/` or `cdr/suno/archive/`. A new partner home needs both a loaddata user **and** an IAM prefix grant in `iam.tf`.
 
 ## Inputs (highlights)
 

@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 import { In, IsNull, MoreThanOrEqual } from 'typeorm'
 import type { DataSource } from 'typeorm'
 import {
-  EHR_SYSTEM_BY_KEY,
   SAGE_BILLING_KINDS,
   inboundListSince,
   isSageBillingKind,
   nightKeyFromDeliveryId,
+  requireSunoEhrSystem,
   type SageBillingKind,
 } from '@quiver/types'
 import { CdrInboundDrop } from '../../../entities/CdrInboundDrop'
@@ -15,11 +15,7 @@ import { SageExportAllowlistEntry } from '../../../entities/SageExportAllowlistE
 import { SageExportPublish } from '../../../entities/SageExportPublish'
 import { publishableForOrg } from './sageExportAllowlistService'
 
-const sunoEhr = EHR_SYSTEM_BY_KEY.get('suno')
-if (sunoEhr == null) {
-  throw new Error('EHR catalog is missing suno; cannot resolve Sage publish inclusion')
-}
-const SUNO_EHR_CODE = sunoEhr.code
+const SUNO_EHR_CODE = requireSunoEhrSystem().code
 
 export type IncludedSlice = {
   sunoPracticeId: string

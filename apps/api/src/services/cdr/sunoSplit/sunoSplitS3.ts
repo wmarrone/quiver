@@ -53,6 +53,7 @@ export function createSunoSplitS3Store(opts: {
           if (obj.Key == null) continue
           if (!isSunoInboundKey(obj.Key)) continue
           // R0.5: Head the current version rather than ListObjectVersions.
+          // Live inbox only (failed/parked/incomplete + tonight), not 90-day history.
           const head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: obj.Key }))
           const versionId = head.VersionId
           if (versionId == null || versionId.length === 0) {
