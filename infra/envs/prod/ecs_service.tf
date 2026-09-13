@@ -130,4 +130,6 @@ module "ecs_service" {
     DB_PASSWORD = "${module.secrets.db_credentials_arn}:password::"
     DB_NAME     = "${module.secrets.db_credentials_arn}:dbname::"
   }
+
+  depends_on = [terraform_data.require_prod_image_digests]
 }

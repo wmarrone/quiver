@@ -78,6 +78,12 @@ terraform apply \
   -var "sftp_relay_image_digest=${DIGEST}"
 ```
 
+Image-consuming modules depend on the digest-pin check, so that targeted apply still requires `api_image_digest` in gitignored `terraform.tfvars` (or `-var allow_bootstrap_image=true` on first stand-up of an empty account). Then run `pnpm tf:sync-prod-digests` (or write both pins into `infra/envs/prod/terraform.tfvars` by hand). A later untargeted apply without both pins falls back to `:bootstrap` and replaces the live services — API, harvest, splitter, Sage publisher, VCP, and SFTP.
+
+`release-prod.yml` does not deploy a new relay image. It does pass the *running* SFTP digest into apply so a tagged API release cannot retag the relay. Leave the SFTP pin until you rebuild the wrapper image.
+
+If the relay is already on `:bootstrap`, `pnpm tf:sync-prod-digests` will refuse to write pins. Recover with the targeted apply above (digest from `aws ecr describe-images`), then sync.
+
 On **first bootstrap**, use a full apply (drop `-target`) if Route53 or other dependencies are missing. Targeted apply is fine for image-only updates after the stack exists.
 
 Staged apply may be needed on first run if the ECS service starts before the secrets exist — bucket, ECR, secret shells, and NLB can land first; populate both secrets before expecting a healthy service.
@@ -215,11 +221,12 @@ Most vendor SFTP schedulers accept hostname, port, username, and password withou
 
 ## Adding another SFTP user (same bucket, different prefix)
 
-1. Edit the loaddata JSON — add a user with a distinct `filesystem.s3config.key_prefix` (e.g. `partners/acme/inbound/`) and a generated `password`.
-2. `put-secret-value` → force ECS redeploy.
-3. Share hostname + username + password with the partner.
+1. Add the prefix to the SFTPGo task role (`ListPartnerHomes` `s3:prefix` values and `ObjectAccessPartnerHomes` object ARNs). Apply prod Terraform with both image digest pins set. A home outside those grants is AccessDenied.
+2. Edit the loaddata JSON — add a user with that same `filesystem.s3config.key_prefix` (e.g. `partners/acme/inbound/`) and a generated `password`.
+3. `put-secret-value` → force ECS redeploy.
+4. Share hostname + username + password with the partner.
 
-No NLB/DNS/cost change. See module README extensibility notes.
+No NLB/DNS/cost change. Loaddata alone is not enough after the role is prefix-scoped.
 
 ## Password rotation
 
@@ -273,6 +280,7 @@ S3 EventBridge notifications are enabled on the whole relay bucket. The **subscr
 | Task role | Dedicated (`quiver-prod-suno-split-task`) — inbound `GetObject` / `GetObjectVersion`, inbound `DeleteObject` / `DeleteObjectVersion`, split and archive `PutObject`, central CMK `Decrypt` / `GenerateDataKey` with `kms:ViaService=s3.us-east-2.amazonaws.com` only |
 | API task role | `ListBucket` + `GetBucketLocation` on the relay bucket, conditioned on `partners/suno/inbound/` only. Must **not** gain inbound Get, and must **not** Get split or archive |
 | Harvest task role | Dedicated `quiver-<env>-cdr-harvest-task`. `GetObject` on `cdr/suno/split/*` and `GetObject` / `GetObjectVersion` on `cdr/suno/archive/*`. No inbound List or Get. App-fields KMS for EHR tokens. Apply the env that creates this role before `infra/security-audit` names it on the app-fields key |
+| SFTPGo task role | `quiver-<env>-sftp-task`. `ListBucket` conditioned on `partners/suno/inbound/` and `partners/sage/outbound/`. Object Get/Put/Delete only on those two prefixes. Must **not** List, Get, Put, or Delete split or archive. Central CMK `Decrypt` / `GenerateDataKey` with `kms:ViaService=s3.us-east-2.amazonaws.com` |
 | Scheduler group | Dedicated `quiver-prod-suno-split` (Sage publisher has `quiver-prod-sage-publish`). Harvest and VCP stay on `default`. Scheduler assume `aws:SourceArn` **must** be a schedule **group** ARN — AWS rejects a per-schedule ARN and the task never starts |
 | Trigger trust | Events role: `aws:SourceAccount` + `ArnLike` on the inbound-created rule only. Scheduler roles: `aws:SourceAccount` + `ArnLike` on that job’s schedule group |
 | Trigger alarms | `AWS/Events` `FailedInvocations` on the inbound-created rule; `AWS/Scheduler` `TargetErrorCount` on each dedicated group (log-based job alarms stay green if trust is too narrow and the task never starts) |
@@ -284,7 +292,7 @@ S3 EventBridge notifications are enabled on the whole relay bucket. The **subscr
 
 **Sage pickup (Phase 2c — Live).** Outbound is the accountant folder. Only the Sage publisher Puts there, and only practices on the Sage-export allowlist, merged per kind. Arrow-owned is not automatic inclusion. Archive and split stay off the Sage SFTP user’s prefix. Identification and fail-closed rules live on the architecture page; do not copy the full vendor dump to Sage. Pickup is a set per night — a `sale_report` may land minutes before `line_item_report`. Operators edit the allowlist on `/admin/suno-inbound`. Local: `pnpm --filter @quiver/api sage-publish:run` with the same `FILE_RELAY_*` as the splitter.
 
-The SFTPGo task role can still `Get` / `Put` / `Delete` the whole relay bucket. Partner isolation is `key_prefix` on the SFTP user (Suno inbound vs Sage outbound), not IAM. Split and archive PHI live under `cdr/suno/split/` and `cdr/suno/archive/`. Practice slices also transit the splitter task’s ephemeral disk (AWS-managed Fargate key, not the central CMK) — that is a security-review checklist item. Confirm live loaddata homes before apply. Revisit prefix-scoping that IAM after a month of real drops — do not tighten it in this pass.
+The SFTPGo task role Lists and Gets/Puts/Deletes only partner homes: `partners/suno/inbound/` and `partners/sage/outbound/`. It must **not** List, Get, Put, or Delete `cdr/suno/split/` or `cdr/suno/archive/`. Partner isolation remains `key_prefix` on the SFTP user (Suno inbound vs Sage outbound). Split and archive PHI stay off this role. Practice slices also transit the splitter task’s ephemeral disk (AWS-managed Fargate key, not the central CMK) — that is a security-review checklist item. Confirm live loaddata homes before apply; a home outside those two prefixes will fail after the IAM change.
 
 The CloudWatch alarm matches `[suno-split] failed ` (and `count_mismatch`). A drop that stays `incomplete` past the missing-type grace window logs `reason=incomplete_stale` on every catch-up (unbounded — the alarm stays set until the drop is no longer incomplete) so the night is not silent. Terminal failures (`unknown_kind`, `kind_disagreement`, `record_too_large`) skip later catch-ups: delete the `cdr_inbound_drop` row, or have Suno re-upload (new version id), then run `scripts/cd/run-suno-split-task.sh <test|prod> <image-uri>` with `FILE_RELAY_BUCKET` and the dedicated splitter task role. Do not pass `APP_FIELDS_KMS_KEY_ARN`.
 
@@ -304,7 +312,9 @@ Force redeploy after any secret change — config is loaded at task start only.
 When [`infra/containers/sftp-relay/`](../infra/containers/sftp-relay/) changes:
 
 1. Build and push with a **new immutable tag** (see §1).
-2. `terraform apply -target=module.sftp_relay -var "sftp_relay_image_digest=${DIGEST}"` with `AWS_PROFILE=aa-management`.
-3. ECS rolls automatically when the task definition changes; confirm with `aws ecs wait services-stable`.
+2. Confirm gitignored `terraform.tfvars` already has `api_image_digest` (`pnpm tf:sync-prod-digests` if a tagged API release landed since the last local apply).
+3. `terraform apply -target=module.sftp_relay -var "sftp_relay_image_digest=${DIGEST}"` with `AWS_PROFILE=aa-management`.
+4. ECS rolls automatically when the task definition changes; confirm with `aws ecs wait services-stable`.
+5. `pnpm tf:sync-prod-digests` so gitignored `terraform.tfvars` keeps the new relay pin (and the current API digest).
 
-No GitHub Actions workflow — prod image deploys stay outside the calver `release-prod.yml` path by design.
+No GitHub Actions workflow deploys a new relay image — prod image deploys stay outside the calver `release-prod.yml` path by design. Tagged API releases still pass the running SFTP digest so apply cannot fall back to `:bootstrap`.
