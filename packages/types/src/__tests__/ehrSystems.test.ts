@@ -3,8 +3,16 @@ import {
   MISSING_ORG_NAME,
   formatEhrBindingLabel,
   formatOrgNameWithEhrBinding,
+  requireSunoEhrSystem,
   truncateOrgNameWithEhrBinding,
 } from '../ehrSystems.js'
+
+describe('requireSunoEhrSystem', () => {
+  it('returns suno from the live catalog', () => {
+    expect(requireSunoEhrSystem().key).toBe('suno')
+    expect(requireSunoEhrSystem().code).toBe(1)
+  })
+})
 
 describe('formatEhrBindingLabel', () => {
   it('returns vendor and practice id when both are set', () => {

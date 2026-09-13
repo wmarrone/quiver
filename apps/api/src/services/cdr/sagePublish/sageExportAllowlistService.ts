@@ -1,7 +1,7 @@
 import { IsNull } from 'typeorm'
 import type { DataSource } from 'typeorm'
 import {
-  EHR_SYSTEM_BY_KEY,
+  requireSunoEhrSystem,
   type SageExportAllowlistEntry as SageExportAllowlistEntryDto,
   type SageExportAllowlistResponse,
   type SageExportPublishListResponse,
@@ -10,11 +10,7 @@ import { Org } from '../../../entities/Org'
 import { SageExportAllowlistEntry } from '../../../entities/SageExportAllowlistEntry'
 import { SageExportPublish } from '../../../entities/SageExportPublish'
 
-const sunoEhr = EHR_SYSTEM_BY_KEY.get('suno')
-if (sunoEhr == null) {
-  throw new Error('EHR catalog is missing suno; cannot resolve Sage allowlist publishable flags')
-}
-const SUNO_EHR_CODE = sunoEhr.code
+const SUNO_EHR_CODE = requireSunoEhrSystem().code
 
 export function publishableForOrg(
   org: Pick<Org, 'ehrSystem' | 'ehrPracticeId'>,
@@ -40,6 +36,23 @@ async function sunoPracticeClaimCounts(dataSource: DataSource): Promise<Map<stri
   return counts
 }
 
+export function allowlistEntriesForOrgs(
+  orgs: Array<Pick<Org, 'slug' | 'name' | 'ehrSystem' | 'ehrPracticeId'>>,
+  claims: ReadonlyMap<string, number>,
+): SageExportAllowlistEntryDto[] {
+  const entries: SageExportAllowlistEntryDto[] = orgs.map((org) => {
+    const { ehrPracticeId, publishable } = publishableForOrg(org, claims)
+    return {
+      orgSlug: org.slug,
+      orgName: org.name,
+      ehrPracticeId,
+      publishable,
+    }
+  })
+  entries.sort((a, b) => a.orgSlug.localeCompare(b.orgSlug))
+  return entries
+}
+
 async function toResponse(
   dataSource: DataSource,
   rows: SageExportAllowlistEntry[],
@@ -53,20 +66,13 @@ async function toResponse(
         })
   const orgById = new Map(orgs.map((o) => [o.id, o]))
   const claims = await sunoPracticeClaimCounts(dataSource)
-  const entries: SageExportAllowlistEntryDto[] = []
+  const ordered: Org[] = []
   for (const row of rows) {
     const org = orgById.get(row.orgId)
     if (org == null) continue
-    const { ehrPracticeId, publishable } = publishableForOrg(org, claims)
-    entries.push({
-      orgSlug: org.slug,
-      orgName: org.name,
-      ehrPracticeId,
-      publishable,
-    })
+    ordered.push(org)
   }
-  entries.sort((a, b) => a.orgSlug.localeCompare(b.orgSlug))
-  return { entries }
+  return { entries: allowlistEntriesForOrgs(ordered, claims) }
 }
 
 export function createSageExportAllowlistService(dataSource: DataSource) {
@@ -129,7 +135,8 @@ export function createSageExportAllowlistService(dataSource: DataSource) {
         }
       })
 
-      return this.list()
+      const claims = await sunoPracticeClaimCounts(dataSource)
+      return { entries: allowlistEntriesForOrgs(orgs, claims) }
     },
 
     async listPublishes(limit = 40): Promise<SageExportPublishListResponse> {
