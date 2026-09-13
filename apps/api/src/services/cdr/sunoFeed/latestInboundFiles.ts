@@ -9,6 +9,7 @@ import {
   type SunoFeedKind,
 } from '@quiver/types'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
+import { shouldSkipSaleItemHarvest } from '../billingRemapGate'
 import { parentFileWait } from '../ingestGraph'
 import { parentKindFor } from './feedParentKind'
 import { importStatusToSynthetic } from './importStatusMap'
@@ -73,11 +74,32 @@ export async function listLatestInboundFilesByKind(
   return rows
 }
 
+export type PipelineWaitContext = {
+  patientCsvImportedAt?: Date | null
+  billingIdsRemappedAt?: Date | null
+  hasBillingFacts?: boolean
+  importStatus?: string | null
+}
+
 export function pipelineWaitFromLatestRows(
   kind: string,
   nightKey: string | null,
   latestByKind: ReadonlyMap<string, LatestInboundFileRow>,
+  ctx?: PipelineWaitContext,
 ): OrgEhrPipelineFileWait | null {
+  if (kind === 'hearing_aid' && ctx != null) {
+    if (ctx.importStatus === 'consumed' || ctx.importStatus === 'gap') return null
+    if (ctx.patientCsvImportedAt == null) return 'patient_gate_closed'
+    if (
+      shouldSkipSaleItemHarvest({
+        billingIdsRemappedAt: ctx.billingIdsRemappedAt,
+        hasBillingFacts: ctx.hasBillingFacts === true,
+      })
+    ) {
+      return 'billing_remap_pending'
+    }
+    return null
+  }
   const parentKind = parentKindFor(kind)
   if (parentKind == null || nightKey == null) return null
   const parent = latestByKind.get(parentKind)
@@ -89,6 +111,7 @@ export function pipelineWaitFromLatestRows(
 function toPipelineFile(
   row: LatestInboundFileRow,
   latestByKind: ReadonlyMap<string, LatestInboundFileRow>,
+  ctx: PipelineWaitContext,
 ): OrgEhrPipelineFile {
   const { file, nightKey } = row
   return {
@@ -104,13 +127,17 @@ function toPipelineFile(
     minSourceUpdatedAt: file.minSourceUpdatedAt?.toISOString() ?? null,
     maxSourceUpdatedAt: file.maxSourceUpdatedAt?.toISOString() ?? null,
     importedAt: file.importedAt?.toISOString() ?? null,
-    wait: pipelineWaitFromLatestRows(file.kind, nightKey, latestByKind),
+    wait: pipelineWaitFromLatestRows(file.kind, nightKey, latestByKind, {
+      ...ctx,
+      importStatus: file.importStatus,
+    }),
   }
 }
 
 export async function loadOrgEhrPipeline(
   dataSource: DataSource,
   org: { ehrPracticeId: string | null; ehrSystem: number | null } | undefined,
+  ctx: PipelineWaitContext = {},
 ): Promise<OrgEhrPipelineResponse> {
   if (org == null || org.ehrPracticeId == null || org.ehrSystem !== SUNO_CODE) {
     return { files: [] }
@@ -118,7 +145,7 @@ export async function loadOrgEhrPipeline(
   try {
     const rows = await listLatestInboundFilesByKind(dataSource, org.ehrPracticeId)
     const latestByKind = new Map(rows.map((row) => [row.file.kind, row]))
-    return { files: rows.map((row) => toPipelineFile(row, latestByKind)) }
+    return { files: rows.map((row) => toPipelineFile(row, latestByKind, ctx)) }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'inbound file read failed'
     console.error('[org-ehr-pipeline] inbound file read failed', message)

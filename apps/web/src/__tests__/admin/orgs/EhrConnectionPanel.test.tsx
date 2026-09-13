@@ -386,7 +386,7 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
   })
 
-  it('renders hearing-aid wait copy that facts are not applied yet', async () => {
+  it('renders hearing-aid wait copy when the patient CSV gate is closed', async () => {
     connectionPayload = connection({
       pipeline: {
         files: [
@@ -403,17 +403,19 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
             minSourceUpdatedAt: null,
             maxSourceUpdatedAt: null,
             importedAt: null,
-            wait: null,
+            wait: 'patient_gate_closed',
           },
         ],
       },
     })
     renderWithProviders(<EhrConnectionPanel org={org} />)
     await waitFor(() => {
-      expect(screen.getByText(/hearing-aid facts are not applied yet/i)).toBeInTheDocument()
+      expect(
+        screen.getByText(/patient csv gate is closed — hearing-aid file not applied yet/i),
+      ).toBeInTheDocument()
     })
     expect(screen.getByText('fileha0012345678901234')).toBeInTheDocument()
-    expect(screen.getByText(/phase 5b/i)).toBeInTheDocument()
+    expect(screen.queryByText(/phase 5b/i)).not.toBeInTheDocument()
     expect(screen.getByText('hearing_aid')).toBeInTheDocument()
   })
 

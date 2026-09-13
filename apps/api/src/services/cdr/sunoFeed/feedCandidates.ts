@@ -89,7 +89,7 @@ export function isDispatchKind(kind: SunoFeedKind | string): kind is FeedDispatc
   return (FEED_DISPATCH_KINDS as readonly string[]).includes(kind)
 }
 
-/** Parent drop + file must both be `ok`; hearing_aid never dispatches. */
+/** Parent drop + file must both be `ok`. */
 export function isFeedImportCandidateRow(input: {
   kind: string
   fileStatus: string

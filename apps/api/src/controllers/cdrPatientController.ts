@@ -476,6 +476,8 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const qb = dataSource
         .getRepository(CdrPatientDevice)
         .createQueryBuilder('device')
+        .leftJoinAndSelect('device.invoice', 'invoice')
+        .leftJoinAndSelect('device.lineItem', 'lineItem')
         .where('device.orgId = :orgId', { orgId: p.effectiveOrgId })
         .andWhere('device.patientId = :patientId', { patientId: patient.id })
 
@@ -503,6 +505,19 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const items = devices.map((device) => {
         const deviceCapture =
           device.sourceCaptureId != null ? (captureById.get(device.sourceCaptureId) ?? null) : null
+        const latestCapture =
+          deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null
+        const observedAt = device.observedAt != null ? device.observedAt.toISOString() : null
+        if (!canPhi) {
+          return {
+            slug: device.slug,
+            ear: device.ear,
+            typeCode: device.typeCode,
+            subtypeCode: device.subtypeCode,
+            observedAt,
+            latestCapture,
+          }
+        }
         return {
           slug: device.slug,
           model: device.model,
@@ -510,8 +525,14 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           ear: device.ear,
           typeCode: device.typeCode,
           subtypeCode: device.subtypeCode,
-          observedAt: device.observedAt != null ? device.observedAt.toISOString() : null,
-          latestCapture: deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null,
+          observedAt,
+          hasSale: device.hasSale,
+          isInUse: device.isInUse,
+          isActive: device.isActive,
+          discardedAt: device.discardedAt != null ? device.discardedAt.toISOString() : null,
+          invoiceSlug: device.invoice?.slug ?? null,
+          lineItemSlug: device.lineItem?.slug ?? null,
+          latestCapture,
         }
       })
 

@@ -101,6 +101,25 @@ export function shouldAgeBillingWindowFromNightKey(opts: {
   return opts.billingIdsRemappedAt != null && opts.importStatus != null
 }
 
+/**
+ * Hearing-aid files must not age from the night key. Sep 4 backfill sat with
+ * `import_status` null; the first persist writes `importing`, and a later tick
+ * would otherwise age from 2026-09-04 and `gap` leftover unique columns.
+ * Accepted cost (R0): a night that stays `importing` because sale/line FKs
+ * never resolve never becomes `gap`; `canConsumeWindow` still sees that
+ * pending window; after the remap stamp the file still counts toward the full
+ * lease. Overlay on later nights still applies. Visible on the pipeline card
+ * (`importing` + deferred count) — not silent. Revisit when an HA file blocks
+ * later consume past the next remap window, or when aging can start from
+ * first persist (not the night key). `importStatus` is unused — kept so
+ * callers pass the file row the same way as billing.
+ */
+export function shouldAgeHearingAidWindowFromNightKey(_opts: {
+  importStatus: string | null | undefined
+}): boolean {
+  return false
+}
+
 export function feedThreeCountOk(opts: {
   rowCount: number
   applied: number

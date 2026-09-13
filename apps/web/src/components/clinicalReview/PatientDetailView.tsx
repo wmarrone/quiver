@@ -79,7 +79,11 @@ export function PatientDetailView({
         paymentsListPath={paymentsListPath}
         invoicesBasePath={invoicesListPath.replace(/\/invoices\/?$/, '/invoices')}
       />
-      <DevicesCard key={`${patientSlug}-devices`} patientSlug={patientSlug} />
+      <DevicesCard
+        key={`${patientSlug}-devices`}
+        patientSlug={patientSlug}
+        invoicesListPath={invoicesListPath}
+      />
       {data != null ? (
         <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
       ) : (

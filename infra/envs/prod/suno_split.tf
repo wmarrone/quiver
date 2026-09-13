@@ -1,10 +1,10 @@
-# Phase 2 Suno landing-zone splitter.
+# Phase 2 Suno landing-zone splitter. Live as of v2026.09.10.1.
 # Trigger trust is bound (Events + Scheduler SourceAccount / group SourceArn).
-# Prod apply is still a human gate: inbound prefix rule, dedicated task
-# role (not the API or harvest role), central CMK Decrypt/GenerateDataKey
-# only with kms:ViaService=s3.<region>, practice folders written before any
-# org is bound, and practice slices containing PHI transit the task's
-# ephemeral disk (AWS-managed Fargate key, not the central CMK).
+# Dedicated task role (not the API or harvest role). Central CMK
+# Decrypt/GenerateDataKey only with kms:ViaService=s3.<region>. Practice
+# folders are written before any org is bound, and practice slices containing
+# PHI transit the task's ephemeral disk (AWS-managed Fargate key, not the
+# central CMK).
 
 data "aws_iam_policy_document" "suno_split_task_assume" {
   statement {

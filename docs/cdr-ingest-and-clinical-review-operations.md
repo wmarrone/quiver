@@ -87,8 +87,12 @@ The lists default to **active** rows. Harvest still stores inactive rows so hist
 A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on the **Practice file pipeline** card:
 
 - `wait: parent_not_consumed` — the same-night parent file is still pending. Not “this file has deferred rows.”
+- `wait: patient_gate_closed` — the patient CSV gate is closed, so tonight’s hearing-aid file is not applied yet.
+- `wait: billing_remap_pending` — billing identity remap is still running, so the hearing-aid file is not applied yet.
 - `deferredRowCount` — rows inside this file left behind a hard edge; the file may stay `importing`.
 - `rowErrorCount` — row fate, not a file state named `error`.
+
+Hearing-aid unique columns (sale link, in-use, active, discarded) apply from the nightly `hearing_aid` file once the gate is open and remap is not in flight. Serial, model, and ear still come from **Refresh API data** (`/v1/devices/`). The Clinical Review **Devices** card shows those columns; invoice navigation reuses the existing invoice detail page. A consumed hearing-aid file is not “Phase 5b not applied.”
 
 Empty pipeline files with no `pipeline.error` means waiting on tonight’s drop. If `pipeline.error` is set, the inbound read failed — do not treat that as an empty night.
 

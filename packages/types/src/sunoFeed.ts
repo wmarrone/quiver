@@ -85,6 +85,14 @@ export const SUNO_CSV_ONLY_FEED_CAPTURE_KINDS = [
 
 export type SunoCsvOnlyFeedCaptureKind = (typeof SUNO_CSV_ONLY_FEED_CAPTURE_KINDS)[number]
 
+/**
+ * Hearing-aid unique-column overlay. Not dual-write (not in SUNO_FEED_CAPTURE_KINDS)
+ * and not a billing CSV-only create (not in SUNO_CSV_ONLY_FEED_CAPTURE_KINDS).
+ */
+export const SUNO_HEARING_AID_FEED_CAPTURE_KIND = 'hearing_aid_feed' as const
+
+export type SunoHearingAidFeedCaptureKind = typeof SUNO_HEARING_AID_FEED_CAPTURE_KIND
+
 export const SUNO_INBOUND_DROP_STATUSES = ['ok', 'parked', 'failed'] as const
 export type SunoInboundDropStatus = (typeof SUNO_INBOUND_DROP_STATUSES)[number]
 
