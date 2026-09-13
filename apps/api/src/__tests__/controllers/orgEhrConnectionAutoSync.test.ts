@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import type * as SunoAdapterModule from '../../cdr/adapters/suno'
 import { createOrgEhrConnectionController } from '../../controllers/orgEhrConnectionController'
+import { CdrInboundFile } from '../../entities/CdrInboundFile'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
@@ -115,6 +116,8 @@ function baseConnection(overrides: Partial<OrgEhrConnection> = {}): OrgEhrConnec
     autoSyncPausedAt: null,
     autoSyncPauseReason: null,
     pendingFullResyncAt: null,
+    pendingFileImportAt: null,
+    patientCsvImportedAt: null,
     ...overrides,
   })
 }
@@ -129,17 +132,46 @@ function practiceOrg() {
   }
 }
 
+function inboundFileQb(files: unknown[] = []) {
+  const qb = {
+    select: vi.fn().mockReturnThis(),
+    addSelect: vi.fn().mockReturnThis(),
+    innerJoin: vi.fn().mockReturnThis(),
+    innerJoinAndSelect: vi.fn().mockReturnThis(),
+    where: vi.fn().mockReturnThis(),
+    andWhere: vi.fn().mockReturnThis(),
+    groupBy: vi.fn().mockReturnThis(),
+    setParameters: vi.fn().mockReturnThis(),
+    getQuery: vi.fn().mockReturnValue('SELECT 1'),
+    getMany: vi.fn().mockResolvedValue(files),
+  }
+  return qb
+}
+
 function buildDs(opts: {
   connection: OrgEhrConnection | null
   save?: ReturnType<typeof vi.fn>
   update?: ReturnType<typeof vi.fn>
+  inboundFiles?: unknown[]
+  inboundThrow?: Error
+  org?: {
+    id: number
+    slug: string
+    type: number
+    ehrSystem: number
+    ehrPracticeId: string | null
+  }
 }): DataSource {
   const save = opts.save ?? vi.fn(async (row: OrgEhrConnection) => row)
   const update = opts.update ?? vi.fn(async () => ({ affected: 1 }))
+  const inboundQb = inboundFileQb(opts.inboundFiles)
+  if (opts.inboundThrow != null) {
+    inboundQb.getMany.mockRejectedValue(opts.inboundThrow)
+  }
   return {
     getRepository: (entity: unknown) => {
       if (entity === Org) {
-        return { findOne: vi.fn().mockResolvedValue(practiceOrg()) }
+        return { findOne: vi.fn().mockResolvedValue(opts.org ?? practiceOrg()) }
       }
       if (entity === OrgEhrConnection) {
         return {
@@ -151,6 +183,9 @@ function buildDs(opts: {
       }
       if (entity === CdrIngestionRun) {
         return { findOne: vi.fn().mockResolvedValue(null), count: vi.fn().mockResolvedValue(0) }
+      }
+      if (entity === CdrInboundFile) {
+        return { createQueryBuilder: () => inboundQb }
       }
       throw new Error(`unexpected ${String(entity)}`)
     },
@@ -459,7 +494,9 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
   it('operator sync returns 409 when org already has a running ingest', async () => {
     runHarvest.mockRejectedValue(new OrgIngestBusyError(2))
     const c = createOrgEhrConnectionController({
-      dataSource: buildDs({ connection: baseConnection() }),
+      dataSource: buildDs({
+        connection: baseConnection({ patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z') }),
+      }),
       encryptedFields: {} as EncryptedFieldService,
       platformSettings: {
         getAutoSyncIntervalMinutes: async () => 240,
@@ -670,5 +707,291 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
       }),
     )
     expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
+  })
+
+  it('Refresh incremental returns 422 when the patient CSV gate is closed', async () => {
+    runHarvest.mockResolvedValue({ runSlug: 'should-not-run' })
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection: baseConnection({ patientCsvImportedAt: null }) }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.sync(makeReq({ body: { mode: 'incremental' } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(422)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Patient CSV has not been imported yet. Use Import pending files now.',
+        status: 422,
+      }),
+    )
+    expect(runHarvest).not.toHaveBeenCalled()
+  })
+
+  it('break-glass full harvest returns 202 while the gate is closed', async () => {
+    runHarvest.mockResolvedValue({ runSlug: 'fullslug123456789012345' })
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection: baseConnection({ patientCsvImportedAt: null }) }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.sync(makeReq({ body: { mode: 'full' } }), res, next)
+    expect(runHarvest).toHaveBeenCalledWith(2, 1, { mode: 'full' })
+    expect(res.status).toHaveBeenCalledWith(202)
+  })
+
+  it('Import pending returns 200 when the gate is closed if auto-sync is on', async () => {
+    const connection = baseConnection({ autoSyncEnabled: true, patientCsvImportedAt: null })
+    const update = vi.fn(async () => ({ affected: 1 }))
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({ connection, update }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.patchPendingFileImport(makeReq({ body: { pendingFileImport: true }, audit }), res, next)
+    expect(res.status).not.toHaveBeenCalledWith(400)
+    expect(res.status).not.toHaveBeenCalledWith(422)
+    expect(connection.pendingFileImportAt).toBeInstanceOf(Date)
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'org_ehr_connection.file_import_queued',
+        details: expect.objectContaining({ orgSlug: 'acme' }),
+      }),
+    )
+  })
+
+  it('Import pending queue with auto-sync off, paused, or failed test returns 400', async () => {
+    for (const overrides of [
+      { autoSyncEnabled: false },
+      { autoSyncEnabled: true, autoSyncPausedAt: new Date('2026-08-22T00:00:00.000Z') },
+      { autoSyncEnabled: true, lastTestStatus: 'failed' as const },
+    ]) {
+      const update = vi.fn()
+      const c = createOrgEhrConnectionController({
+        dataSource: buildDs({ connection: baseConnection(overrides), update }),
+        encryptedFields: {} as EncryptedFieldService,
+        platformSettings: {
+          getAutoSyncIntervalMinutes: async () => 240,
+        } as PlatformSettingsService,
+      })
+      const res = makeRes()
+      await c.patchPendingFileImport(makeReq({ body: { pendingFileImport: true } }), res, next)
+      expect(res.status).toHaveBeenCalledWith(400)
+      expect(update).not.toHaveBeenCalled()
+    }
+  })
+
+  it('GET serializes pipeline slugs and night-keyed wait without splitS3Key or names', async () => {
+    const appointment = {
+      slug: 'fileappt00123456789012',
+      kind: 'appointment',
+      status: 'ok',
+      importStatus: null,
+      rowCount: 3,
+      appliedRowCount: null,
+      deferredRowCount: 1,
+      rowErrorCount: 0,
+      minSourceUpdatedAt: null,
+      maxSourceUpdatedAt: null,
+      importedAt: null,
+      createdAt: new Date('2026-09-15T07:00:00.000Z'),
+      id: 2,
+      splitS3Key: 'cdr/suno/split/secret.csv',
+      drop: { status: 'ok', deliveryId: '2026_09_15_02_00_00' },
+    }
+    const hearingAid = {
+      slug: 'fileha0012345678901234',
+      kind: 'hearing_aid',
+      status: 'ok',
+      importStatus: null,
+      rowCount: 2,
+      appliedRowCount: null,
+      deferredRowCount: null,
+      rowErrorCount: null,
+      minSourceUpdatedAt: null,
+      maxSourceUpdatedAt: null,
+      importedAt: null,
+      createdAt: new Date('2026-09-15T07:30:00.000Z'),
+      id: 3,
+      splitS3Key: 'cdr/suno/split/ha.csv',
+      drop: { status: 'ok', deliveryId: '2026_09_15_02_00_00' },
+    }
+    const patient = {
+      slug: 'filepat001234567890123',
+      kind: 'patient',
+      status: 'ok',
+      importStatus: null,
+      rowCount: 10,
+      appliedRowCount: null,
+      deferredRowCount: null,
+      rowErrorCount: null,
+      minSourceUpdatedAt: null,
+      maxSourceUpdatedAt: null,
+      importedAt: null,
+      createdAt: new Date('2026-09-15T06:00:00.000Z'),
+      id: 1,
+      splitS3Key: 'cdr/suno/split/patient.csv',
+      drop: { status: 'ok', deliveryId: '2026_09_15_02_00_00' },
+    }
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection(),
+        inboundFiles: [appointment, hearingAid, patient],
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.get(makeReq({}), res, next)
+    const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0]![0] as {
+      pipeline: { files: Array<Record<string, unknown>> }
+    }
+    expect(payload.pipeline.files.map((f) => f.slug)).toEqual([
+      'filepat001234567890123',
+      'fileappt00123456789012',
+      'fileha0012345678901234',
+    ])
+    const appt = payload.pipeline.files.find((f) => f.kind === 'appointment')
+    expect(appt?.wait).toBe('parent_not_consumed')
+    expect(appt).not.toHaveProperty('splitS3Key')
+    expect(payload.pipeline.files.find((f) => f.kind === 'hearing_aid')?.wait).toBeNull()
+    expect(JSON.stringify(payload)).not.toMatch(/Jane|Doe|splitS3Key/)
+  })
+
+  it('pipeline wait is null when the same-night parent is not the latest of its kind', async () => {
+    const appointment = {
+      slug: 'fileappttonight',
+      kind: 'appointment',
+      status: 'ok',
+      importStatus: null,
+      rowCount: 1,
+      appliedRowCount: null,
+      deferredRowCount: null,
+      rowErrorCount: null,
+      minSourceUpdatedAt: null,
+      maxSourceUpdatedAt: null,
+      importedAt: null,
+      createdAt: new Date('2026-09-15T07:00:00.000Z'),
+      id: 2,
+      drop: { status: 'ok', deliveryId: '2026_09_15_02_00_00' },
+    }
+    const lastWeekPatient = {
+      slug: 'filepatlastweek',
+      kind: 'patient',
+      status: 'ok',
+      importStatus: 'consumed',
+      rowCount: 10,
+      appliedRowCount: 10,
+      deferredRowCount: 0,
+      rowErrorCount: 0,
+      minSourceUpdatedAt: null,
+      maxSourceUpdatedAt: null,
+      importedAt: new Date('2026-09-08T08:00:00.000Z'),
+      createdAt: new Date('2026-09-08T07:00:00.000Z'),
+      id: 1,
+      drop: { status: 'ok', deliveryId: '2026_09_08_02_00_00' },
+    }
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection(),
+        inboundFiles: [appointment, lastWeekPatient],
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.get(makeReq({}), res, next)
+    const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0]![0] as {
+      pipeline: { files: Array<{ kind: string; wait: string | null }> }
+    }
+    expect(payload.pipeline.files.find((f) => f.kind === 'appointment')?.wait).toBeNull()
+  })
+
+  it('GET pipeline is empty when the org is unbound', async () => {
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection(),
+        org: { ...practiceOrg(), ehrPracticeId: null },
+        inboundFiles: [
+          {
+            slug: 'fileotherorg',
+            kind: 'patient',
+            status: 'ok',
+            importStatus: null,
+            rowCount: 1,
+            appliedRowCount: null,
+            deferredRowCount: null,
+            rowErrorCount: null,
+            minSourceUpdatedAt: null,
+            maxSourceUpdatedAt: null,
+            importedAt: null,
+            createdAt: new Date(),
+            id: 9,
+            drop: { status: 'ok', deliveryId: '2026_09_15_02_00_00' },
+          },
+        ],
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.get(makeReq({}), res, next)
+    const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0]![0] as {
+      pipeline: { files: unknown[] }
+    }
+    expect(payload.pipeline.files).toEqual([])
+  })
+
+  it('GET still 200s with pipeline.error when the inbound query throws', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection(),
+        inboundThrow: new Error('inbound unavailable'),
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.get(makeReq({}), res, next)
+    expect(res.status).not.toHaveBeenCalledWith(500)
+    const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0]![0] as {
+      pipeline: { files: unknown[]; error?: string }
+    }
+    expect(payload.pipeline.files).toEqual([])
+    expect(payload.pipeline.error).toBe('Could not load practice files')
+    log.mockRestore()
+  })
+
+  it('serialize modules do not import the feed walker', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const latest = readFileSync(
+      join(process.cwd(), 'src/services/cdr/sunoFeed/latestInboundFiles.ts'),
+      'utf8',
+    )
+    const controller = readFileSync(
+      join(process.cwd(), 'src/controllers/orgEhrConnectionController.ts'),
+      'utf8',
+    )
+    expect(latest).not.toContain('importPendingFeedFiles')
+    expect(controller).not.toContain('importPendingFeedFiles')
   })
 })

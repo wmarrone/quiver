@@ -14,6 +14,7 @@ import {
   putBearerTokenSchema,
   patchAutoSyncSchema,
   patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   syncAppointmentsFromSchema,
   syncHarvestSchema,
   CDR_IMPORT_MECHANISM_BY_CODE,
@@ -72,6 +73,7 @@ import {
   staffPatientWarning,
 } from '../services/cdr/ehrConnectionTest'
 import { toAutoSyncResponse } from '../services/cdr/autoSyncSchedule'
+import { loadOrgEhrPipeline } from '../services/cdr/sunoFeed/latestInboundFiles'
 import {
   parseAppointmentRangeFromMoment,
   validateAppointmentRangeFromMoment,
@@ -268,11 +270,16 @@ function extractIncrementalHarvestState(
   return out
 }
 
-function connectionToResponse(
+async function connectionToResponse(
   connection: OrgEhrConnection | null,
   lastRun: CdrIngestionRun | null,
-  opts: { platformAutoSyncIntervalMinutes: number; ingestRunning: boolean },
-): OrgEhrConnectionResponse {
+  opts: {
+    platformAutoSyncIntervalMinutes: number
+    ingestRunning: boolean
+    org?: { ehrPracticeId: string | null; ehrSystem: number | null }
+    dataSource?: DataSource
+  },
+): Promise<OrgEhrConnectionResponse> {
   if (connection == null) {
     return {
       bearerTokenConfigured: false,
@@ -286,6 +293,8 @@ function connectionToResponse(
       autoSync: null,
       ingestRunning: false,
       metadataHydratedAt: null,
+      patientCsvImportedAt: null,
+      pipeline: { files: [] },
     }
   }
 
@@ -342,6 +351,14 @@ function connectionToResponse(
     ingestRunning: opts.ingestRunning,
     metadataHydratedAt:
       connection.metadataHydratedAt != null ? connection.metadataHydratedAt.toISOString() : null,
+    patientCsvImportedAt:
+      connection.patientCsvImportedAt != null
+        ? connection.patientCsvImportedAt.toISOString()
+        : null,
+    pipeline:
+      opts.dataSource != null
+        ? await loadOrgEhrPipeline(opts.dataSource, opts.org)
+        : { files: [] },
   }
 }
 
@@ -350,6 +367,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   put: RequestHandler
   patchAutoSync: RequestHandler
   patchPendingFullResync: RequestHandler
+  patchPendingFileImport: RequestHandler
   remove: RequestHandler
   test: RequestHandler
   hydrateMetadata: RequestHandler
@@ -410,7 +428,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
       const { connection, lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     put: async (req: Request, res: Response) => {
@@ -491,7 +515,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
 
       const { lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     patchAutoSync: async (req: Request, res: Response) => {
@@ -564,7 +594,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         })
       }
 
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     patchPendingFullResync: async (req: Request, res: Response) => {
@@ -642,7 +678,97 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         })
       }
 
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
+    },
+
+    patchPendingFileImport: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const body = parseBody(req.body, patchPendingFileImportSchema)
+      if (!body.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', body.message)
+        return
+      }
+
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+
+      const { connection, lastRun } = await loadConnection(org.id)
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      if (body.value.pendingFileImport) {
+        if (!connection.autoSyncEnabled) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync required',
+            'Queue a file import only when scheduled incremental sync is enabled.',
+          )
+          return
+        }
+        if (connection.autoSyncPausedAt != null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync is paused',
+            'Clear the auto-sync pause before queueing a file import.',
+          )
+          return
+        }
+        if (connection.lastTestStatus !== 'success') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Test connection required',
+            'Queue a file import only after a successful Test connection.',
+          )
+          return
+        }
+      }
+
+      const before = connection.pendingFileImportAt?.toISOString() ?? null
+      connection.pendingFileImportAt = body.value.pendingFileImport ? new Date() : null
+      await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        pendingFileImportAt: connection.pendingFileImportAt,
+      })
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: body.value.pendingFileImport
+            ? CDR_AUDIT_ACTIONS.orgEhrConnection.fileImportQueued
+            : CDR_AUDIT_ACTIONS.orgEhrConnection.fileImportCancelled,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: {
+            orgSlug: org.slug,
+            before,
+            after: connection.pendingFileImportAt?.toISOString() ?? null,
+          },
+        })
+      }
+
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     remove: async (req: Request, res: Response) => {
@@ -866,6 +992,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           return
         }
         const mode = parsed.value.mode ?? 'incremental'
+        if (mode === 'incremental' && !isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+          sendProblem(
+            res,
+            422,
+            PROBLEM_TYPES.validationFailed,
+            'Patient CSV has not been imported yet. Use Import pending files now.',
+          )
+          return
+        }
         const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
           mode,
         })

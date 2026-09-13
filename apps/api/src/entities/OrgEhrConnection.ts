@@ -87,6 +87,14 @@ export class OrgEhrConnection {
   pendingFullResyncAt!: Date | null
 
   /**
+   * When set, the next scheduled harvest for this org is due now so pending
+   * practice files apply. Cleared when listFeedImportCandidates is empty
+   * after a harvest that actually ran. Honor-once if nothing was pending.
+   */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_file_import_at' })
+  pendingFileImportAt!: Date | null
+
+  /**
    * Set when a harvest run finishes iterating METADATA_HARVEST_ORDER
    * (including partial). Not gated on lastSyncStatus === succeeded.
    */

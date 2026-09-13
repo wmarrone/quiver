@@ -62,3 +62,11 @@ export const patchPendingFullResyncSchema = z
   .strict()
 
 export type PatchPendingFullResyncRequest = z.infer<typeof patchPendingFullResyncSchema>
+
+export const patchPendingFileImportSchema = z
+  .object({
+    pendingFileImport: z.boolean(),
+  })
+  .strict()
+
+export type PatchPendingFileImportRequest = z.infer<typeof patchPendingFileImportSchema>

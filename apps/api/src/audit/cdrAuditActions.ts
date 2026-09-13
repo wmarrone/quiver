@@ -12,6 +12,8 @@ export const CDR_AUDIT_ACTIONS = {
     autoSyncUpdated: 'org_ehr_connection.auto_sync_updated',
     fullResyncQueued: 'org_ehr_connection.full_resync_queued',
     fullResyncCancelled: 'org_ehr_connection.full_resync_cancelled',
+    fileImportQueued: 'org_ehr_connection.file_import_queued',
+    fileImportCancelled: 'org_ehr_connection.file_import_cancelled',
   },
   /** Phase 1 — tables in 1745645100001-CdrInitialSchema */
   patient: {

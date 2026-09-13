@@ -7,12 +7,15 @@ export {
   putBearerTokenSchema,
   patchAutoSyncSchema,
   patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   AUTO_SYNC_INTERVAL_MIN_MINUTES,
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
   type PutBearerTokenRequest,
   type PatchAutoSyncRequest,
   type PatchPendingFullResyncRequest,
+  type PatchPendingFileImportRequest,
 } from '../schemas/orgEhrConnections.js'
+import type { SunoFeedKind } from '../sunoFeed.js'
 
 export type OrgEhrObservedPractice = {
   id: string
@@ -86,6 +89,32 @@ export type OrgEhrConnectionAutoSyncResponse = {
   retestRequired: boolean
   /** ISO timestamp when a full resync is queued for the next scheduled harvest. */
   pendingFullResyncAt: string | null
+  /** ISO timestamp when Import pending files now is queued for the next harvest wake. */
+  pendingFileImportAt: string | null
+}
+
+export type OrgEhrPipelineFileWait = 'parent_not_consumed'
+
+export type OrgEhrPipelineFile = {
+  slug: string
+  kind: SunoFeedKind
+  status: string
+  dropStatus: string | null
+  importStatus: string | null
+  rowCount: number
+  appliedRowCount: number | null
+  deferredRowCount: number | null
+  rowErrorCount: number | null
+  minSourceUpdatedAt: string | null
+  maxSourceUpdatedAt: string | null
+  importedAt: string | null
+  wait: OrgEhrPipelineFileWait | null
+}
+
+export type OrgEhrPipelineResponse = {
+  files: OrgEhrPipelineFile[]
+  /** Non-PHI; set when the inbound-file read failed. Empty files with no error is a true empty. */
+  error?: string | null
 }
 
 export type OrgEhrConnectionResponse = {
@@ -113,6 +142,9 @@ export type OrgEhrConnectionResponse = {
   ingestRunning: boolean
   /** ISO timestamp when a metadata harvest last finished its prefix (including partial). */
   metadataHydratedAt: string | null
+  /** ISO timestamp when a feed patient import applied ≥1 patient row. Null = gate closed. */
+  patientCsvImportedAt: string | null
+  pipeline: OrgEhrPipelineResponse
 }
 
 export const syncHarvestSchema = z.object({

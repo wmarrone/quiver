@@ -151,7 +151,7 @@ In the same `location` table the admin UI uses. Harvest creates or reuses a Loca
 Yes — per org, via the optional `user_org_membership.cdr_ehr_user_id` pointer to `cdr_ehr_user`. The link is per-membership (so the same person joining two practices can be linked twice with different vendor identities). If we delete the vendor staff row, the membership pointer is automatically cleared (`ON DELETE SET NULL`) and the Quiver login itself is untouched. On the Users roster, **Invite** on an unmatched EHR staff row creates that link and pre-provisions an `invited` Quiver user when the email is on an active auth domain.
 
 **Why don't invoices appear after sync?**  
-Billing is not part of API harvest. Export **Suno → Reports → Sales → Line Items** (all filters off) from Suno and use **Import billing CSV** under **Data file imports** on the org admin page. The patient must already exist from clinical sync.
+Billing is not part of API harvest. Invoices come from the nightly `sale` file — use **Import pending files now** on the EHR connection when a drop is already here. **Import billing CSV** (Suno Reports → Line Items) stays under **Break-glass UI-report CSVs** on **Data file imports**; after remap it cannot seed invoices. The patient must already exist.
 
 **Can I re-upload the same billing file?**  
 Yes — unchanged invoices dedupe at the capture layer; changed rows re-project; lines removed from an invoice group get `deactivated_at`.
@@ -160,4 +160,4 @@ Yes — unchanged invoices dedupe at the capture layer; changed rows re-project;
 Yes — unchanged invoices dedupe (no duplicate fact rows). Each upload creates a new run; `records_written` reflects only new/changed captures.
 
 **What's missing vs Suno for billing?**  
-Manual export and upload — no automatic billing refresh until partner API harvest ships.
+Intra-day payment and invoice creates wait on tonight’s drop (or break-glass UI-report upload). Watermarked sale-item harvest attaches lines after remap. There is no Partner payments endpoint.
