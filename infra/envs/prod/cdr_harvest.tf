@@ -103,4 +103,6 @@ module "cdr_harvest" {
   schedule_expression = "rate(30 minutes)"
   schedule_timezone   = "America/Chicago"
   enabled             = true
+
+  depends_on = [terraform_data.require_prod_image_digests]
 }

@@ -23,6 +23,11 @@
 # After creating the tag, prints the explicit `git push` command. The script
 # never pushes on your behalf — pushing a tag triggers `release-prod.yml`,
 # which deploys to production. That's not a "fire and forget" action.
+#
+# The API digest is produced later in release-prod.yml, so this script cannot
+# write terraform.tfvars. After that workflow is green, before any local
+# terraform apply in infra/envs/prod:
+#   pnpm tf:sync-prod-digests
 
 set -euo pipefail
 
@@ -130,3 +135,7 @@ echo "$PREFIX message: $ANNOTATION"
 echo
 echo "$PREFIX next step (this triggers the prod deploy):"
 echo "$PREFIX     git push origin $tag"
+echo
+echo "$PREFIX after release-prod.yml is green — before any local terraform apply:"
+echo "$PREFIX     pnpm tf:sync-prod-digests"
+echo "$PREFIX that writes the new API digest into gitignored terraform.tfvars so a later local apply cannot roll the API back."

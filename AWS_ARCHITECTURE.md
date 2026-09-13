@@ -30,3 +30,24 @@
 
 - **HIPAA Stack:** Ohio (`us-east-2`) / Oregon (`us-west-2`).
 - **Standard Stack:** N. Virginia (`us-east-1`) / N. California (`us-west-1`).
+
+## 5. Local prod Terraform and ECS image pins
+
+Prod ECS task definitions must stay digest-pinned. `api_image_digest` and `sftp_relay_image_digest` default to null in Terraform, and a null digest falls back to the `:bootstrap` tag. A local `terraform apply` in `infra/envs/prod` without both pins will register new task definitions on that tag and replace the live services. A null `api_image_digest` retags the API, harvest, Suno splitter, Sage publisher, and VCP. That is not a no-op IAM or Route53 change.
+
+`pnpm release` (`scripts/release/tag.sh`) only creates the calver tag. The API digest exists after `.github/workflows/release-prod.yml` is green. It cannot be written at tag time. After that workflow succeeds, and before any local apply, run `pnpm tf:sync-prod-digests`. That command reads the running `quiver-prod-api` and `quiver-prod-sftp-relay` images and writes both digests into gitignored `infra/envs/prod/terraform.tfvars`.
+
+The SFTP relay image is still deployed only from a laptop (see `docs/sftp-relay-operations.md`). Leave `sftp_relay_image_digest` until you rebuild and push a new relay image, then sync again. `release-prod.yml` passes the *running* SFTP digest into apply so a tagged API release cannot retag the relay to `:bootstrap`.
+
+First stand-up of an empty account is the only time a null digest is allowed: `-var allow_bootstrap_image=true`. Do not pass that flag on a laptop that already has digest-pinned services. The composition fails closed without it (`infra/envs/prod/image_digests.tf`). Image-consuming modules `depends_on` that resource, so `-target=module.sftp_relay` still evaluates the pin.
+
+If a service is already on `:bootstrap`, `pnpm tf:sync-prod-digests` refuses to write pins (it fails closed on a tag-only image). Recover with a targeted apply that passes an explicit digest, then sync:
+
+```bash
+terraform apply \
+  -target=module.sftp_relay \
+  -var "sftp_relay_image_digest=sha256:<hex>"
+# tfvars must already have api_image_digest, or also pass
+# -var allow_bootstrap_image=true while targeting only this module.
+pnpm tf:sync-prod-digests
+```

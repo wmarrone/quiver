@@ -30,20 +30,37 @@ locals {
 }
 
 data "aws_iam_policy_document" "task_inline" {
+  # GetBucketLocation does not send s3:prefix — do not fold it into ListPartnerHomes.
   statement {
-    sid    = "ListRelayBuckets"
-    effect = "Allow"
-    actions = [
-      "s3:ListBucket",
-      "s3:GetBucketLocation",
-    ]
+    sid       = "GetRelayBucketLocation"
+    effect    = "Allow"
+    actions   = ["s3:GetBucketLocation"]
     resources = local.relay_bucket_arns
   }
 
   statement {
-    # R0.5: bucket-wide until a month of real drops justifies prefix-scope.
-    # Partner isolation is SFTP key_prefix, not this role.
-    sid    = "ObjectAccessRelayBuckets"
+    sid    = "ListPartnerHomes"
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket",
+    ]
+    resources = local.relay_bucket_arns
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values = [
+        "partners/suno/inbound/",
+        "partners/suno/inbound/*",
+        "partners/sage/outbound/",
+        "partners/sage/outbound/*",
+      ]
+    }
+  }
+
+  statement {
+    # R0.5: partner homes only. Must not grant split or archive PHI prefixes.
+    # Partner isolation is still SFTP key_prefix; IAM excludes those prefixes.
+    sid    = "ObjectAccessPartnerHomes"
     effect = "Allow"
     actions = [
       "s3:GetObject",
@@ -52,17 +69,33 @@ data "aws_iam_policy_document" "task_inline" {
       "s3:AbortMultipartUpload",
       "s3:ListMultipartUploadParts",
     ]
-    resources = [for arn in local.relay_bucket_arns : "${arn}/*"]
+    resources = flatten([
+      for arn in local.relay_bucket_arns : [
+        "${arn}/partners/suno/inbound/*",
+        "${arn}/partners/sage/outbound/*",
+      ]
+    ])
   }
 
   statement {
-    sid    = "KmsForS3"
+    sid    = "S3ViaServiceKms"
     effect = "Allow"
     actions = [
       "kms:Decrypt",
       "kms:GenerateDataKey",
-      "kms:DescribeKey",
     ]
+    resources = [var.kms_key_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["s3.${var.aws_region}.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "KmsDescribeKey"
+    effect    = "Allow"
+    actions   = ["kms:DescribeKey"]
     resources = [var.kms_key_arn]
   }
 

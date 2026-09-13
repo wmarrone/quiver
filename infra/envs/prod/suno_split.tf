@@ -162,6 +162,8 @@ module "suno_split" {
   schedule_timezone   = "UTC"
   schedule_group_name = "${local.name_prefix}-suno-split"
   enabled             = true
+
+  depends_on = [terraform_data.require_prod_image_digests]
 }
 
 data "aws_iam_policy_document" "suno_split_events_assume" {

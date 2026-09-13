@@ -3,6 +3,9 @@ description: HIPAA-first AWS and Terraform when editing infra
 globs:
   - infra/**
   - AWS_ARCHITECTURE.md
+  - .github/workflows/release-prod.yml
+  - scripts/cd/sync-prod-image-digests.sh
+  - scripts/release/tag.sh
 alwaysApply: false
 ---
 
@@ -14,3 +17,4 @@ Read [AWS_ARCHITECTURE.md](../../AWS_ARCHITECTURE.md) and honor [.cursor/rules/a
 - Least-privilege IAM roles (Identity Center; no IAM users or access keys).
 - No secrets in the repository.
 - No raw EC2 for core workloads without an ADR in [docs/adr/](../../docs/adr/README.md). Fargate / managed building blocks are the default.
+- Never local-apply `infra/envs/prod` with a null `api_image_digest` or `sftp_relay_image_digest`. After `release-prod.yml` is green, `pnpm tf:sync-prod-digests`. See `AWS_ARCHITECTURE.md` §5. Image-consuming modules depend_on that pin check, so `-target` still evaluates it.

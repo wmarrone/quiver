@@ -17,6 +17,7 @@
     "test:smoke": "tsx scripts/smoke.ts",
     "migration:lint": "tsx scripts/migration-lint.ts",
     "release": "bash scripts/release/tag.sh",
+    "tf:sync-prod-digests": "bash scripts/cd/sync-prod-image-digests.sh",
     "build:cognito-otp-lambda": "turbo run build --filter=@quiver/cognito-email-otp-lambda...",
     "clean": "turbo run clean && rm -rf node_modules",
     "format": "prettier --write .",
