@@ -1,9 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { DataSource } from 'typeorm'
+import { CDR_AUDIT_ACTIONS } from '../../../audit/cdrAuditActions'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import { Org } from '../../../entities/Org'
 import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
+import { appendAuditEvent } from '../../audit/AuditLogWriter'
 import {
   runScheduledHarvestTick,
   shouldClearPendingFullResync,
@@ -30,6 +32,10 @@ vi.mock('../sunoSplit/createHarvestSplitGet', () => ({
   })),
 }))
 
+vi.mock('../../audit/AuditLogWriter', () => ({
+  appendAuditEvent: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('../orgIngestLease', async (importOriginal) => {
   const actual = await importOriginal<typeof OrgIngestLeaseModule>()
   return {
@@ -43,6 +49,7 @@ vi.mock('../orgIngestLease', async (importOriginal) => {
 const mockedAcquire = vi.mocked(acquireOrgIngestLease)
 const mockedRelease = vi.mocked(releaseOrgIngestLease)
 const mockedRenew = vi.mocked(renewOrgIngestLease)
+const mockedAppendAudit = vi.mocked(appendAuditEvent)
 
 function settings(caps = { maxConcurrent: 2, maxConcurrentHeavy: 1 }): PlatformSettingsService {
   return {
@@ -72,6 +79,7 @@ describe('runScheduledHarvestTick', () => {
     mockedAcquire.mockReset()
     mockedRelease.mockReset().mockResolvedValue(undefined)
     mockedRenew.mockReset().mockResolvedValue(undefined)
+    mockedAppendAudit.mockReset().mockResolvedValue(undefined)
     mockedAcquire.mockResolvedValue({ ok: true, tookOverStale: false })
   })
 
@@ -305,6 +313,7 @@ describe('runScheduledHarvestTick', () => {
     )
     expect(connUpdate).toHaveBeenCalledTimes(1)
     expect(log.mock.calls.flat().join('\n')).toContain('status=skipped skip=concurrency-cap')
+    expect(log.mock.calls.flat().join('\n')).not.toContain('tick-all-skipped')
     expect(err.mock.calls.flat().join('\n')).not.toContain('status=failed')
     log.mockRestore()
     err.mockRestore()
@@ -504,6 +513,7 @@ describe('runScheduledHarvestTick', () => {
       connections: [{ org: { id: 7, slug: 'due-org' } }],
     })
     const harvest = { runHarvest: vi.fn() } as unknown as CdrHarvestService
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
 
     const result = await tick(ds, harvest, { dryRun: true, holderId: 'tick-dry' })
 
@@ -516,6 +526,131 @@ describe('runScheduledHarvestTick', () => {
     expect(mockedRelease).not.toHaveBeenCalled()
     expect(runUpdate).not.toHaveBeenCalled()
     expect(connUpdate).not.toHaveBeenCalled()
+    expect(mockedAppendAudit).not.toHaveBeenCalled()
+    expect(log.mock.calls.flat().join('\n')).not.toContain('tick-all-skipped')
+    log.mockRestore()
+  })
+
+  it('audits tick start and a succeeded org terminal without PHI keys', async () => {
+    const { ds } = buildTickDs({
+      connections: [{ org: { id: 5, slug: 'due-org' } }],
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-1' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+
+    expect(mockedAppendAudit).toHaveBeenCalledWith(
+      ds,
+      expect.objectContaining({
+        action: CDR_AUDIT_ACTIONS.scheduledHarvest.tickStart,
+        actorUserId: null,
+        actorOrgId: 1,
+        effectiveOrgId: 1,
+        resourceType: 'cdr_scheduled_harvest',
+        resourceId: 1,
+        details: expect.objectContaining({ holder: 'tick-1', dueOrgCount: 1 }),
+      }),
+    )
+    expect(mockedAppendAudit).toHaveBeenCalledWith(
+      ds,
+      expect.objectContaining({
+        action: CDR_AUDIT_ACTIONS.scheduledHarvest.orgTerminal,
+        actorUserId: null,
+        actorOrgId: 1,
+        effectiveOrgId: 5,
+        resourceType: 'org',
+        resourceId: 5,
+        details: expect.objectContaining({
+          orgSlug: 'due-org',
+          status: 'succeeded',
+          sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+          runSlug: 'run-1',
+        }),
+      }),
+    )
+    const terminal = mockedAppendAudit.mock.calls.find(
+      ([, event]) =>
+        (event as { action?: string }).action === CDR_AUDIT_ACTIONS.scheduledHarvest.orgTerminal,
+    )
+    expect(terminal).toBeDefined()
+    const details = (terminal![1] as { details: Record<string, unknown> }).details
+    expect(Object.keys(details).sort()).toEqual(['orgSlug', 'runSlug', 'sourceRef', 'status'])
+    expect(JSON.stringify(details)).not.toMatch(/token|bearer|patient|payload/i)
+  })
+
+  it('audits a skipped org terminal and does not treat skip as failed', async () => {
+    const { ds } = buildTickDs({
+      connections: [{ org: { id: 5, slug: 'due-org' } }],
+    })
+    mockedAcquire.mockResolvedValue({ ok: false, reason: 'concurrency-cap' })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-1' }),
+    } as unknown as CdrHarvestService
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const result = await tick(ds, harvest)
+    expect(result.results).toEqual([
+      expect.objectContaining({ orgSlug: 'due-org', status: 'skipped', skipReason: 'concurrency-cap' }),
+    ])
+    expect(harvest.runHarvest).not.toHaveBeenCalled()
+    expect(mockedAppendAudit).toHaveBeenCalledWith(
+      ds,
+      expect.objectContaining({
+        action: CDR_AUDIT_ACTIONS.scheduledHarvest.orgTerminal,
+        effectiveOrgId: 5,
+        details: expect.objectContaining({
+          orgSlug: 'due-org',
+          status: 'skipped',
+          skipReason: 'concurrency-cap',
+          sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+        }),
+      }),
+    )
+    const terminal = mockedAppendAudit.mock.calls.find(
+      ([, event]) =>
+        (event as { action?: string }).action === CDR_AUDIT_ACTIONS.scheduledHarvest.orgTerminal,
+    )
+    expect(terminal).toBeDefined()
+    const details = (terminal![1] as { details: Record<string, unknown> }).details
+    expect(Object.keys(details).sort()).toEqual(['orgSlug', 'skipReason', 'sourceRef', 'status'])
+    expect(err.mock.calls.flat().join('\n')).not.toContain('status=failed')
+    err.mockRestore()
+  })
+
+  it('aborts harvest when tick-start audit fails', async () => {
+    const { ds } = buildTickDs({
+      connections: [{ org: { id: 5, slug: 'due-org' } }],
+    })
+    mockedAppendAudit.mockRejectedValueOnce(new Error('audit insert failed'))
+    const harvest = { runHarvest: vi.fn() } as unknown as CdrHarvestService
+
+    await expect(tick(ds, harvest)).rejects.toThrow('audit insert failed')
+    expect(harvest.runHarvest).not.toHaveBeenCalled()
+  })
+
+  it('logs tick-all-skipped when every due org is cap/busy skipped', async () => {
+    const { ds } = buildTickDs({
+      connections: [
+        { org: { id: 1, slug: 'a' } },
+        { org: { id: 2, slug: 'b' } },
+      ],
+    })
+    mockedAcquire.mockResolvedValue({ ok: false, reason: 'concurrency-cap' })
+    const harvest = {
+      runHarvest: vi.fn(),
+    } as unknown as CdrHarvestService
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const result = await tick(ds, harvest)
+    expect(result.results.every((row) => row.status === 'skipped')).toBe(true)
+    expect(harvest.runHarvest).not.toHaveBeenCalled()
+    expect(log.mock.calls.flat().join('\n')).toContain('tick-all-skipped due=2 harvested=0')
+    expect(err.mock.calls.flat().join('\n')).not.toContain('status=failed')
+    log.mockRestore()
+    err.mockRestore()
   })
 
   it('awaits incremental harvest and advances lastScheduledSuccessAt on success', async () => {

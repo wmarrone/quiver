@@ -1,3 +1,8 @@
+import {
+  AUTO_SYNC_INTERVAL_MAX_MINUTES,
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
+} from '@quiver/types'
+
 /**
  * Injected at container startup (ECS + Secrets Manager) — never hardcode in image.
  * @see docs/identity-and-auth-architecture.md §10.1, §10.4
@@ -206,7 +211,11 @@ export function readSunoAutoSyncIntervalMinutesOverride(): number | undefined {
     return undefined
   }
   const n = parseInt(raw, 10)
-  return Number.isFinite(n) && n >= 15 && n <= 10080 ? n : undefined
+  return Number.isFinite(n) &&
+    n >= AUTO_SYNC_INTERVAL_MIN_MINUTES &&
+    n <= AUTO_SYNC_INTERVAL_MAX_MINUTES
+    ? n
+    : undefined
 }
 
 /**

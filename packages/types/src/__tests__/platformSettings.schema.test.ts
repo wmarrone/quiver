@@ -101,6 +101,17 @@ describe('putPlatformSettingsRequestSchema', () => {
     expect(r.success).toBe(false)
   })
 
+  it('rejects autoSyncIntervalMinutes below the 30-minute Scheduler tick floor', () => {
+    const tooFast = putPlatformSettingsRequestSchema.safeParse({
+      suno: { ...valid.suno, autoSyncIntervalMinutes: 15 },
+    })
+    expect(tooFast.success).toBe(false)
+    const atFloor = putPlatformSettingsRequestSchema.safeParse({
+      suno: { ...valid.suno, autoSyncIntervalMinutes: 30 },
+    })
+    expect(atFloor.success).toBe(true)
+  })
+
   it('rejects heavy concurrency above the steady-state cap', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
       suno: {
@@ -132,6 +143,32 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'default',
         'suno.autoSyncIntervalMinutes': 'default',
+        'suno.scheduledHarvestMaxConcurrent': 'default',
+        'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
+        'suno.fileFeedMissingTypeGraceHours': 'default',
+      },
+    })
+    expect(r.success).toBe(true)
+  })
+
+  it('accepts a leftover autoSyncIntervalMinutes of 15 so the settings page can load', () => {
+    const r = platformSettingsMetaPayloadSchema.safeParse({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 15,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
+      },
+      sources: {
+        'suno.apiBaseUrl': 'default',
+        'suno.pageDelayMs': 'default',
+        'suno.maxRetries': 'default',
+        'suno.rateLimitMaxRetries': 'default',
+        'suno.autoSyncIntervalMinutes': 'database',
         'suno.scheduledHarvestMaxConcurrent': 'default',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
         'suno.fileFeedMissingTypeGraceHours': 'default',

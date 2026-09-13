@@ -336,6 +336,8 @@ MySQL cannot assert `cdr_visit.org_id = cdr_patient.org_id` via FK. All writes m
 
 There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location` table use the identity-side `LOCATION_CREATED` / `LOCATION_UPDATED` / `LOCATION_DEACTIVATED` actions (same vocabulary as the manual `/api/locations` flow). [`CdrHarvestService.auditHarvestLocation`](../apps/api/src/services/cdr/CdrHarvestService.ts) emits these only when the capture's payload hash changed (`wasNew = true`) so a no-op nightly re-sync does not bloat the audit log, and uses `LOCATION_DEACTIVATED` when a previously active row transitions to inactive in the same upsert. `details` includes `{ slug, ehrSystem, ehrId, source: 'harvest' }`.
 
+Unattended scheduled harvest writes two additional actions via `appendAuditEvent` (not `recordAuditEvent` — that helper does not forward `effectiveOrgId` on the no-request path). `actor_user_id` is null. `actor_org_id` is `AUTH_SYSTEM_AUDIT_ORG_ID`. Tick start uses `cdr_scheduled_harvest.tick_start` with `details` `{ holder, dueOrgCount }` and `effective_org_id` = the system audit org. Each org terminal uses `cdr_scheduled_harvest.org_terminal` with `effective_org_id` = the practice and `details` `{ orgSlug, status, sourceRef, runSlug?, skipReason? }` — no tokens, patient payloads, or EHR bodies. Dry-run writes no audit rows.
+
 **Rule:** put public **`slug`** values inside `details` JSON — do not expose numeric PKs to end users in external APIs or exports. The `AuditLogEvent` type documents this linkage ([`AuditLogWriter.ts`](../apps/api/src/services/audit/AuditLogWriter.ts)).
 
 ---
