@@ -40,7 +40,16 @@ export default defineConfig({
     environment: 'node',
     setupFiles: [path.join(repoRoot, 'tests/integration/setup.ts')],
     include: ['tests/integration/**/*.test.ts', 'apps/api/src/__tests__/acquisition/**/*.test.ts'],
+    /**
+     * One shared `quiver_integration` MySQL. Parallel files each call
+     * `runMigrations()` and collide on the first CREATE TABLE without
+     * IF NOT EXISTS (`operating_unit` in 0065). Serial + a hook budget
+     * that covers the post-0095 chain. No product change.
+     */
+    fileParallelism: false,
+    maxWorkers: 1,
     testTimeout: 120_000,
+    hookTimeout: 120_000,
     server: {
       deps: {
         /** Master's inline list. Do not add `moduleDirectories`. */

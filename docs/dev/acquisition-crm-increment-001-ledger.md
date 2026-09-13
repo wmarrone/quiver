@@ -107,6 +107,8 @@ After master catch-up (`0c578c69`), FEAT-36 migrations were renumbered to `17456
 
 After a second master catch-up (`d2aac432`, migrations through 0095), FEAT-36 was renumbered again to `1745645100096-AcquisitionCrmDealSpine` (CREATE with `org_id`) and `1745645100097-AcquisitionDealNetworkBook` (expand-only, registered). Master’s 0085–0095 stay unchanged.
 
+ci-pr 34735172311 on `1567b890` went red on integration only (validate / migration-lint / terraform green). Nine files raced `runMigrations()` on one empty `quiver_integration`; 0065 is the first `CREATE TABLE` without `IF NOT EXISTS` (`operating_unit` already exists). Deal’s `setup.ts` hook then hit the default 10s timeout (13 skipped). Harness-only: `fileParallelism: false`, `maxWorkers: 1`, `hookTimeout: 120_000`. No product change; 0065 itself is unchanged.
+
 ## Product holes I did not fill
 
 - Ownership-type catalog
