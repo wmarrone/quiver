@@ -12,6 +12,7 @@ import { generateSlug } from '@quiver/types'
 @Entity('org')
 @Index('IX_org_type', ['type'])
 @Index('IX_org_deactivated_at', ['deactivatedAt'])
+@Index('UQ_org_ehr_system_practice', ['ehrSystem', 'ehrPracticeId'], { unique: true })
 export class Org {
   @PrimaryGeneratedColumn()
   id!: number

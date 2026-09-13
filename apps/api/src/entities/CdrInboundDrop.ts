@@ -67,8 +67,8 @@ export class CdrInboundDrop {
   @Column({ type: 'varchar', length: 32, nullable: true, name: 'failure_reason' })
   failureReason!: SunoInboundFailureReason | null
 
-  /** Inbound header row (column names). Not PHI. Off the admin GET. */
-  @Column({ type: 'varchar', length: 1024, nullable: true, name: 'header_line' })
+  /** Inbound header row (column names). Not PHI. Off the admin GET. TEXT — patient headers exceed 1024. */
+  @Column({ type: 'text', nullable: true, name: 'header_line' })
   headerLine!: string | null
 
   /** Terminator observed on the inbound object (`\\n` or `\\r\\n`). */

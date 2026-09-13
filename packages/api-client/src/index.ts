@@ -67,6 +67,7 @@ export type {
   CdrPatientsListQuery,
   CdrPatientVisitsListQuery,
   CdrPaymentsListQuery,
+  CdrVisitsListQuery,
 } from './cdr.js'
 export type { BullseyeApi } from './bullseye.js'
 export type { ArrowSpeechIndexApi } from './arrowSpeechIndex.js'

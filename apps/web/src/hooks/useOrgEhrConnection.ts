@@ -1,19 +1,45 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
+  OrgEhrConnectionResponse,
   PatchAutoSyncRequest,
-  PatchPendingFullResyncRequest,
+  PatchPendingFileImportRequest,
   PutBearerTokenRequest,
   SyncHarvestRequest,
 } from '@quiver/types'
 
+export function orgEhrConnectionRefetchInterval(
+  data: OrgEhrConnectionResponse | undefined,
+): number | false {
+  if (data?.ingestRunning) return 2000
+  if (data?.autoSync?.pendingFileImportAt != null) return 15_000
+  return false
+}
+
+export function orgEhrConnectionRunsRefetchInterval(
+  items: Array<{ status: string }> | undefined,
+  connection: OrgEhrConnectionResponse | undefined,
+): number | false {
+  if (items?.some((r) => r.status === 'running')) return 2000
+  if (connection?.autoSync?.pendingFileImportAt != null) return 15_000
+  return false
+}
+
 export function useOrgEhrConnection(orgSlug: string | undefined, enabled = true) {
   const client = useApiClient()
+  const qc = useQueryClient()
   return useQuery({
     queryKey: ['orgEhrConnection', orgSlug],
-    queryFn: () => client.orgEhrConnections.get(orgSlug!),
+    queryFn: async () => {
+      const result = await client.orgEhrConnections.get(orgSlug!)
+      const previous = qc.getQueryData<OrgEhrConnectionResponse>(['orgEhrConnection', orgSlug])
+      if (result.ingestRunning && !previous?.ingestRunning) {
+        void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
+      }
+      return result
+    },
     enabled: enabled && orgSlug != null && orgSlug.length > 0,
-    refetchInterval: (query) => (query.state.data?.ingestRunning ? 2000 : false),
+    refetchInterval: (query) => orgEhrConnectionRefetchInterval(query.state.data),
   })
 }
 
@@ -36,11 +62,11 @@ export function useOrgEhrConnectionRuns(orgSlug: string | undefined, enabled = t
       return result
     },
     enabled: enabled && orgSlug != null && orgSlug.length > 0,
-    refetchInterval: (query) => {
-      const items = query.state.data?.items ?? []
-      const running = items.some((r) => r.status === 'running')
-      return running ? 2000 : false
-    },
+    refetchInterval: (query) =>
+      orgEhrConnectionRunsRefetchInterval(
+        query.state.data?.items,
+        qc.getQueryData<OrgEhrConnectionResponse>(['orgEhrConnection', orgSlug]),
+      ),
   })
 }
 
@@ -55,14 +81,15 @@ export function usePutOrgEhrConnectionMutation(orgSlug: string) {
   })
 }
 
-export function usePatchOrgEhrPendingFullResyncMutation(orgSlug: string) {
+export function usePatchOrgEhrPendingFileImportMutation(orgSlug: string) {
   const client = useApiClient()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: PatchPendingFullResyncRequest) =>
-      client.orgEhrConnections.patchPendingFullResync(orgSlug, body),
+    mutationFn: (body: PatchPendingFileImportRequest) =>
+      client.orgEhrConnections.patchPendingFileImport(orgSlug, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['orgEhrConnection', orgSlug] })
+      void qc.invalidateQueries({ queryKey: ['orgEhrConnectionRuns', orgSlug] })
     },
   })
 }

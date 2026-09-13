@@ -51,6 +51,8 @@ export type CdrClinicalMeasuresSyncRunResponse = {
   finishedAt: string | null
   patientEhrId: string | null
   patientMeasurePatients: CdrIngestionRunPatientMeasurePatient[]
+  /** Count of patients omitted after the still-array cap of 50. */
+  patientMeasurePatientsOmitted?: number
   fatal: string | null
 }
 
@@ -138,6 +140,8 @@ export type CdrIngestionRunSummary = {
   appointmentWindows: CdrIngestionRunAppointmentWindow[] | null
   /** Per-patient NOAH stats when clinical measures harvest ran. */
   patientMeasurePatients: CdrIngestionRunPatientMeasurePatient[]
+  /** Count of patients omitted after the still-array cap of 50. */
+  patientMeasurePatientsOmitted?: number
   /** NOAH KB XML batch import stats when a file import run used that path. */
   noahKbImport: CdrIngestionRunNoahKbImportStats | null
   /** Top-level failure message for batch imports (parse error, DB error, etc.). */

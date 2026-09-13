@@ -17,9 +17,11 @@ import {
 } from './orgIngestLease'
 import {
   interruptStaleRunningIngests,
-  SCHEDULED_FULL_SOURCE_REF,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
+import { orgNeedsBillingRemapFullLease } from './billingRemapGate'
+import { hasInProgressFeedImport, listFeedImportCandidates } from './sunoFeed/feedCandidates'
+import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
 
@@ -30,12 +32,17 @@ export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[
   return raw.filter((k): k is string => typeof k === 'string')
 }
 
-/** Queued full walks must retry if the patient kind did not finish. */
+/** Queued due-now loop ends when a dual-write kind harvested this tick. */
 export function shouldClearPendingFullResync(
   status: string,
   kindsSucceeded: readonly string[],
 ): boolean {
-  return (status === 'succeeded' || status === 'partial') && kindsSucceeded.includes('patient')
+  return (
+    (status === 'succeeded' || status === 'partial') &&
+    (kindsSucceeded.includes('patient') ||
+      kindsSucceeded.includes('visit') ||
+      kindsSucceeded.includes('line_item'))
+  )
 }
 
 export type ScheduledHarvestOrgResult = {
@@ -139,6 +146,22 @@ async function recordScheduledOutcome(
   })
 }
 
+async function maybeClearPendingFileImport(
+  dataSource: DataSource,
+  org: Org,
+  connection: OrgEhrConnection,
+): Promise<void> {
+  if (connection.pendingFileImportAt == null) return
+  const practiceId = org.ehrPracticeId
+  if (practiceId == null) return
+  const remaining = await listFeedImportCandidates(dataSource, practiceId)
+  if (remaining.length > 0) return
+  connection.pendingFileImportAt = null
+  await dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+    pendingFileImportAt: null,
+  })
+}
+
 function logSkip(orgSlug: string, reason: string): void {
   console.log(`[cdr-harvest] org=${orgSlug} status=skipped skip=${reason}`)
 }
@@ -153,8 +176,19 @@ async function harvestDueOrg(opts: {
   onAcquired: () => void
 }): Promise<ScheduledHarvestOrgResult> {
   const { org, connection } = opts.item
-  const queuedFull = connection.pendingFullResyncAt != null
-  const leaseClass: OrgIngestLeaseClass = queuedFull ? 'full' : 'incremental'
+  const inProgressFeed =
+    org.ehrPracticeId != null &&
+    (await hasInProgressFeedImport(
+      opts.dataSource,
+      org.ehrPracticeId,
+      connection.billingIdsRemappedAt,
+    ))
+  const remapFull = await orgNeedsBillingRemapFullLease(opts.dataSource, {
+    orgId: org.id,
+    sunoPracticeId: org.ehrPracticeId,
+    billingIdsRemappedAt: connection.billingIdsRemappedAt,
+  })
+  const leaseClass: OrgIngestLeaseClass = inProgressFeed || remapFull ? 'full' : 'incremental'
   let held = false
 
   try {
@@ -178,11 +212,18 @@ async function harvestDueOrg(opts: {
     }
     held = true
 
+    const splitGet = tryCreateHarvestSplitGet()
+    if (splitGet == null) {
+      console.error(`[cdr-harvest] org=${org.slug} skip=feed-split-get-unavailable`)
+    }
+
     const { runSlug } = await opts.harvestService.runHarvest(org.id, null, {
-      mode: queuedFull ? 'full' : 'incremental',
-      sourceRef: queuedFull ? SCHEDULED_FULL_SOURCE_REF : SCHEDULED_INCREMENTAL_SOURCE_REF,
+      mode: 'incremental',
+      sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
       awaitCompletion: true,
       leaseHeldByCaller: true,
+      importPendingFeedFiles: true,
+      splitGet,
       onHeartbeat: () => renewOrgIngestLease(opts.dataSource, org.id, opts.holder),
     })
 
@@ -197,6 +238,7 @@ async function harvestDueOrg(opts: {
       opts.nowFn(),
       kindsSucceededFromErrorsSummary(runRow?.errorsSummary),
     )
+    await maybeClearPendingFileImport(opts.dataSource, org, connection)
 
     console.log(
       `[cdr-harvest] org=${org.slug} run=${runSlug} status=${status}` +
@@ -225,6 +267,7 @@ async function harvestDueOrg(opts: {
     }
     const message = err instanceof Error ? err.message : String(err)
     await recordScheduledOutcome(opts.dataSource, connection, 'failed', opts.nowFn())
+    await maybeClearPendingFileImport(opts.dataSource, org, connection)
     // Keep `status=failed` in the message: the CloudWatch metric filter matches it.
     console.error(`[cdr-harvest] org=${org.slug} status=failed`, message)
     return {

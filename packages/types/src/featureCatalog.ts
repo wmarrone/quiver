@@ -197,7 +197,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'cdr.clinical-review.read',
     label: 'Clinical Data Review',
-    description: 'Search and review patients synced from the connected EHR.',
+    description: 'Search and review patients and appointments synced from the connected EHR.',
     navSection: 'clinical-data',
   },
   {

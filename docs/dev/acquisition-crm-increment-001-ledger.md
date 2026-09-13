@@ -105,6 +105,8 @@ Run 33670069464 on tip `6905bb5` is the first full ci-pr green for this slice: v
 
 After master catch-up (`0c578c69`), FEAT-36 migrations were renumbered to `1745645100088-AcquisitionCrmDealSpine` (CREATE with `org_id`) and `1745645100089-AcquisitionDealNetworkBook` (expand-only, registered) so master’s 0085–0087 CDR/Sage files keep those numbers.
 
+After a second master catch-up (`d2aac432`, migrations through 0095), FEAT-36 was renumbered again to `1745645100096-AcquisitionCrmDealSpine` (CREATE with `org_id`) and `1745645100097-AcquisitionDealNetworkBook` (expand-only, registered). Master’s 0085–0095 stay unchanged.
+
 ## Product holes I did not fill
 
 - Ownership-type catalog

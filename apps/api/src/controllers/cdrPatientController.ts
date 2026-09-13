@@ -21,17 +21,23 @@ import { CdrPatientDevice } from '../entities/CdrPatientDevice'
 import { CdrPatientMeasure } from '../entities/CdrPatientMeasure'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { CdrVisit } from '../entities/CdrVisit'
+import { OrgEhrConnection } from '../entities/OrgEhrConnection'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { isPatientCsvGateOpen } from '../services/cdr/ingestGraph'
 import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
 import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
 import { findCdrPrimaryLocationLink } from '../services/locations/findCdrPrimaryLocationLink'
-import { extractPatientMeasurePatients } from '../services/cdr/ingestionRunSummary'
+import {
+  extractPatientMeasurePatients,
+  extractPatientMeasurePatientsOmitted,
+} from '../services/cdr/ingestionRunSummary'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import type { MountCdrRoutesDeps } from '../routes/cdr'
-import { toCaptureSummary } from './cdrInvoiceSerialize'
+import { locationRef, staffRef, toCaptureSummary } from './cdrInvoiceSerialize'
+import { appointmentTypeRef, serializePatientVisitItem } from './cdrVisitSerialize'
 
 function patientListItem(p: CdrPatient) {
   return {
@@ -415,34 +421,16 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             ? (providerById.get(visit.providerEhrUserId) ?? null)
             : null
         const appointmentType =
-          visit.appointmentTypeId != null
-            ? (typeById.get(visit.appointmentTypeId) ?? null)
-            : null
+          visit.appointmentTypeId != null ? (typeById.get(visit.appointmentTypeId) ?? null) : null
         const visitCapture = captureById.get(visit.sourceCaptureId) ?? null
-        return {
-          slug: visit.slug,
-          scheduledAt: visit.scheduledAt != null ? visit.scheduledAt.toISOString() : null,
-          scheduledEndAt: visit.scheduledEndAt != null ? visit.scheduledEndAt.toISOString() : null,
-          startedAt: visit.startedAt != null ? visit.startedAt.toISOString() : null,
-          endedAt: visit.endedAt != null ? visit.endedAt.toISOString() : null,
-          status: visit.status,
-          ehrStatusCode: visit.ehrStatusCode,
-          ehrOutcomeCode: visit.ehrOutcomeCode,
-          location: location != null ? { slug: location.slug, name: location.name } : null,
-          provider: provider != null ? { slug: provider.slug, fullName: provider.fullName } : null,
-          appointmentType:
-            appointmentType != null
-              ? {
-                  slug: appointmentType.slug,
-                  name: appointmentType.name,
-                  color: appointmentType.color,
-                  defaultDurationSeconds: appointmentType.defaultDurationSeconds,
-                }
-              : null,
-          ehrAppointmentTypeId: visit.ehrAppointmentTypeId,
+        return serializePatientVisitItem({
+          visit,
+          location: locationRef(location),
+          provider: staffRef(provider),
+          appointmentType: appointmentTypeRef(appointmentType),
           notes: canPhi ? visit.notes : null,
           latestCapture: visitCapture != null ? toCaptureSummary(visitCapture, canPhi) : null,
-        }
+        })
       })
 
       const payload: CdrPatientVisitListResponse = { items, page, pageSize, total }
@@ -488,6 +476,8 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const qb = dataSource
         .getRepository(CdrPatientDevice)
         .createQueryBuilder('device')
+        .leftJoinAndSelect('device.invoice', 'invoice')
+        .leftJoinAndSelect('device.lineItem', 'lineItem')
         .where('device.orgId = :orgId', { orgId: p.effectiveOrgId })
         .andWhere('device.patientId = :patientId', { patientId: patient.id })
 
@@ -515,6 +505,19 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const items = devices.map((device) => {
         const deviceCapture =
           device.sourceCaptureId != null ? (captureById.get(device.sourceCaptureId) ?? null) : null
+        const latestCapture =
+          deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null
+        const observedAt = device.observedAt != null ? device.observedAt.toISOString() : null
+        if (!canPhi) {
+          return {
+            slug: device.slug,
+            ear: device.ear,
+            typeCode: device.typeCode,
+            subtypeCode: device.subtypeCode,
+            observedAt,
+            latestCapture,
+          }
+        }
         return {
           slug: device.slug,
           model: device.model,
@@ -522,8 +525,14 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           ear: device.ear,
           typeCode: device.typeCode,
           subtypeCode: device.subtypeCode,
-          observedAt: device.observedAt != null ? device.observedAt.toISOString() : null,
-          latestCapture: deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null,
+          observedAt,
+          hasSale: device.hasSale,
+          isInUse: device.isInUse,
+          isActive: device.isActive,
+          discardedAt: device.discardedAt != null ? device.discardedAt.toISOString() : null,
+          invoiceSlug: device.invoice?.slug ?? null,
+          lineItemSlug: device.lineItem?.slug ?? null,
+          latestCapture,
         }
       })
 
@@ -553,6 +562,23 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       })
       if (patient == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient not found')
+        return
+      }
+
+      const connection = await dataSource.getRepository(OrgEhrConnection).findOne({
+        where: { orgId: p.effectiveOrgId },
+      })
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+      if (!isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.validationFailed,
+          'Patient CSV has not been imported',
+        )
         return
       }
 
@@ -602,6 +628,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
 
       const summary = run.errorsSummary ?? {}
       const patientStats = extractPatientMeasurePatients(summary)
+      const omitted = extractPatientMeasurePatientsOmitted(summary)
       const first = patientStats[0]
 
       const payload: CdrClinicalMeasuresSyncRunResponse = {
@@ -610,6 +637,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         finishedAt: run.finishedAt != null ? run.finishedAt.toISOString() : null,
         patientEhrId: first?.patientEhrId ?? null,
         patientMeasurePatients: patientStats,
+        ...(omitted > 0 ? { patientMeasurePatientsOmitted: omitted } : {}),
         fatal: typeof summary.fatal === 'string' ? summary.fatal : null,
       }
       res.json(payload)

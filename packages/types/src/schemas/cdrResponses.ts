@@ -67,6 +67,17 @@ export const cdrPatientVisitListResponseSchema = offsetPageMetaSchema.extend({
   items: z.array(z.object({ slug: z.string() }).passthrough()),
 })
 
+export const cdrVisitListItemSchema = z
+  .object({
+    slug: z.string(),
+    patient: z.object({ slug: z.string() }).passthrough(),
+  })
+  .passthrough()
+
+export const cdrVisitListResponseSchema = offsetPageMetaSchema.extend({
+  items: z.array(cdrVisitListItemSchema),
+})
+
 export const cdrPatientDeviceListResponseSchema = offsetPageMetaSchema.extend({
   items: z.array(z.object({ slug: z.string() }).passthrough()),
 })

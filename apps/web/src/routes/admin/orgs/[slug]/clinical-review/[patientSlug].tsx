@@ -52,6 +52,7 @@ export default function AdminClinicalReviewPatientRoute() {
       <PatientDetailView
         patientSlug={pSlug}
         backPath={listPath}
+        appointmentsListPath={`${listPath}/appointments`}
         invoicesListPath={`${listPath}/invoices`}
         paymentsListPath={`${listPath}/payments`}
       />

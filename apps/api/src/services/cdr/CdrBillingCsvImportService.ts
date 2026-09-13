@@ -25,11 +25,19 @@ import { CdrInvoice } from '../../entities/CdrInvoice'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { Org } from '../../entities/Org'
+import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { assertAcceptingNewIngest, assertNoRunningIngestForOrg } from './ingestRunRegistry'
 import { launchAttendedIngestWork, type AttendedIngestLease, LostOrgIngestLeaseError } from './orgIngestLease'
+import { coerceRecordStamp, mergeEqualTrust } from './ingestGraph'
+import { canMergeUiReportOntoBillingFact, isBillingUiReportUpdateOnly } from './billingUiReportMode'
+import { orgHasBillingFacts } from './billingRemapGate'
+
+type BillingUiReportContext = {
+  updateOnly: boolean
+}
 
 export type BillingImportCounts = {
   invoice: { seen: number; written: number; skipped: number }
@@ -113,10 +121,11 @@ export class CdrBillingCsvImportService {
         org.id,
         org.ehrSystem!,
       )
+      const uiReport = await this.loadBillingUiReportContext(org.id)
 
       for (const invoice of parsed.invoices) {
         lease.throwIfAborted()
-        await this.importInvoiceGroup(org, run, invoice, counts, referenceCache)
+        await this.importInvoiceGroup(org, run, invoice, counts, referenceCache, uiReport)
       }
 
       await this.finalizeRun(run, parsed.rowCount, counts, 'succeeded', null)
@@ -127,12 +136,28 @@ export class CdrBillingCsvImportService {
     }
   }
 
+  private async loadBillingUiReportContext(orgId: number): Promise<BillingUiReportContext> {
+    const connection = await this.deps.dataSource.getRepository(OrgEhrConnection).findOne({
+      where: { orgId },
+    })
+    const remappedAt = connection?.billingIdsRemappedAt ?? null
+    const hasBillingFacts =
+      remappedAt == null ? await orgHasBillingFacts(this.deps.dataSource, orgId) : false
+    return {
+      updateOnly: isBillingUiReportUpdateOnly({
+        billingIdsRemappedAt: remappedAt,
+        hasBillingFacts,
+      }),
+    }
+  }
+
   private async importInvoiceGroup(
     org: Org,
     run: CdrIngestionRun,
     invoice: SunoCsvInvoicePayload,
     counts: BillingImportCounts,
     referenceCache: BillingCsvReferenceCache,
+    uiReport: BillingUiReportContext,
   ): Promise<void> {
     await this.deps.dataSource.transaction(async (manager) => {
       const patient = await manager.getRepository(CdrPatient).findOne({
@@ -143,6 +168,20 @@ export class CdrBillingCsvImportService {
         },
       })
       if (patient == null) {
+        counts.invoice.skipped++
+        counts.line_item.skipped += invoice.lines.length
+        return
+      }
+
+      const invoiceRepo = manager.getRepository(CdrInvoice)
+      const existingInvoice = await invoiceRepo.findOne({
+        where: {
+          orgId: org.id,
+          ehrSystem: org.ehrSystem!,
+          ehrId: invoice.id,
+        },
+      })
+      if (uiReport.updateOnly && existingInvoice == null) {
         counts.invoice.skipped++
         counts.line_item.skipped += invoice.lines.length
         return
@@ -164,6 +203,10 @@ export class CdrBillingCsvImportService {
 
       const refs = resolveBillingCsvReferenceIds(referenceCache, invoice.clinic, invoice.staff)
       const invoicePartial = projectCdrInvoiceFromSunoCsv(invoice)
+      if (uiReport.updateOnly) {
+        delete invoicePartial.deactivatedAt
+        delete invoicePartial.totalAmountCents
+      }
       const { id: invoiceId, isNew: invoiceIsNew } = await this.upsertFact(
         manager,
         CdrInvoice,
@@ -176,9 +219,11 @@ export class CdrBillingCsvImportService {
           staffEhrUserId: refs.staffEhrUserId,
         },
         captureId,
+        { existing: existingInvoice, updateOnly: uiReport.updateOnly },
       )
       if (invoiceId == null) {
         counts.invoice.skipped++
+        counts.line_item.skipped += invoice.lines.length
         return
       }
 
@@ -192,11 +237,41 @@ export class CdrBillingCsvImportService {
         })
       }
 
-      const activeLineEhrIds = new Set<string>()
+      const presentLineIds = new Set<string>()
+      let anyLineSkipped = false
       for (const line of invoice.lines) {
         const linePartial = projectCdrLineItemFromSunoCsv(invoice.id, line)
-        if (linePartial.ehrId == null) continue
-        activeLineEhrIds.add(linePartial.ehrId)
+        if (linePartial.ehrId == null) {
+          anyLineSkipped = true
+          counts.line_item.skipped++
+          continue
+        }
+        const syntheticEhrId = linePartial.ehrId
+        const lineRepo = manager.getRepository(CdrLineItem)
+        const byEhrId = await lineRepo.findOne({
+          where: { orgId: org.id, ehrSystem: org.ehrSystem!, ehrId: syntheticEhrId },
+        })
+        const byLegacy =
+          byEhrId == null
+            ? await lineRepo.findOne({
+                where: { orgId: org.id, ehrSystem: org.ehrSystem!, legacyEhrId: syntheticEhrId },
+              })
+            : null
+        const found = byEhrId ?? byLegacy
+
+        if (uiReport.updateOnly) {
+          delete linePartial.deactivatedAt
+          if (found == null || !canMergeUiReportOntoBillingFact(found.legacyEhrId)) {
+            anyLineSkipped = true
+            counts.line_item.skipped++
+            continue
+          }
+          delete linePartial.ehrId
+          presentLineIds.add(syntheticEhrId)
+          if (found.ehrId != null) presentLineIds.add(found.ehrId)
+        } else {
+          presentLineIds.add(syntheticEhrId)
+        }
 
         const { id: lineId, isNew: lineIsNew } = await this.upsertFact(
           manager,
@@ -205,20 +280,31 @@ export class CdrBillingCsvImportService {
           org.ehrSystem!,
           { ...linePartial, invoiceId: String(invoiceId) },
           captureId,
+          {
+            existing: found,
+            updateOnly: uiReport.updateOnly,
+          },
         )
-        if (lineId == null) continue
+        if (lineId == null) {
+          anyLineSkipped = true
+          counts.line_item.skipped++
+          continue
+        }
         if (wasNew && lineIsNew) {
           counts.line_item.written++
           await this.auditFact(org.id, run.actorUserId, {
             action: CDR_AUDIT_ACTIONS.lineItem.create,
             resourceType: 'cdr_line_item',
             resourceId: lineId,
-            ehrId: linePartial.ehrId,
+            ehrId: syntheticEhrId,
           })
         }
       }
 
-      await this.deactivateRemovedLines(manager, org.id, String(invoiceId), activeLineEhrIds)
+      await this.deactivateRemovedLines(manager, org.id, String(invoiceId), presentLineIds, {
+        updateOnly: uiReport.updateOnly,
+        skipSweep: uiReport.updateOnly && anyLineSkipped,
+      })
     })
   }
 
@@ -226,15 +312,23 @@ export class CdrBillingCsvImportService {
     manager: DataSource['manager'],
     orgId: number,
     invoiceId: string,
-    activeLineEhrIds: Set<string>,
+    presentLineIds: Set<string>,
+    opts: { updateOnly: boolean; skipSweep: boolean },
   ): Promise<void> {
+    if (opts.skipSweep) return
     const repo = manager.getRepository(CdrLineItem)
     const existing = await repo.find({
       where: { orgId, invoiceId, deactivatedAt: IsNull() },
     })
     const now = new Date()
     for (const row of existing) {
-      if (row.ehrId != null && !activeLineEhrIds.has(row.ehrId)) {
+      if (opts.updateOnly && !canMergeUiReportOntoBillingFact(row.legacyEhrId)) {
+        continue
+      }
+      const inPresent =
+        (row.ehrId != null && presentLineIds.has(row.ehrId)) ||
+        (row.legacyEhrId != null && presentLineIds.has(row.legacyEhrId))
+      if (!inPresent) {
         row.deactivatedAt = now
         await repo.save(row)
       }
@@ -248,22 +342,73 @@ export class CdrBillingCsvImportService {
     ehrSystem: number,
     partial: Partial<T> & { ehrId?: string | null },
     captureId: string,
+    opts?: { existing?: T | null; updateOnly?: boolean },
   ): Promise<{ isNew: boolean; id: string | number | null }> {
     const repo = manager.getRepository(entity)
-    let existing: T | null = null
-    if (partial.ehrId != null) {
+    let existing: T | null = opts?.existing ?? null
+    if (existing == null && partial.ehrId != null) {
       existing = await repo.findOne({
         where: { orgId, ehrSystem, ehrId: partial.ehrId } as object,
       })
     }
 
+    if (opts?.updateOnly === true && existing == null) {
+      return { isNew: false, id: null }
+    }
+
+    if (entity === CdrLineItem) {
+      const incomingT = coerceRecordStamp((partial as { ehrUpdatedAt?: Date | null }).ehrUpdatedAt)
+      const incoming: Record<string, unknown> = {
+        ...(partial as Record<string, unknown>),
+      }
+      if (opts?.updateOnly !== true) {
+        incoming.deactivatedAt = null
+      }
+      const merged = mergeEqualTrust({
+        entity: 'line_item',
+        existing: existing as Record<string, unknown> | null,
+        incoming,
+        channel: 'ui_report',
+        incomingT,
+      })
+      if (merged.outcome === 'skipped') {
+        return { isNew: false, id: null }
+      }
+      if (existing != null) {
+        Object.assign(existing, merged.patch, {
+          orgId,
+          ehrSystem,
+          sourceCaptureId: captureId,
+        })
+        const saved = await repo.save(existing)
+        const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
+        return { isNew: false, id: row.id }
+      }
+      const createdLine = repo.create({
+        ...merged.patch,
+        orgId,
+        ehrSystem,
+        ehrId: partial.ehrId,
+        sourceCaptureId: captureId,
+      } as never)
+      const savedLine = await repo.save(createdLine)
+      const lineRow = (Array.isArray(savedLine) ? savedLine[0]! : savedLine) as unknown as {
+        id: string | number
+      }
+      return { isNew: true, id: lineRow.id }
+    }
+
     if (existing != null) {
-      Object.assign(existing, partial, {
+      const assign: Record<string, unknown> = {
+        ...partial,
         orgId,
         ehrSystem,
         sourceCaptureId: captureId,
-        deactivatedAt: null,
-      })
+      }
+      if (opts?.updateOnly !== true) {
+        assign.deactivatedAt = null
+      }
+      Object.assign(existing, assign)
       const saved = await repo.save(existing)
       const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
       return { isNew: false, id: row.id }

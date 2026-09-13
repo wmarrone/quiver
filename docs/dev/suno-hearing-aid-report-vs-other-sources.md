@@ -4,12 +4,12 @@
 > documentation; do not add it to the operator-docs manifest.
 >
 > Companion: [suno-nightly-export-questions.md](suno-nightly-export-questions.md) (§5b),
-> [suno-file-feed-architecture.md](../suno-file-feed-architecture.md) (split now; devices stay
-> API-only until Phase 5b), [suno-api-documentation.md](suno-api-documentation.md)
+> [suno-file-feed-architecture.md](../suno-file-feed-architecture.md) (unique columns Live in 5b;
+> serial/model/ear stay API-owned), [suno-api-documentation.md](suno-api-documentation.md)
 > (`GET /v1/devices/`).
 >
-> **Do not implement a hearing-aid file importer from this page.** Phase 2 splits the file by
-> `Practice Id`. Facts are not applied until Phase 5b.
+> **Implemented in 5b.** Unique columns overlay `cdr_patient_device`; this page remains a
+> column comparison, not the ingest contract. Do not add it to the operator-docs manifest.
 
 Live SFTP basenames use a space (`hearing aid_report_MM_DD_YYYY_HH_MM_SS.csv`); the underscore
 form still parses. Internal kind stays `hearing_aid`. Do not copy sandbox or `_localdata` bytes
@@ -72,7 +72,4 @@ devices API’s practice scoping.
 
 ## Decision
 
-**Split now; do not apply yet.** Phase 2 writes `cdr/suno/split/<id>/hearing_aid/…`. After the drop is `ok`, the vendor HA object moves to `cdr/suno/archive/…` (not an importer change).
-Phase 5b applies unique columns only onto `cdr_patient_device`. Do not ingest model, serial,
-name, or warranties from this file. Identity remains `Product Id` = `/v1/devices/` `id`.
-Decide `is_active` versus API/`deactivated_at` in 5b.
+**Implemented in 5b.** Phase 2 still writes `cdr/suno/split/<id>/hearing_aid/…`. Unique columns overlay `cdr_patient_device`; thin-insert when the API never listed that `Product Id`. Do not ingest model, serial, name, or warranties from this file. Identity remains `Product Id` = `/v1/devices/` `id`. CSV `Is Active` is a CSV-owned boolean; `deactivated_at` comes only from API `returned_at`.

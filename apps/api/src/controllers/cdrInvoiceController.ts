@@ -9,8 +9,11 @@ import {
 } from '@quiver/types'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { CdrInvoice } from '../entities/CdrInvoice'
+import { CdrAdjustment } from '../entities/CdrAdjustment'
 import { CdrLineItem } from '../entities/CdrLineItem'
+import { CdrPayment } from '../entities/CdrPayment'
 import { CdrPatient } from '../entities/CdrPatient'
+import { billingTransactionSignedCents } from '../services/cdr/billingTransactionSignedCents'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { Location } from '../entities/Location'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
@@ -190,7 +193,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
         return
       }
 
-      const [location, staff, lineItems, invoiceCapture] = await Promise.all([
+      const [location, staff, lineItems, invoiceCapture, adjustments, payments] = await Promise.all([
         invoice.locationId != null
           ? dataSource.getRepository(Location).findOneBy({ id: invoice.locationId })
           : Promise.resolve(null),
@@ -202,9 +205,23 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
           order: { slug: 'ASC' },
         }),
         dataSource.getRepository(CdrSourceCapture).findOneBy({ id: invoice.sourceCaptureId }),
+        dataSource.getRepository(CdrAdjustment).find({
+          where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
+          order: { slug: 'ASC' },
+        }),
+        dataSource.getRepository(CdrPayment).find({
+          where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
+        }),
       ])
 
       const canPhi = p.canAccessPhi === true
+      let settlement = 0
+      for (const pay of payments) {
+        if (pay.transactionType == null || pay.amountCents == null) continue
+        const n = Number(pay.amountCents)
+        if (!Number.isFinite(n)) continue
+        settlement += billingTransactionSignedCents(pay.transactionType, n)
+      }
       const payload: CdrInvoiceDetailResponse = {
         ...serializeInvoiceItem({
           invoice,
@@ -215,6 +232,15 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
           canPhi,
         }),
         patient: patientSummaryRef(invoice.patient, canPhi),
+        adjustments: adjustments.map((adj) => ({
+          slug: adj.slug,
+          ehrId: adj.ehrId,
+          adjustedAt: adj.adjustedAt != null ? adj.adjustedAt.toISOString() : null,
+          amountCents: adj.amountCents,
+          adjustmentType: adj.adjustmentType,
+          description: canPhi ? adj.description : null,
+        })),
+        settlementCents: String(settlement),
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
       }
       if (req.audit != null) {
@@ -314,7 +340,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
 
       const items = pageLines.map((line, index) => {
         const row = pageRaw[index] as Record<string, unknown>
-        const serialized = serializeInvoiceLineItem(line)
+        const serialized = serializeInvoiceLineItem(line, p.canAccessPhi === true)
         return {
           ...serialized,
           invoice: {

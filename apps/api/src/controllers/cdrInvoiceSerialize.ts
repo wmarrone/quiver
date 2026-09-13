@@ -32,10 +32,14 @@ function toUtcDateOnly(d: Date | null | undefined): string | null {
   return `${y}-${m}-${day}`
 }
 
-export function serializeInvoiceLineItem(line: CdrLineItem): CdrPatientInvoiceLineItem {
+export function serializeInvoiceLineItem(
+  line: CdrLineItem,
+  canPhi: boolean = true,
+): CdrPatientInvoiceLineItem {
   return {
     slug: line.slug,
-    description: line.description,
+    ehrId: line.ehrId,
+    description: canPhi ? line.description : null,
     cptCode: line.cptCode,
     quantity: line.quantity,
     unitAmountCents: line.unitAmountCents,
@@ -45,6 +49,9 @@ export function serializeInvoiceLineItem(line: CdrLineItem): CdrPatientInvoiceLi
     lineAmountPaidCents: line.lineAmountPaidCents,
     lineAmountAdjustedCents: line.lineAmountAdjustedCents,
     lineAmountReturnedCents: line.lineAmountReturnedCents,
+    patientResponsibilityCents: line.patientResponsibilityCents,
+    insurerResponsibilityCents: line.insurerResponsibilityCents,
+    billable: line.billable,
     typeCode: line.typeCode,
     subtypeCode: line.subtypeCode,
     returnedAt: toUtcDateOnly(line.returnedAt),
@@ -115,7 +122,7 @@ export function serializeInvoiceItem(input: {
     paymentSourceName: invoice.paymentSourceName,
     managedCarePlan: invoice.managedCarePlan,
     insurancePolicy: invoice.insurancePolicy,
-    lineItems: lineItems.map(serializeInvoiceLineItem),
+    lineItems: lineItems.map((line) => serializeInvoiceLineItem(line, canPhi)),
     latestCapture: invoiceCapture != null ? toCaptureSummary(invoiceCapture, canPhi) : null,
   }
 }

@@ -25,12 +25,14 @@ import AdminOrgLocationTagsRoute from '@/routes/admin/orgs/[slug]/location-tags'
 import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-tags/[tagSlug]'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
+import AdminClinicalReviewAppointmentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/appointments'
 import AdminClinicalReviewInvoicesRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices'
 import AdminClinicalReviewInvoiceDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices/[invoiceSlug]'
 import AdminClinicalReviewLineItemsRoute from '@/routes/admin/orgs/[slug]/clinical-review/line-items'
 import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOutlet'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
+import ClinicalReviewAppointmentsRoute from '@/routes/clinical-review/appointments'
 import ClinicalReviewInvoicesRoute from '@/routes/clinical-review/invoices'
 import ClinicalReviewInvoiceDetailRoute from '@/routes/clinical-review/invoices/[invoiceSlug]'
 import ClinicalReviewLineItemsRoute from '@/routes/clinical-review/line-items'
@@ -263,6 +265,7 @@ export default function App() {
                   <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                     <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
                       <Route index element={<ClinicalReviewRoute />} />
+                      <Route path="appointments" element={<ClinicalReviewAppointmentsRoute />} />
                       <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
                       <Route
                         path="invoices/:invoiceSlug"
@@ -333,6 +336,10 @@ export default function App() {
                       <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                         <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
                           <Route index element={<AdminClinicalReviewRoute />} />
+                          <Route
+                            path="appointments"
+                            element={<AdminClinicalReviewAppointmentsRoute />}
+                          />
                           <Route path="invoices" element={<AdminClinicalReviewInvoicesRoute />} />
                           <Route
                             path="invoices/:invoiceSlug"

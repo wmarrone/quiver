@@ -32,7 +32,7 @@ This document is the **process** for refreshing [CODEBASE_VALUATION.md](./CODEBA
 
 ## Measurement commands
 
-Run from the repo root. All commands exclude `node_modules/`, `dist/`, and `_sandbox/`.
+Run from the repo root. All commands exclude `node_modules/`, `dist/`, `.turbo/`, `.next/`, `_sandbox/`, and `_localdata/`.
 
 ### Git metadata
 
@@ -47,11 +47,13 @@ git log -1 --format='%ai'
 # Total TypeScript / TSX
 wc -l $(find . \( -name "*.ts" -o -name "*.tsx" \) \
   ! -path "*/node_modules/*" ! -path "*/dist/*" \
-  ! -path "*/.turbo/*" ! -path "*/.next/*") | tail -1
+  ! -path "*/.turbo/*" ! -path "*/.next/*" \
+  ! -path "*/_sandbox/*" ! -path "*/_localdata/*") | tail -1
 
 # Test SLOC
 wc -l $(find . \( -name "*.test.ts" -o -name "*.test.tsx" \) \
-  ! -path "*/node_modules/*" ! -path "*/dist/*") | tail -1
+  ! -path "*/node_modules/*" ! -path "*/dist/*" \
+  ! -path "*/.turbo/*" ! -path "*/_sandbox/*" ! -path "*/_localdata/*") | tail -1
 ```
 
 Production SLOC ≈ total − test SLOC. Test ratio ≈ test / total.
@@ -61,11 +63,13 @@ Production SLOC ≈ total − test SLOC. Test ratio ≈ test / total.
 ```bash
 # Source files
 find . \( -name "*.ts" -o -name "*.tsx" \) \
-  ! -path "*/node_modules/*" ! -path "*/dist/*" ! -path "*/.turbo/*" | wc -l
+  ! -path "*/node_modules/*" ! -path "*/dist/*" ! -path "*/.turbo/*" \
+  ! -path "*/.next/*" ! -path "*/_sandbox/*" ! -path "*/_localdata/*" | wc -l
 
 # Test files
 find . \( -name "*.test.ts" -o -name "*.test.tsx" \) \
-  ! -path "*/node_modules/*" ! -path "*/dist/*" | wc -l
+  ! -path "*/node_modules/*" ! -path "*/dist/*" \
+  ! -path "*/.turbo/*" ! -path "*/_sandbox/*" ! -path "*/_localdata/*" | wc -l
 
 # DB entities and migrations
 ls apps/api/src/entities/*.ts | wc -l
@@ -82,12 +86,19 @@ find apps/web/src/components -name "*.tsx" | wc -l
 ### Per-area breakdown
 
 ```bash
-for area in apps/api apps/web/src packages/types/src packages/core-ui/src packages/api-client/src; do
-  files=$(find "$area" \( -name "*.ts" -o -name "*.tsx" \) | grep -v node_modules | grep -v dist | wc -l | tr -d ' ')
-  lines=$(find "$area" \( -name "*.ts" -o -name "*.tsx" \) | grep -v node_modules | grep -v dist \
+for area in apps/api apps/web/src packages/types/src packages/core-ui/src \
+            packages/api-client/src apps/care apps/apex; do
+  files=$(find "$area" \( -name "*.ts" -o -name "*.tsx" \) \
+    ! -path "*/node_modules/*" ! -path "*/dist/*" | wc -l | tr -d ' ')
+  lines=$(find "$area" \( -name "*.ts" -o -name "*.tsx" \) \
+    ! -path "*/node_modules/*" ! -path "*/dist/*" \
     | while read f; do wc -l < "$f"; done | awk '{s+=$1} END {print s+0}')
   echo "$area | $files | $lines"
 done
+
+# Cognito OTP Lambda + email branding
+wc -l $(find packages/cognito-email-otp-lambda packages/email-branding \
+  \( -name "*.ts" -o -name "*.tsx" \) ! -path "*/node_modules/*" ! -path "*/dist/*") | tail -1
 ```
 
 ### Domain-specific subsystems
@@ -96,14 +107,27 @@ done
 # Terraform (exclude .terraform cache)
 wc -l $(find infra -name "*.tf" ! -path "*/.terraform/*") | tail -1
 
-# CDR layer (production only)
+# CDR adapters (production only)
 wc -l $(find apps/api/src/cdr -name "*.ts" ! -name "*.test.ts") | tail -1
+
+# CDR services (includes feed / split / Sage)
+wc -l $(find apps/api/src/services/cdr -name "*.ts" ! -name "*.test.ts" ! -path "*/__tests__/*") | tail -1
+wc -l $(find apps/api/src/services/cdr/sunoFeed -name "*.ts" ! -name "*.test.ts") | tail -1
+wc -l $(find apps/api/src/services/cdr/sunoSplit -name "*.ts" ! -name "*.test.ts") | tail -1
+wc -l $(find apps/api/src/services/cdr/sagePublish -name "*.ts" ! -name "*.test.ts") | tail -1
 
 # VCP analytics
 wc -l $(find apps/api/src/services/vcp -name "*.ts" ! -name "*.test.ts") | tail -1
 
 # Bullseye
 wc -l $(find apps/api/src/services/bullseye -name "*.ts" ! -name "*.test.ts") | tail -1
+
+# Arrow Speech Index
+wc -l $(find apps/api/src/services/arrowSpeechIndex -name "*.ts" ! -name "*.test.ts" ! -path "*/__tests__/*") | tail -1
+
+# IWMS operational + locations
+wc -l $(find apps/api/src/services/operational -name "*.ts" ! -name "*.test.ts" ! -path "*/__tests__/*") | tail -1
+wc -l $(find apps/api/src/services/locations -name "*.ts" ! -name "*.test.ts" ! -path "*/__tests__/*") | tail -1
 ```
 
 ---
@@ -190,7 +214,7 @@ Keep five entries max; focus on **avoided rebuild cost**, not LOC alone.
 When an agent refreshes the valuation:
 
 1. Run the measurement commands; paste results into tables — do not guess counts.
-2. Exclude `_sandbox/` from all measurements (gitignored; may contain PHI).
+2. Exclude `_sandbox/` and `_localdata/` from all measurements (gitignored; may contain PHI).
 3. Propose WBS deltas with brief rationale; do not rewrite methodology prose.
 4. Append changelog row; update header `As of` date and git SHA.
 5. Do not commit unless the user explicitly requests it.

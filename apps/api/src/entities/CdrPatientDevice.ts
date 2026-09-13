@@ -12,6 +12,8 @@ import {
 import { generateSlug } from '@quiver/types'
 import { Org } from './Org'
 import { CdrPatient } from './CdrPatient'
+import { CdrInvoice } from './CdrInvoice'
+import { CdrLineItem } from './CdrLineItem'
 import { CdrSourceCapture } from './CdrSourceCapture'
 
 @Entity('cdr_patient_device')
@@ -19,6 +21,8 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_patient_device_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_patient_device_patient', ['orgId', 'patientId'])
 @Index('IX_cdr_patient_device_patient_ear_obs', ['orgId', 'patientId', 'ear', 'observedAt'])
+@Index('IX_cdr_patient_device_org_invoice', ['orgId', 'invoiceId'])
+@Index('IX_cdr_patient_device_org_line_item', ['orgId', 'lineItemId'])
 @Index('UQ_cdr_patient_device_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrPatientDevice {
   @PrimaryGeneratedColumn()
@@ -60,6 +64,24 @@ export class CdrPatientDevice {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'observed_at' })
   observedAt!: Date | null
 
+  @Column({ type: 'boolean', nullable: true, name: 'has_sale' })
+  hasSale!: boolean | null
+
+  @Column({ type: 'boolean', nullable: true, name: 'is_in_use' })
+  isInUse!: boolean | null
+
+  @Column({ type: 'boolean', nullable: true, name: 'is_active' })
+  isActive!: boolean | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'discarded_at' })
+  discardedAt!: Date | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'invoice_id' })
+  invoiceId!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'line_item_id' })
+  lineItemId!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 
@@ -86,6 +108,14 @@ export class CdrPatientDevice {
   @ManyToOne(() => CdrSourceCapture, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'source_capture_id' })
   sourceCapture!: CdrSourceCapture | null
+
+  @ManyToOne(() => CdrInvoice, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'invoice_id' })
+  invoice!: CdrInvoice | null
+
+  @ManyToOne(() => CdrLineItem, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'line_item_id' })
+  lineItem!: CdrLineItem | null
 
   @BeforeInsert()
   setSlugIfEmpty(): void {

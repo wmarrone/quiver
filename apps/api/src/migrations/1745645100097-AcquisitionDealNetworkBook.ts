@@ -2,11 +2,11 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
  * Lock #1 follow-up for databases that already ran the spine CREATE without
- * `org_id`. Fresh installs get the column from 0088. Expand-only: add
+ * `org_id`. Fresh installs get the column from 0096. Expand-only: add
  * nullable, refuse silent backfill, then tighten.
  */
-export class AcquisitionDealNetworkBook1745645100089 implements MigrationInterface {
-  name = 'AcquisitionDealNetworkBook1745645100089'
+export class AcquisitionDealNetworkBook1745645100097 implements MigrationInterface {
+  name = 'AcquisitionDealNetworkBook1745645100097'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     const hasOrgId = await queryRunner.query(`
