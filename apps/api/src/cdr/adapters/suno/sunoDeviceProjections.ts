@@ -68,10 +68,7 @@ export function projectCdrPatientDeviceFromSunoV1(payload: unknown): Partial<Cdr
   const ear = sunoEarLetterToCode(payload.ear)
   const observedAt =
     parseIsoDateTime(payload.delivered_at) ?? parseIsoDateTime(payload.purchase_date)
-  let deactivatedAt = parseIsoDateTime(payload.returned_at)
-  if (deactivatedAt == null && payload.is_active === false) {
-    deactivatedAt = new Date()
-  }
+  const returnedAt = parseIsoDateTime(payload.returned_at)
   const out: Partial<CdrPatientDevice> = {
     ehrId,
     model,
@@ -80,8 +77,8 @@ export function projectCdrPatientDeviceFromSunoV1(payload: unknown): Partial<Cdr
     typeCode: sunoProductTypeToCode(payload.type),
     subtypeCode: sunoProductSubtypeToCode(payload.subtype),
     observedAt,
-    deactivatedAt,
   }
+  if (returnedAt != null) out.deactivatedAt = returnedAt
   applyEhrTimestamps(payload, out)
   return out
 }

@@ -3,7 +3,9 @@ import type { DataSource } from 'typeorm'
 import type { HarvestState, IncrementalHarvestKind } from '@quiver/types'
 import { CdrLineItem } from '../../../entities/CdrLineItem'
 import { CdrPatient } from '../../../entities/CdrPatient'
+import { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
 import { CdrVisit } from '../../../entities/CdrVisit'
+import { projectCdrPatientDeviceFromSunoV1 } from '../../../cdr/adapters/suno/sunoDeviceProjections'
 import {
   CdrHarvestService,
   HARVEST_ORDER,
@@ -573,6 +575,51 @@ describe('CdrHarvestService upsertFact equal-trust', () => {
       expect.objectContaining({
         deactivatedAt: existing.deactivatedAt,
         givenName: 'Ada',
+      }),
+    )
+  })
+
+  it('API device harvest does not clear CSV-owned unique columns or an existing deactivatedAt', async () => {
+    const existing = {
+      id: 9,
+      ehrId: '452560',
+      hasSale: true,
+      isInUse: true,
+      isActive: false,
+      discardedAt: new Date('2026-09-01T00:00:00.000Z'),
+      invoiceId: 'inv1',
+      lineItemId: 'line1',
+      serialNumber: null as string | null,
+      deactivatedAt: new Date('2025-01-01T00:00:00.000Z'),
+    }
+    const { manager, save } = makeFactRepo(existing)
+    const service = makeServiceDefault() as unknown as { upsertFact: UpsertFactFn }
+    const incoming = {
+      ...projectCdrPatientDeviceFromSunoV1({
+        id: 452560,
+        serial_number: 'S1',
+        is_active: false,
+      }),
+      hasSale: false,
+      isInUse: false,
+      discardedAt: null,
+      invoiceId: 'wipe',
+    }
+    expect(incoming).not.toHaveProperty('deactivatedAt')
+
+    await service.upsertFact(manager, CdrPatientDevice, 1, 1, incoming, 'cap-api')
+
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hasSale: true,
+        isInUse: true,
+        isActive: false,
+        discardedAt: existing.discardedAt,
+        invoiceId: 'inv1',
+        lineItemId: 'line1',
+        serialNumber: 'S1',
+        deactivatedAt: existing.deactivatedAt,
+        sourceCaptureId: 'cap-api',
       }),
     )
   })

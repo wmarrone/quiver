@@ -34,9 +34,40 @@ describe('pipelineWaitFromLatestRows', () => {
     expect(pipelineWaitFromLatestRows('appointment', '2026-09-15', latest)).toBeNull()
   })
 
-  it('hearing_aid wait is always null', () => {
-    const latest = new Map([['patient', row('patient', '2026-09-15', null)]])
-    expect(pipelineWaitFromLatestRows('hearing_aid', '2026-09-15', latest)).toBeNull()
+  it('hearing_aid wait is patient_gate_closed when the CSV gate is closed', () => {
+    const latest = new Map([['hearing_aid', row('hearing_aid', '2026-09-15', null)]])
+    expect(
+      pipelineWaitFromLatestRows('hearing_aid', '2026-09-15', latest, {
+        importStatus: null,
+        patientCsvImportedAt: null,
+        billingIdsRemappedAt: new Date('2026-09-11T00:00:00.000Z'),
+        hasBillingFacts: true,
+      }),
+    ).toBe('patient_gate_closed')
+  })
+
+  it('hearing_aid wait is billing_remap_pending while remap is in flight', () => {
+    const latest = new Map([['hearing_aid', row('hearing_aid', '2026-09-15', null)]])
+    expect(
+      pipelineWaitFromLatestRows('hearing_aid', '2026-09-15', latest, {
+        importStatus: null,
+        patientCsvImportedAt: new Date('2026-09-08T00:00:00.000Z'),
+        billingIdsRemappedAt: null,
+        hasBillingFacts: true,
+      }),
+    ).toBe('billing_remap_pending')
+  })
+
+  it('hearing_aid wait is null after the file is consumed', () => {
+    const latest = new Map([['hearing_aid', row('hearing_aid', '2026-09-15', 'consumed')]])
+    expect(
+      pipelineWaitFromLatestRows('hearing_aid', '2026-09-15', latest, {
+        importStatus: 'consumed',
+        patientCsvImportedAt: null,
+        billingIdsRemappedAt: null,
+        hasBillingFacts: true,
+      }),
+    ).toBeNull()
   })
 })
 

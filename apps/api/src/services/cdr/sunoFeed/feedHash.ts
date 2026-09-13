@@ -9,6 +9,7 @@ export const SUNO_LINE_ITEM_FEED_HASH_VERSION = 1
 export const SUNO_PAYMENT_FEED_HASH_VERSION = 1
 export const SUNO_REFUND_FEED_HASH_VERSION = 1
 export const SUNO_ADJUSTMENT_FEED_HASH_VERSION = 1
+export const SUNO_HEARING_AID_FEED_HASH_VERSION = 1
 
 const PATIENT_FEED_HASH_KEYS = [
   'practice_id',
@@ -194,4 +195,22 @@ export function hashSunoAdjustmentFeedRow(
   fields: readonly string[],
 ): { hex: string; hashVersion: number } {
   return hashRow(headers, fields, ADJUSTMENT_FEED_HASH_KEYS, SUNO_ADJUSTMENT_FEED_HASH_VERSION)
+}
+
+const HEARING_AID_FEED_HASH_KEYS = [
+  'product_id',
+  'patient_id',
+  'has_sale',
+  'sale_id',
+  'sale_item_id',
+  'discarded_at',
+  'is_active',
+  'is_in_use',
+] as const
+
+export function hashSunoHearingAidFeedRow(
+  headers: readonly string[],
+  fields: readonly string[],
+): { hex: string; hashVersion: number } {
+  return hashRow(headers, fields, HEARING_AID_FEED_HASH_KEYS, SUNO_HEARING_AID_FEED_HASH_VERSION)
 }

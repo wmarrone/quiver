@@ -367,8 +367,8 @@ describe('gate, parent wait, three-count, dispatch', () => {
     ).toEqual({ importStatus: 'gap', resetCursor: true })
   })
 
-  it('hearing_aid is never a dispatch kind; the seven bulk kinds are', () => {
-    expect(isDispatchKind('hearing_aid')).toBe(false)
+  it('hearing_aid and the seven bulk kinds are dispatch kinds', () => {
+    expect(isDispatchKind('hearing_aid')).toBe(true)
     expect(isDispatchKind('patient')).toBe(true)
     expect(isDispatchKind('appointment')).toBe(true)
     expect(isDispatchKind('sale')).toBe(true)
@@ -378,7 +378,7 @@ describe('gate, parent wait, three-count, dispatch', () => {
     expect(isDispatchKind('adjustment')).toBe(true)
   })
 
-  it('failed drop ok children and hearing_aid are not candidates; new slug after retry is', () => {
+  it('failed drop ok children are not candidates; hearing_aid ok+ok is', () => {
     expect(
       isFeedImportCandidateRow({
         kind: 'patient',
@@ -394,7 +394,7 @@ describe('gate, parent wait, three-count, dispatch', () => {
         dropStatus: 'ok',
         importStatus: null,
       }),
-    ).toBe(false)
+    ).toBe(true)
     expect(
       isFeedImportCandidateRow({
         kind: 'patient',

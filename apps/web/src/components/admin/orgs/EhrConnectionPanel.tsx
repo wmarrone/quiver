@@ -189,8 +189,11 @@ function staffPatientWarning(probes: OrgEhrConnectionProbes): string | null {
 }
 
 function pipelineWaitCopy(file: OrgEhrPipelineFile): string | null {
-  if (file.kind === 'hearing_aid') {
-    return 'Hearing-aid facts are not applied yet (Phase 5b).'
+  if (file.wait === 'patient_gate_closed') {
+    return 'Patient CSV gate is closed — hearing-aid file not applied yet.'
+  }
+  if (file.wait === 'billing_remap_pending') {
+    return 'Billing identity remap is still running — hearing-aid file not applied yet.'
   }
   if (file.wait === 'parent_not_consumed') {
     return 'Same-night parent file is not consumed yet — not deferred rows in this file.'

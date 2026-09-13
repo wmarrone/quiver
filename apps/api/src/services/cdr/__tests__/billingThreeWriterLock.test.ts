@@ -112,7 +112,9 @@ describe('sale-item harvest skip and heavy lease vs remap gate', () => {
     for (const kind of SAGE_BILLING_KINDS) {
       expect(beforeStamp).not.toContain(kind)
     }
+    expect(beforeStamp).not.toContain('hearing_aid')
     expect(kindsCountedTowardInProgressFeed(new Date())).toEqual([...FEED_DISPATCH_KINDS])
+    expect(kindsCountedTowardInProgressFeed(new Date())).toContain('hearing_aid')
   })
 })
 

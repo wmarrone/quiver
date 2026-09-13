@@ -60,6 +60,7 @@ import {
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { getOrgEhrBearerTokenPlaintext } from './OrgEhrSecretStore'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import { stripDeviceCsvOwnedKeys } from './sunoFeed/deviceCsvOwnedKeys'
 import { harvestKindErrorFromException } from './harvestKindError'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
@@ -2202,7 +2203,10 @@ export class CdrHarvestService {
     }
 
     if (existing != null) {
-      const partialToApply = { ...partial } as Partial<T>
+      const partialToApply =
+        entity === CdrPatientDevice
+          ? (stripDeviceCsvOwnedKeys({ ...partial }) as Partial<T>)
+          : ({ ...partial } as Partial<T>)
       if (entity === CdrAppointmentType) {
         const existingType = existing as unknown as CdrAppointmentType
         if (existingType.quiverAppointmentTypeKey != null) {
@@ -2227,8 +2231,10 @@ export class CdrHarvestService {
       const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
       return { isNew: false, id: row.id }
     }
+    const createPartial =
+      entity === CdrPatientDevice ? stripDeviceCsvOwnedKeys(partial as object) : (partial as object)
     const created = repo.create({
-      ...(partial as object),
+      ...createPartial,
       orgId,
       ehrSystem,
       sourceCaptureId: captureId,

@@ -93,12 +93,26 @@ export type CdrPatientMeasureItem = {
 
 export type CdrPatientDeviceItem = {
   slug: string
-  model: string | null
-  serialNumber: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  model?: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  serialNumber?: string | null
   ear: number | null
   typeCode: string | null
   subtypeCode: string | null
   observedAt: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  hasSale?: boolean | null
+  /** Omitted when `canAccessPhi` is false. */
+  isInUse?: boolean | null
+  /** Omitted when `canAccessPhi` is false. */
+  isActive?: boolean | null
+  /** Omitted when `canAccessPhi` is false. */
+  discardedAt?: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  invoiceSlug?: string | null
+  /** Omitted when `canAccessPhi` is false. */
+  lineItemSlug?: string | null
   latestCapture: CdrSourceCaptureSummary | null
 }
 

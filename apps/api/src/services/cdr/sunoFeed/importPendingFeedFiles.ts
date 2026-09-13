@@ -20,9 +20,16 @@ import {
   type FeedCandidate,
 } from './feedCandidates'
 import { FEED_DISPATCH_KINDS, FEED_IMPORT_TICK_BUDGET_MS } from './feedImportConstants'
-import { eofImportPersist, feedThreeCountOk, shouldAgeBillingWindowFromNightKey } from './feedImportResult'
+import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from '../billingRemapGate'
+import {
+  eofImportPersist,
+  feedThreeCountOk,
+  shouldAgeBillingWindowFromNightKey,
+  shouldAgeHearingAidWindowFromNightKey,
+} from './feedImportResult'
 import { importAppointmentFeedFile } from './importAppointmentFile'
 import { importBillingFeedFile, type BillingFeedKind } from './importBillingFeedFile'
+import { importHearingAidFeedFile } from './importHearingAidFile'
 import { importPatientFeedFile, setPatientCsvGateIfNeeded } from './importPatientFile'
 import { importStatusToSynthetic } from './importStatusMap'
 import { persistFileProgress } from './persistFileProgress'
@@ -66,7 +73,11 @@ async function loadKindWindows(
   const windows: SyntheticWindow[] = []
   for (const file of files) {
     if (file.drop?.deliveryId == null) continue
-    if (isBillingKind(kind) && !opts.ageNeverImportingBilling && file.importStatus == null) {
+    if (
+      (isBillingKind(kind) || kind === 'hearing_aid') &&
+      !opts.ageNeverImportingBilling &&
+      file.importStatus == null
+    ) {
       continue
     }
     const nightKey = nightKeyFromDeliveryId(file.drop.deliveryId)
@@ -142,6 +153,9 @@ export async function importPendingFeedFiles(opts: {
     .filter((c) => (FEED_DISPATCH_KINDS as readonly string[]).includes(c.kind))
     .sort(sortCandidates)
 
+  let billingFactsKnown: boolean | null =
+    opts.connection.billingIdsRemappedAt == null ? null : false
+
   for (const candidate of candidates) {
     if (nowFn().getTime() >= deadlineMs) break
     if (isBillingKind(candidate.kind) && opts.connection.billingIdsRemappedAt == null) {
@@ -153,6 +167,21 @@ export async function importPendingFeedFiles(opts: {
       isChicagoVcpHour(nowFn())
     ) {
       continue
+    }
+    if (candidate.kind === 'hearing_aid') {
+      if (opts.connection.patientCsvImportedAt == null) continue
+      if (billingFactsKnown == null) {
+        billingFactsKnown = await orgHasBillingFacts(opts.dataSource, opts.org.id)
+      }
+      if (
+        shouldSkipSaleItemHarvest({
+          billingIdsRemappedAt: opts.connection.billingIdsRemappedAt,
+          hasBillingFacts: billingFactsKnown,
+        })
+      ) {
+        continue
+      }
+      if (candidate.file.importStatus == null && isChicagoVcpHour(nowFn())) continue
     }
     if (candidate.file.sunoPracticeId !== practiceId) {
       console.error(
@@ -172,56 +201,45 @@ export async function importPendingFeedFiles(opts: {
       if (parentFileWait(parent) === 'wait') continue
     }
 
-    const result =
-      candidate.kind === 'patient'
-        ? await importPatientFeedFile({
-            dataSource: opts.dataSource,
-            orgId: opts.org.id,
-            ehrSystem: SUNO_CODE,
-            runId: String(opts.run.id),
-            candidate,
-            splitGet: opts.splitGet,
-            deadlineMs,
-            now: nowFn,
-            onHeartbeat: opts.onHeartbeat,
-            onApplied: async (n) => {
-              const wasClosed = opts.connection.patientCsvImportedAt == null
-              await setPatientCsvGateIfNeeded(
-                opts.dataSource,
-                opts.connection.id,
-                opts.connection.patientCsvImportedAt,
-                n,
-              )
-              if (wasClosed && n >= 1) {
-                opts.connection.patientCsvImportedAt = new Date()
-                opts.onPatientCsvGateOpened?.(candidate.file.maxSourceUpdatedAt ?? null)
-              }
-            },
-          })
-        : candidate.kind === 'appointment'
-          ? await importAppointmentFeedFile({
-              dataSource: opts.dataSource,
-              orgId: opts.org.id,
-              ehrSystem: SUNO_CODE,
-              runId: String(opts.run.id),
-              candidate,
-              splitGet: opts.splitGet,
-              deadlineMs,
-              now: nowFn,
-              onHeartbeat: opts.onHeartbeat,
-            })
-          : await importBillingFeedFile({
-              dataSource: opts.dataSource,
-              orgId: opts.org.id,
-              ehrSystem: SUNO_CODE,
-              runId: String(opts.run.id),
-              candidate,
-              kind: candidate.kind as BillingFeedKind,
-              splitGet: opts.splitGet,
-              deadlineMs,
-              now: nowFn,
-              onHeartbeat: opts.onHeartbeat,
-            })
+    const shared = {
+      dataSource: opts.dataSource,
+      orgId: opts.org.id,
+      ehrSystem: SUNO_CODE,
+      runId: String(opts.run.id),
+      candidate,
+      splitGet: opts.splitGet,
+      deadlineMs,
+      now: nowFn,
+      onHeartbeat: opts.onHeartbeat,
+    }
+    let result
+    if (candidate.kind === 'patient') {
+      result = await importPatientFeedFile({
+        ...shared,
+        onApplied: async (n) => {
+          const wasClosed = opts.connection.patientCsvImportedAt == null
+          await setPatientCsvGateIfNeeded(
+            opts.dataSource,
+            opts.connection.id,
+            opts.connection.patientCsvImportedAt,
+            n,
+          )
+          if (wasClosed && n >= 1) {
+            opts.connection.patientCsvImportedAt = new Date()
+            opts.onPatientCsvGateOpened?.(candidate.file.maxSourceUpdatedAt ?? null)
+          }
+        },
+      })
+    } else if (candidate.kind === 'appointment') {
+      result = await importAppointmentFeedFile(shared)
+    } else if (candidate.kind === 'hearing_aid') {
+      result = await importHearingAidFeedFile(shared)
+    } else {
+      result = await importBillingFeedFile({
+        ...shared,
+        kind: candidate.kind as BillingFeedKind,
+      })
+    }
 
     if (result.headerError != null) {
       await opts.dataSource.transaction(async (manager) => {
@@ -257,20 +275,32 @@ export async function importPendingFeedFiles(opts: {
       )
     }
 
-    const skipNightKeyAging =
+    let windows: SyntheticWindow[]
+    if (candidate.kind === 'hearing_aid') {
+      const loaded = await loadKindWindows(opts.dataSource, practiceId, candidate.kind, {
+        ageNeverImportingBilling: false,
+      })
+      windows = shouldAgeHearingAidWindowFromNightKey({
+        importStatus: candidate.file.importStatus,
+      })
+        ? agePendingWindows(loaded, nowFn())
+        : loaded
+    } else if (
       isBillingKind(candidate.kind) &&
       !shouldAgeBillingWindowFromNightKey({
         billingIdsRemappedAt: opts.connection.billingIdsRemappedAt,
         importStatus: candidate.file.importStatus,
       })
-    const windows = skipNightKeyAging
-      ? []
-      : agePendingWindows(
-          await loadKindWindows(opts.dataSource, practiceId, candidate.kind, {
-            ageNeverImportingBilling: false,
-          }),
-          nowFn(),
-        )
+    ) {
+      windows = []
+    } else {
+      windows = agePendingWindows(
+        await loadKindWindows(opts.dataSource, practiceId, candidate.kind, {
+          ageNeverImportingBilling: false,
+        }),
+        nowFn(),
+      )
+    }
     const aged = windows.find((w) => w.windowFrom.getTime() === candidate.windowFrom.getTime())
     const decision = eofImportPersist({
       headerError: false,

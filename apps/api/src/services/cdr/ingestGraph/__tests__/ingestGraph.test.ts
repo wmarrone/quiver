@@ -62,7 +62,7 @@ describe('ingest graph', () => {
   })
 
   it('marks patient-dependent API kinds as the named csv gate, not parent-row', () => {
-    const gateChildren = ['policy', 'device', 'noah_clinical', 'sale_item'] as const
+    const gateChildren = ['policy', 'device', 'hearing_aid', 'noah_clinical', 'sale_item'] as const
     for (const to of gateChildren) {
       const edge = INGEST_EDGES.find((e) => e.from === 'patient' && e.to === to)
       expect(edge?.wait).toBe('patient_csv_imported_at')
@@ -74,6 +74,7 @@ describe('ingest graph', () => {
       'parent_row',
     )
     expect(INGEST_EDGES.find((e) => e.from === 'clinic' && e.to === 'patient')?.wait).toBeNull()
+    expect(INGEST_EDGES.find((e) => e.from === 'sale' && e.to === 'hearing_aid')).toBeUndefined()
   })
 })
 

@@ -73,6 +73,7 @@ import {
   staffPatientWarning,
 } from '../services/cdr/ehrConnectionTest'
 import { toAutoSyncResponse } from '../services/cdr/autoSyncSchedule'
+import { orgHasBillingFacts } from '../services/cdr/billingRemapGate'
 import { loadOrgEhrPipeline } from '../services/cdr/sunoFeed/latestInboundFiles'
 import {
   parseAppointmentRangeFromMoment,
@@ -357,7 +358,11 @@ async function connectionToResponse(
         : null,
     pipeline:
       opts.dataSource != null
-        ? await loadOrgEhrPipeline(opts.dataSource, opts.org)
+        ? await loadOrgEhrPipeline(opts.dataSource, opts.org, {
+            patientCsvImportedAt: connection.patientCsvImportedAt,
+            billingIdsRemappedAt: connection.billingIdsRemappedAt,
+            hasBillingFacts: await orgHasBillingFacts(opts.dataSource, connection.orgId),
+          })
         : { files: [] },
   }
 }

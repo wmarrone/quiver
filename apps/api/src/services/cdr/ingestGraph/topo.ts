@@ -91,7 +91,7 @@ const FEED_TIEBREAK: readonly GraphNodeId[] = [
   'sale_item',
 ]
 
-/** Full graph — Phase 5+ import order. Includes CSV kinds and `hearing_aid` (no runner until 5b). */
+/** Full graph — Phase 5+ import order. Includes CSV kinds and `hearing_aid` (no harvest runner). */
 export const feedImportOrder: readonly GraphNodeId[] = topoSort(
   ALL_NODE_IDS,
   INGEST_EDGES,

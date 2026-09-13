@@ -40,15 +40,18 @@ export async function hasRemapCatalogFiles(
 }
 
 /**
- * `hasInProgressFeedImport` must not count billing kinds while the remap stamp
- * is null. After stamp, billing candidates with row_count >= 1 count.
+ * `hasInProgressFeedImport` must not count billing kinds or `hearing_aid`
+ * while the remap stamp is null (HA overlay must not take the `full` lease
+ * during remaining 6a). After stamp, those candidates with row_count >= 1 count.
  */
 export function kindsCountedTowardInProgressFeed(
   billingIdsRemappedAt: Date | null | undefined,
 ): string[] {
   const dispatch = [...FEED_DISPATCH_KINDS]
   if (billingIdsRemappedAt != null) return dispatch
-  return dispatch.filter((k) => !(FEED_LEASE_BILLING_KINDS as readonly string[]).includes(k))
+  return dispatch.filter(
+    (k) => k !== 'hearing_aid' && !(FEED_LEASE_BILLING_KINDS as readonly string[]).includes(k),
+  )
 }
 
 /** Remap itself is heavy: stamp null and (facts exist or catalog objects to read). */

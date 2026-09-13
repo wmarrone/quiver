@@ -18,6 +18,7 @@ import {
 } from '@quiver/core-ui/components/data-table'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 
 function formatEar(code: number | null): string {
   if (code == null) return '—'
@@ -34,7 +35,18 @@ function formatProductSubtype(code: string | null): string {
   return PRODUCT_SUBTYPE_BY_CODE.get(code)?.name ?? code
 }
 
-export function DevicesCard({ patientSlug }: { patientSlug: string }) {
+function formatFlag(value: boolean | null | undefined): string {
+  if (value == null) return '—'
+  return value ? 'Yes' : 'No'
+}
+
+export function DevicesCard({
+  patientSlug,
+  invoicesListPath = '/clinical-review/invoices',
+}: {
+  patientSlug: string
+  invoicesListPath?: string
+}) {
   const { page, setPage, pageSize, setPageSize, order, setOrder } =
     useCdrCardListPaging(patientSlug)
   const detailQuery = useCdrPatient(patientSlug)
@@ -114,6 +126,65 @@ export function DevicesCard({ patientSlug }: { patientSlug: string }) {
         meta: { label: 'Ear' },
       },
       {
+        id: 'inUse',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="In use" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="text-sm">{formatFlag(row.original.isInUse)}</span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'In use' },
+      },
+      {
+        id: 'active',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Active" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="text-sm">{formatFlag(row.original.isActive)}</span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'Active' },
+      },
+      {
+        id: 'discardedAt',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Discarded" />,
+        cell: ({ row }) =>
+          canPhi ? (
+            <span className="whitespace-nowrap text-xs">
+              {formatDateTime(row.original.discardedAt ?? null)}
+            </span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Restricted</span>
+          ),
+        meta: { label: 'Discarded' },
+      },
+      {
+        id: 'invoice',
+        enableSorting: false,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Invoice" />,
+        cell: ({ row }) => {
+          if (!canPhi) {
+            return <span className="text-muted-foreground text-xs">Restricted</span>
+          }
+          const invoiceSlug = row.original.invoiceSlug
+          if (invoiceSlug == null) return <span className="text-sm">—</span>
+          return (
+            <Link
+              className="text-primary text-sm hover:underline"
+              to={`${invoicesListPath}/${encodeURIComponent(invoiceSlug)}`}
+            >
+              Sale
+            </Link>
+          )
+        },
+        meta: { label: 'Invoice' },
+      },
+      {
         id: 'source',
         enableSorting: false,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Source" />,
@@ -129,7 +200,7 @@ export function DevicesCard({ patientSlug }: { patientSlug: string }) {
         meta: { label: 'Source' },
       },
     ]
-  }, [canPhi, rawPayloadAccess])
+  }, [canPhi, invoicesListPath, rawPayloadAccess])
 
   const pagination: PaginationState = { pageIndex: page - 1, pageSize }
   const sorting: SortingState = [{ id: 'observedAt', desc: order === 'DESC' }]

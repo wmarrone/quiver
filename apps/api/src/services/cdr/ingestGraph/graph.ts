@@ -93,6 +93,7 @@ export const INGEST_EDGES: readonly GraphEdge[] = [
   edge('patient', 'sale', 'hard'),
   edge('patient', 'policy', 'hard', 'patient_csv_imported_at'),
   edge('patient', 'device', 'hard', 'patient_csv_imported_at'),
+  edge('patient', 'hearing_aid', 'hard', 'patient_csv_imported_at'),
   edge('patient', 'noah_clinical', 'hard', 'patient_csv_imported_at'),
   edge('patient', 'sale_item', 'hard', 'patient_csv_imported_at'),
   edge('sale', 'line_item', 'hard'),

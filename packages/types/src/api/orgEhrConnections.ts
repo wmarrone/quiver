@@ -93,7 +93,10 @@ export type OrgEhrConnectionAutoSyncResponse = {
   pendingFileImportAt: string | null
 }
 
-export type OrgEhrPipelineFileWait = 'parent_not_consumed'
+export type OrgEhrPipelineFileWait =
+  | 'parent_not_consumed'
+  | 'patient_gate_closed'
+  | 'billing_remap_pending'
 
 export type OrgEhrPipelineFile = {
   slug: string
