@@ -37,6 +37,22 @@ import { isChicagoVcpHour } from './chicagoVcpHour'
 import { parentKindFor } from './feedParentKind'
 import { remapBillingIdsForOrg } from './remapBillingIds'
 
+export type FeedWalkerPassResult = {
+  budgetStopped: boolean
+  remainingCandidateCount: number
+  appliedThisPass: number
+  walkerElapsedMs: number
+}
+
+function emptyWalkerPass(walkerElapsedMs: number): FeedWalkerPassResult {
+  return {
+    budgetStopped: false,
+    remainingCandidateCount: 0,
+    appliedThisPass: 0,
+    walkerElapsedMs,
+  }
+}
+
 const SUNO_CODE = requireSunoEhrSystem().code
 
 const BILLING_KIND_SET = new Set<string>(SAGE_BILLING_KINDS)
@@ -124,12 +140,17 @@ export async function importPendingFeedFiles(opts: {
   now?: () => Date
   budgetMs?: number
   onPatientCsvGateOpened?: (maxSourceUpdatedAt: Date | null) => void
-}): Promise<void> {
-  const practiceId = opts.org.ehrPracticeId
-  if (practiceId == null || !orgClaimsSunoPractice(opts.org, practiceId, SUNO_CODE)) return
-
+}): Promise<FeedWalkerPassResult> {
   const nowFn = opts.now ?? (() => new Date())
+  const startedMs = nowFn().getTime()
+  const practiceId = opts.org.ehrPracticeId
+  if (practiceId == null || !orgClaimsSunoPractice(opts.org, practiceId, SUNO_CODE)) {
+    return emptyWalkerPass(0)
+  }
+
   const deadlineMs = nowFn().getTime() + (opts.budgetMs ?? FEED_IMPORT_TICK_BUDGET_MS)
+  let budgetStopped = false
+  let appliedThisPass = 0
 
   if (opts.connection.billingIdsRemappedAt == null) {
     const remap = await remapBillingIdsForOrg({
@@ -147,6 +168,9 @@ export async function importPendingFeedFiles(opts: {
     if (remap.status === 'noop-stamped' || remap.status === 'finished') {
       opts.connection.billingIdsRemappedAt = nowFn()
     }
+    if (remap.status === 'budget-stop') {
+      budgetStopped = true
+    }
   }
 
   const candidates = (await listFeedImportCandidates(opts.dataSource, practiceId))
@@ -157,7 +181,10 @@ export async function importPendingFeedFiles(opts: {
     opts.connection.billingIdsRemappedAt == null ? null : false
 
   for (const candidate of candidates) {
-    if (nowFn().getTime() >= deadlineMs) break
+    if (nowFn().getTime() >= deadlineMs) {
+      budgetStopped = true
+      break
+    }
     if (isBillingKind(candidate.kind) && opts.connection.billingIdsRemappedAt == null) {
       continue
     }
@@ -241,6 +268,8 @@ export async function importPendingFeedFiles(opts: {
       })
     }
 
+    appliedThisPass += result.applied
+
     if (result.headerError != null) {
       await opts.dataSource.transaction(async (manager) => {
         await persistFileProgress(manager, candidate.file.id, {
@@ -323,5 +352,13 @@ export async function importPendingFeedFiles(opts: {
         importedAt: decision.importStatus === 'consumed' ? new Date() : candidate.file.importedAt,
       })
     })
+  }
+
+  const remaining = await listFeedImportCandidates(opts.dataSource, practiceId)
+  return {
+    budgetStopped,
+    remainingCandidateCount: remaining.length,
+    appliedThisPass,
+    walkerElapsedMs: Math.max(0, nowFn().getTime() - startedMs),
   }
 }

@@ -222,11 +222,12 @@ Opted-in practices receive unattended incremental harvest without an operator cl
 
 **Import pending files now**
 
-1. Auto-sync must be enabled, unpaused, and last Test connection successful. The panel rejects the queue otherwise (400, not the Refresh 422).
-2. On the org **EHR connection** panel, click **Import pending files now** and confirm. This sets `pending_file_import_at` and makes the org **due immediately** each harvest wake. The flag does not import until that wake (up to ~30 minutes).
-3. Each tick runs `mode: incremental` with file apply. The flag clears when `listFeedImportCandidates` is empty after a harvest that actually ran (honor-once if nothing was pending). Remaining dispatch candidates retain, including billing held while remap is null. Skip / lost-lease retain. The flag does not clear `pending_full_resync_at` by itself.
-4. **Cancel file import queue** if you are not waiting on a file. Cancel stops the due-now loop.
-5. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
+1. Auto-sync must be enabled, unpaused, and last Test connection successful. The panel rejects the queue otherwise (400, not the Refresh 422). Enabling scheduled sync is not enough — first-night files stay on the ordinary 20-minute walker until this is clicked.
+2. On the org **EHR connection** panel, click **Import pending files now** and confirm. This sets `pending_file_import_at` and makes the org **due immediately** each harvest wake. The next wake (up to ~30 minutes) starts a CSV-first drain that can run hours. Cancel restores the **next** wake; it does not abort an in-flight drain.
+3. A drain tick applies practice files first under the drain budget, persists dual-write watermarks as soon as the patient gate opens, then runs metadata. Residual API (patient / visit / policy / device / sale-item) runs unless `skipResidual` (`budgetStopped` or the walker ran longer than 20 minutes). The flag clears only when candidates are empty **and** `errors_summary.feed_drain.skipResidual` is explicitly false. Missing `feed_drain`, skip, lost-lease, interrupted, and failed retain. Remaining dispatch candidates retain, including billing held while remap is null. If split Get is unavailable the walker does not run, but the tick still writes `feed_drain` with `skipResidual: false` so an empty remaining list can clear. The flag does not clear `pending_full_resync_at` by itself.
+4. **Refresh API data** is 422 while the queue is set. Break-glass full harvest, appointment backfill, and clinical measures stay clickable (409 if a drain is in flight).
+5. **Cancel file import queue** restores the ordinary cadence on the next wake.
+6. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
 
 `PATCH /full-resync` remains as an API escape hatch. It is not on the panel.
 

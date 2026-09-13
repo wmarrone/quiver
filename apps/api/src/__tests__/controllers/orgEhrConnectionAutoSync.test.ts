@@ -715,6 +715,69 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
     expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
   })
 
+  it('Refresh incremental returns 422 while file import is queued', async () => {
+    runHarvest.mockResolvedValue({ runSlug: 'should-not-run' })
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection({
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        }),
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.sync(makeReq({ body: { mode: 'incremental' } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(422)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'File import is queued. Wait for pending practice files to finish, or cancel the queue.',
+        status: 422,
+      }),
+    )
+    expect(runHarvest).not.toHaveBeenCalled()
+  })
+
+  it('break-glass full harvest returns 202 while file import is queued', async () => {
+    runHarvest.mockResolvedValue({ runSlug: 'fullslug123456789012345' })
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection({
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        }),
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.sync(makeReq({ body: { mode: 'full' } }), res, next)
+    expect(runHarvest).toHaveBeenCalledWith(2, 1, { mode: 'full' })
+    expect(res.status).toHaveBeenCalledWith(202)
+  })
+
+  it('Refresh incremental still returns 409 already-running when not queued', async () => {
+    runHarvest.mockRejectedValue(new OrgIngestBusyError(2))
+    const c = createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection({ patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z') }),
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+    const res = makeRes()
+    await c.sync(makeReq({ body: { mode: 'incremental' } }), res, next)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(runHarvest).toHaveBeenCalled()
+  })
+
   it('Refresh incremental returns 422 when the patient CSV gate is closed', async () => {
     runHarvest.mockResolvedValue({ runSlug: 'should-not-run' })
     const c = createOrgEhrConnectionController({

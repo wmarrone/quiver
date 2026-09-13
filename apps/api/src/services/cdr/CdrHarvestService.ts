@@ -114,7 +114,28 @@ import {
 } from './ingestGraph'
 import type { SunoSplitGetStore } from './sunoSplit/sunoSplitPorts'
 import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
+import { listFeedImportCandidates } from './sunoFeed/feedCandidates'
+import {
+  feedImportBudgetMs,
+  shouldSkipFeedDrainResidual,
+} from './sunoFeed/feedImportConstants'
 import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
+
+const FEED_DRAIN_RESIDUAL_KINDS = new Set<string>([
+  'patient',
+  'visit',
+  'patient_policy',
+  'device',
+  'line_item',
+])
+
+export type FeedDrainSummary = {
+  drainUntilEmpty: true
+  remaining: number
+  budgetStopped: boolean
+  skipResidual: boolean
+  walkerElapsedMs: number
+}
 
 export type HarvestKind =
   | 'clinic'
@@ -345,6 +366,8 @@ export class CdrHarvestService {
       /** Scheduled tick / `cdr-harvest --org` only. Default off. */
       importPendingFeedFiles?: boolean
       splitGet?: SunoSplitGetStore
+      /** Import-pending queue: CSV-first under the drain budget. */
+      drainUntilEmpty?: boolean
     } = {},
   ): Promise<{ runSlug: string }> {
     const mode = options.mode ?? 'incremental'
@@ -393,6 +416,7 @@ export class CdrHarvestService {
           this.executeHarvest(org, connection, run, mode, profile, options.onHeartbeat, {
             importPendingFeedFiles: options.importPendingFeedFiles,
             splitGet: options.splitGet,
+            drainUntilEmpty: options.drainUntilEmpty,
           }),
         onUnhandledError: (err) => {
           console.error('CDR harvest background failed', err)
@@ -420,6 +444,7 @@ export class CdrHarvestService {
           {
             importPendingFeedFiles: options.importPendingFeedFiles,
             splitGet: options.splitGet,
+            drainUntilEmpty: options.drainUntilEmpty,
           },
         ),
       onUnhandledError: (err) => {
@@ -544,7 +569,11 @@ export class CdrHarvestService {
     mode: HarvestMode,
     profile: HarvestProfile = 'all',
     onHeartbeat?: () => Promise<void>,
-    feed?: { importPendingFeedFiles?: boolean; splitGet?: SunoSplitGetStore },
+    feed?: {
+      importPendingFeedFiles?: boolean
+      splitGet?: SunoSplitGetStore
+      drainUntilEmpty?: boolean
+    },
   ): Promise<void> {
     const counts = emptyKindCounts()
     let totalSeen = 0
@@ -575,6 +604,74 @@ export class CdrHarvestService {
       let metadataKindsFinished = 0
       let feedImported = false
       let gateOpenedThisTickMax: Date | null | undefined
+      let skipResidual = false
+      let feedDrain: FeedDrainSummary | undefined
+      const applyGateOpenHarvestState = async (persistNow: boolean) => {
+        nextHarvestState = ensurePolicyCatchUpAfterCsvGate(
+          nextHarvestState,
+          connection.patientCsvImportedAt,
+        )
+        const initInstant =
+          gateOpenedThisTickMax != null ? gateOpenedThisTickMax.toISOString() : runStartedAt
+        nextHarvestState = ensureDualWrittenWatermarksOnGateOpen(
+          nextHarvestState,
+          connection.patientCsvImportedAt,
+          initInstant,
+        )
+        policyListWasUnscoped =
+          this.resolveUpdatedSince(mode, nextHarvestState, 'patient_policy') == null
+        if (persistNow && isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+          await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+            harvestState: nextHarvestState as object,
+          })
+        }
+      }
+      if (profile !== 'metadata' && feed?.drainUntilEmpty === true && feed != null) {
+        if (shouldRunFeedImport(feed)) {
+          feedImported = true
+          const pass = await importPendingFeedFiles({
+            dataSource: this.deps.dataSource,
+            org,
+            connection,
+            run,
+            splitGet: feed.splitGet,
+            budgetMs: feedImportBudgetMs(true),
+            onHeartbeat: heartbeat.tick.bind(heartbeat),
+            onPatientCsvGateOpened: (max) => {
+              gateOpenedThisTickMax = max
+            },
+          })
+          skipResidual = shouldSkipFeedDrainResidual({
+            drainUntilEmpty: true,
+            budgetStopped: pass.budgetStopped,
+            walkerElapsedMs: pass.walkerElapsedMs,
+          })
+          feedDrain = {
+            drainUntilEmpty: true,
+            remaining: pass.remainingCandidateCount,
+            budgetStopped: pass.budgetStopped,
+            skipResidual,
+            walkerElapsedMs: pass.walkerElapsedMs,
+          }
+          await applyGateOpenHarvestState(true)
+        } else {
+          // Queued drain but CSV cannot run (no splitGet). Write explicit
+          // skipResidual false so honor-once / empty remaining can clear.
+          const practiceId = org.ehrPracticeId
+          const remaining =
+            practiceId == null
+              ? 0
+              : (await listFeedImportCandidates(this.deps.dataSource, practiceId)).length
+          skipResidual = false
+          feedDrain = {
+            drainUntilEmpty: true,
+            remaining,
+            budgetStopped: false,
+            skipResidual: false,
+            walkerElapsedMs: 0,
+          }
+        }
+      }
       for (const kind of harvestOrder) {
         if (
           !feedImported &&
@@ -590,6 +687,7 @@ export class CdrHarvestService {
             connection,
             run,
             splitGet: feed.splitGet,
+            budgetMs: feedImportBudgetMs(false),
             onHeartbeat: heartbeat.tick.bind(heartbeat),
             onPatientCsvGateOpened: (max) => {
               gateOpenedThisTickMax = max
@@ -597,21 +695,13 @@ export class CdrHarvestService {
           })
         }
         if (kind === 'patient' && profile !== 'metadata') {
-          nextHarvestState = ensurePolicyCatchUpAfterCsvGate(
-            nextHarvestState,
-            connection.patientCsvImportedAt,
-          )
-          const initInstant =
-            gateOpenedThisTickMax != null
-              ? gateOpenedThisTickMax.toISOString()
-              : runStartedAt
-          nextHarvestState = ensureDualWrittenWatermarksOnGateOpen(
-            nextHarvestState,
-            connection.patientCsvImportedAt,
-            initInstant,
-          )
-          policyListWasUnscoped =
-            this.resolveUpdatedSince(mode, nextHarvestState, 'patient_policy') == null
+          await applyGateOpenHarvestState(false)
+        }
+        if (
+          skipResidual &&
+          FEED_DRAIN_RESIDUAL_KINDS.has(kind)
+        ) {
+          continue
         }
         if (
           shouldSkipUntilPatientCsvGate(kind, connection.patientCsvImportedAt) ||
@@ -746,6 +836,7 @@ export class CdrHarvestService {
               ? { nested_patient_policy_failures: nestedPolicyFailureCount }
               : {}),
             ...(appointmentWindows.length > 0 ? { appointment_windows: appointmentWindows } : {}),
+            ...(feedDrain != null ? { feed_drain: feedDrain } : {}),
           },
         })
 

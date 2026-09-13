@@ -87,9 +87,9 @@ export class OrgEhrConnection {
   pendingFullResyncAt!: Date | null
 
   /**
-   * When set, the next scheduled harvest for this org is due now so pending
-   * practice files apply. Cleared when listFeedImportCandidates is empty
-   * after a harvest that actually ran. Honor-once if nothing was pending.
+   * When set, the next scheduled harvest is due now and drains practice files
+   * first (CSV-first under the drain budget). Cleared only when candidates
+   * are empty and errors_summary.feed_drain.skipResidual is explicitly false.
    */
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_file_import_at' })
   pendingFileImportAt!: Date | null

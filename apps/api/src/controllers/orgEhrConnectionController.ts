@@ -1006,6 +1006,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           )
           return
         }
+        if (mode === 'incremental' && connection.pendingFileImportAt != null) {
+          sendProblem(
+            res,
+            422,
+            PROBLEM_TYPES.validationFailed,
+            'File import is queued. Wait for pending practice files to finish, or cancel the queue.',
+          )
+          return
+        }
         const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
           mode,
         })

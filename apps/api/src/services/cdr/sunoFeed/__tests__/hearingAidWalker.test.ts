@@ -137,7 +137,7 @@ describe('hearing_aid walker branch', () => {
     listCandidates.mockResolvedValue([haCandidate()])
     haWriter.mockClear()
     remapMock.mockResolvedValue({ status: 'budget-stop' })
-    await importPendingFeedFiles({
+    const pass = await importPendingFeedFiles({
       dataSource: ds(3),
       org: { id: 1, ehrPracticeId: '1663', ehrSystem: 1 } as Org,
       connection: {
@@ -153,6 +153,7 @@ describe('hearing_aid walker branch', () => {
     })
     expect(haWriter).not.toHaveBeenCalled()
     expect(billingWriter).not.toHaveBeenCalled()
+    expect(pass.budgetStopped).toBe(true)
   })
 
   it('skips starting HA during Chicago VCP hour only when importStatus is null', async () => {

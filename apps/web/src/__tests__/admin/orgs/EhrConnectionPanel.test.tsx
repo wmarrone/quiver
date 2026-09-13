@@ -280,7 +280,11 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     await user.click(screen.getByRole('button', { name: /import pending files now/i }))
     expect(screen.getByText(/does not import instantly/i)).toBeInTheDocument()
     expect(screen.getByText(/up to ~30 minutes/i)).toBeInTheDocument()
-    expect(screen.getByText(/cancel if you are not waiting on a file/i)).toBeInTheDocument()
+    expect(screen.getByText(/can run hours/i)).toBeInTheDocument()
+    expect(screen.getByText(/on the next wake after a long one/i)).toBeInTheDocument()
+    expect(screen.queryByText(/then refreshes API residual/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/enabling scheduled sync is not enough/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not abort an in-flight/i)).toBeInTheDocument()
     const confirms = screen.getAllByRole('button', { name: /import pending files now/i })
     await user.click(confirms[confirms.length - 1]!)
     await waitFor(() => {
@@ -321,7 +325,7 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /cancel file import queue/i }))
-    expect(screen.getByText(/stops the due-now file-import loop/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not abort a drain that is already running/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /yes, cancel queue/i }))
     await waitFor(() => {
       expect(patchBody).toEqual({ pendingFileImport: false })
@@ -355,7 +359,7 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     expect(screen.queryByRole('button', { name: /queue full resync/i })).not.toBeInTheDocument()
   })
 
-  it('file-import status line does not describe a multi-hour walk', async () => {
+  it('queued file-import copy says hours, harvest slot, and cancel does not abort in-flight', async () => {
     connectionPayload = connection({
       autoSync: {
         ...connection().autoSync!,
@@ -366,10 +370,12 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     await waitFor(() => {
       expect(screen.getByText(/file import queued/i)).toBeInTheDocument()
     })
-    expect(screen.getByText(/up to ~30 minutes/i)).toBeInTheDocument()
-    expect(screen.getByText(/cancel if you are not waiting on a file/i)).toBeInTheDocument()
+    expect(screen.getByText(/up to ~30 minutes to start/i)).toBeInTheDocument()
+    expect(screen.getByText(/can run hours/i)).toBeInTheDocument()
+    expect(screen.getByText(/holds a harvest slot/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not abort an in-flight drain/i)).toBeInTheDocument()
     expect(screen.queryByText(/ignore watermarks/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/many hours/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /refresh api data/i })).toBeDisabled()
   })
 
   it('pipeline empty copy is waiting on tonight’s drop; error copy is not that empty state', async () => {

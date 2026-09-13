@@ -89,7 +89,7 @@ export type OrgEhrConnectionAutoSyncResponse = {
   retestRequired: boolean
   /** ISO timestamp when a full resync is queued for the next scheduled harvest. */
   pendingFullResyncAt: string | null
-  /** ISO timestamp when Import pending files now is queued for the next harvest wake. */
+  /** ISO timestamp when Import pending files now is queued (due-now + CSV drain). */
   pendingFileImportAt: string | null
 }
 

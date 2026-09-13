@@ -277,7 +277,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const showConnectionLoading = bound && connectionQuery.isLoading
   const syncDisabled = !connection?.bearerTokenConfigured || running
   const patientCsvGateOpen = connection?.patientCsvImportedAt != null
-  const refreshDisabled = syncDisabled || !patientCsvGateOpen
+  const fileImportQueued = connection?.autoSync?.pendingFileImportAt != null
+  const refreshDisabled = syncDisabled || !patientCsvGateOpen || fileImportQueued
 
   useEffect(() => {
     const minutes = connection?.autoSync?.intervalMinutes
@@ -700,9 +701,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       <div className="space-y-2">
                         <p className="text-sm">
                           File import queued {formatDateTime(connection.autoSync.pendingFileImportAt)}{' '}
-                          — due-now each harvest wake until pending practice files are consumed or
-                          gapped. The flag does not import until the next harvest wake (up to ~30
-                          minutes). Cancel if you are not waiting on a file.
+                          — due-now each harvest wake (up to ~30 minutes to start). That harvest
+                          applies pending practice files first and can run hours. It holds a harvest
+                          slot (the heavy slot on first-night or remap). Cancel restores the next
+                          wake; it does not abort an in-flight drain.
                         </p>
                         {connection.autoSync.pausedAt != null ? (
                           <p className="text-destructive text-sm">
@@ -873,6 +875,11 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       {!patientCsvGateOpen ? (
                         <TooltipContent>
                           Patient CSV has not been imported yet. Use Import pending files now.
+                        </TooltipContent>
+                      ) : fileImportQueued ? (
+                        <TooltipContent>
+                          File import is queued. Wait for pending practice files to finish, or cancel
+                          the queue.
                         </TooltipContent>
                       ) : null}
                     </Tooltip>
@@ -1208,10 +1215,11 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Import pending files now?</DialogTitle>
             <DialogDescription>
-              This does not import instantly. The next harvest wake (up to ~30 minutes) applies
-              pending practice files for this org and stays due-now until those files are consumed
-              or gapped. Enable scheduled sync first if it is off. Cancel if you are not waiting on
-              a file.
+              This does not import instantly. The next harvest wake (up to ~30 minutes) starts it.
+              That harvest applies pending practice files first and can run hours. API residual runs
+              on the same wake after a short walker, or on the next wake after a long one. Enabling
+              scheduled sync is not enough — first-night files will not drain without this click.
+              Cancel restores the next wake; it does not abort an in-flight drain.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1234,8 +1242,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Cancel file import queue?</DialogTitle>
             <DialogDescription>
-              Cancel stops the due-now file-import loop. The next scheduled tick follows the
-              ordinary cadence.
+              Cancel restores the next wake to the ordinary cadence. It does not abort a drain that
+              is already running.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

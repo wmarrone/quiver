@@ -154,16 +154,44 @@ async function recordScheduledOutcome(
   })
 }
 
+export function feedDrainSkipResidualFromErrorsSummary(errorsSummary: unknown): boolean | null {
+  if (errorsSummary == null || typeof errorsSummary !== 'object') return null
+  const raw = (errorsSummary as { feed_drain?: { skipResidual?: unknown } }).feed_drain
+  if (raw == null || typeof raw !== 'object') return null
+  if (typeof raw.skipResidual !== 'boolean') return null
+  return raw.skipResidual
+}
+
+/** Clear only on remaining 0 and explicit skipResidual === false. Missing field retains. */
+export function shouldClearPendingFileImport(opts: {
+  remaining: number
+  status: string
+  errorsSummary: unknown
+}): boolean {
+  if (opts.remaining > 0) return false
+  if (opts.status !== 'succeeded' && opts.status !== 'partial') return false
+  return feedDrainSkipResidualFromErrorsSummary(opts.errorsSummary) === false
+}
+
 async function maybeClearPendingFileImport(
   dataSource: DataSource,
   org: Org,
   connection: OrgEhrConnection,
+  run: { status: string; errorsSummary: unknown },
 ): Promise<void> {
   if (connection.pendingFileImportAt == null) return
   const practiceId = org.ehrPracticeId
   if (practiceId == null) return
   const remaining = await listFeedImportCandidates(dataSource, practiceId)
-  if (remaining.length > 0) return
+  if (
+    !shouldClearPendingFileImport({
+      remaining: remaining.length,
+      status: run.status,
+      errorsSummary: run.errorsSummary,
+    })
+  ) {
+    return
+  }
   connection.pendingFileImportAt = null
   await dataSource.getRepository(OrgEhrConnection).update(connection.id, {
     pendingFileImportAt: null,
@@ -310,6 +338,7 @@ async function harvestDueOrg(opts: {
       awaitCompletion: true,
       leaseHeldByCaller: true,
       importPendingFeedFiles: true,
+      drainUntilEmpty: connection.pendingFileImportAt != null,
       splitGet,
       onHeartbeat: () => renewOrgIngestLease(opts.dataSource, org.id, opts.holder),
     })
@@ -325,7 +354,10 @@ async function harvestDueOrg(opts: {
       opts.nowFn(),
       kindsSucceededFromErrorsSummary(runRow?.errorsSummary),
     )
-    await maybeClearPendingFileImport(opts.dataSource, org, connection)
+    await maybeClearPendingFileImport(opts.dataSource, org, connection, {
+      status,
+      errorsSummary: runRow?.errorsSummary,
+    })
 
     console.log(
       `[cdr-harvest] org=${org.slug} run=${runSlug} status=${status}` +
@@ -354,7 +386,10 @@ async function harvestDueOrg(opts: {
     }
     const message = err instanceof Error ? err.message : String(err)
     await recordScheduledOutcome(opts.dataSource, connection, 'failed', opts.nowFn())
-    await maybeClearPendingFileImport(opts.dataSource, org, connection)
+    await maybeClearPendingFileImport(opts.dataSource, org, connection, {
+      status: 'failed',
+      errorsSummary: undefined,
+    })
     // Keep `status=failed` in the message: the CloudWatch metric filter matches it.
     console.error(`[cdr-harvest] org=${org.slug} status=failed`, message)
     return {
