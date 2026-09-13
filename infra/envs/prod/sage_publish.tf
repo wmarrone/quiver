@@ -120,6 +120,8 @@ module "sage_publish" {
   schedule_timezone   = "UTC"
   schedule_group_name = "${local.name_prefix}-sage-publish"
   enabled             = true
+
+  depends_on = [terraform_data.require_prod_image_digests]
 }
 
 resource "aws_cloudwatch_metric_alarm" "sage_publish_scheduler_target_errors" {

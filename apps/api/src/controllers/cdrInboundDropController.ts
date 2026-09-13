@@ -1,6 +1,8 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
+import { cdrInboundDropsResponseSchema } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { createCdrInboundDropService } from '../services/cdr/cdrInboundDropService'
 import {
   createCdrInboundInboxService,
@@ -42,12 +44,25 @@ export function createCdrInboundDropController(
               dropSlugs: response.drops.map((d) => d.slug),
               practiceIds,
               count: response.drops.length,
+              truncated: response.truncated,
+              listedCount: response.listedCount,
             },
           },
           p,
         )
       }
-      res.json(response)
+      const parsed = cdrInboundDropsResponseSchema.safeParse(response)
+      if (!parsed.success) {
+        // Paths/codes only — issue messages can echo mapped fields (keys, practice ids).
+        console.error('[cdr-inbound-drops] schema drift', {
+          issueCount: parsed.error.issues.length,
+          paths: parsed.error.issues.map((i) => i.path.join('.')),
+          codes: parsed.error.issues.map((i) => i.code),
+        })
+        sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Inbound drop list failed validation')
+        return
+      }
+      res.json(parsed.data)
     },
 
     listInbox: async (req: Request, res: Response) => {

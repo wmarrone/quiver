@@ -16,6 +16,9 @@ export function inboundListSince(now: Date, days = SUNO_INBOUND_LIST_DAYS): Date
 /** Inbox JSON cap — List is unbounded on purpose; the page must not hang (R0.4). */
 export const SUNO_INBOUND_INBOX_LIST_CAP = 400
 
+/** Split-log GET cap — 90-day `find` is unbounded without this; the page must not hang (R0.4). */
+export const SUNO_INBOUND_DROP_LIST_CAP = 400
+
 /** Sage republish kinds only. Patient / appointment / hearing-aid stay out. */
 export const SAGE_BILLING_KINDS = [
   'sale',
@@ -142,6 +145,10 @@ export function encodeSunoPracticeIdSegment(sunoPracticeId: string): string {
   return encodeURIComponent(sunoPracticeId)
 }
 
+/**
+ * File-writer statuses. `parked` is drop-level only (`SUNO_INBOUND_DROP_STATUSES`);
+ * a practice file row is `ok` or `failed` by design — the splitter never parks a slice.
+ */
 export const SUNO_INBOUND_FILE_STATUSES = ['ok', 'failed'] as const
 export type SunoInboundFileStatus = (typeof SUNO_INBOUND_FILE_STATUSES)[number]
 

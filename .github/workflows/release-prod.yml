@@ -27,8 +27,11 @@ name: release-prod
 #   7b. Build Cognito OTP lambda bundle (`pnpm build:cognito-otp-lambda`) before
 #      apply — dist/ is gitignored; Terraform's archive_file reads it during
 #      apply (same as deploy-test.yml).
-#   8. terraform apply with the digest pin + calver version → ECS rolling
-#      update on the prod service.
+#   8. terraform apply with the new API digest + calver version, and the
+#      *running* SFTP relay digest (SFTP deploys stay local; omitting that
+#      pin would retag the relay to :bootstrap). ECS rolling update on the
+#      API service follows. After this job is green, operators who apply
+#      prod Terraform from a laptop must run `pnpm tf:sync-prod-digests`.
 #   9. Sync Care/Apex guest apps to S3 + invalidate CloudFront (after apply so
 #      first-deploy creates buckets/distributions before bundle sync).
 #  10. Wait for ECS service stability (services-stable acks healthy targets).
@@ -288,14 +291,30 @@ jobs:
       - name: Build Cognito OTP lambda bundle
         run: pnpm build:cognito-otp-lambda
 
-      # 10. Apply Terraform with the new digest + calver version. Re-registers
-      #    the API task definition revision; ECS rolling deploy follows.
+      # 10. Apply Terraform with the new API digest + calver version.
+      #     Re-registers the API task definition revision; ECS rolling
+      #     deploy follows. Also pass the running SFTP digest — the relay
+      #     image is local-only, but a null sftp_relay_image_digest falls
+      #     back to :bootstrap and would replace the healthy relay.
+      #
+      #     After this job is green, a laptop that applies prod Terraform
+      #     must run `pnpm tf:sync-prod-digests` so gitignored tfvars tracks
+      #     the new API digest.
       #
       #    `management_assume_role_arn` switches the aws.management provider
       #    from "use a second local SSO profile" (the local-dev path) to
       #    sts:AssumeRole into `quiver-deploy-management`. The role's trust
       #    policy was extended to include deploy-prod when bootstrap was
       #    re-applied on 2026-05-17.
+      - name: Pin live SFTP digest
+        working-directory: infra/envs/prod
+        run: |
+          set -euo pipefail
+          SFTP_SERVICE="$(terraform output -raw sftp_relay_ecs_service_name)"
+          SFTP_DIGEST="$("${GITHUB_WORKSPACE}/scripts/cd/ecs-running-image-digest.sh" "${ECS_CLUSTER}" "${SFTP_SERVICE}")"
+          echo "SFTP_RELAY_IMAGE_DIGEST=${SFTP_DIGEST}" >> "$GITHUB_ENV"
+          echo "SFTP relay digest (unchanged unless you rebuilt it): ${SFTP_DIGEST}"
+
       - name: Terraform apply (digest pin)
         working-directory: infra/envs/prod
         env:
@@ -303,6 +322,7 @@ jobs:
         run: |
           terraform apply -auto-approve -no-color \
             -var "api_image_digest=${IMAGE_DIGEST}" \
+            -var "sftp_relay_image_digest=${SFTP_RELAY_IMAGE_DIGEST}" \
             -var "api_version=${QUIVER_VERSION}" \
             -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
 
@@ -339,6 +359,10 @@ jobs:
             echo "| run | \`${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}\` |"
             echo "| promoted from | \`${TEST_IMAGE_URI:-unset}\` |"
             echo "| prod digest | \`${IMAGE_DIGEST:-unset}\` |"
+            echo "| sftp digest | \`${SFTP_RELAY_IMAGE_DIGEST:-unset}\` |"
             echo "| api | <${API_URL:-https://api.arrowaud.io}> |"
             echo "| status | ${{ job.status }} |"
+            echo
+            echo "After this job is green, on a laptop that applies prod Terraform:"
+            echo "\`pnpm tf:sync-prod-digests\`"
           } >> "$GITHUB_STEP_SUMMARY"

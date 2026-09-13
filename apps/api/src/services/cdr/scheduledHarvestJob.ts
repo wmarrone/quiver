@@ -1,8 +1,11 @@
 import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
+import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
+import { getAuthSystemAuditOrgId } from '../../config/env'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import type { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
+import { appendAuditEvent } from '../audit/AuditLogWriter'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../platformSettings/PlatformSettingsService'
 import { CdrHarvestService } from './CdrHarvestService'
@@ -24,6 +27,11 @@ import { hasInProgressFeedImport, listFeedImportCandidates } from './sunoFeed/fe
 import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
+
+const CAP_BUSY_SKIP_REASONS = new Set(['concurrency-cap', 'heavy-cap', 'already-running'])
+
+const HARVEST_AUDIT_IP = '127.0.0.1'
+const HARVEST_AUDIT_PATH = '/internal/cdr-harvest'
 
 export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[] {
   if (errorsSummary == null || typeof errorsSummary !== 'object') return []
@@ -164,6 +172,85 @@ async function maybeClearPendingFileImport(
 
 function logSkip(orgSlug: string, reason: string): void {
   console.log(`[cdr-harvest] org=${orgSlug} status=skipped skip=${reason}`)
+}
+
+function isCapBusySkip(result: ScheduledHarvestOrgResult): boolean {
+  return (
+    result.status === 'skipped' &&
+    result.skipReason != null &&
+    CAP_BUSY_SKIP_REASONS.has(result.skipReason)
+  )
+}
+
+function logTickAllSkippedIfNeeded(
+  dueCount: number,
+  results: ScheduledHarvestOrgResult[],
+): void {
+  if (dueCount === 0 || results.length === 0) return
+  if (!results.every(isCapBusySkip)) return
+  console.log(`[cdr-harvest] tick-all-skipped due=${dueCount} harvested=0`)
+}
+
+async function auditScheduledHarvestTickStart(
+  dataSource: DataSource,
+  holder: string,
+  dueOrgCount: number,
+): Promise<void> {
+  const systemOrgId = getAuthSystemAuditOrgId()
+  await appendAuditEvent(dataSource, {
+    action: CDR_AUDIT_ACTIONS.scheduledHarvest.tickStart,
+    actorUserId: null,
+    actorOrgId: systemOrgId,
+    effectiveOrgId: systemOrgId,
+    resourceType: 'cdr_scheduled_harvest',
+    resourceId: systemOrgId,
+    details: {
+      holder,
+      dueOrgCount,
+    },
+    ipAddress: HARVEST_AUDIT_IP,
+    requestPath: HARVEST_AUDIT_PATH,
+    requestMethod: 'POST',
+  })
+}
+
+async function auditScheduledHarvestOrgTerminal(
+  dataSource: DataSource,
+  result: ScheduledHarvestOrgResult,
+): Promise<void> {
+  const details: Record<string, unknown> = {
+    orgSlug: result.orgSlug,
+    status: result.status,
+    sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+  }
+  if (result.runSlug != null) details.runSlug = result.runSlug
+  if (result.skipReason != null) details.skipReason = result.skipReason
+  await appendAuditEvent(dataSource, {
+    action: CDR_AUDIT_ACTIONS.scheduledHarvest.orgTerminal,
+    actorUserId: null,
+    actorOrgId: getAuthSystemAuditOrgId(),
+    effectiveOrgId: result.orgId,
+    resourceType: 'org',
+    resourceId: result.orgId,
+    details,
+    ipAddress: HARVEST_AUDIT_IP,
+    requestPath: HARVEST_AUDIT_PATH,
+    requestMethod: 'POST',
+  })
+}
+
+async function auditScheduledHarvestOrgTerminals(
+  dataSource: DataSource,
+  results: ScheduledHarvestOrgResult[],
+): Promise<void> {
+  for (const row of results) {
+    try {
+      await auditScheduledHarvestOrgTerminal(dataSource, row)
+    } catch (err) {
+      // Must not reject the tick or bump the failure streak. Do not log status=failed.
+      console.error(`[cdr-harvest] org=${row.orgSlug} audit-terminal-failed`, err)
+    }
+  }
 }
 
 async function harvestDueOrg(opts: {
@@ -345,6 +432,8 @@ export async function runScheduledHarvestTick(
     orgSlug: options.orgSlug,
   })
 
+  await auditScheduledHarvestTickStart(deps.dataSource, holder, due.length)
+
   const harvestService =
     deps.createHarvestService?.() ??
     new CdrHarvestService({
@@ -390,6 +479,9 @@ export async function runScheduledHarvestTick(
       error: message,
     }
   })
+
+  await auditScheduledHarvestOrgTerminals(deps.dataSource, results)
+  logTickAllSkippedIfNeeded(due.length, results)
 
   return { holder, dryRun, results }
 }

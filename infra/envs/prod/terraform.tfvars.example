@@ -15,7 +15,11 @@ management_aws_profile = "REPLACE-ME-management-sso"
 # confirmation email after the first apply.
 oncall_email_addresses = ["quiveradminalerts@arrowaudiology.com"]
 
-# api_image_digest is left null on first apply (no prod image exists in ECR yet).
-# The release-prod workflow promotes by digest from the test repo on every
-# tag-triggered run.
-# api_image_digest = "sha256:<64-hex>"
+# Required after first stand-up. A null digest falls back to :bootstrap and
+# will replace live digest-pinned ECS tasks. After each green
+# release-prod.yml, before any local apply:
+#   pnpm tf:sync-prod-digests
+# First stand-up of an empty account only: -var allow_bootstrap_image=true
+# SFTP is local-only; leave that pin until you rebuild the relay image.
+# api_image_digest        = "sha256:<64-hex>"
+# sftp_relay_image_digest = "sha256:<64-hex>"

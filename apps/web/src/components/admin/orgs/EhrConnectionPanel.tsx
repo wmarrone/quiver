@@ -24,7 +24,11 @@ import type {
   OrgResponse,
   PatientMeasuresHarvestStateResponse,
 } from '@quiver/types'
-import { EHR_SYSTEM_BY_CODE, INCREMENTAL_HARVEST_KINDS } from '@quiver/types'
+import {
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
+  EHR_SYSTEM_BY_CODE,
+  INCREMENTAL_HARVEST_KINDS,
+} from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -311,8 +315,13 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   async function handleAutoSyncIntervalSave() {
     const raw = autoSyncIntervalDraft.trim()
     const intervalMinutes = raw.length === 0 ? null : Number.parseInt(raw, 10)
-    if (raw.length > 0 && (!Number.isFinite(intervalMinutes) || intervalMinutes! < 15)) {
-      toast.error('Interval must be blank (platform default) or at least 15 minutes')
+    if (
+      raw.length > 0 &&
+      (!Number.isFinite(intervalMinutes) || intervalMinutes! < AUTO_SYNC_INTERVAL_MIN_MINUTES)
+    ) {
+      toast.error(
+        `Interval must be blank (platform default) or at least ${AUTO_SYNC_INTERVAL_MIN_MINUTES} minutes`,
+      )
       return
     }
     try {
@@ -672,6 +681,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                           value={autoSyncIntervalDraft}
                           onChange={(e) => setAutoSyncIntervalDraft(e.target.value)}
                         />
+                        <p className="text-muted-foreground text-xs">
+                          Cannot be faster than {AUTO_SYNC_INTERVAL_MIN_MINUTES} minutes (Scheduler
+                          tick). Blank uses the platform default.
+                        </p>
                       </div>
                       <Button
                         type="button"
