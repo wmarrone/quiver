@@ -107,6 +107,16 @@ This follow-up restores master’s AWS SDK vitest resolve (`inline` `/@aws-sdk\/
 - `auth-domains/cognito-sync.test.ts`: verify 502, reconcile 500 — `createCognitoProvisioningService` 4th arg was `SecretsLoader`, not the mocked Cognito client.
 - `cross-org/access-resolution.test.ts`: GET `/api/users` 403 — seeded membership `nonclinical_scope` defaulted to none; `assertNonclinicalAccess` 403s before the list.
 
+### Run 34735172311 (commit `1567b890`) — migrate race after 0095 catch-up
+
+- https://github.com/arrow-audiology/quiver/actions/runs/34735172311
+- Validate / migration-lint / terraform green. Integration red: nine files raced `runMigrations()` on one empty `quiver_integration`. 0065 `CREATE TABLE operating_unit` has no `IF NOT EXISTS`. Deal hook hit the default 10s timeout (13 skipped).
+
+### Run 34735451655 (commit `ad305d43`)
+
+- https://github.com/arrow-audiology/quiver/actions/runs/34735451655
+- Validate, migration-lint, terraform test+prod, integration **28/28**. Spine **13/13**. Harness-only: `fileParallelism: false`, `maxWorkers: 1`, `hookTimeout: 120_000`. 0065 unchanged.
+
 ### Run 33670069464 (commit `6905bb5`)
 
 - https://github.com/arrow-audiology/quiver/actions/runs/33670069464
