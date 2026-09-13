@@ -448,6 +448,9 @@ export {
   harvestStateSchema,
   incrementalKindStateSchema,
   INCREMENTAL_HARVEST_KINDS,
+  POLICY_LIST_SOURCE_PRACTICE_WIDE,
+  POLICY_CATCH_UP_AFTER_CSV_GATE,
+  policyListSourceSchema,
   patientMeasuresHarvestStateSchema,
   type AppointmentsHarvestState,
   type AppointmentWindowResult,
@@ -456,6 +459,7 @@ export {
   type IncrementalHarvestState,
   type IncrementalKindState,
   type PatientMeasuresHarvestState,
+  type PolicyListSource,
 } from './cdr/harvestState.js'
 export {
   FEATURES,
@@ -699,12 +703,18 @@ export {
   CDR_VISIT_LIST_SORT_KEYS,
 } from './api/offsetPage.js'
 export type {
+  CdrInvoiceAdjustmentItem,
   CdrInvoiceDetailResponse,
   CdrInvoiceListItem,
   CdrInvoiceListResponse,
   CdrLineItemListItem,
   CdrLineItemListResponse,
 } from './api/cdrInvoices.js'
+export type {
+  CdrVisitListItem,
+  CdrVisitListPatientRef,
+  CdrVisitListResponse,
+} from './api/cdrVisits.js'
 export type {
   CdrPaymentDetailResponse,
   CdrPaymentInvoiceRef,
@@ -791,6 +801,7 @@ export {
   cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  cdrVisitListResponseSchema,
   offsetPageMetaSchema,
 } from './schemas/cdrResponses.js'
 export type {
@@ -818,6 +829,10 @@ export {
   SUNO_BULK_FEED_KINDS,
   SUNO_BULK_KEY_PRECEDENCE,
   SUNO_FEED_KIND_REQUIRED_HEADERS,
+  SUNO_FEED_CAPTURE_KINDS,
+  SUNO_CSV_ONLY_FEED_CAPTURE_KINDS,
+  SUNO_HEARING_AID_FEED_CAPTURE_KIND,
+  SUNO_FEED_IMPORT_STATUSES,
   SUNO_FEED_KINDS,
   SUNO_INBOUND_DROP_STATUSES,
   SUNO_INBOUND_FAILURE_REASONS,
@@ -850,6 +865,10 @@ export {
   sunoInboundObjectCreatedPattern,
   type SageBillingKind,
   type SunoBulkFeedKind,
+  type SunoFeedCaptureKind,
+  type SunoCsvOnlyFeedCaptureKind,
+  type SunoHearingAidFeedCaptureKind,
+  type SunoFeedImportStatus,
   type SunoFeedKind,
   type SunoInboundDropKind,
   type SunoInboundDropStatus,
@@ -966,6 +985,9 @@ export type {
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
+  OrgEhrPipelineFile,
+  OrgEhrPipelineFileWait,
+  OrgEhrPipelineResponse,
   OrgEhrObservedPractice,
   PatientMeasuresHarvestStateResponse,
   SyncAppointmentsFromRequest,
@@ -979,9 +1001,11 @@ export {
   BEARER_TOKEN_MAX_LENGTH,
   patchAutoSyncSchema,
   patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   putBearerTokenSchema,
   type PatchAutoSyncRequest,
   type PatchPendingFullResyncRequest,
+  type PatchPendingFileImportRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
@@ -1062,10 +1086,7 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
-export {
-  attachLocationEhrLinkSchema,
-  mergeLocationSchema,
-} from './schemas/locationEhrLinks.js'
+export { attachLocationEhrLinkSchema, mergeLocationSchema } from './schemas/locationEhrLinks.js'
 export {
   createOperatingUnitRequestSchema,
   operatingUnitFormSchema,

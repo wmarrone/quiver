@@ -7,6 +7,7 @@ import type { CdrLineItemListItem } from '@quiver/types'
 
 const line = (slug: string, description: string): CdrLineItemListItem => ({
   slug,
+  ehrId: '555',
   description,
   cptCode: '92557',
   quantity: '1',
@@ -15,6 +16,9 @@ const line = (slug: string, description: string): CdrLineItemListItem => ({
   lineTaxCents: '0',
   costCents: '5000',
   lineAmountPaidCents: '8500',
+  patientResponsibilityCents: null,
+  insurerResponsibilityCents: null,
+  billable: null,
   returnedAt: null,
   exchangedAt: null,
   deliveredAt: '2026-05-11',

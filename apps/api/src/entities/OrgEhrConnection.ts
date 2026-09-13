@@ -78,9 +78,21 @@ export class OrgEhrConnection {
   @Column({ type: 'varchar', length: 64, nullable: true, name: 'auto_sync_pause_reason' })
   autoSyncPauseReason!: string | null
 
-  /** When set, the next scheduled harvest for this org runs in full mode. */
+  /**
+   * When set, the next scheduled harvest for this org is due now and runs as
+   * a watermarked incremental. Cleared when patient, visit, or line_item
+   * lands in kindsSucceeded. Day 0 skip-on-null retains the flag.
+   */
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_full_resync_at' })
   pendingFullResyncAt!: Date | null
+
+  /**
+   * When set, the next scheduled harvest for this org is due now so pending
+   * practice files apply. Cleared when listFeedImportCandidates is empty
+   * after a harvest that actually ran. Honor-once if nothing was pending.
+   */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_file_import_at' })
+  pendingFileImportAt!: Date | null
 
   /**
    * Set when a harvest run finishes iterating METADATA_HARVEST_ORDER
@@ -88,6 +100,51 @@ export class OrgEhrConnection {
    */
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'metadata_hydrated_at' })
   metadataHydratedAt!: Date | null
+
+  /**
+   * File-level patient-csv wait. Set when a feed patient import applied ≥1
+   * patient row. A header-only `ok` drop does not set it. Not “patients exist
+   * in CDR.” While null, harvest skips policy / device / sale-item / NOAH.
+   * Incremental patient / visit still run when their watermarks are non-null
+   * (HTTP-first). Nested `?patient=` also requires this gate.
+   */
+  @Column({
+    type: 'datetime',
+    precision: 3,
+    nullable: true,
+    name: 'patient_csv_imported_at',
+    comment:
+      'Set when a feed patient import applied ≥1 patient row. Header-only ok drop does not set it. File-level wait, not patients exist in CDR.',
+  })
+  patientCsvImportedAt!: Date | null
+
+  /**
+   * Set when Phase 6a finished the catalog walk (including the no-op stamp
+   * for orgs with zero billing facts). Null means remap is still pending.
+   */
+  @Column({
+    type: 'datetime',
+    precision: 3,
+    nullable: true,
+    name: 'billing_ids_remapped_at',
+    comment:
+      'Set when Phase 6a catalog walk finished (including no-op). Null means remap is still pending.',
+  })
+  billingIdsRemappedAt!: Date | null
+
+  /**
+   * Last catalog file 6a committed progress on. Null until the first flushed
+   * remap chunk. Cleared when `billing_ids_remapped_at` is set.
+   */
+  @Column({ type: 'int', nullable: true, name: 'billing_remap_cursor_file_id' })
+  billingRemapCursorFileId!: number | null
+
+  /**
+   * Last committed catalog data-row index in that file, or `-1` when the file
+   * is fully done (do not Get it again).
+   */
+  @Column({ type: 'int', nullable: true, name: 'billing_remap_cursor_row' })
+  billingRemapCursorRow!: number | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

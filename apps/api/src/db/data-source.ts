@@ -24,6 +24,7 @@ import {
   CdrLineItem,
   CdrFeeMapping,
   CdrPayment,
+  CdrAdjustment,
   CdrPatient,
   CdrPatientDevice,
   CdrPatientMeasure,
@@ -151,7 +152,15 @@ import { LocationEhrLinkCdrPrimary1745645100084 } from '../migrations/1745645100
 import { CdrSunoInboundSplitLog1745645100085 } from '../migrations/1745645100085-CdrSunoInboundSplitLog'
 import { SageExportAllowlistAndPublish1745645100086 } from '../migrations/1745645100086-SageExportAllowlistAndPublish'
 import { CdrInboundDropHeaderLine1745645100087 } from '../migrations/1745645100087-CdrInboundDropHeaderLine'
-import { VcpPlanFreeze1745645100088 } from '../migrations/1745645100088-VcpPlanFreeze'
+import { CdrEqualTrustTripletAndPatientCsvGate1745645100088 } from '../migrations/1745645100088-CdrEqualTrustTripletAndPatientCsvGate'
+import { OrgEhrPracticeUniqueAndFeedImport1745645100089 } from '../migrations/1745645100089-OrgEhrPracticeUniqueAndFeedImport'
+import { CdrBillingFeedAndRemap1745645100090 } from '../migrations/1745645100090-CdrBillingFeedAndRemap'
+import { CdrBillingRemapCursor1745645100091 } from '../migrations/1745645100091-CdrBillingRemapCursor'
+import { CdrLineItemPayerSplit1745645100092 } from '../migrations/1745645100092-CdrLineItemPayerSplit'
+import { CdrInboundDropHeaderLineText1745645100093 } from '../migrations/1745645100093-CdrInboundDropHeaderLineText'
+import { OrgEhrConnectionPendingFileImport1745645100094 } from '../migrations/1745645100094-OrgEhrConnectionPendingFileImport'
+import { CdrPatientDeviceHearingAidFeed1745645100095 } from '../migrations/1745645100095-CdrPatientDeviceHearingAidFeed'
+import { VcpPlanFreeze1745645100096 } from '../migrations/1745645100096-VcpPlanFreeze'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -254,6 +263,7 @@ export const AppDataSource = new DataSource({
     CdrInvoice,
     CdrLineItem,
     CdrPayment,
+    CdrAdjustment,
     CdrSourceCapture,
     CdrAppointmentType,
     CdrEhrUser,
@@ -388,7 +398,15 @@ export const AppDataSource = new DataSource({
     CdrSunoInboundSplitLog1745645100085,
     SageExportAllowlistAndPublish1745645100086,
     CdrInboundDropHeaderLine1745645100087,
-    VcpPlanFreeze1745645100088,
+    CdrEqualTrustTripletAndPatientCsvGate1745645100088,
+    OrgEhrPracticeUniqueAndFeedImport1745645100089,
+    CdrBillingFeedAndRemap1745645100090,
+    CdrBillingRemapCursor1745645100091,
+    CdrLineItemPayerSplit1745645100092,
+    CdrInboundDropHeaderLineText1745645100093,
+    OrgEhrConnectionPendingFileImport1745645100094,
+    CdrPatientDeviceHearingAidFeed1745645100095,
+    VcpPlanFreeze1745645100096,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

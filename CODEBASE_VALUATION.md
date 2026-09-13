@@ -1,6 +1,6 @@
 # Quiver Codebase — Replacement Cost Valuation
 
-> **As of:** 2026-06-23 · **Git SHA:** `be92146` · **Scope:** functional parity at shipped state
+> **As of:** 2026-09-12 · **Git SHA:** `33a5639` · **Scope:** functional parity at shipped state
 >
 > Methodology and refresh instructions: [CODEBASE_VALUATION_MAINTENANCE.md](./CODEBASE_VALUATION_MAINTENANCE.md)
 
@@ -8,10 +8,10 @@
 
 | Metric                         | Value                                                            |
 | ------------------------------ | ---------------------------------------------------------------- |
-| **Mid-range rebuild estimate** | **$1.5M–$2.0M**                                                  |
-| **Rebuild effort**             | **35–55 person-months** (~3–4.5 person-years)                    |
-| **Total TypeScript SLOC**      | ~108,000                                                         |
-| **Highest-cost asset**         | Suno / NOAH CDR adapter                                          |
+| **Mid-range rebuild estimate** | **$3.2M–$4.5M**                                                  |
+| **Rebuild effort**             | **80–114 person-months** (~6.5–9.5 person-years)                 |
+| **Total TypeScript SLOC**      | ~274,000                                                         |
+| **Highest-cost asset**         | Suno dual-channel ingest + NOAH clinical decode                  |
 | **Biggest cost premium**       | HIPAA compliance + audiology domain + vendor reverse engineering |
 
 ## What this measures (and what it does not)
@@ -28,36 +28,50 @@ It is an **asset floor** for build-vs-buy and tech diligence. It is **not**:
 
 ## Measured size
 
-Counts exclude `node_modules/`, `dist/`, `.turbo/`, and `_sandbox/`.
+Counts exclude `node_modules/`, `dist/`, `.turbo/`, `.next/`, `_sandbox/`, and `_localdata/`.
 
-| Metric                        | Value                                       |
-| ----------------------------- | ------------------------------------------- |
-| Total SLOC (TypeScript / TSX) | 108,467                                     |
-| Production SLOC               | ~83,257                                     |
-| Test SLOC                     | 25,210                                      |
-| Test-to-code ratio            | ~23%                                        |
-| Source files (TS / TSX)       | 967                                         |
-| Test files                    | 216                                         |
-| DB entities                   | 31                                          |
-| DB migrations                 | 44                                          |
-| API route modules             | 12                                          |
-| API service files             | 78                                          |
-| React components              | 106                                         |
-| Terraform LOC                 | 6,204                                       |
-| External integrations         | Suno EHR, NOAH, Sage (partial), AWS Cognito |
+| Metric                        | Value                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------- |
+| Total SLOC (TypeScript / TSX) | 274,094                                                                                        |
+| Production SLOC               | ~193,932                                                                                       |
+| Test SLOC                     | 80,162                                                                                         |
+| Test-to-code ratio            | ~29%                                                                                           |
+| Source files (TS / TSX)       | 1,931                                                                                          |
+| Test files                    | 484                                                                                            |
+| DB entities                   | 78                                                                                             |
+| DB migrations                 | 109                                                                                            |
+| API route modules             | 31                                                                                             |
+| API service files             | 225                                                                                            |
+| React components              | 193                                                                                            |
+| Terraform LOC                 | 9,160                                                                                          |
+| External integrations         | Suno HTTP harvest, Suno nightly CSV (SFTP), Sage/Wipfli SFTP, NOAH KB import, Cognito + OTP Lambda, KMS (central + app-fields) |
 
 ### Breakdown by area
 
-| Area                                   | Files | Lines  |
-| -------------------------------------- | ----- | ------ |
-| API (`apps/api`)                       | 410   | 50,810 |
-| Web (`apps/web/src`)                   | 275   | 30,077 |
-| Shared types (`packages/types/src`)    | 99    | 8,142  |
-| Shared UI (`packages/core-ui/src`)     | 99    | 9,426  |
-| API client (`packages/api-client/src`) | 23    | 2,581  |
-| CDR integration layer (excl. tests)    | —     | 6,963  |
-| VCP analytics engine (excl. tests)     | —     | 2,207  |
-| Bullseye clinical engine (excl. tests) | —     | 1,006  |
+| Area                                              | Files | Lines  |
+| ------------------------------------------------- | ----- | ------ |
+| API (`apps/api`)                                  | 916   | 145,202 |
+| Web (`apps/web/src`)                              | 528   | 77,206 |
+| Shared types (`packages/types/src`)               | 211   | 19,673 |
+| Shared UI (`packages/core-ui/src`)                | 148   | 16,393 |
+| API client (`packages/api-client/src`)            | 49    | 5,245  |
+| Care guest app (`apps/care`)                      | 6     | 594    |
+| Apex kiosk app (`apps/apex`)                      | 6     | 594    |
+| Cognito OTP Lambda + email branding               | 4     | 210    |
+
+### Domain-specific (excl. tests)
+
+| Area                                                          | Lines  |
+| ------------------------------------------------------------- | ------ |
+| CDR adapters (`apps/api/src/cdr`)                             | 8,049  |
+| CDR services (`apps/api/src/services/cdr`)                    | 14,618 |
+| — Suno file feed importers                                    | 3,347  |
+| — inbound CSV splitter                                        | 1,878  |
+| — Sage republish                                              | 798    |
+| VCP analytics engine                                          | 7,665  |
+| Bullseye REM scorer                                           | 1,006  |
+| Arrow Speech Index engine                                     | 2,151  |
+| IWMS operational + locations services                         | 3,947  |
 
 ---
 
@@ -65,62 +79,68 @@ Counts exclude `node_modules/`, `dist/`, `.turbo/`, and `_sandbox/`.
 
 Experienced team, greenfield, same scope and HIPAA bar. Person-months (PM) are engineering effort only; add ~30% for test parity at HIPAA-grade confidence.
 
-| Subsystem                                                      | Difficulty  | Est. PM      | Notes                                                               |
-| -------------------------------------------------------------- | ----------- | ------------ | ------------------------------------------------------------------- |
-| HIPAA AWS infra (Aurora, ECS, Cognito, CloudFront, KMS, audit) | High        | 3–5          | Compliance constraints; not generic Terraform                       |
-| Multi-tenant auth + org graph + feature flags                  | High        | 4–6          | Practice / network / investor / portfolio org types                 |
-| CDR core (entities, ingestion, provenance, dedup)              | Very high   | 6–8          | 31 entities, harvest pipeline, source capture                       |
-| Suno EHR adapter + NOAH clinical decode                        | **Extreme** | 12–18        | Vendor APIs, HIMSA/NOAH XML, billing CSV parsers — **largest moat** |
-| VCP analytics (18 KPIs, cohorts, rollups)                      | High        | 4–6          | Audiology funnel math; not generic BI                               |
-| Bullseye REM scoring engine                                    | High        | 3–4          | Clinical algorithm + measure parsing                                |
-| Acquisitions P&L / valuation UI                                | Medium      | 2–3          | Client-side modeling engine                                         |
-| Web app (VCP, clinical, admin, persona shells)                 | Medium–high | 8–12         | 106 components, persona-based navigation                            |
-| Shared packages (types, api-client, core-ui)                   | Medium      | 3–4          | Shared contracts across apps                                        |
-| **Total**                                                      |             | **35–55 PM** |                                                                     |
+Do not scale PM linearly with LOC. Domain integration and compliance dominate. Acquisitions P&L UI was retired and is not in this total.
+
+| Subsystem                                                                      | Difficulty  | Est. PM       | Notes                                                                 |
+| ------------------------------------------------------------------------------ | ----------- | ------------- | --------------------------------------------------------------------- |
+| HIPAA AWS infra (Aurora, ECS, Cognito, CloudFront, KMS, SFTP, docs, jobs)      | High        | 6–9           | SFTPGo relay, app-fields CMK, documents bucket, Sage/split, precompute |
+| Multi-tenant auth + org graph + feature catalog                                | High        | 7–10          | ADR-0004 grants; OU / BA-CE; encrypted IdP and EHR secrets            |
+| CDR core (entities, provenance, ingest graph, billing / visits / devices)      | Very high   | 10–14         | Dual-channel ingest, equal-trust, remap — largest growth              |
+| Suno HTTP adapter + NOAH clinical decode / KB import                           | **Extreme** | 14–20         | Vendor APIs, HIMSA/NOAH XML — still the largest single moat           |
+| Suno file feed + SFTP + Sage republish                                         | **Extreme** | 8–12          | New ingest channel (ADR-0007); Sage is a companion, not a third EHR   |
+| VCP analytics + planner                                                        | High        | 6–8           | Planner from actuals, precompute, OU / tag scoping                    |
+| Bullseye REM + Arrow Speech Index                                              | High        | 5–7           | ASI shipped; fleet aggregation still absent                           |
+| IWMS / facilities ops                                                          | High        | 6–9           | Locations, equipment, vendors, contracts, bulk import, portfolio nav  |
+| Guest plane + questionnaires (Care / Apex)                                     | High        | 4–6           | ADR-0003 isolation is the cost; Care/Apex shells are thin             |
+| Web app (persona shells, clinical review, admin)                               | Medium–high | 10–14         | More shipped surfaces; financial dashboards still stub                |
+| Shared packages (types, api-client, core-ui)                                   | Medium      | 4–5           | Schemas grew with IWMS, feed, and questionnaires                      |
+| **Total**                                                                      |             | **80–114 PM** |                                                                       |
 
 ---
 
 ## Cost ranges
 
-Applied to 35–55 person-months. Rate assumptions are defined in [CODEBASE_VALUATION_MAINTENANCE.md](./CODEBASE_VALUATION_MAINTENANCE.md).
+Applied to 80–114 person-months. Rate assumptions are defined in [CODEBASE_VALUATION_MAINTENANCE.md](./CODEBASE_VALUATION_MAINTENANCE.md).
 
-| Scenario                                      | $ / person-month | Low (35 PM) | High (55 PM) |
-| --------------------------------------------- | ---------------- | ----------- | ------------ |
-| In-house senior eng (~$180K/yr loaded)        | ~$15K            | $525K       | $825K        |
-| Blended product team (eng + PM + QA + DevOps) | ~$22K            | $770K       | $1.2M        |
-| US consultancy / dev shop                     | ~$30–40K         | $1.0M       | $2.2M        |
-| Healthcare-specialist firm (+30–50%)          | ~$35–50K         | $1.2M       | $2.8M        |
+| Scenario                                      | $ / person-month | Low (80 PM) | High (114 PM) |
+| --------------------------------------------- | ---------------- | ----------- | ------------- |
+| In-house senior eng (~$180K/yr loaded)        | ~$15K            | $1.2M       | $1.7M         |
+| Blended product team (eng + PM + QA + DevOps) | ~$22K            | $1.8M       | $2.5M         |
+| US consultancy / dev shop                     | ~$30–40K         | $2.4M       | $4.6M         |
+| Healthcare-specialist firm (+30–50%)          | ~$35–50K         | $2.8M       | $5.7M         |
 
-**Per-LOC sanity checks** (108K total SLOC):
+**Per-LOC sanity checks** (274K total SLOC):
 
 | Rate                                   | Result |
 | -------------------------------------- | ------ |
-| $15/LOC (generic enterprise)           | ~$1.6M |
-| $25/LOC (regulated vertical)           | ~$2.7M |
-| $40/LOC (integration-heavy healthcare) | ~$4.3M |
+| $15/LOC (generic enterprise)           | ~$4.1M |
+| $25/LOC (regulated vertical)           | ~$6.9M |
+| $40/LOC (integration-heavy healthcare) | ~$11.0M |
+
+LOC formulas still **overstate** vs WBS for a monorepo that reuses frameworks and shared packages. Headline range stays WBS-anchored, above blended, in the consultancy band.
 
 ### Credible range for current shipped scope
 
 | Tier                                                               | Range           |
 | ------------------------------------------------------------------ | --------------- |
-| Low (optimistic in-house, reuse frameworks)                        | $800K–$1.2M     |
-| **Mid (realistic blended team)**                                   | **$1.5M–$2.0M** |
-| High (healthcare specialist, full test parity, knowledge transfer) | $2.5M–$3.5M     |
+| Low (optimistic in-house, reuse frameworks)                        | $1.8M–$2.5M     |
+| **Mid (realistic blended team)**                                   | **$3.2M–$4.5M** |
+| High (healthcare specialist, full test parity, knowledge transfer) | $5.0M–$6.5M     |
 
 ---
 
 ## Complexity factors
 
-| Factor                      | Effect            | Quiver                                                                |
-| --------------------------- | ----------------- | --------------------------------------------------------------------- |
-| Regulatory compliance       | 1.5–2.5×          | HIPAA, HITRUST scope, KMS CMK, audit logging                          |
-| Domain expertise            | 1.5–3×            | Audiology KPIs, REM fitting, NOAH/HIMSA formats                       |
-| Vendor integration          | 2–4× on subsystem | Suno API + NOAH blob decode                                           |
-| Multi-tenancy + org graph   | 1.3–1.5×          | Portfolio / investor / practice relationships                         |
-| Test coverage               | −10–20% risk      | 216 test files, ~23% test LOC                                         |
-| Documentation               | −5–10%            | Architecture docs, feature registry                                   |
-| Incomplete features (stubs) | −5–15%            | Portfolio dashboard, Bullseye aggregation, some Business Suite shells |
-| Single-author bus factor    | +10–20% risk      | One primary committer in git history                                  |
+| Factor                      | Effect            | Quiver                                                                                          |
+| --------------------------- | ----------------- | ----------------------------------------------------------------------------------------------- |
+| Regulatory compliance       | 1.5–2.5×          | HIPAA, HITRUST scope, central + app-fields KMS, audit logging, SFTP and documents buckets       |
+| Domain expertise            | 1.5–3×            | Audiology KPIs, REM fitting, ASI, NOAH/HIMSA formats                                            |
+| Vendor integration          | 2–4× on subsystem | Suno HTTP harvest + nightly CSV feed + Sage republish + NOAH KB decode                          |
+| Multi-tenancy + org graph   | 1.3–1.5×          | Feature-catalog authz, operating-unit grants, BA/CE, portfolio / investor / practice            |
+| Test coverage               | −10–20% risk      | 484 test files, ~29% test LOC (was ~23%)                                                        |
+| Documentation               | −5–10%            | Architecture pages, ADRs, in-product operator docs — offsets some knowledge-transfer risk       |
+| Incomplete features (stubs) | −5–15%            | Portfolio / practice financial dashboards; Bullseye fleet aggregation                           |
+| Single-author bus factor    | +10–20% risk      | Still one primary committer in git history; docs do not remove the key-person premium           |
 
 ---
 
@@ -128,32 +148,33 @@ Applied to 35–55 person-months. Rate assumptions are defined in [CODEBASE_VALU
 
 Assets with the highest **avoided rebuild cost** if acquired vs rewritten:
 
-| Rank | Asset                                                    | Avoided cost |
-| ---- | -------------------------------------------------------- | ------------ |
-| 1    | Suno + NOAH CDR adapter (~7K+ lines, vendor iteration)   | $500K–$1M+   |
-| 2    | VCP metric definitions + query layer (18 audiology KPIs) | $200K–$400K  |
-| 3    | HIPAA-compliant AWS footprint (Terraform + ops patterns) | $150K–$300K  |
-| 4    | Org graph + auth model (investor / portfolio / practice) | $150K–$250K  |
-| 5    | Bullseye REM engine                                      | $100K–$200K  |
+| Rank | Asset                                                         | Avoided cost   |
+| ---- | ------------------------------------------------------------- | -------------- |
+| 1    | Suno dual-channel ingest + NOAH decode (HTTP + file feed)     | $800K–$1.5M+   |
+| 2    | CDR core (visits, billing, devices, provenance, dual ingest)  | $400K–$700K    |
+| 3    | HIPAA AWS + SFTP relay + app-fields KMS                       | $250K–$500K    |
+| 4    | VCP metric definitions + planner                              | $250K–$500K    |
+| 5    | IWMS operational graph                                        | $200K–$400K    |
 
-Generic CRUD (user admin, basic UI shells) is commodity — roughly $200K–$400K of the total and low standalone acquisition value.
+Generic CRUD (user admin, basic UI shells) is commodity — roughly $300K–$500K of the total and low standalone acquisition value.
 
 ---
 
 ## Quality / maturity signals
 
-| Signal                         | Status                                    | Impact                                    |
-| ------------------------------ | ----------------------------------------- | ----------------------------------------- |
-| Migration discipline           | 44 sequential migrations                  | Positive                                  |
-| Type safety / shared contracts | Dedicated `packages/types`                | Positive                                  |
-| Infra-as-code                  | Prod + test Terraform stacks              | Positive                                  |
-| Production deployment          | ECS / Aurora / CloudFront live            | Positive                                  |
-| Feature completeness           | VCP / CDR mature; some dashboards stubbed | Neutral (rebuild-to-current, not roadmap) |
+| Signal                         | Status                                                                 | Impact                                    |
+| ------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------- |
+| Migration discipline           | 109 sequential migrations                                              | Positive                                  |
+| Type safety / shared contracts | Dedicated `packages/types`                                             | Positive                                  |
+| Infra-as-code                  | Prod + test Terraform; SFTP relay; app-fields CMKs                     | Positive                                  |
+| Production deployment          | ECS / Aurora / CloudFront live; Suno file feed and Sage Phase 2c Live  | Positive                                  |
+| Feature completeness           | VCP / CDR / IWMS / guest shipped; financial dashboards stubbed         | Neutral (rebuild-to-current, not roadmap) |
 
 ---
 
 ## Changelog
 
-| Date       | SHA       | Summary           | Est. range        |
-| ---------- | --------- | ----------------- | ----------------- |
-| 2026-06-23 | `be92146` | Initial valuation | $1.5M–$2.0M (mid) |
+| Date       | SHA       | Summary                                                                            | Est. range        |
+| ---------- | --------- | ---------------------------------------------------------------------------------- | ----------------- |
+| 2026-06-23 | `be92146` | Initial valuation                                                                  | $1.5M–$2.0M (mid) |
+| 2026-09-12 | `33a5639` | Dual-channel Suno, IWMS, guest/Q, ASI; retire acquisitions                         | $3.2M–$4.5M (mid) |

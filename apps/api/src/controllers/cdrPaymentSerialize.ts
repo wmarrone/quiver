@@ -60,8 +60,15 @@ export function serializePaymentItem(input: {
     saleTotalCents: payment.saleTotalCents,
     saleReturnsTotalCents: payment.saleReturnsTotalCents,
     saleUnpaidTotalTaxRemainingCents: payment.saleUnpaidTotalTaxRemainingCents,
+    refundReason: canPhi ? payment.refundReason : null,
+    refundedTo: payment.refundedTo,
+    region: payment.region,
+    paymentReference: payment.paymentReference,
+    description: canPhi ? payment.description : null,
     invoice: invoiceRef(invoice),
-    lineItem: lineItemRef(lineItem),
+    lineItem: lineItem
+      ? { ...lineItemRef(lineItem)!, description: canPhi ? lineItem.description : null }
+      : null,
     latestCapture: paymentCapture != null ? toCaptureSummary(paymentCapture, canPhi) : null,
   }
 }

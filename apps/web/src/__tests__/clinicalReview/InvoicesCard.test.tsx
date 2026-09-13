@@ -32,6 +32,7 @@ const invoice: CdrInvoiceListItem = {
 
 const line: CdrLineItemListItem = {
   slug: 'line1',
+  ehrId: '555',
   description: 'Service A',
   cptCode: '92557',
   quantity: '1',
@@ -40,6 +41,9 @@ const line: CdrLineItemListItem = {
   lineTaxCents: '0',
   costCents: '5000',
   lineAmountPaidCents: '8500',
+  patientResponsibilityCents: null,
+  insurerResponsibilityCents: null,
+  billable: null,
   returnedAt: null,
   exchangedAt: null,
   deliveredAt: '2026-05-11',

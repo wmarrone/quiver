@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../__tests__/testPrincipal'
 import { createCdrInvoiceController } from '../cdrInvoiceController'
 import { createCdrPatientController } from '../cdrPatientController'
+import { createCdrVisitController } from '../cdrVisitController'
 
 function chainQb() {
   const qb: Record<string, unknown> = {}
@@ -94,6 +95,26 @@ describe('CDR lists stay practice-wide', () => {
       vi.fn(),
     )
     expect(qb.where).toHaveBeenCalledWith('invoice.orgId = :orgId', { orgId: 10 })
+    const andWheres = (qb.andWhere as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]))
+    expect(andWheres.some((s) => /location_id IN/i.test(s))).toBe(false)
+  })
+
+  it('visit list filters by org only, ignoring unit grants', async () => {
+    const qb = chainQb()
+    const dataSource = {
+      getRepository: () => ({ createQueryBuilder: () => qb }),
+    } as unknown as DataSource
+    const c = createCdrVisitController({
+      dataSource,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+    await c.list(
+      { principal: unitPrincipal, query: {}, audit: undefined } as unknown as Request,
+      makeRes(),
+      vi.fn(),
+    )
+    expect(qb.where).toHaveBeenCalledWith('visit.orgId = :orgId', { orgId: 10 })
     const andWheres = (qb.andWhere as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]))
     expect(andWheres.some((s) => /location_id IN/i.test(s))).toBe(false)
   })

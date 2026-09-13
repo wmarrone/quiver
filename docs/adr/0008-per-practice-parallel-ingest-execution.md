@@ -13,7 +13,7 @@ Two execution shapes both remove that lock. They must be compared against **Auro
 
 This decision assumes one API key per practice. A shared key would couple practices on Suno’s bucket; we are not building a per-token limiter here.
 
-The scheduled tick survives after the nightly feed lands: insurance policies, devices, and NOAH have no CSV file, and the frequent cadence is the **deferral retry loop**, not a freshness requirement. How “due” is decided stays time-only (`isOrgDueForScheduledHarvest`); files can wait up to one interval. **Import pending files now** will be a due-now flag (sibling of `pending_full_resync_at`), not `ecs:RunTask` from the API — recorded here, not built in this change.
+The scheduled tick survives after the nightly feed lands: insurance policies, devices, and NOAH have no CSV file, and the frequent cadence is the **deferral retry loop**, not a freshness requirement. How “due” is decided stays time-only (`isOrgDueForScheduledHarvest`); files can wait up to one interval. **Import pending files now** is built as a due-now flag (sibling of `pending_full_resync_at`), not `ecs:RunTask` from the API.
 
 ## Decision
 
@@ -48,6 +48,7 @@ Shape A (dispatcher `RunTask` per due practice) is declined. The harvest task ro
 - Skip reasons `already-running`, `concurrency-cap`, and `heavy-cap` are not failures (due clock and pause-after-3 unchanged).
 - Heavy cap counts unexpired `full` leases against `suno.scheduledHarvestMaxConcurrentHeavy` (not a hardcoded 1).
 - Operator docs must not describe a global lock or “force off-hours so others can sync.”
+- Weekday gated due (every EventBridge wake Monday–Friday 08:00–18:00 Chicago when the patient CSV gate is open) is a due-predicate change on the architecture page, not a rewrite of this Decision. Shape B and the two caps stay.
 - The API process must release **its own** attended leases on SIGTERM, or a deploy 409s clicks until lease expiry. The holder is unique per process (`api-<pid>-<uuid>`), because every Fargate API task is typically PID 1.
 - Attended paths renew the per-org lease on the same ~30s cadence as harvest. Takeover of an expired lease must not interrupt a run whose `updated_at` heartbeat is still fresh.
 

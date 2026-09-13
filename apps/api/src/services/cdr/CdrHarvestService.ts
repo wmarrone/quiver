@@ -60,6 +60,7 @@ import {
 import { assertOrgEligibleForCdrWrite } from '../cdrAccess'
 import { getOrgEhrBearerTokenPlaintext } from './OrgEhrSecretStore'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import { stripDeviceCsvOwnedKeys } from './sunoFeed/deviceCsvOwnedKeys'
 import { harvestKindErrorFromException } from './harvestKindError'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
@@ -71,11 +72,19 @@ import {
   SALE_ITEM_WINDOW_MAX_DAYS,
   type AppointmentWindow,
 } from './appointmentHarvestWindows'
+import { runWindowsWith503Bisect } from './harvestWindowBisect'
 import {
+  ensureDualWrittenWatermarksOnGateOpen,
+  ensurePolicyCatchUpAfterCsvGate,
+  ensurePracticeWidePolicyListWatermark,
   getIncrementalUpdatedThrough,
+  getPendingNestedPolicyPatientEhrIds,
   mergeIncrementalState,
   mergePatientMeasuresState,
-  parseHarvestState,
+  shouldSkipDualWriteNullWatermark,
+  shouldSkipUntilPatientCsvGate,
+  mergePendingNestedPolicyPatientEhrIds,
+  readHarvestState,
 } from './harvestState'
 import {
   assertAcceptingNewIngest,
@@ -86,6 +95,7 @@ import { launchAttendedIngestWork, LostOrgIngestLeaseError, type AttendedIngestL
 import {
   harvestAllNoahClinicalPatients,
   harvestNoahClinicalBatch,
+  patientMeasurePatientsSummaryFields,
   type NoahClinicalPatientStats,
 } from './noahClinicalHarvest'
 import { createHarvestHeartbeat, type HarvestHeartbeat } from './harvestHeartbeat'
@@ -93,6 +103,18 @@ import {
   findCdrPrimaryLocationLink,
   pickCdrPrimaryLocationLink,
 } from '../locations/findCdrPrimaryLocationLink'
+import {
+  applyDualWrittenFact,
+  harvestRunnerOrder,
+  isPatientCsvGateOpen,
+  metadataHarvestOrder,
+  type DualWrittenEntity,
+  type MergeChannel,
+  type MissingTPolicy,
+} from './ingestGraph'
+import type { SunoSplitGetStore } from './sunoSplit/sunoSplitPorts'
+import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
+import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
 
 export type HarvestKind =
   | 'clinic'
@@ -111,6 +133,13 @@ export type HarvestKind =
 export type HarvestMode = 'incremental' | 'full'
 export type HarvestProfile = 'all' | 'metadata'
 
+export function shouldRunFeedImport(opts: {
+  importPendingFeedFiles?: boolean
+  splitGet?: SunoSplitGetStore
+}): opts is { importPendingFeedFiles: true; splitGet: SunoSplitGetStore } {
+  return opts.importPendingFeedFiles === true && opts.splitGet != null
+}
+
 export type KindCounts = Record<
   HarvestKind,
   {
@@ -125,47 +154,10 @@ export type KindCounts = Record<
 
 export type FactUpsertOutcome = 'created' | 'updated' | 'unchanged' | 'skipped' | false
 
-/**
- * Suno's unscoped `GET /v1/insurance-policies/` times out. Nested harvest uses
- * `?patient=` after each patient instead. Keep this step in `HARVEST_ORDER` as a
- * no-op so run-summary keys stay stable.
- *
- * When flipping back to true, run a **full resync** first (or null
- * `patient_policy.updatedThrough`). The watermark is now advanced from patient
- * runs and no longer means "we scanned the policy list through T."
- */
-export const USE_PRACTICE_WIDE_INSURANCE_POLICY_LIST = false
+export const METADATA_HARVEST_ORDER = metadataHarvestOrder
 
-/**
- * Nested `?patient=` fetch failures that promote a `patient_policy` kind_errors
- * entry (run `partial`) and hold the patient watermark so incremental / the
- * queued full flag can retry. Isolation still holds: one 500 does not abort
- * the patient walk.
- */
-export const NESTED_POLICY_FAILURES_FOR_KIND_ERROR = 1
-
-export function patientKindCountsAsSucceeded(nestedPolicyFailures: number): boolean {
-  return nestedPolicyFailures < NESTED_POLICY_FAILURES_FOR_KIND_ERROR
-}
-
-export const METADATA_HARVEST_ORDER = [
-  'clinic',
-  'ehr_user',
-  'appointment_type',
-  'tag',
-  'managed_care_plan',
-  'referral_source',
-] as const satisfies readonly Exclude<HarvestKind, 'noah_clinical'>[]
-
-/** Kinds harvested by **Run sync now** (clinical measures use dedicated sync actions). */
-const HARVEST_ORDER: readonly Exclude<HarvestKind, 'noah_clinical'>[] = [
-  ...METADATA_HARVEST_ORDER,
-  'patient',
-  'patient_policy',
-  'visit',
-  'device',
-  'line_item',
-]
+/** Derived from the ingest graph runner subgraph. `noah_clinical` is a dedicated action. */
+const HARVEST_ORDER: readonly Exclude<HarvestKind, 'noah_clinical'>[] = harvestRunnerOrder
 
 const ALL_KINDS_FOR_SUMMARY: readonly HarvestKind[] = [...HARVEST_ORDER, 'noah_clinical']
 
@@ -350,6 +342,9 @@ export class CdrHarvestService {
       /** Scheduled tick already holds the per-org lease; do not acquire again. */
       leaseHeldByCaller?: boolean
       onHeartbeat?: () => Promise<void>
+      /** Scheduled tick / `cdr-harvest --org` only. Default off. */
+      importPendingFeedFiles?: boolean
+      splitGet?: SunoSplitGetStore
     } = {},
   ): Promise<{ runSlug: string }> {
     const mode = options.mode ?? 'incremental'
@@ -394,7 +389,11 @@ export class CdrHarvestService {
       await launchIngestWork({
         run,
         awaitCompletion,
-        work: () => this.executeHarvest(org, connection, run, mode, profile, options.onHeartbeat),
+        work: () =>
+          this.executeHarvest(org, connection, run, mode, profile, options.onHeartbeat, {
+            importPendingFeedFiles: options.importPendingFeedFiles,
+            splitGet: options.splitGet,
+          }),
         onUnhandledError: (err) => {
           console.error('CDR harvest background failed', err)
         },
@@ -408,10 +407,21 @@ export class CdrHarvestService {
       createRun,
       awaitCompletion,
       work: (held, lease) =>
-        this.executeHarvest(org, connection, held as CdrIngestionRun, mode, profile, async () => {
-          await lease.renew()
-          await options.onHeartbeat?.()
-        }),
+        this.executeHarvest(
+          org,
+          connection,
+          held as CdrIngestionRun,
+          mode,
+          profile,
+          async () => {
+            await lease.renew()
+            await options.onHeartbeat?.()
+          },
+          {
+            importPendingFeedFiles: options.importPendingFeedFiles,
+            splitGet: options.splitGet,
+          },
+        ),
       onUnhandledError: (err) => {
         console.error('CDR harvest background failed', err)
       },
@@ -534,6 +544,7 @@ export class CdrHarvestService {
     mode: HarvestMode,
     profile: HarvestProfile = 'all',
     onHeartbeat?: () => Promise<void>,
+    feed?: { importPendingFeedFiles?: boolean; splitGet?: SunoSplitGetStore },
   ): Promise<void> {
     const counts = emptyKindCounts()
     let totalSeen = 0
@@ -554,8 +565,60 @@ export class CdrHarvestService {
       await heartbeat.tick(true)
 
       const harvestOrder = profile === 'metadata' ? METADATA_HARVEST_ORDER : HARVEST_ORDER
+      if (profile !== 'metadata') {
+        nextHarvestState = ensurePracticeWidePolicyListWatermark(nextHarvestState)
+      }
+      let policyListWasUnscoped =
+        profile !== 'metadata' &&
+        this.resolveUpdatedSince(mode, nextHarvestState, 'patient_policy') == null
+      let nestedPolicyFailureCount = 0
       let metadataKindsFinished = 0
+      let feedImported = false
+      let gateOpenedThisTickMax: Date | null | undefined
       for (const kind of harvestOrder) {
+        if (
+          !feedImported &&
+          kind === 'patient' &&
+          profile !== 'metadata' &&
+          feed != null &&
+          shouldRunFeedImport(feed)
+        ) {
+          feedImported = true
+          await importPendingFeedFiles({
+            dataSource: this.deps.dataSource,
+            org,
+            connection,
+            run,
+            splitGet: feed.splitGet,
+            onHeartbeat: heartbeat.tick.bind(heartbeat),
+            onPatientCsvGateOpened: (max) => {
+              gateOpenedThisTickMax = max
+            },
+          })
+        }
+        if (kind === 'patient' && profile !== 'metadata') {
+          nextHarvestState = ensurePolicyCatchUpAfterCsvGate(
+            nextHarvestState,
+            connection.patientCsvImportedAt,
+          )
+          const initInstant =
+            gateOpenedThisTickMax != null
+              ? gateOpenedThisTickMax.toISOString()
+              : runStartedAt
+          nextHarvestState = ensureDualWrittenWatermarksOnGateOpen(
+            nextHarvestState,
+            connection.patientCsvImportedAt,
+            initInstant,
+          )
+          policyListWasUnscoped =
+            this.resolveUpdatedSince(mode, nextHarvestState, 'patient_policy') == null
+        }
+        if (
+          shouldSkipUntilPatientCsvGate(kind, connection.patientCsvImportedAt) ||
+          shouldSkipDualWriteNullWatermark(mode, kind, nextHarvestState)
+        ) {
+          continue
+        }
         try {
           if (kind === 'appointment_type') {
             await this.harvestAppointmentTypeKind(org, run, client, counts, heartbeat)
@@ -566,7 +629,7 @@ export class CdrHarvestService {
               client,
               counts,
               mode,
-              parseHarvestState(nextHarvestState),
+              readHarvestState(nextHarvestState),
               heartbeat,
             )
             appointmentWindows = visitResult.windows
@@ -577,7 +640,7 @@ export class CdrHarvestService {
               throw visitResult.error
             }
           } else if (kind === 'device') {
-            await this.harvestDeviceKind(
+            const deviceResult = await this.harvestDeviceKind(
               org,
               run,
               client,
@@ -586,7 +649,9 @@ export class CdrHarvestService {
               nextHarvestState,
               heartbeat,
             )
-            kindsSucceeded.add('device')
+            if (deviceResult.skipped !== true) {
+              kindsSucceeded.add('device')
+            }
           } else if (kind === 'line_item') {
             const saleItemResult = await this.harvestSaleItemKind(
               org,
@@ -594,28 +659,14 @@ export class CdrHarvestService {
               client,
               counts,
               mode,
-              parseHarvestState(nextHarvestState),
+              readHarvestState(nextHarvestState),
               heartbeat,
             )
-            if (saleItemResult.error == null) {
+            if (saleItemResult.skipped !== true && saleItemResult.error == null) {
               kindsSucceeded.add('line_item')
             }
             if (saleItemResult.error != null) {
               throw saleItemResult.error
-            }
-          } else if (kind === 'patient_policy') {
-            if (USE_PRACTICE_WIDE_INSURANCE_POLICY_LIST) {
-              await this.harvestKind(
-                org,
-                run,
-                client,
-                kind,
-                counts,
-                mode,
-                nextHarvestState,
-                heartbeat,
-              )
-              kindsSucceeded.add('patient_policy')
             }
           } else {
             const result = await this.harvestKind(
@@ -627,21 +678,18 @@ export class CdrHarvestService {
               mode,
               nextHarvestState,
               heartbeat,
+              connection.patientCsvImportedAt,
             )
             if (kind === 'patient') {
-              if (result.nestedPolicyFailures >= NESTED_POLICY_FAILURES_FOR_KIND_ERROR) {
-                kindErrors.push({
-                  kind: 'patient_policy',
-                  error: `${result.nestedPolicyFailures} nested insurance-policy fetch(es) failed`,
-                })
+              nestedPolicyFailureCount = result.nestedPolicyFailedPatientEhrIds.length
+              if (result.nestedPatientPolicies) {
+                nextHarvestState = mergePendingNestedPolicyPatientEhrIds(
+                  nextHarvestState,
+                  result.nestedPolicyFailedPatientEhrIds,
+                )
               }
-              if (patientKindCountsAsSucceeded(result.nestedPolicyFailures)) {
-                kindsSucceeded.add('patient')
-              }
-              if (result.nestedPoliciesSucceeded) {
-                kindsSucceeded.add('patient_policy')
-              }
-            } else if (isIncrementalKind(kind)) {
+            }
+            if (isIncrementalKind(kind)) {
               kindsSucceeded.add(kind)
             }
           }
@@ -659,6 +707,9 @@ export class CdrHarvestService {
 
       for (const kind of kindsSucceeded) {
         nextHarvestState = mergeIncrementalState(nextHarvestState, kind, runStartedAt)
+      }
+      if (kindsSucceeded.has('patient_policy') && policyListWasUnscoped) {
+        nextHarvestState = mergePendingNestedPolicyPatientEhrIds(nextHarvestState, [])
       }
 
       for (const k of harvestOrder) {
@@ -691,6 +742,9 @@ export class CdrHarvestService {
             records_skipped_by_kind: kindSkippedSummary(counts),
             kind_errors: kindErrors,
             kinds_succeeded: [...kindsSucceeded],
+            ...(nestedPolicyFailureCount > 0
+              ? { nested_patient_policy_failures: nestedPolicyFailureCount }
+              : {}),
             ...(appointmentWindows.length > 0 ? { appointment_windows: appointmentWindows } : {}),
           },
         })
@@ -933,9 +987,7 @@ export class CdrHarvestService {
             records_skipped_by_kind: kindSkippedSummary(counts),
             kind_errors: [],
             patient_measure_decode_failures: decodeFailures,
-            ...(noahClinicalStats.length > 0
-              ? { patient_measure_patients: noahClinicalStats }
-              : {}),
+            ...patientMeasurePatientsSummaryFields(noahClinicalStats),
           },
         })
 
@@ -954,7 +1006,7 @@ export class CdrHarvestService {
           clinical_measures_patient_slug: patient.slug,
           fatal: e instanceof Error ? e.message : String(e),
           records_seen_by_kind: kindCountsSummary(counts),
-          ...(noahClinicalStats.length > 0 ? { patient_measure_patients: noahClinicalStats } : {}),
+          ...patientMeasurePatientsSummaryFields(noahClinicalStats),
         },
       })
       await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
@@ -1006,7 +1058,7 @@ export class CdrHarvestService {
           : 'succeeded'
 
       const nextHarvestState = mergePatientMeasuresState(
-        parseHarvestState(connection.harvestState),
+        readHarvestState(connection.harvestState),
         {
           nextPatientId: backfillResult.nextState.nextPatientId,
           fullPassCompletedAt: backfillResult.nextState.fullPassCompletedAt,
@@ -1027,9 +1079,7 @@ export class CdrHarvestService {
             records_skipped_by_kind: kindSkippedSummary(counts),
             kind_errors: [],
             patient_measure_backfill: backfillMeta,
-            ...(noahClinicalStats.length > 0
-              ? { patient_measure_patients: noahClinicalStats }
-              : {}),
+            ...patientMeasurePatientsSummaryFields(noahClinicalStats),
           },
         })
 
@@ -1049,7 +1099,7 @@ export class CdrHarvestService {
           clinical_measures_backfill: true,
           fatal: e instanceof Error ? e.message : String(e),
           records_seen_by_kind: kindCountsSummary(counts),
-          ...(noahClinicalStats.length > 0 ? { patient_measure_patients: noahClinicalStats } : {}),
+          ...patientMeasurePatientsSummaryFields(noahClinicalStats),
         },
       })
       await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
@@ -1080,7 +1130,7 @@ export class CdrHarvestService {
     mode: HarvestMode,
     harvestState: HarvestState | null | undefined,
     heartbeat?: HarvestHeartbeat,
-  ): Promise<void> {
+  ): Promise<{ skipped?: boolean }> {
     const updatedSince = this.resolveUpdatedSince(mode, harvestState, 'device')
     for await (const payload of client.listDevices({ updatedSince })) {
       counts.device.seen++
@@ -1137,6 +1187,7 @@ export class CdrHarvestService {
         recordFactOutcome(counts, 'device', classifyFactOutcome(wasNew, factIsNew))
       })
     }
+    return {}
   }
 
   private async harvestKind(
@@ -1148,14 +1199,39 @@ export class CdrHarvestService {
     mode: HarvestMode,
     harvestState: HarvestState | null | undefined,
     heartbeat?: HarvestHeartbeat,
-  ): Promise<{ nestedPoliciesSucceeded: boolean; nestedPolicyFailures: number }> {
+    patientCsvImportedAt?: Date | null,
+  ): Promise<{
+    nestedPolicyFailedPatientEhrIds: string[]
+    nestedPatientPolicies: boolean
+  }> {
     const updatedSince =
       isIncrementalKind(kind) && kind !== 'device' && kind !== 'visit'
         ? this.resolveUpdatedSince(mode, harvestState, kind)
         : undefined
     const iterator = this.iteratorForKind(client, kind, updatedSince)
-    let nestedPoliciesSucceeded = true
-    let nestedPolicyFailures = 0
+    const nestedFailedIds: string[] = []
+    const nestedSucceededPending = new Set<string>()
+    const nestPatientPolicies = this.shouldNestPatientPolicies(
+      mode,
+      harvestState,
+      kind,
+      patientCsvImportedAt,
+    )
+    if (nestPatientPolicies) {
+      for (const patientEhrId of getPendingNestedPolicyPatientEhrIds(harvestState)) {
+        await heartbeat?.tick()
+        const ok = await this.harvestPoliciesForPatient(
+          org,
+          run,
+          client,
+          counts,
+          patientEhrId,
+          heartbeat,
+        )
+        if (ok) nestedSucceededPending.add(patientEhrId)
+        else nestedFailedIds.push(patientEhrId)
+      }
+    }
     for await (const payload of iterator) {
       counts[kind].seen++
       await heartbeat?.tick()
@@ -1191,7 +1267,8 @@ export class CdrHarvestService {
         recordFactOutcome(counts, kind, outcome)
       })
 
-      if (kind === 'patient' && ehrRecordId != null) {
+      if (nestPatientPolicies && ehrRecordId != null) {
+        if (nestedSucceededPending.has(ehrRecordId)) continue
         const ok = await this.harvestPoliciesForPatient(
           org,
           run,
@@ -1200,19 +1277,42 @@ export class CdrHarvestService {
           ehrRecordId,
           heartbeat,
         )
-        if (!ok) {
-          nestedPoliciesSucceeded = false
-          nestedPolicyFailures++
+        if (ok) {
+          const idx = nestedFailedIds.indexOf(ehrRecordId)
+          if (idx >= 0) nestedFailedIds.splice(idx, 1)
+        } else if (!nestedFailedIds.includes(ehrRecordId)) {
+          nestedFailedIds.push(ehrRecordId)
         }
       }
     }
-    return { nestedPoliciesSucceeded, nestedPolicyFailures }
+    return {
+      nestedPolicyFailedPatientEhrIds: nestedFailedIds,
+      nestedPatientPolicies: nestPatientPolicies,
+    }
+  }
+
+  /** Nested `?patient=` only on a gated, watermarked incremental patient walk. */
+  private shouldNestPatientPolicies(
+    mode: HarvestMode,
+    harvestState: HarvestState | null | undefined,
+    kind: HarvestKind,
+    patientCsvImportedAt?: Date | null,
+  ): boolean {
+    return (
+      kind === 'patient' &&
+      mode === 'incremental' &&
+      isPatientCsvGateOpen(patientCsvImportedAt) &&
+      this.resolveUpdatedSince(mode, harvestState, 'patient') != null &&
+      this.resolveUpdatedSince(mode, harvestState, 'patient_policy') != null
+    )
   }
 
   /**
-   * Fetches `/v1/insurance-policies/?patient=` after the patient row is committed.
-   * One patient's Suno error must not abort the rest of the patient walk.
-   */
+ * Watermarked incremental overlap and single-patient refresh: `/v1/insurance-policies/?patient=`.
+ * Not used on full walks, unscoped patient walks, or first-CSV policy catch-up.
+ * One patient's Suno error must not abort the rest of the walk;
+ * failed EHR ids are retried on a later incremental tick.
+ */
   private async harvestPoliciesForPatient(
     org: Org,
     run: CdrIngestionRun,
@@ -1484,17 +1584,25 @@ export class CdrHarvestService {
     heartbeat?: HarvestHeartbeat,
   ): Promise<{ windows: AppointmentWindowResult[]; error?: unknown }> {
     const windowResults: AppointmentWindowResult[] = []
+    let lastAttempt = { seen: 0, written: 0 }
 
-    for (const window of windows) {
-      let windowSeen = 0
-      let windowWritten = 0
-      try {
+    const bisect = await runWindowsWith503Bisect({
+      windows,
+      kind: 'appointment',
+      bounds: (window) => ({ from: window.fromMoment, to: window.toMoment }),
+      cloneWithBounds: (parent, from, to) => ({
+        ...parent,
+        fromMoment: from,
+        toMoment: to,
+      }),
+      runWindow: async (window) => {
+        lastAttempt = { seen: 0, written: 0 }
         for await (const payload of client.listAppointments({
           fromMoment: window.fromMoment,
           toMoment: window.toMoment,
         })) {
           counts.visit.seen++
-          windowSeen++
+          lastAttempt.seen++
           await heartbeat?.tick()
           if (!practiceIdMatches(payload, org.ehrPracticeId!)) {
             counts.visit.skipped++
@@ -1526,37 +1634,40 @@ export class CdrHarvestService {
               wasNew,
             )
             if (outcome === 'created' || outcome === 'updated') {
-              windowWritten++
+              lastAttempt.written++
             }
             recordFactOutcome(counts, 'visit', outcome)
           })
         }
 
         onWindowSuccess?.(window)
-
         windowResults.push({
           from: window.fromMoment.toISOString(),
           to: window.toMoment.toISOString(),
           phase: window.phase,
-          seen: windowSeen,
-          written: windowWritten,
+          seen: lastAttempt.seen,
+          written: lastAttempt.written,
           status: 'ok',
         })
-      } catch (e) {
-        if (e instanceof LostOrgIngestLeaseError) throw e
-        windowResults.push({
-          from: window.fromMoment.toISOString(),
-          to: window.toMoment.toISOString(),
-          phase: window.phase,
-          seen: windowSeen,
-          written: windowWritten,
-          status: 'failed',
-          error: serializeError(e),
-        })
-        return { windows: windowResults, error: e }
-      }
-    }
+      },
+    })
 
+    if (bisect.error instanceof LostOrgIngestLeaseError) throw bisect.error
+    if (bisect.error != null && bisect.failedWindow != null) {
+      windowResults.push({
+        from: bisect.failedWindow.fromMoment.toISOString(),
+        to: bisect.failedWindow.toMoment.toISOString(),
+        phase: bisect.failedWindow.phase,
+        seen: lastAttempt.seen,
+        written: lastAttempt.written,
+        status: 'failed',
+        error: serializeError(bisect.error),
+      })
+      return { windows: windowResults, error: bisect.error }
+    }
+    if (bisect.error != null) {
+      return { windows: windowResults, error: bisect.error }
+    }
     return { windows: windowResults }
   }
 
@@ -1568,7 +1679,20 @@ export class CdrHarvestService {
     mode: HarvestMode,
     harvestState: HarvestState,
     heartbeat?: HarvestHeartbeat,
-  ): Promise<{ error?: unknown }> {
+  ): Promise<{ error?: unknown; skipped?: boolean }> {
+    const connection = await this.deps.dataSource.getRepository(OrgEhrConnection).findOne({
+      where: { orgId: org.id },
+    })
+    const hasFacts = await orgHasBillingFacts(this.deps.dataSource, org.id)
+    if (
+      shouldSkipSaleItemHarvest({
+        billingIdsRemappedAt: connection?.billingIdsRemappedAt ?? null,
+        hasBillingFacts: hasFacts,
+      })
+    ) {
+      return { skipped: true }
+    }
+
     const now = new Date()
     const epoch = getSunoAppointmentBackfillEarliestEpoch()
     const windows = computeAppointmentRangeWindows({
@@ -1580,8 +1704,16 @@ export class CdrHarvestService {
     const updatedSince =
       mode === 'incremental' ? this.resolveUpdatedSince(mode, harvestState, 'line_item') : undefined
 
-    try {
-      for (const window of windows) {
+    const bisect = await runWindowsWith503Bisect({
+      windows,
+      kind: 'sale_item',
+      bounds: (window) => ({ from: window.fromMoment, to: window.toMoment }),
+      cloneWithBounds: (parent, from, to) => ({
+        ...parent,
+        fromMoment: from,
+        toMoment: to,
+      }),
+      runWindow: async (window) => {
         for await (const payload of client.listSaleItems({
           afterServiceDate: window.fromMoment,
           beforeServiceDate: window.toMoment,
@@ -1666,12 +1798,12 @@ export class CdrHarvestService {
             recordFactOutcome(counts, 'line_item', classifyFactOutcome(wasNew, factIsNew))
           })
         }
-      }
+      },
+    })
 
-      return {}
-    } catch (e) {
-      return { error: e }
-    }
+    if (bisect.error instanceof LostOrgIngestLeaseError) throw bisect.error
+    if (bisect.error != null) return { error: bisect.error }
+    return {}
   }
 
   private iteratorForKind(
@@ -1848,28 +1980,9 @@ export class CdrHarvestService {
           })
           return false
         }
-        let patient = await manager.getRepository(CdrPatient).findOne({
+        const patient = await manager.getRepository(CdrPatient).findOne({
           where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
         })
-        if (patient == null && isRecord(payload) && isRecord(payload.patient)) {
-          const embedded = payload.patient
-          if (practiceIdMatches(embedded, org.ehrPracticeId!)) {
-            const patientPartial = projectCdrPatientFromSunoV1(embedded)
-            if (patientPartial.ehrId === patientEhrId) {
-              await this.upsertFact(
-                manager,
-                CdrPatient,
-                org.id,
-                ehrSystem,
-                patientPartial,
-                captureId,
-              )
-              patient = await manager.getRepository(CdrPatient).findOne({
-                where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
-              })
-            }
-          }
-        }
         if (patient == null) {
           console.warn('CDR harvest patient_policy skipped: patient not in CDR', {
             policyEhrId: partial.ehrId,
@@ -1929,6 +2042,7 @@ export class CdrHarvestService {
                 ehrSystem,
                 patientPartial,
                 captureId,
+                { channel: 'api', onMissingT: 'skip' },
               )
               patient = await manager.getRepository(CdrPatient).findOne({
                 where: { orgId: org.id, ehrSystem, ehrId: patientEhrId },
@@ -2048,6 +2162,13 @@ export class CdrHarvestService {
     }
   }
 
+  private dualWrittenEntity(entity: EntityTarget<unknown>): DualWrittenEntity | null {
+    if (entity === CdrPatient) return 'patient'
+    if (entity === CdrVisit) return 'visit'
+    if (entity === CdrLineItem) return 'line_item'
+    return null
+  }
+
   private async upsertFact<T extends ObjectLiteral>(
     manager: DataSource['manager'],
     entity: EntityTarget<T>,
@@ -2055,6 +2176,7 @@ export class CdrHarvestService {
     ehrSystem: number,
     partial: Partial<T> & { ehrId?: string | null },
     captureId: string,
+    options?: { channel?: MergeChannel; onMissingT?: MissingTPolicy },
   ): Promise<{ isNew: boolean; id: string | number | null }> {
     const repo = manager.getRepository(entity)
     let existing: T | null = null
@@ -2064,8 +2186,27 @@ export class CdrHarvestService {
       })
     }
 
+    const dual = this.dualWrittenEntity(entity)
+    if (dual != null) {
+      return applyDualWrittenFact({
+        manager,
+        entity,
+        dual,
+        orgId,
+        ehrSystem,
+        existing,
+        incoming: partial,
+        captureId,
+        channel: options?.channel ?? 'api',
+        onMissingT: options?.onMissingT,
+      })
+    }
+
     if (existing != null) {
-      const partialToApply = { ...partial } as Partial<T>
+      const partialToApply =
+        entity === CdrPatientDevice
+          ? (stripDeviceCsvOwnedKeys({ ...partial }) as Partial<T>)
+          : ({ ...partial } as Partial<T>)
       if (entity === CdrAppointmentType) {
         const existingType = existing as unknown as CdrAppointmentType
         if (existingType.quiverAppointmentTypeKey != null) {
@@ -2090,8 +2231,10 @@ export class CdrHarvestService {
       const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
       return { isNew: false, id: row.id }
     }
+    const createPartial =
+      entity === CdrPatientDevice ? stripDeviceCsvOwnedKeys(partial as object) : (partial as object)
     const created = repo.create({
-      ...(partial as object),
+      ...createPartial,
       orgId,
       ehrSystem,
       sourceCaptureId: captureId,

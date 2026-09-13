@@ -1,3 +1,8 @@
+import {
+  formatAppointmentStatus,
+  formatDuration,
+  visitDurationSeconds,
+} from '@/components/clinicalReview/appointmentFormatters'
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
 import { QueryError } from '@/components/common/QueryError'
 import {
@@ -20,17 +25,17 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Popover, PopoverContent, PopoverTrigger } from '@quiver/core-ui/components/ui/popover'
 import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 
-function formatDuration(seconds: number | null | undefined): string {
-  if (seconds == null || seconds <= 0) return '—'
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  const rem = minutes % 60
-  return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`
+type VisitsCardProps = {
+  patientSlug: string
+  appointmentsListPath?: string
 }
 
-export function VisitsCard({ patientSlug }: { patientSlug: string }) {
+export function VisitsCard({
+  patientSlug,
+  appointmentsListPath = '/clinical-review/appointments',
+}: VisitsCardProps) {
   const { page, setPage, pageSize, setPageSize, order, setOrder } =
     useCdrCardListPaging(patientSlug)
   const detailQuery = useCdrPatient(patientSlug)
@@ -86,7 +91,7 @@ export function VisitsCard({ patientSlug }: { patientSlug: string }) {
         header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
         cell: ({ row }) =>
           row.original.status != null ? (
-            <Badge variant="outline">{row.original.status}</Badge>
+            <Badge variant="outline">{formatAppointmentStatus(row.original.status)}</Badge>
           ) : (
             '—'
           ),
@@ -114,7 +119,13 @@ export function VisitsCard({ patientSlug }: { patientSlug: string }) {
         header: ({ column }) => <DataTableColumnHeader column={column} title="Duration" />,
         cell: ({ row }) => (
           <span className="text-xs">
-            {formatDuration(row.original.appointmentType?.defaultDurationSeconds)}
+            {formatDuration(
+              visitDurationSeconds(
+                row.original.scheduledAt,
+                row.original.scheduledEndAt,
+                row.original.appointmentType?.defaultDurationSeconds,
+              ),
+            )}
           </span>
         ),
         meta: { label: 'Duration' },
@@ -168,20 +179,30 @@ export function VisitsCard({ patientSlug }: { patientSlug: string }) {
   const pagination: PaginationState = { pageIndex: page - 1, pageSize }
   const sorting: SortingState = [{ id: 'scheduledAt', desc: order === 'DESC' }]
 
+  const patientFilter = `${appointmentsListPath}?patient=${encodeURIComponent(patientSlug)}`
+
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Visits</CardTitle>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle>Appointments</CardTitle>
+        {total > 0 ? (
+          <Link className="text-primary text-sm hover:underline" to={patientFilter}>
+            View all appointments
+          </Link>
+        ) : null}
       </CardHeader>
       <CardContent>
         {listQuery.isError ? (
-          <QueryError message="Failed to load visits." onRetry={() => void listQuery.refetch()} />
+          <QueryError
+            message="Failed to load appointments."
+            onRetry={() => void listQuery.refetch()}
+          />
         ) : (
           <DataTable
             data={rows}
             columns={columns}
             getRowId={(r) => r.slug}
-            accessibleName="Visits"
+            accessibleName="Appointments"
             showSearch={false}
             enableGlobalFilter={false}
             enableColumnVisibility={false}
@@ -205,7 +226,7 @@ export function VisitsCard({ patientSlug }: { patientSlug: string }) {
             pageSizeOptions={[...CDR_TABLE_PAGE_SIZE_OPTIONS]}
             isLoading={listQuery.isLoading}
             isFetching={listQuery.isFetching && !listQuery.isLoading}
-            emptyState={<p className="text-muted-foreground text-sm">No visits on file.</p>}
+            emptyState={<p className="text-muted-foreground text-sm">No appointments on file.</p>}
           />
         )}
       </CardContent>

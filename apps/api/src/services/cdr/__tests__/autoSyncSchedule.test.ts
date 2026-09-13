@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeNextDueAt,
+  computeWeekdayGatedNextDueAt,
   effectiveAutoSyncIntervalMinutes,
   isAutoSyncRetestRequired,
   isOrgDueForScheduledHarvest,
@@ -18,6 +19,8 @@ function fields(overrides: Partial<AutoSyncConnectionFields> = {}): AutoSyncConn
     autoSyncPauseReason: null,
     lastTestStatus: 'success',
     pendingFullResyncAt: null,
+    pendingFileImportAt: null,
+    patientCsvImportedAt: null,
     ...overrides,
   }
 }
@@ -185,6 +188,115 @@ describe('autoSyncSchedule', () => {
       now,
     )
     expect(queued.pendingFullResyncAt).toBe('2026-08-23T17:55:00.000Z')
+    expect(queued.pendingFileImportAt).toBeNull()
     expect(queued.nextDueAt).toBe(now.toISOString())
+  })
+
+  it('Tuesday 10:00 Chicago with gate open is due even when last success was 5 minutes ago', () => {
+    const tue10 = new Date('2026-09-15T15:00:00.000Z')
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-15T14:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+        }),
+        platformDefault,
+        tue10,
+      ),
+    ).toBe(true)
+  })
+
+  it('Tuesday 18:00, Saturday 10:00, or gate null fall back to the interval', () => {
+    const gated = fields({
+      lastScheduledSuccessAt: new Date('2026-09-15T22:55:00.000Z'),
+      patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+    })
+    expect(
+      isOrgDueForScheduledHarvest(gated, platformDefault, new Date('2026-09-15T23:00:00.000Z')),
+    ).toBe(false)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-12T14:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-09-12T15:00:00.000Z'),
+      ),
+    ).toBe(false)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-15T14:55:00.000Z'),
+          patientCsvImportedAt: null,
+        }),
+        platformDefault,
+        new Date('2026-09-15T15:00:00.000Z'),
+      ),
+    ).toBe(false)
+  })
+
+  it('weekday nextDueAt is the next in-window :00/:30, never 18:00', () => {
+    const tue1045 = new Date('2026-09-15T15:45:00.000Z')
+    expect(
+      computeWeekdayGatedNextDueAt(
+        new Date('2026-09-15T15:00:00.000Z'),
+        240,
+        tue1045,
+      ),
+    ).toBe('2026-09-15T16:00:00.000Z')
+    const tue1750 = new Date('2026-09-15T22:50:00.000Z')
+    expect(computeWeekdayGatedNextDueAt(new Date('2026-09-15T15:00:00.000Z'), 240, tue1750)).not.toBe(
+      '2026-09-15T23:00:00.000Z',
+    )
+    expect(
+      computeWeekdayGatedNextDueAt(new Date('2026-09-15T13:05:00.000Z'), 240, tue1750),
+    ).toBe(tue1750.toISOString())
+  })
+
+  it('gated org uses weekday nextDueAt; ungated stays on the interval', () => {
+    const tue1045 = new Date('2026-09-15T15:45:00.000Z')
+    const gated = toAutoSyncResponse(
+      fields({
+        lastScheduledSuccessAt: new Date('2026-09-15T15:00:00.000Z'),
+        patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+      }),
+      platformDefault,
+      tue1045,
+    )
+    expect(gated.nextDueAt).toBe('2026-09-15T16:00:00.000Z')
+    const ungated = toAutoSyncResponse(
+      fields({
+        lastScheduledSuccessAt: new Date('2026-09-15T15:00:00.000Z'),
+        patientCsvImportedAt: null,
+      }),
+      platformDefault,
+      tue1045,
+    )
+    expect(ungated.nextDueAt).toBe('2026-09-15T19:00:00.000Z')
+  })
+
+  it('file-import flag is due-now overnight and sets nextDueAt to now', () => {
+    const overnight = new Date('2026-09-16T04:00:00.000Z')
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-16T03:50:00.000Z'),
+          pendingFileImportAt: new Date('2026-09-16T03:55:00.000Z'),
+        }),
+        platformDefault,
+        overnight,
+      ),
+    ).toBe(true)
+    const queued = toAutoSyncResponse(
+      fields({
+        lastScheduledSuccessAt: new Date('2026-09-16T03:50:00.000Z'),
+        pendingFileImportAt: new Date('2026-09-16T03:55:00.000Z'),
+      }),
+      platformDefault,
+      overnight,
+    )
+    expect(queued.pendingFileImportAt).toBe('2026-09-16T03:55:00.000Z')
+    expect(queued.nextDueAt).toBe(overnight.toISOString())
   })
 })

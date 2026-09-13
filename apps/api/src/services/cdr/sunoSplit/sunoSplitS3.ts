@@ -10,6 +10,7 @@ import {
 import type { Readable } from 'node:stream'
 import { archiveInboundS3Key, SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
 import { assertNotInboundPut } from './refuseInboundPut'
+import { assertArchiveGetKey, assertSplitGetKey } from './assertSplitGetKey'
 import type { SunoInboundInboxMeta, SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
 
 export function encodeS3CopySource(bucket: string, key: string, versionId?: string): string {
@@ -121,7 +122,8 @@ export function createSunoSplitS3Store(opts: {
       }
     },
 
-    async getObjectStreamByKey(key: string) {
+    async getObjectStreamByKey(key: string, claimedPracticeId: string) {
+      assertSplitGetKey(key, claimedPracticeId)
       const res = await s3.send(
         new GetObjectCommand({
           Bucket: bucket,
@@ -130,6 +132,23 @@ export function createSunoSplitS3Store(opts: {
       )
       if (res.Body == null) {
         throw new Error(`suno-split: empty body key=${key}`)
+      }
+      return {
+        body: res.Body as Readable,
+        contentLength: res.ContentLength ?? null,
+      }
+    },
+
+    async getArchiveObjectStreamByKey(key: string) {
+      assertArchiveGetKey(key)
+      const res = await s3.send(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+        }),
+      )
+      if (res.Body == null) {
+        throw new Error(`suno-split: empty archive body key=${key}`)
       }
       return {
         body: res.Body as Readable,

@@ -9,15 +9,20 @@
 locals {
   app_fields_encryption_context_keys = ["env", "purpose", "subject"]
 
-  # Task role names match infra/modules/ecs_service/iam.tf:
-  #   name = "${var.name_prefix}-api-task" with name_prefix = "quiver-${env}"
+  # Task role names match infra/modules/ecs_service/iam.tf and
+  # infra/envs/{env}/cdr_harvest.tf:
+  #   name = "${var.name_prefix}-api-task" / "${var.name_prefix}-cdr-harvest-task"
+  #   with name_prefix = "quiver-${env}"
   #
   # These keys have no root delegation to HIPAA-Production: every caller is
   # named below by role ARN, so a grant in the caller's own identity policy is
   # necessary but never sufficient. Adding a caller means editing this file, and
-  # the role has to exist first or KMS rejects the policy.
-  app_fields_test_task_role_arn = "arn:aws:iam::${var.hipaa_prod_account_id}:role/quiver-test-api-task"
-  app_fields_prod_task_role_arn = "arn:aws:iam::${var.hipaa_prod_account_id}:role/quiver-prod-api-task"
+  # the role has to exist first or KMS rejects the policy. Apply the env that
+  # creates quiver-*-cdr-harvest-task before this stack.
+  app_fields_test_task_role_arn    = "arn:aws:iam::${var.hipaa_prod_account_id}:role/quiver-test-api-task"
+  app_fields_test_harvest_role_arn = "arn:aws:iam::${var.hipaa_prod_account_id}:role/quiver-test-cdr-harvest-task"
+  app_fields_prod_task_role_arn    = "arn:aws:iam::${var.hipaa_prod_account_id}:role/quiver-prod-api-task"
+  app_fields_prod_harvest_role_arn = "arn:aws:iam::${var.hipaa_prod_account_id}:role/quiver-prod-cdr-harvest-task"
 }
 
 # ── Shared statement fragments ──────────────────────────────────────────────
@@ -40,6 +45,42 @@ data "aws_iam_policy_document" "app_fields_test" {
     principals {
       type        = "AWS"
       identifiers = [local.app_fields_test_task_role_arn]
+    }
+    actions = [
+      "kms:Encrypt",
+      "kms:Decrypt",
+      "kms:DescribeKey",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "Null"
+      variable = "kms:EncryptionContext:env"
+      values   = ["false"]
+    }
+    condition {
+      test     = "Null"
+      variable = "kms:EncryptionContext:purpose"
+      values   = ["false"]
+    }
+    condition {
+      test     = "Null"
+      variable = "kms:EncryptionContext:subject"
+      values   = ["false"]
+    }
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "kms:EncryptionContextKeys"
+      values   = local.app_fields_encryption_context_keys
+    }
+  }
+
+  statement {
+    sid    = "AllowTestHarvestTaskRoleDirectCrypto"
+    effect = "Allow"
+    principals {
+      type        = "AWS"
+      identifiers = [local.app_fields_test_harvest_role_arn]
     }
     actions = [
       "kms:Encrypt",
@@ -125,13 +166,49 @@ data "aws_iam_policy_document" "app_fields_prod" {
     resources = ["*"]
   }
 
-  # Prod: API task role only. No developer SSO. No auditor.
+  # Prod: API task role and dedicated harvest task role. No developer SSO. No auditor.
   statement {
     sid    = "AllowProdApiTaskRoleDirectCrypto"
     effect = "Allow"
     principals {
       type        = "AWS"
       identifiers = [local.app_fields_prod_task_role_arn]
+    }
+    actions = [
+      "kms:Encrypt",
+      "kms:Decrypt",
+      "kms:DescribeKey",
+    ]
+    resources = ["*"]
+
+    condition {
+      test     = "Null"
+      variable = "kms:EncryptionContext:env"
+      values   = ["false"]
+    }
+    condition {
+      test     = "Null"
+      variable = "kms:EncryptionContext:purpose"
+      values   = ["false"]
+    }
+    condition {
+      test     = "Null"
+      variable = "kms:EncryptionContext:subject"
+      values   = ["false"]
+    }
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "kms:EncryptionContextKeys"
+      values   = local.app_fields_encryption_context_keys
+    }
+  }
+
+  statement {
+    sid    = "AllowProdHarvestTaskRoleDirectCrypto"
+    effect = "Allow"
+    principals {
+      type        = "AWS"
+      identifiers = [local.app_fields_prod_harvest_role_arn]
     }
     actions = [
       "kms:Encrypt",

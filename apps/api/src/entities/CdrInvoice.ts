@@ -15,6 +15,7 @@ import { Location } from './Location'
 import { Org } from './Org'
 import { CdrPatient } from './CdrPatient'
 import { CdrSourceCapture } from './CdrSourceCapture'
+import { CdrVisit } from './CdrVisit'
 
 @Entity('cdr_invoice')
 @Index('IX_cdr_invoice_org_deactivated', ['orgId', 'deactivatedAt'])
@@ -24,6 +25,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_invoice_patient', ['orgId', 'patientId'])
 @Index('IX_cdr_invoice_org_location', ['orgId', 'locationId'])
 @Index('IX_cdr_invoice_org_staff', ['orgId', 'staffEhrUserId'])
+@Index('IX_cdr_invoice_org_visit', ['orgId', 'visitId'])
 @Index('UQ_cdr_invoice_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrInvoice {
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -83,6 +85,21 @@ export class CdrInvoice {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'insurance_policy' })
   insurancePolicy!: string | null
 
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'claim_status' })
+  claimStatus!: string | null
+
+  @Column({ type: 'bigint', nullable: true, name: 'visit_id' })
+  visitId!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'referral_source' })
+  referralSource!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'sub_referral_source' })
+  subReferralSource!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'created_by_name' })
+  createdByName!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 
@@ -113,6 +130,10 @@ export class CdrInvoice {
   @ManyToOne(() => CdrEhrUser, { onDelete: 'RESTRICT', nullable: true })
   @JoinColumn({ name: 'staff_ehr_user_id' })
   staffEhrUser!: CdrEhrUser | null
+
+  @ManyToOne(() => CdrVisit, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'visit_id' })
+  visit!: CdrVisit | null
 
   @ManyToOne(() => CdrSourceCapture, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'source_capture_id' })

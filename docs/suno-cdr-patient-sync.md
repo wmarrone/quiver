@@ -4,13 +4,15 @@
 
 ## Scope
 
-> **Target (not live).** HTTP remains the live roster source. The target bulk path is the nightly SFTP feed; watermarked incremental of patient, appointment, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). Tables below still describe live harvest.
+> HTTP remains the incremental roster source. The nightly SFTP feed applies patient, appointment, billing, and hearing-aid practice files on the scheduled tick; watermarked incremental of patient, appointment, and line-item stays on the tick. See [Suno file feed — architecture](./suno-file-feed-architecture.md). Tables below describe HTTP harvest.
 
-**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice` via Line Items CSV; `cdr_line_item` via CSV **and** `/v1/sale-items/` API harvest).
+**Live:** patients, policies, clinics (→ `location`), staff (→ `cdr_ehr_user`), appointment types (→ `cdr_appointment_type`), appointments (→ `cdr_visit`), devices (→ `cdr_patient_device`), NOAH clinical measures (→ `cdr_patient_measure` via API **or** [NOAH KB batch import](./noah-kb-export-import.md)), **billing** (→ `cdr_invoice` / `cdr_line_item` / `cdr_payment` / `cdr_adjustment` via the nightly feed; UI-report Line Items / Payments CSV stays break-glass; `cdr_line_item` also via `/v1/sale-items/` after the remap stamp).
 
-**Billing:** Invoices still arrive via Line Items CSV (`batch_file`). Line items can also be harvested incrementally from **`GET /v1/sale-items/`** during **Bring current** / **Full resync**, but only attach to invoices already in CDR (see [§ Sale items — API harvest](#sale-items--api-harvest)). See [§ Outstanding API billing gaps](#outstanding-api-billing-gaps).
+**Phase 4 (live):** harvest of patient, visit, and line item, and the UI-report line-item writer, use equal-trust timestamp merge (`mergeEqualTrust`) instead of last-writer-wins. **Refresh API data** is the live attended incremental (Phase 8).
 
-Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`).
+**Billing:** Invoices, lines, payments, refunds, and adjustments apply from the nightly feed. UI-report Line Items / Payments CSV (`batch_file`) stays break-glass and, after any `billing_ids_remapped_at` stamp, is update-only. Sale-item harvest skips while the stamp is null and billing facts exist, then attaches incrementally from **`GET /v1/sale-items/`** during **Refresh API data** / **Break-glass full harvest** (see [§ Sale items — API harvest](#sale-items--api-harvest)). See [§ Outstanding API billing gaps](#outstanding-api-billing-gaps).
+
+[Suno file feed — architecture](./suno-file-feed-architecture.md) — **not** modeled as discrete columns: `box_folder_id`, discrete emergency-contact columns (v1 emergency fields may still appear in `cdr_source_capture.raw_payload`). Patient `*_display` rollups are not projected.
 
 ## Suno surfaces — assumptions and vendor checklist
 
@@ -19,13 +21,13 @@ Per plan §0 — **not** modeled as discrete columns: `box_folder_id`, discrete 
 | Partner REST (v1) | `GET …/v1/clinics/`                         | Reference data — **`location`** (EHR-projected; ingest **before** patients).                                                                  |
 | Partner REST (v1) | `GET …/v1/staff/`                           | Reference data — `cdr_ehr_user` (ingest **before** patients).                                                                                 |
 | Partner REST (v1) | `GET …/v1/patients/`                        | Default roster/demographics source.                                                                                                           |
-| Partner REST (v1) | `GET …/v1/insurance-policies/?patient=`     | **Canonical** source for `cdr_patient_policy`. Nested after each patient. The unscoped list times out and is disabled.                        |
+| Partner REST (v1) | `GET …/v1/insurance-policies/`              | **Canonical** source for `cdr_patient_policy` (`updated_at__gte` after catch-up). Nested `?patient=` is watermarked incremental overlap and on-demand.     |
 | Partner REST (v1) | `GET …/v1/clinics/{id}/appointment-types/`  | Reference data — `cdr_appointment_type` (per-clinic list; practice-global dedup).                                                             |
 | Partner REST (v1) | `GET …/v1/tags/`                            | Reference data — `cdr_tag` (full catalog; two-pass union: omit + `is_active=false`, same as clinics — vendor “include inactive” is Django only-inactive). Hydrate + prefix of every harvest. Operators browse at **EHR lists**. |
 | Partner REST (v1) | `GET …/v1/managed-care-plans/`              | Reference data — `cdr_managed_care_plan` (payer/network catalog, not staff). Hydrate + prefix of every harvest. Operators browse at **EHR lists**. |
 | Partner REST (v1) | `GET …/v1/referral-sources/`                | Reference data — `cdr_referral_source`. Hydrate + prefix of every harvest. Operators browse at **EHR lists**.                                 |
 | Partner REST (v1) | `GET …/v1/appointments/?from_moment=…`      | Visits — `cdr_visit` (windowed harvest; see [§ Appointment harvest](#appointment-harvest)).                                                   |
-| Partner REST (v1) | `GET …/v1/devices/`                         | Device inventory — `cdr_patient_device` (practice-wide paginated harvest).                                                                    |
+| Partner REST (v1) | `GET …/v1/devices/`                         | Device inventory — `cdr_patient_device` serial/model/ear (practice-wide paginated harvest). Nightly `hearing_aid.csv` overlays unique columns and may thin-insert; `deactivated_at` only from `returned_at`. |
 | Partner REST (v1) | `GET …/v1/sale-items/?after_service_date=…` | Line items — `cdr_line_item` (service-date window + `updated_at__gte` watermark; see [§ Sale items — API harvest](#sale-items--api-harvest)). |
 | Partner REST (v1) | `GET …/v1/patients/{id}/noah-sessions/`     | NOAH sessions — `cdr_patient_measure` + device enrichment (per-patient batch, default 10/run).                                                |
 | Internal-style    | `GET …/api/patients/?query={…}`             | Optional overlay for fields not yet on v1; **not** assumed stable until Suno contracts it.                                                    |
@@ -61,13 +63,13 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 | `ehr_created_at`                                                            | Suno `created_at` (or `created_on` / `inserted_at`) on all list resources; informational — excluded from hash recipes                                   |
 | `ehr_updated_at`                                                            | Suno `updated_at` (or `modified_at` / `modified_on`) on v1 and/or `/api` overlay; drives incremental sync watermarks; distinct from Quiver `updated_at` |
 
-`deactivated_at` continues to reflect vendor inactive state (e.g. v1 `is_active === false`).
+`deactivated_at` on the patient (and visit) is a **discard** tombstone from feed `*_discarded_at` (empty cell → present null). API harvest does **not** map v1 `is_active` (or appointment canceled) onto `deactivated_at`. `patient_is_active` is a different vendor flag (inactive-but-retained) and is not projected. Policy / clinic / tag / referral catalog rows still map `is_active === false` onto catalog `deactivated_at`. Device `deactivated_at` is only a parseable `/v1/devices/` `returned_at` — harvest omits the key when that cell is empty so last-writer `Object.assign` cannot clear a historical deactivation. CSV `Discarded At` is `discarded_at`; CSV `Is Active` is CSV-owned `is_active`. Serial, model, and ear stay API-owned; the nightly hearing-aid file overlays unique columns and may thin-insert when the API never listed that product.
 
 **Practice scope:** Suno `practice` (including `practice.id`) stays in `cdr_source_capture.raw_payload` and in the v1 **hash** projection (`practice` subset in `sunoPatientHashRecipe.ts`) for dedup. There is **no** `ehr_practice_id` on `cdr_patient`; bind the vendor practice to the org via **`org.ehr_practice_id`** (and `org.ehr_system`) so ingest can assert payloads match the configured practice.
 
 ### `cdr_patient_policy`
 
-**Canonical source:** Suno `GET /v1/insurance-policies/?patient={ehrId}` after each yielded patient, via `projectCdrPatientPolicyFromSunoInsuranceV1`. The practice-wide unscoped list (`/v1/insurance-policies/?updated_at__gte`) is kept in code but **off** (`USE_PRACTICE_WIDE_INSURANCE_POLICY_LIST`) because it times out. The Hub `/api/patients` `managed_care_plan` overlay (`projectManagedCarePolicyFromSunoApi`) is a **degraded fallback** when only plan id/name/notes/carrier are available.
+**Canonical source:** Suno `GET /v1/insurance-policies/` (practice-wide list, `updated_at__gte` after the first catch-up), via `projectCdrPatientPolicyFromSunoInsuranceV1`. Nested `GET /v1/insurance-policies/?patient={ehrId}` runs only on a **watermarked incremental** patient walk (both `patient` and `patient_policy` watermarks set) so a newly listed patient still gets policies that did not themselves change. Unscoped incremental walks, first patient-CSV apply, and full walks are list-only. Crash retries the first-CSV catch-up while `harvest_state.policyCatchUpAfterCsvGate` is missing (lost-lease / fatal still skip `harvest_state`). A successful finishing write keeps the stamp and advances `patient_policy.updatedThrough` to run start — stamp present plus a null watermark is not the healthy end state. The Hub `/api/patients` `managed_care_plan` overlay (`projectManagedCarePolicyFromSunoApi`) is a **degraded fallback** when only plan id/name/notes/carrier are available.
 
 | Column                         | Source (Suno `/v1/insurance-policies/`)                                               |
 | ------------------------------ | ------------------------------------------------------------------------------------- |
@@ -105,7 +107,7 @@ Mapped into schema by migration `CdrInitialSchema1745645100001` and [`apps/api/s
 - **Inactive clinics:** re-harvest of a known clinic updates `location_ehr_link.deactivated_at` only (the Location stays operator-owned). **First insert** of a clinic that is already inactive creates the Location already deactivated so a long-closed site does not appear as a live IWMS Location.
 - **Insurer names:** there is no `GET /v1/insurers/`. CSV insurer / `patient_primary_insurer` strings soft-resolve against distinct `cdr_patient_policy.carrier_name` (and `ehr_carrier_id` when present). Unresolved names stay null. Walking policies to synthesize a catalog is out of scope.
 - **EHR timestamps:** [`sunoEhrTimestamps.ts`](../apps/api/src/cdr/adapters/suno/sunoEhrTimestamps.ts) — `parseEhrCreatedAt`, `parseEhrUpdatedAt`, `applyEhrTimestamps` on all Suno projections. Timestamps are **excluded** from hash recipes (no `hash_version` bump when Suno adds them).
-- **Ingest order:** clinic → ehr_user → appointment_type → tag → managed_care_plan → referral_source → patient (nested `?patient=` policies after each patient commits) → visit → device. `patient_policy` remains in harvest order as a no-op so run-summary keys stay stable. The **`clinic`** kind upserts **`location`**; **`ehr_user`** upserts **`cdr_ehr_user`**. If a policy references a patient not yet in `cdr_patient`, ingest projects the embedded `patient` block from the insurance-policy payload when it matches `org.ehr_practice_id`. **Hydrate metadata** stops after `referral_source`.
+- **Ingest order:** clinic → ehr_user → appointment_type → tag → managed_care_plan → referral_source → patient (watermarked incremental only: nested `?patient=` after each patient commits) → patient_policy (practice-wide list) → visit → device. The **`clinic`** kind upserts **`location`**; **`ehr_user`** upserts **`cdr_ehr_user`**. If a policy references a patient not yet in `cdr_patient`, ingest projects the embedded `patient` block from the insurance-policy payload when it matches `org.ehr_practice_id`. **Hydrate metadata** stops after `referral_source`.
 - **Hash (patient):** `buildSunoPatientV1HashInput` + `hashSunoPatientV1Payload` in [`sunoPatientHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoPatientHashRecipe.ts). Recipe **excludes** `emergency_*` and `tertiary_emergency_*` top-level keys from the hash input (version **1**) so deferred emergency data does not drive dedup churn; full payload remains in `raw_payload` when stored.
 - **Hash (policy):** `buildSunoInsurancePolicyV1HashInput` + `hashSunoInsurancePolicyV1Payload` in [`sunoInsurancePolicyHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoInsurancePolicyHashRecipe.ts) for `ehr_record_kind = patient_policy`. Prunes `insurer` to `{id, name, payer_id}`; excludes embedded `patient`, card image URLs, and vendor timestamps.
 - **Code translation:** Suno's numeric code sets (see below) are translated to Quiver-normalized codes at projection time via helpers in [`sunoCodeSets.ts`](../apps/api/src/cdr/adapters/suno/sunoCodeSets.ts) — CDR rows never store a raw Suno code. Unknown vendor values project to `NULL`.
@@ -159,35 +161,35 @@ Suno `/v1/appointments/` supports two query modes:
 
 | Mode                  | Query params                                                                 | When used                                                        |
 | --------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| **Incremental**       | `updated_at__gte` + `ordering=updated_at`                                    | **Bring current** and **Full resync** (default incremental path) |
+| **Incremental**       | `updated_at__gte` + `ordering=updated_at`                                    | **Refresh API data** and **Break-glass full harvest** (default incremental path) |
 | **Windowed backfill** | `from_moment` (+ optional `to_moment`; max 180-day span without `to_moment`) | **Sync appointments from date** only                             |
 
 **Record kinds:** `appointment_type` (hash v1: [`sunoAppointmentTypeHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoAppointmentTypeHashRecipe.ts)) and `visit` (hash v1: [`sunoAppointmentHashRecipe.ts`](../apps/api/src/cdr/adapters/suno/sunoAppointmentHashRecipe.ts)).
 
-**Harvest order:** `clinic` → `ehr_user` → `appointment_type` → `tag` → `managed_care_plan` → `referral_source` → `patient` (nested policies) → `patient_policy` (no-op while the unscoped list is off) → `visit` → `device`.
+**Harvest order:** `clinic` → `ehr_user` → `appointment_type` → `tag` → `managed_care_plan` → `referral_source` → `patient` (watermarked incremental: nested policies) → `patient_policy` (practice-wide list) → `visit` → `device`.
 
 **Appointment types:** iterate each org `location` with `ehr_id`; `GET /v1/clinics/{ehr_id}/appointment-types/` returns a bare array. Identical `(org_id, ehr_system, ehr_id)` dedupes to one `cdr_appointment_type` row even when seen from multiple clinics. Full per-clinic pull every run (small lists; no incremental watermark).
 
-### Incremental sync (Bring current)
+### Incremental sync (Refresh API data)
 
-> **Target (not live).** This button stays until Phase 8. Once bulk is files, **Bring current** cannot bring a practice current — it is watermarked residual, not a roster walk. See [Suno file feed — architecture](./suno-file-feed-architecture.md). The table below is the live button.
-
-**Bring current** (`POST …/ehr-connection/sync` with `{ mode: "incremental" }`, default) pulls only records changed since the last successful run per kind:
+**Refresh API data** (`POST …/ehr-connection/sync` with `{ mode: "incremental" }`, default) pulls only records changed since the last successful run per kind. It does not import practice files. The API returns 422 while `patient_csv_imported_at` is null.
 
 | Kind           | Suno endpoint             | Watermark key                                             |
 | -------------- | ------------------------- | --------------------------------------------------------- |
 | clinic         | `/v1/clinics/`            | `harvest_state.incremental.clinic.updatedThrough`         |
 | ehr_user       | `/v1/staff/`              | `harvest_state.incremental.ehr_user.updatedThrough`       |
 | patient        | `/v1/patients/`           | `harvest_state.incremental.patient.updatedThrough`        |
-| patient_policy | Nested `?patient=` after each patient (not a standalone list) | Rides on the **patient** watermark. `patient_policy.updatedThrough` advances only when the patient kind succeeds **and** no nested policy fetch failed. |
+| patient_policy | `/v1/insurance-policies/` (`updated_at__gte` after catch-up) | `harvest_state.incremental.patient_policy.updatedThrough`. The list kind owns this watermark. Watermarked incremental also nests `?patient=` for yielded patients (no policy filter). |
 | visit          | `/v1/appointments/`       | `harvest_state.incremental.visit.updatedThrough`          |
 | device         | `/v1/devices/`            | `harvest_state.incremental.device.updatedThrough`         |
 
-After each kind completes without error, its watermark advances to the **run start time** (ISO string). Overlap is safe — capture dedup absorbs re-seen rows. A failed kind does **not** advance its watermark. Policy freshness now rides on the patient watermark: incremental harvest only re-lists patients whose `updated_at` moved, so existing patients without policies need a **queued full resync** on the harvest Fargate task (not the attended API button on a large practice). Nested policy fetch failures hold that patient watermark and appear in `kind_errors` so a dirty walk is visible and retryable.
+After each kind completes without error, its watermark advances to the **run start time** (ISO string). Overlap is safe — capture dedup absorbs re-seen rows. A failed kind does **not** advance its watermark. The first practice-wide policy run after this channel shipped nulls a stale `patient_policy.updatedThrough` (it had been advanced from patient success) and pulls the unscoped list once — minutes-to-longer for a large catalog, not a 6-hour patient walk. The first patient-CSV apply (gate open, `policyCatchUpAfterCsvGate` missing) does the same: it nulls that watermark in memory and lists unscoped; a successful finish stamps the catch-up and advances the watermark to run start. Crash retries while the stamp is missing. Any practice that already has `patient_csv_imported_at` and no stamp takes that one-time unscoped list on the next incremental (minutes-to-longer per already-gated org after this lands). Later watermarked ticks use `updated_at__gte` and nest `?patient=` for yielded patients. Nested failures skip that patient, increment skipped counts, log `CDR harvest nested patient_policy failed`, and record `nested_patient_policy_failures` on the run; they do not hold the patient watermark, appear in `kind_errors`, or make the run `partial` by themselves. Failed nested ids are retried on a later **watermarked** incremental tick (cleared if this run's unscoped/full policy list succeeds). A failed **list** kind is a `patient_policy` kind error and does not advance the policy watermark.
 
-**First-ever incremental visit pull** (no visit watermark): bootstrap with a single 180-day `from_moment` window, then subsequent runs use `updated_at__gte`.
+**Scheduled incremental** with a null `patient` / `visit` / `line_item` watermark **skips** that kind (no unscoped patient list, no 180-day visit bootstrap, no unfiltered sale-item sweep). Init on gate-open fills those watermarks from the patient file’s `max_source_updated_at` when this tick opened the gate and that max is non-null, otherwise `run.startedAt`.
 
-**Full resync** (`{ mode: "full" }`) ignores all incremental watermarks and re-pulls full lists (visits use windowed backfill from `EARLIEST_BACKFILL_EPOCH`).
+**Queued `pending_full_resync_at`** is due-now **watermarked incremental** (`source_ref = suno-scheduled-incremental`), not `mode: full`. The flag clears only when a dual-write kind (`patient`, `visit`, or `line_item`) is in `kindsSucceeded`. Day 0 skip-on-null retains the flag (metadata-only until the first patient CSV). A gated `partial` that wrote metadata and failed all three dual-write kinds retains it.
+
+**Attended Full resync** (`{ mode: "full" }`) ignores incremental watermarks and re-pulls full lists (visits use windowed backfill from `EARLIEST_BACKFILL_EPOCH`). Policy / device / sale-item / NOAH still wait on the first patient CSV. The unwatermarked sale-item service-date sweep is break-glass on a **gated** attended Full, not a refresh.
 
 Run summaries record `harvest_mode`, `records_created_by_kind`, `records_updated_by_kind`, and `records_unchanged_by_kind` in `cdr_ingestion_run.errors_summary`.
 
@@ -204,17 +206,17 @@ Per-window results appear in `cdr_ingestion_run.errors_summary.appointment_windo
 
 ## Sale items — API harvest
 
-> **Target (not live).** Live is attach-only during **Bring current**. Target is watermarked incremental (intra-day freshness plus payer split). A full sweep after a watermark reset is break-glass. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Live (Phase 6 / 7).** Attach-only during **Refresh API data** after `billing_ids_remapped_at`. While that stamp is null and billing facts exist, sale-item harvest skips so it cannot write a numeric sibling beside an unremapped synthetic. Payer-split columns (`patient_responsibility_cents`, `insurer_responsibility_cents`, `billable`) are API-owned and live; the feed omits them. A full service-date sweep after a watermark reset is break-glass (gated attended Full), not refresh. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 Suno `GET /v1/sale-items/` requires **`after_service_date`** and **`before_service_date`** (max 365-day span, filters on `service_date`). It also supports **`updated_at__gte`** + **`ordering=updated_at`** (confirmed in testing).
 
-**Harvest kind:** `line_item` — runs as step 8 in **Bring current** / **Full resync** (after `device`).
+**Harvest kind:** `line_item` — runs as step 8 in **Refresh API data** / **Break-glass full harvest** (after `device`).
 
-**Dual constraint model:** each run sweeps `[earliestBackfillEpoch, now]` in ≤365-day service-date windows. `earliestBackfillEpoch` reuses `SUNO_APPOINTMENT_BACKFILL_EARLIEST_EPOCH` (default now − 5y; no dedicated sale-item env in v1). In **incremental** mode each window also passes `updated_at__gte` from the per-kind watermark (`harvest_state.incremental.line_item.updatedThrough`). This catches edits to old sales (recent `updated_at`, old `service_date`) that a single recent window would miss. On successful completion the watermark advances to the run start time (both **Bring current** and **Full resync**); a failed kind does not advance.
+**Dual constraint model:** each run sweeps `[earliestBackfillEpoch, now]` in ≤365-day service-date windows. `earliestBackfillEpoch` reuses `SUNO_APPOINTMENT_BACKFILL_EARLIEST_EPOCH` (default now − 5y; no dedicated sale-item env in v1). In **incremental** mode each window also passes `updated_at__gte` from the per-kind watermark (`harvest_state.incremental.line_item.updatedThrough`). This catches edits to old sales (recent `updated_at`, old `service_date`) that a single recent window would miss. On successful completion the watermark advances to the run start time (both **Refresh API data** and **Break-glass full harvest**); a failed kind does not advance.
 
 **Attach-existing-only:** the sale-items payload has no patient/clinic/staff/status. The API `sale` integer equals the **invoice number** shown in the Suno UI (same as CSV `Invoice No.` → `cdr_invoice.ehr_id`, stored as the raw trimmed invoice number). Line items are ingested only when that invoice already exists in CDR (typically from a prior Line Items CSV import). Orphan lines (no matching invoice) are skipped.
 
-**Orphan recovery:** if **Bring current** saw sale items before their parent invoices existed (CSV not yet imported), those lines are skipped and incremental runs will not re-pull them unless Suno bumps their `updated_at` past the watermark. After importing **Line Items CSV**, run **Full resync** to sweep all service-date windows without an `updated_at__gte` filter, attach previously-orphaned lines, and advance the line_item watermark.
+**Orphan recovery:** if **Refresh API data** saw sale items before their parent invoices existed (CSV not yet imported), those lines are skipped and incremental runs will not re-pull them unless Suno bumps their `updated_at` past the watermark. After importing **Line Items CSV**, run **Break-glass full harvest** to sweep all service-date windows without an `updated_at__gte` filter, attach previously-orphaned lines, and advance the line_item watermark.
 
 **Line `ehr_id`:** the API's stable numeric `id` (not the CSV synthetic `{invoiceNo}:{occurrence}` scheme). Clinics using both CSV and API paths may have duplicate line rows until CSV is retired. **Payments CSV side effect:** when both CSV and API lines exist on the same invoice, `resolvePaymentLineItemId` may find multiple matches (same type/subtype/description) and leave `cdr_payment.line_item_id` null.
 
@@ -224,7 +226,7 @@ Suno `GET /v1/sale-items/` requires **`after_service_date`** and **`before_servi
 
 **Export path:** Suno → **Reports → Sales → Line Items** (turn off all filters) → download CSV (42 columns, case-sensitive header).
 
-**Import:** Platform admin → org → **Data file imports** → **Import billing CSV** → `POST /api/orgs/:slug/ehr-connection/import-billing-csv` (`import_mechanism = batch_file`).
+**Import:** Platform admin → org → **Data file imports** → **Break-glass UI-report CSVs** (closed by default) → **Import billing CSV** → `POST /api/orgs/:slug/ehr-connection/import-billing-csv` (`import_mechanism = batch_file`). Nightly `sale` / `line_item` files are the bulk path; after `billing_ids_remapped_at` this upload is update-only.
 
 ### Column mapping (selected)
 
@@ -254,7 +256,7 @@ CSV has no stable line-item id. Lines use `{invoiceNo}:{occurrenceKey}` where `o
 
 ## Billing — limitations (CSV v1)
 
-- Manual export from **Reports → Sales → Line Items** (all filters off) + upload (not part of **Bring current**)
+- Break-glass UI-report export from **Reports → Sales → Line Items** (all filters off) + upload (not part of **Refresh API data**; nightly `sale` / `line_item` is the bulk path)
 - Patients must exist in CDR before import
 - Overlapping re-exports dedupe unchanged invoices
 - Export date/filter scope is whatever the operator chose in Suno
@@ -265,7 +267,7 @@ Full list: [clinical-data-repository-architecture.md § Billing CSV limitations]
 
 **Export path:** Suno UI → **Reports → Payments** — enable **Refunds** and **Credit Payments**; include all 29 columns.
 
-**Import:** Platform admin → org → **Data file imports** → **Import payments CSV** → `POST /api/orgs/:slug/ehr-connection/import-payments-csv`.
+**Import:** Platform admin → org → **Data file imports** → **Break-glass UI-report CSVs** (closed by default) → **Import payments CSV** → `POST /api/orgs/:slug/ehr-connection/import-payments-csv`. Nightly `payment` / `refund` files are the bulk path; after remap this upload is update-only.
 
 | CSV column                                                  | CDR destination                                             |
 | ----------------------------------------------------------- | ----------------------------------------------------------- |
@@ -281,7 +283,7 @@ One capture per row (`ehr_record_kind = payment`). `ehr_id` = `Charge ID` when p
 
 ## Billing — future API harvest
 
-> **Target (not live).** `sale.csv`, `payment.csv`, `refund.csv`, and `adjustment.csv` replace “when Suno ships sales/payments endpoints.” UI-report Line Items / Payments CSV stays break-glass. The checklist below remains the live Partner-API gap list. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> **Live (Phase 6).** `sale.csv`, `payment.csv`, `refund.csv`, and `adjustment.csv` replace “when Suno ships sales/payments endpoints.” UI-report Line Items / Payments CSV stays break-glass and update-only after the remap stamp. The checklist below remains the live Partner-API gap list. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 **Vendor ask checklist:**
 
@@ -302,6 +304,6 @@ Even with sale-items API harvest live, the billing API path is **incomplete**. C
 | **No sales/invoices endpoint** | Cannot create or enrich `cdr_invoice` from API; no patient, clinic, staff, status, payment source on sale-items payload | Import Line Items CSV first; API sale-items attach lines to existing invoices only |
 | **No products endpoint**       | `product` is a bare integer id; `type_code`/`subtype_code` stay null on API-sourced lines                               | CSV import populates type/subtype from Type/Subtype columns                        |
 | **No payments endpoint**       | No API harvest for `cdr_payment`; payment→line linking unavailable via API                                              | Payments CSV import (`CdrPaymentsCsvImportService`)                                |
-| **Line-item column gaps**      | API omits cost, paid/adjusted/returned amounts, serial, tier, referral vs CSV; dates are projected on new captures only | CSV import or wait for richer sale-items / invoice payloads                        |
+| **Line-item column gaps**      | API omits cost, paid/adjusted/returned amounts, serial, tier, referral vs CSV; dates are projected on new captures only. Payer split (`patient_responsibility`, `insurer_responsibility`, `billable`) is live and API-owned. | CSV import for CSV-owned columns; payer split fills on the next API sighting |
 
 **Migration considerations:** new hash recipes at higher `hash_version` when invoice API lands; CSV rows with synthetic line ids remain valid; optional backfill to native API ids when endpoints ship. See [clinical-data-repository-architecture.md § Billing — path to API harvest](./clinical-data-repository-architecture.md#billing--path-to-api-harvest).

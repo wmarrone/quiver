@@ -63,6 +63,36 @@ export const SUNO_BULK_FEED_KINDS = [
 
 export type SunoBulkFeedKind = (typeof SUNO_BULK_FEED_KINDS)[number]
 
+/**
+ * Per-channel capture kinds for the nightly feed. Live harvest/UI-report stay
+ * `patient` / `visit` / `line_item` / `invoice`. Sharing `ehr_record_kind =
+ * 'patient'` with the feed is hash churn. Phase 5 must use these.
+ */
+export const SUNO_FEED_CAPTURE_KINDS = ['patient_feed', 'visit_feed', 'line_item_feed'] as const
+
+export type SunoFeedCaptureKind = (typeof SUNO_FEED_CAPTURE_KINDS)[number]
+
+/**
+ * CSV-only billing facts. Must not go through applyFeedRow (dual-written helper).
+ * Use applyCsvOnlyFeedRow.
+ */
+export const SUNO_CSV_ONLY_FEED_CAPTURE_KINDS = [
+  'invoice_feed',
+  'payment_feed',
+  'refund_feed',
+  'adjustment_feed',
+] as const
+
+export type SunoCsvOnlyFeedCaptureKind = (typeof SUNO_CSV_ONLY_FEED_CAPTURE_KINDS)[number]
+
+/**
+ * Hearing-aid unique-column overlay. Not dual-write (not in SUNO_FEED_CAPTURE_KINDS)
+ * and not a billing CSV-only create (not in SUNO_CSV_ONLY_FEED_CAPTURE_KINDS).
+ */
+export const SUNO_HEARING_AID_FEED_CAPTURE_KIND = 'hearing_aid_feed' as const
+
+export type SunoHearingAidFeedCaptureKind = typeof SUNO_HEARING_AID_FEED_CAPTURE_KIND
+
 export const SUNO_INBOUND_DROP_STATUSES = ['ok', 'parked', 'failed'] as const
 export type SunoInboundDropStatus = (typeof SUNO_INBOUND_DROP_STATUSES)[number]
 
@@ -114,6 +144,10 @@ export function encodeSunoPracticeIdSegment(sunoPracticeId: string): string {
 
 export const SUNO_INBOUND_FILE_STATUSES = ['ok', 'failed'] as const
 export type SunoInboundFileStatus = (typeof SUNO_INBOUND_FILE_STATUSES)[number]
+
+/** Feed importer state on `cdr_inbound_file`. Splitter leaves this null. */
+export const SUNO_FEED_IMPORT_STATUSES = ['importing', 'consumed', 'gap'] as const
+export type SunoFeedImportStatus = (typeof SUNO_FEED_IMPORT_STATUSES)[number]
 
 /** Required-column subset. Extra vendor columns must not make the file unknown. */
 export const SUNO_FEED_KIND_REQUIRED_HEADERS: Record<SunoFeedKind, readonly string[]> = {

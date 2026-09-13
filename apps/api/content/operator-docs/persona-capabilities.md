@@ -219,8 +219,8 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 
 | Capability                                | Status                        | Notes                                                                                      |
 | ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
-| Import billing (Line Items CSV)           | Shipped                       | Suno Reports → Sales → Line Items; creates invoices + line items with capture-level dedupe |
-| Import payments (CSV)                     | Shipped                       | Refunds & credits; auto-links to line items by product type/description                    |
+| Import billing (Line Items CSV)           | Shipped                       | Break-glass under Data file imports; nightly `sale` / `line_item` is the bulk path; update-only after remap |
+| Import payments (CSV)                     | Shipped                       | Break-glass under Data file imports; nightly `payment` / `refund` is the bulk path         |
 | API line-item sync                        | Shipped                       | Attach/update line items on existing invoices via Suno harvest                             |
 | Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                 |
 | Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                  |
@@ -275,12 +275,12 @@ support.
 | Capability                                                                         | Status         | Notes                                                                                  |
 | ---------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------- |
 | Connect a practice EHR (Suno)                                                      | Shipped        | Set/rotate bearer token (KMS-encrypted DB column), test connection, verify practice id |
-| On-demand incremental & full sync                                                  | Shipped        | "Bring current" (incremental) and "Full resync"; per-kind watermarks and run summaries |
+| On-demand incremental & full sync                                                  | Shipped        | "Refresh API data" (incremental) and "Break-glass full harvest"; per-kind watermarks and run summaries |
 | Ingest clinics, staff, appt types, patients, policies, visits, devices, line items | Shipped        | Ordered harvest so references resolve                                                  |
 | Backfill appointment history from a date                                           | Shipped        | Up to 10-year lookback, windowed background job                                        |
 | Bulk clinical-measure sync (org-wide)                                              | Shipped        | "Sync all clinical measures" — NOAH history per patient in batches                     |
 | NOAH KB XML import                                                                 | Shipped        | Bulk-hydrate AUDG/REMS/TYMP/SPCH without API throttling; GUID/name+DOB matching        |
-| Billing & payments backfill                                                        | Shipped        | Line Items + Payments CSV; re-runnable with dedupe                                     |
+| Billing & payments backfill                                                        | Shipped        | Nightly feed is bulk; UI-report Line Items / Payments CSV stay break-glass (collapsed) |
 | Model acquired structures                                                          | Shipped        | Multiple EHR instances → practice orgs grouped under Networks; practice-group flag     |
 | Data-fidelity tooling                                                              | Shipped (docs) | Vendor code-set → Quiver vocabulary mapping; NOAH/Suno fidelity references             |
 | Comparable-vendor readiness                                                        | Modeled        | Sycle, CounselEAR, Blueprint, Auditdata, QuickBooks categorized for planning           |
