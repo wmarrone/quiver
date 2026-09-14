@@ -1,4 +1,7 @@
-import { FilePipelinePanel } from '@/components/admin/orgs/FilePipelinePanel'
+import {
+  FilePipelinePanel,
+  latestFilesStatusCopy,
+} from '@/components/admin/orgs/FilePipelinePanel'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
 import userEvent from '@testing-library/user-event'
 import { screen, waitFor } from '@testing-library/react'
@@ -48,6 +51,7 @@ function inboundFile(overrides: Partial<OrgEhrInboundFileRow> & Pick<OrgEhrInbou
     appliedRowCount: null,
     deferredRowCount: null,
     rowErrorCount: null,
+    unattachedRowCount: null,
     importCursorRow: null,
     minSourceUpdatedAt: null,
     maxSourceUpdatedAt: null,
@@ -166,7 +170,7 @@ describe('FilePipelinePanel', () => {
     expect(await screen.findByText('Operator access required.')).toBeInTheDocument()
   })
 
-  it('groups upcoming files by night and shows same-night parent wait', async () => {
+  it('shows nights and same-night parent wait in the table without Upcoming buckets', async () => {
     filesPayload = {
       files: [
         inboundFile({
@@ -190,16 +194,71 @@ describe('FilePipelinePanel', () => {
     }
     renderWithProviders(<FilePipelinePanel org={boundOrg} />)
     await waitFor(() => {
-      expect(screen.getByText('2026-09-15')).toBeInTheDocument()
+      expect(screen.getAllByText('2026-09-15').length).toBeGreaterThan(0)
     })
-    expect(screen.getByText('2026-09-08')).toBeInTheDocument()
     expect(
       screen.getByText(/same-night parent file is not consumed yet/i),
     ).toBeInTheDocument()
     expect(screen.getByText('fileappt00123456789012')).toBeInTheDocument()
     expect(screen.getAllByText('2026_09_15_02_00_00').length).toBeGreaterThan(0)
-    expect(screen.getByText('Upcoming')).toBeInTheDocument()
-    expect(screen.getByText('Imported')).toBeInTheDocument()
+    expect(screen.queryByText('Upcoming')).not.toBeInTheDocument()
+    expect(screen.queryByText('Imported')).not.toBeInTheDocument()
+    expect(screen.queryByText('filepatlastweek12345678')).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Phase' }))
+    await user.click(screen.getByRole('option', { name: 'All phases' }))
+    expect(await screen.findByText('filepatlastweek12345678')).toBeInTheDocument()
+    expect(screen.getByText('2026-09-08')).toBeInTheDocument()
+  })
+
+  it('shows Held copy, already imported, and no patient without calling leftovers errors', async () => {
+    filesPayload = {
+      files: [
+        inboundFile({
+          slug: 'fileappheld123456789012',
+          kind: 'appointment',
+          importStatus: 'importing',
+          importCursorRow: null,
+          rowCount: 34939,
+          appliedRowCount: 0,
+          deferredRowCount: 0,
+          rowErrorCount: 0,
+          unattachedRowCount: 17,
+        }),
+      ],
+      truncated: false,
+      listedCount: 0,
+    }
+    renderWithProviders(<FilePipelinePanel org={boundOrg} />)
+    await waitFor(() => {
+      expect(screen.getByText('fileappheld123456789012')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Held')).toBeInTheDocument()
+    expect(screen.getByText(/leftovers or an older night/i)).toBeInTheDocument()
+    expect(screen.getByText('No patient')).toBeInTheDocument()
+    expect(screen.getByText('17')).toBeInTheDocument()
+    expect(screen.getByText('34922')).toBeInTheDocument()
+    expect(screen.getByText('Already imported')).toBeInTheDocument()
+    expect(screen.queryByText(/17 row errors/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/no patient error/i)).not.toBeInTheDocument()
+  })
+
+  it('shows older_window_pending copy', async () => {
+    filesPayload = {
+      files: [
+        inboundFile({
+          slug: 'fileapptnewer1234567890',
+          kind: 'appointment',
+          wait: 'older_window_pending',
+        }),
+      ],
+      truncated: false,
+      listedCount: 0,
+    }
+    renderWithProviders(<FilePipelinePanel org={boundOrg} />)
+    expect(
+      await screen.findByText(/older same-kind night is still importing/i),
+    ).toBeInTheDocument()
   })
 
   it('Import pending files now calls the existing client method', async () => {
@@ -246,9 +305,12 @@ describe('FilePipelinePanel', () => {
     await waitFor(() => {
       expect(screen.getByText(/this slice is not an import candidate/i)).toBeInTheDocument()
     })
-    expect(screen.getByText('Gap')).toBeInTheDocument()
-    expect(screen.getByText('filegap001234567890123')).toBeInTheDocument()
-    expect(screen.getByText(/aged continuity/i)).toBeInTheDocument()
+    expect(screen.queryByText('filegap001234567890123')).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Phase' }))
+    await user.click(screen.getByRole('option', { name: 'Gap' }))
+    expect(await screen.findByText('filegap001234567890123')).toBeInTheDocument()
+    expect(screen.getAllByText('Gap').length).toBeGreaterThan(0)
   })
 
   it('filters the tables by kind', async () => {
@@ -327,5 +389,37 @@ describe('FilePipelinePanel', () => {
     })
     expect(screen.getByText(/812 consumed files/i)).toBeInTheDocument()
     expect(screen.getByText('fileoldimporting1234567')).toBeInTheDocument()
+  })
+})
+
+describe('latestFilesStatusCopy', () => {
+  it('says held leftovers only when the cursor is null', () => {
+    expect(
+      latestFilesStatusCopy([
+        {
+          importStatus: 'importing',
+          importCursorRow: null,
+          unattachedRowCount: 17,
+        },
+      ]),
+    ).toMatch(/held \(leftovers\)/)
+    expect(
+      latestFilesStatusCopy([
+        {
+          importStatus: 'importing',
+          importCursorRow: 10,
+          unattachedRowCount: 0,
+        },
+      ]),
+    ).toMatch(/still open/)
+    expect(
+      latestFilesStatusCopy([
+        {
+          importStatus: 'importing',
+          importCursorRow: 10,
+          unattachedRowCount: 0,
+        },
+      ]),
+    ).not.toMatch(/held/)
   })
 })

@@ -54,6 +54,7 @@ function candidate(cursor: number | null): FeedCandidate {
       appliedRowCount: cursor == null ? 0 : 0,
       deferredRowCount: cursor == null ? 0 : 1,
       rowErrorCount: 0,
+      unattachedRowCount: 0,
       importedAt: null,
     } as CdrInboundFile,
   }
@@ -173,6 +174,61 @@ describe('appointment parent_row retry', () => {
     })
     expect(stuck.reachedEof).toBe(true)
     expect(stuck.applied).toBe(0)
+    expect(applyMock).not.toHaveBeenCalled()
+  })
+
+  it('blank patient_id is unattached, not a row error or defer', async () => {
+    applyMock.mockReset()
+    const result = await importAppointmentFeedFile({
+      dataSource: makeDs({ id: 44 }),
+      orgId: 1,
+      ehrSystem: 1,
+      runId: '1',
+      candidate: candidate(null),
+      splitGet: {
+        getObjectStreamByKey: async () => ({
+          body: csv([
+            APPT_CSV[0]!,
+            '1663,9001,,2358,10/03/2024,02:30 PM,03:00 PM,2025-02-03 16:47:36.070419+00:00',
+          ]),
+          contentLength: 10,
+        }),
+      },
+      deadlineMs: Date.now() + 60_000,
+      onHeartbeat: async () => {},
+    })
+    expect(result.reachedEof).toBe(true)
+    expect(result.unattached).toBe(1)
+    expect(result.deferred).toBe(0)
+    expect(result.rowErrors).toBe(0)
+    expect(result.applied).toBe(0)
+    expect(applyMock).not.toHaveBeenCalled()
+  })
+
+  it('non-numeric patient_id is unattached, not a row error or defer', async () => {
+    applyMock.mockReset()
+    const result = await importAppointmentFeedFile({
+      dataSource: makeDs({ id: 44 }),
+      orgId: 1,
+      ehrSystem: 1,
+      runId: '1',
+      candidate: candidate(null),
+      splitGet: {
+        getObjectStreamByKey: async () => ({
+          body: csv([
+            APPT_CSV[0]!,
+            '1663,9001,abc,2358,10/03/2024,02:30 PM,03:00 PM,2025-02-03 16:47:36.070419+00:00',
+          ]),
+          contentLength: 10,
+        }),
+      },
+      deadlineMs: Date.now() + 60_000,
+      onHeartbeat: async () => {},
+    })
+    expect(result.reachedEof).toBe(true)
+    expect(result.unattached).toBe(1)
+    expect(result.deferred).toBe(0)
+    expect(result.rowErrors).toBe(0)
     expect(applyMock).not.toHaveBeenCalled()
   })
 

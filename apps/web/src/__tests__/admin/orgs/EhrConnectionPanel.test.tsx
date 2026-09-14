@@ -410,6 +410,8 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
             appliedRowCount: null,
             deferredRowCount: null,
             rowErrorCount: null,
+            unattachedRowCount: null,
+            importCursorRow: null,
             minSourceUpdatedAt: null,
             maxSourceUpdatedAt: null,
             importedAt: null,
@@ -425,6 +427,8 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
             appliedRowCount: 10,
             deferredRowCount: 0,
             rowErrorCount: 0,
+            unattachedRowCount: 0,
+            importCursorRow: null,
             minSourceUpdatedAt: null,
             maxSourceUpdatedAt: null,
             importedAt: '2026-09-15T08:00:00.000Z',
@@ -435,7 +439,7 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     })
     renderWithProviders(<EhrConnectionPanel org={org} />)
     await waitFor(() => {
-      expect(screen.getByText(/1 of 2 latest files still pending/i)).toBeInTheDocument()
+      expect(screen.getByText(/1 of 2 latest files not started/i)).toBeInTheDocument()
     })
     expect(screen.getByRole('link', { name: /open file pipeline/i })).toHaveAttribute(
       'href',

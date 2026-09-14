@@ -11,6 +11,7 @@ export async function persistFileProgress(
     appliedRowCount: number
     deferredRowCount: number
     rowErrorCount: number
+    unattachedRowCount: number
     importedAt?: Date | null
   },
 ): Promise<void> {
@@ -20,6 +21,7 @@ export async function persistFileProgress(
     appliedRowCount: patch.appliedRowCount,
     deferredRowCount: patch.deferredRowCount,
     rowErrorCount: patch.rowErrorCount,
+    unattachedRowCount: patch.unattachedRowCount,
     ...(patch.importedAt !== undefined ? { importedAt: patch.importedAt } : {}),
   })
 }

@@ -15,6 +15,7 @@ import {
 import type { SunoSplitGetStore } from '../sunoSplit/sunoSplitPorts'
 import {
   isDispatchKind,
+  drainFeedImportCandidates,
   listFeedImportCandidates,
   orgClaimsSunoPractice,
   type FeedCandidate,
@@ -139,6 +140,8 @@ export async function importPendingFeedFiles(opts: {
   onHeartbeat: () => Promise<void>
   now?: () => Date
   budgetMs?: number
+  /** Drain ticks skip held leftovers so a hash-skip re-walk cannot trip skipResidual. */
+  drainUntilEmpty?: boolean
   onPatientCsvGateOpened?: (maxSourceUpdatedAt: Date | null) => void
 }): Promise<FeedWalkerPassResult> {
   const nowFn = opts.now ?? (() => new Date())
@@ -173,9 +176,12 @@ export async function importPendingFeedFiles(opts: {
     }
   }
 
-  const candidates = (await listFeedImportCandidates(opts.dataSource, practiceId))
+  let candidates = (await listFeedImportCandidates(opts.dataSource, practiceId))
     .filter((c) => (FEED_DISPATCH_KINDS as readonly string[]).includes(c.kind))
     .sort(sortCandidates)
+  if (opts.drainUntilEmpty === true) {
+    candidates = drainFeedImportCandidates(candidates)
+  }
 
   let billingFactsKnown: boolean | null =
     opts.connection.billingIdsRemappedAt == null ? null : false
@@ -278,6 +284,7 @@ export async function importPendingFeedFiles(opts: {
           appliedRowCount: result.applied,
           deferredRowCount: result.deferred,
           rowErrorCount: result.rowErrors,
+          unattachedRowCount: result.unattached,
         })
       })
       continue
@@ -296,11 +303,12 @@ export async function importPendingFeedFiles(opts: {
         applied: result.applied,
         deferred: result.deferred,
         rowErrors: result.rowErrors,
+        unattached: result.unattached,
         skipped: result.skipped,
       })
     ) {
       console.error(
-        `[suno-feed] three-count mismatch file=${candidate.file.slug} rowCount=${candidate.file.rowCount} applied=${result.applied} deferred=${result.deferred} row_error=${result.rowErrors} skipped=${result.skipped}`,
+        `[suno-feed] three-count mismatch file=${candidate.file.slug} rowCount=${candidate.file.rowCount} applied=${result.applied} deferred=${result.deferred} row_error=${result.rowErrors} unattached=${result.unattached} skipped=${result.skipped}`,
       )
     }
 
@@ -349,12 +357,15 @@ export async function importPendingFeedFiles(opts: {
         appliedRowCount: result.applied,
         deferredRowCount: result.deferred,
         rowErrorCount: result.rowErrors,
+        unattachedRowCount: result.unattached,
         importedAt: decision.importStatus === 'consumed' ? new Date() : candidate.file.importedAt,
       })
     })
   }
 
-  const remaining = await listFeedImportCandidates(opts.dataSource, practiceId)
+  const remaining = drainFeedImportCandidates(
+    await listFeedImportCandidates(opts.dataSource, practiceId),
+  )
   return {
     budgetStopped,
     remainingCandidateCount: remaining.length,

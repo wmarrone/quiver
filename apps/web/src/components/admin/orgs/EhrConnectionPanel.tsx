@@ -12,6 +12,7 @@ import {
   useTestOrgEhrConnectionMutation,
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
+import { latestFilesStatusCopy } from '@/components/admin/orgs/FilePipelinePanel'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { ApiError } from '@quiver/api-client'
 import type {
@@ -798,14 +799,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   No practice files yet — waiting on tonight’s drop.
                 </p>
               ) : (
-                <p className="text-sm">
-                  {
-                    connection.pipeline.files.filter(
-                      (file) => file.importStatus !== 'consumed' && file.importStatus !== 'gap',
-                    ).length
-                  }{' '}
-                  of {connection.pipeline.files.length} latest files still pending.
-                </p>
+                <p className="text-sm">{latestFilesStatusCopy(connection.pipeline.files)}</p>
               )}
             </CardContent>
           </Card>

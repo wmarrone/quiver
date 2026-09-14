@@ -27,6 +27,7 @@ describe('orgEhrConnections.listInboundFiles', () => {
               appliedRowCount: 10,
               deferredRowCount: 0,
               rowErrorCount: 0,
+              unattachedRowCount: 0,
               importCursorRow: null,
               minSourceUpdatedAt: null,
               maxSourceUpdatedAt: null,

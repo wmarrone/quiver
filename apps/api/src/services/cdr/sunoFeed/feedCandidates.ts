@@ -4,6 +4,7 @@ import { CdrInboundDrop } from '../../../entities/CdrInboundDrop'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import { kindsCountedTowardInProgressFeed } from '../billingRemapGate'
 import { FEED_DISPATCH_KINDS, type FeedDispatchKind } from './feedImportConstants'
+import { isHeldFeedImport } from './feedImportResult'
 
 export type FeedCandidate = {
   file: CdrInboundFile
@@ -14,9 +15,33 @@ export type FeedCandidate = {
 }
 
 /**
- * Any dispatched file still importing — lease class full until consumed/gap.
- * Billing kinds are excluded while `billingIdsRemappedAt` is null so ungated
- * billing windows cannot hold the heavy lease.
+ * NULL-safe: not-started (`import_status` null) still matches. Do not write
+ * `NOT (status = importing AND cursor IS NULL)` — in MySQL that is UNKNOWN
+ * when status is null, so first-night files drop off the full lease.
+ */
+export const IN_PROGRESS_FEED_NOT_HELD_SQL =
+  '(f.import_status IS NULL OR f.import_status <> :importing OR f.import_cursor_row IS NOT NULL)'
+
+/** Held leftovers are not drain work and do not take the heavy lease. */
+export function countsTowardInProgressFeedLease(file: {
+  importStatus?: string | null
+  importCursorRow?: number | null
+}): boolean {
+  if (file.importStatus === 'consumed' || file.importStatus === 'gap') return false
+  return !isHeldFeedImport(file)
+}
+
+export function drainFeedImportCandidates<
+  T extends { file: { importStatus?: string | null; importCursorRow?: number | null } },
+>(candidates: readonly T[]): T[] {
+  return candidates.filter((c) => !isHeldFeedImport(c.file))
+}
+
+/**
+ * Mid-file or not-started dispatch files — lease class full until consumed/gap.
+ * Held leftovers (importing + null cursor) do not count. Billing kinds are
+ * excluded while `billingIdsRemappedAt` is null so ungated billing windows
+ * cannot hold the heavy lease.
  */
 export async function hasInProgressFeedImport(
   dataSource: DataSource,
@@ -37,6 +62,7 @@ export async function hasInProgressFeedImport(
     .andWhere('(f.import_status IS NULL OR f.import_status NOT IN (:...done))', {
       done: ['consumed', 'gap'],
     })
+    .andWhere(IN_PROGRESS_FEED_NOT_HELD_SQL, { importing: 'importing' })
     .getCount()
   return n >= 1
 }

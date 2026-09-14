@@ -31,7 +31,10 @@ export const orgEhrPipelineFileWaitSchema = z.enum([
   'patient_gate_closed',
   'billing_remap_pending',
   'drop_not_ok',
+  'older_window_pending',
 ])
+
+export type OrgEhrPipelineFileWait = z.infer<typeof orgEhrPipelineFileWaitSchema>
 
 export const orgEhrInboundFileRowSchema = z
   .object({
@@ -45,6 +48,7 @@ export const orgEhrInboundFileRowSchema = z
     appliedRowCount: z.number().int().nonnegative().nullable(),
     deferredRowCount: z.number().int().nonnegative().nullable(),
     rowErrorCount: z.number().int().nonnegative().nullable(),
+    unattachedRowCount: z.number().int().nonnegative().nullable(),
     importCursorRow: z.number().int().nonnegative().nullable(),
     minSourceUpdatedAt: z.string().nullable(),
     maxSourceUpdatedAt: z.string().nullable(),
@@ -59,7 +63,7 @@ export const orgEhrInboundFileRowSchema = z
 export const orgEhrInboundFilesResponseSchema = z
   .object({
     files: z.array(orgEhrInboundFileRowSchema),
-    /** Consumed-history cap only. Upcoming and gap are never dropped. */
+    /** Consumed-history cap only. Open and gap are never dropped. */
     truncated: z.boolean(),
     /** Consumed rows in the 90-day window before the cap. */
     listedCount: z.number().int().nonnegative(),

@@ -10,6 +10,8 @@ import { importPendingFeedFiles } from '../importPendingFeedFiles'
 import { importAppointmentFeedFile } from '../importAppointmentFile'
 import { persistFileProgress } from '../persistFileProgress'
 import { listFeedImportCandidates } from '../feedCandidates'
+import { shouldSkipFeedDrainResidual } from '../feedImportConstants'
+import { shouldClearPendingFileImport } from '../../scheduledHarvestJob'
 
 vi.mock('../importAppointmentFile', () => ({
   importAppointmentFeedFile: vi.fn(),
@@ -70,8 +72,8 @@ function ds(): DataSource {
   } as unknown as DataSource
 }
 
-async function runWalker() {
-  await importPendingFeedFiles({
+async function runWalker(extra: { drainUntilEmpty?: boolean } = {}) {
+  return importPendingFeedFiles({
     dataSource: ds(),
     org: { id: 1, ehrPracticeId: '1663', ehrSystem: 1 } as Org,
     connection: { id: 1, patientCsvImportedAt: null } as OrgEhrConnection,
@@ -80,6 +82,7 @@ async function runWalker() {
     onHeartbeat: async () => {},
     now: () => new Date('2026-09-08T12:00:00.000Z'),
     budgetMs: 60_000,
+    ...extra,
   })
 }
 
@@ -91,6 +94,7 @@ describe('importPendingFeedFiles EOF persist', () => {
       applied: 0,
       deferred: 1,
       rowErrors: 0,
+      unattached: 0,
       skipped: 0,
       lastProcessedRow: 0,
       headerError: null,
@@ -125,6 +129,7 @@ describe('importPendingFeedFiles EOF persist', () => {
       applied: 597,
       deferred: 3,
       rowErrors: 0,
+      unattached: 0,
       skipped: 0,
       lastProcessedRow: 599,
       headerError: null,
@@ -151,6 +156,7 @@ describe('importPendingFeedFiles EOF persist', () => {
       applied: 0,
       deferred: 0,
       rowErrors: 0,
+      unattached: 0,
       skipped: 0,
       lastProcessedRow: null,
       headerError: 'missing headers: appointment_id',
@@ -166,5 +172,93 @@ describe('importPendingFeedFiles EOF persist', () => {
         importCursorRow: null,
       }),
     )
+  })
+
+  it('consumes at EOF when leftovers are only unattached', async () => {
+    listCandidates.mockResolvedValue([
+      {
+        ...candidate(),
+        file: { ...candidate().file, rowCount: 17 } as CdrInboundFile,
+      },
+    ])
+    importAppt.mockResolvedValue({
+      reachedEof: true,
+      applied: 0,
+      deferred: 0,
+      rowErrors: 0,
+      unattached: 17,
+      skipped: 0,
+      lastProcessedRow: 16,
+      headerError: null,
+    })
+    persist.mockClear()
+
+    await runWalker()
+    expect(persist).toHaveBeenCalledWith(
+      {},
+      7,
+      expect.objectContaining({
+        importStatus: 'consumed',
+        unattachedRowCount: 17,
+        deferredRowCount: 0,
+      }),
+    )
+  })
+
+  it('drain ticks skip held leftovers so skipResidual can stay false', async () => {
+    listCandidates.mockResolvedValue([
+      {
+        ...candidate(),
+        file: {
+          ...candidate().file,
+          importStatus: 'importing',
+          importCursorRow: null,
+        } as CdrInboundFile,
+      },
+    ])
+    importAppt.mockClear()
+    const pass = await runWalker({ drainUntilEmpty: true })
+    expect(importAppt).not.toHaveBeenCalled()
+    expect(pass.remainingCandidateCount).toBe(0)
+    expect(pass.walkerElapsedMs).toBeLessThan(1_000)
+    const skipResidual = shouldSkipFeedDrainResidual({
+      drainUntilEmpty: true,
+      budgetStopped: pass.budgetStopped,
+      walkerElapsedMs: pass.walkerElapsedMs,
+    })
+    expect(skipResidual).toBe(false)
+    expect(
+      shouldClearPendingFileImport({
+        remaining: pass.remainingCandidateCount,
+        status: 'succeeded',
+        errorsSummary: { feed_drain: { skipResidual } },
+      }),
+    ).toBe(true)
+  })
+
+  it('ordinary ticks still walk held leftovers', async () => {
+    listCandidates.mockResolvedValue([
+      {
+        ...candidate(),
+        file: {
+          ...candidate().file,
+          importStatus: 'importing',
+          importCursorRow: null,
+        } as CdrInboundFile,
+      },
+    ])
+    importAppt.mockReset()
+    importAppt.mockResolvedValue({
+      reachedEof: true,
+      applied: 0,
+      deferred: 1,
+      rowErrors: 0,
+      unattached: 0,
+      skipped: 0,
+      lastProcessedRow: 0,
+      headerError: null,
+    })
+    await runWalker()
+    expect(importAppt).toHaveBeenCalled()
   })
 })

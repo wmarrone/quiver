@@ -9,11 +9,18 @@ import { formatDateTime } from '@/lib/format'
 import { ApiError } from '@quiver/api-client'
 import type {
   OrgEhrInboundFileRow,
+  OrgEhrPipelineFile,
   OrgEhrPipelineFileWait,
   OrgResponse,
   SunoFeedKind,
 } from '@quiver/types'
 import { EHR_SYSTEM_BY_CODE, requireSunoEhrSystem, SUNO_FEED_KINDS } from '@quiver/types'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from '@quiver/core-ui/components/data-table'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Card,
@@ -40,21 +47,27 @@ import {
 } from '@quiver/core-ui/components/ui/select'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@quiver/core-ui/components/ui/table'
 import { Files } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
 const ALL_KINDS = '__all__'
+const ALL_PHASES = '__all__'
+const OPEN_PHASES = '__open__'
 const SUNO_CODE = requireSunoEhrSystem().code
+
+export type PipelineFilePhase = 'not_started' | 'in_progress' | 'held' | 'consumed' | 'gap'
+
+export const PIPELINE_PHASE_LABEL: Record<PipelineFilePhase, string> = {
+  not_started: 'Not started',
+  in_progress: 'In progress',
+  held: 'Held',
+  consumed: 'Consumed',
+  gap: 'Gap',
+}
+
+const OPEN_PIPELINE_PHASES = new Set<PipelineFilePhase>(['not_started', 'in_progress', 'held'])
 
 export function isUnboundPractice(org: OrgResponse): boolean {
   return org.ehrPracticeId == null || org.ehrPracticeId.trim().length === 0
@@ -92,19 +105,62 @@ export function pipelineWaitCopy(wait: OrgEhrPipelineFileWait | null): string | 
   if (wait === 'drop_not_ok') {
     return 'Parent drop is not ok — this slice is not an import candidate.'
   }
+  if (wait === 'older_window_pending') {
+    return 'Older same-kind night is still importing, so this night cannot consume.'
+  }
   return null
 }
 
-export function isUpcomingFile(file: OrgEhrInboundFileRow): boolean {
-  return file.importStatus !== 'consumed' && file.importStatus !== 'gap'
+export function pipelineFilePhase(file: {
+  importStatus: string | null
+  importCursorRow: number | null
+}): PipelineFilePhase {
+  if (file.importStatus === 'consumed') return 'consumed'
+  if (file.importStatus === 'gap') return 'gap'
+  if (file.importStatus === 'importing' && file.importCursorRow == null) return 'held'
+  if (file.importStatus === 'importing') return 'in_progress'
+  return 'not_started'
 }
 
-export function isImportedFile(file: OrgEhrInboundFileRow): boolean {
-  return file.importStatus === 'consumed'
+export function alreadyImportedRowCount(file: OrgEhrInboundFileRow): number | null {
+  if (
+    file.appliedRowCount == null ||
+    file.deferredRowCount == null ||
+    file.rowErrorCount == null ||
+    file.unattachedRowCount == null
+  ) {
+    return null
+  }
+  return Math.max(
+    0,
+    file.rowCount -
+      file.appliedRowCount -
+      file.deferredRowCount -
+      file.rowErrorCount -
+      file.unattachedRowCount,
+  )
 }
 
-export function isGapFile(file: OrgEhrInboundFileRow): boolean {
-  return file.importStatus === 'gap'
+export function latestFilesStatusCopy(
+  files: readonly Pick<
+    OrgEhrPipelineFile,
+    'importStatus' | 'importCursorRow' | 'unattachedRowCount'
+  >[],
+): string {
+  const open = files.filter((file) => {
+    const phase = pipelineFilePhase(file)
+    return phase !== 'consumed' && phase !== 'gap'
+  })
+  if (open.length === 0) return `${files.length} latest files consumed or gap.`
+  const allHeld = open.every((file) => pipelineFilePhase(file) === 'held')
+  const allNotStarted = open.every((file) => pipelineFilePhase(file) === 'not_started')
+  const noPatient = files.some((file) => (file.unattachedRowCount ?? 0) > 0)
+  let status: string
+  if (allHeld) status = `${open.length} of ${files.length} latest files held (leftovers)`
+  else if (allNotStarted) status = `${open.length} of ${files.length} latest files not started`
+  else status = `${open.length} of ${files.length} latest files still open`
+  if (noPatient) status += ' · no patient rows on at least one file'
+  return `${status}.`
 }
 
 function queryErrorMessage(error: unknown): string {
@@ -114,125 +170,8 @@ function queryErrorMessage(error: unknown): string {
   return 'Could not load practice files.'
 }
 
-function rowsCopy(file: OrgEhrInboundFileRow): string {
-  const parts = [`${file.rowCount} rows`]
-  if (file.appliedRowCount != null) parts.push(`${file.appliedRowCount} applied`)
-  if (file.deferredRowCount != null && file.deferredRowCount > 0) {
-    parts.push(`${file.deferredRowCount} deferred`)
-  }
-  if (file.rowErrorCount != null && file.rowErrorCount > 0) {
-    parts.push(`${file.rowErrorCount} row errors`)
-  }
-  if (file.importCursorRow != null) parts.push(`cursor ${file.importCursorRow}`)
-  return parts.join(' · ')
-}
-
-function statusCopy(file: OrgEhrInboundFileRow): string {
-  const importLabel = file.importStatus ?? 'not started'
-  return `${importLabel} · drop ${file.dropStatus ?? 'unknown'}`
-}
-
-function groupByNight(files: OrgEhrInboundFileRow[]): { nightKey: string; files: OrgEhrInboundFileRow[] }[] {
-  const groups = new Map<string, OrgEhrInboundFileRow[]>()
-  for (const file of files) {
-    const key = file.nightKey ?? 'unknown'
-    const list = groups.get(key)
-    if (list == null) groups.set(key, [file])
-    else list.push(file)
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => {
-      if (a === 'unknown') return 1
-      if (b === 'unknown') return -1
-      return b.localeCompare(a)
-    })
-    .map(([nightKey, nightFiles]) => ({ nightKey, files: nightFiles }))
-}
-
-function FileNightTable({ files }: { files: OrgEhrInboundFileRow[] }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Kind</TableHead>
-          <TableHead>Slug</TableHead>
-          <TableHead>Received</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead>Rows</TableHead>
-          <TableHead>Wait</TableHead>
-          <TableHead>Imported at</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {files.map((file) => (
-          <TableRow key={file.slug}>
-            <TableCell>{KIND_LABEL[file.kind]}</TableCell>
-            <TableCell className="font-mono text-xs">
-              <div>{file.slug}</div>
-              {file.deliveryId != null ? (
-                <div className="text-muted-foreground">{file.deliveryId}</div>
-              ) : null}
-            </TableCell>
-            <TableCell className="text-muted-foreground text-xs">
-              {formatDateTime(file.receivedAt)}
-            </TableCell>
-            <TableCell className="text-muted-foreground text-xs">
-              {statusCopy(file)}
-              {file.dropFailureReason != null ? ` · ${file.dropFailureReason}` : ''}
-            </TableCell>
-            <TableCell className="text-muted-foreground text-xs">
-              {rowsCopy(file)}
-              {file.minSourceUpdatedAt != null || file.maxSourceUpdatedAt != null
-                ? ` · bounds ${file.minSourceUpdatedAt != null ? formatDateTime(file.minSourceUpdatedAt) : '—'}–${file.maxSourceUpdatedAt != null ? formatDateTime(file.maxSourceUpdatedAt) : '—'}`
-                : ''}
-            </TableCell>
-            <TableCell className="text-muted-foreground text-xs">
-              {pipelineWaitCopy(file.wait) ?? '—'}
-            </TableCell>
-            <TableCell className="text-muted-foreground text-xs">
-              {file.importedAt != null ? formatDateTime(file.importedAt) : '—'}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
-
-function BucketSection({
-  title,
-  description,
-  files,
-  empty,
-}: {
-  title: string
-  description: string
-  files: OrgEhrInboundFileRow[]
-  empty: string
-}) {
-  const nights = groupByNight(files)
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {nights.length === 0 ? (
-          <p className="text-muted-foreground text-sm">{empty}</p>
-        ) : (
-          nights.map((night) => (
-            <div key={night.nightKey} className="space-y-2">
-              <h3 className="text-sm font-medium">
-                {night.nightKey === 'unknown' ? 'Unknown night' : night.nightKey}
-              </h3>
-              <FileNightTable files={night.files} />
-            </div>
-          ))
-        )}
-      </CardContent>
-    </Card>
-  )
+function countLabel(value: number | null | undefined): string {
+  return value == null ? '—' : String(value)
 }
 
 type FilePipelinePanelProps = {
@@ -244,6 +183,7 @@ export function FilePipelinePanel({ org }: FilePipelinePanelProps) {
   const filesQuery = useOrgEhrInboundFiles(org.slug)
   const pendingFileImportMutation = usePatchOrgEhrPendingFileImportMutation(org.slug)
   const [kindFilter, setKindFilter] = useState(ALL_KINDS)
+  const [phaseFilter, setPhaseFilter] = useState(OPEN_PHASES)
   const [queueFileImportDialogOpen, setQueueFileImportDialogOpen] = useState(false)
   const [cancelFileImportDialogOpen, setCancelFileImportDialogOpen] = useState(false)
 
@@ -251,15 +191,150 @@ export function FilePipelinePanel({ org }: FilePipelinePanelProps) {
   const unbound = isUnboundPractice(org)
   const sunoClaimed = isSunoClaimed(org)
 
-  const filtered = useMemo(() => {
+  const kindFiltered = useMemo(() => {
     const files = filesQuery.data?.files ?? []
     if (kindFilter === ALL_KINDS) return files
     return files.filter((f) => f.kind === kindFilter)
   }, [filesQuery.data?.files, kindFilter])
 
-  const upcoming = filtered.filter(isUpcomingFile)
-  const imported = filtered.filter(isImportedFile)
-  const gap = filtered.filter(isGapFile)
+  const filtered = useMemo(() => {
+    if (phaseFilter === ALL_PHASES) return kindFiltered
+    if (phaseFilter === OPEN_PHASES) {
+      return kindFiltered.filter((f) => OPEN_PIPELINE_PHASES.has(pipelineFilePhase(f)))
+    }
+    return kindFiltered.filter((f) => pipelineFilePhase(f) === phaseFilter)
+  }, [kindFiltered, phaseFilter])
+
+  const phaseCounts = useMemo(() => {
+    const counts: Record<PipelineFilePhase, number> = {
+      not_started: 0,
+      in_progress: 0,
+      held: 0,
+      consumed: 0,
+      gap: 0,
+    }
+    for (const file of kindFiltered) {
+      counts[pipelineFilePhase(file)] += 1
+    }
+    return counts
+  }, [kindFiltered])
+
+  const columns = useMemo((): ColumnDef<OrgEhrInboundFileRow>[] => {
+    return [
+      {
+        id: 'night',
+        accessorFn: (file) => file.nightKey ?? 'unknown',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Night" />,
+        cell: ({ row }) =>
+          row.original.nightKey == null ? 'Unknown night' : row.original.nightKey,
+        meta: { label: 'Night' },
+      },
+      {
+        id: 'kind',
+        accessorFn: (file) => KIND_LABEL[file.kind],
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Kind" />,
+        cell: ({ row }) => KIND_LABEL[row.original.kind],
+        meta: { label: 'Kind' },
+      },
+      {
+        id: 'phase',
+        accessorFn: (file) => pipelineFilePhase(file),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Phase" />,
+        cell: ({ row }) => {
+          const phase = pipelineFilePhase(row.original)
+          return (
+            <div>
+              <div>{PIPELINE_PHASE_LABEL[phase]}</div>
+              {phase === 'held' ? (
+                <div className="text-muted-foreground text-xs">
+                  Leftovers or an older night is still open.
+                </div>
+              ) : null}
+            </div>
+          )
+        },
+        meta: { label: 'Phase' },
+      },
+      {
+        id: 'received',
+        accessorKey: 'receivedAt',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Received" />,
+        cell: ({ row }) => formatDateTime(row.original.receivedAt),
+        meta: { label: 'Received' },
+      },
+      {
+        id: 'applied',
+        accessorFn: (file) => file.appliedRowCount ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Applied" />,
+        cell: ({ row }) => countLabel(row.original.appliedRowCount),
+        meta: { label: 'Applied' },
+      },
+      {
+        id: 'alreadyImported',
+        accessorFn: (file) => alreadyImportedRowCount(file) ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Already imported" />,
+        cell: ({ row }) => countLabel(alreadyImportedRowCount(row.original)),
+        meta: { label: 'Already imported' },
+      },
+      {
+        id: 'deferred',
+        accessorFn: (file) => file.deferredRowCount ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Deferred" />,
+        cell: ({ row }) => countLabel(row.original.deferredRowCount),
+        meta: { label: 'Deferred' },
+      },
+      {
+        id: 'noPatient',
+        accessorFn: (file) => file.unattachedRowCount ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="No patient" />,
+        cell: ({ row }) => countLabel(row.original.unattachedRowCount),
+        meta: { label: 'No patient' },
+      },
+      {
+        id: 'rowErrors',
+        accessorFn: (file) => file.rowErrorCount ?? -1,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Row errors" />,
+        cell: ({ row }) => countLabel(row.original.rowErrorCount),
+        meta: { label: 'Row errors' },
+      },
+      {
+        id: 'rowCount',
+        accessorKey: 'rowCount',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Rows" />,
+        cell: ({ row }) => String(row.original.rowCount),
+        meta: { label: 'Rows' },
+      },
+      {
+        id: 'wait',
+        accessorFn: (file) => pipelineWaitCopy(file.wait) ?? '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Wait" />,
+        cell: ({ row }) => pipelineWaitCopy(row.original.wait) ?? '—',
+        meta: { label: 'Wait' },
+      },
+      {
+        id: 'importedAt',
+        accessorFn: (file) => file.importedAt ?? '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Imported at" />,
+        cell: ({ row }) =>
+          row.original.importedAt != null ? formatDateTime(row.original.importedAt) : '—',
+        meta: { label: 'Imported at' },
+      },
+      {
+        id: 'slug',
+        accessorKey: 'slug',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Slug" />,
+        cell: ({ row }) => (
+          <div className="font-mono text-xs">
+            <div>{row.original.slug}</div>
+            {row.original.deliveryId != null ? (
+              <div className="text-muted-foreground">{row.original.deliveryId}</div>
+            ) : null}
+          </div>
+        ),
+        meta: { label: 'Slug' },
+      },
+    ]
+  }, [])
 
   async function handleQueueFileImport() {
     try {
@@ -346,7 +421,7 @@ export function FilePipelinePanel({ org }: FilePipelinePanelProps) {
   }
 
   const noFiles = (filesQuery.data?.files.length ?? 0) === 0
-  const filterMiss = !noFiles && upcoming.length === 0 && imported.length === 0 && gap.length === 0
+  const filterMiss = !noFiles && filtered.length === 0
 
   return (
     <div className="w-full space-y-6">
@@ -412,29 +487,57 @@ export function FilePipelinePanel({ org }: FilePipelinePanelProps) {
               Import pending files now
             </Button>
           )}
-          <div className="flex max-w-xs flex-col gap-2">
-            <Label htmlFor="file-pipeline-kind">Kind</Label>
-            <Select value={kindFilter} onValueChange={setKindFilter}>
-              <SelectTrigger id="file-pipeline-kind">
-                <SelectValue placeholder="All kinds" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_KINDS}>All kinds</SelectItem>
-                {SUNO_FEED_KINDS.map((kind) => (
-                  <SelectItem key={kind} value={kind}>
-                    {KIND_LABEL[kind]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="flex flex-wrap gap-4">
+            <div className="flex max-w-xs flex-col gap-2">
+              <Label htmlFor="file-pipeline-kind">Kind</Label>
+              <Select value={kindFilter} onValueChange={setKindFilter}>
+                <SelectTrigger id="file-pipeline-kind">
+                  <SelectValue placeholder="All kinds" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_KINDS}>All kinds</SelectItem>
+                  {SUNO_FEED_KINDS.map((kind) => (
+                    <SelectItem key={kind} value={kind}>
+                      {KIND_LABEL[kind]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex max-w-xs flex-col gap-2">
+              <Label htmlFor="file-pipeline-phase">Phase</Label>
+              <Select value={phaseFilter} onValueChange={setPhaseFilter}>
+                <SelectTrigger id="file-pipeline-phase">
+                  <SelectValue placeholder="Open" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={OPEN_PHASES}>Open</SelectItem>
+                  <SelectItem value={ALL_PHASES}>All phases</SelectItem>
+                  {(Object.keys(PIPELINE_PHASE_LABEL) as PipelineFilePhase[]).map((phase) => (
+                    <SelectItem key={phase} value={phase}>
+                      {PIPELINE_PHASE_LABEL[phase]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+          {!noFiles ? (
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(PIPELINE_PHASE_LABEL) as PipelineFilePhase[]).map((phase) => (
+                <Badge key={phase} variant="outline">
+                  {PIPELINE_PHASE_LABEL[phase]} {phaseCounts[phase]}
+                </Badge>
+              ))}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
       {filesQuery.data?.truncated === true ? (
         <p className="text-destructive text-sm" role="status">
           Consumed history is truncated ({filesQuery.data.listedCount} consumed files in the 90-day
-          window). Upcoming and gap files are still complete.
+          window). Open and gap files are still complete.
         </p>
       ) : null}
 
@@ -447,33 +550,20 @@ export function FilePipelinePanel({ org }: FilePipelinePanelProps) {
       ) : filterMiss ? (
         <EmptyState
           icon={Files}
-          title="No files match this kind"
-          description="Clear the kind filter to see every night."
+          title="No files match these filters"
+          description="Clear the kind or phase filter to see every night."
           noFilterMatches
         />
       ) : (
-        <>
-          <BucketSection
-            title="Upcoming"
-            description="Not consumed yet — null or importing, plus slices whose parent drop is not ok."
-            files={upcoming}
-            empty="Nothing waiting to import."
-          />
-          <BucketSection
-            title="Imported"
-            description="Consumed practice files in the last 90 days."
-            files={imported}
-            empty="No consumed files in this window."
-          />
-          {gap.length > 0 ? (
-            <BucketSection
-              title="Gap"
-              description="Aged continuity — not a successful import."
-              files={gap}
-              empty=""
-            />
-          ) : null}
-        </>
+        <DataTable
+          data={filtered}
+          columns={columns}
+          getRowId={(file) => file.slug}
+          accessibleName="Practice file pipeline"
+          pageSize={25}
+          initialSorting={[{ id: 'night', desc: true }]}
+          searchPlaceholder="Search files…"
+        />
       )}
 
       <Dialog open={queueFileImportDialogOpen} onOpenChange={setQueueFileImportDialogOpen}>

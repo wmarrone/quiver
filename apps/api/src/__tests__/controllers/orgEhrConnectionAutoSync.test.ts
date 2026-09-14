@@ -933,6 +933,7 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
     ])
     const appt = payload.pipeline.files.find((f) => f.kind === 'appointment')
     expect(appt?.wait).toBe('parent_not_consumed')
+    expect(appt).toHaveProperty('importCursorRow')
     expect(appt).not.toHaveProperty('splitS3Key')
     expect(payload.pipeline.files.find((f) => f.kind === 'hearing_aid')?.wait).toBe(
       'patient_gate_closed',

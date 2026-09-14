@@ -114,7 +114,7 @@ import {
 } from './ingestGraph'
 import type { SunoSplitGetStore } from './sunoSplit/sunoSplitPorts'
 import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
-import { listFeedImportCandidates } from './sunoFeed/feedCandidates'
+import { drainFeedImportCandidates, listFeedImportCandidates } from './sunoFeed/feedCandidates'
 import {
   feedImportBudgetMs,
   shouldSkipFeedDrainResidual,
@@ -636,6 +636,7 @@ export class CdrHarvestService {
             run,
             splitGet: feed.splitGet,
             budgetMs: feedImportBudgetMs(true),
+            drainUntilEmpty: true,
             onHeartbeat: heartbeat.tick.bind(heartbeat),
             onPatientCsvGateOpened: (max) => {
               gateOpenedThisTickMax = max
@@ -661,7 +662,9 @@ export class CdrHarvestService {
           const remaining =
             practiceId == null
               ? 0
-              : (await listFeedImportCandidates(this.deps.dataSource, practiceId)).length
+              : drainFeedImportCandidates(
+                  await listFeedImportCandidates(this.deps.dataSource, practiceId),
+                ).length
           skipResidual = false
           feedDrain = {
             drainUntilEmpty: true,

@@ -13,7 +13,7 @@ import {
 } from '@quiver/types'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import { shouldSkipSaleItemHarvest } from '../billingRemapGate'
-import { parentFileWait } from '../ingestGraph'
+import { canConsumeWindow, parentFileWait } from '../ingestGraph'
 import { parentKindFor } from './feedParentKind'
 import { importStatusToSynthetic } from './importStatusMap'
 import type { PipelineWaitContext } from './latestInboundFiles'
@@ -29,6 +29,27 @@ export type HistoryFileRow = {
 
 function isHarvestParentCandidate(row: HistoryFileRow): boolean {
   return row.file.status === 'ok' && row.file.drop?.status === 'ok'
+}
+
+function olderWindowPendingWait(
+  file: CdrInboundFile,
+  nightKey: string | null,
+  latestByNightKind: ReadonlyMap<string, HistoryFileRow>,
+): OrgEhrPipelineFileWait | null {
+  if (nightKey == null) return null
+  const windows = [...latestByNightKind.values()]
+    .filter((row) => row.file.kind === file.kind && row.nightKey != null)
+    .map((row) => ({
+      kind: row.file.kind,
+      windowFrom: new Date(`${row.nightKey}T00:00:00.000Z`),
+      status: importStatusToSynthetic(row.file.importStatus),
+    }))
+  return canConsumeWindow(windows, {
+    kind: file.kind,
+    windowFrom: new Date(`${nightKey}T00:00:00.000Z`),
+  })
+    ? null
+    : 'older_window_pending'
 }
 
 export function pipelineWaitForHistoryFile(
@@ -50,14 +71,17 @@ export function pipelineWaitForHistoryFile(
     ) {
       return 'billing_remap_pending'
     }
-    return null
+    return olderWindowPendingWait(file, nightKey, latestByNightKind)
   }
   const parentKind = parentKindFor(file.kind)
-  if (parentKind == null || nightKey == null) return null
-  const parent = latestByNightKind.get(nightKindKey(nightKey, parentKind))
-  if (parent == null) return null
-  const parentStatus = importStatusToSynthetic(parent.file.importStatus)
-  return parentFileWait(parentStatus) === 'wait' ? 'parent_not_consumed' : null
+  if (parentKind != null && nightKey != null) {
+    const parent = latestByNightKind.get(nightKindKey(nightKey, parentKind))
+    if (parent != null) {
+      const parentStatus = importStatusToSynthetic(parent.file.importStatus)
+      if (parentFileWait(parentStatus) === 'wait') return 'parent_not_consumed'
+    }
+  }
+  return olderWindowPendingWait(file, nightKey, latestByNightKind)
 }
 
 function nightKindKey(nightKey: string, kind: string): string {
@@ -109,6 +133,7 @@ export function toInboundFileRow(
     appliedRowCount: file.appliedRowCount,
     deferredRowCount: file.deferredRowCount,
     rowErrorCount: file.rowErrorCount,
+    unattachedRowCount: file.unattachedRowCount ?? null,
     importCursorRow: file.importCursorRow,
     minSourceUpdatedAt: file.minSourceUpdatedAt?.toISOString() ?? null,
     maxSourceUpdatedAt: file.maxSourceUpdatedAt?.toISOString() ?? null,

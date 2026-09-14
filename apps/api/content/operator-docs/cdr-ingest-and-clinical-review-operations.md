@@ -84,14 +84,20 @@ The lists default to **active** rows. Harvest still stores inactive rows so hist
 
 **Refresh API data** starts an **incremental** background harvest and returns immediately; the **Recent sync runs** table polls every 2 seconds while a run is `running`. It is watermarked API residual (minutes). It does **not** import practice files. While the patient CSV gate is closed the button is disabled and the API returns 422. **Break-glass full harvest** is recovery: it re-pulls list data without `updated_at__gte` and, on success, **advances succeeded kinds' watermarks** to the run start time. Use it only when you mean recovery for the named practice. The unwatermarked sale-item service-date sweep is this path after the gate is open, not a refresh.
 
-A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on **File pipeline** (`/admin/orgs/{slug}/file-pipeline`):
+A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on **File pipeline** (`/admin/orgs/{slug}/file-pipeline`). The page is one table (not Upcoming / Imported night cards). UI **phase** is `not started` / `in progress` / **Held** / consumed / gap — not a file state named `error`. Default filter is open rows (not started, in progress, held).
 
+- **Held** — walked to EOF; leftovers or an older same-kind night is still open. Cursor is null. Not mid-file work.
+- **Already imported** — hash no-ops from a re-walk. After a leftover retry this is most of the file; **Applied** is this pass only — do not read `0` applied as “nothing landed.”
+- **No patient** — appointment rows with a blank or non-numeric `patient_id`. Valid vendor data we do not attach. Not a row error. Does not hold consume.
 - `wait: parent_not_consumed` — the same-night parent file is still pending. Not “this file has deferred rows.”
+- `wait: older_window_pending` — an older same-kind night is still importing, so this night cannot consume.
 - `wait: patient_gate_closed` — the patient CSV gate is closed, so tonight’s hearing-aid file is not applied yet.
 - `wait: billing_remap_pending` — billing identity remap is still running, so the hearing-aid file is not applied yet.
 - `wait: drop_not_ok` — the parent drop is not `ok`; this slice is not an import candidate. Repair the drop on Suno inbound.
-- `deferredRowCount` — rows inside this file left behind a hard edge; the file may stay `importing`.
-- `rowErrorCount` — row fate, not a file state named `error`.
+- `deferredRowCount` — rows inside this file left behind a hard edge (patient exists in Suno, not in `cdr_patient` yet); the file may stay held.
+- `rowErrorCount` — broken rows only (missing id, foreign practice, bad discarded-at). Not “no patient.”
+
+Existing nights that stored blank appointment `patient_id` as deferred reclassify on the next ordinary harvest — no manual SQL. After that pass they consume and Import pending can clear.
 
 Hearing-aid unique columns (sale link, in-use, active, discarded) apply from the nightly `hearing_aid` file once the gate is open and remap is not in flight. Serial, model, and ear still come from **Refresh API data** (`/v1/devices/`). The Clinical Review **Devices** card shows those columns; invoice navigation reuses the existing invoice detail page. A consumed hearing-aid file is not “Phase 5b not applied.”
 
@@ -225,7 +231,7 @@ Opted-in practices receive unattended incremental harvest without an operator cl
 
 1. Auto-sync must be enabled, unpaused, and last Test connection successful. The panel rejects the queue otherwise (400, not the Refresh 422). Enabling scheduled sync is not enough — first-night files stay on the ordinary 20-minute walker until this is clicked.
 2. On the org **EHR connection** panel, click **Import pending files now** and confirm. This sets `pending_file_import_at` and makes the org **due immediately** each harvest wake. The next wake (up to ~30 minutes) starts a CSV-first drain that can run hours. Cancel restores the **next** wake; it does not abort an in-flight drain.
-3. A drain tick applies practice files first under the drain budget, persists dual-write watermarks as soon as the patient gate opens, then runs metadata. Residual API (patient / visit / policy / device / sale-item) runs unless `skipResidual` (`budgetStopped` or the walker ran longer than 20 minutes). The flag clears only when candidates are empty **and** `errors_summary.feed_drain.skipResidual` is explicitly false. Missing `feed_drain`, skip, lost-lease, interrupted, and failed retain. Remaining dispatch candidates retain, including billing held while remap is null. If split Get is unavailable the walker does not run, but the tick still writes `feed_drain` with `skipResidual: false` so an empty remaining list can clear. The flag does not clear `pending_full_resync_at` by itself.
+3. A drain tick applies practice files first under the drain budget, persists dual-write watermarks as soon as the patient gate opens, then runs metadata. Residual API (patient / visit / policy / device / sale-item) runs unless `skipResidual` (`budgetStopped` or the walker ran longer than 20 minutes). The flag clears only when remaining **drain** candidates are empty **and** `errors_summary.feed_drain.skipResidual` is explicitly false. A drain tick does not import held leftovers (`importing` + null cursor), so a leftover-only remaining list is a short no-op and `skipResidual` stays false. Ordinary ticks still walk held files. Missing `feed_drain`, skip, lost-lease, interrupted, and failed retain. Not-started or mid-file candidates retain, including billing not started while remap is null. If split Get is unavailable the walker does not run, but the tick still writes `feed_drain` with `skipResidual: false` so an empty remaining drain list can clear. The flag does not clear `pending_full_resync_at` by itself.
 4. **Refresh API data** is 422 while the queue is set. Break-glass full harvest, appointment backfill, and clinical measures stay clickable (409 if a drain is in flight).
 5. **Cancel file import queue** restores the ordinary cadence on the next wake.
 6. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.

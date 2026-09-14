@@ -117,6 +117,40 @@ describe('pipelineWaitForHistoryFile', () => {
       pipelineWaitForHistoryFile(appointment.file, appointment.nightKey, latest, {}),
     ).toBeNull()
   })
+
+  it('marks older_window_pending when an older same-kind night is still importing', () => {
+    const older = hist({
+      slug: 'fileapptold',
+      kind: 'appointment',
+      importStatus: 'importing',
+      drop: { deliveryId: '2026_09_08_02_00_00', receivedAt: new Date('2026-09-08T02:00:00.000Z') },
+    })
+    const newer = hist({ slug: 'fileapptnew', kind: 'appointment', importStatus: null })
+    const latest = new Map([
+      ['2026-09-08\0appointment', older],
+      ['2026-09-15\0appointment', newer],
+    ])
+    expect(
+      pipelineWaitForHistoryFile(newer.file, newer.nightKey, latest, {}),
+    ).toBe('older_window_pending')
+  })
+
+  it('does not wait older_window when the older same-kind night is consumed', () => {
+    const older = hist({
+      slug: 'fileapptold',
+      kind: 'appointment',
+      importStatus: 'consumed',
+      drop: { deliveryId: '2026_09_08_02_00_00', receivedAt: new Date('2026-09-08T02:00:00.000Z') },
+    })
+    const newer = hist({ slug: 'fileapptnew', kind: 'appointment' })
+    const latest = new Map([
+      ['2026-09-08\0appointment', older],
+      ['2026-09-15\0appointment', newer],
+    ])
+    expect(
+      pipelineWaitForHistoryFile(newer.file, newer.nightKey, latest, {}),
+    ).toBeNull()
+  })
 })
 
 describe('assembleInboundFilesResponse', () => {

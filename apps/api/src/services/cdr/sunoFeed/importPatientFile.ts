@@ -50,6 +50,7 @@ export async function importPatientFeedFile(opts: {
         appliedRowCount: committed.applied,
         deferredRowCount: committed.deferred,
         rowErrorCount: committed.rowErrors,
+        unattachedRowCount: committed.unattached,
       })
     })
     await opts.onHeartbeat()

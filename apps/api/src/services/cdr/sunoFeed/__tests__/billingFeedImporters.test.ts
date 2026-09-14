@@ -373,6 +373,7 @@ describe('walker billing dispatch gate', () => {
       applied: 1,
       deferred: 0,
       rowErrors: 0,
+      unattached: 0,
       skipped: 0,
       lastProcessedRow: 0,
       headerError: null,

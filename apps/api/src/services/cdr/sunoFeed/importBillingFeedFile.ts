@@ -114,6 +114,7 @@ export async function importBillingFeedFile(opts: {
         appliedRowCount: committed.applied,
         deferredRowCount: committed.deferred,
         rowErrorCount: committed.rowErrors,
+        unattachedRowCount: committed.unattached,
       })
     })
     await opts.onHeartbeat()

@@ -56,6 +56,7 @@ export async function importAppointmentFeedFile(opts: {
         appliedRowCount: committed.applied,
         deferredRowCount: committed.deferred,
         rowErrorCount: committed.rowErrors,
+        unattachedRowCount: committed.unattached,
       })
     })
     await opts.onHeartbeat()
@@ -92,9 +93,9 @@ export async function importAppointmentFeedFile(opts: {
           return 'error'
         }
         if (patientEhrId == null) {
-          counters.deferred += 1
+          counters.unattached += 1
           if (inChunk === 0) committed = cloneFeedPassCounters(counters)
-          return 'deferred'
+          return 'unattached'
         }
         const incoming = projectCdrVisitFromSunoFeedRow(headers, fields)
         if (isFeedProjectError(incoming)) {

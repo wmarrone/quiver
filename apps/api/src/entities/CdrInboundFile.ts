@@ -62,6 +62,10 @@ export class CdrInboundFile {
   @Column({ type: 'int', unsigned: true, nullable: true, name: 'row_error_count' })
   rowErrorCount!: number | null
 
+  /** Appointment rows with no patient id — not a row error. Splitter leaves null. */
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'unattached_row_count' })
+  unattachedRowCount!: number | null
+
   /** Last fully processed data row (0-based). Resume on the next tick. */
   @Column({ type: 'int', unsigned: true, nullable: true, name: 'import_cursor_row' })
   importCursorRow!: number | null

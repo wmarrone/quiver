@@ -15,7 +15,10 @@ export {
   type PatchPendingFullResyncRequest,
   type PatchPendingFileImportRequest,
 } from '../schemas/orgEhrConnections.js'
-import type { SunoFeedKind } from '../sunoFeed.js'
+import type { OrgEhrPipelineFileWait } from '../schemas/orgEhrInboundFiles.js'
+import type { SunoFeedImportStatus, SunoFeedKind } from '../sunoFeed.js'
+
+export type { OrgEhrPipelineFileWait } from '../schemas/orgEhrInboundFiles.js'
 
 export type OrgEhrObservedPractice = {
   id: string
@@ -93,22 +96,18 @@ export type OrgEhrConnectionAutoSyncResponse = {
   pendingFileImportAt: string | null
 }
 
-export type OrgEhrPipelineFileWait =
-  | 'parent_not_consumed'
-  | 'patient_gate_closed'
-  | 'billing_remap_pending'
-  | 'drop_not_ok'
-
 export type OrgEhrPipelineFile = {
   slug: string
   kind: SunoFeedKind
   status: string
   dropStatus: string | null
-  importStatus: string | null
+  importStatus: SunoFeedImportStatus | null
   rowCount: number
   appliedRowCount: number | null
   deferredRowCount: number | null
   rowErrorCount: number | null
+  unattachedRowCount: number | null
+  importCursorRow: number | null
   minSourceUpdatedAt: string | null
   maxSourceUpdatedAt: string | null
   importedAt: string | null

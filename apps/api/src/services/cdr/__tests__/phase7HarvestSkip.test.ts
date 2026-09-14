@@ -423,7 +423,7 @@ describe('Import pending drain', () => {
 
     expect(vi.mocked(importPendingFeedFiles)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(importPendingFeedFiles)).toHaveBeenCalledWith(
-      expect.objectContaining({ budgetMs: FEED_IMPORT_DRAIN_BUDGET_MS }),
+      expect.objectContaining({ budgetMs: FEED_IMPORT_DRAIN_BUDGET_MS, drainUntilEmpty: true }),
     )
     expect(client.listTags).toHaveBeenCalled()
     expect(client.listPatients).toHaveBeenCalledWith({ updatedSince: FILE_MAX })

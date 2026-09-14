@@ -18,6 +18,9 @@ import { projectCdrVisitFromSunoFeedRow } from '../projectVisitFeed'
 import { visitStatusFromFeedLabel } from '../visitStatusLabel'
 import { streamFeedDataRows } from '../streamFeedFile'
 import {
+  countsTowardInProgressFeedLease,
+  drainFeedImportCandidates,
+  IN_PROGRESS_FEED_NOT_HELD_SQL,
   isDispatchKind,
   isFeedImportCandidateRow,
   listFeedImportCandidates,
@@ -269,6 +272,7 @@ describe('feed file stream resume and headers', () => {
         applied: streamed.applied,
         deferred: streamed.deferred,
         rowErrors: streamed.rowErrors,
+        unattached: streamed.unattached,
         skipped: streamed.skipped,
       }),
     ).toBe(true)
@@ -307,12 +311,19 @@ describe('gate, parent wait, three-count, dispatch', () => {
     expect(parentFileWait(null)).toBe('proceed')
   })
 
-  it('three-count is rowCount === applied + deferred + row_error + skipped', () => {
+  it('three-count is rowCount === applied + deferred + row_error + unattached + skipped', () => {
     const o = fileApplyOutcome({ rowCount: 10, hardEdgeMisses: 2, rowErrors: 1 })
     expect(o.applied + 2 + 1).toBe(10)
     expect(o.windowConsumed).toBe(false)
     expect(
-      feedThreeCountOk({ rowCount: 10, applied: 6, deferred: 2, rowErrors: 1, skipped: 1 }),
+      feedThreeCountOk({
+        rowCount: 10,
+        applied: 5,
+        deferred: 2,
+        rowErrors: 1,
+        unattached: 1,
+        skipped: 1,
+      }),
     ).toBe(true)
   })
 
@@ -332,6 +343,7 @@ describe('gate, parent wait, three-count, dispatch', () => {
         applied: seeded.applied + 100,
         deferred: seeded.deferred,
         rowErrors: seeded.rowErrors,
+        unattached: seeded.unattached,
         skipped: seeded.skipped,
       }),
     ).toBe(true)
@@ -356,6 +368,9 @@ describe('gate, parent wait, three-count, dispatch', () => {
         canConsume: true,
       }),
     ).toEqual({ importStatus: 'consumed', resetCursor: false })
+    expect(fileApplyOutcome({ rowCount: 17, hardEdgeMisses: 0, rowErrors: 0 }).windowConsumed).toBe(
+      true,
+    )
     expect(
       eofImportPersist({
         headerError: true,
@@ -411,6 +426,67 @@ describe('gate, parent wait, three-count, dispatch', () => {
         importStatus: null,
       }),
     ).toBe(true)
+  })
+
+  it('held leftovers are not drain remaining and do not take the full lease', () => {
+    expect(
+      drainFeedImportCandidates([{ file: { importStatus: 'importing', importCursorRow: null } }]),
+    ).toHaveLength(0)
+    expect(
+      drainFeedImportCandidates([{ file: { importStatus: null, importCursorRow: null } }]),
+    ).toHaveLength(1)
+    expect(
+      drainFeedImportCandidates([{ file: { importStatus: 'importing', importCursorRow: 10 } }]),
+    ).toHaveLength(1)
+    expect(countsTowardInProgressFeedLease({ importStatus: 'importing', importCursorRow: null })).toBe(
+      false,
+    )
+    expect(countsTowardInProgressFeedLease({ importStatus: 'importing', importCursorRow: 10 })).toBe(
+      true,
+    )
+    expect(countsTowardInProgressFeedLease({ importStatus: null, importCursorRow: null })).toBe(true)
+  })
+
+  it('lease SQL keeps not-started files and drops held leftovers (MySQL 3VL)', () => {
+    function mysqlOr(parts: Array<boolean | null>): boolean | null {
+      if (parts.some((p) => p === true)) return true
+      if (parts.every((p) => p === false)) return false
+      return null
+    }
+    function whereKeeps(value: boolean | null): boolean {
+      return value === true
+    }
+    function evalNotHeld(status: string | null, cursor: number | null): boolean | null {
+      const isNull = status == null
+      const neq = status == null ? null : status !== 'importing'
+      const cursorSet = cursor != null
+      return mysqlOr([isNull, neq, cursorSet])
+    }
+    function evalBuggyNotAnd(status: string | null, cursor: number | null): boolean | null {
+      const eq = status == null ? null : status === 'importing'
+      const cursorNull = cursor == null
+      const and: boolean | null =
+        eq === null ? (cursorNull ? null : false) : eq && cursorNull
+      if (and === null) return null
+      return !and
+    }
+    expect(IN_PROGRESS_FEED_NOT_HELD_SQL).toContain('f.import_status IS NULL')
+    expect(IN_PROGRESS_FEED_NOT_HELD_SQL).toContain('f.import_status <> :importing')
+    expect(IN_PROGRESS_FEED_NOT_HELD_SQL).toContain('f.import_cursor_row IS NOT NULL')
+    expect(IN_PROGRESS_FEED_NOT_HELD_SQL).not.toContain('NOT (f.import_status = :importing')
+    expect(whereKeeps(evalNotHeld(null, null))).toBe(true)
+    expect(whereKeeps(evalBuggyNotAnd(null, null))).toBe(false)
+    expect(whereKeeps(evalNotHeld('importing', null))).toBe(false)
+    expect(whereKeeps(evalNotHeld('importing', 10))).toBe(true)
+    expect(whereKeeps(evalNotHeld(null, null))).toBe(
+      countsTowardInProgressFeedLease({ importStatus: null, importCursorRow: null }),
+    )
+    expect(whereKeeps(evalNotHeld('importing', null))).toBe(
+      countsTowardInProgressFeedLease({ importStatus: 'importing', importCursorRow: null }),
+    )
+    expect(whereKeeps(evalNotHeld('importing', 10))).toBe(
+      countsTowardInProgressFeedLease({ importStatus: 'importing', importCursorRow: 10 }),
+    )
   })
 
   it('unclaimed practice id is not this org’s claim', () => {

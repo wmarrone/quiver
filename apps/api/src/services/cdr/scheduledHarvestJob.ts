@@ -23,7 +23,11 @@ import {
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
 import { orgNeedsBillingRemapFullLease } from './billingRemapGate'
-import { hasInProgressFeedImport, listFeedImportCandidates } from './sunoFeed/feedCandidates'
+import {
+  drainFeedImportCandidates,
+  hasInProgressFeedImport,
+  listFeedImportCandidates,
+} from './sunoFeed/feedCandidates'
 import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
@@ -182,7 +186,7 @@ async function maybeClearPendingFileImport(
   if (connection.pendingFileImportAt == null) return
   const practiceId = org.ehrPracticeId
   if (practiceId == null) return
-  const remaining = await listFeedImportCandidates(dataSource, practiceId)
+  const remaining = drainFeedImportCandidates(await listFeedImportCandidates(dataSource, practiceId))
   if (
     !shouldClearPendingFileImport({
       remaining: remaining.length,
