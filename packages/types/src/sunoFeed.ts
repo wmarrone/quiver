@@ -1,3 +1,5 @@
+import { sunoFeedRequiredHeaders } from './suno/feedColumns.js'
+
 /** Nightly Suno SFTP drop — kinds, prefixes, and header subsets for the splitter. */
 
 export const SUNO_INBOUND_PREFIX = 'partners/suno/inbound/'
@@ -163,16 +165,16 @@ export type SunoInboundFileStatus = (typeof SUNO_INBOUND_FILE_STATUSES)[number]
 export const SUNO_FEED_IMPORT_STATUSES = ['importing', 'consumed', 'gap'] as const
 export type SunoFeedImportStatus = (typeof SUNO_FEED_IMPORT_STATUSES)[number]
 
-/** Required-column subset. Extra vendor columns must not make the file unknown. */
+/** Required-column subset derived from the per-kind column table. */
 export const SUNO_FEED_KIND_REQUIRED_HEADERS: Record<SunoFeedKind, readonly string[]> = {
-  patient: ['practice_id', 'patient_id'],
-  appointment: ['practice_id', 'appointment_id'],
-  sale: ['practice_id', 'sale_id'],
-  line_item: ['practice_id', 'sale_item_id'],
-  payment: ['practice_id', 'payment_id'],
-  refund: ['practice_id', 'refund_id'],
-  adjustment: ['practice_id', 'adjustment_id'],
-  hearing_aid: ['Product Id', 'Patient Id', 'Hearing Aid', 'Practice Id'],
+  patient: sunoFeedRequiredHeaders('patient'),
+  appointment: sunoFeedRequiredHeaders('appointment'),
+  sale: sunoFeedRequiredHeaders('sale'),
+  line_item: sunoFeedRequiredHeaders('line_item'),
+  payment: sunoFeedRequiredHeaders('payment'),
+  refund: sunoFeedRequiredHeaders('refund'),
+  adjustment: sunoFeedRequiredHeaders('adjustment'),
+  hearing_aid: sunoFeedRequiredHeaders('hearing_aid'),
 }
 
 const FILENAME_KIND_BY_REPORT: Record<string, SunoFeedKind> = {
@@ -189,13 +191,21 @@ const FILENAME_KIND_BY_REPORT: Record<string, SunoFeedKind> = {
 const VENDOR_FILENAME_RE =
   /^(.+)_report_(\d{2}_\d{2}_\d{4}_\d{2}_\d{2}_\d{2})\.csv$/i
 
+/** Transport hygiene only — BOM, CR, outer whitespace. No case or space folding. */
 export function normalizeSunoHeaderName(name: string): string {
-  return name.replace(/\r/g, '').trim()
+  return name.replace(/^\uFEFF/, '').replace(/\r/g, '').trim()
 }
 
-/** Lowercase + spaces-to-underscores. Column index / bounds only — not kind resolve. */
-export function sunoHeaderLookupKey(name: string): string {
-  return normalizeSunoHeaderName(name).toLowerCase().replace(/\s+/g, '_')
+/** Hearing-aid files use Title Case; bulk kinds use snake_case. */
+export function isSunoPracticeIdHeader(name: string): boolean {
+  const n = normalizeSunoHeaderName(name)
+  return n === 'practice_id' || n === 'Practice Id'
+}
+
+/** Bulk kinds end in `*_updated_at`; hearing-aid uses `Updated At`. */
+export function isSunoUpdatedAtHeader(name: string): boolean {
+  const n = normalizeSunoHeaderName(name)
+  return n.endsWith('updated_at') || n === 'Updated At'
 }
 
 /** Vendor `MM_DD_YYYY_HH_MM_SS` → our `YYYY_MM_DD_HH_MM_SS`. */

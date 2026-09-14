@@ -341,3 +341,43 @@ pnpm --filter @quiver/api precompute:run -- --org <slug|id> --trailing-months 13
 **Nightly:** EventBridge Scheduler cron `0 2 * * ? *` America/Chicago → ECS Fargate task `node dist/jobs/precompute/run.js`. Toggle via Terraform `module.vcp_precompute` `enabled`.
 
 **Backfill after deploy:** run precompute once for each practice (or all orgs) so the always-on snapshot read path is warm. In prod `VCP_PLANNER_LAZY_MATERIALIZE` defaults to `false` — it only affects the API task, never this job, which always fills hours and cohorts. If a snapshot slice is missing or stale, the API falls back to live CDR, logs `[vcp-planner] snapshot miss`, and the planner UI shows a one-shot warning toast.
+
+## Pre-launch billing reprocess (operators)
+
+Use this only before anyone depends on invoiced / delivered / collected dollars. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
+
+**Dry-run first** (prints per-table counts, writes nothing):
+
+```bash
+# local
+pnpm --filter @quiver/api cdr-billing-reprocess:run -- --org <slug|id> --dry-run
+
+# prod ECS (HIPAA-Prod SSO; same env wiring as the migration runner)
+CDR_BILLING_REPROCESS_ORG=<slug> CDR_BILLING_REPROCESS_DRY_RUN=true \
+  scripts/cd/run-cdr-billing-reprocess-task.sh prod <image-uri>
+```
+
+**Purge and reset** (one org; `--org` is required):
+
+```bash
+CDR_BILLING_REPROCESS_ORG=<slug> \
+  scripts/cd/run-cdr-billing-reprocess-task.sh prod <image-uri>
+```
+
+The job deletes `cdr_payment`, `cdr_adjustment`, `cdr_line_item`, then `cdr_invoice`, then the billing capture kinds (`invoice_feed`, `line_item_feed`, `payment_feed`, `refund_feed`, `adjustment_feed`, `hearing_aid_feed`, harvest `line_item`, break-glass `invoice` / `payment`) **in the same transaction** as the inbound-file reset. Device rows stay; `hearing_aid_feed` must be deleted so the overlay can restore `invoice_id` / `line_item_id` after `ON DELETE SET NULL`. It then clears `import_status` on that practice’s `sale`, `line_item`, `payment`, `refund`, `adjustment`, and `hearing_aid` files and sets `reprocess_requested_at` so a multi-tick replay of the Sep 4 backfill cannot age itself into `gap`. Files are keyed by `suno_practice_id` (= `org.ehr_practice_id`), not `org_id`.
+
+**Re-drive the CSV feed.** That is the rebuild for invoices and cash. Nothing new is needed:
+
+1. On the org **File pipeline** card, click **Import pending files now** (or `PATCH /api/orgs/:slug/ehr-connection/pending-file-import`).
+2. To skip the 30-minute schedule: `CDR_HARVEST_ORG=<slug> scripts/cd/run-cdr-harvest-task.sh prod <image-uri>`.
+3. Watch the same pipeline card. Oldest-first is already enforced.
+
+An HTTP **Refresh API data** after the files reach `consumed` is optional. It hydrates line-item payer-split fields only. It is **not** how invoices or payments return. Do not run it until the `deliveredAt` null-wipe fix is deployed.
+
+**Then rebuild VCP Planner snapshots** so actuals are not $0:
+
+```bash
+scripts/cd/run-precompute-task.sh prod <image-uri>
+```
+
+Verify the org’s May–Jul 2026 invoiced dollars are non-zero and `cdr_line_item.delivered_at` coverage has moved off the pre-fix 57-row floor before treating the dashboard as testable.

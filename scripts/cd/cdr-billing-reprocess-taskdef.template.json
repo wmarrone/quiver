@@ -1,0 +1,39 @@
+{
+  "family": "${TASK_FAMILY}",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "${EXECUTION_ROLE_ARN}",
+  "taskRoleArn": "${TASK_ROLE_ARN}",
+  "containerDefinitions": [
+    {
+      "name": "cdr-billing-reprocess",
+      "image": "${IMAGE_URI}",
+      "essential": true,
+      "command": ["node", "dist/jobs/cdr-billing-reprocess/run.js"],
+      "environment": [
+        { "name": "DB_SSL_CA_PATH", "value": "/opt/aws-rds/global-bundle.pem" },
+        { "name": "QUIVER_ENV", "value": "${ENV_NAME}" },
+        { "name": "AWS_REGION", "value": "${AWS_REGION}" },
+        { "name": "CDR_BILLING_REPROCESS_ORG", "value": "${CDR_BILLING_REPROCESS_ORG}" },
+        { "name": "CDR_BILLING_REPROCESS_DRY_RUN", "value": "${CDR_BILLING_REPROCESS_DRY_RUN}" }
+      ],
+      "secrets": [
+        { "name": "DB_HOST", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:host::" },
+        { "name": "DB_PORT", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:port::" },
+        { "name": "DB_USER", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:username::" },
+        { "name": "DB_PASSWORD", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:password::" },
+        { "name": "DB_NAME", "valueFrom": "${DB_CREDENTIALS_SECRET_ARN}:dbname::" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "${LOG_GROUP}",
+          "awslogs-region": "${AWS_REGION}",
+          "awslogs-stream-prefix": "cdr-billing-reprocess"
+        }
+      }
+    }
+  ]
+}

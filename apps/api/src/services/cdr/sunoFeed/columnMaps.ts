@@ -1,0 +1,203 @@
+import type { CdrAdjustment } from '../../../entities/CdrAdjustment'
+import type { CdrInvoice } from '../../../entities/CdrInvoice'
+import type { CdrLineItem } from '../../../entities/CdrLineItem'
+import type { CdrPatient } from '../../../entities/CdrPatient'
+import type { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
+import type { CdrPayment } from '../../../entities/CdrPayment'
+import type { CdrVisit } from '../../../entities/CdrVisit'
+import type { FeedColumnMapEntry } from './applyFeedColumnMap'
+
+export const PATIENT_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<keyof CdrPatient>[] = [
+  { header: 'practice_id', hash: true },
+  { header: 'patient_id', field: 'ehrId', value: 'numericId', hash: true },
+  { header: 'patient_full_name', field: 'displayFullName', value: 'string', hash: true },
+  { header: 'patient_first_name', field: 'givenName', value: 'string', hash: true },
+  { header: 'patient_last_name', field: 'familyName', value: 'string', hash: true },
+  { header: 'patient_primary_phone', field: 'phone', value: 'string', hash: true },
+  { header: 'patient_primary_address_street_1', field: 'addressLine1', value: 'string', hash: true },
+  { header: 'patient_primary_address_street_2', field: 'addressLine2', value: 'string', hash: true },
+  { header: 'patient_primary_address_city', field: 'city', value: 'string', hash: true },
+  { header: 'patient_primary_address_state', field: 'state', value: 'string', hash: true },
+  { header: 'patient_primary_address_country', field: 'country', value: 'string', hash: true },
+  { header: 'patient_primary_address_zip_code', field: 'postalCode', value: 'string', hash: true },
+  { header: 'patient_email_address', field: 'email', value: 'string', hash: true },
+  { header: 'patient_dob', field: 'dateOfBirth', value: 'dateOnly', hash: true },
+  { header: 'clinic_id', hash: true },
+  { header: 'patient_discarded_at', hash: true },
+  { header: 'patient_created_at', hash: false },
+  { header: 'patient_updated_at', hash: false },
+]
+
+export const VISIT_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<keyof CdrVisit>[] = [
+  { header: 'practice_id', hash: true },
+  { header: 'patient_id', hash: true },
+  { header: 'appointment_id', field: 'ehrId', value: 'numericId', hash: true },
+  { header: 'clinic_id', hash: true },
+  { header: 'appointment_date', hash: true },
+  { header: 'appointment_start_time', hash: true },
+  { header: 'appointment_end_time', hash: true },
+  { header: 'appointment_type', hash: true },
+  { header: 'appointment_status', hash: true },
+  { header: 'is_opportunity', field: 'isOpportunity', value: 'boolean', hash: true },
+  { header: 'referral_source', field: 'referralSourceName', value: 'string', hash: true },
+  { header: 'sub_referral_source', field: 'subReferralSourceName', value: 'string', hash: true },
+  { header: 'outcome', field: 'outcome', value: 'string', hash: true },
+  { header: 'outcome_reason', field: 'outcomeReason', value: 'string', hash: true },
+  { header: 'outcome_notes', field: 'outcomeNotes', value: 'string', hash: true },
+  { header: 'companion_present', field: 'companionPresent', value: 'boolean', hash: true },
+  {
+    header: 'hearing_aid_demo_performed',
+    field: 'hearingAidDemoPerformed',
+    value: 'boolean',
+    hash: true,
+  },
+  { header: 'companion_type', field: 'companionType', value: 'string', hash: true },
+  { header: 'companion_name', field: 'companionName', value: 'string', hash: true },
+  { header: 'patient_feedback_rating', field: 'patientFeedbackRating', value: 'string', hash: true },
+  { header: 'patient_feedback_text', field: 'patientFeedbackText', value: 'string', hash: true },
+  { header: 'appointment_created_by', field: 'createdByName', value: 'string', hash: true },
+  { header: 'appointment_assigned_tags', field: 'assignedTags', value: 'string', hash: true },
+  { header: 'appointment_discarded_at', hash: true },
+  { header: 'appointment_created_at', hash: false },
+  { header: 'appointment_updated_at', hash: false },
+]
+
+export const SALE_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<keyof CdrInvoice>[] = [
+  { header: 'practice_id', hash: true },
+  { header: 'sale_id', field: 'ehrId', value: 'numericId', hash: true },
+  { header: 'patient_id', hash: true },
+  { header: 'clinic_id', hash: true },
+  { header: 'sale_service_date', field: 'issuedAt', value: 'date', hash: true },
+  { header: 'status', hash: true },
+  { header: 'claim_status', field: 'claimStatus', value: 'string', hash: true },
+  { header: 'payment_source', field: 'paymentSource', value: 'string', hash: true },
+  { header: 'payment_source_name', field: 'paymentSourceName', value: 'string', hash: true },
+  { header: 'referral_source', field: 'referralSource', value: 'string', hash: true },
+  { header: 'sub_referral_source', field: 'subReferralSource', value: 'string', hash: true },
+  { header: 'created_by', field: 'createdByName', value: 'string', hash: true },
+  { header: 'sale_discarded_at', hash: true },
+  { header: 'sale_created_at', hash: false },
+  { header: 'sale_updated_at', hash: false },
+]
+
+export const LINE_ITEM_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<keyof CdrLineItem>[] = [
+  { header: 'practice_id', hash: true },
+  { header: 'sale_item_id', field: 'ehrId', value: 'numericId', hash: true },
+  { header: 'sale_id', hash: true },
+  { header: 'patient_id', hash: true },
+  { header: 'item', field: 'description', value: 'string', hash: false },
+  { header: 'item_type', field: 'itemType', value: 'string', hash: true },
+  { header: 'item_subtype', field: 'itemSubtype', value: 'string', hash: true },
+  { header: 'product_tier', field: 'tier', value: 'string', hash: true },
+  { header: 'serial_number', field: 'serialNumber', value: 'string', hash: true },
+  { header: 'sale_assigned_tags', field: 'assignedTags', value: 'string', hash: true },
+  {
+    header: 'patient_product_manufacturer_warranty_expiration_date',
+    field: 'manufacturerWarrantyExpiration',
+    value: 'dateOnly',
+    hash: true,
+  },
+  {
+    header: 'patient_product_loss_damage_warranty_expiration_date',
+    field: 'lossAndDamageWarrantyExpiration',
+    value: 'dateOnly',
+    hash: true,
+  },
+  { header: 'supplier_price', field: 'costCents', value: 'money', hash: true },
+  { header: 'amount_paid', field: 'lineAmountPaidCents', value: 'money', hash: true },
+  { header: 'item_price', field: 'unitAmountCents', value: 'money', hash: true },
+  { header: 'item_quantity', field: 'quantity', value: 'string', hash: true },
+  { header: 'item_cpt_code', field: 'cptCode', value: 'string', hash: true },
+  { header: 'item_taxable', field: 'taxable', value: 'boolean', hash: true },
+  { header: 'item_tax_amount', field: 'lineTaxCents', value: 'money', hash: true },
+  { header: 'item_amount', field: 'totalAmountCents', value: 'money', hash: true },
+  { header: 'item_delivered_at', field: 'deliveredAt', value: 'date', hash: true },
+  { header: 'item_returned_at', field: 'returnedAt', value: 'date', hash: true },
+  { header: 'item_exchanged_at', field: 'exchangedAt', value: 'date', hash: true },
+  { header: 'referral_source', field: 'referralSource', value: 'string', hash: true },
+  { header: 'sub_referral_source', field: 'subReferralSource', value: 'string', hash: true },
+  { header: 'item_discarded_at', hash: true },
+  { header: 'item_created_at', hash: false },
+  { header: 'item_updated_at', hash: false },
+]
+
+export const PAYMENT_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<keyof CdrPayment>[] = [
+  { header: 'practice_id', hash: true },
+  { header: 'payment_id', hash: true },
+  { header: 'sale_id', hash: true },
+  { header: 'sale_item_id', hash: true },
+  { header: 'patient_id', hash: true },
+  { header: 'payment_amount', field: 'amountCents', value: 'money', hash: true },
+  { header: 'payment_method', field: 'paymentMethod', value: 'string', hash: true },
+  { header: 'payer_type', field: 'payerType', value: 'string', hash: true },
+  { header: 'insurer', field: 'insurer', value: 'string', hash: true },
+  { header: 'payment_reference', field: 'paymentReference', value: 'string', hash: true },
+  { header: 'description', field: 'description', value: 'string', hash: true },
+  { header: 'payment_date', field: 'paidAt', value: 'date', hash: false },
+  { header: 'payment_discarded_at', hash: true },
+  { header: 'payment_created_at', hash: false },
+  { header: 'payment_updated_at', hash: false },
+]
+
+export const REFUND_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<keyof CdrPayment>[] = [
+  { header: 'practice_id', hash: true },
+  { header: 'refund_id', hash: true },
+  { header: 'sale_id', hash: true },
+  { header: 'sale_item_id', hash: true },
+  { header: 'patient_id', hash: true },
+  { header: 'amount', field: 'amountCents', value: 'money', hash: true },
+  { header: 'refund_reason', field: 'refundReason', value: 'string', hash: true },
+  { header: 'refunded_to', field: 'refundedTo', value: 'string', hash: true },
+  { header: 'insurer', field: 'insurer', value: 'string', hash: true },
+  { header: 'description', field: 'description', value: 'string', hash: true },
+  { header: 'payment_method', field: 'paymentMethod', value: 'string', hash: true },
+  { header: 'region', field: 'region', value: 'string', hash: true },
+  { header: 'refund_date', field: 'paidAt', value: 'date', hash: false },
+  { header: 'refund_discarded_at', hash: true },
+  { header: 'refund_created_at', hash: false },
+  { header: 'refund_updated_at', hash: false },
+]
+
+export const ADJUSTMENT_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<keyof CdrAdjustment>[] = [
+  { header: 'practice_id', hash: true },
+  { header: 'adjustment_id', field: 'ehrId', value: 'numericId', hash: true },
+  { header: 'sale_id', hash: true },
+  { header: 'sale_item_id', hash: true },
+  { header: 'patient_id', hash: true },
+  { header: 'amount', field: 'amountCents', value: 'money', hash: true },
+  { header: 'type', field: 'adjustmentType', value: 'string', hash: true },
+  { header: 'description', field: 'description', value: 'string', hash: true },
+  { header: 'insurer', field: 'insurer', value: 'string', hash: true },
+  { header: 'staff', hash: true },
+  { header: 'adjustment_date', field: 'adjustedAt', value: 'date', hash: false },
+  { header: 'adjustment_discarded_at', hash: true },
+  { header: 'adjustment_created_at', hash: false },
+  { header: 'adjustment_updated_at', hash: false },
+]
+
+export const HEARING_AID_FEED_COLUMN_MAP: readonly FeedColumnMapEntry<
+  keyof CdrPatientDevice | 'patientEhrId' | 'saleEhrId' | 'saleItemEhrId'
+>[] = [
+  { header: 'Product Id', field: 'ehrId', value: 'numericId', hash: true, hashKey: 'product_id' },
+  {
+    header: 'Patient Id',
+    field: 'patientEhrId',
+    value: 'numericId',
+    hash: true,
+    hashKey: 'patient_id',
+  },
+  { header: 'Has Sale', field: 'hasSale', value: 'boolean', hash: true, hashKey: 'has_sale' },
+  { header: 'Sale Id', field: 'saleEhrId', value: 'numericId', hash: true, hashKey: 'sale_id' },
+  {
+    header: 'Sale Item Id',
+    field: 'saleItemEhrId',
+    value: 'numericId',
+    hash: true,
+    hashKey: 'sale_item_id',
+  },
+  { header: 'Discarded At', hash: true, hashKey: 'discarded_at' },
+  { header: 'Is Active', field: 'isActive', value: 'boolean', hash: true, hashKey: 'is_active' },
+  { header: 'Is In Use', field: 'isInUse', value: 'boolean', hash: true, hashKey: 'is_in_use' },
+  { header: 'Hearing Aid', hash: false },
+  { header: 'Practice Id', hash: false },
+]
