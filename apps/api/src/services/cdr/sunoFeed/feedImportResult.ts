@@ -111,7 +111,15 @@ export function eofImportPersist(opts: {
 export function shouldAgeBillingWindowFromNightKey(opts: {
   billingIdsRemappedAt: Date | null | undefined
   importStatus: string | null | undefined
+  reprocessRequestedAt?: Date | null
+  importedAt?: Date | null
 }): boolean {
+  if (
+    opts.reprocessRequestedAt != null &&
+    (opts.importedAt == null || opts.importedAt.getTime() <= opts.reprocessRequestedAt.getTime())
+  ) {
+    return false
+  }
   return opts.billingIdsRemappedAt != null && opts.importStatus != null
 }
 

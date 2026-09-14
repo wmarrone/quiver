@@ -23,6 +23,8 @@
     "suno-split:run:dist": "node dist/jobs/suno-split/run.js",
     "sage-publish:run": "node --import tsx src/jobs/sage-publish/run.ts",
     "sage-publish:run:dist": "node dist/jobs/sage-publish/run.js",
+    "cdr-billing-reprocess:run": "node --import tsx src/jobs/cdr-billing-reprocess/run.ts",
+    "cdr-billing-reprocess:run:dist": "node dist/jobs/cdr-billing-reprocess/run.js",
     "docs:sync": "tsx scripts/syncOperatorDocs.ts",
     "migration:run": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:run",
     "migration:revert": "pnpm --filter @quiver/types build && tsc && typeorm -d dist/db/data-source.js migration:revert",

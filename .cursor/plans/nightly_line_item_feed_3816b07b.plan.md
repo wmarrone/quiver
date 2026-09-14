@@ -1,4 +1,11 @@
 ---
+name: ""
+overview: ""
+todos: []
+isProject: false
+---
+
+---
 name: Nightly line-item feed money and delivery
 overview: Fix the nightly line-item feed so invoiced and delivered dollars exist at all: declarative per-kind column tables, exact headers, deliveredAt null-wipe, and a purge-and-reprocess job. Standalone prerequisite for the current-month performance dashboard.
 todos:

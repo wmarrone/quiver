@@ -11,6 +11,7 @@ A record of decisions that shaped this system, written while the decision was li
 | [0001](0001-in-process-cdr-ingest-execution.md) | CDR ingest runs in the API process rather than a queue + worker | Accepted (sequential orgs and attended-CSV-in-process superseded by 0008) |
 | [0007](0007-suno-ingest-channels.md) | Nightly SFTP feed is bulk; two precedence regimes; full walk is break-glass | Accepted (feed, merge helper, full-walk demotion / watermark-init, HA overlay met; billing gap accepted as warning + delivery evidence) |
 | [0008](0008-per-practice-parallel-ingest-execution.md) | Per-practice parallel scheduled ingest (Shape B) | Accepted |
+| [0009](0009-prelaunch-billing-purge-and-replay-gap.md) | Pre-launch billing purge is a named hard-delete; in-place replay stays unbuilt | Accepted |
 | [0002](0002-cognito-email-otp-lambda.md)        | Cognito email OTP runs on Lambda, not Fargate                   | Accepted                      |
 | [0003](0003-guest-auth-plane.md)                | Guest is its own auth plane and product surface                 | Accepted                      |
 | [0004](0004-feature-catalog-authorization.md)   | Feature catalog is authorization; org type is not               | Accepted                      |

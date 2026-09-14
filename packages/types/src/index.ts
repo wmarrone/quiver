@@ -859,11 +859,12 @@ export {
   missingRequiredHeaders,
   nightKeyFromDeliveryId,
   normalizeSunoHeaderName,
+  isSunoPracticeIdHeader,
+  isSunoUpdatedAtHeader,
   parseSunoVendorFilename,
   practiceFileS3Key,
   resolveSunoInboundKind,
   sageOutboundS3Key,
-  sunoHeaderLookupKey,
   vendorStampToDeliveryId,
   sunoInboundObjectCreatedPattern,
   type SageBillingKind,
@@ -879,6 +880,14 @@ export {
   type SunoInboundFileStatus,
   type SunoInboundKindResolve,
 } from './sunoFeed.js'
+export {
+  SUNO_FEED_COLUMNS,
+  SUNO_FEED_UNMAPPED_COLUMNS,
+  sunoFeedDeclaredHeaders,
+  sunoFeedRequiredHeaders,
+  type SunoFeedColumnSpec,
+} from './suno/feedColumns.js'
+export { SUNO_FEED_VENDOR_HEADERS } from './suno/vendorHeaders.js'
 export type {
   CdrInboundDropRow,
   CdrInboundDropsResponse,

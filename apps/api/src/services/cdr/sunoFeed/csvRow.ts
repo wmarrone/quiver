@@ -1,10 +1,10 @@
-import { sunoHeaderLookupKey } from '@quiver/types'
+import { normalizeSunoHeaderName } from '@quiver/types'
 import { parseSunoCsvBoolean } from '../../../cdr/adapters/suno/sunoCsvValueParsers'
 
 export function headerIndex(headers: readonly string[]): Map<string, number> {
   const index = new Map<string, number>()
   headers.forEach((name, i) => {
-    index.set(sunoHeaderLookupKey(name), i)
+    index.set(normalizeSunoHeaderName(name), i)
   })
   return index
 }
@@ -14,7 +14,7 @@ export function cellAt(
   index: Map<string, number>,
   header: string,
 ): string {
-  const i = index.get(sunoHeaderLookupKey(header))
+  const i = index.get(normalizeSunoHeaderName(header))
   if (i == null) return ''
   return (fields[i] ?? '').trim()
 }
@@ -26,7 +26,10 @@ export function feedRowPracticeIdEquals(
   claimedPracticeId: string,
 ): boolean {
   if (claimedPracticeId.length === 0) return false
-  return cellAt(fields, index, 'practice_id') === claimedPracticeId
+  return (
+    cellAt(fields, index, 'practice_id') === claimedPracticeId ||
+    cellAt(fields, index, 'Practice Id') === claimedPracticeId
+  )
 }
 
 /** Empty cell → key stays off the partial. */

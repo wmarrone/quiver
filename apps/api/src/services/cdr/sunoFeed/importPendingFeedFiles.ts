@@ -327,6 +327,8 @@ export async function importPendingFeedFiles(opts: {
       !shouldAgeBillingWindowFromNightKey({
         billingIdsRemappedAt: opts.connection.billingIdsRemappedAt,
         importStatus: candidate.file.importStatus,
+        reprocessRequestedAt: candidate.file.reprocessRequestedAt,
+        importedAt: candidate.file.importedAt,
       })
     ) {
       windows = []

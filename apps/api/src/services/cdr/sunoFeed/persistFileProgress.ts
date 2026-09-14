@@ -23,5 +23,6 @@ export async function persistFileProgress(
     rowErrorCount: patch.rowErrorCount,
     unattachedRowCount: patch.unattachedRowCount,
     ...(patch.importedAt !== undefined ? { importedAt: patch.importedAt } : {}),
+    ...(patch.importStatus === 'consumed' ? { reprocessRequestedAt: null } : {}),
   })
 }

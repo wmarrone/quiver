@@ -439,8 +439,8 @@ describe('remapBillingIdsForOrg stamp rules', () => {
       expect(key).toBe('cdr/suno/split/1663/line_item/a.csv')
       expect(claimedPracticeId).toBe('1663')
       return {
-        body: Readable.from('practice_id,sale_id,sale_item_id\n4204,9,9\n'),
-        contentLength: 40,
+        body: Readable.from('practice_id,sale_id,sale_item_id,item_amount\n4204,9,9,115.00\n'),
+        contentLength: 60,
       }
     })
     const splitGet: SunoSplitGetStore = { getObjectStreamByKey }
@@ -513,8 +513,8 @@ describe('remapBillingIdsForOrg stamp rules', () => {
       expect(key).toMatch(/^cdr\/suno\/archive\//)
       expect(key).not.toMatch(/partners\/suno\/inbound/)
       return {
-        body: Readable.from('practice_id,sale_id,sale_item_id\n4204,9,9\n'),
-        contentLength: 40,
+        body: Readable.from('practice_id,sale_id,sale_item_id,item_amount\n4204,9,9,115.00\n'),
+        contentLength: 60,
       }
     })
     const update = vi.fn()
