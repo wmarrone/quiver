@@ -1,0 +1,158 @@
+import type { Request, RequestHandler, Response } from 'express'
+import type { DataSource } from 'typeorm'
+import {
+  FINANCIAL_DASHBOARD_VIEWS,
+  isFinancialWorklistKind,
+  type FinancialDashboardView,
+} from '@quiver/types'
+import { FINANCIAL_DASHBOARD_AUDIT_ACTIONS } from '../audit/financialDashboardAuditActions'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertNonclinicalAccess } from '../services/authz/resolveNonclinicalScope'
+import { FinancialDashboardLocationNotInScopeError } from '../services/financial/financialCatalog'
+import { resolveFinancialDashboardScope } from '../services/financial/financialDashboardScope'
+import { FinancialMonthToDateService } from '../services/financial/financialMonthToDateService'
+import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
+import { VcpOrgRollupService } from '../services/vcp/vcpOrgRollupService'
+import { parseOffsetListQuery } from '../util/offsetListQuery'
+
+const WORKLIST_SORT_KEYS = ['amountCents'] as const
+
+function viewFromParam(raw: string | undefined): FinancialDashboardView | null {
+  if (raw != null && (FINANCIAL_DASHBOARD_VIEWS as readonly string[]).includes(raw)) {
+    return raw as FinancialDashboardView
+  }
+  return null
+}
+
+export function createFinancialDashboardController(
+  dataSource: DataSource,
+  platformSettings: PlatformSettingsService,
+  deps?: {
+    service?: FinancialMonthToDateService
+    rollupService?: VcpOrgRollupService
+  },
+): {
+  getMonthToDate: RequestHandler
+  getForecast: RequestHandler
+  getWorklist: RequestHandler
+} {
+  const service = deps?.service ?? new FinancialMonthToDateService(dataSource)
+  const rollupService = deps?.rollupService ?? new VcpOrgRollupService(dataSource)
+
+  async function withScope(
+    req: Request,
+    res: Response,
+    run: (args: {
+      view: FinancialDashboardView
+      effectiveOrgId: number
+      locationIds?: number[]
+    }) => Promise<void>,
+  ): Promise<void> {
+    const p = req.principal
+    if (p == null) return
+    if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+      return
+    }
+    const view = viewFromParam(
+      typeof req.params.view === 'string' ? req.params.view : undefined,
+    )
+    if (view == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const scoped = await resolveFinancialDashboardScope({
+      req,
+      res,
+      dataSource,
+      rollupService,
+      effectiveOrgId: p.effectiveOrgId,
+      nonclinicalScope: p.nonclinicalScope,
+    })
+    if (!scoped.ok) return
+    try {
+      await run({ view, effectiveOrgId: p.effectiveOrgId, locationIds: scoped.locationIds })
+    } catch (err) {
+      if (err instanceof FinancialDashboardLocationNotInScopeError) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Location not found',
+          'locationId is not part of this practice rollup',
+        )
+        return
+      }
+      throw err
+    }
+  }
+
+  return {
+    getMonthToDate: async (req, res) => {
+      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+        const result = await service.getMonthToDate(effectiveOrgId, view, { locationIds })
+        res.json(result)
+      })
+    },
+    getForecast: async (req, res) => {
+      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+        const result = await service.getForecast(effectiveOrgId, view, { locationIds })
+        res.json(result)
+      })
+    },
+    getWorklist: async (req, res) => {
+      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+        const p = req.principal
+        if (p == null) return
+        const rawKind = typeof req.query.kind === 'string' ? req.query.kind : ''
+        if (!isFinancialWorklistKind(rawKind)) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid kind',
+            'kind must be undelivered-devices, stuck-appointments, or missing-serial',
+          )
+          return
+        }
+        const paging = parseOffsetListQuery(req.query as Record<string, unknown>, WORKLIST_SORT_KEYS, {
+          sort: 'amountCents',
+          order: 'DESC',
+        })
+        if (!paging.ok) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid paging', paging.message)
+          return
+        }
+        const effective = await platformSettings.getEffective()
+        const result = await service.getWorklist(
+          effectiveOrgId,
+          view,
+          effective.suno.appBaseUrl,
+          {
+            kind: rawKind,
+            page: paging.value.page,
+            pageSize: paging.value.pageSize,
+            order: paging.value.order,
+          },
+          { locationIds },
+        )
+        if (req.audit != null) {
+          await req.audit.log(
+            {
+              action: FINANCIAL_DASHBOARD_AUDIT_ACTIONS.worklistRead,
+              resourceType: 'financial_dashboard_worklist',
+              resourceId: p.effectiveOrgId,
+              details: {
+                view,
+                kind: rawKind,
+                page: paging.value.page,
+                pageSize: paging.value.pageSize,
+              },
+            },
+            p,
+          )
+        }
+        res.json(result)
+      })
+    },
+  }
+}

@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 const defaultMeta: PlatformSettingsMetaPayload = {
   suno: {
     apiBaseUrl: 'https://prod.suno.tech',
+    appBaseUrl: 'https://app.suno.tech',
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
@@ -20,6 +21,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
   },
   sources: {
     'suno.apiBaseUrl': 'default',
+    'suno.appBaseUrl': 'default',
     'suno.pageDelayMs': 'default',
     'suno.maxRetries': 'default',
     'suno.rateLimitMaxRetries': 'default',
@@ -42,6 +44,7 @@ const server = setupServer(
       ...body,
       sources: {
         'suno.apiBaseUrl': 'database',
+        'suno.appBaseUrl': 'database',
         'suno.pageDelayMs': 'database',
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'database',

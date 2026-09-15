@@ -1,0 +1,93 @@
+# Financial month-to-date — architecture
+
+Audience: operators and developers implementing the practice and portfolio financial dashboards. This page is the live contract for metric definitions, date bases, delivered classification, and guards.
+
+Related: [Financial month-to-date — operations](./financial-month-to-date-operations.md) (plain-language meanings and worklists). Location rollup and scoped access are the same axis as [VCP Planner — data sources and attribution](./vcp-planner-data-and-attribution.md); the two pages do not dollar-tie-out.
+
+---
+
+## Surfaces
+
+Two feature keys, two API prefixes, one layout.
+
+| Shell route | Feature key | API prefix |
+| ----------- | ----------- | ---------- |
+| `/financial/practice` | `financial.dashboard.practice` | `/api/financial/practice` |
+| `/financial/portfolio` | `financial.dashboard.portfolio` | `/api/financial/portfolio` |
+
+Public handles are opaque slugs. Numeric location ids appear only as the existing mutually exclusive scope query (`locationId`, `operatingUnitSlug`, `tagSlug`) used by VCP planner actuals.
+
+---
+
+## Metric date bases
+
+The in-progress calendar month is evaluated in **each location’s IANA time zone**. Unattributed rows and locations with a null time zone use `America/Chicago`. Draft and canceled invoices (`EXCLUDED_INVOICE_STATUSES`) and any `deactivated_at` row are omitted. Reporting hours do not define this month.
+
+| Metric | What is summed | Date column |
+| ------ | -------------- | ----------- |
+| **Invoiced** | `cdr_line_item.total_amount_cents` | Parent invoice `issued_at` (Suno service date / `sale_service_date` / CSV Service Date). There is no separate `service_date` column. |
+| **Collected** | `cdr_payment.amount_cents` signed by `billingTransactionSignedCents` (`payment` and `credit_payment` positive, `refund` negative). The live `SUM` uses `billingTransactionSignedCentsSql` so the helper and the query cannot drift; unknown types are 0 in the aggregate. | Payment `paid_at`. Location is `COALESCE(payment.location_id, invoice.location_id)`. |
+| **Adjustments** | `cdr_adjustment.amount_cents` as stored | `adjusted_at`. Reported as its own total, not folded into collected cash. |
+| **Delivered** | Line `total_amount_cents` whose *delivery* lands in the month | Per the classification below — **not** `issued_at`. |
+
+Invoiced and delivered therefore do not reconcile within a month: a device invoiced in August and delivered in September is August invoiced dollars and September delivered revenue.
+
+---
+
+## Delivered classification
+
+Classification is by `cdr_line_item.type_code`, not the vendor `item_type` label.
+
+**Device branch** (`HAID`, `ACC`, `SUP`, `COIM`): if `delivered_at` is set, the line is delivered in the month of `delivered_at`; otherwise it is not delivered (worklist 1 when also invoiced this month).
+
+**Non-device** (`SVC`, `FEE`, and unknown `type_code`):
+
+- Invoice linked to a visit with `cdr_visit.status = 'completed'` — delivered in the month of the visit’s `scheduled_at`. Do not use `ended_at` or `visit_anchor_at`. Do not treat `arrived` or `ready` as complete (`ACTIVE_DATABASE_VISIT_STATUSES` is the wrong set).
+- Invoice linked to a visit that is not completed — not delivered.
+- No visit, and `issued_at` has already elapsed in the location time zone — delivered, unverified (own subtotal under Delivered).
+- No visit, and `issued_at` is still in the future — pending, not delivered.
+
+The candidate set for Delivered is every active non-draft line whose *delivery* instant falls in the month, regardless of invoice month. The dashboard sums that set in SQL per location: device `delivered_at`, completed-visit `scheduled_at`, unverified `issued_at`. There is no parallel in-process classifier on the request path. The query does not select `ended_at` or `visit_anchor_at`.
+
+---
+
+## Forecast
+
+Money and counts only; no patient rows; no `requirePhiAccess`.
+
+1. **Remaining-month opportunity visits** — `cdr_visit.is_opportunity === true` (null is not an opportunity), `scheduled_at` still in this location-TZ month and not yet elapsed (`scheduled_at >= asOf`). Grouped by location and by `scheduled_at` calendar date.
+2. **Billing queue** — invoices whose `status` is `ready_to_bill` or `in_billing`, grouped by location only. Ignore payment coverage. A completed sale with outstanding balance is Collected vs Invoiced, not this queue.
+
+---
+
+## Worklists
+
+Patient rows. Guard is `requireFeature` for the view **and** `requirePhiAccess()`. Each read emits `req.audit.log` with action `financial_dashboard.worklist.read`. Details may include view, kind, page, and page size. No names, ehr ids, or amounts in `details`.
+
+Server-side paging: default 25, max 100. Each worklist query applies per-location time-zone predicates in SQL, then `COUNT(*)` (or `COUNT(DISTINCT visit.id)` for stuck appointments) plus `LIMIT`/`OFFSET` on the same filter. Do not load matching PHI rows and slice in process. Public handle on each row is the line or visit slug. Sort is `amountCents` (SQL `ORDER BY` that column). Suno deep links are built server-side from `suno.appBaseUrl` (catalog default `https://app.suno.tech`, env `SUNO_APP_BASE_URL`) plus patient and visit `ehr_id`. Do not derive the app host from `suno.apiBaseUrl`. Audit `resourceId` is the effective org id.
+
+1. **Undelivered devices** — device-branch line invoiced this month with `delivered_at` null.
+2. **Stuck appointments** — `scheduled_at` before end-of-day in the location time zone, status in `confirmed`, `unconfirmed`, `arrived`, `ready`. `rescheduled`, `no_show`, `canceled`, and `draft` stay out. Rank by invoiced dollars already attached to the visit.
+3. **Missing serial** — delivered `HAID` or `COIM` this month with a blank line `serial_number`. When the linked `cdr_patient_device` (`line_item_id`) has a serial, return it as `deviceSerialNumber`.
+
+The UI hides the worklist region when `canAccessPhi === false`. That is not the authorization control; the API still 403s.
+
+---
+
+## Rollup and scoped access
+
+Reuse `resolvePracticeOrgs` and `UNATTRIBUTED_LOCATION_ID = 0`. Unattributed is a visible bucket on an unrestricted practice read because `cdr_invoice.location_id` is often null.
+
+Non-clinical operating-unit grants prune location slices **before** money is folded, same as VCP planner actuals. A unit-scoped caller’s practice total is the sum of granted locations only. Unattributed is omitted unless location `0` is in the requested set. This is a money surface, so it prunes; clinical charts stay practice-wide for a unit-scoped provider.
+
+`assertNonclinicalAccess` is the same gate as VCP planner actuals: membership `nonclinicalScope = none` is 403 even when `financial.dashboard.practice` is granted. Default-on provider feature keys are not a substitute for a practice-wide or unit grant.
+
+The page heading year/month uses the attributed locations’ wall month when they all agree; mixed time zones (a Chicago clinic already in September while a Pacific clinic is still August) fall back to America/Chicago.
+
+This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggregates by UTC calendar month over completed months from a precomputed snapshot. This view aggregates live rows by the location time zone over an in-progress month.
+
+---
+
+## Freshness
+
+`lastSyncAt` is the latest `org_ehr_connection.last_sync_at` in the practice rollup. `lastBillingImportAt` is the latest consumed `sale` / `line_item` inbound file `imported_at` for those orgs’ `ehr_practice_id` values. The response `source` is `billing_file` when the file stamp is present and at least as new as harvest; otherwise `harvest` when harvest is present; otherwise `unknown`.

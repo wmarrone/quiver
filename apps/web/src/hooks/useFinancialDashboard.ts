@@ -1,0 +1,86 @@
+import { useQuery } from '@tanstack/react-query'
+import type {
+  FinancialDashboardScopeQuery,
+  FinancialDashboardView,
+  FinancialWorklistKind,
+} from '@quiver/types'
+import { useApiClient } from '@/providers/ApiClientProvider'
+import { useOrgContext } from '@/hooks/useOrgContext'
+import { useSessionQuery } from '@/hooks/useSession'
+import {
+  financialForecastQueryKey,
+  financialMonthToDateQueryKey,
+  financialWorklistQueryKey,
+} from '@/lib/financial/queryKeys'
+
+export function useFinancialMonthToDate(
+  view: FinancialDashboardView,
+  scope?: FinancialDashboardScopeQuery,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const session = useSessionQuery()
+  const orgSlug = session.data?.principal?.orgSlug ?? null
+  return useQuery({
+    queryKey: financialMonthToDateQueryKey({
+      view,
+      orgSlug,
+      xOrgContext: xOrgContext ?? null,
+      scope,
+    }),
+    queryFn: () => client.financialDashboard.getMonthToDate(view, scope, xOrgContext),
+    enabled: session.data?.principal != null,
+  })
+}
+
+export function useFinancialForecast(
+  view: FinancialDashboardView,
+  scope?: FinancialDashboardScopeQuery,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const session = useSessionQuery()
+  const orgSlug = session.data?.principal?.orgSlug ?? null
+  return useQuery({
+    queryKey: financialForecastQueryKey({
+      view,
+      orgSlug,
+      xOrgContext: xOrgContext ?? null,
+      scope,
+    }),
+    queryFn: () => client.financialDashboard.getForecast(view, scope, xOrgContext),
+    enabled: session.data?.principal != null,
+  })
+}
+
+export function useFinancialWorklist(
+  view: FinancialDashboardView,
+  kind: FinancialWorklistKind,
+  page: number,
+  pageSize: number,
+  enabled: boolean,
+  scope?: FinancialDashboardScopeQuery,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const session = useSessionQuery()
+  const orgSlug = session.data?.principal?.orgSlug ?? null
+  return useQuery({
+    queryKey: financialWorklistQueryKey({
+      view,
+      orgSlug,
+      xOrgContext: xOrgContext ?? null,
+      kind,
+      page,
+      pageSize,
+      scope,
+    }),
+    queryFn: () =>
+      client.financialDashboard.getWorklist(
+        view,
+        { ...scope, kind, page, limit: pageSize },
+        xOrgContext,
+      ),
+    enabled: enabled && session.data?.principal != null,
+  })
+}

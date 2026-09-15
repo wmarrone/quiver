@@ -1,6 +1,6 @@
 # Quiver — Capabilities by Persona
 
-> **As of:** 2026-08-26 · **Status:** Living reference — kept in sync with shipped capabilities.
+> **As of:** 2026-09-15 · **Status:** Living reference — kept in sync with shipped capabilities.
 
 > **Purpose:** Presentation source material describing what the Quiver platform (by Arrow Audiology)
 > can do today, organized by the people we build for. This is a capability catalog, not a technical
@@ -154,6 +154,13 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 | Measurement preview & data-gap guidance | Shipped | Shows what's missing before compute; target fallback from prior REM session    |
 | Counseling context per patient          | Shipped | Where the fit is over/under target, both ears pooled                           |
 
+### Practice financial dashboard
+
+| Capability                                      | Status  | Notes                                                                                          |
+| ----------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| Month-to-date invoiced / delivered / collected  | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. |
+| Triage worklists                                | Shipped | Undelivered devices, stuck appointments, missing serial — only when `canAccessPhi` is true     |
+
 ### Arrow Speech Index (ASI)
 
 | Capability                             | Status  | Notes                                                                                         |
@@ -183,7 +190,7 @@ Same clinical residual as `p:HCP`: CDR stays practice-wide; unit grants only nar
 | Payments view                             | Shipped         | Payments tab and per-patient payments card                                                              |
 | Send guest intake / questionnaire packets | Shipped (pilot) | Create assignments, issue magic links, manage packets (`guest-workflow-access`)                         |
 | Appointment-type reference                | Shipped         | Appointment types synced per clinic from the EHR                                                        |
-| Practice financial dashboard              | Shipped         | Practice-level performance view                                                                         |
+| Practice financial dashboard              | Shipped         | Month-to-date invoiced, delivered, and collected by location; worklists when PHI is allowed |
 
 ---
 
@@ -203,7 +210,7 @@ VCP where enabled.
 | Everything providers & PCCs can do | Shipped | Clinical review, Bullseye, ASI, invoices/payments                    |
 | Manage users in the organization   | Shipped | Invite, edit, deactivate; set admin/provider flags; assign locations |
 | Manage clinic locations            | Shipped | Create/edit/deactivate sites (Practice shell)                        |
-| Practice financial dashboard       | Shipped | Performance across the clinics they run                              |
+| Practice financial dashboard       | Shipped | Month-to-date invoiced / delivered / collected for granted clinics (unit scope prunes the total) |
 | Portfolio financial dashboard      | Shipped | When operating a Network org (`financial.dashboard.portfolio`)       |
 | Value Creation Plan (VCP)          | Shipped | Calculator + org-scoped planner hydrated from billing actuals        |
 | Spot clinics needing attention     | Shipped | Dashboard roll-ups across locations                                  |
@@ -224,8 +231,8 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 | API line-item sync                        | Shipped                       | Attach/update line items on existing invoices via Suno harvest                             |
 | Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                 |
 | Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                  |
-| Reporting hours configuration             | Shipped                       | Per-clinic reporting hours feeding financial dashboards                                    |
-| Practice & portfolio financial dashboards | Shipped                       | Performance and roll-ups                                                                   |
+| Reporting hours configuration             | Shipped                       | Per-clinic reporting hours feeding VCP capacity, not month-to-date dollars                 |
+| Practice & portfolio financial dashboards | Shipped                       | Month-to-date invoiced, delivered, and collected; triage worklists when PHI is allowed     |
 | Reconciliation to source                  | Shipped                       | Provenance on every capture; re-runnable imports; overlapping ranges dedupe                |
 | Sage / GL export                          | Export-first (planned import) | Quiver → Sage export first; read/import later                                              |
 
@@ -239,7 +246,7 @@ Cross-clinic strategy, growth, and M&A — operates _in_ the system. Portfolio s
 
 | Capability                             | Status                    | Notes                                                                                    |
 | -------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
-| Portfolio financial dashboard          | Shipped                   | Cross-clinic roll-up view                                                                |
+| Portfolio financial dashboard          | Shipped                   | Cross-clinic month-to-date invoiced / delivered / collected                              |
 | Value Creation Plan (VCP) calculator   | Shipped                   | Modeling tool (platform-standalone capable)                                              |
 | VCP planner                            | Shipped                   | Org-scoped plan hydrated with actuals from billing data                                  |
 | Model the org graph for M&A            | Shipped                   | Networks, holdings, portfolio/support edges, overlay collections (edges-first) |
@@ -260,7 +267,7 @@ include Clinical and they open an owned practice (`X-Org-Context`); Investor pat
 
 | Capability                       | Status            | Notes                                                               |
 | -------------------------------- | ----------------- | ------------------------------------------------------------------- |
-| Portfolio financial dashboard    | Shipped           | `financial.dashboard.portfolio` default-on for investor org roles   |
+| Portfolio financial dashboard    | Shipped           | Money KPIs only; worklists stay hidden while `canAccessPhi` is false |
 | VCP read                         | Shipped           | `vcp.*` available to investor roles by default                      |
 | Self-serve results & performance | Shipped           | No dependence on others for updates                                 |
 | Clinical / PHI screens           | Blocked by design | Stakeholder-only paths force PHI off; clinical features default-off |

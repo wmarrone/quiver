@@ -80,6 +80,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
   return {
     suno: {
       apiBaseUrl: data.suno.apiBaseUrl,
+      appBaseUrl: data.suno.appBaseUrl,
       pageDelayMs: data.suno.pageDelayMs,
       maxRetries: data.suno.maxRetries,
       rateLimitMaxRetries: data.suno.rateLimitMaxRetries,
@@ -117,6 +118,7 @@ export default function AdminPlatformSettingsRoute() {
     defaultValues: {
       suno: {
         apiBaseUrl: String(platformSettingCatalogDefault('suno.apiBaseUrl')),
+        appBaseUrl: String(platformSettingCatalogDefault('suno.appBaseUrl')),
         pageDelayMs: Number(platformSettingCatalogDefault('suno.pageDelayMs')),
         maxRetries: Number(platformSettingCatalogDefault('suno.maxRetries')),
         rateLimitMaxRetries: Number(platformSettingCatalogDefault('suno.rateLimitMaxRetries')),

@@ -216,7 +216,7 @@ The standalone `/vcp/planner` destination is retired; redirects send users to th
 
 ### Scoped access
 
-Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning.
+Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning. The month-to-date financial dashboard uses the same prune on its money surface; see [Financial month-to-date — architecture](./financial-month-to-date-architecture.md). That page will not dollar-tie-out against planner actuals (live location-TZ in-progress month vs UTC completed-month snapshot).
 
 ### Simulation on the tree
 
@@ -256,4 +256,5 @@ River Hearing’s practice new-patient count still includes Alex once. North’s
 - Calculator lever definitions and engine overview live in the help pane next to **Scenario inputs** (and the page title). This page remains attribution and measurement.
 - [VCP Planner performance](./vcp-planner-performance.md) — engineering companion (latency, indexes, nightly precompute). Attribution is measured at location + month, but the precomputed snapshot is stored per trailing horizon, because window metrics classify a patient once over the whole window and so are not month-additive.
 - [Suno CDR patient sync](./suno-cdr-patient-sync.md) — how patient / visit / billing data lands in Quiver.
+- [Financial month-to-date — architecture](./financial-month-to-date-architecture.md) — live invoiced / delivered / collected for the in-progress month. Same location axis; different window and source.
 - [Clinical data repository operations](./clinical-data-repository-operations.md) — operator runbook for the CDR.

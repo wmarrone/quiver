@@ -1,0 +1,53 @@
+# Financial month-to-date — operations
+
+Audience: practice managers, finance, and platform operators who use the dashboards. Metric definitions and guards live in [Financial month-to-date — architecture](./financial-month-to-date-architecture.md).
+
+---
+
+## What the three headline numbers mean
+
+**Invoiced** is what was billed this month, using Suno’s service date on the invoice. **Delivered** is what was actually given to the patient this month — a hearing aid or accessory with a delivery stamp, or a completed appointment on the day it was scheduled. **Collected** is cash in (payments minus refunds) on the day the payment posted.
+
+Those three cards will not match, and that is not a sync error. A pair of aids invoiced in August and delivered in September shows up as August invoiced dollars and September delivered revenue. Completed sales that insurance has not paid yet sit in invoiced vs collected, not in the billing queue.
+
+**Unverified delivered** is a small bucket of non-device lines (warranty repairs, shipping fees) that have no visit and whose service date has already passed. **Adjustments** are write-offs and similar, shown separately from cash.
+
+**Unattributed** is money whose invoice (or payment) has no clinic on it. It is a real row, not a rounding remainder.
+
+---
+
+## Why this page does not match the VCP Planner
+
+The Value Creation Plan looks at finished months in UTC from a nightly snapshot. This page looks at the month you are still in, in each clinic’s time zone, from live billing rows. Diffing the two to the cent will always fail. Use each page for what it measures.
+
+Reporting hours on a clinic are VCP capacity. They do not start or end this month’s dollars.
+
+---
+
+## Freshness
+
+The timestamp under the title is when billing last landed. Prefer the nightly sale / line-item file time when it is newer than the last HTTP harvest. A harvest that looks fresh while files are still importing is why both stamps exist.
+
+---
+
+## Forecast
+
+**Remaining opportunity visits** are still-upcoming visits this month that are marked as opportunities. They are grouped by clinic and by day.
+
+**Billing queue** is sales still sitting in Suno as ready to bill or in billing. It is not “unpaid.” A finished sale with an insurance balance belongs in collected vs invoiced.
+
+---
+
+## What each worklist is asking someone to fix
+
+Worklists list patients and link out to Suno. They are hidden when the session cannot see PHI (investors still get the money cards).
+
+1. **Undelivered devices** — billed this month, no delivery stamp. Close the delivery in Suno or correct the invoice.
+2. **Stuck appointments** — the scheduled day has ended and the visit is still confirmed, unconfirmed, arrived, or ready. Complete, cancel, or no-show it. Rescheduled visits are not stuck; they have a new appointment.
+3. **Missing serial** — a delivered hearing aid or cochlear line with no serial on the sale. If the patient device record already has a serial, copy it across.
+
+---
+
+## Who sees which dollars
+
+Practice managers, providers, and PCCs with `financial.dashboard.practice` see the practice view, including collected cash. Unit-scoped managers see only their granted clinics; the practice total on that screen is the sum of those clinics. A provider whose membership is nonclinical **none** is denied the dashboard (same gate as planner actuals) — the default-on feature key is not a substitute for a practice-wide or unit grant. Org admins, investors, and support service with `financial.dashboard.portfolio` see the portfolio view. Investors do not get patient worklists.

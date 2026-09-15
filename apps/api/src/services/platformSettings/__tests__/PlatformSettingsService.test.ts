@@ -5,6 +5,7 @@ import { PlatformSetting } from '../../../entities/PlatformSetting'
 
 const ENV_KEYS = [
   'SUNO_API_BASE_URL',
+  'SUNO_APP_BASE_URL',
   'SUNO_API_PAGE_DELAY_MS',
   'SUNO_API_MAX_RETRIES',
   'SUNO_API_RATE_LIMIT_MAX_RETRIES',
@@ -94,6 +95,7 @@ describe('PlatformSettingsService', () => {
     const effective = await svc.getEffective()
     expect(effective.suno).toEqual({
       apiBaseUrl: 'https://prod.suno.tech',
+      appBaseUrl: 'https://app.suno.tech',
       pageDelayMs: 1000,
       maxRetries: 5,
       rateLimitMaxRetries: 12,
@@ -103,6 +105,7 @@ describe('PlatformSettingsService', () => {
       fileFeedMissingTypeGraceHours: 6,
     })
     expect(effective.sources['suno.apiBaseUrl']).toBe('default')
+    expect(effective.sources['suno.appBaseUrl']).toBe('default')
     expect(effective.sources['suno.pageDelayMs']).toBe('default')
     expect(effective.sources['suno.maxRetries']).toBe('default')
     expect(effective.sources['suno.rateLimitMaxRetries']).toBe('default')
@@ -222,6 +225,7 @@ describe('PlatformSettingsService', () => {
     const result = await svc.replaceAll({
       suno: {
         apiBaseUrl: 'https://alt.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 500,
         maxRetries: 3,
         rateLimitMaxRetries: 8,
@@ -236,6 +240,7 @@ describe('PlatformSettingsService', () => {
     const inserted = onInsert.mock.calls[0][0] as Array<{ settingKey: string; valueJson: unknown }>
     expect(inserted.map((r) => r.settingKey).sort()).toEqual([
       'suno.apiBaseUrl',
+      'suno.appBaseUrl',
       'suno.autoSyncIntervalMinutes',
       'suno.fileFeedMissingTypeGraceHours',
       'suno.maxRetries',
@@ -258,6 +263,7 @@ describe('PlatformSettingsService', () => {
     const result = await svc.replaceAll({
       suno: {
         apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 1500,
         maxRetries: 5,
         rateLimitMaxRetries: 12,

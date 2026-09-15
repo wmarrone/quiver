@@ -152,6 +152,26 @@ export function readSunoApiBaseUrlOverride(): string | undefined {
   return u.replace(/\/$/, '')
 }
 
+/** Suno web-app origin (no trailing slash). Used to build patient and appointment deep links. */
+export function getSunoAppBaseUrl(): string {
+  const u = process.env.SUNO_APP_BASE_URL
+  if (u == null || u.length === 0) {
+    return 'https://app.suno.tech'
+  }
+  return u.replace(/\/$/, '')
+}
+
+/**
+ * Explicit env override for `SUNO_APP_BASE_URL`, or `undefined` when unset/empty.
+ */
+export function readSunoAppBaseUrlOverride(): string | undefined {
+  const u = process.env.SUNO_APP_BASE_URL
+  if (u == null || u.length === 0) {
+    return undefined
+  }
+  return u.replace(/\/$/, '')
+}
+
 /** Pause between successful Suno list pages during harvest (ms). */
 export function getSunoApiPageDelayMs(): number {
   const n = parseInt(process.env.SUNO_API_PAGE_DELAY_MS ?? '1000', 10)

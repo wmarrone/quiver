@@ -220,13 +220,13 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'financial.dashboard.practice',
     label: 'Practice dashboard',
-    description: 'Practice financial performance dashboard.',
+    description: 'Practice month-to-date invoiced, delivered, and collected by location.',
     navSection: 'dashboard',
   },
   {
     key: 'financial.dashboard.portfolio',
     label: 'Portfolio dashboard',
-    description: 'Portfolio rollup financial dashboard.',
+    description: 'Portfolio month-to-date invoiced, delivered, and collected rollup.',
     navSection: 'dashboard',
   },
   {

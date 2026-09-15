@@ -27,7 +27,7 @@ export type PlatformSettingDefinition = {
 
 /**
  * v1 keys. Defaults must stay in lockstep with `apps/api/src/config/env.ts`
- * (`getSunoApiBaseUrl`, `getSunoApiPageDelayMs`, `getSunoApiMaxRetries`,
+ * (`getSunoApiBaseUrl`, `getSunoAppBaseUrl`, `getSunoApiPageDelayMs`, `getSunoApiMaxRetries`,
  * `getSunoApiRateLimitMaxRetries`).
  */
 export const PLATFORM_SETTING_DEFINITIONS = [
@@ -41,6 +41,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     valueKind: 'string',
     defaultValue: 'https://prod.suno.tech',
     envVar: 'SUNO_API_BASE_URL',
+  },
+  {
+    key: 'suno.appBaseUrl',
+    group: 'suno',
+    field: 'appBaseUrl',
+    label: 'Suno app base URL',
+    helpText:
+      'Web app origin with no trailing slash. Used to build patient and appointment deep links.',
+    valueKind: 'string',
+    defaultValue: 'https://app.suno.tech',
+    envVar: 'SUNO_APP_BASE_URL',
   },
   {
     key: 'suno.pageDelayMs',
@@ -120,6 +131,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
 
 export const PLATFORM_SETTING_KEYS = [
   'suno.apiBaseUrl',
+  'suno.appBaseUrl',
   'suno.pageDelayMs',
   'suno.maxRetries',
   'suno.rateLimitMaxRetries',

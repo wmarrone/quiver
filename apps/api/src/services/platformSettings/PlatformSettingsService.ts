@@ -12,6 +12,7 @@ import {
 } from '@quiver/types'
 import {
   readSunoApiBaseUrlOverride,
+  readSunoAppBaseUrlOverride,
   readSunoApiMaxRetriesOverride,
   readSunoApiPageDelayMsOverride,
   readSunoApiRateLimitMaxRetriesOverride,
@@ -52,6 +53,8 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
   switch (key) {
     case 'suno.apiBaseUrl':
       return readSunoApiBaseUrlOverride()
+    case 'suno.appBaseUrl':
+      return readSunoAppBaseUrlOverride()
     case 'suno.pageDelayMs':
       return readSunoApiPageDelayMsOverride()
     case 'suno.maxRetries':
@@ -78,6 +81,7 @@ function payloadToFlat(
 ): Record<PlatformSettingKey, string | number | boolean> {
   return {
     'suno.apiBaseUrl': payload.suno.apiBaseUrl.replace(/\/$/, ''),
+    'suno.appBaseUrl': payload.suno.appBaseUrl.replace(/\/$/, ''),
     'suno.pageDelayMs': payload.suno.pageDelayMs,
     'suno.maxRetries': payload.suno.maxRetries,
     'suno.rateLimitMaxRetries': payload.suno.rateLimitMaxRetries,
@@ -94,6 +98,7 @@ function flatToPayload(
   return {
     suno: {
       apiBaseUrl: String(values['suno.apiBaseUrl']),
+      appBaseUrl: String(values['suno.appBaseUrl']),
       pageDelayMs: Number(values['suno.pageDelayMs']),
       maxRetries: Number(values['suno.maxRetries']),
       rateLimitMaxRetries: Number(values['suno.rateLimitMaxRetries']),

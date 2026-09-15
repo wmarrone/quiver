@@ -712,6 +712,30 @@ export type {
   CdrLineItemListResponse,
 } from './api/cdrInvoices.js'
 export type {
+  FinancialDashboardScopeQuery,
+  FinancialDashboardView,
+  FinancialForecastBillingQueueRow,
+  FinancialForecastResponse,
+  FinancialForecastVisitBucket,
+  FinancialFreshness,
+  FinancialLocationMoneyRow,
+  FinancialMonthToDateResponse,
+  FinancialMonthToDateTotals,
+  FinancialWorklistKind,
+  FinancialWorklistQuery,
+  FinancialWorklistResponse,
+  FinancialWorklistRow,
+} from './api/financialDashboard.js'
+export {
+  FINANCIAL_BILLING_QUEUE_STATUSES,
+  FINANCIAL_DASHBOARD_VIEWS,
+  FINANCIAL_DEVICE_TYPE_CODES,
+  FINANCIAL_SERIAL_TYPE_CODES,
+  FINANCIAL_STUCK_VISIT_STATUSES,
+  FINANCIAL_WORKLIST_KINDS,
+  isFinancialWorklistKind,
+} from './api/financialDashboard.js'
+export type {
   CdrVisitListItem,
   CdrVisitListPatientRef,
   CdrVisitListResponse,

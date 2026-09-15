@@ -3,13 +3,16 @@ import { PracticeFinancialDashboard } from '@/components/financial/PracticeFinan
 import { PortfolioFinancialDashboard } from '@/components/financial/PortfolioFinancialDashboard'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const { mockSessionQuery, mockActiveOrgName } = vi.hoisted(() => ({
+const { mockSessionQuery, mockActiveOrgName, mockOrgContext } = vi.hoisted(() => ({
   mockSessionQuery: vi.fn(),
   mockActiveOrgName: vi.fn(),
+  mockOrgContext: vi.fn(() => ({ xOrgContext: undefined })),
 }))
 
 vi.mock('@/hooks/useSession', () => ({
@@ -19,6 +22,98 @@ vi.mock('@/hooks/useSession', () => ({
 vi.mock('@/hooks/useActiveOrgName', () => ({
   useActiveOrgName: () => mockActiveOrgName(),
 }))
+
+vi.mock('@/hooks/useOrgContext', () => ({
+  useOrgContext: () => mockOrgContext(),
+  useAdminOrgContext: () => mockOrgContext(),
+}))
+
+const monthToDate = {
+  view: 'practice',
+  asOf: '2026-09-14T19:00:00.000Z',
+  year: 2026,
+  month: 9,
+  totals: {
+    invoicedCents: '10000',
+    deliveredCents: '8000',
+    deliveredUnverifiedCents: '500',
+    collectedCents: '6000',
+    adjustmentCents: '100',
+  },
+  locations: [
+    {
+      locationSlug: 'main',
+      locationName: 'Main Clinic',
+      unattributed: false,
+      timeZone: 'America/Chicago',
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+  ],
+  freshness: {
+    lastSyncAt: '2026-09-14T08:00:00.000Z',
+    lastBillingImportAt: '2026-09-14T07:00:00.000Z',
+    source: 'harvest',
+  },
+}
+
+const forecast = {
+  view: 'practice',
+  asOf: '2026-09-14T19:00:00.000Z',
+  opportunityVisits: [],
+  billingQueue: [],
+}
+
+let practiceWorklistHits = 0
+let portfolioWorklistHits = 0
+
+const server = setupServer(
+  http.get(`${testApiBase}/api/financial/practice/month-to-date`, () =>
+    HttpResponse.json({ ...monthToDate, view: 'practice' }),
+  ),
+  http.get(`${testApiBase}/api/financial/practice/forecast`, () =>
+    HttpResponse.json({ ...forecast, view: 'practice' }),
+  ),
+  http.get(`${testApiBase}/api/financial/practice/worklist`, () => {
+    practiceWorklistHits += 1
+    return HttpResponse.json({
+      view: 'practice',
+      kind: 'undelivered-devices',
+      items: [],
+      page: 1,
+      pageSize: 25,
+      total: 0,
+    })
+  }),
+  http.get(`${testApiBase}/api/financial/portfolio/month-to-date`, () =>
+    HttpResponse.json({ ...monthToDate, view: 'portfolio' }),
+  ),
+  http.get(`${testApiBase}/api/financial/portfolio/forecast`, () =>
+    HttpResponse.json({ ...forecast, view: 'portfolio' }),
+  ),
+  http.get(`${testApiBase}/api/financial/portfolio/worklist`, () => {
+    portfolioWorklistHits += 1
+    return HttpResponse.json({
+      view: 'portfolio',
+      kind: 'undelivered-devices',
+      items: [],
+      page: 1,
+      pageSize: 25,
+      total: 0,
+    })
+  }),
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  practiceWorklistHits = 0
+  portfolioWorklistHits = 0
+})
+afterAll(() => server.close())
 
 function renderWithProviders(ui: ReactNode) {
   const qc = new QueryClient({
@@ -31,66 +126,67 @@ function renderWithProviders(ui: ReactNode) {
   )
 }
 
+function principal(canAccessPhi: boolean) {
+  return {
+    id: 1,
+    slug: 'user-1',
+    email: 'a@b.com',
+    firstName: 'A',
+    lastName: 'B',
+    orgId: 10,
+    orgSlug: 'practice-org',
+    orgType: 2,
+    isAdmin: true,
+    isProvider: false,
+    cognitoSub: null,
+    canAccessPhi,
+    homeUserId: 1,
+    homeOrgId: 10,
+    homeOrgType: 2,
+    homeIsAdmin: true,
+  }
+}
+
 describe('financial dashboard routes smoke', () => {
-  it('renders practice manager dashboard placeholder', () => {
+  it('renders practice month-to-date KPIs and hides worklists without PHI', async () => {
     mockActiveOrgName.mockReturnValue('Practice Org')
     mockSessionQuery.mockReturnValue({
-      data: {
-        principal: {
-          id: 1,
-          slug: 'user-1',
-          email: 'a@b.com',
-          firstName: 'A',
-          lastName: 'B',
-          orgId: 10,
-          orgSlug: 'practice-org',
-          orgType: 2,
-          isAdmin: true,
-          isProvider: false,
-          cognitoSub: null,
-          canAccessPhi: true,
-          homeUserId: 1,
-          homeOrgId: 10,
-          homeOrgType: 2,
-          homeIsAdmin: true,
-        },
-        impersonation: null,
-      },
+      data: { principal: principal(false), impersonation: null },
       isLoading: false,
       isError: false,
     })
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(screen.getByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /Manager view/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
+    })
+    expect(screen.getByText(/Patient worklists are hidden/i)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
+    expect(practiceWorklistHits).toBe(0)
   })
 
-  it('renders portfolio dashboard placeholder', () => {
+  it('loads triage worklists when canAccessPhi is true', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(true), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /Triage worklists/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(practiceWorklistHits).toBeGreaterThan(0)
+    })
+  })
+
+  it('renders portfolio KPIs and worklists when PHI is allowed', async () => {
     mockActiveOrgName.mockReturnValue('Network Org')
     mockSessionQuery.mockReturnValue({
-      data: {
-        principal: {
-          id: 1,
-          slug: 'user-1',
-          email: 'a@b.com',
-          firstName: 'A',
-          lastName: 'B',
-          orgId: 10,
-          orgSlug: 'network-org',
-          orgType: 1,
-          isAdmin: true,
-          isProvider: false,
-          cognitoSub: null,
-          canAccessPhi: true,
-          homeUserId: 1,
-          homeOrgId: 10,
-          homeOrgType: 1,
-          homeIsAdmin: true,
-        },
-        impersonation: null,
-      },
+      data: { principal: { ...principal(true), orgSlug: 'network-org', orgType: 1 }, impersonation: null },
       isLoading: false,
       isError: false,
     })
@@ -98,11 +194,14 @@ describe('financial dashboard routes smoke', () => {
     renderWithProviders(<PortfolioFinancialDashboard />)
 
     expect(
-      screen.getByRole('heading', { name: /Portfolio financial dashboard/i }),
+      await screen.findByRole('heading', { name: /Portfolio financial dashboard/i }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Organization: Network Org/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/Portfolio rollup financial dashboard is coming soon/i),
-    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
+    })
+    expect(await screen.findByRole('heading', { name: /Triage worklists/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(portfolioWorklistHits).toBeGreaterThan(0)
+    })
   })
 })
