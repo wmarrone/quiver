@@ -6,6 +6,7 @@ import {
   type FinancialFreshness,
   type FinancialLocationMoneyRow,
   type FinancialMonthToDateResponse,
+  type FinancialMonthToDateTotals,
   type FinancialWorklistResponse,
 } from '@quiver/types'
 import { CdrAdjustment } from '../../entities/CdrAdjustment'
@@ -35,6 +36,7 @@ import {
 import { locationInstantWindowOr } from './financialLocationPredicates'
 import { asDate, asLocationId } from './financialParse'
 import { emptyFinancialTotals, sumFinancialLocationTotals } from './financialMoneyFold'
+import { loadFinancialRollupTree } from './financialRollup'
 import {
   emptyWorklistResponse,
   listFinancialWorklist,
@@ -88,6 +90,7 @@ export class FinancialMonthToDateService {
         month: fallback.month,
         totals: emptyFinancialTotals(),
         locations: [],
+        nodes: [],
         freshness: { lastSyncAt: null, lastBillingImportAt: null, source: 'unknown' },
       }
     }
@@ -115,6 +118,26 @@ export class FinancialMonthToDateService {
       adjustmentCents: centsString(adjustmentByLoc.get(loc.id) ?? 0),
     }))
 
+    const moneyByLocationId = new Map<number, FinancialMonthToDateTotals>()
+    for (let i = 0; i < catalog.locations.length; i++) {
+      const loc = catalog.locations[i]
+      const row = locations[i]
+      if (loc == null || row == null) continue
+      moneyByLocationId.set(loc.id, {
+        invoicedCents: row.invoicedCents,
+        deliveredCents: row.deliveredCents,
+        deliveredUnverifiedCents: row.deliveredUnverifiedCents,
+        collectedCents: row.collectedCents,
+        adjustmentCents: row.adjustmentCents,
+      })
+    }
+    const nodes = await loadFinancialRollupTree(
+      this.dataSource,
+      focusOrgId,
+      catalog,
+      moneyByLocationId,
+    )
+
     return {
       view,
       asOf: asOf.toISOString(),
@@ -122,6 +145,7 @@ export class FinancialMonthToDateService {
       month: heading.month,
       totals: sumFinancialLocationTotals(locations),
       locations,
+      nodes,
       freshness,
     }
   }

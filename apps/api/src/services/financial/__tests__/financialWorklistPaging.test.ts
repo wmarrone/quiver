@@ -16,6 +16,8 @@ const catalog: FinancialCatalog = {
       slug: 'main',
       name: 'Main',
       unattributed: false,
+      orgId: 10,
+      operatingUnitId: null,
       timeZone: 'America/Chicago',
       window: { ...chicago, locationId: 11 },
     },

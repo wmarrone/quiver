@@ -10,9 +10,13 @@ Audience: practice managers, finance, and platform operators who use the dashboa
 
 Those three cards will not match, and that is not a sync error. A pair of aids invoiced in August and delivered in September shows up as August invoiced dollars and September delivered revenue. Completed sales that insurance has not paid yet sit in invoiced vs collected, not in the billing queue.
 
+Each card has a help control that opens a short description of what that number includes.
+
 **Unverified delivered** is a small bucket of non-device lines (warranty repairs, shipping fees) that have no visit and whose service date has already passed. **Adjustments** are write-offs and similar, shown separately from cash.
 
 **Unattributed** is money whose invoice (or payment) has no clinic on it. It is a real row, not a rounding remainder.
+
+The location table is nested the same way as the Value Creation Plan: practice, then operating unit, then clinic. Expanding a practice or unit shows the clinics that belong there. Dollar amounts on a parent row are the sum of the clinics underneath. On a practice dashboard the tree usually starts at that practice. On a portfolio dashboard you see each practice (and its units) under the network total.
 
 ---
 

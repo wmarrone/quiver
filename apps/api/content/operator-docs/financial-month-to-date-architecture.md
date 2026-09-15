@@ -82,6 +82,8 @@ Non-clinical operating-unit grants prune location slices **before** money is fol
 
 `assertNonclinicalAccess` is the same gate as VCP planner actuals: membership `nonclinicalScope = none` is 403 even when `financial.dashboard.practice` is granted. Default-on provider feature keys are not a substitute for a practice-wide or unit grant.
 
+The month-to-date response includes a flat adjacency list `nodes` using the same `id` / `parentId` / `kind` pattern as the VCP planner breakout (Total, network, practice, operating unit, location, unattributed). Public handles stay slugs inside those ids (`practice:<slug>`, `ou:<slug>`, `loc:<slug>`). Parent cents are the **sum** of descendant location leaves — not a second KPI query and not an Archimedes simulation. A rollup with a single top-level child promotes that child to the root, so a practice dashboard typically starts at the practice. Unattributed hangs under the sole practice when the rollup is one practice; otherwise it sits next to practices under Total, because the KPI queries still key unattributed dollars on `location_id` 0 across the rollup rather than per practice. The UI renders `nodes` as a nested table with practices and operating units expanded by default.
+
 The page heading year/month uses the attributed locations’ wall month when they all agree; mixed time zones (a Chicago clinic already in September while a Pacific clinic is still August) fall back to America/Chicago.
 
 This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggregates by UTC calendar month over completed months from a precomputed snapshot. This view aggregates live rows by the location time zone over an in-progress month.

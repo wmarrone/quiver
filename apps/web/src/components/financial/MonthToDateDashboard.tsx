@@ -31,6 +31,8 @@ import {
   useFinancialWorklist,
 } from '@/hooks/useFinancialDashboard'
 import { formatUsdFromCents } from '@/lib/format'
+import { FinancialKpiHelp } from '@/components/financial/FinancialKpiHelp'
+import { FinancialRollupTable } from '@/components/financial/FinancialRollupTable'
 
 const MONTH_NAMES = [
   'January',
@@ -144,15 +146,24 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
 
       <div className="grid gap-4 sm:grid-cols-3">
         <MetricCard variant="gold">
-          <MetricCardLabel>Invoiced</MetricCardLabel>
+          <MetricCardLabel className="flex items-center justify-between gap-1">
+            Invoiced
+            <FinancialKpiHelp metric="invoiced" />
+          </MetricCardLabel>
           <MetricCardValue>{formatUsdFromCents(data.totals.invoicedCents)}</MetricCardValue>
         </MetricCard>
         <MetricCard variant="forest">
-          <MetricCardLabel>Delivered</MetricCardLabel>
+          <MetricCardLabel className="flex items-center justify-between gap-1">
+            Delivered
+            <FinancialKpiHelp metric="delivered" />
+          </MetricCardLabel>
           <MetricCardValue>{formatUsdFromCents(data.totals.deliveredCents)}</MetricCardValue>
         </MetricCard>
         <MetricCard variant="nightfall">
-          <MetricCardLabel>Collected</MetricCardLabel>
+          <MetricCardLabel className="flex items-center justify-between gap-1">
+            Collected
+            <FinancialKpiHelp metric="collected" />
+          </MetricCardLabel>
           <MetricCardValue>{formatUsdFromCents(data.totals.collectedCents)}</MetricCardValue>
         </MetricCard>
       </div>
@@ -164,49 +175,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
 
       <section className="space-y-2">
         <h2 className="text-lg font-medium">By location</h2>
-        {data.locations.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No locations in scope for this month.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Location</TableHead>
-                <TableHead className="text-right">Invoiced</TableHead>
-                <TableHead className="text-right">Delivered</TableHead>
-                <TableHead className="text-right">Unverified</TableHead>
-                <TableHead className="text-right">Collected</TableHead>
-                <TableHead className="text-right">Adjustments</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.locations.map((row) => (
-                <TableRow key={row.locationSlug ?? 'unattributed'}>
-                  <TableCell>
-                    {row.locationName}
-                    {row.unattributed ? (
-                      <span className="text-muted-foreground ml-1 text-xs">(no location on the invoice)</span>
-                    ) : null}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatUsdFromCents(row.invoicedCents)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatUsdFromCents(row.deliveredCents)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatUsdFromCents(row.deliveredUnverifiedCents)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatUsdFromCents(row.collectedCents)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatUsdFromCents(row.adjustmentCents)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
+        <FinancialRollupTable nodes={data.nodes} />
       </section>
 
       <ForecastSection forecast={forecast.data} isLoading={forecast.isLoading} isError={forecast.isError} />

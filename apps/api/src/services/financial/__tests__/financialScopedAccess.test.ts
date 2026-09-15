@@ -9,9 +9,30 @@ import { sumFinancialLocationTotals } from '../financialMoneyFold'
 const asOf = new Date('2026-09-15T17:00:00.000Z')
 
 const ALL_LOCS = [
-  { id: 11, slug: 'riverton', name: 'Riverton', timeZone: 'America/Chicago', orgId: 10 },
-  { id: 12, slug: 'lakeside', name: 'Lakeside', timeZone: 'America/Chicago', orgId: 10 },
-  { id: 13, slug: 'downtown', name: 'Downtown', timeZone: 'America/Chicago', orgId: 10 },
+  {
+    id: 11,
+    slug: 'riverton',
+    name: 'Riverton',
+    timeZone: 'America/Chicago',
+    orgId: 10,
+    operatingUnitId: 21,
+  },
+  {
+    id: 12,
+    slug: 'lakeside',
+    name: 'Lakeside',
+    timeZone: 'America/Chicago',
+    orgId: 10,
+    operatingUnitId: 21,
+  },
+  {
+    id: 13,
+    slug: 'downtown',
+    name: 'Downtown',
+    timeZone: 'America/Chicago',
+    orgId: 10,
+    operatingUnitId: null,
+  },
 ]
 
 function mockDs(locations = ALL_LOCS): DataSource {
@@ -87,6 +108,8 @@ describe('financial catalog scoped access', () => {
             slug: 'honolulu-adjacent',
             name: 'Pacific',
             unattributed: false,
+            orgId: 10,
+            operatingUnitId: null,
             timeZone: 'America/Los_Angeles',
             window: { ...pacific, locationId: 11 },
           },

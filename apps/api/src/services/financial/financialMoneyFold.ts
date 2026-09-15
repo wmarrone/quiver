@@ -11,18 +11,35 @@ export function emptyFinancialTotals(): FinancialMonthToDateTotals {
   }
 }
 
+export function addFinancialTotals(
+  left: FinancialMonthToDateTotals,
+  right: FinancialMonthToDateTotals,
+): FinancialMonthToDateTotals {
+  return {
+    invoicedCents: addCents(left.invoicedCents, right.invoicedCents),
+    deliveredCents: addCents(left.deliveredCents, right.deliveredCents),
+    deliveredUnverifiedCents: addCents(
+      left.deliveredUnverifiedCents,
+      right.deliveredUnverifiedCents,
+    ),
+    collectedCents: addCents(left.collectedCents, right.collectedCents),
+    adjustmentCents: addCents(left.adjustmentCents, right.adjustmentCents),
+  }
+}
+
 /** Practice total is the sum of the location rows already in the catalog (scoped prune happens first). */
 export function sumFinancialLocationTotals(
   locations: readonly FinancialLocationMoneyRow[],
 ): FinancialMonthToDateTotals {
   return locations.reduce(
-    (acc, row) => ({
-      invoicedCents: addCents(acc.invoicedCents, row.invoicedCents),
-      deliveredCents: addCents(acc.deliveredCents, row.deliveredCents),
-      deliveredUnverifiedCents: addCents(acc.deliveredUnverifiedCents, row.deliveredUnverifiedCents),
-      collectedCents: addCents(acc.collectedCents, row.collectedCents),
-      adjustmentCents: addCents(acc.adjustmentCents, row.adjustmentCents),
-    }),
+    (acc, row) =>
+      addFinancialTotals(acc, {
+        invoicedCents: row.invoicedCents,
+        deliveredCents: row.deliveredCents,
+        deliveredUnverifiedCents: row.deliveredUnverifiedCents,
+        collectedCents: row.collectedCents,
+        adjustmentCents: row.adjustmentCents,
+      }),
     emptyFinancialTotals(),
   )
 }

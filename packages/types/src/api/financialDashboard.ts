@@ -48,6 +48,38 @@ export type FinancialLocationMoneyRow = {
   adjustmentCents: string
 }
 
+/** Same adjacency kinds as the VCP planner breakout (money tree, not Archimedes). */
+export const FINANCIAL_ROLLUP_NODE_KINDS = [
+  'root',
+  'network',
+  'practice',
+  'operating_unit',
+  'location',
+  'unattributed',
+] as const
+export type FinancialRollupNodeKind = (typeof FINANCIAL_ROLLUP_NODE_KINDS)[number]
+
+/**
+ * Flat adjacency list for the location table. `id` / `parentId` are opaque
+ * (`practice:<slug>`, `ou:<slug>`, `loc:<slug>`, `unattributed`, `root`).
+ * Parent cents are the sum of descendant location leaves.
+ */
+export type FinancialRollupNode = {
+  id: string
+  parentId: string | null
+  kind: FinancialRollupNodeKind
+  slug: string | null
+  name: string
+  unattributed: boolean
+  /** IANA zone on location / unattributed leaves; null on group rows. */
+  timeZone: string | null
+  invoicedCents: string
+  deliveredCents: string
+  deliveredUnverifiedCents: string
+  collectedCents: string
+  adjustmentCents: string
+}
+
 export type FinancialMonthToDateTotals = {
   invoicedCents: string
   deliveredCents: string
@@ -70,6 +102,8 @@ export type FinancialMonthToDateResponse = {
   month: number
   totals: FinancialMonthToDateTotals
   locations: readonly FinancialLocationMoneyRow[]
+  /** Practice → operating unit → location tree. Empty when the catalog has no locations. */
+  nodes: readonly FinancialRollupNode[]
   freshness: FinancialFreshness
 }
 

@@ -14,6 +14,9 @@ export type FinancialLocationMeta = {
   slug: string | null
   name: string
   unattributed: boolean
+  /** Null for the Unattributed bucket. */
+  orgId: number | null
+  operatingUnitId: number | null
   timeZone: string
   window: LocationMonthWindow
 }
@@ -95,7 +98,7 @@ export async function loadFinancialCatalog(
 
   const locs = await dataSource.getRepository(Location).find({
     where: { orgId: In(rollup.orgIds), deactivatedAt: IsNull() },
-    select: ['id', 'slug', 'name', 'timeZone', 'orgId'],
+    select: ['id', 'slug', 'name', 'timeZone', 'orgId', 'operatingUnitId'],
     order: { name: 'ASC', id: 'ASC' },
   })
 
@@ -112,6 +115,8 @@ export async function loadFinancialCatalog(
       slug: loc.slug,
       name: loc.name,
       unattributed: false,
+      orgId: loc.orgId,
+      operatingUnitId: loc.operatingUnitId ?? null,
       timeZone,
       window,
     })
@@ -126,6 +131,8 @@ export async function loadFinancialCatalog(
       slug: null,
       name: 'Unattributed',
       unattributed: true,
+      orgId: null,
+      operatingUnitId: null,
       timeZone: FINANCIAL_FALLBACK_TIME_ZONE,
       window,
     })

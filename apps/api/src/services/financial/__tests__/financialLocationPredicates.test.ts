@@ -15,6 +15,8 @@ function catalogOf(
       slug: `loc-${l.id}`,
       name: `Loc ${l.id}`,
       unattributed: l.id === 0,
+      orgId: l.id === 0 ? null : 10,
+      operatingUnitId: null,
       timeZone: l.timeZone,
       window: { ...l.window, locationId: l.id },
     })),

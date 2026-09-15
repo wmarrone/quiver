@@ -4,6 +4,7 @@ import { PortfolioFinancialDashboard } from '@/components/financial/PortfolioFin
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -44,6 +45,50 @@ const monthToDate = {
     {
       locationSlug: 'main',
       locationName: 'Main Clinic',
+      unattributed: false,
+      timeZone: 'America/Chicago',
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+  ],
+  nodes: [
+    {
+      id: 'practice:arrow',
+      parentId: null,
+      kind: 'practice',
+      slug: 'arrow',
+      name: 'Arrow Audiology',
+      unattributed: false,
+      timeZone: null,
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+    {
+      id: 'ou:north',
+      parentId: 'practice:arrow',
+      kind: 'operating_unit',
+      slug: 'north',
+      name: 'North',
+      unattributed: false,
+      timeZone: null,
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+    {
+      id: 'loc:main',
+      parentId: 'ou:north',
+      kind: 'location',
+      slug: 'main',
+      name: 'Main Clinic',
       unattributed: false,
       timeZone: 'America/Chicago',
       invoicedCents: '10000',
@@ -162,9 +207,31 @@ describe('financial dashboard routes smoke', () => {
     await waitFor(() => {
       expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
     })
+    expect(screen.getByText('Arrow Audiology')).toBeInTheDocument()
+    expect(screen.getByText('North')).toBeInTheDocument()
+    expect(screen.getByText('Main Clinic')).toBeInTheDocument()
     expect(screen.getByText(/Patient worklists are hidden/i)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(practiceWorklistHits).toBe(0)
+  })
+
+  it('opens an Invoiced help dialog that describes the service date', async () => {
+    const user = userEvent.setup()
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(false), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'What Invoiced includes' }))
+    const dialog = await screen.findByRole('dialog', { name: /What Invoiced includes/i })
+    expect(dialog).toHaveTextContent(/service date/i)
+    expect(dialog).toHaveTextContent(/not delivered/i)
+    expect(dialog).toHaveTextContent(/not cash/i)
   })
 
   it('loads triage worklists when canAccessPhi is true', async () => {
