@@ -1,9 +1,9 @@
 ---
 name: FEAT-54 Increment-001 Suno sidecar spike
-overview: "Plan only. MV3 Chrome-first sidecar on origin https://app.suno.tech. Bob craft-passed 7358c61e with hard send-backs B1–B6 (named SessionSignals/IdentitySignals, mountSpikePanel host rules, unknown page class until live pass, content-script SPA observe, loading/error banner, pasted local pnpm test). In-tab floating panel (Mark lock). Chrome sidePanel later path only. No Quiver OAuth, product overlay, PHI API calls, or Web Store."
+overview: "Plan only. New app at apps/sidecar (Mark lock). MV3 Chrome-first sidecar on origin https://app.suno.tech. Workspace/turbo participant: lint, typecheck, build, test must pass on ci-pr without breaking api/web/care/apex. Bob send-backs B1–B6 remain hard. In-tab floating panel. No Quiver OAuth, api-client, overlay, or Web Store."
 todos:
-  - id: path-and-ci-isolation
-    content: "Create extensions/suno-sidecar outside the pnpm apps/* workspace so ci-pr turbo (lint/typecheck/build/test) and deploy-test do not pick it up. Own package.json; do not add extensions/* to pnpm-workspace.yaml in this increment."
+  - id: path-and-ci
+    content: "Create apps/sidecar (folder name sidecar, package @quiver/sidecar). It matches apps/* — must ship lint, typecheck, build, and test scripts that pass on ci-pr turbo. Do not break api/web/care/apex. Do not add api-client, Quiver OAuth, or overlay. Do not add sidecar to root pnpm dev or deploy-test."
     status: pending
   - id: mv3-manifest
     content: "MV3 manifest locked to host_permissions + content_scripts matches https://app.suno.tech/* only. Increment-001 permissions array is empty — no sidePanel, cookies, storage, tabs, scripting, webRequest, identity, debugger, clipboard, nativeMessaging, or <all_urls>. Chrome sidePanel is a later optional path, not declared now."
@@ -39,6 +39,7 @@ isProject: false
 | Login URL | `https://app.suno.tech/login` |
 | Hosts | **Never invent** other Suno hosts. Not `prod.suno.tech` (Partner API). Not `*.suno.tech`. Not a staging guess. |
 | Visible sidecar | **In-tab floating panel** injected by the content script on `app.suno.tech`, next to the EHR UI. Not Chrome’s `sidePanel` / extension pane as the primary spike UI. |
+| App path | **`apps/sidecar/`** (folder name `sidecar`). Mark lock. Overrides the old `extensions/suno-sidecar` proposal. |
 
 **Bob craft-passed @ `7358c61e` with send-backs.** The block below is **Done-when / builder law**, not advice. An implementation PR that treats any row as optional is not done.
 
@@ -51,9 +52,11 @@ isProject: false
 | B3 | **Page class until live pass.** Arbitrary in-origin paths classify as `unknown`. Hypothesis URL fixtures are **named and unconfirmed** (they exist to name the guess; they assert `unknown`, not `patient_detail` / `visit_detail`). **No scheduler URL test** until the live pass. Locked exception: `https://app.suno.tech/login` → `login`. | A candidate `/patients/...` fixture named `unconfirmed` expects `unknown`. No test file mentions a guessed scheduler path. After the live pass, confirmed fixtures may assert the real class. |
 | B4 | **SPA nav.** Content script **owns** observation (`navigation` / `popstate` / equivalent). `classifyPage` / `classifyOrigin` stay **pure URL-in**. | A test (jsdom + stubbed pathname change, or a small observer helper fed a new URL string) shows the panel fields update and **host count stays 1**. Classify is not called with a Document. |
 | B5 | **Loading and error states.** Panel has explicit `loading` and `error` renders. Banner stays present on both. | Tests mount those states and assert SPIKE / not-for-PHI-sharing banner text is still in the shadow. |
-| B6 | **Local Vitest is the gate.** No ci-pr job. Implementation PR **MUST paste** the `pnpm test` output from `extensions/suno-sidecar`. Red local = **not done**. | Missing paste, or a red paste, fails Done-when. |
+| B6 | **Local Vitest paste.** Implementation PR **MUST paste** the `pnpm test` output from `apps/sidecar` (or `pnpm --filter @quiver/sidecar test`). Red local = **not done**. ci-pr turbo will also run this `test` script because the package is under `apps/*` — both must be green. | Missing paste, or a red paste, fails Done-when. Red ci-pr `test` on `@quiver/sidecar` fails Done-when. |
 
-**Already accepted (do not reopen):** path `extensions/suno-sidecar`; empty `permissions` + static `content_scripts` match; no bundler by default; no ADR; no MAIN world; no raw ehr id in the panel.
+**Already accepted (do not reopen):** empty `permissions` + static `content_scripts` match; no bundler by default; no ADR; no MAIN world; no raw ehr id in the panel.
+
+**Obsolete:** any “graduate later into `apps/`” language. Mark already put it at `apps/sidecar`.
 
 **Increment-001 is a local observer.** It classifies the page the clinician already has open and shows that classification in a **visible in-tab** debug sidecar. It is not a Quiver client.
 
@@ -82,6 +85,7 @@ The last arrow is a host node the content script attaches **beside** Suno chrome
 
 ### In scope
 
+- New app at **`apps/sidecar/`** (`@quiver/sidecar`). Workspace/turbo member. `lint` / `typecheck` / `build` / `test` pass on ci-pr without breaking api/web/care/apex.
 - Chromium Manifest V3 extension, **Chrome first**, Edge notes in the README.
 - Detect that the active tab origin is exactly `https://app.suno.tech`.
 - Classify **signed-in vs signed-out** without stealing cookies, passwords, or MFA.
@@ -100,43 +104,58 @@ The last arrow is a host node the content script attaches **beside** Suno chrome
 | Chrome `sidePanel` / extension pane as the spike UI | Mark locked a **visible in-tab** sidecar. `sidePanel` is an optional later path only. Do not declare the permission in Increment-001. |
 | Quiver PHI calls | No `fetch` to Quiver. No CDR, Bullseye, clinical-review, or harvest routes. |
 | Chrome Web Store / Edge Add-ons | Corporate unpacked only. |
-| `apps/api`, `apps/web`, `apps/care`, `apps/apex`, `apps/ztheme`, `packages/*` | Do not edit existing ci-pr apps or shared packages. |
-| `pnpm-workspace.yaml`, root `package.json` scripts, `turbo.json`, `.github/workflows/*` | Keep turbo and deploy-test on the current five apps. |
+| `apps/api`, `apps/web`, `apps/care`, `apps/apex`, `apps/ztheme`, `packages/*` | Do not edit existing apps or shared packages. Sidecar is a **new** app only. |
+| Quiver OAuth / `api-client` / product overlay **because** the folder is under `apps/` | Living next to web/care does not make this a Quiver client. Increment-001 stays a local observer. |
+| Root `pnpm dev` concurrently list, `deploy-test.yml` | Sidecar is not a CloudFront/ECS surface. Do not start it with `pnpm dev`. Do not deploy it. |
 | Suno Partner API (`https://prod.suno.tech`) | Different host. Already used server-side by CDR harvest. The extension must not call it. |
 | `chrome.cookies`, `webRequest`, `debugger`, `identity`, `clipboardRead` / `clipboardWrite`, `nativeMessaging`, `<all_urls>` | Attack-surface hard no. |
 | `chrome.storage` of page contents, patient names, DOB, notes, or raw HTML | No persistence of PHI. Panel state is ephemeral. |
 | Reading `document.cookie`, password inputs, OTP/MFA inputs | Session class comes from URL + visible app chrome, not credentials. |
 | Invented Suno hosts or scheduler paths | Discover on a live session or leave `unknown`. |
-| Operator-docs / `pnpm updocs` | `.cursor/plans` and `extensions/` are repo-only. Do not link them from a manifest page. |
+| Operator-docs / `pnpm updocs` | `.cursor/plans` and this spike README are repo-only. Do not link them from a manifest page. |
 | ADR in `docs/adr/` | Spike. Write an ADR when a later increment becomes a Quiver client, persists anything, or adopts `sidePanel`. R0.5 is recorded in the decision ledger below. |
 
 ---
 
 ## 2. Where the code lives
 
-**Proposed path: `extensions/suno-sidecar/`**
+**Locked path: `apps/sidecar/`** (folder name `sidecar`). Package name `@quiver/sidecar`.
 
-Not `apps/suno-sidecar`.
+Mark overrode the `extensions/suno-sidecar` proposal. There is no graduation step. The spike **is** a new app.
 
-[`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) globs `apps/*` and `packages/*`. [`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs `pnpm lint`, `pnpm typecheck`, `pnpm build`, and `pnpm test` via turbo across that workspace. [`deploy-test.yml`](../../.github/workflows/deploy-test.yml) builds API + web + Care/Apex on push to `master`. [`eslint.config.mjs`](../../eslint.config.mjs) scopes React rules to `apps/web`, `apps/ztheme`, and `packages/core-ui` only.
+[`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) already globs `apps/*`. This folder **will** be a workspace package. [`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs `pnpm lint`, `pnpm typecheck`, `pnpm build`, and `pnpm test` via turbo across that workspace. [`deploy-test.yml`](../../.github/workflows/deploy-test.yml) builds API + web + Care/Apex on push to `master` — **do not add sidecar there**. [`eslint.config.mjs`](../../eslint.config.mjs) scopes React rules to `apps/web`, `apps/ztheme`, and `packages/core-ui` only — **do not add `apps/sidecar` to that React list** (vanilla TS/DOM).
 
-`apps/suno-sidecar` would become a workspace package the moment it has a `package.json`. That is the architecture home for a **future** Quiver-client extension ([system-architecture.md](../../planning/context/system-architecture.md) § Multiple front ends: “room for more apps later, e.g. extension build targets”). Increment-001 is not that client. Putting a spike there either (a) adds turbo tasks that can fail `ci-pr` for reasons unrelated to API/web, or (b) adds dependencies that mutate the root lockfile.
+Living under `apps/` does **not** make this a Quiver client. Do not add `@quiver/api-client`, `@quiver/types`, `@quiver/core-ui`, Cognito, or an overlay because neighbors have them.
 
-`extensions/suno-sidecar` is therefore the Increment-001 home:
+### ci-pr must stay green (hard)
 
-- Not matched by `apps/*`. Turbo does not see it. Existing ci-pr apps stay the ci-pr apps.
-- Do **not** add `extensions/*` to `pnpm-workspace.yaml` in this increment.
-- Own `package.json` (`private`, local `vitest` / `typescript` scripts). Install and test from that directory. Do not add it to root `pnpm dev`.
-- TypeScript, to match the repo language. Keep the surface small enough that root `lint-staged` (`eslint --fix` on staged `*.ts`) does not need a new shared package. If a file is staged as `.ts`, it must satisfy the root ESLint `baseConfig` already applied repo-wide.
-- **Graduation (later increment, not this one):** when the sidecar becomes a Quiver API client, move or re-home it as `apps/suno-sidecar`, add lint / typecheck / build / test scripts that pass, join the workspace, and reuse `@quiver/types` + `@quiver/api-client`. Record that move in an ADR. Adopting `chrome.sidePanel` as a second surface is the same later bucket.
+`apps/sidecar/package.json` **MUST** declare these scripts, and each **MUST** pass when turbo runs it. Missing scripts are not a filter: care/apex omit `test` and turbo skips them, but Mark requires Increment-001 to participate. Prefer **passing scripts** over editing `ci-pr.yml`.
 
-Proposed tree (implementation follow-up only; **do not create these files in the plan PR**):
+| Script | Required command shape | Pass condition |
+| --- | --- | --- |
+| `lint` | `eslint .` | Clean under the repo `baseConfig`. No React eslint block. |
+| `typecheck` | `tsc --noEmit` | Clean. `turbo.json` `typecheck` depends on `^build`; sidecar has **no** workspace product deps, so `^build` is a no-op. |
+| `build` | `tsc` emit (no Vite / no bundler by default) | Writes `dist/**` so turbo’s `build.outputs` match. Manifest in the implementation points at the emitted JS Chrome can load unpacked. |
+| `test` | `vitest run` | B1–B5 tests green. This is also what B6 pastes. |
+
+Do **not** break `@quiver/api`, `@quiver/web`, `@quiver/care`, `@quiver/apex`:
+
+- Do not change their `package.json`, sources, or scripts.
+- Do not add sidecar to the root `package.json` `dev` concurrently list (`api,web,care,apex,ztheme`).
+- Do not change `pnpm-workspace.yaml` (the glob already matches).
+- Do not change `turbo.json` or `.github/workflows/ci-pr.yml` unless a script truly cannot pass — then a **documented** turbo `--filter` that excludes sidecar must be written in the implementation PR and must not fail the job. Default is: no workflow edit.
+- Do not change `deploy-test.yml`.
+- New devDependencies only: `typescript`, `eslint`, `vitest`, `jsdom` (if needed), `@quiver/eslint-config`, `@quiver/tsconfig` — **same versions** as `apps/web` / the workspace. Update `pnpm-lock.yaml` so `pnpm install --frozen-lockfile` still passes. No new product libraries.
+
+If a staged `.ts` file hits root `lint-staged`, it must satisfy `baseConfig`.
+
+### Proposed tree (implementation follow-up only; **do not create these files in the plan PR**)
 
 ```text
-extensions/suno-sidecar/
+apps/sidecar/
   README.md                 # unpacked install, Edge notes, permission table
+  package.json              # @quiver/sidecar; lint/typecheck/build/test
   manifest.json             # MV3, origin-locked; no sidePanel
-  package.json              # private; not a workspace member
   tsconfig.json
   vitest.config.ts
   src/
@@ -261,11 +280,11 @@ The panel consumes `{ originOk, session, page, identity }` **in-process** from t
 
 ## 5. Corporate README (implementation follow-up)
 
-`extensions/suno-sidecar/README.md` is the install surface. It is not operator-docs.
+`apps/sidecar/README.md` is the install surface. It is not operator-docs.
 
 Must include:
 
-1. **Chrome unpacked (primary).** `chrome://extensions` → Developer mode → Load unpacked → select `extensions/suno-sidecar` (or its build output if a bundler is required). Open `https://app.suno.tech/login`. Expect an **in-tab** floating panel with the SPIKE / not-for-PHI-sharing banner + `signed_out` + `login`, next to the login UI, not covering the password field.
+1. **Chrome unpacked (primary).** `chrome://extensions` → Developer mode → Load unpacked → select `apps/sidecar` (or its `dist/` emit if that is what the manifest loads). Open `https://app.suno.tech/login`. Expect an **in-tab** floating panel with the SPIKE / not-for-PHI-sharing banner + `signed_out` + `login`, next to the login UI, not covering the password field.
 2. **Signed-in check.** After a real clinician login, expect the same in-tab panel showing `signed_in` and a page class. Identity may be `not_observed`.
 3. **Edge notes.** Same MV3 package. `edge://extensions` → Developer mode → Load unpacked. The spike UI is the in-tab panel, so Edge’s sidebar / `chrome.sidePanel` support does not gate Increment-001. If a managed browser strips content scripts on that origin, say so after a real check.
 4. **Managed Chrome / Edge.** Unpacked extensions are often blocked by enterprise policy. Point IT at an allowlist / forcelist for this extension id once packed for internal distribution. Do not invent GPO XML in this increment. No Web Store listing.
@@ -336,8 +355,9 @@ The content script is the only adapter: observe SPA nav (B4), query the live DOM
    - **B5:** `loading` and `error` mounts still contain the SPIKE / not-for-PHI-sharing banner
 6. No test reads `_sandbox/` or `_localdata/` ([R9.9](../../docs/dev/engineering-standards.md)).
 7. README contains the permission table and names `sidePanel` as a later path only.
-8. `git grep` over `extensions/suno-sidecar` finds no `api-client`, no Cognito, no `chrome.cookies`, no `chrome.sidePanel`, no `prod.suno.tech`, no `<all_urls>`.
-9. **B6:** Implementation PR **pastes** the full local `pnpm test` output from `extensions/suno-sidecar`. Red local = not done. Missing paste = not done. No ci-pr job; do not change `ci-pr.yml`. Wiring turbo is a graduation step.
+8. `git grep` over `apps/sidecar` finds no `api-client`, no `@quiver/types` product import, no Cognito, no `chrome.cookies`, no `chrome.sidePanel`, no `prod.suno.tech`, no `<all_urls>`.
+9. **B6:** Implementation PR **pastes** the full local `pnpm test` / `pnpm --filter @quiver/sidecar test` output. Red local = not done. Missing paste = not done.
+10. **ci-pr:** `pnpm lint`, `pnpm typecheck`, `pnpm build`, and `pnpm test` are green with `@quiver/sidecar` in the workspace. api/web/care/apex still pass. No `ci-pr.yml` edit unless a documented turbo filter is the only way (default: no filter). `deploy-test.yml` and root `pnpm dev` unchanged.
 
 ---
 
@@ -397,17 +417,17 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 12. **Shadow DOM vs plain div.** **B2:** all CSS inside **open** shadow. Not optional. Revisit only if a live pass shows the corporate browser breaking open shadow — then stop and ask Bob/Blackhat; do not dump CSS onto the page.
 13. **Background service worker.** Default **none** in Increment-001. Revisit if a later `sidePanel` path needs a hub.
 14. **Bundler.** **Accepted: no bundler by default.** Add a local Vite/esbuild only if Chrome refuses the TS/module shape. Do not add that toolchain to the root workspace in this increment.
-15. **ADR now vs later.** **Accepted: no ADR** in Increment-001. Revisit when the sidecar calls Quiver, persists state, moves to `apps/`, or adopts `sidePanel`.
+15. **ADR now vs later.** **Accepted: no ADR** in Increment-001. Path is already `apps/sidecar`. Revisit when the sidecar calls Quiver, persists state, or adopts `sidePanel`.
 
 ---
 
 ## 9. Implementation order (after Bob + Blackhat, not this PR)
 
-1. Create `extensions/suno-sidecar` with manifest (empty `permissions`, static match, no `sidePanel`) + `mountSpikePanel` (B2) + README permission table. Load unpacked. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
+1. Create `apps/sidecar` (`@quiver/sidecar`) with `lint` / `typecheck` / `build` / `test` scripts, lockfile update, manifest (empty `permissions`, static match, no `sidePanel`) + `mountSpikePanel` (B2) + README. Confirm root `pnpm lint`, `typecheck`, `build`, `test` still pass. Load unpacked from that app. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
 2. Land `classifyOrigin` / `classifySession` / `classifyPage` / `extractIdentity` with the **B1** type contracts. Login URL + negative-origin tests. Unconfirmed patient/visit fixtures assert `unknown` (B3). No scheduler URL test. No live fingerprints wired into classify.
 3. Live pass on a real signed-in session. Write redacted notes into the implementation PR (selectors, paths, dock rectangle). Only then flip confirmed fixtures off `unknown`. Add scheduler only if seen.
-4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. No `fetch`. No `chrome.sidePanel`. No MAIN world.
-5. **B6:** run `pnpm test` inside `extensions/suno-sidecar`. Paste the output on the implementation PR. Red = not done. Do not change `ci-pr.yml`.
+4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. No `fetch`. No `chrome.sidePanel`. No MAIN world. No `api-client`.
+5. **B6:** run `pnpm --filter @quiver/sidecar test`. Paste the output on the implementation PR. Red = not done. ci-pr turbo must also be green.
 6. Stop. Later increments (product overlay, Quiver OAuth, PHI reconcile, optional `sidePanel` surface) are other plans.
 
 ---
@@ -416,8 +436,8 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 
 | Reviewer | Reads | Blocks build if |
 | --- | --- | --- |
-| Bob (craft) | Craft-passed @ `7358c61e` **with send-backs B1–B6**. Re-read those rows as Done-when, not notes. | Any send-back treated as optional; classify takes `Element`/`Document`/`chrome`; `mountSpikePanel` uses `.focus()`, page CSS, or a second host; in-origin hypothesis paths classify as anything but `unknown` before the live pass; scheduler URL test invented; loading/error omit the banner; implementation PR missing or red `pnpm test` paste |
+| Bob (craft) | Craft-passed @ `7358c61e` **with send-backs B1–B6**. Re-read those rows as Done-when, not notes. Path is now `apps/sidecar` (Mark); B6 paste is from that package. | Any send-back treated as optional; classify takes `Element`/`Document`/`chrome`; `mountSpikePanel` uses `.focus()`, page CSS, or a second host; in-origin hypothesis paths classify as anything but `unknown` before the live pass; scheduler URL test invented; loading/error omit the banner; implementation PR missing or red `pnpm test` paste |
 | Blackhat (permissions / PHI) | Permission table (no `sidePanel`), isolated-vs-MAIN, cookie ban, host-node rules, ehr-id display default, no persistence, banner = not-for-PHI-sharing | Any extra permission, any host beyond `app.suno.tech`, any path that stores or exfiltrates PHI, panel covering password/MFA |
-| Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock | Spike UI implemented as Chrome `sidePanel` instead of the in-tab panel |
+| Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock; **path `apps/sidecar`** | Spike UI implemented as Chrome `sidePanel`; code placed under `extensions/`; ci-pr broken on api/web/care/apex |
 
 This PR is plan-only. No extension source. No merge to `master` by the agent.
