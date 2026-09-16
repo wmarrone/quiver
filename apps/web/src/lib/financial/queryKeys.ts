@@ -20,6 +20,7 @@ export function financialMonthToDateQueryKey(args: {
     args.scope?.locationId ?? null,
     args.scope?.operatingUnitSlug ?? null,
     args.scope?.tagSlug ?? null,
+    args.scope?.practiceSlug ?? null,
   ] as const
 }
 
@@ -38,6 +39,7 @@ export function financialForecastQueryKey(args: {
     args.scope?.locationId ?? null,
     args.scope?.operatingUnitSlug ?? null,
     args.scope?.tagSlug ?? null,
+    args.scope?.practiceSlug ?? null,
   ] as const
 }
 
@@ -62,6 +64,7 @@ export function financialWorklistQueryKey(args: {
     args.scope?.locationId ?? null,
     args.scope?.operatingUnitSlug ?? null,
     args.scope?.tagSlug ?? null,
+    args.scope?.practiceSlug ?? null,
   ] as const
 }
 
@@ -86,6 +89,7 @@ export function financialLedgerQueryKey(args: {
     args.scope?.locationId ?? null,
     args.scope?.operatingUnitSlug ?? null,
     args.scope?.tagSlug ?? null,
+    args.scope?.practiceSlug ?? null,
   ] as const
 }
 
@@ -108,5 +112,6 @@ export function financialOpportunityVisitsQueryKey(args: {
     args.scope?.locationId ?? null,
     args.scope?.operatingUnitSlug ?? null,
     args.scope?.tagSlug ?? null,
+    args.scope?.practiceSlug ?? null,
   ] as const
 }

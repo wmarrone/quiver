@@ -33,6 +33,8 @@ export type FinancialDashboardScopeQuery = {
   locationId?: number
   operatingUnitSlug?: string
   tagSlug?: string
+  /** Portfolio hat only. Opaque practice org slug in that rollup. */
+  practiceSlug?: string
 }
 
 export type FinancialLocationMoneyRow = {
@@ -189,7 +191,8 @@ export type FinancialLedgerChildKind = (typeof FINANCIAL_LEDGER_CHILD_KINDS)[num
 export type FinancialLedgerQuery = FinancialDashboardScopeQuery & {
   kind: FinancialLedgerKind
   page?: number
-  limit?: number
+  /** Page size, or `all` for the full month set in one page. */
+  limit?: number | 'all'
 }
 
 export type FinancialLedgerChild = {

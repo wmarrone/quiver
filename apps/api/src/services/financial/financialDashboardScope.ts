@@ -17,12 +17,12 @@ import { expandOperatingUnitToLocationIds } from '../operational/expandOperating
 import type { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 
 export type FinancialResolvedScope =
-  | { ok: true; locationIds?: number[] }
+  | { ok: true; locationIds?: number[]; focusOrgId?: number }
   | { ok: false }
 
 /**
- * Same mutually exclusive location / operating-unit / tag params as VCP planner
- * actuals, including the business-surface prune of nonclinical unit grants.
+ * Same mutually exclusive location / operating-unit / tag / practice params as
+ * VCP planner actuals, including the business-surface prune of nonclinical unit grants.
  */
 export async function resolveFinancialDashboardScope(args: {
   req: Request
@@ -58,27 +58,62 @@ export async function resolveFinancialDashboardScope(args: {
     typeof req.query.tagSlug === 'string' && req.query.tagSlug.length > 0
       ? req.query.tagSlug
       : undefined
+  const practiceSlug =
+    typeof req.query.practiceSlug === 'string' && req.query.practiceSlug.length > 0
+      ? req.query.practiceSlug
+      : undefined
 
   const scopeCount =
     (locationId != null ? 1 : 0) +
     (operatingUnitSlug != null ? 1 : 0) +
-    (tagSlug != null ? 1 : 0)
+    (tagSlug != null ? 1 : 0) +
+    (practiceSlug != null ? 1 : 0)
   if (scopeCount > 1) {
     sendProblem(
       res,
       400,
       PROBLEM_TYPES.badRequest,
       'Invalid scope',
-      'Specify at most one of locationId, operatingUnitSlug, or tagSlug',
+      'Specify at most one of locationId, operatingUnitSlug, tagSlug, or practiceSlug',
     )
     return { ok: false }
   }
 
   let locationIds: number[] | undefined
-  let scopeKind: 'location' | 'operating_unit' | 'tag' | undefined
+  let focusOrgId: number | undefined
+  let scopeKind: 'location' | 'operating_unit' | 'tag' | 'practice' | undefined
   let scopeSlug: string | undefined
 
-  if (locationId != null) {
+  if (practiceSlug != null) {
+    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId)
+    if (rollup.orgIds.length === 0) {
+      sendProblem(
+        res,
+        404,
+        PROBLEM_TYPES.notFound,
+        'Practice not found',
+        'practiceSlug is not part of this practice rollup',
+      )
+      return { ok: false }
+    }
+    const practice = await dataSource.getRepository(Org).findOne({
+      where: { slug: practiceSlug, id: In(rollup.orgIds), deactivatedAt: IsNull() },
+      select: ['id', 'slug'],
+    })
+    if (practice == null) {
+      sendProblem(
+        res,
+        404,
+        PROBLEM_TYPES.notFound,
+        'Practice not found',
+        'practiceSlug is not part of this practice rollup',
+      )
+      return { ok: false }
+    }
+    focusOrgId = practice.id
+    scopeKind = 'practice'
+    scopeSlug = practiceSlug
+  } else if (locationId != null) {
     locationIds = [locationId]
     scopeKind = 'location'
   } else if (operatingUnitSlug != null || tagSlug != null) {
@@ -203,7 +238,17 @@ export async function resolveFinancialDashboardScope(args: {
 
   const granted = inScopeLocationIds(nonclinicalScope)
   if (granted != null) {
-    if (locationIds == null) {
+    if (scopeKind === 'practice' && focusOrgId != null) {
+      const practiceLocs = await dataSource.getRepository(Location).find({
+        where: { orgId: focusOrgId, deactivatedAt: IsNull() },
+        select: ['id'],
+      })
+      locationIds = practiceLocs.map((l) => l.id).filter((id) => granted.includes(id))
+      if (locationIds.length === 0) {
+        sendOutOfUnitScopeNotFound(res, 'Practice not found')
+        return { ok: false }
+      }
+    } else if (locationIds == null) {
       locationIds = granted
     } else if (scopeKind === 'location') {
       const requested = locationIds[0]
@@ -233,5 +278,5 @@ export async function resolveFinancialDashboardScope(args: {
     }
   }
 
-  return { ok: true, locationIds }
+  return { ok: true, locationIds, focusOrgId }
 }

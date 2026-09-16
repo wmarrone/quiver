@@ -20,12 +20,23 @@ import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useFinancialLedger } from '@/hooks/useFinancialDashboard'
+import { useOrgContext } from '@/hooks/useOrgContext'
 import { useSessionQuery } from '@/hooks/useSession'
 import { canAccessFeature } from '@/lib/featureAccess'
 import { formatDate, formatUsdFromCents } from '@/lib/format'
+import { downloadLedgerCsv } from '@/lib/financial/ledgerCsv'
+import {
+  financialDashboardScopeFromSearch,
+  parseFinancialPracticeSlug,
+  mergeFinancialListSearch,
+  withFinancialPracticeSlug,
+} from '@/lib/financial/practiceScope'
+import { useApiClient } from '@/providers/ApiClientProvider'
 
-const PAGE_SIZE_OPTIONS = [25, 50, 100] as const
+const ALL_PAGE_SIZE = -1
+const PAGE_SIZE_OPTIONS = [25, 50, 100, ALL_PAGE_SIZE] as const
 const DEFAULT_PAGE_SIZE = 25
+const PAGE_SIZE_LABELS: Record<number, string> = { [ALL_PAGE_SIZE]: 'All' }
 
 const TITLES: Record<FinancialLedgerKind, string> = {
   invoiced: 'Invoiced invoices',
@@ -56,6 +67,7 @@ function parsePage(raw: string | null): number {
 }
 
 function parsePageSize(raw: string | null): number {
+  if (raw?.trim().toLowerCase() === 'all') return ALL_PAGE_SIZE
   const parsed = Number.parseInt(raw ?? '', 10)
   return (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed) ? parsed : DEFAULT_PAGE_SIZE
 }
@@ -75,12 +87,55 @@ export function InvoiceLedgerPage({ view }: { view: FinancialDashboardView }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePage(searchParams.get('page'))
   const pageSize = parsePageSize(searchParams.get('limit'))
-  const ledger = useFinancialLedger(view, metric ?? 'invoiced', page, pageSize, metric != null)
+  const practiceSlug =
+    view === 'portfolio' ? parseFinancialPracticeSlug(searchParams.get('practiceSlug')) : undefined
+  const scope = view === 'portfolio' ? financialDashboardScopeFromSearch(searchParams) : undefined
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const ledger = useFinancialLedger(
+    view,
+    metric ?? 'invoiced',
+    page,
+    pageSize,
+    metric != null,
+    scope,
+  )
+  const [csvBusy, setCsvBusy] = useState(false)
+  const [csvError, setCsvError] = useState(false)
+
+  async function downloadCsv() {
+    if (metric == null || ledger.data == null || ledger.data.total === 0) return
+    setCsvBusy(true)
+    setCsvError(false)
+    try {
+      const haveAll = ledger.data.items.length === ledger.data.total
+      const rows = haveAll
+        ? ledger.data.items
+        : (
+            await client.financialDashboard.getLedger(
+              view,
+              { ...scope, kind: metric, page: 1, limit: 'all' },
+              xOrgContext,
+            )
+          ).items
+      downloadLedgerCsv(metric, rows, practiceSlug)
+    } catch {
+      setCsvError(true)
+    } finally {
+      setCsvBusy(false)
+    }
+  }
 
   function writePaging(next: { page: number; pageSize: number }) {
-    const params: Record<string, string> = { page: String(next.page) }
-    if (next.pageSize !== DEFAULT_PAGE_SIZE) params.limit = String(next.pageSize)
-    setSearchParams(params, { replace: true })
+    setSearchParams(
+      mergeFinancialListSearch({
+        page: next.page,
+        pageSize: next.pageSize,
+        defaultPageSize: DEFAULT_PAGE_SIZE,
+        practiceSlug,
+      }),
+      { replace: true },
+    )
   }
 
   if (sessionLoading || principal == null) {
@@ -97,7 +152,10 @@ export function InvoiceLedgerPage({ view }: { view: FinancialDashboardView }) {
       <div className="space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">Invoice ledger</h1>
         <p className="text-muted-foreground text-sm">Unknown metric.</p>
-        <Link to={`/financial/${view}`} className="text-sm underline underline-offset-2">
+        <Link
+          to={withFinancialPracticeSlug(`/financial/${view}`, practiceSlug)}
+          className="text-sm underline underline-offset-2"
+        >
           Back to dashboard
         </Link>
       </div>
@@ -108,7 +166,10 @@ export function InvoiceLedgerPage({ view }: { view: FinancialDashboardView }) {
     <div className="space-y-6">
       <div className="space-y-1">
         <p className="text-muted-foreground text-sm">
-          <Link to={`/financial/${view}`} className="underline underline-offset-2">
+          <Link
+            to={withFinancialPracticeSlug(`/financial/${view}`, practiceSlug)}
+            className="underline underline-offset-2"
+          >
             Financial dashboard
           </Link>
         </p>
@@ -123,6 +184,12 @@ export function InvoiceLedgerPage({ view }: { view: FinancialDashboardView }) {
           <AlertDescription>Refresh the page. If this keeps happening, check CDR freshness.</AlertDescription>
         </Alert>
       ) : null}
+      {csvError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Could not download CSV</AlertTitle>
+          <AlertDescription>Try again. If this keeps happening, check CDR freshness.</AlertDescription>
+        </Alert>
+      ) : null}
       {ledger.isLoading && ledger.data == null ? <Skeleton className="h-48 w-full" /> : null}
       {ledger.data != null ? (
         <LedgerTable
@@ -130,6 +197,8 @@ export function InvoiceLedgerPage({ view }: { view: FinancialDashboardView }) {
           page={page}
           pageSize={pageSize}
           onPagingChange={writePaging}
+          onDownloadCsv={downloadCsv}
+          csvBusy={csvBusy}
           isLoading={ledger.isLoading}
           isFetching={ledger.isFetching}
         />
@@ -143,6 +212,8 @@ function LedgerTable({
   page,
   pageSize,
   onPagingChange,
+  onDownloadCsv,
+  csvBusy,
   isLoading,
   isFetching,
 }: {
@@ -150,6 +221,8 @@ function LedgerTable({
   page: number
   pageSize: number
   onPagingChange: (next: { page: number; pageSize: number }) => void
+  onDownloadCsv: () => void
+  csvBusy: boolean
   isLoading: boolean
   isFetching: boolean
 }) {
@@ -160,9 +233,14 @@ function LedgerTable({
     () => ledgerColumns(ledger.kind, canOpenClinical, expanded, setExpanded),
     [ledger.kind, canOpenClinical, expanded],
   )
-  const pagination: PaginationState = { pageIndex: page - 1, pageSize }
+  const pagination: PaginationState = {
+    pageIndex: pageSize === ALL_PAGE_SIZE ? 0 : page - 1,
+    pageSize,
+  }
   const pageCount =
-    ledger.pageSize > 0 ? Math.max(1, Math.ceil(ledger.total / ledger.pageSize)) : 1
+    pageSize === ALL_PAGE_SIZE || pageSize < 1
+      ? 1
+      : Math.max(1, Math.ceil(ledger.total / pageSize))
 
   if (!isLoading && ledger.items.length === 0) {
     return <p className="text-muted-foreground text-sm">{EMPTY_LEDGER[ledger.kind]}</p>
@@ -175,6 +253,16 @@ function LedgerTable({
       getRowId={(row) => row.slug}
       accessibleName={TITLES[ledger.kind]}
       searchPlaceholder="Filter patient or location…"
+      toolbarEnd={
+        <Button
+          type="button"
+          variant="outline"
+          disabled={csvBusy || ledger.total === 0}
+          onClick={onDownloadCsv}
+        >
+          {csvBusy ? 'Downloading…' : 'Download CSV'}
+        </Button>
+      }
       isLoading={isLoading}
       isFetching={isFetching}
       emptyState={<div className="text-muted-foreground text-center text-sm">No matching rows.</div>}
@@ -183,10 +271,15 @@ function LedgerTable({
       rowCount={ledger.total}
       pageSize={pageSize}
       pageSizeOptions={[...PAGE_SIZE_OPTIONS]}
+      pageSizeLabels={PAGE_SIZE_LABELS}
       pagination={pagination}
       onPaginationChange={(updater) => {
         const next = typeof updater === 'function' ? updater(pagination) : updater
-        onPagingChange({ page: next.pageIndex + 1, pageSize: next.pageSize })
+        const nextSize = next.pageSize
+        onPagingChange({
+          page: nextSize === ALL_PAGE_SIZE ? 1 : next.pageIndex + 1,
+          pageSize: nextSize,
+        })
       }}
     />
   )

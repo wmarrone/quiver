@@ -10,14 +10,14 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const { mockSessionQuery, mockActiveOrgName, mockOrgContext, mockFeatureAccess } = vi.hoisted(
-  () => ({
+const { mockSessionQuery, mockActiveOrgName, mockOrgContext, mockFeatureAccess, mockDownloadCsv } =
+  vi.hoisted(() => ({
     mockSessionQuery: vi.fn(),
     mockActiveOrgName: vi.fn(),
     mockOrgContext: vi.fn(() => ({ xOrgContext: undefined })),
     mockFeatureAccess: vi.fn(),
-  }),
-)
+    mockDownloadCsv: vi.fn(),
+  }))
 
 vi.mock('@/hooks/useSession', () => ({
   useSessionQuery: () => mockSessionQuery(),
@@ -34,6 +34,10 @@ vi.mock('@/hooks/useOrgContext', () => ({
 
 vi.mock('@/hooks/useFeatureAccess', () => ({
   useFeatureAccessQuery: () => mockFeatureAccess(),
+}))
+
+vi.mock('@/lib/financial/ledgerCsv', () => ({
+  downloadLedgerCsv: (...args: unknown[]) => mockDownloadCsv(...args),
 }))
 
 let ledgerHits = 0
@@ -91,6 +95,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   ledgerHits = 0
+  mockDownloadCsv.mockReset()
 })
 afterAll(() => server.close())
 
@@ -161,6 +166,7 @@ describe('invoice ledger page', () => {
     expect(screen.getByText(/Receiver 4.0/)).toBeInTheDocument()
     expect(screen.queryByText(/^line:/i)).not.toBeInTheDocument()
     expect(ledgerHits).toBe(1)
+    expect(screen.getByRole('button', { name: /download csv/i })).toBeInTheDocument()
   })
 
   it('loads the billing-queue ledger via kind=billing-queue, not CDR invoices', async () => {
@@ -245,5 +251,167 @@ describe('invoice ledger page', () => {
     )
     expect(screen.queryByText('inv-q')).not.toBeInTheDocument()
     expect(ledgerHits).toBe(1)
+  })
+
+  it('requests limit=all when All is selected in rows per page', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockFeatureAccess.mockReturnValue({
+      data: { features: ['cdr.clinical-review.read'], decisions: {} },
+      isLoading: false,
+    })
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: {
+          id: 1,
+          slug: 'user-1',
+          email: 'a@b.com',
+          firstName: 'A',
+          lastName: 'B',
+          orgId: 10,
+          orgSlug: 'practice-org',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+          cognitoSub: null,
+          canAccessPhi: true,
+          homeUserId: 1,
+          homeOrgId: 10,
+          homeOrgType: 2,
+          homeIsAdmin: true,
+        },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    const limits: Array<string | null> = []
+    server.use(
+      http.get(`${testApiBase}/api/financial/practice/ledger`, ({ request }) => {
+        const url = new URL(request.url)
+        limits.push(url.searchParams.get('limit'))
+        return HttpResponse.json({
+          view: 'practice',
+          kind: 'invoiced',
+          items: [
+            {
+              slug: 'inv-1',
+              invoiceSlug: 'inv-1',
+              ehrId: 'SALE-1001',
+              patientSlug: 'pat-1',
+              patientDisplayName: 'Ada Lovelace',
+              locationSlug: 'main',
+              locationName: 'Main Clinic',
+              unattributed: false,
+              amountCents: '1000',
+              relatedPaymentCents: '0',
+              relatedAdjustmentCents: '0',
+              issuedAt: '2026-09-02T12:00:00.000Z',
+              metricAt: '2026-09-02T12:00:00.000Z',
+              sunoUrl: null,
+              children: [],
+            },
+          ],
+          page: 1,
+          pageSize: url.searchParams.get('limit') === 'all' ? 1 : 25,
+          total: 1,
+        })
+      }),
+    )
+
+    renderLedger()
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Rows per page'))
+    await userEvent.click(await screen.findByRole('option', { name: 'All' }))
+    await waitFor(() => {
+      expect(limits).toContain('all')
+    })
+  })
+
+  it('downloads the full matching set, not the current page', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockFeatureAccess.mockReturnValue({
+      data: { features: ['cdr.clinical-review.read'], decisions: {} },
+      isLoading: false,
+    })
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: {
+          id: 1,
+          slug: 'user-1',
+          email: 'a@b.com',
+          firstName: 'A',
+          lastName: 'B',
+          orgId: 10,
+          orgSlug: 'practice-org',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+          cognitoSub: null,
+          canAccessPhi: true,
+          homeUserId: 1,
+          homeOrgId: 10,
+          homeOrgType: 2,
+          homeIsAdmin: true,
+        },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    const limits: Array<string | null> = []
+    server.use(
+      http.get(`${testApiBase}/api/financial/practice/ledger`, ({ request }) => {
+        const url = new URL(request.url)
+        const limit = url.searchParams.get('limit')
+        limits.push(limit)
+        const first = {
+          slug: 'inv-1',
+          invoiceSlug: 'inv-1',
+          ehrId: 'SALE-1001',
+          patientSlug: 'pat-1',
+          patientDisplayName: 'Ada Lovelace',
+          locationSlug: 'main',
+          locationName: 'Main Clinic',
+          unattributed: false,
+          amountCents: '1000',
+          relatedPaymentCents: '0',
+          relatedAdjustmentCents: '0',
+          issuedAt: '2026-09-02T12:00:00.000Z',
+          metricAt: '2026-09-02T12:00:00.000Z',
+          sunoUrl: null,
+          children: [],
+        }
+        const second = {
+          ...first,
+          slug: 'inv-2',
+          invoiceSlug: 'inv-2',
+          ehrId: 'SALE-1002',
+          patientSlug: 'pat-2',
+          patientDisplayName: 'Grace Hopper',
+        }
+        return HttpResponse.json({
+          view: 'practice',
+          kind: 'invoiced',
+          items: limit === 'all' ? [first, second] : [first],
+          page: 1,
+          pageSize: limit === 'all' ? 2 : 25,
+          total: 2,
+        })
+      }),
+    )
+
+    renderLedger()
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument()
+    expect(screen.queryByText('Grace Hopper')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /download csv/i }))
+    await waitFor(() => {
+      expect(limits).toContain('all')
+      expect(mockDownloadCsv).toHaveBeenCalled()
+    })
+    const downloaded = mockDownloadCsv.mock.calls[0] as [string, Array<{ ehrId: string }>]
+    expect(downloaded[0]).toBe('invoiced')
+    expect(downloaded[1].map((r) => r.ehrId)).toEqual(['SALE-1001', 'SALE-1002'])
   })
 })

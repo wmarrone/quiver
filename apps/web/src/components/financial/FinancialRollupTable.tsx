@@ -14,7 +14,8 @@ import {
   TooltipTrigger,
 } from '@quiver/core-ui/components/ui/tooltip'
 import { Tree, TreeItem } from '@quiver/core-ui/components/ui/tree'
-import { Folder, FolderOpen, MapPin } from 'lucide-react'
+import { Filter, Folder, FolderOpen, MapPin } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { formatUsdFromCents } from '@/lib/format'
 import { netDeliveredCents } from '@/lib/financial/netDelivered'
 
@@ -105,10 +106,12 @@ function RollupTreeBranch({
   row,
   childrenByParent,
   expandedIds,
+  practiceViewHref,
 }: {
   row: FinancialRollupNode
   childrenByParent: Map<string, FinancialRollupNode[]>
   expandedIds: readonly string[]
+  practiceViewHref?: (slug: string) => string
 }) {
   const children = childrenByParent.get(row.id) ?? []
   const isLeaf = children.length === 0
@@ -124,12 +127,30 @@ function RollupTreeBranch({
       isLeaf={isLeaf}
       icon={rowIcon(row.kind, open)}
       label={
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium" title={row.name}>
-            {row.name}
-          </span>
-          {subtitle != null ? (
-            <span className="text-muted-foreground truncate text-xs font-normal">{subtitle}</span>
+        <div className="flex w-full min-w-0 items-center gap-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate font-medium" title={row.name}>
+              {row.name}
+            </span>
+            {subtitle != null ? (
+              <span className="text-muted-foreground truncate text-xs font-normal">{subtitle}</span>
+            ) : null}
+          </div>
+          {practiceViewHref != null && row.kind === 'practice' && row.slug != null ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Link
+                  to={practiceViewHref(row.slug)}
+                  aria-label={`View ${row.name}`}
+                  className="text-muted-foreground hover:text-foreground ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-sm"
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  <Filter className="size-3.5" aria-hidden />
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent>Filter to this practice</TooltipContent>
+            </Tooltip>
           ) : null}
         </div>
       }
@@ -146,13 +167,20 @@ function RollupTreeBranch({
           row={child}
           childrenByParent={childrenByParent}
           expandedIds={expandedIds}
+          practiceViewHref={practiceViewHref}
         />
       ))}
     </TreeItem>
   )
 }
 
-export function FinancialRollupTable({ nodes }: { nodes: readonly FinancialRollupNode[] }) {
+export function FinancialRollupTable({
+  nodes,
+  practiceViewHref,
+}: {
+  nodes: readonly FinancialRollupNode[]
+  practiceViewHref?: (slug: string) => string
+}) {
   const rows = useMemo(() => [...nodes], [nodes])
   const parentIds = useMemo(
     () =>
@@ -175,6 +203,7 @@ export function FinancialRollupTable({ nodes }: { nodes: readonly FinancialRollu
   }
 
   return (
+    <TooltipProvider>
     <div className="space-y-2">
       <p className="text-muted-foreground text-xs">{NET_DELIVERED_HELP}.</p>
       <Table role="treegrid" aria-label="Locations by practice and operating unit" className="min-w-max">
@@ -190,16 +219,14 @@ export function FinancialRollupTable({ nodes }: { nodes: readonly FinancialRollu
               Delivered
             </TableHead>
             <TableHead size="compact" align="right">
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="cursor-help border-b border-dotted border-current">
-                      Net delivered
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">{NET_DELIVERED_HELP}</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="cursor-help border-b border-dotted border-current">
+                    Net delivered
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs">{NET_DELIVERED_HELP}</TooltipContent>
+              </Tooltip>
             </TableHead>
             <TableHead size="compact" align="right">
               Unverified
@@ -225,10 +252,12 @@ export function FinancialRollupTable({ nodes }: { nodes: readonly FinancialRollu
               row={root}
               childrenByParent={childrenByParent}
               expandedIds={expandedIds}
+              practiceViewHref={practiceViewHref}
             />
           ))}
         </Tree>
       </Table>
     </div>
+    </TooltipProvider>
   )
 }

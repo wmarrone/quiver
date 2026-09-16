@@ -37,6 +37,7 @@ export type FinancialLedgerPage = {
   page: number
   pageSize: number
   order: ListSortOrder
+  all?: boolean
 }
 
 type NameRow = {
@@ -86,8 +87,8 @@ export function emptyLedgerResponse(
     view,
     kind: page.kind,
     items: [],
-    page: page.page,
-    pageSize: page.pageSize,
+    page: page.all === true ? 1 : page.page,
+    pageSize: page.all === true ? 0 : page.pageSize,
     total: 0,
   }
 }
@@ -102,10 +103,18 @@ function ledgerResponse(
     view,
     kind: page.kind,
     items,
-    page: page.page,
-    pageSize: page.pageSize,
+    page: page.all === true ? 1 : page.page,
+    pageSize: page.all === true ? total : page.pageSize,
     total,
   }
+}
+
+function applyLedgerPaging<T extends { skip: (n: number) => T; take: (n: number) => T }>(
+  qb: T,
+  page: FinancialLedgerPage,
+): T {
+  if (page.all === true) return qb
+  return qb.skip(offsetSkip(page.page, page.pageSize)).take(page.pageSize)
 }
 
 function invoiceActiveSql(): string {
@@ -156,7 +165,7 @@ export async function listInvoicedLedger(
       ?.cnt,
   )
 
-  const raw = await dataSource
+  const rawQb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
     .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
@@ -183,9 +192,7 @@ export async function listInvoicedLedger(
     .addGroupBy('patient.id')
     .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
     .addOrderBy('invoice.id', page.order)
-    .skip(offsetSkip(page.page, page.pageSize))
-    .take(page.pageSize)
-    .getRawMany<GroupRaw>()
+  const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
   const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
   const [childrenByInvoice, related] = await Promise.all([
@@ -226,7 +233,7 @@ export async function listBillingQueueLedger(
       ?.cnt,
   )
 
-  const raw = await dataSource
+  const rawQb = dataSource
     .getRepository(CdrInvoice)
     .createQueryBuilder('invoice')
     .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
@@ -251,9 +258,7 @@ export async function listBillingQueueLedger(
     .addGroupBy('patient.id')
     .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
     .addOrderBy('invoice.id', page.order)
-    .skip(offsetSkip(page.page, page.pageSize))
-    .take(page.pageSize)
-    .getRawMany<GroupRaw>()
+  const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
   const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
   const [childrenByInvoice, related] = await Promise.all([
@@ -311,7 +316,7 @@ export async function listDeliveredLedger(
       ?.cnt,
   )
 
-  const raw = await dataSource
+  const rawQb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
     .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
@@ -339,9 +344,7 @@ export async function listDeliveredLedger(
     .addGroupBy('patient.id')
     .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
     .addOrderBy('invoice.id', page.order)
-    .skip(offsetSkip(page.page, page.pageSize))
-    .take(page.pageSize)
-    .getRawMany<GroupRaw>()
+  const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
   const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
   const [childrenByInvoice, related] = await Promise.all([
@@ -386,7 +389,7 @@ export async function listCollectedLedger(
       ?.cnt,
   )
 
-  const raw = await dataSource
+  const rawQb = dataSource
     .getRepository(CdrPayment)
     .createQueryBuilder('payment')
     .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
@@ -418,9 +421,7 @@ export async function listCollectedLedger(
     .addGroupBy('invoice.slug')
     .orderBy(`COALESCE(SUM(${signed}), 0)`, page.order)
     .addOrderBy(groupSql, page.order)
-    .skip(offsetSkip(page.page, page.pageSize))
-    .take(page.pageSize)
-    .getRawMany<GroupRaw>()
+  const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
   const invoiceIds = raw
     .map((row) => (row.invoiceId != null ? String(row.invoiceId) : null))

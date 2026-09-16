@@ -133,6 +133,8 @@ const forecast = {
 
 let practiceWorklistHits = 0
 let portfolioWorklistHits = 0
+let lastPortfolioMonthToDateUrl: string | null = null
+let lastPortfolioForecastUrl: string | null = null
 
 const server = setupServer(
   http.get(`${testApiBase}/api/financial/practice/month-to-date`, () =>
@@ -152,12 +154,14 @@ const server = setupServer(
       total: 0,
     })
   }),
-  http.get(`${testApiBase}/api/financial/portfolio/month-to-date`, () =>
-    HttpResponse.json({ ...monthToDate, view: 'portfolio' }),
-  ),
-  http.get(`${testApiBase}/api/financial/portfolio/forecast`, () =>
-    HttpResponse.json({ ...forecast, view: 'portfolio' }),
-  ),
+  http.get(`${testApiBase}/api/financial/portfolio/month-to-date`, ({ request }) => {
+    lastPortfolioMonthToDateUrl = request.url
+    return HttpResponse.json({ ...monthToDate, view: 'portfolio' })
+  }),
+  http.get(`${testApiBase}/api/financial/portfolio/forecast`, ({ request }) => {
+    lastPortfolioForecastUrl = request.url
+    return HttpResponse.json({ ...forecast, view: 'portfolio' })
+  }),
   http.get(`${testApiBase}/api/financial/portfolio/worklist`, () => {
     portfolioWorklistHits += 1
     return HttpResponse.json({
@@ -176,17 +180,19 @@ afterEach(() => {
   server.resetHandlers()
   practiceWorklistHits = 0
   portfolioWorklistHits = 0
+  lastPortfolioMonthToDateUrl = null
+  lastPortfolioForecastUrl = null
 })
 afterAll(() => server.close())
 
-function renderWithProviders(ui: ReactNode) {
+function renderWithProviders(ui: ReactNode, initialEntries?: string[]) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <ApiClientProvider baseUrl={testApiBase}>
       <QueryClientProvider client={qc}>
-        <MemoryRouter>{ui}</MemoryRouter>
+        <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
       </QueryClientProvider>
     </ApiClientProvider>,
   )
@@ -318,5 +324,69 @@ describe('financial dashboard routes smoke', () => {
     })
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(portfolioWorklistHits).toBe(0)
+    expect(screen.getByRole('link', { name: 'View Arrow Audiology' })).toHaveAttribute(
+      'href',
+      '/financial/portfolio?practiceSlug=arrow',
+    )
+    expect(screen.getAllByRole('link', { name: /View invoices/i })[0]).toHaveAttribute(
+      'href',
+      '/financial/portfolio/invoiced',
+    )
+  })
+
+  it('does not link practice rows on the practice dashboard', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(true), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /View Arrow Audiology/i })).not.toBeInTheDocument()
+  })
+
+  it('scopes portfolio fetches and ledger links when practiceSlug is on the query string', async () => {
+    mockActiveOrgName.mockReturnValue('Network Org')
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: { ...principal(true), orgSlug: 'network-org', orgType: 1 },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PortfolioFinancialDashboard />, [
+      '/financial/portfolio?practiceSlug=arrow',
+    ])
+
+    expect(
+      await screen.findByRole('heading', { name: /Portfolio financial dashboard/i }),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(lastPortfolioMonthToDateUrl).toMatch(/practiceSlug=arrow/)
+      expect(lastPortfolioForecastUrl).toMatch(/practiceSlug=arrow/)
+    })
+    expect(screen.getByRole('link', { name: /All practices/i })).toHaveAttribute(
+      'href',
+      '/financial/portfolio',
+    )
+    expect(screen.queryByRole('link', { name: /View Arrow Audiology/i })).not.toBeInTheDocument()
+    const invoiceLinks = screen.getAllByRole('link', { name: /View invoices/i })
+    expect(invoiceLinks[0]).toHaveAttribute(
+      'href',
+      '/financial/portfolio/invoiced?practiceSlug=arrow',
+    )
+    expect(invoiceLinks[3]).toHaveAttribute(
+      'href',
+      '/financial/portfolio/billing-queue?practiceSlug=arrow',
+    )
+    expect(screen.getByRole('link', { name: /View appointments/i })).toHaveAttribute(
+      'href',
+      '/financial/portfolio/opportunity-visits?practiceSlug=arrow',
+    )
   })
 })

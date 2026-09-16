@@ -7,6 +7,8 @@ import { FINANCIAL_DASHBOARD_AUDIT_ACTIONS } from '../../audit/financialDashboar
 import { PROBLEM_TYPES } from '../../middleware/problemJson'
 import { requireFeature } from '../../services/authz/featureGuards'
 import { requirePhiAccess } from '../../services/authz/withinOrg'
+import { Location } from '../../entities/Location'
+import { Org } from '../../entities/Org'
 import { FinancialDashboardLocationNotInScopeError } from '../../services/financial/financialCatalog'
 import type { FinancialMonthToDateService } from '../../services/financial/financialMonthToDateService'
 import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
@@ -38,7 +40,7 @@ function grant(keys: string[]) {
   mockResolve.mockResolvedValue({ features: keys, decisions })
 }
 
-function mount(principal: Principal | undefined) {
+function mount(principal: Principal | undefined, dataSource: DataSource = {} as DataSource) {
   const app = express()
   app.use((req, _res, next) => {
     if (principal != null) {
@@ -51,7 +53,7 @@ function mount(principal: Principal | undefined) {
     }
     next()
   })
-  const ds = {} as DataSource
+  const ds = dataSource
   const c = createFinancialDashboardController(ds, {
     getEffective: vi.fn().mockResolvedValue({ suno: { appBaseUrl: 'https://app.suno.tech' } }),
   } as unknown as PlatformSettingsService, {
@@ -309,6 +311,38 @@ describe('financial dashboard routes', () => {
     )
   })
 
+  it('accepts limit=all on the ledger without a silent cap', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/ledger?kind=invoiced&limit=all')
+    expect(res.status).toBe(200)
+    expect(getLedger).toHaveBeenCalledWith(
+      10,
+      'practice',
+      'https://app.suno.tech',
+      expect.objectContaining({ kind: 'invoiced', page: 1, pageSize: 0, all: true }),
+      { locationIds: undefined },
+    )
+    expect(auditLog[0]).toEqual(
+      expect.objectContaining({
+        details: expect.objectContaining({
+          view: 'practice',
+          kind: 'invoiced',
+          page: 1,
+          pageSize: 'all',
+        }),
+      }),
+    )
+  })
+
+  it('rejects limit=all on opportunity-visits', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/opportunity-visits?limit=all')
+    expect(res.status).toBe(400)
+    expect(getOpportunityVisits).not.toHaveBeenCalled()
+  })
+
   it('audits ledger reads without PHI in details', async () => {
     grant(['financial.dashboard.practice'])
     const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
@@ -380,6 +414,109 @@ describe('financial dashboard routes', () => {
           view: 'practice',
           page: 1,
           pageSize: 25,
+        }),
+      }),
+    )
+    const details = (auditLog[0] as { details: Record<string, unknown> }).details
+    expect(JSON.stringify(details)).not.toMatch(/patient/i)
+    expect(JSON.stringify(details)).not.toMatch(/amount/i)
+  })
+
+  it('loads portfolio month-to-date as the in-graph practice org when practiceSlug is set', async () => {
+    grant(['financial.dashboard.portfolio'])
+    resolvePracticeOrgs.mockResolvedValue({ orgIds: [20], orgSlugs: ['arrow'] })
+    const ds = {
+      getRepository: (entity: unknown) => {
+        if (entity === Org) {
+          return { findOne: async () => ({ id: 20, slug: 'arrow' }) }
+        }
+        return { findOne: async () => null, find: async () => [] }
+      },
+    } as unknown as DataSource
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 1,
+        orgSlug: 'network',
+        orgType: 1,
+        effectiveOrgId: 1,
+        effectiveOrgSlug: 'network',
+      }),
+      ds,
+    )
+    const res = await request(app).get('/api/financial/portfolio/month-to-date?practiceSlug=arrow')
+    expect(res.status).toBe(200)
+    expect(getMonthToDate).toHaveBeenCalledWith(20, 'portfolio', { locationIds: undefined })
+  })
+
+  it('404s portfolio month-to-date when practiceSlug is outside the hat rollup', async () => {
+    grant(['financial.dashboard.portfolio'])
+    resolvePracticeOrgs.mockResolvedValue({ orgIds: [20], orgSlugs: ['arrow'] })
+    const ds = {
+      getRepository: (entity: unknown) => {
+        if (entity === Org) {
+          return { findOne: async () => null }
+        }
+        if (entity === Location) {
+          return { find: async () => [] }
+        }
+        return { findOne: async () => null, find: async () => [] }
+      },
+    } as unknown as DataSource
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 1,
+        orgSlug: 'network',
+        orgType: 1,
+        effectiveOrgId: 1,
+      }),
+      ds,
+    )
+    const res = await request(app).get('/api/financial/portfolio/month-to-date?practiceSlug=foreign')
+    expect(res.status).toBe(404)
+    expect(getMonthToDate).not.toHaveBeenCalled()
+  })
+
+  it('includes practiceSlug in ledger audit details without PHI', async () => {
+    grant(['financial.dashboard.portfolio'])
+    resolvePracticeOrgs.mockResolvedValue({ orgIds: [20], orgSlugs: ['arrow'] })
+    const ds = {
+      getRepository: (entity: unknown) => {
+        if (entity === Org) {
+          return { findOne: async () => ({ id: 20, slug: 'arrow' }) }
+        }
+        return { findOne: async () => null, find: async () => [] }
+      },
+    } as unknown as DataSource
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 1,
+        orgSlug: 'network',
+        orgType: 1,
+        effectiveOrgId: 1,
+        canAccessPhi: true,
+      }),
+      ds,
+    )
+    const res = await request(app).get(
+      '/api/financial/portfolio/ledger?kind=invoiced&practiceSlug=arrow',
+    )
+    expect(res.status).toBe(200)
+    expect(getLedger).toHaveBeenCalledWith(
+      20,
+      'portfolio',
+      'https://app.suno.tech',
+      expect.objectContaining({ kind: 'invoiced' }),
+      { locationIds: undefined },
+    )
+    expect(auditLog[0]).toEqual(
+      expect.objectContaining({
+        resourceId: 1,
+        details: expect.objectContaining({
+          view: 'portfolio',
+          practiceSlug: 'arrow',
         }),
       }),
     )

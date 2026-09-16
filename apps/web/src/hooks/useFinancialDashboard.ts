@@ -113,7 +113,12 @@ export function useFinancialLedger(
     queryFn: () =>
       client.financialDashboard.getLedger(
         view,
-        { ...scope, kind, page, limit: pageSize },
+        {
+          ...scope,
+          kind,
+          page: pageSize < 1 ? 1 : page,
+          limit: pageSize < 1 ? 'all' : pageSize,
+        },
         xOrgContext,
       ),
     enabled: enabled && session.data?.principal != null,

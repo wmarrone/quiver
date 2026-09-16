@@ -22,6 +22,7 @@ function scopeQuery(query?: FinancialDashboardScopeQuery) {
     locationId: query.locationId,
     operatingUnitSlug: query.operatingUnitSlug,
     tagSlug: query.tagSlug,
+    practiceSlug: query.practiceSlug,
   }
 }
 

@@ -26,11 +26,17 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Link } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useFinancialForecast, useFinancialMonthToDate } from '@/hooks/useFinancialDashboard'
 import { formatUsdFromCents } from '@/lib/format'
+import {
+  financialDashboardScopeFromSearch,
+  parseFinancialPracticeSlug,
+  withFinancialPracticeSlug,
+} from '@/lib/financial/practiceScope'
 import { FinancialKpiHelp } from '@/components/financial/FinancialKpiHelp'
 import { FinancialKpiMonthChart } from '@/components/financial/FinancialKpiMonthChart'
 import { FinancialRollupTable } from '@/components/financial/FinancialRollupTable'
@@ -75,8 +81,11 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
   const { data: session, isLoading: sessionLoading } = useSessionQuery()
   const principal = session?.principal
   const orgName = useActiveOrgName()
-  const monthToDate = useFinancialMonthToDate(view)
-  const forecast = useFinancialForecast(view)
+  const [searchParams] = useSearchParams()
+  const scope = view === 'portfolio' ? financialDashboardScopeFromSearch(searchParams) : undefined
+  const practiceSlug = view === 'portfolio' ? parseFinancialPracticeSlug(searchParams.get('practiceSlug')) : undefined
+  const monthToDate = useFinancialMonthToDate(view, scope)
+  const forecast = useFinancialForecast(view, scope)
 
   const title =
     view === 'portfolio' ? 'Portfolio financial dashboard' : 'Financial dashboard'
@@ -110,6 +119,12 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
   }
 
   const data = monthToDate.data
+  const scopedPracticeName =
+    practiceSlug == null
+      ? null
+      : (data?.nodes.find((n) => n.kind === 'practice' && n.slug === practiceSlug)?.name ??
+        data?.nodes.find((n) => n.parentId == null)?.name ??
+        null)
   if (data == null) {
     return (
       <div className="space-y-4">
@@ -122,9 +137,16 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
   return (
     <div className="space-y-6">
       <div className="space-y-1">
+        {practiceSlug != null ? (
+          <p className="text-muted-foreground text-sm">
+            <Link to="/financial/portfolio" className="underline underline-offset-2">
+              All practices
+            </Link>
+          </p>
+        ) : null}
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="text-muted-foreground text-sm">
-          {orgName} · {monthTitle(data.year, data.month)} month-to-date
+          {scopedPracticeName ?? orgName} · {monthTitle(data.year, data.month)} month-to-date
         </p>
         <p className="text-muted-foreground text-xs">{formatFreshness(data)}</p>
       </div>
@@ -144,6 +166,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
           valueCents={data.totals.invoicedCents}
           daily={data.daily}
           canAccessPhi={principal.canAccessPhi}
+          practiceSlug={practiceSlug}
         />
         <KpiCard
           view={view}
@@ -153,6 +176,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
           valueCents={data.totals.deliveredCents}
           daily={data.daily}
           canAccessPhi={principal.canAccessPhi}
+          practiceSlug={practiceSlug}
         />
         <KpiCard
           view={view}
@@ -162,6 +186,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
           valueCents={data.totals.collectedCents}
           daily={data.daily}
           canAccessPhi={principal.canAccessPhi}
+          practiceSlug={practiceSlug}
         />
       </div>
       <p className="text-muted-foreground text-xs">
@@ -172,7 +197,14 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
 
       <section className="space-y-2">
         <h2 className="text-lg font-medium">By location</h2>
-        <FinancialRollupTable nodes={data.nodes} />
+        <FinancialRollupTable
+          nodes={data.nodes}
+          practiceViewHref={
+            view === 'portfolio' && practiceSlug == null
+              ? (slug) => withFinancialPracticeSlug('/financial/portfolio', slug)
+              : undefined
+          }
+        />
       </section>
 
       <ForecastSection
@@ -181,6 +213,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
         forecast={forecast.data}
         isLoading={forecast.isLoading}
         isError={forecast.isError}
+        practiceSlug={practiceSlug}
       />
     </div>
   )
@@ -194,6 +227,7 @@ function KpiCard({
   valueCents,
   daily,
   canAccessPhi,
+  practiceSlug,
 }: {
   view: FinancialDashboardView
   metric: FinancialKpiLedgerKind
@@ -202,6 +236,7 @@ function KpiCard({
   valueCents: string
   daily: FinancialMonthToDateResponse['daily']
   canAccessPhi: boolean
+  practiceSlug?: string
 }) {
   return (
     <MetricCard variant={variant}>
@@ -214,7 +249,7 @@ function KpiCard({
       {canAccessPhi ? (
         <p className="px-3.5 pt-1">
           <Link
-            to={`/financial/${view}/${metric}`}
+            to={withFinancialPracticeSlug(`/financial/${view}/${metric}`, practiceSlug)}
             className="text-muted-foreground text-xs underline underline-offset-2"
           >
             View invoices
@@ -225,18 +260,53 @@ function KpiCard({
   )
 }
 
+function ForecastPanel({
+  title,
+  description,
+  link,
+  empty,
+  emptyIsEmpty,
+  children,
+}: {
+  title: string
+  description: string
+  link: { to: string; label: string } | null
+  empty: string
+  emptyIsEmpty: boolean
+  children: ReactNode
+}) {
+  return (
+    <div className="min-w-0 space-y-2 lg:row-span-4 lg:grid lg:grid-rows-subgrid lg:gap-2 lg:space-y-0">
+      <h3 className="text-sm font-medium">{title}</h3>
+      <p className="text-muted-foreground text-xs">{description}</p>
+      {link != null ? (
+        <p>
+          <Link to={link.to} className="text-muted-foreground text-xs underline underline-offset-2">
+            {link.label}
+          </Link>
+        </p>
+      ) : (
+        <p className="h-4" aria-hidden />
+      )}
+      {emptyIsEmpty ? <p className="text-muted-foreground text-sm">{empty}</p> : children}
+    </div>
+  )
+}
+
 function ForecastSection({
   view,
   canAccessPhi,
   forecast,
   isLoading,
   isError,
+  practiceSlug,
 }: {
   view: FinancialDashboardView
   canAccessPhi: boolean
   forecast: FinancialForecastResponse | undefined
   isLoading: boolean
   isError: boolean
+  practiceSlug?: string
 }) {
   return (
     <Card>
@@ -257,85 +327,89 @@ function ForecastSection({
           </Alert>
         ) : null}
         {forecast != null ? (
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="space-y-2">
-              <h3 className="text-sm font-medium">Remaining opportunity visits</h3>
-              {canAccessPhi ? (
-                <p>
-                  <Link
-                    to={`/financial/${view}/opportunity-visits`}
-                    className="text-muted-foreground text-xs underline underline-offset-2"
-                  >
-                    View appointments
-                  </Link>
-                </p>
-              ) : null}
-              {forecast.opportunityVisits.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No remaining opportunity visits this month.</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Location</TableHead>
-                      <TableHead className="text-right">Visits</TableHead>
-                      <TableHead className="text-right">Invoiced</TableHead>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
+            <ForecastPanel
+              title="Remaining opportunity visits"
+              description="Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked as an opportunity."
+              link={
+                canAccessPhi
+                  ? {
+                      to: withFinancialPracticeSlug(
+                        `/financial/${view}/opportunity-visits`,
+                        practiceSlug,
+                      ),
+                      label: 'View appointments',
+                    }
+                  : null
+              }
+              empty="No remaining opportunity visits this month."
+              emptyIsEmpty={forecast.opportunityVisits.length === 0}
+            >
+              <Table
+                accessibleName="Remaining opportunity visits"
+                containerClassName="border-0 bg-transparent shadow-none"
+              >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Location</TableHead>
+                    <TableHead className="text-right">Visits</TableHead>
+                    <TableHead className="text-right">Invoiced</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {forecast.opportunityVisits.map((row) => (
+                    <TableRow key={row.locationSlug ?? 'unattributed'}>
+                      <TableCell>{row.locationName}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.visitCount}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatUsdFromCents(row.invoicedCents)}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {forecast.opportunityVisits.map((row) => (
-                      <TableRow key={row.locationSlug ?? 'unattributed'}>
-                        <TableCell>{row.locationName}</TableCell>
-                        <TableCell className="text-right tabular-nums">{row.visitCount}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {formatUsdFromCents(row.invoicedCents)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-sm font-medium">Billing queue</h3>
-              <p className="text-muted-foreground text-xs">
-                Invoices still <code>ready_to_bill</code> or <code>in_billing</code> — not unpaid
-                completed sales.
-              </p>
-              {canAccessPhi ? (
-                <p>
-                  <Link
-                    to={`/financial/${view}/billing-queue`}
-                    className="text-muted-foreground text-xs underline underline-offset-2"
-                  >
-                    View invoices
-                  </Link>
-                </p>
-              ) : null}
-              {forecast.billingQueue.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No invoices in the billing queue.</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Location</TableHead>
-                      <TableHead className="text-right">Invoices</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
+                  ))}
+                </TableBody>
+              </Table>
+            </ForecastPanel>
+            <ForecastPanel
+              title="Billing queue"
+              description="Invoices still ready to bill or in billing — not unpaid completed sales."
+              link={
+                canAccessPhi
+                  ? {
+                      to: withFinancialPracticeSlug(
+                        `/financial/${view}/billing-queue`,
+                        practiceSlug,
+                      ),
+                      label: 'View invoices',
+                    }
+                  : null
+              }
+              empty="No invoices in the billing queue."
+              emptyIsEmpty={forecast.billingQueue.length === 0}
+            >
+              <Table
+                accessibleName="Billing queue"
+                containerClassName="border-0 bg-transparent shadow-none"
+              >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Location</TableHead>
+                    <TableHead className="text-right">Invoices</TableHead>
+                    <TableHead className="text-right">Amount</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {forecast.billingQueue.map((row) => (
+                    <TableRow key={row.locationSlug ?? 'unattributed'}>
+                      <TableCell>{row.locationName}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.invoiceCount}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatUsdFromCents(row.invoicedCents)}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {forecast.billingQueue.map((row) => (
-                      <TableRow key={row.locationSlug ?? 'unattributed'}>
-                        <TableCell>{row.locationName}</TableCell>
-                        <TableCell className="text-right tabular-nums">{row.invoiceCount}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {formatUsdFromCents(row.invoicedCents)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </div>
+                  ))}
+                </TableBody>
+              </Table>
+            </ForecastPanel>
           </div>
         ) : null}
       </CardContent>

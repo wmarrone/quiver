@@ -49,8 +49,9 @@ export function createFinancialDashboardController(
     res: Response,
     run: (args: {
       view: FinancialDashboardView
-      effectiveOrgId: number
+      catalogOrgId: number
       locationIds?: number[]
+      practiceSlug?: string
     }) => Promise<void>,
   ): Promise<void> {
     const p = req.principal
@@ -74,8 +75,17 @@ export function createFinancialDashboardController(
       nonclinicalScope: p.nonclinicalScope,
     })
     if (!scoped.ok) return
+    const practiceSlug =
+      typeof req.query.practiceSlug === 'string' && req.query.practiceSlug.length > 0
+        ? req.query.practiceSlug
+        : undefined
     try {
-      await run({ view, effectiveOrgId: p.effectiveOrgId, locationIds: scoped.locationIds })
+      await run({
+        view,
+        catalogOrgId: scoped.focusOrgId ?? p.effectiveOrgId,
+        locationIds: scoped.locationIds,
+        practiceSlug,
+      })
     } catch (err) {
       if (err instanceof FinancialDashboardLocationNotInScopeError) {
         sendProblem(
@@ -93,19 +103,19 @@ export function createFinancialDashboardController(
 
   return {
     getMonthToDate: async (req, res) => {
-      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
-        const result = await service.getMonthToDate(effectiveOrgId, view, { locationIds })
+      await withScope(req, res, async ({ view, catalogOrgId, locationIds }) => {
+        const result = await service.getMonthToDate(catalogOrgId, view, { locationIds })
         res.json(result)
       })
     },
     getForecast: async (req, res) => {
-      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
-        const result = await service.getForecast(effectiveOrgId, view, { locationIds })
+      await withScope(req, res, async ({ view, catalogOrgId, locationIds }) => {
+        const result = await service.getForecast(catalogOrgId, view, { locationIds })
         res.json(result)
       })
     },
     getWorklist: async (req, res) => {
-      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+      await withScope(req, res, async ({ view, catalogOrgId, locationIds, practiceSlug }) => {
         const p = req.principal
         if (p == null) return
         const rawKind = typeof req.query.kind === 'string' ? req.query.kind : ''
@@ -129,7 +139,7 @@ export function createFinancialDashboardController(
         }
         const effective = await platformSettings.getEffective()
         const result = await service.getWorklist(
-          effectiveOrgId,
+          catalogOrgId,
           view,
           effective.suno.appBaseUrl,
           {
@@ -151,6 +161,7 @@ export function createFinancialDashboardController(
                 kind: rawKind,
                 page: paging.value.page,
                 pageSize: paging.value.pageSize,
+                ...(practiceSlug != null ? { practiceSlug } : {}),
               },
             },
             p,
@@ -160,7 +171,7 @@ export function createFinancialDashboardController(
       })
     },
     getLedger: async (req, res) => {
-      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+      await withScope(req, res, async ({ view, catalogOrgId, locationIds, practiceSlug }) => {
         const p = req.principal
         if (p == null) return
         const rawKind = typeof req.query.kind === 'string' ? req.query.kind : ''
@@ -174,17 +185,22 @@ export function createFinancialDashboardController(
           )
           return
         }
-        const paging = parseOffsetListQuery(req.query as Record<string, unknown>, LEDGER_SORT_KEYS, {
-          sort: 'amountCents',
-          order: 'DESC',
-        })
+        const paging = parseOffsetListQuery(
+          req.query as Record<string, unknown>,
+          LEDGER_SORT_KEYS,
+          {
+            sort: 'amountCents',
+            order: 'DESC',
+          },
+          { allowAll: true },
+        )
         if (!paging.ok) {
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid paging', paging.message)
           return
         }
         const effective = await platformSettings.getEffective()
         const result = await service.getLedger(
-          effectiveOrgId,
+          catalogOrgId,
           view,
           effective.suno.appBaseUrl,
           {
@@ -192,6 +208,7 @@ export function createFinancialDashboardController(
             page: paging.value.page,
             pageSize: paging.value.pageSize,
             order: paging.value.order,
+            all: paging.value.all,
           },
           { locationIds },
         )
@@ -205,7 +222,8 @@ export function createFinancialDashboardController(
                 view,
                 kind: rawKind,
                 page: paging.value.page,
-                pageSize: paging.value.pageSize,
+                pageSize: paging.value.all === true ? 'all' : paging.value.pageSize,
+                ...(practiceSlug != null ? { practiceSlug } : {}),
               },
             },
             p,
@@ -215,7 +233,7 @@ export function createFinancialDashboardController(
       })
     },
     getOpportunityVisits: async (req, res) => {
-      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+      await withScope(req, res, async ({ view, catalogOrgId, locationIds, practiceSlug }) => {
         const p = req.principal
         if (p == null) return
         const paging = parseOffsetListQuery(
@@ -229,7 +247,7 @@ export function createFinancialDashboardController(
         }
         const effective = await platformSettings.getEffective()
         const result = await service.getOpportunityVisits(
-          effectiveOrgId,
+          catalogOrgId,
           view,
           effective.suno.appBaseUrl,
           {
@@ -249,6 +267,7 @@ export function createFinancialDashboardController(
                 view,
                 page: paging.value.page,
                 pageSize: paging.value.pageSize,
+                ...(practiceSlug != null ? { practiceSlug } : {}),
               },
             },
             p,

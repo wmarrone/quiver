@@ -12,7 +12,7 @@ Those three cards will not match, and that is not a sync error. A pair of aids i
 
 Each card has a help control that opens a short description of what that number includes. Under the dollar figure, a compact chart shows that day’s amount as a bar and the running total as a line. Hover or tap a day to read the amounts. Chart clicks do not open the invoice list.
 
-When you can see patient data, a **View invoices** link on each card opens a ledger of the invoices (or unattributed payments) that fed that card this month. The Invoice column is the Suno invoice number (or payment number when there is no invoice) — never an internal slug. Service date is the invoice’s Suno service date, even on the delivered and collected lists. Expanding Lines shows each line’s description and amount. The dollar on each row is only this month’s contribution to that card, not the invoice’s lifetime balance. Extra columns show this month’s payments and adjustments on the same invoice. Sessions that cannot see PHI keep the money cards and charts and do not get the link.
+When you can see patient data, a **View invoices** link on each card opens a ledger of the invoices (or unattributed payments) that fed that card this month. Rows per page includes **All**, which loads every invoice that fed that card this month (or every billing-queue invoice) in one page. **Download CSV** saves that full list, not just the page you are looking at. The Invoice column is the Suno invoice number (or payment number when there is no invoice) — never an internal slug. Service date is the invoice’s Suno service date, even on the delivered and collected lists. Expanding Lines shows each line’s description and amount. The dollar on each row is only this month’s contribution to that card, not the invoice’s lifetime balance. Extra columns show this month’s payments and adjustments on the same invoice. Sessions that cannot see PHI keep the money cards and charts and do not get the link.
 
 The same **View invoices** link sits under **Billing queue**. That list is every sale still ready to bill or in billing — not this month’s invoiced card, and not unpaid completed sales. The dollar on each row is the invoice’s line total, matching the Amount column on the queue table.
 
@@ -23,6 +23,8 @@ The same **View invoices** link sits under **Billing queue**. That list is every
 **Unattributed** is money whose invoice (or payment) has no clinic on it. It is a real row, not a rounding remainder.
 
 The location table is nested the same way as the Value Creation Plan: practice, then operating unit, then clinic. Expanding a practice or unit shows the clinics that belong there. Dollar amounts on a parent row are the sum of the clinics underneath. On a practice dashboard the tree usually starts at that practice. On a portfolio dashboard you see each practice (and its units) under the network total.
+
+On the portfolio dashboard, the filter icon on the right of a practice name opens that practice’s month-to-date numbers on the same page (the address bar gains `practiceSlug`). Invoice and appointment links stay in that practice. **All practices** returns to the network total. This is not the practice-home dashboard; Network users stay on the portfolio page. Switching to a different practice means going back, then using the filter again. Triage worklists are still the full portfolio.
 
 ---
 

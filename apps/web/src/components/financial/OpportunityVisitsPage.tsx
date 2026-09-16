@@ -19,6 +19,12 @@ import { useFinancialOpportunityVisits } from '@/hooks/useFinancialDashboard'
 import { useSessionQuery } from '@/hooks/useSession'
 import { canAccessFeature } from '@/lib/featureAccess'
 import { formatDateTime, formatUsdFromCents } from '@/lib/format'
+import {
+  financialDashboardScopeFromSearch,
+  parseFinancialPracticeSlug,
+  mergeFinancialListSearch,
+  withFinancialPracticeSlug,
+} from '@/lib/financial/practiceScope'
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 25
@@ -46,12 +52,21 @@ export function OpportunityVisitsPage({ view }: { view: FinancialDashboardView }
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePage(searchParams.get('page'))
   const pageSize = parsePageSize(searchParams.get('limit'))
-  const list = useFinancialOpportunityVisits(view, page, pageSize, true)
+  const practiceSlug =
+    view === 'portfolio' ? parseFinancialPracticeSlug(searchParams.get('practiceSlug')) : undefined
+  const scope = view === 'portfolio' ? financialDashboardScopeFromSearch(searchParams) : undefined
+  const list = useFinancialOpportunityVisits(view, page, pageSize, true, scope)
 
   function writePaging(next: { page: number; pageSize: number }) {
-    const params: Record<string, string> = { page: String(next.page) }
-    if (next.pageSize !== DEFAULT_PAGE_SIZE) params.limit = String(next.pageSize)
-    setSearchParams(params, { replace: true })
+    setSearchParams(
+      mergeFinancialListSearch({
+        page: next.page,
+        pageSize: next.pageSize,
+        defaultPageSize: DEFAULT_PAGE_SIZE,
+        practiceSlug,
+      }),
+      { replace: true },
+    )
   }
 
   if (sessionLoading || principal == null) {
@@ -67,7 +82,10 @@ export function OpportunityVisitsPage({ view }: { view: FinancialDashboardView }
     <div className="space-y-6">
       <div className="space-y-1">
         <p className="text-muted-foreground text-sm">
-          <Link to={`/financial/${view}`} className="underline underline-offset-2">
+          <Link
+            to={withFinancialPracticeSlug(`/financial/${view}`, practiceSlug)}
+            className="underline underline-offset-2"
+          >
             Financial dashboard
           </Link>
         </p>
