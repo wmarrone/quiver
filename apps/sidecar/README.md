@@ -1,0 +1,47 @@
+# Quiver sidecar (FEAT-54 Increment-001 spike)
+
+Local observer for the locked Suno **app** origin (`https://app.suno.tech`). It classifies session and page in an **in-tab** floating panel. It is a spike. **Not for sharing PHI.** It does not call Quiver.
+
+This is not a Quiver client. Do not expect OAuth, a product overlay, or a store listing.
+
+## Chrome — load unpacked (primary)
+
+1. From the repo root: `pnpm --filter @quiver/sidecar build` (emits `dist/`, which the manifest loads).
+2. Open `chrome://extensions`.
+3. Enable **Developer mode**.
+4. **Load unpacked** and select this folder: `apps/sidecar`.
+5. Open `https://app.suno.tech/login`.
+6. Expect a right-edge rail with the **SPIKE / not-for-PHI-sharing** banner, `signed_out`, and page `login`. The rail must sit next to the login UI, not over the password field.
+
+After a real clinician sign-in, the same rail should show `signed_in` or `unknown` (app-chrome landmarks wait on a live pass). Identity may be `not_observed`.
+
+## Edge notes
+
+Same MV3 package. `edge://extensions` → Developer mode → Load unpacked → `apps/sidecar`. The spike UI is the in-tab rail, so a browser side-pane API is not required. If a managed build strips content scripts on the app origin, record that after a real check.
+
+## Managed browsers
+
+Unpacked installs are often blocked by enterprise policy. IT can allowlist this extension id once a corporate package exists. No public store listing in this increment.
+
+## Later path (not this increment)
+
+A Chrome / Edge **browser side pane** could render the same classification model. That needs a new permission and a Mark re-lock. Do not ship it in the spike.
+
+## Permission justification
+
+| Manifest entry                                | Why Increment-001 needs it                                                                                                                                            | Why not broader                                                                                                                                                |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host_permissions`: `https://app.suno.tech/*` | Origin lock next to the static content-script match                                                                                                                   | Not a wildcard of every site. Not a `*.suno.tech` glob. Not the Partner API hostname. **Does not authorize network I/O** to this host or any other (H1).       |
+| `content_scripts.matches`: same origin        | Observe URL + visible chrome; mount the in-tab rail                                                                                                                   | Static match only. No scripting permission.                                                                                                                    |
+| `content_scripts.all_frames`: `false`         | **H2.** Inject only the top app-origin frame. Nested frames (SSO, payments, Noah, blank children) are not the EHR chrome we classify and must not get a second panel. | Never `true`. A child frame could host password/MFA.                                                                                                           |
+| Blank-frame match key                         | **Omitted (H2).** Blank frames are not Suno. Injecting there is a confused-deputy path.                                                                               | Do not add that key.                                                                                                                                           |
+| Permissions array                             | Empty.                                                                                                                                                                | No cookies API, no storage, no tabs, no scripting, no request intercept, no identity, no debugger, no clipboard, no native messaging, no side-pane permission. |
+| No network APIs in source                     | **H1.** Observer only.                                                                                                                                                | `host_permissions` is not a client.                                                                                                                            |
+
+## What this increment does not do
+
+- No network I/O to any origin (including the app origin).
+- No cookie-jar or storage APIs; nothing is persisted.
+- No raw EHR identifiers in the panel.
+- No MAIN-world script.
+- Not on `deploy-test` and not in root `pnpm dev`.
