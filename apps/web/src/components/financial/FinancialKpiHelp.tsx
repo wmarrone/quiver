@@ -13,10 +13,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@quiver/core-ui/components/ui/tooltip'
+import type { FinancialKpiLedgerKind } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
-export type FinancialKpiMetric = 'invoiced' | 'delivered' | 'collected'
+export type FinancialKpiMetric = FinancialKpiLedgerKind
 
 const KPI_HELP: Record<
   FinancialKpiMetric,

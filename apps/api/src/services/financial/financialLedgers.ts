@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import {
+  FINANCIAL_BILLING_QUEUE_STATUSES,
   type FinancialDashboardView,
   type FinancialLedgerChild,
   type FinancialLedgerKind,
@@ -29,6 +30,7 @@ import { asDate, asLocationId } from './financialParse'
 import { sunoPatientUrl } from './financialSunoLinks'
 
 const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
+const BILLING_QUEUE_STATUSES = [...FINANCIAL_BILLING_QUEUE_STATUSES]
 
 export type FinancialLedgerPage = {
   kind: FinancialLedgerKind
@@ -124,6 +126,9 @@ export async function listFinancialLedger(
   if (page.kind === 'delivered') {
     return listDeliveredLedger(dataSource, catalog, appBaseUrl, page, asOf, view)
   }
+  if (page.kind === 'billing-queue') {
+    return listBillingQueueLedger(dataSource, catalog, appBaseUrl, page, view)
+  }
   return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view)
 }
 
@@ -185,6 +190,74 @@ export async function listInvoicedLedger(
   const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
   const [childrenByInvoice, related] = await Promise.all([
     loadLineChildren(dataSource, catalog, invoiceIds, 'invoiced'),
+    loadRelatedThisMonth(dataSource, catalog, invoiceIds),
+  ])
+  return ledgerResponse(
+    view,
+    page,
+    mapInvoiceGroups(raw, catalog, appBaseUrl, childrenByInvoice, related),
+    total,
+  )
+}
+
+export async function listBillingQueueLedger(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  appBaseUrl: string,
+  page: FinancialLedgerPage,
+  view: FinancialDashboardView,
+): Promise<FinancialLedgerResponse> {
+  const locSql = attributedLocationSql('invoice.locationId')
+  const queueWhere = {
+    orgIds: catalog.orgIds,
+    locationIds: catalog.locationIds,
+    queueStatuses: BILLING_QUEUE_STATUSES,
+  }
+
+  const countQb = dataSource
+    .getRepository(CdrInvoice)
+    .createQueryBuilder('invoice')
+    .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+    .andWhere('invoice.deactivatedAt IS NULL')
+    .andWhere('invoice.status IN (:...queueStatuses)', { queueStatuses: BILLING_QUEUE_STATUSES })
+    .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+  const total = parseCount(
+    (await countQb.select('COUNT(DISTINCT invoice.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
+      ?.cnt,
+  )
+
+  const raw = await dataSource
+    .getRepository(CdrInvoice)
+    .createQueryBuilder('invoice')
+    .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+    .innerJoin(CdrPatient, 'patient', 'patient.id = invoice.patientId')
+    .select('invoice.id', 'invoiceId')
+    .addSelect('invoice.slug', 'invoiceSlug')
+    .addSelect('MAX(invoice.ehr_id)', 'invoiceEhrId')
+    .addSelect('patient.slug', 'patientSlug')
+    .addSelect('patient.displayFullName', 'displayFullName')
+    .addSelect('patient.givenName', 'givenName')
+    .addSelect('patient.familyName', 'familyName')
+    .addSelect('patient.ehrId', 'patientEhrId')
+    .addSelect(locSql, 'locationId')
+    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect('MIN(invoice.issued_at)', 'issuedAt')
+    .addSelect('MIN(invoice.issued_at)', 'metricAt')
+    .where('invoice.orgId IN (:...orgIds)', queueWhere)
+    .andWhere('invoice.deactivatedAt IS NULL')
+    .andWhere('invoice.status IN (:...queueStatuses)', queueWhere)
+    .andWhere(`${locSql} IN (:...locationIds)`, queueWhere)
+    .groupBy('invoice.id')
+    .addGroupBy('patient.id')
+    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .addOrderBy('invoice.id', page.order)
+    .skip(offsetSkip(page.page, page.pageSize))
+    .take(page.pageSize)
+    .getRawMany<GroupRaw>()
+
+  const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
+  const [childrenByInvoice, related] = await Promise.all([
+    loadLineChildren(dataSource, catalog, invoiceIds, 'billing-queue'),
     loadRelatedThisMonth(dataSource, catalog, invoiceIds),
   ])
   return ledgerResponse(
@@ -433,12 +506,47 @@ async function loadLineChildren(
   dataSource: DataSource,
   catalog: FinancialCatalog,
   invoiceIds: string[],
-  kind: 'invoiced' | 'delivered',
+  kind: 'invoiced' | 'delivered' | 'billing-queue',
   asOf?: Date,
 ): Promise<Map<string, FinancialLedgerChild[]>> {
   const out = new Map<string, FinancialLedgerChild[]>()
   if (invoiceIds.length === 0) return out
   const locSql = attributedLocationSql('invoice.locationId')
+  if (kind === 'billing-queue') {
+    const rows = await dataSource
+      .getRepository(CdrLineItem)
+      .createQueryBuilder('line')
+      .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+      .select('invoice.id', 'invoiceId')
+      .addSelect('line.slug', 'slug')
+      .addSelect('line.description', 'description')
+      .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+      .addSelect('invoice.issuedAt', 'metricAt')
+      .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
+      .andWhere('line.deactivatedAt IS NULL')
+      .andWhere('invoice.deactivatedAt IS NULL')
+      .andWhere('invoice.status IN (:...queueStatuses)', { queueStatuses: BILLING_QUEUE_STATUSES })
+      .getRawMany<{
+        invoiceId: string
+        slug: string
+        description: string | null
+        cents: string | number | null
+        metricAt: Date | string | null
+      }>()
+    for (const row of rows) {
+      const at = asDate(row.metricAt)
+      const list = out.get(String(row.invoiceId)) ?? []
+      list.push({
+        slug: row.slug,
+        kind: 'line',
+        description: row.description,
+        amountCents: centsString(parseCents(row.cents)),
+        metricAt: at?.toISOString() ?? null,
+      })
+      out.set(String(row.invoiceId), list)
+    }
+    return out
+  }
   if (kind === 'invoiced') {
     const window = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledInvCh')
     const rows = await dataSource

@@ -290,8 +290,9 @@ describe('financial dashboard routes smoke', () => {
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(practiceWorklistHits).toBe(0)
     const invoiceLinks = screen.getAllByRole('link', { name: /View invoices/i })
-    expect(invoiceLinks).toHaveLength(3)
+    expect(invoiceLinks).toHaveLength(4)
     expect(invoiceLinks[0]).toHaveAttribute('href', '/financial/practice/invoiced')
+    expect(invoiceLinks[3]).toHaveAttribute('href', '/financial/practice/billing-queue')
     expect(screen.getAllByText('$81.00').length).toBeGreaterThan(0)
   })
 

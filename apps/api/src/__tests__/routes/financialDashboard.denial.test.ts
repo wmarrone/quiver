@@ -321,4 +321,20 @@ describe('financial dashboard routes', () => {
     expect(JSON.stringify(details)).not.toMatch(/patient/i)
     expect(JSON.stringify(details)).not.toMatch(/amount/i)
   })
+
+  it('403s billing-queue ledger when canAccessPhi is false and does not return patient rows', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: false,
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/ledger?kind=billing-queue')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
 })

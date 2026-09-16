@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { currentMonthWindow } from '../locationMonthWindow'
-import { listInvoicedLedger, type FinancialLedgerPage } from '../financialLedgers'
+import {
+  listBillingQueueLedger,
+  listInvoicedLedger,
+  type FinancialLedgerPage,
+} from '../financialLedgers'
 import type { FinancialCatalog } from '../financialCatalog'
 
 const asOf = new Date('2026-09-15T17:00:00.000Z')
@@ -92,5 +96,68 @@ describe('financial ledger SQL paging', () => {
     expect(result.total).toBe(80)
     expect(result.items).toEqual([])
     expect(result.kind).toBe('invoiced')
+  })
+
+  it('billing-queue counts distinct invoices, pages in SQL, and filters queue statuses without a month window', async () => {
+    const state = { skip: 0, take: 0, counted: false }
+    const predicates: string[] = []
+    const params: unknown[] = []
+    const track = (qb: Record<string, unknown>) => {
+      qb.andWhere = vi.fn((sql: string, extra?: unknown) => {
+        predicates.push(sql)
+        if (extra != null) params.push(extra)
+        return qb
+      })
+    }
+    const countQb = chainable()
+    track(countQb)
+    countQb.getRawOne = vi.fn(async () => {
+      state.counted = true
+      return { cnt: 12 }
+    })
+    const pageQb = chainable()
+    track(pageQb)
+    pageQb.skip = vi.fn((n: number) => {
+      state.skip = n
+      return pageQb
+    })
+    pageQb.take = vi.fn((n: number) => {
+      state.take = n
+      return pageQb
+    })
+    pageQb.getRawMany = vi.fn(async () => [])
+
+    let calls = 0
+    const ds = {
+      getRepository: () => ({
+        createQueryBuilder: () => {
+          calls += 1
+          return calls === 1 ? countQb : pageQb
+        },
+      }),
+    } as unknown as DataSource
+
+    const result = await listBillingQueueLedger(
+      ds,
+      catalog,
+      'https://app.suno.tech',
+      { ...page, kind: 'billing-queue' },
+      'practice',
+    )
+    expect(state.counted).toBe(true)
+    expect(state.skip).toBe(25)
+    expect(state.take).toBe(25)
+    expect(result.total).toBe(12)
+    expect(result.items).toEqual([])
+    expect(result.kind).toBe('billing-queue')
+    expect(predicates.some((sql) => sql.includes('invoice.status IN (:...queueStatuses)'))).toBe(
+      true,
+    )
+    expect(params).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ queueStatuses: ['ready_to_bill', 'in_billing'] }),
+      ]),
+    )
+    expect(predicates.join('\n')).not.toMatch(/Start\d+|End\d+|issuedAt >=|issued_at >=/i)
   })
 })

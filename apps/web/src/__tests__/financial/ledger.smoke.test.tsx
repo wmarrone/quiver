@@ -94,14 +94,14 @@ afterEach(() => {
 })
 afterAll(() => server.close())
 
-function renderLedger() {
+function renderLedger(path = '/financial/practice/invoiced') {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <ApiClientProvider baseUrl={testApiBase}>
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/financial/practice/invoiced']}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/financial/practice/:metric" element={<InvoiceLedgerPage view="practice" />} />
           </Routes>
@@ -160,6 +160,90 @@ describe('invoice ledger page', () => {
     expect(screen.getByText(/Phonak Audeo Sphere/)).toBeInTheDocument()
     expect(screen.getByText(/Receiver 4.0/)).toBeInTheDocument()
     expect(screen.queryByText(/^line:/i)).not.toBeInTheDocument()
+    expect(ledgerHits).toBe(1)
+  })
+
+  it('loads the billing-queue ledger via kind=billing-queue, not CDR invoices', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockFeatureAccess.mockReturnValue({
+      data: { features: ['cdr.clinical-review.read'], decisions: {} },
+      isLoading: false,
+    })
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: {
+          id: 1,
+          slug: 'user-1',
+          email: 'a@b.com',
+          firstName: 'A',
+          lastName: 'B',
+          orgId: 10,
+          orgSlug: 'practice-org',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+          cognitoSub: null,
+          canAccessPhi: true,
+          homeUserId: 1,
+          homeOrgId: 10,
+          homeOrgType: 2,
+          homeIsAdmin: true,
+        },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    server.use(
+      http.get(`${testApiBase}/api/financial/practice/ledger`, ({ request }) => {
+        ledgerHits += 1
+        const url = new URL(request.url)
+        expect(url.searchParams.get('kind')).toBe('billing-queue')
+        return HttpResponse.json({
+          view: 'practice',
+          kind: 'billing-queue',
+          items: [
+            {
+              slug: 'inv-q',
+              invoiceSlug: 'inv-q',
+              ehrId: 'SALE-2002',
+              patientSlug: 'pat-2',
+              patientDisplayName: 'Grace Hopper',
+              locationSlug: 'main',
+              locationName: 'Main Clinic',
+              unattributed: false,
+              amountCents: '2500',
+              relatedPaymentCents: '0',
+              relatedAdjustmentCents: '0',
+              issuedAt: '2026-08-20T12:00:00.000Z',
+              metricAt: '2026-08-20T12:00:00.000Z',
+              sunoUrl: null,
+              children: [],
+            },
+          ],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+        })
+      }),
+    )
+
+    renderLedger('/financial/practice/billing-queue')
+
+    expect(await screen.findByRole('heading', { name: /Billing queue invoices/i })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Sales still ready to bill or in billing/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/month-to-date card, grouped by invoice/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText('Grace Hopper')).toBeInTheDocument()
+    })
+    expect(screen.getByRole('link', { name: 'SALE-2002' })).toHaveAttribute(
+      'href',
+      '/clinical-review/invoices/inv-q',
+    )
+    expect(screen.queryByText('inv-q')).not.toBeInTheDocument()
     expect(ledgerHits).toBe(1)
   })
 })

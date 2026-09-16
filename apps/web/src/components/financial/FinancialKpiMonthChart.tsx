@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { FinancialDailyMoneyRow, FinancialLedgerKind } from '@quiver/types'
+import type { FinancialDailyMoneyRow, FinancialKpiLedgerKind } from '@quiver/types'
 import {
   Bar,
   CartesianGrid,
@@ -14,7 +14,7 @@ import { ChartContainer, type ChartConfig } from '@quiver/core-ui/components/ui/
 import { formatUsdFromCents } from '@/lib/format'
 import { withRunningTotal } from '@/lib/financial/kpiDailySeries'
 
-const CENTS_KEY: Record<FinancialLedgerKind, keyof FinancialDailyMoneyRow> = {
+const CENTS_KEY: Record<FinancialKpiLedgerKind, keyof FinancialDailyMoneyRow> = {
   invoiced: 'invoicedCents',
   delivered: 'deliveredCents',
   collected: 'collectedCents',
@@ -36,7 +36,7 @@ export function FinancialKpiMonthChart({
   metric,
 }: {
   daily: readonly FinancialDailyMoneyRow[]
-  metric: FinancialLedgerKind
+  metric: FinancialKpiLedgerKind
 }) {
   const points = useMemo(
     () =>

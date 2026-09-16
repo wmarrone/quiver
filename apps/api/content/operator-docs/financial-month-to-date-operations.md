@@ -14,6 +14,8 @@ Each card has a help control that opens a short description of what that number 
 
 When you can see patient data, a **View invoices** link on each card opens a ledger of the invoices (or unattributed payments) that fed that card this month. The Invoice column is the Suno invoice number (or payment number when there is no invoice) — never an internal slug. Service date is the invoice’s Suno service date, even on the delivered and collected lists. Expanding Lines shows each line’s description and amount. The dollar on each row is only this month’s contribution to that card, not the invoice’s lifetime balance. Extra columns show this month’s payments and adjustments on the same invoice. Sessions that cannot see PHI keep the money cards and charts and do not get the link.
 
+The same **View invoices** link sits under **Billing queue**. That list is every sale still ready to bill or in billing — not this month’s invoiced card, and not unpaid completed sales. The dollar on each row is the invoice’s line total, matching the Amount column on the queue table.
+
 **Net delivered** on the location table is this month’s delivered plus this month’s adjustments — not write-offs on these deliveries. A September write-off can sit on an August delivery; the two buckets are independent.
 
 **Unverified delivered** is a small bucket of non-device lines (warranty repairs, shipping fees) that have no visit and whose service date has already passed. **Adjustments** are write-offs and similar, shown separately from cash.
@@ -42,7 +44,7 @@ The timestamp under the title is when billing last landed. Prefer the nightly sa
 
 **Remaining opportunity visits** are still-upcoming visits this month that are marked as opportunities. They are grouped by clinic and by day.
 
-**Billing queue** is sales still sitting in Suno as ready to bill or in billing. It is not “unpaid.” A finished sale with an insurance balance belongs in collected vs invoiced.
+**Billing queue** is sales still sitting in Suno as ready to bill or in billing. It is not “unpaid.” A finished sale with an insurance balance belongs in collected vs invoiced. When you can see patient data, **View invoices** opens that queue as a ledger. Sessions that cannot see PHI keep the clinic counts and amounts and do not get the link.
 
 ---
 

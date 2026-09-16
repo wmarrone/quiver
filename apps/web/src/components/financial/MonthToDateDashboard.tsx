@@ -1,10 +1,17 @@
 import type {
   FinancialDashboardView,
   FinancialForecastResponse,
-  FinancialLedgerKind,
+  FinancialKpiLedgerKind,
   FinancialMonthToDateResponse,
 } from '@quiver/types'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@quiver/core-ui/components/ui/card'
 import {
   MetricCard,
   MetricCardLabel,
@@ -168,7 +175,13 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
         <FinancialRollupTable nodes={data.nodes} />
       </section>
 
-      <ForecastSection forecast={forecast.data} isLoading={forecast.isLoading} isError={forecast.isError} />
+      <ForecastSection
+        view={view}
+        canAccessPhi={principal.canAccessPhi}
+        forecast={forecast.data}
+        isLoading={forecast.isLoading}
+        isError={forecast.isError}
+      />
     </div>
   )
 }
@@ -183,7 +196,7 @@ function KpiCard({
   canAccessPhi,
 }: {
   view: FinancialDashboardView
-  metric: FinancialLedgerKind
+  metric: FinancialKpiLedgerKind
   variant: 'gold' | 'forest' | 'nightfall'
   label: string
   valueCents: string
@@ -213,10 +226,14 @@ function KpiCard({
 }
 
 function ForecastSection({
+  view,
+  canAccessPhi,
   forecast,
   isLoading,
   isError,
 }: {
+  view: FinancialDashboardView
+  canAccessPhi: boolean
   forecast: FinancialForecastResponse | undefined
   isLoading: boolean
   isError: boolean
@@ -262,37 +279,53 @@ function ForecastSection({
               </Table>
             )}
           </div>
-          <div className="space-y-2">
-            <h3 className="text-sm font-medium">Billing queue</h3>
-            <p className="text-muted-foreground text-xs">
-              Invoices still <code>ready_to_bill</code> or <code>in_billing</code> — not unpaid
-              completed sales.
-            </p>
-            {forecast.billingQueue.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No invoices in the billing queue.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Location</TableHead>
-                    <TableHead className="text-right">Invoices</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {forecast.billingQueue.map((row) => (
-                    <TableRow key={row.locationSlug ?? 'unattributed'}>
-                      <TableCell>{row.locationName}</TableCell>
-                      <TableCell className="text-right tabular-nums">{row.invoiceCount}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatUsdFromCents(row.invoicedCents)}
-                      </TableCell>
+          <Card>
+            <CardHeader>
+              <CardTitle asChild>
+                <h3>Billing queue</h3>
+              </CardTitle>
+              <CardDescription>
+                Invoices still <code>ready_to_bill</code> or <code>in_billing</code> — not unpaid
+                completed sales.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {canAccessPhi ? (
+                <p>
+                  <Link
+                    to={`/financial/${view}/billing-queue`}
+                    className="text-muted-foreground text-xs underline underline-offset-2"
+                  >
+                    View invoices
+                  </Link>
+                </p>
+              ) : null}
+              {forecast.billingQueue.length === 0 ? (
+                <p className="text-muted-foreground text-sm">No invoices in the billing queue.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Location</TableHead>
+                      <TableHead className="text-right">Invoices</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
+                  </TableHeader>
+                  <TableBody>
+                    {forecast.billingQueue.map((row) => (
+                      <TableRow key={row.locationSlug ?? 'unattributed'}>
+                        <TableCell>{row.locationName}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.invoiceCount}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatUsdFromCents(row.invoicedCents)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
         </div>
       ) : null}
     </section>

@@ -31,6 +31,22 @@ const TITLES: Record<FinancialLedgerKind, string> = {
   invoiced: 'Invoiced invoices',
   delivered: 'Delivered invoices',
   collected: 'Collected invoices',
+  'billing-queue': 'Billing queue invoices',
+}
+
+const LEDGER_SUBTITLES: Record<FinancialLedgerKind, string> = {
+  invoiced: 'Dollars that fed this month-to-date card, grouped by invoice.',
+  delivered: 'Dollars that fed this month-to-date card, grouped by invoice.',
+  collected: 'Dollars that fed this month-to-date card, grouped by invoice.',
+  'billing-queue':
+    'Sales still ready to bill or in billing, grouped by invoice. This is not unpaid completed sales, and it is not a month-to-date card.',
+}
+
+const EMPTY_LEDGER: Record<FinancialLedgerKind, string> = {
+  invoiced: 'No invoices contributed to this card this month.',
+  delivered: 'No invoices contributed to this card this month.',
+  collected: 'No invoices contributed to this card this month.',
+  'billing-queue': 'No invoices in the billing queue.',
 }
 
 function parsePage(raw: string | null): number {
@@ -98,7 +114,7 @@ export function InvoiceLedgerPage({ view }: { view: FinancialDashboardView }) {
         </p>
         <h1 className="text-2xl font-semibold tracking-tight">{TITLES[metric]}</h1>
         <p className="text-muted-foreground text-sm">
-          {orgName} — dollars that fed this month-to-date card, grouped by invoice.
+          {orgName} — {LEDGER_SUBTITLES[metric]}
         </p>
       </div>
       {ledger.isError ? (
@@ -149,7 +165,7 @@ function LedgerTable({
     ledger.pageSize > 0 ? Math.max(1, Math.ceil(ledger.total / ledger.pageSize)) : 1
 
   if (!isLoading && ledger.items.length === 0) {
-    return <p className="text-muted-foreground text-sm">No invoices contributed to this card this month.</p>
+    return <p className="text-muted-foreground text-sm">{EMPTY_LEDGER[ledger.kind]}</p>
   }
 
   return (
@@ -239,11 +255,16 @@ function ledgerColumns(
     {
       id: 'amountCents',
       accessorFn: (row) => Number.parseInt(row.amountCents, 10) || 0,
-      header: ({ column }) => <DataTableColumnHeader column={column} title="This card" />,
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={kind === 'billing-queue' ? 'Amount' : 'This card'}
+        />
+      ),
       cell: ({ row }) => (
         <span className="tabular-nums">{formatUsdFromCents(row.original.amountCents)}</span>
       ),
-      meta: { label: 'This card' },
+      meta: { label: kind === 'billing-queue' ? 'Amount' : 'This card' },
     },
     {
       id: 'relatedPaymentCents',

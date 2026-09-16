@@ -173,7 +173,11 @@ export type FinancialWorklistResponse = OffsetPageResponse<FinancialWorklistRow>
   kind: FinancialWorklistKind
 }
 
-export const FINANCIAL_LEDGER_KINDS = ['invoiced', 'delivered', 'collected'] as const
+/** Month-to-date KPI cards. Billing queue is a ledger kind, not a KPI. */
+export const FINANCIAL_KPI_LEDGER_KINDS = ['invoiced', 'delivered', 'collected'] as const
+export type FinancialKpiLedgerKind = (typeof FINANCIAL_KPI_LEDGER_KINDS)[number]
+
+export const FINANCIAL_LEDGER_KINDS = [...FINANCIAL_KPI_LEDGER_KINDS, 'billing-queue'] as const
 export type FinancialLedgerKind = (typeof FINANCIAL_LEDGER_KINDS)[number]
 
 export function isFinancialLedgerKind(value: string): value is FinancialLedgerKind {
