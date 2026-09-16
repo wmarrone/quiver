@@ -13,7 +13,7 @@ This is not a Quiver client. Do not expect OAuth, a product overlay, or a store 
 5. Open `https://app.suno.tech/login`.
 6. Expect a right-edge rail with the **SPIKE / not-for-PHI-sharing** banner, `signed_out`, and page `login`. The rail must sit next to the login UI, not over the password field.
 
-After a real clinician sign-in, the same rail should show `signed_in` or `unknown` (app-chrome landmarks wait on a live pass). Identity may be `not_observed`.
+After a real clinician sign-in, the same rail should show `signed_in` or `unknown`. App-chrome **DOM** landmarks are still unconfirmed, so session may stay `unknown` even when you are signed in. Identity is `not_observed` until isolated-world chrome shows staff/practice (see below).
 
 ## Edge notes
 
@@ -22,6 +22,17 @@ Same MV3 package. `edge://extensions` → Developer mode → Load unpacked → `
 ## Managed browsers
 
 Unpacked installs are often blocked by enterprise policy. IT can allowlist this extension id once a corporate package exists. No public store listing in this increment.
+
+## Live fingerprint (Mark) — field names only
+
+After login, **Suno’s React app** (not this extension) loads a staff profile from the Partner API auth `users/me` resource on the **API hostname** (different from `app.suno.tech`). Field names only — **never commit a real payload**, JWT, clinic address/phone, EIN, or NPI:
+
+- `first_name`, `last_name`, `id`, `email`, `role`
+- `groups[].name`
+- `practice.id`, `practice.name`
+- `default_clinic.id`, `default_clinic.name`, `default_clinic.display_name`
+
+This extension **must not** perform any network I/O to that API host or to any origin (H1). Prefer isolated-world **visible** staff/practice chrome if it exists. If the strings live only in the SPA store filled by that response, reading them is a MAIN-world page-memory read — **not implemented** until Blackhat gates it. Until then `IdentitySignals` stay empty and the panel shows `not_observed`.
 
 ## Later path (not this increment)
 

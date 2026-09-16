@@ -429,12 +429,30 @@ Blackhat review gate: **H1–H4**, permission table (`all_frames: false`, no `ma
 
 Silent calls, **least-confident first**. Implementation must not fill these with guesses. Discover on a live `app.suno.tech` session, or leave `unknown` / `not_observed`.
 
+### Mark live fingerprint (signed-in `app.suno.tech`) — field names only
+
+Recorded from Mark. **Do not commit** any real `/users/me` JSON, Documo JWT, clinic address/phone, EIN/NPI, or tokens. Synthetic names/ids only if a later test needs a stand-in.
+
+After login, the **Suno React app** (not the extension) calls `GET https://prod.suno.tech/api/auth/users/me/` and receives staff identity. **Field names only:**
+
+- `first_name`, `last_name`, `id`, `email`, `role`
+- `groups[].name`
+- `practice.{id, name}`
+- `default_clinic.{id, name, display_name, …}` (other clinic fields exist; do not copy address/phone or live values into the repo)
+
+**Hard rules this discovery does not change:**
+
+- **H1:** the extension **MUST NOT** `fetch` / XHR / WebSocket / EventSource to `prod.suno.tech` or any origin. That request is Suno’s. We do not replay it.
+- Prefer **isolated-world DOM chrome** for staff / practice if those strings are visible on the page.
+- If identity exists only in the SPA store populated by that response, reading it is a **MAIN-world read of page memory**, not an extension network call. **Do not implement MAIN world until Blackhat gates it.** Until then `IdentitySignals` stay empty → `not_observed` when the isolated-world DOM has nothing.
+- No confirmed post-login **DOM selectors** in this pass. `appChromeVisible` stays false until a later isolated-world landmark is recorded. Session class on a signed-in tab may remain `unknown` (path is not `/login`, login chrome absent, app chrome not yet fingerprinted).
+
 1. **Scheduler URL and DOM.** No path exists in this repo. A `/scheduler` guess would be invented product. Live pass only. **B3:** no scheduler URL test until then. Page class stays `unknown`.
 2. **Dock that sits next to the EHR without covering login/MFA or primary chart.** Default hypothesis is a right-edge rail. Suno may already own that edge (nav, chat, a native rail). A live pass must pick a rectangle that does not cover password/MFA or the appointment canvas. If every edge collides, shrink; do not become a modal.
 3. **z-index vs Suno dialogs.** A floating host can sit above or below Suno modals. Prefer *below* blocking dialogs and *above* the page background. Confirm live. Do not use an extreme `z-index` that traps focus over MFA.
-4. **Signed-in chrome fingerprint.** We have the login URL, not the post-login selectors. Class names, avatars, nav landmarks, and React roots are unknown. A wrong selector becomes a false `signed_in`. Record selectors from a live session; commit only synthetic stand-ins.
-5. **Whether staff / practice identity is in the DOM at all.** It may live only in HttpOnly session state. Then `not_observed` is the correct Increment-001 answer. Do not “fix” that by reading cookies.
-6. **MAIN-world probe.** **Accepted: no MAIN world** in Increment-001. Isolated world cannot see page `window` stores. If identity is JS-only, the answer is `not_observed`. Do not add `world: "MAIN"`.
+4. **Signed-in chrome fingerprint.** Login URL is locked. Post-login **DOM** selectors (avatar, nav, practice switcher) are still unknown after Mark’s pass — what we learned is the **SPA’s** users-me JSON shape, not a CSS landmark. Do not invent selectors. `appChromeVisible` stays `false` until an isolated-world landmark is recorded.
+5. **Whether staff / practice identity is in the isolated-world DOM.** Mark: the Suno SPA holds staff/practice on the users-me payload in page memory. Isolated world cannot see that store. If the header does not also paint those strings as DOM chrome, Increment-001 **MUST** show `not_observed`. Do not “fix” that by reading cookies or by calling the Partner API from the extension.
+6. **MAIN-world probe.** **Still no MAIN world** in Increment-001. Blackhat has not gated a page-memory read. Isolated world cannot see `window` stores filled by users-me. Identity stays `not_observed` until either visible DOM chrome is mapped or Blackhat allows MAIN. The probe must not hook auth, `fetch`, or password fields.
 7. **Attach target.** `document.documentElement` vs `body` vs a non-React landmark. Attaching inside Suno’s React root can get the host wiped on re-render. Discover live; tests use a bare document.
 8. **Patient and visit URL shapes.** `/patients/{ehrId}/` and `/patients/{ehrId}/appointments/{visitEhrId}` are **unconfirmed hypotheses** from [`.cursor/plans/current_month_performance_5c4a9d91.plan.md`](current_month_performance_5c4a9d91.plan.md) (`suno.appBaseUrl` is not in shipped code). **B3:** named fixtures may record those URLs; `classifyPage` **MUST** return `unknown` until the live pass confirms. If the live app uses different slugs, believe the live app. Still only `app.suno.tech`.
 9. **SPA navigation signal.** Path-based vs hash-based vs fully virtual. **B4:** content script owns observation; classify stays URL-in. Confirm live that `pathname` updates without reload. Done-when is host count 1 after a pathname change, not a guessed event name.
@@ -451,7 +469,7 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 
 1. Create `apps/sidecar` (`@quiver/sidecar`) with `lint` / `typecheck` / `build` / `test` scripts, lockfile update, manifest (empty `permissions`, static match, **`all_frames: false`**, no `match_about_blank`, no `sidePanel`) + `mountSpikePanel` (B2 open shadow) + README (H2 rows). Confirm root `pnpm lint`, `typecheck`, `build`, `test` still pass. Load unpacked from that app. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
 2. Land `classifyOrigin` / `classifySession` / `classifyPage` / `extractIdentity` with the **B1** type contracts. Login URL + negative-origin tests. Unconfirmed patient/visit fixtures assert `unknown` (B3). No scheduler URL test. No live fingerprints wired into classify.
-3. Live pass on a real signed-in session. Write redacted notes into the implementation PR (selectors, paths, dock rectangle). Only then flip confirmed fixtures off `unknown`. Add scheduler only if seen.
+3. Live pass (Mark, field names only): Suno SPA calls Partner API `GET /api/auth/users/me/` on `prod.suno.tech` after login. Documented in this ledger and `apps/sidecar/README.md`. **No** real payload in the repo. **No** extension network call. **No** MAIN world. Identity stays `not_observed` until isolated-world DOM chrome is found. Do not flip page-class fixtures off `unknown` until URL/DOM classes are confirmed. Scheduler still unseen.
 4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. Adapter does not read input `.value` (**H4**). No `fetch`/XHR/WS/SSE (**H1**). No `chrome.sidePanel`. No MAIN world. No `api-client`.
 5. **B6:** run `pnpm --filter @quiver/sidecar test`. Paste the output on the implementation PR. Red = not done. ci-pr turbo must also be green.
 6. Stop. Later increments (product overlay, Quiver OAuth, PHI reconcile, optional `sidePanel` surface) are other plans.
@@ -463,7 +481,7 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 | Reviewer | Reads | Blocks build if |
 | --- | --- | --- |
 | Bob (craft) | Craft-passed @ `7358c61e` **with send-backs B1–B6**. Re-read those rows as Done-when, not notes. Path is now `apps/sidecar` (Mark); B6 paste is from that package. | Any send-back treated as optional; classify takes `Element`/`Document`/`chrome`; `mountSpikePanel` uses `.focus()`, page CSS, or a second host; in-origin hypothesis paths classify as anything but `unknown` before the live pass; scheduler URL test invented; loading/error omit the banner; implementation PR missing or red `pnpm test` paste |
-| Blackhat (permissions / PHI) | Conditional re-pass @ `a857475b`. Path `apps/sidecar` OK. Closed shadow withdrawn. **H1–H4** + permission table (`all_frames: false`, no `match_about_blank`, no network) | Any `fetch`/XHR/WS/SSE; `all_frames` not false; `match_about_blank` present; panel `textContent` echoes fixture PHI; adapter reads input `.value`; extra permission; persist; MAIN world; raw ehr id |
+| Blackhat (permissions / PHI) | Conditional re-pass @ `a857475b`. Path `apps/sidecar` OK. Closed shadow withdrawn. **H1–H4**. Mark live fingerprint: users-me is Suno’s call; extension must not replay it; MAIN-world store read stays gated. | Any `fetch`/XHR/WS/SSE (including to `prod.suno.tech`); MAIN world shipped without a new gate; `all_frames` not false; `match_about_blank` present; panel `textContent` echoes fixture PHI; adapter reads input `.value`; extra permission; persist; raw ehr id; real users-me payload in the repo |
 | Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock; **path `apps/sidecar`** | Spike UI implemented as Chrome `sidePanel`; code placed under `extensions/`; ci-pr broken on api/web/care/apex |
 
-This PR is plan-only. No extension source. No merge to `master` by the agent.
+Implementation is on this branch (`apps/sidecar`). This ledger update is documentation of Mark’s live fingerprint (field names only). No merge to `master` by the agent. No real users-me payload in the repo.
