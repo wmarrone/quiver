@@ -1,6 +1,6 @@
 ---
 name: FEAT-54 Increment-001 Suno sidecar spike
-overview: "Plan only. MV3 Chrome-first sidecar that detects Suno on origin https://app.suno.tech, classifies signed-in vs signed-out without reading cookies/passwords/MFA, best-effort staff/practice identity from page-exposed DOM/JS, page classes (scheduler, patient detail, visit detail, plus others as discovered), and an in-tab floating debug panel injected by the content script (Mark-locked visible sidecar). Chrome sidePanel is an optional later path, not the spike UI. No Quiver OAuth, product overlay, PHI API calls, or Web Store. Code lives outside ci-pr apps."
+overview: "Plan only. MV3 Chrome-first sidecar on origin https://app.suno.tech. Bob craft-passed 7358c61e with hard send-backs B1–B6 (named SessionSignals/IdentitySignals, mountSpikePanel host rules, unknown page class until live pass, content-script SPA observe, loading/error banner, pasted local pnpm test). In-tab floating panel (Mark lock). Chrome sidePanel later path only. No Quiver OAuth, product overlay, PHI API calls, or Web Store."
 todos:
   - id: path-and-ci-isolation
     content: "Create extensions/suno-sidecar outside the pnpm apps/* workspace so ci-pr turbo (lint/typecheck/build/test) and deploy-test do not pick it up. Own package.json; do not add extensions/* to pnpm-workspace.yaml in this increment."
@@ -9,10 +9,10 @@ todos:
     content: "MV3 manifest locked to host_permissions + content_scripts matches https://app.suno.tech/* only. Increment-001 permissions array is empty — no sidePanel, cookies, storage, tabs, scripting, webRequest, identity, debugger, clipboard, nativeMessaging, or <all_urls>. Chrome sidePanel is a later optional path, not declared now."
     status: pending
   - id: classify-seams
-    content: "Pure functions (no chrome, no fetch) for origin / session class / page class / best-effort identity. Content script maps live DOM+URL into signals and mounts the floating panel. Isolated world first; MAIN-world probe only if a live session proves identity is JS-only."
+    content: "Named contracts: SessionSignals = { loginChromeVisible, appChromeVisible } booleans only; IdentitySignals = optional staff/practice strings already in chrome. classifyOrigin/Session/Page and extractIdentity never take Element, Document, or chrome APIs. Isolated world; no MAIN world."
     status: pending
   - id: sidecar-panel
-    content: "In-tab floating panel injected by the content script on app.suno.tech (next to the EHR UI), with a visible SPIKE / not-for-PHI-sharing banner. Renders session class, page class, identity-or-not-observed. Not chrome.sidePanel. Not a product overlay. No Quiver network."
+    content: "In-tab floating panel via mountSpikePanel: named host id constant; all CSS in open shadow; no .focus(); no inputs on the login fixture; no second host on update. SPIKE / not-for-PHI-sharing banner on every state including loading and error."
     status: pending
   - id: live-fingerprint-pass
     content: "On a signed-in app.suno.tech session, record URL patterns and DOM/JS fingerprints for login, scheduler, patient detail, visit detail, and any other classes. Also record a dock that sits next to EHR chrome without covering login/MFA. Do not invent hosts or scheduler paths. Commit only redacted synthetic fixtures (R9.9)."
@@ -21,7 +21,7 @@ todos:
     content: "Unpacked-install README (Chrome first, Edge notes) plus the Blackhat permission-justification table. Note chrome.sidePanel as an optional later path. Corporate allowlist note only — no Web Store."
     status: pending
   - id: done-when-tests
-    content: "Vitest on the classify seams and panel-mount helper with synthetic fixtures. Prove each panel state without Quiver API or live Suno. Negative cases for wrong origin, login URL, missing identity, and banner present."
+    content: "Local Vitest only. Implementation PR must paste pnpm test output; red local = not done. Until live pass, in-origin non-login paths classify as unknown (hypothesis fixtures named/unconfirmed). No scheduler URL test until live. Pathname change updates panel; host count stays 1. Assert loading and error states with banner present."
     status: pending
 isProject: false
 ---
@@ -40,6 +40,21 @@ isProject: false
 | Hosts | **Never invent** other Suno hosts. Not `prod.suno.tech` (Partner API). Not `*.suno.tech`. Not a staging guess. |
 | Visible sidecar | **In-tab floating panel** injected by the content script on `app.suno.tech`, next to the EHR UI. Not Chrome’s `sidePanel` / extension pane as the primary spike UI. |
 
+**Bob craft-passed @ `7358c61e` with send-backs.** The block below is **Done-when / builder law**, not advice. An implementation PR that treats any row as optional is not done.
+
+### Bob send-backs — hard builder constraints
+
+| # | Constraint | Done-when |
+| --- | --- | --- |
+| B1 | **Named signal contracts.** `SessionSignals = { loginChromeVisible, appChromeVisible }` (booleans only). `IdentitySignals` = optional staff / practice strings already visible in page chrome. `classifyOrigin`, `classifySession`, `classifyPage`, and `extractIdentity` **MUST NOT** take `Element`, `Document`, or any `chrome.*` API. | Types are those shapes. A classify function whose signature accepts a DOM node or `chrome` fails review. Content script maps DOM → these structs; classify stays data-in. |
+| B2 | **`mountSpikePanel` host rules.** Exported **named host id constant**. All panel CSS lives **inside the open shadow**. **No** `.focus()`. **No** `<input>` / `<textarea>` / `<select>` in the panel on the login fixture. Update **MUST NOT** create a second host. | Tests assert the constant id, `host.shadowRoot` contains every stylesheet / style tag, `querySelectorAll('input, textarea, select').length === 0` on the login fixture, no `.focus()` in `panel.ts`, host count is 1 after remount/update. |
+| B3 | **Page class until live pass.** Arbitrary in-origin paths classify as `unknown`. Hypothesis URL fixtures are **named and unconfirmed** (they exist to name the guess; they assert `unknown`, not `patient_detail` / `visit_detail`). **No scheduler URL test** until the live pass. Locked exception: `https://app.suno.tech/login` → `login`. | A candidate `/patients/...` fixture named `unconfirmed` expects `unknown`. No test file mentions a guessed scheduler path. After the live pass, confirmed fixtures may assert the real class. |
+| B4 | **SPA nav.** Content script **owns** observation (`navigation` / `popstate` / equivalent). `classifyPage` / `classifyOrigin` stay **pure URL-in**. | A test (jsdom + stubbed pathname change, or a small observer helper fed a new URL string) shows the panel fields update and **host count stays 1**. Classify is not called with a Document. |
+| B5 | **Loading and error states.** Panel has explicit `loading` and `error` renders. Banner stays present on both. | Tests mount those states and assert SPIKE / not-for-PHI-sharing banner text is still in the shadow. |
+| B6 | **Local Vitest is the gate.** No ci-pr job. Implementation PR **MUST paste** the `pnpm test` output from `extensions/suno-sidecar`. Red local = **not done**. | Missing paste, or a red paste, fails Done-when. |
+
+**Already accepted (do not reopen):** path `extensions/suno-sidecar`; empty `permissions` + static `content_scripts` match; no bundler by default; no ADR; no MAIN world; no raw ehr id in the panel.
+
 **Increment-001 is a local observer.** It classifies the page the clinician already has open and shows that classification in a **visible in-tab** debug sidecar. It is not a Quiver client.
 
 The [`AGENTS.md`](../../AGENTS.md) done bar (types → route → `api-client` → UI → `updocs` → PHI audit) does **not** apply: there is no Quiver resource, guard, slug, or operator-doc page in this increment. [`docs/dev/engineering-standards.md`](../../docs/dev/engineering-standards.md) **R10** still applies to the classifier and the panel-mount helper. Identity / PHI hard lines in `AGENTS.md` still apply to anything the panel displays or stores.
@@ -47,9 +62,9 @@ The [`AGENTS.md`](../../AGENTS.md) done bar (types → route → `api-client` �
 ```mermaid
 flowchart LR
   sunoPage["app.suno.tech tab"]
-  content["Content script isolated world"]
-  classify["Pure classify seams"]
-  panel["In-tab floating panel + SPIKE banner"]
+  content["Content script: observe SPA + map DOM to structs"]
+  classify["Pure classify: URL + SessionSignals + IdentitySignals"]
+  panel["mountSpikePanel + SPIKE banner"]
 
   sunoPage --> content
   content --> classify
@@ -71,7 +86,7 @@ The last arrow is a host node the content script attaches **beside** Suno chrome
 - Detect that the active tab origin is exactly `https://app.suno.tech`.
 - Classify **signed-in vs signed-out** without stealing cookies, passwords, or MFA.
 - **Best-effort** staff identity and practice name from DOM or page JS **already exposed** to the page. Absence is a valid result (`not_observed`).
-- Page classes: **scheduler**, **patient detail**, **visit detail**, plus any others a live session actually shows. Login is its own class. Everything else is `other` or `unknown`, never a guessed product name.
+- Page classes: **login** (locked URL). Until the live pass, every other in-origin path is `unknown` (B3). After the live pass: **scheduler**, **patient detail**, **visit detail**, plus any others the session actually shows. Never a guessed product name.
 - **Visible sidecar (Mark lock):** an in-tab floating panel injected by the content script on `app.suno.tech`, sitting next to the EHR UI, with a permanent **SPIKE / not-for-PHI-sharing** banner.
 - Corporate **Load unpacked** README, Edge notes, and a permission-justification table for Blackhat.
 - Seams and Done-when tests that prove panel state **without** the Quiver API and without CI talking to Suno.
@@ -126,13 +141,13 @@ extensions/suno-sidecar/
   vitest.config.ts
   src/
     content.ts              # isolated-world observer + panel mount
-    classify.ts             # origin / session / page / identity — no chrome, no fetch
-    panel.ts                # Shadow-DOM host + SPIKE banner + state render
-    types.ts
+    classify.ts             # URL + named signal structs only — no Element/Document/chrome
+    panel.ts                # mountSpikePanel: named host id, open shadow, no focus/inputs
+    types.ts                # SessionSignals, IdentitySignals, page/session unions
   tests/
     classify.test.ts
-    panel.test.ts           # banner + state on a jsdom document
-    fixtures/               # synthetic HTML + URLs; fake ids only (R9.9)
+    panel.test.ts           # banner, loading, error, host-count, login fixture
+    fixtures/               # synthetic HTML + URLs; fake ids; hypothesis = unconfirmed (R9.9)
 ```
 
 No `side_panel` HTML page. No `background` service worker unless a later path needs one. Increment-001 can be content-script-only.
@@ -147,7 +162,7 @@ No `side_panel` HTML page. No `background` service worker unless a later path ne
 - `host_permissions`: `["https://app.suno.tech/*"]` only
 - `content_scripts[0].matches`: `["https://app.suno.tech/*"]` only
 - `content_scripts[0].run_at`: `document_idle` (rendered chrome, not a blank shell)
-- `content_scripts[0].world`: default **ISOLATED** (see ledger item on MAIN world)
+- `content_scripts[0].world`: **ISOLATED** only. **No MAIN world** (accepted).
 - `permissions`: **omit** (empty). The floating panel does not need `sidePanel`, `tabs`, or `scripting`.
 - Do **not** declare `side_panel`, `action` popup, or a service worker in this increment.
 - Do **not** declare `optional_host_permissions` for other hosts
@@ -161,13 +176,14 @@ The classifier re-checks origin so tests do not depend on Chrome. The content-sc
 
 The Increment-001 UI is a **content-script-injected floating panel** on `https://app.suno.tech`, next to the EHR UI, so a reviewer can see classification **in the same tab** as Suno.
 
-Craft constraints (Bob):
+**`mountSpikePanel` (B2 — hard):**
 
-- One host element, stable id, attached to `document.documentElement` or `body` — not inserted into Suno’s React root if a live pass shows that breaks the tree.
-- **Open Shadow DOM** for the panel chrome so our CSS does not restyle Suno and Suno’s CSS does not restyle the banner.
+- Exported **named host id constant** (one string, used by mount and by tests). Attach to `document.documentElement` or `body` — not Suno’s React root if a live pass shows that wipes the host.
+- **Open Shadow DOM.** Every stylesheet / `<style>` for the panel **MUST** live inside that shadow. No page-level CSS for the spike.
+- **No `.focus()`** in panel code. **No** `<input>`, `<textarea>`, or `<select>` in the panel on the login fixture (the panel must not compete with Suno’s password/MFA fields).
+- Call `mountSpikePanel` again (SPA update or script re-run) → **same host**, count stays 1.
 - Dock **next to** the EHR (default hypothesis: right-edge rail, modest width). Not a modal. Not a full-viewport wash. Not covering the login form, password field, or MFA widgets.
-- Collapse / dismiss on the host is allowed; the SPIKE / not-for-PHI-sharing banner stays visible whenever the panel is open.
-- Re-render on SPA navigation. Do not leak a second host if the script re-runs.
+- Collapse / dismiss on the host is allowed; the SPIKE / not-for-PHI-sharing banner stays visible whenever the panel is open, including **loading** and **error** (B5).
 
 This is a **debug sidecar**, not a product overlay. Product overlay (Quiver actions on the chart, PHI reconcile, branded EHR chrome) stays out of scope.
 
@@ -183,42 +199,46 @@ Document in the README, do not build:
 
 Never: `document.cookie`, `chrome.cookies`, password `input` values, OTP/MFA field values, network sniffing, or token storage.
 
+`classifySession(url, signals: SessionSignals)` only. `SessionSignals` is **exactly** `{ loginChromeVisible: boolean, appChromeVisible: boolean }` (B1). The content script, not classify, decides those booleans from the live DOM.
+
 Signed-out is true when any of these hold:
 
 1. Path is the locked login URL (`/login` or a prefix of it — confirm trailing-slash / query behavior on a live session).
-2. Visible login chrome is present (selector **discovered live**; tests use a fixture, not a guessed class name).
+2. `loginChromeVisible === true`.
 
-Signed-in is true when origin matches **and** login is not showing **and** signed-in chrome is present (selector **discovered live**).
+Signed-in is true when origin matches **and** login is not showing **and** `appChromeVisible === true`.
 
 Otherwise `unknown`. A mid-session expiry that has not yet redirected to `/login` may stay `signed_in` until Suno navigates. Document that as a spike limitation, do not paper over it by reading cookies.
 
-On the login page the floating panel must sit **clear of** the form (ledger). Classification still runs.
+On the login page the floating panel must sit **clear of** the form (ledger). Classification still runs. The login fixture **MUST NOT** put inputs in the shadow (B2).
 
 ### Best-effort identity and practice
 
-Read only what the page already shows or already puts on `window` for its own SPA.
+`extractIdentity(signals: IdentitySignals)` only. `IdentitySignals` is optional staff / practice **strings already visible in page chrome** (B1). Classify never receives a node.
 
-- Prefer **visible staff chrome**: display name, practice/clinic switcher label.
+- Prefer **visible staff chrome**: display name, practice/clinic switcher label, copied into those optional strings by the content script.
 - Do **not** scrape the patient chart, notes, DOB, insurance, or audiogram.
 - Do **not** echo a patient name into the panel.
-- Patient / visit **ehr ids in the URL**, if present, may be classified as “id present” for page class. The panel **does not display the raw id** unless Blackhat later says yes. Increment-001 default: page class only.
-- If nothing is exposed, show `not_observed`. That is success for a best-effort field.
-- Isolated world can read the DOM. It cannot read page `window` objects. A MAIN-world probe is a separate, Blackhat-gated step (ledger). Do not add it “just in case.”
+- **No raw ehr id in the panel** (accepted). Page class only.
+- If either string is missing, show `not_observed`. That is success for a best-effort field.
+- Isolated world can read the DOM. It cannot read page `window` objects. **No MAIN world** (accepted). Do not add a MAIN-world probe in this increment.
 
 ### Page classes
 
-| Class | How we know | Confidence before a live session |
+`classifyPage(url)` is **pure URL-in** (B1, B4). No `PageSignals` DOM blob. No `Element`.
+
+| Class | How we know | Until live pass (B3) |
 | --- | --- | --- |
-| `login` | Locked URL `https://app.suno.tech/login` | Locked |
-| `patient_detail` | URL shape **candidate** `/patients/{ehrId}/` from the current-month-performance deep-link plan (not yet in shipped code). Confirm live. | Hypothesis |
-| `visit_detail` | URL shape **candidate** `/patients/{patientEhrId}/appointments/{visitEhrId}` from the same plan. Confirm live. | Hypothesis |
-| `scheduler` | **No path in this repo.** Discover on a live session. Do not invent `/scheduler`. | Unknown |
-| `other` | Origin matches, path is none of the above, and we have a label from the live pass (e.g. a real settings or list URL). | Discover |
-| `unknown` | Origin matches but we cannot classify. | Default |
+| `login` | Locked URL `https://app.suno.tech/login` | **Emit this.** Only locked class besides `unknown`. |
+| `patient_detail` | Live-confirmed path (candidate today: `/patients/{ehrId}/` from the current-month-performance deep-link plan — not shipped code) | **Do not emit.** Named unconfirmed fixture asserts `unknown`. |
+| `visit_detail` | Live-confirmed path (candidate today: `/patients/{patientEhrId}/appointments/{visitEhrId}`) | **Do not emit.** Named unconfirmed fixture asserts `unknown`. |
+| `scheduler` | Live-confirmed path only. Do not invent `/scheduler`. | **No URL test at all.** |
+| `other` | Live-confirmed in-origin path that is none of the above | **Do not emit.** |
+| `unknown` | Origin ok but not a confirmed class | **Default for every non-login in-origin path.** |
 
-Classification prefers **URL** over DOM when both exist, because URL tests do not need PHI-bearing markup. DOM fingerprints are a fallback after the live pass, stored as synthetic fixtures with fake ids ([R9.9](../../docs/dev/engineering-standards.md): never copy a real Suno page into the repo).
+After the live pass, confirmed fixtures may assert the real class. Until then, a builder who wires the candidate regex so `/patients/fake/` returns `patient_detail` **fails B3**.
 
-Suno is almost certainly a client-routed SPA. The content script must observe `pathname` changes (`navigation` events and/or `popstate` / `MutationObserver`) and refresh the floating panel. Do not assume a full reload.
+Suno is almost certainly a client-routed SPA. The **content script owns observation** (B4): `navigation` events and/or `popstate` / `MutationObserver`. On a pathname change it reads `location.href`, calls the pure classify functions with that URL string (+ already-built signal structs), and calls `mountSpikePanel` again. Host count stays 1. Classify does not observe anything.
 
 ---
 
@@ -233,9 +253,9 @@ Visible on every open render:
 - Session class: `signed_out` | `signed_in` | `unknown`.
 - Page class: `login` | `scheduler` | `patient_detail` | `visit_detail` | `other` | `unknown`.
 - Identity: staff display name and practice label, or `not_observed`.
-- Empty / loading / error: “classifying…,” “classification failed.” No happy-path-only panel.
+- **Loading** and **error** states (B5): explicit renders (“classifying…,” “classification failed”). Banner **MUST** still be present on both. No happy-path-only panel.
 
-The panel consumes `{ originOk, session, page, identity }` **in-process** from the classify seams. It does not `fetch`. It does not need a service worker. It does not log patient fields (`console.log` of names, DOB, notes, or ehr ids is a PHI leak into local logs). Staff display name already visible in Suno chrome may appear in the panel; do not add it to `console`.
+The panel consumes `{ originOk, session, page, identity }` **in-process** from the classify seams, or a `loading` / `error` flag from the content script. It does not `fetch`. It does not need a service worker. It does not log patient fields (`console.log` of names, DOB, notes, or ehr ids is a PHI leak into local logs). Staff display name already visible in Suno chrome may appear in the panel; do not add it to `console`. No raw ehr id.
 
 ---
 
@@ -271,39 +291,53 @@ Must include:
 
 ## 6. Seams and Done-when tests (no Quiver API)
 
-Design the rules as pure functions so tests do not load Chrome and do not call Quiver ([R10.6](../../docs/dev/engineering-standards.md)).
+Design the rules as pure functions so tests do not load Chrome and do not call Quiver ([R10.6](../../docs/dev/engineering-standards.md)). **B1 is the type contract.**
 
-| Seam | Input | Output |
-| --- | --- | --- |
-| `classifyOrigin` | URL string | `{ ok, reason }` — `ok` only for `https://app.suno.tech` |
-| `classifySession` | URL + `SessionSignals` (login chrome / app chrome booleans) | `signed_out` \| `signed_in` \| `unknown` |
-| `classifyPage` | URL + optional `PageSignals` | page class |
-| `extractIdentity` | `IdentitySignals` (optional strings already visible) | `{ staff, practice } \| not_observed` |
-| `mountSpikePanel` | `Document` + classification state | Host + shadow root showing banner + fields |
+```ts
+type SessionSignals = {
+  loginChromeVisible: boolean
+  appChromeVisible: boolean
+}
 
-The content script is an adapter: query the live DOM, fill the signal structs, mount or update the panel. Tests never import `chrome`. Panel tests use jsdom (or the repo’s existing happy-dom/jsdom stack) and a synthetic document.
+type IdentitySignals = {
+  staff?: string
+  practice?: string
+}
+```
 
-**Done when** (Increment-001 implementation PR, not this plan PR):
+Those two types are **closed**. Do not add fields. Do not pass a third boolean “from the DOM.”
+
+| Seam | Input | Output | Must not accept |
+| --- | --- | --- | --- |
+| `classifyOrigin` | URL string | `{ ok, reason }` — `ok` only for `https://app.suno.tech` | `Element`, `Document`, `chrome` |
+| `classifySession` | URL + `SessionSignals` | `signed_out` \| `signed_in` \| `unknown` | `Element`, `Document`, `chrome` |
+| `classifyPage` | URL string only | page class (`login` or `unknown` until live pass) | `Element`, `Document`, `chrome`, extra signal structs |
+| `extractIdentity` | `IdentitySignals` | `{ staff, practice }` or `not_observed` | `Element`, `Document`, `chrome` |
+| `mountSpikePanel` | `Document` + panel state (`loading` \| `error` \| classified) | Host (named id constant) + open shadow | `.focus()`; inputs on the login fixture |
+
+The content script is the only adapter: observe SPA nav (B4), query the live DOM, fill `SessionSignals` / `IdentitySignals`, call classify with URL + those structs, mount or update the panel. Tests never import `chrome`. Classify tests never construct a `Document`. Panel tests use jsdom (or the repo’s existing jsdom stack) and a synthetic document.
+
+**Done when** (Increment-001 implementation PR, not this plan PR). Every line is required.
 
 1. Chrome unpacked load on `https://app.suno.tech/login` shows the **in-tab** floating panel with SPIKE / not-for-PHI-sharing + `signed_out` + `login`, not covering the password field.
 2. Same build on a non-Suno origin injects nothing (`content_scripts` match fails); `classifyOrigin` is false.
-3. After a live sign-in, the in-tab panel shows `signed_in` and a page class that matches the tab (or `unknown` if the live pass has not yet named that path).
-4. Identity is either observed chrome or `not_observed`. Never a fabricated name.
+3. After a live sign-in, the in-tab panel shows `signed_in` and a page class that matches the tab, or `unknown` if the live pass has not yet confirmed that path (B3).
+4. Identity is either observed chrome or `not_observed`. Never a fabricated name. Never a raw ehr id.
 5. Unit tests (Vitest, synthetic fixtures, fake ids only) would have **failed** before the classifier / mount helper existed ([R10.1](../../docs/dev/engineering-standards.md)):
-   - `https://app.suno.tech/login` → origin ok, `signed_out`, `login`
-   - `https://prod.suno.tech/...` → origin **not** ok (API host is not the app)
+   - `https://app.suno.tech/login` → origin ok, `signed_out` (with `{ loginChromeVisible: true, appChromeVisible: false }`), page `login`
+   - `https://prod.suno.tech/...` → origin **not** ok
    - `https://example.com/` → origin not ok
-   - candidate patient URL → `patient_detail` once the live pass confirms the path; until then the test encodes the hypothesis in a named fixture and the implementation must not silently match other hosts
-   - candidate visit URL → `visit_detail` on the same terms
-   - scheduler: **no URL test until the live pass**. Do not assert a guessed path.
-   - fixture with no identity signals → `not_observed`
-   - login chrome visible even if path is odd → `signed_out` (negative: do not call this `signed_in`)
-   - `mountSpikePanel` on a synthetic document → exactly one host; banner text includes **SPIKE** and **not for** / **not-for-PHI-sharing**; fields match the supplied state; a second mount does not duplicate the host
+   - **B3:** named **unconfirmed** hypothesis fixtures for the candidate patient URL and candidate visit URL → page class **`unknown`**. Do not assert `patient_detail` / `visit_detail` until the live pass confirms the path.
+   - **B3:** **no** scheduler URL test until the live pass. Do not add a `/scheduler` fixture.
+   - empty `IdentitySignals` → `not_observed`
+   - `{ loginChromeVisible: true, appChromeVisible: false }` even if the path is odd → `signed_out` (negative: not `signed_in`)
+   - **B2:** `mountSpikePanel` uses the **named host id constant**; all CSS is inside `host.shadowRoot`; login fixture has **zero** `input, textarea, select` in the shadow; `panel.ts` has **no** `.focus()`; second call does not add a second host
+   - **B4:** a pathname change (observer helper given a new URL string, or jsdom location update + content-script observe function) updates panel fields; host count stays **1**
+   - **B5:** `loading` and `error` mounts still contain the SPIKE / not-for-PHI-sharing banner
 6. No test reads `_sandbox/` or `_localdata/` ([R9.9](../../docs/dev/engineering-standards.md)).
 7. README contains the permission table and names `sidePanel` as a later path only.
 8. `git grep` over `extensions/suno-sidecar` finds no `api-client`, no Cognito, no `chrome.cookies`, no `chrome.sidePanel`, no `prod.suno.tech`, no `<all_urls>`.
-
-CI: Increment-001 does **not** add a ci-pr job. Run `pnpm test` inside `extensions/suno-sidecar` locally (and in the implementation PR description). Wiring turbo is a graduation step.
+9. **B6:** Implementation PR **pastes** the full local `pnpm test` output from `extensions/suno-sidecar`. Red local = not done. Missing paste = not done. No ci-pr job; do not change `ci-pr.yml`. Wiring turbo is a graduation step.
 
 ---
 
@@ -349,31 +383,31 @@ Blackhat review gate (before build): the permission table (including **not** `si
 
 Silent calls, **least-confident first**. Implementation must not fill these with guesses. Discover on a live `app.suno.tech` session, or leave `unknown` / `not_observed`.
 
-1. **Scheduler URL and DOM.** No path exists in this repo. A `/scheduler` guess would be invented product. Live pass only. Until then the page class stays `unknown` on that tab, or `other` with a recorded real path after the pass.
+1. **Scheduler URL and DOM.** No path exists in this repo. A `/scheduler` guess would be invented product. Live pass only. **B3:** no scheduler URL test until then. Page class stays `unknown`.
 2. **Dock that sits next to the EHR without covering login/MFA or primary chart.** Default hypothesis is a right-edge rail. Suno may already own that edge (nav, chat, a native rail). A live pass must pick a rectangle that does not cover password/MFA or the appointment canvas. If every edge collides, shrink; do not become a modal.
 3. **z-index vs Suno dialogs.** A floating host can sit above or below Suno modals. Prefer *below* blocking dialogs and *above* the page background. Confirm live. Do not use an extreme `z-index` that traps focus over MFA.
 4. **Signed-in chrome fingerprint.** We have the login URL, not the post-login selectors. Class names, avatars, nav landmarks, and React roots are unknown. A wrong selector becomes a false `signed_in`. Record selectors from a live session; commit only synthetic stand-ins.
 5. **Whether staff / practice identity is in the DOM at all.** It may live only in HttpOnly session state. Then `not_observed` is the correct Increment-001 answer. Do not “fix” that by reading cookies.
-6. **MAIN-world probe.** Isolated world cannot see page `window` stores. If identity exists only as a JS object and never in the DOM, a `world: "MAIN"` script could read it — and could also collide with Suno’s own JS. Default: **no MAIN world**. Add it only after Blackhat agrees and a live session proves the isolated-world path is empty. The probe must not hook auth, `fetch`, or password fields.
+6. **MAIN-world probe.** **Accepted: no MAIN world** in Increment-001. Isolated world cannot see page `window` stores. If identity is JS-only, the answer is `not_observed`. Do not add `world: "MAIN"`.
 7. **Attach target.** `document.documentElement` vs `body` vs a non-React landmark. Attaching inside Suno’s React root can get the host wiped on re-render. Discover live; tests use a bare document.
-8. **Patient and visit URL shapes.** `/patients/{ehrId}/` and `/patients/{ehrId}/appointments/{visitEhrId}` are **candidates** from [`.cursor/plans/current_month_performance_5c4a9d91.plan.md`](current_month_performance_5c4a9d91.plan.md) (Suno deep-link plan; `suno.appBaseUrl` is not in shipped code yet). Confirm on a live session. If the live app uses different slugs, believe the live app. Still only `app.suno.tech`.
-9. **SPA navigation signal.** Path-based vs hash-based vs fully virtual. Deep-link candidates suggest paths. Still confirm that `pathname` updates without reload, and refresh the panel on that signal.
+8. **Patient and visit URL shapes.** `/patients/{ehrId}/` and `/patients/{ehrId}/appointments/{visitEhrId}` are **unconfirmed hypotheses** from [`.cursor/plans/current_month_performance_5c4a9d91.plan.md`](current_month_performance_5c4a9d91.plan.md) (`suno.appBaseUrl` is not in shipped code). **B3:** named fixtures may record those URLs; `classifyPage` **MUST** return `unknown` until the live pass confirms. If the live app uses different slugs, believe the live app. Still only `app.suno.tech`.
+9. **SPA navigation signal.** Path-based vs hash-based vs fully virtual. **B4:** content script owns observation; classify stays URL-in. Confirm live that `pathname` updates without reload. Done-when is host count 1 after a pathname change, not a guessed event name.
 10. **Login path variants.** Mark locked `https://app.suno.tech/login`. Trailing slash, query (`?next=`), and SSO bounce URLs are unknown. Treat those as signed-out only after a live look. Do not add extra hosts for an IdP.
-11. **Raw ehr id in the panel.** Default no. Page class is enough. Revisit only if Blackhat says the identifier is acceptable for a spike.
-12. **Shadow DOM vs plain div.** Default **open Shadow DOM** for style isolation. Revisit only if a live pass shows Suno or the corporate browser breaking closed/open shadow. Do not skip isolation to “make CSS easier.”
+11. **Raw ehr id in the panel.** **Accepted: no.** Page class only.
+12. **Shadow DOM vs plain div.** **B2:** all CSS inside **open** shadow. Not optional. Revisit only if a live pass shows the corporate browser breaking open shadow — then stop and ask Bob/Blackhat; do not dump CSS onto the page.
 13. **Background service worker.** Default **none** in Increment-001. Revisit if a later `sidePanel` path needs a hub.
-14. **Bundler.** Prefer no bundler if MV3 will load plain compiled JS from `dist/` or `src/`. Add a local Vite/esbuild only if Chrome refuses the TS/module shape. Do not add that toolchain to the root workspace in this increment.
-15. **ADR now vs later.** No ADR in Increment-001. Revisit when the sidecar calls Quiver, persists state, moves to `apps/`, or adopts `sidePanel`.
+14. **Bundler.** **Accepted: no bundler by default.** Add a local Vite/esbuild only if Chrome refuses the TS/module shape. Do not add that toolchain to the root workspace in this increment.
+15. **ADR now vs later.** **Accepted: no ADR** in Increment-001. Revisit when the sidecar calls Quiver, persists state, moves to `apps/`, or adopts `sidePanel`.
 
 ---
 
 ## 9. Implementation order (after Bob + Blackhat, not this PR)
 
-1. Create `extensions/suno-sidecar` with manifest (no `sidePanel`) + `mountSpikePanel` + README permission table. Load unpacked. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
-2. Land `classifyOrigin` / `classifySession` / `classifyPage` / `extractIdentity` with the login URL and negative-origin tests. No live fingerprints yet.
-3. Live pass on a real signed-in session. Write redacted notes into the implementation PR (selectors, paths, dock rectangle). Update fixtures. Add scheduler only if seen.
-4. Wire content script → classify → in-tab panel update on SPA navigation. No `fetch`. No `chrome.sidePanel`.
-5. Run local Vitest. Paste results on the implementation PR. Do not change `ci-pr.yml`.
+1. Create `extensions/suno-sidecar` with manifest (empty `permissions`, static match, no `sidePanel`) + `mountSpikePanel` (B2) + README permission table. Load unpacked. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
+2. Land `classifyOrigin` / `classifySession` / `classifyPage` / `extractIdentity` with the **B1** type contracts. Login URL + negative-origin tests. Unconfirmed patient/visit fixtures assert `unknown` (B3). No scheduler URL test. No live fingerprints wired into classify.
+3. Live pass on a real signed-in session. Write redacted notes into the implementation PR (selectors, paths, dock rectangle). Only then flip confirmed fixtures off `unknown`. Add scheduler only if seen.
+4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. No `fetch`. No `chrome.sidePanel`. No MAIN world.
+5. **B6:** run `pnpm test` inside `extensions/suno-sidecar`. Paste the output on the implementation PR. Red = not done. Do not change `ci-pr.yml`.
 6. Stop. Later increments (product overlay, Quiver OAuth, PHI reconcile, optional `sidePanel` surface) are other plans.
 
 ---
@@ -382,7 +416,7 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 
 | Reviewer | Reads | Blocks build if |
 | --- | --- | --- |
-| Bob (craft) | Path choice, in-tab floating panel + Shadow DOM, seams, Done-when tests, banner copy | Classifier is not a pure seam, tests need live Suno / Quiver, or the panel is a modal / product overlay |
+| Bob (craft) | Craft-passed @ `7358c61e` **with send-backs B1–B6**. Re-read those rows as Done-when, not notes. | Any send-back treated as optional; classify takes `Element`/`Document`/`chrome`; `mountSpikePanel` uses `.focus()`, page CSS, or a second host; in-origin hypothesis paths classify as anything but `unknown` before the live pass; scheduler URL test invented; loading/error omit the banner; implementation PR missing or red `pnpm test` paste |
 | Blackhat (permissions / PHI) | Permission table (no `sidePanel`), isolated-vs-MAIN, cookie ban, host-node rules, ehr-id display default, no persistence, banner = not-for-PHI-sharing | Any extra permission, any host beyond `app.suno.tech`, any path that stores or exfiltrates PHI, panel covering password/MFA |
 | Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock | Spike UI implemented as Chrome `sidePanel` instead of the in-tab panel |
 
