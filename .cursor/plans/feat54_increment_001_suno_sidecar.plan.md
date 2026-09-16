@@ -1,6 +1,6 @@
 ---
 name: FEAT-54 Increment-001 Suno sidecar spike
-overview: "Plan only. New app at apps/sidecar (Mark lock). Bob B1–B6 and Blackhat H1–H4 (no network I/O, all_frames false, PHI non-echo, adapter never reads input.value) are hard Done-when. Open shadow kept. In-tab floating panel. Empty permissions, origin lock, no MAIN, no api-client, off deploy-test / root pnpm dev."
+overview: "Plan only. New app at apps/sidecar (Mark lock). Bob B1–B6 and Blackhat H1–H5 (no network I/O, all_frames false, PHI non-echo, adapter never reads input.value, identity path A only / MAIN B CLOSED) are hard Done-when. Open shadow kept. In-tab floating panel. Empty permissions, origin lock, no MAIN, no api-client, off deploy-test / root pnpm dev."
 todos:
   - id: path-and-ci
     content: "Create apps/sidecar (folder name sidecar, package @quiver/sidecar). It matches apps/* — must ship lint, typecheck, build, and test scripts that pass on ci-pr turbo. Do not break api/web/care/apex. Do not add api-client, Quiver OAuth, or overlay. Do not add sidecar to root pnpm dev or deploy-test."
@@ -21,7 +21,7 @@ todos:
     content: "Unpacked-install README (Chrome first, Edge notes) plus the Blackhat permission-justification table. Note chrome.sidePanel as an optional later path. Corporate allowlist note only — no Web Store."
     status: pending
   - id: done-when-tests
-    content: "B1–B6 plus H3 PHI non-echo (synthetic patient name/DOB/note must not appear in panel textContent). Paste local pnpm test; red = not done. git grep bans fetch/XHR/WebSocket/EventSource, api-client, match_about_blank."
+    content: "B1–B6 plus H3 PHI non-echo (synthetic patient name/DOB/note must not appear in panel textContent). H5: no MAIN world; identity not_observed unless isolated-world DOM chrome exists. Paste local pnpm test; red = not done. git grep bans fetch/XHR/WebSocket/EventSource, api-client, match_about_blank, Partner API hostname."
     status: pending
 isProject: false
 ---
@@ -54,7 +54,7 @@ isProject: false
 | B5 | **Loading and error states.** Panel has explicit `loading` and `error` renders. Banner stays present on both. | Tests mount those states and assert SPIKE / not-for-PHI-sharing banner text is still in the shadow. |
 | B6 | **Local Vitest paste.** Implementation PR **MUST paste** the `pnpm test` output from `apps/sidecar` (or `pnpm --filter @quiver/sidecar test`). Red local = **not done**. ci-pr turbo will also run this `test` script because the package is under `apps/*` — both must be green. | Missing paste, or a red paste, fails Done-when. Red ci-pr `test` on `@quiver/sidecar` fails Done-when. |
 
-**Blackhat re-pass @ `a857475b` is conditional.** Path `apps/sidecar` is OK. Closed shadow was withdrawn — **keep Bob open shadow (B2)**. The rows below are **Done-when / git-grep / permission-table law**.
+**Blackhat re-pass @ `a857475b` is conditional.** Path `apps/sidecar` is OK. Closed shadow was withdrawn — **keep Bob open shadow (B2)**. After Mark’s users-me fingerprint, Blackhat **locked H5**: identity path A (isolated DOM/URL); MAIN-world B **CLOSED**. The rows below are **Done-when / git-grep / permission-table law**.
 
 ### Blackhat send-backs — hard builder constraints
 
@@ -64,8 +64,9 @@ isProject: false
 | H2 | **`content_scripts.all_frames`: `false`** (explicit). **Never** `match_about_blank`. Top frame of `app.suno.tech` only. | Manifest has `all_frames: false`. `git grep` over `apps/sidecar` finds no `match_about_blank`. Permission table has a row that states why (below). |
 | H3 | **PHI non-echo.** A Vitest fixture document that contains a synthetic patient name, DOB, and note **MUST NOT** leak those strings into the panel `textContent`. | Test would fail if the adapter or `mountSpikePanel` copies chart text. Assert `shadowRoot.textContent` excludes those three fixture strings. |
 | H4 | **Session adapter never reads input values.** Mapping DOM → `SessionSignals` **MUST NOT** read `input.value` / `.value` on password, OTP, or **any** input to decide `loginChromeVisible` / `appChromeVisible`. Presence of chrome only (URL + visible landmarks). | Adapter source has no `.value` read. A fixture with password/OTP values still classifies from presence flags only; those values never appear in signals or panel text. |
+| H5 | **Identity path A only.** Isolated-world DOM + URL. MAIN-world (**B**) stays **CLOSED** even though the Suno SPA holds a users-me payload in page memory. Do **not** implement MAIN world. If staff / practice are not in **visible** isolated-world DOM, `not_observed` is the correct Increment-001 answer. Never call the Partner API host (`prod.suno.tech`) — H1 already bans all network I/O. | No `world: "MAIN"`. Adapter does not read page `window` stores. Empty `IdentitySignals` when isolated-world DOM has no staff/practice chrome. Shipping B, or fetching users-me, fails Done-when. |
 
-**Already accepted (do not reopen):** empty `permissions`; origin lock `https://app.suno.tech`; **open** shadow (B2; closed shadow withdrawn); no bundler by default; no ADR; no MAIN world; no raw ehr id in the panel; no persist; keep off `deploy-test.yml` and root `pnpm dev`; no `api-client`.
+**Already accepted (do not reopen):** empty `permissions`; origin lock `https://app.suno.tech`; **open** shadow (B2; closed shadow withdrawn); no bundler by default; no ADR; **identity path A / MAIN-world B CLOSED (H5)**; no raw ehr id in the panel; no persist; keep off `deploy-test.yml` and root `pnpm dev`; no `api-client`.
 
 **Obsolete:** any “graduate later into `apps/`” language. Mark already put it at `apps/sidecar`.
 
@@ -100,7 +101,7 @@ The last arrow is a host node the content script attaches **beside** Suno chrome
 - Chromium Manifest V3 extension, **Chrome first**, Edge notes in the README.
 - Detect that the active tab origin is exactly `https://app.suno.tech`.
 - Classify **signed-in vs signed-out** without stealing cookies, passwords, or MFA.
-- **Best-effort** staff identity and practice name from DOM or page JS **already exposed** to the page. Absence is a valid result (`not_observed`).
+- **Best-effort** staff identity and practice name from **isolated-world visible DOM + URL only (H5 path A)**. Absence is a valid result (`not_observed`). Page-memory / MAIN-world reads are path B and stay **CLOSED**.
 - Page classes: **login** (locked URL). Until the live pass, every other in-origin path is `unknown` (B3). After the live pass: **scheduler**, **patient detail**, **visit detail**, plus any others the session actually shows. Never a guessed product name.
 - **Visible sidecar (Mark lock):** an in-tab floating panel injected by the content script on `app.suno.tech`, sitting next to the EHR UI, with a permanent **SPIKE / not-for-PHI-sharing** banner.
 - Corporate **Load unpacked** README, Edge notes, and a permission-justification table for Blackhat.
@@ -195,7 +196,7 @@ No `side_panel` HTML page. No `background` service worker unless a later path ne
 - `content_scripts[0].all_frames`: **`false`** (explicit — **H2**)
 - `content_scripts[0].match_about_blank`: **omit / never true** (**H2**)
 - `content_scripts[0].run_at`: `document_idle` (rendered chrome, not a blank shell)
-- `content_scripts[0].world`: **ISOLATED** only. **No MAIN world** (accepted).
+- `content_scripts[0].world`: **ISOLATED** only. **H5:** MAIN-world (B) is **CLOSED**. Do not add `world: "MAIN"`.
 - `permissions`: **omit** (empty). The floating panel does not need `sidePanel`, `tabs`, or `scripting`.
 - Do **not** declare `side_panel`, `action` popup, or a service worker in this increment.
 - Do **not** declare `optional_host_permissions` for other hosts
@@ -256,7 +257,7 @@ On the login page the floating panel must sit **clear of** the form (ledger). Cl
 - Do **not** echo a patient name into the panel.
 - **No raw ehr id in the panel** (accepted). Page class only.
 - If either string is missing, show `not_observed`. That is success for a best-effort field.
-- Isolated world can read the DOM. It cannot read page `window` objects. **No MAIN world** (accepted). Do not add a MAIN-world probe in this increment.
+- Isolated world can read the DOM. It cannot read page `window` objects. **H5:** path A only. MAIN-world (B) is **CLOSED** even though users-me exists in the SPA store. If name/practice are not in visible DOM, `not_observed` is correct. Do not add a MAIN-world probe.
 
 ### Page classes
 
@@ -421,7 +422,7 @@ flowchart TB
 
 Dashed edges are refusals, not data flow.
 
-Blackhat review gate: **H1–H4**, permission table (`all_frames: false`, no `match_about_blank`, no network), isolated-vs-MAIN, **open** shadow (closed withdrawn), raw ehr ids out, no persist.
+Blackhat review gate: **H1–H5**, permission table (`all_frames: false`, no `match_about_blank`, no network), identity path A only (MAIN B CLOSED), **open** shadow (closed withdrawn), raw ehr ids out, no persist.
 
 ---
 
@@ -442,17 +443,23 @@ After login, the **Suno React app** (not the extension) calls `GET https://prod.
 
 **Hard rules this discovery does not change:**
 
-- **H1:** the extension **MUST NOT** `fetch` / XHR / WebSocket / EventSource to `prod.suno.tech` or any origin. That request is Suno’s. We do not replay it.
-- Prefer **isolated-world DOM chrome** for staff / practice if those strings are visible on the page.
-- If identity exists only in the SPA store populated by that response, reading it is a **MAIN-world read of page memory**, not an extension network call. **Do not implement MAIN world until Blackhat gates it.** Until then `IdentitySignals` stay empty → `not_observed` when the isolated-world DOM has nothing.
+- **H1:** the extension **MUST NOT** `fetch` / XHR / WebSocket / EventSource to `prod.suno.tech` or any origin. That request is Suno’s. We do not replay it. Never fetch `prod.suno.tech`.
+- **H5 identity lock (Blackhat, after this fingerprint):**
+
+  | Path | What | Increment-001 |
+  | --- | --- | --- |
+  | **A** | Isolated-world **visible DOM + URL** only | **LOCKED. Prefer A.** |
+  | **B** | MAIN-world read of the SPA store populated by users-me | **CLOSED.** Do not implement. Existence of users-me in the SPA does **not** open B. |
+
+- If name / practice are not in visible isolated-world DOM, `not_observed` is the **correct** answer. Empty `IdentitySignals` is success, not a bug to fix with MAIN or a Partner API call.
 - No confirmed post-login **DOM selectors** in this pass. `appChromeVisible` stays false until a later isolated-world landmark is recorded. Session class on a signed-in tab may remain `unknown` (path is not `/login`, login chrome absent, app chrome not yet fingerprinted).
 
 1. **Scheduler URL and DOM.** No path exists in this repo. A `/scheduler` guess would be invented product. Live pass only. **B3:** no scheduler URL test until then. Page class stays `unknown`.
 2. **Dock that sits next to the EHR without covering login/MFA or primary chart.** Default hypothesis is a right-edge rail. Suno may already own that edge (nav, chat, a native rail). A live pass must pick a rectangle that does not cover password/MFA or the appointment canvas. If every edge collides, shrink; do not become a modal.
 3. **z-index vs Suno dialogs.** A floating host can sit above or below Suno modals. Prefer *below* blocking dialogs and *above* the page background. Confirm live. Do not use an extreme `z-index` that traps focus over MFA.
 4. **Signed-in chrome fingerprint.** Login URL is locked. Post-login **DOM** selectors (avatar, nav, practice switcher) are still unknown after Mark’s pass — what we learned is the **SPA’s** users-me JSON shape, not a CSS landmark. Do not invent selectors. `appChromeVisible` stays `false` until an isolated-world landmark is recorded.
-5. **Whether staff / practice identity is in the isolated-world DOM.** Mark: the Suno SPA holds staff/practice on the users-me payload in page memory. Isolated world cannot see that store. If the header does not also paint those strings as DOM chrome, Increment-001 **MUST** show `not_observed`. Do not “fix” that by reading cookies or by calling the Partner API from the extension.
-6. **MAIN-world probe.** **Still no MAIN world** in Increment-001. Blackhat has not gated a page-memory read. Isolated world cannot see `window` stores filled by users-me. Identity stays `not_observed` until either visible DOM chrome is mapped or Blackhat allows MAIN. The probe must not hook auth, `fetch`, or password fields.
+5. **Whether staff / practice identity is in the isolated-world DOM.** Mark: the Suno SPA holds staff/practice on the users-me payload in page memory. Isolated world cannot see that store. **H5:** if the header does not also paint those strings as DOM chrome, Increment-001 **MUST** show `not_observed`. That is the correct A-path result. Do not “fix” that by reading cookies, calling the Partner API, or opening B.
+6. **MAIN-world probe (path B).** **CLOSED for Increment-001 (H5).** Blackhat locked A (isolated DOM/URL) even though users-me exists in the SPA. Do not implement MAIN world. Isolated world cannot see `window` stores. Identity stays `not_observed` until visible isolated-world DOM chrome is mapped. A later increment would need a **new** Blackhat gate to reopen B. The probe must not hook auth, network I/O, or password fields.
 7. **Attach target.** `document.documentElement` vs `body` vs a non-React landmark. Attaching inside Suno’s React root can get the host wiped on re-render. Discover live; tests use a bare document.
 8. **Patient and visit URL shapes.** `/patients/{ehrId}/` and `/patients/{ehrId}/appointments/{visitEhrId}` are **unconfirmed hypotheses** from [`.cursor/plans/current_month_performance_5c4a9d91.plan.md`](current_month_performance_5c4a9d91.plan.md) (`suno.appBaseUrl` is not in shipped code). **B3:** named fixtures may record those URLs; `classifyPage` **MUST** return `unknown` until the live pass confirms. If the live app uses different slugs, believe the live app. Still only `app.suno.tech`.
 9. **SPA navigation signal.** Path-based vs hash-based vs fully virtual. **B4:** content script owns observation; classify stays URL-in. Confirm live that `pathname` updates without reload. Done-when is host count 1 after a pathname change, not a guessed event name.
@@ -469,8 +476,8 @@ After login, the **Suno React app** (not the extension) calls `GET https://prod.
 
 1. Create `apps/sidecar` (`@quiver/sidecar`) with `lint` / `typecheck` / `build` / `test` scripts, lockfile update, manifest (empty `permissions`, static match, **`all_frames: false`**, no `match_about_blank`, no `sidePanel`) + `mountSpikePanel` (B2 open shadow) + README (H2 rows). Confirm root `pnpm lint`, `typecheck`, `build`, `test` still pass. Load unpacked from that app. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
 2. Land `classifyOrigin` / `classifySession` / `classifyPage` / `extractIdentity` with the **B1** type contracts. Login URL + negative-origin tests. Unconfirmed patient/visit fixtures assert `unknown` (B3). No scheduler URL test. No live fingerprints wired into classify.
-3. Live pass (Mark, field names only): Suno SPA calls Partner API `GET /api/auth/users/me/` on `prod.suno.tech` after login. Documented in this ledger and `apps/sidecar/README.md`. **No** real payload in the repo. **No** extension network call. **No** MAIN world. Identity stays `not_observed` until isolated-world DOM chrome is found. Do not flip page-class fixtures off `unknown` until URL/DOM classes are confirmed. Scheduler still unseen.
-4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. Adapter does not read input `.value` (**H4**). No `fetch`/XHR/WS/SSE (**H1**). No `chrome.sidePanel`. No MAIN world. No `api-client`.
+3. Live pass (Mark, field names only): Suno SPA calls Partner API `GET /api/auth/users/me/` on `prod.suno.tech` after login. Documented in this ledger and `apps/sidecar/README.md`. **No** real payload in the repo. **No** extension network call (never fetch `prod.suno.tech`). **H5:** identity path A only; MAIN-world B CLOSED. Identity stays `not_observed` until isolated-world DOM chrome is found. Do not flip page-class fixtures off `unknown` until URL/DOM classes are confirmed. Scheduler still unseen.
+4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. Adapter does not read input `.value` (**H4**). No `fetch`/XHR/WS/SSE (**H1**). No `chrome.sidePanel`. No MAIN world (**H5**). No `api-client`.
 5. **B6:** run `pnpm --filter @quiver/sidecar test`. Paste the output on the implementation PR. Red = not done. ci-pr turbo must also be green.
 6. Stop. Later increments (product overlay, Quiver OAuth, PHI reconcile, optional `sidePanel` surface) are other plans.
 
@@ -481,7 +488,7 @@ After login, the **Suno React app** (not the extension) calls `GET https://prod.
 | Reviewer | Reads | Blocks build if |
 | --- | --- | --- |
 | Bob (craft) | Craft-passed @ `7358c61e` **with send-backs B1–B6**. Re-read those rows as Done-when, not notes. Path is now `apps/sidecar` (Mark); B6 paste is from that package. | Any send-back treated as optional; classify takes `Element`/`Document`/`chrome`; `mountSpikePanel` uses `.focus()`, page CSS, or a second host; in-origin hypothesis paths classify as anything but `unknown` before the live pass; scheduler URL test invented; loading/error omit the banner; implementation PR missing or red `pnpm test` paste |
-| Blackhat (permissions / PHI) | Conditional re-pass @ `a857475b`. Path `apps/sidecar` OK. Closed shadow withdrawn. **H1–H4**. Mark live fingerprint: users-me is Suno’s call; extension must not replay it; MAIN-world store read stays gated. | Any `fetch`/XHR/WS/SSE (including to `prod.suno.tech`); MAIN world shipped without a new gate; `all_frames` not false; `match_about_blank` present; panel `textContent` echoes fixture PHI; adapter reads input `.value`; extra permission; persist; raw ehr id; real users-me payload in the repo |
+| Blackhat (permissions / PHI) | Conditional re-pass @ `a857475b` plus **H5** identity lock after Mark fingerprint @ `a3a4b95e`: prefer A (isolated DOM/URL); MAIN-world B **CLOSED** even though users-me exists in the SPA. Closed shadow withdrawn. **H1–H5**. Never fetch `prod.suno.tech`. | Any `fetch`/XHR/WS/SSE (including to `prod.suno.tech`); MAIN world (path B) shipped; `all_frames` not false; `match_about_blank` present; panel `textContent` echoes fixture PHI; adapter reads input `.value`; extra permission; persist; raw ehr id; real users-me payload in the repo |
 | Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock; **path `apps/sidecar`** | Spike UI implemented as Chrome `sidePanel`; code placed under `extensions/`; ci-pr broken on api/web/care/apex |
 
-Implementation is on this branch (`apps/sidecar`). This ledger update is documentation of Mark’s live fingerprint (field names only). No merge to `master` by the agent. No real users-me payload in the repo.
+Implementation is on this branch (`apps/sidecar`). This ledger update is Blackhat **H5**: identity path A locked, MAIN-world B CLOSED. No merge to `master` by the agent. No real users-me payload in the repo. Never fetch `prod.suno.tech`.

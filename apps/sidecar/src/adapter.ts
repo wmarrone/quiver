@@ -11,9 +11,10 @@ export function mapSessionSignals(doc: Document): SessionSignals {
 }
 
 /**
- * Isolated-world DOM has no confirmed staff/practice landmarks yet.
- * SPA store identity (users/me field names) is MAIN-world — not read here.
- * Return empty so identity is not_observed. Must not copy chart text.
+ * H5 path A: isolated-world DOM / URL only. MAIN-world (B) is CLOSED
+ * even though the SPA holds users/me in page memory — do not read it.
+ * Return empty so identity is not_observed until visible DOM chrome exists.
+ * Must not copy chart text.
  */
 export function mapIdentitySignals(_doc: Document): IdentitySignals {
   return {}

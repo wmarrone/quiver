@@ -32,7 +32,16 @@ After login, **Suno’s React app** (not this extension) loads a staff profile f
 - `practice.id`, `practice.name`
 - `default_clinic.id`, `default_clinic.name`, `default_clinic.display_name`
 
-This extension **must not** perform any network I/O to that API host or to any origin (H1). Prefer isolated-world **visible** staff/practice chrome if it exists. If the strings live only in the SPA store filled by that response, reading them is a MAIN-world page-memory read — **not implemented** until Blackhat gates it. Until then `IdentitySignals` stay empty and the panel shows `not_observed`.
+This extension **must not** perform any network I/O to that API host or to any origin (H1). Never call that host.
+
+**Blackhat H5 — identity path A only:**
+
+| Path  | What                                                     | Increment-001                                                           |
+| ----- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **A** | Isolated-world **visible DOM + URL** only                | **LOCKED.**                                                             |
+| **B** | MAIN-world read of the SPA store filled by that response | **CLOSED.** Do not implement. The SPA holding users-me does not open B. |
+
+If staff / practice are not in visible isolated-world DOM, `not_observed` is the correct answer. `IdentitySignals` stay empty until A-path chrome exists.
 
 ## Later path (not this increment)
 
@@ -54,5 +63,5 @@ A Chrome / Edge **browser side pane** could render the same classification model
 - No network I/O to any origin (including the app origin).
 - No cookie-jar or storage APIs; nothing is persisted.
 - No raw EHR identifiers in the panel.
-- No MAIN-world script.
+- No MAIN-world script (**H5** path B CLOSED). Identity is isolated DOM/URL only.
 - Not on `deploy-test` and not in root `pnpm dev`.
