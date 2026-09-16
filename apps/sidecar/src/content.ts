@@ -1,5 +1,8 @@
 import { createSpaHrefWatcher, syncSidecar } from './sync.js'
 
+// Observe-only (Mark): classify the tab the clinician already opened.
+// Do not click, fill, submit, or write to Suno or Quiver.
+
 function currentHref(): string {
   return window.location.href
 }

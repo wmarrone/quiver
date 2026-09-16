@@ -31,7 +31,8 @@ function hasSignedInNav(doc: Document): boolean {
 }
 
 /**
- * Presence of chrome only. Must not read input field contents.
+ * Presence of chrome only. Observe-only (Mark): do not click, fill, or
+ * submit. Must not read input field contents.
  * App chrome: shell <a href> to /scheduling or /patients (Ford box live pass).
  * Do not key off a staff name string.
  */

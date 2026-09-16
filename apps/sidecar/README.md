@@ -21,6 +21,8 @@ After a real clinician sign-in, reload the unpacked extension and walk the live 
 
 `/patients` is the **list**. It is not `patient_detail`. Chart and visit path patterns were not opened on this live pass. Identity stays `not_observed` (see below).
 
+**Live verification is navigate + read the panel only (Mark lock).** Do not create or edit appointments, patients, visits, or notes. This extension is a read-only observer: it must not click EHR buttons, fill scheduling or patient fields, autosubmit, or send any write (no POST/PUT/PATCH/DELETE, no Quiver writes, no network).
+
 ## Edge notes
 
 Same MV3 package. `edge://extensions` → Developer mode → Load unpacked → `apps/sidecar`. The spike UI is the in-tab rail, so a browser side-pane API is not required. If a managed build strips content scripts on the app origin, record that after a real check.
@@ -66,7 +68,9 @@ A Chrome / Edge **browser side pane** could render the same classification model
 
 ## What this increment does not do
 
-- No network I/O to any origin (including the app origin).
+- **Observe-only (Mark).** No writes of any kind. No forms that mutate Suno. No clicks, field fills, or autosubmit in the EHR. Live check = navigate existing tabs and read the spike panel.
+- No network I/O to any origin (including the app origin). No POST/PUT/PATCH/DELETE.
+- No Quiver writes.
 - No cookie-jar or storage APIs; nothing is persisted.
 - No raw EHR identifiers in the panel.
 - No MAIN-world script (**H5** path B CLOSED). Identity is isolated DOM/URL only.

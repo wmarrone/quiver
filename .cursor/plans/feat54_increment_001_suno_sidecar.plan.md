@@ -1,6 +1,6 @@
 ---
 name: FEAT-54 Increment-001 Suno sidecar spike
-overview: "Plan only. New app at apps/sidecar (Mark lock). Bob B1–B6 and Blackhat H1–H5 (no network I/O, all_frames false, PHI non-echo, adapter never reads input.value, identity path A only / MAIN B CLOSED) are hard Done-when. Open shadow kept. In-tab floating panel. Empty permissions, origin lock, no MAIN, no api-client, off deploy-test / root pnpm dev."
+overview: "Plan only. New app at apps/sidecar (Mark lock). Observe-only: no writes, no forms that mutate Suno, no clicks/fills/autosubmit. Bob B1–B6 and Blackhat H1–H5 are hard Done-when. Open shadow kept. In-tab floating panel. Empty permissions, origin lock, no MAIN, no api-client, off deploy-test / root pnpm dev."
 todos:
   - id: path-and-ci
     content: "Create apps/sidecar (folder name sidecar, package @quiver/sidecar). It matches apps/* — must ship lint, typecheck, build, and test scripts that pass on ci-pr turbo. Do not break api/web/care/apex. Do not add api-client, Quiver OAuth, or overlay. Do not add sidecar to root pnpm dev or deploy-test."
@@ -18,10 +18,10 @@ todos:
     content: "Ford box live pass recorded /login, /home, /scheduling, /patients (list), /medical-scribes. Chart/visit paths still unopened. Identity stays not_observed (no PHI-safe shell selector). Synthetic fixtures only."
     status: pending
   - id: corporate-readme
-    content: "Unpacked-install README (Chrome first, Edge notes) plus the Blackhat permission-justification table. Note chrome.sidePanel as an optional later path. Corporate allowlist note only — no Web Store."
+    content: "Unpacked-install README (Chrome first, Edge notes) plus the Blackhat permission-justification table. Live verification is navigate + read panel only — never create/edit appointments, patients, visits, or notes. Note chrome.sidePanel as an optional later path. Corporate allowlist note only — no Web Store."
     status: pending
   - id: done-when-tests
-    content: "B1–B6 plus H3 PHI non-echo (synthetic patient name/DOB/note must not appear in panel textContent). H5: no MAIN world; identity not_observed unless isolated-world DOM chrome exists. Paste local pnpm test; red = not done. git grep bans fetch/XHR/WebSocket/EventSource, api-client, match_about_blank, Partner API hostname."
+    content: "B1–B6 plus H3 PHI non-echo. H5: no MAIN world. Mark observe-only: no click/fill/submit. Paste local pnpm test; red = not done. git grep bans fetch/XHR/WebSocket/EventSource, api-client, match_about_blank, Partner API hostname."
     status: pending
 isProject: false
 ---
@@ -40,6 +40,7 @@ isProject: false
 | Hosts | **Never invent** other Suno hosts. Not `prod.suno.tech` (Partner API). Not `*.suno.tech`. Not a staging guess. |
 | Visible sidecar | **In-tab floating panel** injected by the content script on `app.suno.tech`, next to the EHR UI. Not Chrome’s `sidePanel` / extension pane as the primary spike UI. |
 | App path | **`apps/sidecar/`** (folder name `sidecar`). Mark lock. Overrides the old `extensions/suno-sidecar` proposal. |
+| Observe-only | **Hard.** Read-only chrome observer. No network, no Quiver writes, no forms that mutate Suno, no POST/PUT/PATCH/DELETE of any kind. Do not click buttons, fill scheduling/patient fields, or autosubmit in the EHR. Live verification is **navigate + read the panel only** — never create/edit appointments, patients, visits, or notes. |
 
 **Bob craft-passed @ `7358c61e` with send-backs.** The block below is **Done-when / builder law**, not advice. An implementation PR that treats any row as optional is not done.
 
@@ -66,11 +67,11 @@ isProject: false
 | H4 | **Session adapter never reads input values.** Mapping DOM → `SessionSignals` **MUST NOT** read `input.value` / `.value` on password, OTP, or **any** input to decide `loginChromeVisible` / `appChromeVisible`. Presence of chrome only (URL + visible landmarks). | Adapter source has no `.value` read. A fixture with password/OTP values still classifies from presence flags only; those values never appear in signals or panel text. |
 | H5 | **Identity path A only.** Isolated-world DOM + URL. MAIN-world (**B**) stays **CLOSED** even though the Suno SPA holds a users-me payload in page memory. Do **not** implement MAIN world. If staff / practice are not in **visible** isolated-world DOM, `not_observed` is the correct Increment-001 answer. Never call the Partner API host (`prod.suno.tech`) — H1 already bans all network I/O. | No `world: "MAIN"`. Adapter does not read page `window` stores. Empty `IdentitySignals` when isolated-world DOM has no staff/practice chrome. Shipping B, or fetching users-me, fails Done-when. |
 
-**Already accepted (do not reopen):** empty `permissions`; origin lock `https://app.suno.tech`; **open** shadow (B2; closed shadow withdrawn); **local esbuild IIFE for `dist/content.js`** (Chrome refused ESM content-script `type: module` on Load unpacked); no root bundler; no ADR; **identity path A / MAIN-world B CLOSED (H5)**; no raw ehr id in the panel; no persist; keep off `deploy-test.yml` and root `pnpm dev`; no `api-client`.
+**Already accepted (do not reopen):** empty `permissions`; origin lock `https://app.suno.tech`; **open** shadow (B2; closed shadow withdrawn); **local esbuild IIFE for `dist/content.js`** (Chrome refused ESM content-script `type: module` on Load unpacked); no root bundler; no ADR; **identity path A / MAIN-world B CLOSED (H5)**; **observe-only (Mark)** — no writes, no EHR clicks/fills/submit; no raw ehr id in the panel; no persist; keep off `deploy-test.yml` and root `pnpm dev`; no `api-client`.
 
 **Obsolete:** any “graduate later into `apps/`” language. Mark already put it at `apps/sidecar`.
 
-**Increment-001 is a local observer.** It classifies the page the clinician already has open and shows that classification in a **visible in-tab** debug sidecar. It is not a Quiver client.
+**Increment-001 is a local observer.** It classifies the page the clinician already has open and shows that classification in a **visible in-tab** debug sidecar. It is not a Quiver client. **Mark lock:** this slice must not accidentally change data. Continue only classify / adapter selector work. Live verification is navigate + read the panel — never create or edit appointments, patients, visits, or notes.
 
 The [`AGENTS.md`](../../AGENTS.md) done bar (types → route → `api-client` → UI → `updocs` → PHI audit) does **not** apply: there is no Quiver resource, guard, slug, or operator-doc page in this increment. [`docs/dev/engineering-standards.md`](../../docs/dev/engineering-standards.md) **R10** still applies to the classifier and the panel-mount helper. Identity / PHI hard lines in `AGENTS.md` still apply to anything the panel displays or stores.
 
@@ -461,6 +462,7 @@ Observed SPA paths: `/login`, `/home`, `/scheduling` (high value — scheduling 
 - **Page:** `/login` → `login`; `/scheduling` or `/scheduling/…` → `scheduler`; `/home`, `/patients` list, `/medical-scribes`, and other in-origin non-detail paths → `other`. `patient_detail` / `visit_detail` unused.
 - **Session:** password `input` presence → `loginChromeVisible`. `appChromeVisible` from a shell `<a href>` to `/scheduling` or `/patients` (attribute only; not the staff name; not input `.value`).
 - **Identity:** shell showed a greeting and a practice name, but **no PHI-safe structural selector** was recorded. `/patients` list is PHI. `mapIdentitySignals` stays `{}` → `not_observed`. Do not scrape header/list/chart/note/DOB.
+- **Observe-only (Mark, hard):** do not accidentally change data. No network, no Quiver writes, no forms that mutate Suno, no POST/PUT/PATCH/DELETE. Do not click EHR buttons, fill scheduling/patient fields, or autosubmit. Live check = clinician navigates existing tabs; we only read the spike panel. Never create/edit appointments, patients, visits, or notes to “confirm” a class.
 
 1. **Scheduler URL and DOM.** Live: `https://app.suno.tech/scheduling` (prefix `/scheduling/`). Not a guessed `/scheduler`. Page class `scheduler`. Session `signed_in` when shell nav hrefs are present.
 2. **Dock that sits next to the EHR without covering login/MFA or primary chart.** Default hypothesis is a right-edge rail. Suno may already own that edge (nav, chat, a native rail). A live pass must pick a rectangle that does not cover password/MFA or the appointment canvas. If every edge collides, shrink; do not become a modal.
@@ -497,6 +499,6 @@ Observed SPA paths: `/login`, `/home`, `/scheduling` (high value — scheduling 
 | --- | --- | --- |
 | Bob (craft) | Craft-passed @ `7358c61e` **with send-backs B1–B6**. Re-read those rows as Done-when, not notes. Path is now `apps/sidecar` (Mark); B6 paste is from that package. Live B3: `/scheduling` is `scheduler`; `/patients` list is `other`. | Any send-back treated as optional; classify takes `Element`/`Document`/`chrome`; `mountSpikePanel` uses `.focus()`, page CSS, or a second host; `/patients` list or unconfirmed chart URLs emit `patient_detail`; invented `/scheduler` slug; loading/error omit the banner; implementation PR missing or red `pnpm test` paste |
 | Blackhat (permissions / PHI) | Conditional re-pass @ `a857475b` plus **H5** identity lock after Mark fingerprint @ `a3a4b95e`: prefer A (isolated DOM/URL); MAIN-world B **CLOSED** even though users-me exists in the SPA. Closed shadow withdrawn. **H1–H5**. Never fetch `prod.suno.tech`. | Any `fetch`/XHR/WS/SSE (including to `prod.suno.tech`); MAIN world (path B) shipped; `all_frames` not false; `match_about_blank` present; panel `textContent` echoes fixture PHI; adapter reads input `.value`; extra permission; persist; raw ehr id; real users-me payload in the repo |
-| Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock; **path `apps/sidecar`** | Spike UI implemented as Chrome `sidePanel`; code placed under `extensions/`; ci-pr broken on api/web/care/apex |
+| Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock; **path `apps/sidecar`**; **observe-only** (no data change) | Spike UI implemented as Chrome `sidePanel`; code placed under `extensions/`; ci-pr broken on api/web/care/apex; any click/fill/submit/autosubmit of Suno chrome; any write to Quiver or the EHR; live verification that creates/edits appointments, patients, visits, or notes |
 
-Implementation is on this branch (`apps/sidecar`). Ford box live pass folded into classify/session; identity stays `not_observed` (no PHI-safe selector). Blackhat **H5** still locked. No merge to `master` by the agent. No real users-me payload, staff name, or practice name in the repo. Never fetch `prod.suno.tech`.
+Implementation is on this branch (`apps/sidecar`). Observe-only (Mark): navigate + read the panel. Ford box path-A fold stays classify/session selectors only; identity `not_observed`. Blackhat **H5** still locked. No merge to `master` by the agent. No real users-me payload, staff name, or practice name in the repo. Never fetch `prod.suno.tech`.
