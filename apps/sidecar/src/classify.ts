@@ -34,23 +34,45 @@ export function classifySession(url: string, signals: SessionSignals): SessionCl
   return 'unknown'
 }
 
-function pathnameOf(url: string): string | null {
+const VISIT_PATH = /^\/patients\/(\d+)\/appointments\/(\d+)\/?$/
+const PATIENT_PATH = /^\/patients\/(\d+)\/?$/
+
+/** Resolve a full URL or an in-origin pathname against the locked app origin. */
+export function parseAppUrl(url: string): URL | null {
   try {
-    return new URL(url).pathname
+    const parsed = new URL(url, APP_ORIGIN)
+    if (parsed.origin !== APP_ORIGIN) return null
+    return parsed
   } catch {
     return null
   }
 }
 
+export type SunoPathIds = {
+  sunoPatientId?: string
+  appointmentId?: string
+}
+
+/** Pathname digits only. Do not scrape chart DOM. Do not put these in the panel. */
+export function parseSunoPathIds(url: string): SunoPathIds {
+  const parsed = parseAppUrl(url)
+  if (!parsed) return {}
+  const visit = parsed.pathname.match(VISIT_PATH)
+  if (visit) return { sunoPatientId: visit[1], appointmentId: visit[2] }
+  const patient = parsed.pathname.match(PATIENT_PATH)
+  if (patient) return { sunoPatientId: patient[1] }
+  return {}
+}
+
 export function classifyPage(url: string): PageClass {
-  if (!classifyOrigin(url).ok) return 'unknown'
-  if (isLoginPath(url)) return 'login'
-  const pathname = pathnameOf(url)
-  if (!pathname) return 'unknown'
+  const parsed = parseAppUrl(url)
+  if (!parsed) return 'unknown'
+  const pathname = parsed.pathname
+  if (pathname === '/login' || pathname.startsWith('/login/')) return 'login'
   if (pathname === '/scheduling' || pathname.startsWith('/scheduling/')) return 'scheduler'
-  // /home, /patients (list), /medical-scribes, and any other in-origin path
-  // we have not fingerprinted as a chart/visit. Do not emit patient_detail
-  // or visit_detail from a list URL.
+  // Appointments before bare patient id.
+  if (VISIT_PATH.test(pathname)) return 'visit_detail'
+  if (PATIENT_PATH.test(pathname)) return 'patient_detail'
   return 'other'
 }
 

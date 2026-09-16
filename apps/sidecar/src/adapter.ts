@@ -44,9 +44,10 @@ export function mapSessionSignals(doc: Document): SessionSignals {
 
 /**
  * H5 path A: isolated-world DOM / URL only. MAIN-world (B) is CLOSED.
- * Live shell showed a greeting and a practice name, but no PHI-safe
- * structural selector (id / class / data-attr) was recorded. Do not
- * scrape header or list text — /patients is PHI. Empty → not_observed.
+ * Mark: account menu paints display name + practice header, no email
+ * or staff id. No PHI-safe structural selector recorded. Do not scrape
+ * list/chart. Join keys need a Blackhat MAIN allowlist or Increment-002.
+ * Empty → not_observed.
  */
 export function mapIdentitySignals(_doc: Document): IdentitySignals {
   return {}

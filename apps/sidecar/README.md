@@ -17,9 +17,11 @@ After a real clinician sign-in, reload the unpacked extension and walk the live 
 
 - `/login` → session `signed_out`, page `login`
 - `/scheduling` (and `/scheduling/…`) → session `signed_in` when the shell nav has an `<a href>` to `/scheduling` or `/patients`, page `scheduler`
-- `/home`, `/patients` (list), `/medical-scribes` → session `signed_in` with that same nav, page `other`
+- `/patients/{digits}/appointments/{digits}` → page `visit_detail` (match appointments **before** bare patient id)
+- `/patients/{digits}` or `/patients/{digits}/` → page `patient_detail`
+- `/patients` or `/patients/` (list, no id), `/home`, `/medical-scribes` → page `other`
 
-`/patients` is the **list**. It is not `patient_detail`. Chart and visit path patterns were not opened on this live pass. Identity stays `not_observed` (see below).
+Digits only. The panel shows page class, not raw ids. Identity stays `not_observed` (see below).
 
 **Live verification is navigate + read the panel only (Mark lock).** Do not create or edit appointments, patients, visits, or notes. This extension is a read-only observer: it must not click EHR buttons, fill scheduling or patient fields, autosubmit, or send any write (no POST/PUT/PATCH/DELETE, no Quiver writes, no network).
 
@@ -49,7 +51,7 @@ This extension **must not** perform any network I/O to that API host or to any o
 | **A** | Isolated-world **visible DOM + URL** only                | **LOCKED.**                                                             |
 | **B** | MAIN-world read of the SPA store filled by that response | **CLOSED.** Do not implement. The SPA holding users-me does not open B. |
 
-Ford box (Mark signed in, path A): the shell painted a greeting and a practice name, but no PHI-safe structural selector (stable id / class / data-attr, not the staff name string) was recorded. `/patients` list text is PHI. `mapIdentitySignals` stays `{}` rather than scraping header or list nodes. `not_observed` is the correct Increment-001 answer.
+Ford box (Mark signed in, path A): the upper-right account menu paints a display name and a practice header. It does **not** show email or staff id. No PHI-safe structural selector (stable id / class / data-attr, not a literal name string) was recorded. Do not scrape list or chart. `mapIdentitySignals` stays `{}` → `not_observed`. Join keys (email / staff id) need a Blackhat MAIN allowlist or Increment-002.
 
 ## Later path (not this increment)
 

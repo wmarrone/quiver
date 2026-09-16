@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { classifyOrigin, classifyPage, classifySession, extractIdentity } from '../src/classify.js'
+import {
+  classifyOrigin,
+  classifyPage,
+  classifySession,
+  extractIdentity,
+  parseSunoPathIds,
+} from '../src/classify.js'
 import {
   HOME,
   MEDICAL_SCRIBES,
-  PATIENT_DETAIL_UNCONFIRMED,
+  PATIENT_DETAIL_LIVE,
+  PATIENT_DETAIL_LIVE_PATH,
+  PATIENT_DETAIL_NON_DIGIT,
   PATIENTS_LIST,
+  PATIENTS_LIST_SLASH,
   SCHEDULING,
   SCHEDULING_PREFIX,
-  VISIT_DETAIL_UNCONFIRMED,
+  VISIT_DETAIL_LIVE,
+  VISIT_DETAIL_LIVE_PATH,
+  VISIT_DETAIL_NON_DIGIT,
 } from './fixtures/unconfirmed-urls.js'
 
 const LOGIN = 'https://app.suno.tech/login'
@@ -67,15 +78,43 @@ describe('classifyPage', () => {
   it('is other on live list/home/scribe paths, not patient_detail', () => {
     expect(classifyPage(HOME)).toBe('other')
     expect(classifyPage(PATIENTS_LIST)).toBe('other')
+    expect(classifyPage(PATIENTS_LIST_SLASH)).toBe('other')
+    expect(classifyPage('/patients')).toBe('other')
     expect(classifyPage(MEDICAL_SCRIBES)).toBe('other')
     expect(classifyPage(OTHER_IN_ORIGIN)).toBe('other')
   })
 
-  it('does not emit patient_detail or visit_detail from unconfirmed chart hypotheses', () => {
-    expect(classifyPage(PATIENT_DETAIL_UNCONFIRMED)).toBe('other')
-    expect(classifyPage(VISIT_DETAIL_UNCONFIRMED)).toBe('other')
-    expect(classifyPage(PATIENT_DETAIL_UNCONFIRMED)).not.toBe('patient_detail')
-    expect(classifyPage(VISIT_DETAIL_UNCONFIRMED)).not.toBe('visit_detail')
+  it('is patient_detail on /patients/{digits}/ (Mark live shape)', () => {
+    expect(classifyPage(PATIENT_DETAIL_LIVE_PATH)).toBe('patient_detail')
+    expect(classifyPage(PATIENT_DETAIL_LIVE)).toBe('patient_detail')
+    expect(classifyPage('/patients/2540263')).toBe('patient_detail')
+  })
+
+  it('is visit_detail on /patients/{digits}/appointments/{digits} (Mark live shape)', () => {
+    expect(classifyPage(VISIT_DETAIL_LIVE_PATH)).toBe('visit_detail')
+    expect(classifyPage(VISIT_DETAIL_LIVE)).toBe('visit_detail')
+    expect(classifyPage('/patients/2541797/appointments/10217020/')).toBe('visit_detail')
+  })
+
+  it('matches appointments before a bare patient id', () => {
+    expect(classifyPage('/patients/2541797/appointments/10217020')).toBe('visit_detail')
+    expect(classifyPage('/patients/2541797/')).toBe('patient_detail')
+  })
+
+  it('does not emit detail classes from non-digit slugs', () => {
+    expect(classifyPage(PATIENT_DETAIL_NON_DIGIT)).toBe('other')
+    expect(classifyPage(VISIT_DETAIL_NON_DIGIT)).toBe('other')
+  })
+})
+
+describe('parseSunoPathIds', () => {
+  it('parses digits from patient and visit paths and ignores the list', () => {
+    expect(parseSunoPathIds(PATIENT_DETAIL_LIVE_PATH)).toEqual({ sunoPatientId: '2540263' })
+    expect(parseSunoPathIds(VISIT_DETAIL_LIVE_PATH)).toEqual({
+      sunoPatientId: '2541797',
+      appointmentId: '10217020',
+    })
+    expect(parseSunoPathIds(PATIENTS_LIST)).toEqual({})
   })
 })
 
