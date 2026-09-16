@@ -3,13 +3,18 @@ import { PracticeFinancialDashboard } from '@/components/financial/PracticeFinan
 import { PortfolioFinancialDashboard } from '@/components/financial/PortfolioFinancialDashboard'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { http, HttpResponse } from 'msw'
+import { setupServer } from 'msw/node'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const { mockSessionQuery, mockActiveOrgName } = vi.hoisted(() => ({
+const { mockSessionQuery, mockActiveOrgName, mockOrgContext } = vi.hoisted(() => ({
   mockSessionQuery: vi.fn(),
   mockActiveOrgName: vi.fn(),
+  mockOrgContext: vi.fn(() => ({ xOrgContext: undefined })),
 }))
 
 vi.mock('@/hooks/useSession', () => ({
@@ -20,77 +25,285 @@ vi.mock('@/hooks/useActiveOrgName', () => ({
   useActiveOrgName: () => mockActiveOrgName(),
 }))
 
+vi.mock('@/hooks/useOrgContext', () => ({
+  useOrgContext: () => mockOrgContext(),
+  useAdminOrgContext: () => mockOrgContext(),
+}))
+
+const monthToDate = {
+  view: 'practice',
+  asOf: '2026-09-14T19:00:00.000Z',
+  year: 2026,
+  month: 9,
+  totals: {
+    invoicedCents: '10000',
+    deliveredCents: '8000',
+    deliveredUnverifiedCents: '500',
+    collectedCents: '6000',
+    adjustmentCents: '100',
+  },
+  locations: [
+    {
+      locationSlug: 'main',
+      locationName: 'Main Clinic',
+      unattributed: false,
+      timeZone: 'America/Chicago',
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+  ],
+  nodes: [
+    {
+      id: 'practice:arrow',
+      parentId: null,
+      kind: 'practice',
+      slug: 'arrow',
+      name: 'Arrow Audiology',
+      unattributed: false,
+      timeZone: null,
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+    {
+      id: 'ou:north',
+      parentId: 'practice:arrow',
+      kind: 'operating_unit',
+      slug: 'north',
+      name: 'North',
+      unattributed: false,
+      timeZone: null,
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+    {
+      id: 'loc:main',
+      parentId: 'ou:north',
+      kind: 'location',
+      slug: 'main',
+      name: 'Main Clinic',
+      unattributed: false,
+      timeZone: 'America/Chicago',
+      invoicedCents: '10000',
+      deliveredCents: '8000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '6000',
+      adjustmentCents: '100',
+    },
+  ],
+  daily: [
+    {
+      date: '2026-09-01',
+      invoicedCents: '4000',
+      deliveredCents: '3000',
+      deliveredUnverifiedCents: '0',
+      collectedCents: '2000',
+      adjustmentCents: '0',
+    },
+    {
+      date: '2026-09-14',
+      invoicedCents: '6000',
+      deliveredCents: '5000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '4000',
+      adjustmentCents: '100',
+    },
+  ],
+  freshness: {
+    lastSyncAt: '2026-09-14T08:00:00.000Z',
+    lastBillingImportAt: '2026-09-14T07:00:00.000Z',
+    source: 'harvest',
+  },
+}
+
+const forecast = {
+  view: 'practice',
+  asOf: '2026-09-14T19:00:00.000Z',
+  opportunityVisits: [],
+  billingQueue: [],
+}
+
+let practiceWorklistHits = 0
+let portfolioWorklistHits = 0
+
+const server = setupServer(
+  http.get(`${testApiBase}/api/financial/practice/month-to-date`, () =>
+    HttpResponse.json({ ...monthToDate, view: 'practice' }),
+  ),
+  http.get(`${testApiBase}/api/financial/practice/forecast`, () =>
+    HttpResponse.json({ ...forecast, view: 'practice' }),
+  ),
+  http.get(`${testApiBase}/api/financial/practice/worklist`, () => {
+    practiceWorklistHits += 1
+    return HttpResponse.json({
+      view: 'practice',
+      kind: 'undelivered-devices',
+      items: [],
+      page: 1,
+      pageSize: 25,
+      total: 0,
+    })
+  }),
+  http.get(`${testApiBase}/api/financial/portfolio/month-to-date`, () =>
+    HttpResponse.json({ ...monthToDate, view: 'portfolio' }),
+  ),
+  http.get(`${testApiBase}/api/financial/portfolio/forecast`, () =>
+    HttpResponse.json({ ...forecast, view: 'portfolio' }),
+  ),
+  http.get(`${testApiBase}/api/financial/portfolio/worklist`, () => {
+    portfolioWorklistHits += 1
+    return HttpResponse.json({
+      view: 'portfolio',
+      kind: 'undelivered-devices',
+      items: [],
+      page: 1,
+      pageSize: 25,
+      total: 0,
+    })
+  }),
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  practiceWorklistHits = 0
+  portfolioWorklistHits = 0
+})
+afterAll(() => server.close())
+
 function renderWithProviders(ui: ReactNode) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <ApiClientProvider baseUrl={testApiBase}>
-      <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </QueryClientProvider>
     </ApiClientProvider>,
   )
 }
 
+function principal(canAccessPhi: boolean) {
+  return {
+    id: 1,
+    slug: 'user-1',
+    email: 'a@b.com',
+    firstName: 'A',
+    lastName: 'B',
+    orgId: 10,
+    orgSlug: 'practice-org',
+    orgType: 2,
+    isAdmin: true,
+    isProvider: false,
+    cognitoSub: null,
+    canAccessPhi,
+    homeUserId: 1,
+    homeOrgId: 10,
+    homeOrgType: 2,
+    homeIsAdmin: true,
+  }
+}
+
 describe('financial dashboard routes smoke', () => {
-  it('renders practice manager dashboard placeholder', () => {
+  it('renders practice month-to-date KPIs and hides worklists without PHI', async () => {
     mockActiveOrgName.mockReturnValue('Practice Org')
     mockSessionQuery.mockReturnValue({
-      data: {
-        principal: {
-          id: 1,
-          slug: 'user-1',
-          email: 'a@b.com',
-          firstName: 'A',
-          lastName: 'B',
-          orgId: 10,
-          orgSlug: 'practice-org',
-          orgType: 2,
-          isAdmin: true,
-          isProvider: false,
-          cognitoSub: null,
-          canAccessPhi: true,
-          homeUserId: 1,
-          homeOrgId: 10,
-          homeOrgType: 2,
-          homeIsAdmin: true,
-        },
-        impersonation: null,
-      },
+      data: { principal: principal(false), impersonation: null },
       isLoading: false,
       isError: false,
     })
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(screen.getByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /Manager view/i })).toBeInTheDocument()
-    expect(screen.getByText(/Organization: Practice Org/i)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
+    })
+    expect(screen.getByText('Arrow Audiology')).toBeInTheDocument()
+    expect(screen.getByText('North')).toBeInTheDocument()
+    expect(screen.getByText('Main Clinic')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Patient worklists are hidden/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /View invoices/i })).not.toBeInTheDocument()
+    expect(practiceWorklistHits).toBe(0)
   })
 
-  it('renders portfolio dashboard placeholder', () => {
+  it('opens an Invoiced help dialog that describes the service date', async () => {
+    const user = userEvent.setup()
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(false), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'What Invoiced includes' }))
+    const dialog = await screen.findByRole('dialog', { name: /What Invoiced includes/i })
+    expect(dialog).toHaveTextContent(/service date/i)
+    expect(dialog).toHaveTextContent(/not delivered/i)
+    expect(dialog).toHaveTextContent(/not cash/i)
+  })
+
+  it('opens a Delivered help dialog that states net delivered is not write-offs on these deliveries', async () => {
+    const user = userEvent.setup()
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(false), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'What Delivered includes' }))
+    const dialog = await screen.findByRole('dialog', { name: /What Delivered includes/i })
+    expect(dialog).toHaveTextContent(/not write-offs on these deliveries/i)
+  })
+
+  it('does not fetch patient worklists when PHI is allowed', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(true), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
+    })
+    expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
+    expect(practiceWorklistHits).toBe(0)
+    const invoiceLinks = screen.getAllByRole('link', { name: /View invoices/i })
+    expect(invoiceLinks).toHaveLength(4)
+    expect(invoiceLinks[0]).toHaveAttribute('href', '/financial/practice/invoiced')
+    expect(invoiceLinks[3]).toHaveAttribute('href', '/financial/practice/billing-queue')
+    expect(screen.getByRole('link', { name: /View appointments/i })).toHaveAttribute(
+      'href',
+      '/financial/practice/opportunity-visits',
+    )
+    expect(screen.getAllByText('$81.00').length).toBeGreaterThan(0)
+  })
+
+  it('renders portfolio KPIs without worklists when PHI is allowed', async () => {
     mockActiveOrgName.mockReturnValue('Network Org')
     mockSessionQuery.mockReturnValue({
-      data: {
-        principal: {
-          id: 1,
-          slug: 'user-1',
-          email: 'a@b.com',
-          firstName: 'A',
-          lastName: 'B',
-          orgId: 10,
-          orgSlug: 'network-org',
-          orgType: 1,
-          isAdmin: true,
-          isProvider: false,
-          cognitoSub: null,
-          canAccessPhi: true,
-          homeUserId: 1,
-          homeOrgId: 10,
-          homeOrgType: 1,
-          homeIsAdmin: true,
-        },
-        impersonation: null,
-      },
+      data: { principal: { ...principal(true), orgSlug: 'network-org', orgType: 1 }, impersonation: null },
       isLoading: false,
       isError: false,
     })
@@ -98,11 +311,12 @@ describe('financial dashboard routes smoke', () => {
     renderWithProviders(<PortfolioFinancialDashboard />)
 
     expect(
-      screen.getByRole('heading', { name: /Portfolio financial dashboard/i }),
+      await screen.findByRole('heading', { name: /Portfolio financial dashboard/i }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Organization: Network Org/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/Portfolio rollup financial dashboard is coming soon/i),
-    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
+    })
+    expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
+    expect(portfolioWorklistHits).toBe(0)
   })
 })

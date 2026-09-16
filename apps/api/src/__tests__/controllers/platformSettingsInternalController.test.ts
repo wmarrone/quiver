@@ -10,6 +10,7 @@ import { testPrincipal } from '../testPrincipal'
 const defaultMeta = {
   suno: {
     apiBaseUrl: 'https://prod.suno.tech',
+    appBaseUrl: 'https://app.suno.tech',
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
@@ -20,6 +21,7 @@ const defaultMeta = {
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
+    'suno.appBaseUrl': 'default' as const,
     'suno.pageDelayMs': 'default' as const,
     'suno.maxRetries': 'default' as const,
     'suno.rateLimitMaxRetries': 'default' as const,
@@ -108,6 +110,7 @@ describe('platformSettingsInternalController', () => {
         {
           suno: {
             apiBaseUrl: 'https://prod.suno.tech',
+            appBaseUrl: 'https://app.suno.tech',
             pageDelayMs: 1500,
             maxRetries: 5,
             rateLimitMaxRetries: 12,

@@ -46,6 +46,7 @@ import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
 import { createVcpRouter } from './routes/vcp'
+import { createFinancialDashboardRouter } from './routes/financialDashboard'
 import { createArchimedesRouter } from './routes/archimedes'
 import { createCdrRouter } from './routes/cdr'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
@@ -286,6 +287,7 @@ export async function createApp(
   app.use('/api/bullseye', createBullseyeRouter(dataSource))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
   app.use('/api/vcp', createVcpRouter(dataSource))
+  app.use('/api/financial', createFinancialDashboardRouter(dataSource, platformSettings))
   app.use('/api/archimedes', createArchimedesRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))

@@ -4,6 +4,7 @@ import type { PlatformSettingKey } from '../platformSettingsCatalog.js'
 export type PlatformSettingsPayload = {
   suno: {
     apiBaseUrl: string
+    appBaseUrl: string
     pageDelayMs: number
     maxRetries: number
     rateLimitMaxRetries: number

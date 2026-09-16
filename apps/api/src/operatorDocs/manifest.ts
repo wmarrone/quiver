@@ -170,6 +170,18 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'financial-month-to-date-architecture',
+    title: 'Financial month-to-date — architecture',
+    sourceFile: 'financial-month-to-date-architecture.md',
+    group: 'operations',
+  },
+  {
+    slug: 'financial-month-to-date-operations',
+    title: 'Financial month-to-date — operations',
+    sourceFile: 'financial-month-to-date-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'secrets-and-encryption',
     title: 'Secrets and encryption',
     sourceFile: 'secrets-and-encryption.md',

@@ -1,0 +1,63 @@
+# Financial month-to-date — operations
+
+Audience: practice managers, finance, and platform operators who use the dashboards. Metric definitions and guards live in [Financial month-to-date — architecture](./financial-month-to-date-architecture.md).
+
+---
+
+## What the three headline numbers mean
+
+**Invoiced** is what was billed this month, using Suno’s service date on the invoice. **Delivered** is what was actually given to the patient this month — a hearing aid or accessory with a delivery stamp, or a completed appointment on the day it was scheduled. **Collected** is cash in (payments minus refunds) on the day the payment posted.
+
+Those three cards will not match, and that is not a sync error. A pair of aids invoiced in August and delivered in September shows up as August invoiced dollars and September delivered revenue. Completed sales that insurance has not paid yet sit in invoiced vs collected, not in the billing queue.
+
+Each card has a help control that opens a short description of what that number includes. Under the dollar figure, a compact chart shows that day’s amount as a bar and the running total as a line. Hover or tap a day to read the amounts. Chart clicks do not open the invoice list.
+
+When you can see patient data, a **View invoices** link on each card opens a ledger of the invoices (or unattributed payments) that fed that card this month. The Invoice column is the Suno invoice number (or payment number when there is no invoice) — never an internal slug. Service date is the invoice’s Suno service date, even on the delivered and collected lists. Expanding Lines shows each line’s description and amount. The dollar on each row is only this month’s contribution to that card, not the invoice’s lifetime balance. Extra columns show this month’s payments and adjustments on the same invoice. Sessions that cannot see PHI keep the money cards and charts and do not get the link.
+
+The same **View invoices** link sits under **Billing queue**. That list is every sale still ready to bill or in billing — not this month’s invoiced card, and not unpaid completed sales. The dollar on each row is the invoice’s line total, matching the Amount column on the queue table.
+
+**Net delivered** on the location table is this month’s delivered plus this month’s adjustments — not write-offs on these deliveries. A September write-off can sit on an August delivery; the two buckets are independent.
+
+**Unverified delivered** is a small bucket of non-device lines (warranty repairs, shipping fees) that have no visit and whose service date has already passed. **Adjustments** are write-offs and similar, shown separately from cash.
+
+**Unattributed** is money whose invoice (or payment) has no clinic on it. It is a real row, not a rounding remainder.
+
+The location table is nested the same way as the Value Creation Plan: practice, then operating unit, then clinic. Expanding a practice or unit shows the clinics that belong there. Dollar amounts on a parent row are the sum of the clinics underneath. On a practice dashboard the tree usually starts at that practice. On a portfolio dashboard you see each practice (and its units) under the network total.
+
+---
+
+## Why this page does not match the VCP Planner
+
+The Value Creation Plan looks at finished months in UTC from a nightly snapshot. This page looks at the month you are still in, in each clinic’s time zone, from live billing rows. Diffing the two to the cent will always fail. Use each page for what it measures.
+
+Reporting hours on a clinic are VCP capacity. They do not start or end this month’s dollars.
+
+---
+
+## Freshness
+
+The timestamp under the title is when billing last landed. Prefer the nightly sale / line-item file time when it is newer than the last HTTP harvest. A harvest that looks fresh while files are still importing is why both stamps exist.
+
+---
+
+## Forecast
+
+**Remaining opportunity visits** are still-upcoming visits this month that Suno marked as an opportunity, plus remaining visits whose appointment type is mapped in Quiver as Testing or Test and Fit. A “not opportunity” mark in Suno is ignored when the type is one of those two. Canceled and rescheduled visits are omitted; draft stays in. The Forecast card counts them by clinic. When you can see patient data, **View appointments** opens the visit list. Sessions that cannot see PHI keep the clinic counts and do not get the link.
+
+**Billing queue** is sales still sitting in Suno as ready to bill or in billing. It is not “unpaid.” A finished sale with an insurance balance belongs in collected vs invoiced. When you can see patient data, **View invoices** opens that queue as a ledger. Sessions that cannot see PHI keep the clinic counts and amounts and do not get the link.
+
+---
+
+## What each worklist is asking someone to fix
+
+Open **Operational → Triage worklists**. The same `financial.dashboard.practice` / `financial.dashboard.portfolio` keys that unlock the money dashboards unlock this page; there is no separate Feature Access row. Worklists list patients and link out to Suno. Investors and other sessions that cannot see PHI do not get the nav item (they still get the money cards).
+
+1. **Undelivered devices** — billed this month, no delivery stamp. Close the delivery in Suno or correct the invoice.
+2. **Stuck appointments** — the scheduled day has ended and the visit is still confirmed, unconfirmed, arrived, or ready. Complete, cancel, or no-show it. Rescheduled visits are not stuck; they have a new appointment. The list shows that scheduled day and appointment type, and can be sorted or filtered (patient, location, type, status, day).
+3. **Missing serial** — a delivered hearing aid or cochlear line with no serial on the sale. If the patient device record already has a serial, copy it across.
+
+---
+
+## Who sees which dollars
+
+Practice managers, providers, and PCCs with `financial.dashboard.practice` see the practice view, including collected cash. Unit-scoped managers see only their granted clinics; the practice total on that screen is the sum of those clinics. A provider whose membership is nonclinical **none** is denied the dashboard (same gate as planner actuals) — the default-on feature key is not a substitute for a practice-wide or unit grant. Org admins, investors, and support service with `financial.dashboard.portfolio` see the portfolio view. Investors do not get patient worklists.

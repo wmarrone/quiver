@@ -17,6 +17,7 @@ import { testPrincipal } from '../testPrincipal'
 const meta = {
   suno: {
     apiBaseUrl: 'https://prod.suno.tech',
+    appBaseUrl: 'https://app.suno.tech',
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
@@ -27,6 +28,7 @@ const meta = {
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
+    'suno.appBaseUrl': 'default' as const,
     'suno.pageDelayMs': 'default' as const,
     'suno.maxRetries': 'default' as const,
     'suno.rateLimitMaxRetries': 'default' as const,

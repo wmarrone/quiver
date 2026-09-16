@@ -15,6 +15,9 @@ describe('platformSettingsCatalog defaults', () => {
     expect(PLATFORM_SETTING_BY_KEY.get('suno.apiBaseUrl')?.defaultValue).toBe(
       'https://prod.suno.tech',
     )
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.appBaseUrl')?.defaultValue).toBe(
+      'https://app.suno.tech',
+    )
     expect(PLATFORM_SETTING_BY_KEY.get('suno.pageDelayMs')?.defaultValue).toBe(1000)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.maxRetries')?.defaultValue).toBe(5)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.rateLimitMaxRetries')?.defaultValue).toBe(12)
@@ -40,6 +43,7 @@ describe('putPlatformSettingsRequestSchema', () => {
   const valid = {
     suno: {
       apiBaseUrl: 'https://prod.suno.tech',
+      appBaseUrl: 'https://app.suno.tech',
       pageDelayMs: 1000,
       maxRetries: 5,
       rateLimitMaxRetries: 12,
@@ -129,6 +133,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
     const r = platformSettingsMetaPayloadSchema.safeParse({
       suno: {
         apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
@@ -139,6 +144,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
       },
       sources: {
         'suno.apiBaseUrl': 'default',
+        'suno.appBaseUrl': 'default',
         'suno.pageDelayMs': 'env',
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'default',
@@ -155,6 +161,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
     const r = platformSettingsMetaPayloadSchema.safeParse({
       suno: {
         apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
@@ -165,6 +172,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
       },
       sources: {
         'suno.apiBaseUrl': 'default',
+        'suno.appBaseUrl': 'default',
         'suno.pageDelayMs': 'default',
         'suno.maxRetries': 'default',
         'suno.rateLimitMaxRetries': 'default',
@@ -181,6 +189,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
     const r = platformSettingsMetaPayloadSchema.safeParse({
       suno: {
         apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,

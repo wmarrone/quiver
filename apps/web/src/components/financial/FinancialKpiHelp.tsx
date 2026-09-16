@@ -1,0 +1,133 @@
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@quiver/core-ui/components/ui/tooltip'
+import type { FinancialKpiLedgerKind } from '@quiver/types'
+import { CircleHelp } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+
+export type FinancialKpiMetric = FinancialKpiLedgerKind
+
+const KPI_HELP: Record<
+  FinancialKpiMetric,
+  { title: string; summary: string; body: ReactNode }
+> = {
+  invoiced: {
+    title: 'What Invoiced includes',
+    summary: 'Dollars billed this month, using the invoice service date.',
+    body: (
+      <>
+        <p>
+          Invoiced is the sum of invoice line amounts whose <strong className="text-foreground">service
+          date</strong> (Suno <code>issued_at</code>) falls in this month. Each clinic uses its own
+          time zone; Unattributed uses America/Chicago.
+        </p>
+        <p>Draft and canceled invoices are omitted. This is not delivered, and it is not cash.</p>
+        <p>
+          A pair of aids invoiced in August and delivered in September is August invoiced dollars
+          and September delivered revenue. The three cards are not expected to match.
+        </p>
+      </>
+    ),
+  },
+  delivered: {
+    title: 'What Delivered includes',
+    summary: 'What was actually given to the patient this month — not the invoice date.',
+    body: (
+      <>
+        <p>
+          <strong className="text-foreground">Hearing aids, accessories, supplies, and cochlear
+          implants</strong> count when they have a delivery stamp (<code>delivered_at</code>) in
+          this month. A billed device with no delivery stamp is not in this number — it is on the
+          undelivered-devices worklist.
+        </p>
+        <p>
+          <strong className="text-foreground">Services and fees</strong> count on the completed
+          visit’s scheduled day. Arrived or ready is not complete. The visit’s end time is not used.
+        </p>
+        <p>
+          <strong className="text-foreground">Unverified</strong> is a small bucket of non-device
+          lines with no visit whose service date has already passed. It is included in Delivered and
+          shown as its own subtotal under the cards.
+        </p>
+        <p>
+          <strong className="text-foreground">Net delivered</strong> on the location table is this
+          month&apos;s delivered plus this month&apos;s adjustments — not write-offs on these
+          deliveries. A September write-off can sit on an August delivery; the two buckets are
+          independent.
+        </p>
+      </>
+    ),
+  },
+  collected: {
+    title: 'What Collected includes',
+    summary: 'Cash in this month: payments minus refunds, on the day the payment posted.',
+    body: (
+      <>
+        <p>
+          Collected sums payments and credit payments as positive and refunds as negative, using the
+          payment date (<code>paid_at</code>). Location comes from the payment, or the invoice if
+          the payment has none.
+        </p>
+        <p>
+          <strong className="text-foreground">Adjustments</strong> (write-offs and similar) are
+          shown separately under the cards. They are not folded into this cash number.
+        </p>
+        <p>
+          A finished sale with an outstanding insurance balance belongs in invoiced vs collected,
+          not in the billing queue.
+        </p>
+      </>
+    ),
+  },
+}
+
+export function FinancialKpiHelp({ metric }: { metric: FinancialKpiMetric }) {
+  const [open, setOpen] = useState(false)
+  const copy = KPI_HELP[metric]
+
+  return (
+    <>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="text-muted-foreground size-6 shrink-0"
+              onClick={() => setOpen(true)}
+              aria-label={copy.title}
+            >
+              <CircleHelp className="size-3.5" aria-hidden />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{copy.title}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[min(90vh,640px)] min-h-0 min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+          <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
+            <DialogTitle>{copy.title}</DialogTitle>
+            <DialogDescription className="text-pretty wrap-break-word">{copy.summary}</DialogDescription>
+          </DialogHeader>
+          <div className="text-muted-foreground min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-6 pb-4 text-sm leading-relaxed">
+            {copy.body}
+          </div>
+          <DialogFooter showCloseButton className="mx-0 mb-0 shrink-0 border-t px-6 pb-6 pt-4" />
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

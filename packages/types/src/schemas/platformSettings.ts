@@ -25,6 +25,7 @@ function sunoSettingsSchemaAtIntervalMin(intervalMin: number) {
   return z
     .object({
       apiBaseUrl: httpsUrlSchema,
+      appBaseUrl: httpsUrlSchema,
       pageDelayMs: z.number().int().min(0),
       maxRetries: z.number().int().positive(),
       rateLimitMaxRetries: z.number().int().positive(),
