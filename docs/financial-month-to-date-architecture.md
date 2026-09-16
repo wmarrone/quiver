@@ -16,6 +16,7 @@ Two feature keys, two API prefixes. The financial dashboards are money-only (KPI
 | `/financial/portfolio` | `financial.dashboard.portfolio` | `/api/financial/portfolio` |
 | `/operational/triage-worklists` | same key as the shell dashboard (`practice` or `portfolio`) | `/api/financial/{view}/worklist` |
 | `/financial/practice/invoiced` (and `delivered` / `collected` / `billing-queue`; same under portfolio) | same key as the shell dashboard **and** `requirePhiAccess` | `/api/financial/{view}/ledger` |
+| `/financial/practice/opportunity-visits` (same under portfolio) | same key as the shell dashboard **and** `requirePhiAccess` | `/api/financial/{view}/opportunity-visits` |
 
 Public handles are opaque slugs. Numeric location ids appear only as the existing mutually exclusive scope query (`locationId`, `operatingUnitSlug`, `tagSlug`) used by VCP planner actuals.
 
@@ -57,7 +58,7 @@ The candidate set for Delivered is every active non-draft line whose *delivery* 
 
 Money and counts only; no patient rows; no `requirePhiAccess`.
 
-1. **Remaining-month opportunity visits** — `cdr_visit.is_opportunity === true` (null is not an opportunity), `scheduled_at` still in this location-TZ month and not yet elapsed (`scheduled_at >= asOf`). Grouped by location and by `scheduled_at` calendar date.
+1. **Remaining-month opportunity visits** — include when Suno `cdr_visit.is_opportunity === true` **or** the visit’s appointment type is VCP-mapped `testing` / `test_and_fit` (`QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS`). A `false` or null flag is not authoritative and does not exclude a mapped testing type. Omit `canceled` and `rescheduled`; keep `draft` and the other live statuses. `scheduled_at` still in this location-TZ month and not yet elapsed (`scheduled_at >= asOf`). The forecast card groups **by location only** (visit count and attached invoiced cents) — not by day. This is not the VCP patient-opportunity cohort (no earliest-test, AUDG, or new-vs-repurchase filter). When `canAccessPhi` is true, **View appointments** opens `GET /api/financial/{view}/opportunity-visits` (same inclusion rule, server-side paging, visit slug as the public handle; the UI shows Suno `ehrId`). Each read emits `req.audit.log` with action `financial_dashboard.opportunity_visits.read`. No names or amounts in `details`. Hiding the link is not the authorization control.
 2. **Billing queue** — invoices whose `status` is `ready_to_bill` or `in_billing`, grouped by location only. Ignore payment coverage. A completed sale with outstanding balance is Collected vs Invoiced, not this queue. The forecast response stays money-only (counts and cents). When `canAccessPhi` is true, the dashboard “View invoices” link opens the ledger (`kind=billing-queue`) of those same invoices — not a month-to-date set. Hiding the link is not the authorization control; the ledger still requires `requirePhiAccess()`.
 
 ---

@@ -27,6 +27,7 @@ const getMonthToDate = vi.fn()
 const getForecast = vi.fn()
 const getWorklist = vi.fn()
 const getLedger = vi.fn()
+const getOpportunityVisits = vi.fn()
 const resolvePracticeOrgs = vi.fn()
 
 function grant(keys: string[]) {
@@ -59,6 +60,7 @@ function mount(principal: Principal | undefined) {
       getForecast,
       getWorklist,
       getLedger,
+      getOpportunityVisits,
     } as unknown as FinancialMonthToDateService,
     rollupService: { resolvePracticeOrgs } as never,
   })
@@ -97,6 +99,14 @@ function mount(principal: Principal | undefined) {
     req.params.view = 'portfolio'
     next()
   }, portfolio, phi, c.getLedger)
+  app.get('/api/financial/practice/opportunity-visits', (req, _res, next) => {
+    req.params.view = 'practice'
+    next()
+  }, practice, phi, c.getOpportunityVisits)
+  app.get('/api/financial/portfolio/opportunity-visits', (req, _res, next) => {
+    req.params.view = 'portfolio'
+    next()
+  }, portfolio, phi, c.getOpportunityVisits)
   return app
 }
 
@@ -109,6 +119,7 @@ describe('financial dashboard routes', () => {
     getForecast.mockReset().mockResolvedValue({ view: 'practice', opportunityVisits: [], billingQueue: [] })
     getWorklist.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     getLedger.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
+    getOpportunityVisits.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     resolvePracticeOrgs.mockReset().mockResolvedValue({ orgIds: [1], orgSlugs: ['a'] })
     auditLog = []
   })
@@ -336,5 +347,44 @@ describe('financial dashboard routes', () => {
     expect(res.status).toBe(403)
     expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
     expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('403s opportunity-visits when canAccessPhi is false and does not return patient rows', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: false,
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/opportunity-visits')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getOpportunityVisits).not.toHaveBeenCalled()
+  })
+
+  it('audits opportunity-visits reads without PHI in details', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/opportunity-visits')
+    expect(res.status).toBe(200)
+    expect(getOpportunityVisits).toHaveBeenCalled()
+    expect(auditLog[0]).toEqual(
+      expect.objectContaining({
+        action: FINANCIAL_DASHBOARD_AUDIT_ACTIONS.opportunityVisitsRead,
+        resourceType: 'financial_dashboard_opportunity_visits',
+        resourceId: 10,
+        details: expect.objectContaining({
+          view: 'practice',
+          page: 1,
+          pageSize: 25,
+        }),
+      }),
+    )
+    const details = (auditLog[0] as { details: Record<string, unknown> }).details
+    expect(JSON.stringify(details)).not.toMatch(/patient/i)
+    expect(JSON.stringify(details)).not.toMatch(/amount/i)
   })
 })

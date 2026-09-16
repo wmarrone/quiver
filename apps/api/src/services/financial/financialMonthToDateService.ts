@@ -8,9 +8,11 @@ import {
   type FinancialMonthToDateResponse,
   type FinancialMonthToDateTotals,
   type FinancialLedgerResponse,
+  type FinancialOpportunityVisitResponse,
   type FinancialWorklistResponse,
 } from '@quiver/types'
 import { CdrAdjustment } from '../../entities/CdrAdjustment'
+import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
 import { CdrInboundFile } from '../../entities/CdrInboundFile'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { CdrLineItem } from '../../entities/CdrLineItem'
@@ -35,6 +37,7 @@ import {
   financialDeliveredInstantSql,
   financialDeliveredUnverifiedCaseSql,
 } from './deliveredClassification'
+import { applyFinancialForecastOpportunityWhere } from './financialForecastOpportunity'
 import { locationInstantWindowOr } from './financialLocationPredicates'
 import { asDate, asLocationId } from './financialParse'
 import { emptyFinancialTotals, sumFinancialLocationTotals } from './financialMoneyFold'
@@ -51,15 +54,17 @@ import {
   type FinancialLedgerPage,
 } from './financialLedgers'
 import {
+  emptyOpportunityVisitResponse,
+  foldOpportunityVisitsByLocation,
+  listOpportunityVisits,
+  type FinancialOpportunityVisitPage,
+} from './financialOpportunityVisits'
+import {
   emptyWorklistResponse,
   listFinancialWorklist,
   type FinancialWorklistPage,
 } from './financialWorklists'
-import {
-  calendarDateInZone,
-  currentMonthWindow,
-  FINANCIAL_FALLBACK_TIME_ZONE,
-} from './locationMonthWindow'
+import { currentMonthWindow, FINANCIAL_FALLBACK_TIME_ZONE } from './locationMonthWindow'
 
 const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
 const BILLING_QUEUE_STATUSES = [...FINANCIAL_BILLING_QUEUE_STATUSES]
@@ -69,7 +74,7 @@ export type FinancialDashboardScope = {
   locationIds?: number[]
 }
 
-export type { FinancialLedgerPage, FinancialWorklistPage }
+export type { FinancialLedgerPage, FinancialOpportunityVisitPage, FinancialWorklistPage }
 
 export class FinancialMonthToDateService {
   private readonly rollupService: VcpOrgRollupService
@@ -239,6 +244,27 @@ export class FinancialMonthToDateService {
       return emptyLedgerResponse(view, page)
     }
     return listFinancialLedger(this.dataSource, catalog, appBaseUrl, page, asOf, view)
+  }
+
+  async getOpportunityVisits(
+    focusOrgId: number,
+    view: FinancialDashboardView,
+    appBaseUrl: string,
+    page: FinancialOpportunityVisitPage,
+    opts: FinancialDashboardScope & { asOf?: Date } = {},
+  ): Promise<FinancialOpportunityVisitResponse> {
+    const asOf = opts.asOf ?? new Date()
+    const catalog = await loadFinancialCatalog(
+      this.dataSource,
+      this.rollupService,
+      focusOrgId,
+      asOf,
+      opts.locationIds,
+    )
+    if (catalog.orgIds.length === 0 || catalog.locations.length === 0) {
+      return emptyOpportunityVisitResponse(view, page)
+    }
+    return listOpportunityVisits(this.dataSource, catalog, appBaseUrl, page, asOf, view)
   }
 
   private async queryLocationDayCents(
@@ -454,7 +480,8 @@ export class FinancialMonthToDateService {
     asOf: Date,
   ): Promise<FinancialForecastResponse['opportunityVisits']> {
     const locSql = attributedLocationSql('visit.locationId')
-    const rows = await this.dataSource
+    const window = locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppFcst')
+    const qb = this.dataSource
       .getRepository(CdrVisit)
       .createQueryBuilder('visit')
       .leftJoin(
@@ -464,62 +491,47 @@ export class FinancialMonthToDateService {
         { excludedStatuses: EXCLUDED_STATUSES },
       )
       .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+      .leftJoin(
+        CdrAppointmentType,
+        'apt',
+        'apt.id = visit.appointmentTypeId AND apt.orgId = visit.orgId AND apt.deactivatedAt IS NULL',
+      )
       .select(locSql, 'locationId')
-      .addSelect('visit.scheduledAt', 'scheduledAt')
       .addSelect('COUNT(DISTINCT visit.id)', 'visitCount')
       .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
       .where('visit.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
       .andWhere('visit.deactivatedAt IS NULL')
-      .andWhere('visit.isOpportunity = :opp', { opp: true })
       .andWhere('visit.scheduledAt IS NOT NULL')
       .andWhere('visit.scheduledAt >= :asOf', { asOf })
+      .andWhere(window.sql, window.params)
       .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-      .groupBy(locSql)
-      .addGroupBy('visit.scheduledAt')
-      .getRawMany<{
-        locationId: string | number | null
-        scheduledAt: Date | string | null
-        visitCount: string | number
-        cents: string | number | null
-      }>()
+    applyFinancialForecastOpportunityWhere(qb)
+    const rows = await qb.groupBy(locSql).getRawMany<{
+      locationId: string | number | null
+      visitCount: string | number
+      cents: string | number | null
+    }>()
 
-    const byKey = new Map<
-      string,
-      { locationId: number; scheduledDate: string; visitCount: number; invoicedCents: number }
-    >()
-    for (const row of rows) {
-      const locationId = asLocationId(row.locationId)
-      const window = catalog.windowById.get(locationId)
-      const at = asDate(row.scheduledAt)
-      if (window == null || at == null) continue
-      if (at.getTime() >= window.endExclusive.getTime()) continue
-      const scheduledDate = calendarDateInZone(at, window.timeZone)
-      const key = `${locationId}:${scheduledDate}`
-      const existing = byKey.get(key)
-      const visitCount = parseCents(row.visitCount)
-      const invoicedCents = parseCents(row.cents)
-      if (existing == null) {
-        byKey.set(key, { locationId, scheduledDate, visitCount, invoicedCents })
-      } else {
-        existing.visitCount += visitCount
-        existing.invoicedCents += invoicedCents
-      }
-    }
-
+    const folded = foldOpportunityVisitsByLocation(
+      rows.map((row) => ({
+        locationId: asLocationId(row.locationId),
+        visitCount: parseCents(row.visitCount),
+        invoicedCents: parseCents(row.cents),
+      })),
+    )
     const meta = new Map(catalog.locations.map((l) => [l.id, l]))
-    return [...byKey.values()]
-      .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.locationId - b.locationId)
+    return folded
       .map((row) => {
         const loc = meta.get(row.locationId)
         return {
           locationSlug: loc?.slug ?? null,
           locationName: loc?.name ?? 'Unattributed',
           unattributed: loc?.unattributed ?? row.locationId === UNATTRIBUTED_LOCATION_ID,
-          scheduledDate: row.scheduledDate,
           visitCount: row.visitCount,
           invoicedCents: centsString(row.invoicedCents),
         }
       })
+      .sort((a, b) => a.locationName.localeCompare(b.locationName))
   }
 
   private async queryBillingQueue(

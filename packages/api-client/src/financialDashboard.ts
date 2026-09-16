@@ -5,6 +5,8 @@ import type {
   FinancialLedgerQuery,
   FinancialLedgerResponse,
   FinancialMonthToDateResponse,
+  FinancialOpportunityVisitQuery,
+  FinancialOpportunityVisitResponse,
   FinancialWorklistQuery,
   FinancialWorklistResponse,
 } from '@quiver/types'
@@ -44,6 +46,11 @@ export type FinancialDashboardApi = {
     query: FinancialLedgerQuery,
     xOrgContext?: string,
   ): Promise<FinancialLedgerResponse>
+  getOpportunityVisits(
+    view: FinancialDashboardView,
+    query?: FinancialOpportunityVisitQuery,
+    xOrgContext?: string,
+  ): Promise<FinancialOpportunityVisitResponse>
 }
 
 export function createFinancialDashboardApi(client: ApiRequester): FinancialDashboardApi {
@@ -82,6 +89,20 @@ export function createFinancialDashboardApi(client: ApiRequester): FinancialDash
           limit: query.limit,
         },
       })
+    },
+    getOpportunityVisits(view, query, xOrgContext) {
+      return client.request<FinancialOpportunityVisitResponse>(
+        'GET',
+        `/api/financial/${view}/opportunity-visits`,
+        {
+          ...ctx(xOrgContext),
+          query: {
+            ...scopeQuery(query),
+            page: query?.page,
+            limit: query?.limit,
+          },
+        },
+      )
     },
   }
 }

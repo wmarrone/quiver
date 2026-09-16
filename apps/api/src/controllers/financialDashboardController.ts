@@ -18,6 +18,7 @@ import { parseOffsetListQuery } from '../util/offsetListQuery'
 
 const WORKLIST_SORT_KEYS = ['amountCents'] as const
 const LEDGER_SORT_KEYS = ['amountCents'] as const
+const OPPORTUNITY_VISIT_SORT_KEYS = ['scheduledAt'] as const
 
 function viewFromParam(raw: string | undefined): FinancialDashboardView | null {
   if (raw != null && (FINANCIAL_DASHBOARD_VIEWS as readonly string[]).includes(raw)) {
@@ -38,6 +39,7 @@ export function createFinancialDashboardController(
   getForecast: RequestHandler
   getWorklist: RequestHandler
   getLedger: RequestHandler
+  getOpportunityVisits: RequestHandler
 } {
   const service = deps?.service ?? new FinancialMonthToDateService(dataSource)
   const rollupService = deps?.rollupService ?? new VcpOrgRollupService(dataSource)
@@ -202,6 +204,49 @@ export function createFinancialDashboardController(
               details: {
                 view,
                 kind: rawKind,
+                page: paging.value.page,
+                pageSize: paging.value.pageSize,
+              },
+            },
+            p,
+          )
+        }
+        res.json(result)
+      })
+    },
+    getOpportunityVisits: async (req, res) => {
+      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+        const p = req.principal
+        if (p == null) return
+        const paging = parseOffsetListQuery(
+          req.query as Record<string, unknown>,
+          OPPORTUNITY_VISIT_SORT_KEYS,
+          { sort: 'scheduledAt', order: 'ASC' },
+        )
+        if (!paging.ok) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid paging', paging.message)
+          return
+        }
+        const effective = await platformSettings.getEffective()
+        const result = await service.getOpportunityVisits(
+          effectiveOrgId,
+          view,
+          effective.suno.appBaseUrl,
+          {
+            page: paging.value.page,
+            pageSize: paging.value.pageSize,
+            order: paging.value.order,
+          },
+          { locationIds },
+        )
+        if (req.audit != null) {
+          await req.audit.log(
+            {
+              action: FINANCIAL_DASHBOARD_AUDIT_ACTIONS.opportunityVisitsRead,
+              resourceType: 'financial_dashboard_opportunity_visits',
+              resourceId: p.effectiveOrgId,
+              details: {
+                view,
                 page: paging.value.page,
                 pageSize: paging.value.pageSize,
               },

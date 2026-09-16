@@ -78,7 +78,9 @@ import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
 import PracticeFinancialLedgerRoute from '@/routes/financial/practice/[metric]'
+import PracticeOpportunityVisitsRoute from '@/routes/financial/practice/opportunity-visits'
 import PortfolioFinancialLedgerRoute from '@/routes/financial/portfolio/[metric]'
+import PortfolioOpportunityVisitsRoute from '@/routes/financial/portfolio/opportunity-visits'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
 import OperationalLocationsRoute from '@/routes/operational/locations'
@@ -134,6 +136,10 @@ export default function App() {
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
                   <Route element={<RequirePhiAccess />}>
                     <Route
+                      path="/financial/practice/opportunity-visits"
+                      element={<PracticeOpportunityVisitsRoute />}
+                    />
+                    <Route
                       path="/financial/practice/:metric"
                       element={<PracticeFinancialLedgerRoute />}
                     />
@@ -145,6 +151,10 @@ export default function App() {
                     element={<PortfolioFinancialDashboardRoute />}
                   />
                   <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="/financial/portfolio/opportunity-visits"
+                      element={<PortfolioOpportunityVisitsRoute />}
+                    />
                     <Route
                       path="/financial/portfolio/:metric"
                       element={<PortfolioFinancialLedgerRoute />}

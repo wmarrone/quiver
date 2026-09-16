@@ -27,11 +27,13 @@ export function createFinancialDashboardRouter(
   r.get('/practice/forecast', bindView('practice'), practice, c.getForecast)
   r.get('/practice/worklist', bindView('practice'), practice, phi, c.getWorklist)
   r.get('/practice/ledger', bindView('practice'), practice, phi, c.getLedger)
+  r.get('/practice/opportunity-visits', bindView('practice'), practice, phi, c.getOpportunityVisits)
 
   r.get('/portfolio/month-to-date', bindView('portfolio'), portfolio, c.getMonthToDate)
   r.get('/portfolio/forecast', bindView('portfolio'), portfolio, c.getForecast)
   r.get('/portfolio/worklist', bindView('portfolio'), portfolio, phi, c.getWorklist)
   r.get('/portfolio/ledger', bindView('portfolio'), portfolio, phi, c.getLedger)
+  r.get('/portfolio/opportunity-visits', bindView('portfolio'), portfolio, phi, c.getOpportunityVisits)
 
   return r
 }

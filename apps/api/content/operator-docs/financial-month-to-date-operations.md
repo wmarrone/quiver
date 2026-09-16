@@ -42,7 +42,7 @@ The timestamp under the title is when billing last landed. Prefer the nightly sa
 
 ## Forecast
 
-**Remaining opportunity visits** are still-upcoming visits this month that are marked as opportunities. They are grouped by clinic and by day.
+**Remaining opportunity visits** are still-upcoming visits this month that Suno marked as an opportunity, plus remaining visits whose appointment type is mapped in Quiver as Testing or Test and Fit. A “not opportunity” mark in Suno is ignored when the type is one of those two. Canceled and rescheduled visits are omitted; draft stays in. The Forecast card counts them by clinic. When you can see patient data, **View appointments** opens the visit list. Sessions that cannot see PHI keep the clinic counts and do not get the link.
 
 **Billing queue** is sales still sitting in Suno as ready to bill or in billing. It is not “unpaid.” A finished sale with an insurance balance belongs in collected vs invoiced. When you can see patient data, **View invoices** opens that queue as a ledger. Sessions that cannot see PHI keep the clinic counts and amounts and do not get the link.
 

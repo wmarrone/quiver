@@ -239,57 +239,68 @@ function ForecastSection({
   isError: boolean
 }) {
   return (
-    <section className="space-y-3">
-      <h2 className="text-lg font-medium">Forecast</h2>
-      {isLoading ? <Skeleton className="h-32 w-full" /> : null}
-      {isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>Could not load forecast</AlertTitle>
-          <AlertDescription>Opportunity visits and the billing queue failed to load.</AlertDescription>
-        </Alert>
-      ) : null}
-      {forecast != null ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="space-y-2">
-            <h3 className="text-sm font-medium">Remaining opportunity visits</h3>
-            {forecast.opportunityVisits.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No remaining opportunity visits this month.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Location</TableHead>
-                    <TableHead className="text-right">Visits</TableHead>
-                    <TableHead className="text-right">Invoiced</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {forecast.opportunityVisits.map((row) => (
-                    <TableRow key={`${row.locationSlug ?? 'unattributed'}:${row.scheduledDate}`}>
-                      <TableCell className="tabular-nums">{row.scheduledDate}</TableCell>
-                      <TableCell>{row.locationName}</TableCell>
-                      <TableCell className="text-right tabular-nums">{row.visitCount}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatUsdFromCents(row.invoicedCents)}
-                      </TableCell>
+    <Card>
+      <CardHeader>
+        <CardTitle asChild>
+          <h2>Forecast</h2>
+        </CardTitle>
+        <CardDescription>
+          Remaining opportunity visits this month and sales still in the billing queue.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {isLoading ? <Skeleton className="h-32 w-full" /> : null}
+        {isError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Could not load forecast</AlertTitle>
+            <AlertDescription>Opportunity visits and the billing queue failed to load.</AlertDescription>
+          </Alert>
+        ) : null}
+        {forecast != null ? (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="space-y-2">
+              <h3 className="text-sm font-medium">Remaining opportunity visits</h3>
+              {canAccessPhi ? (
+                <p>
+                  <Link
+                    to={`/financial/${view}/opportunity-visits`}
+                    className="text-muted-foreground text-xs underline underline-offset-2"
+                  >
+                    View appointments
+                  </Link>
+                </p>
+              ) : null}
+              {forecast.opportunityVisits.length === 0 ? (
+                <p className="text-muted-foreground text-sm">No remaining opportunity visits this month.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Location</TableHead>
+                      <TableHead className="text-right">Visits</TableHead>
+                      <TableHead className="text-right">Invoiced</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-          <Card>
-            <CardHeader>
-              <CardTitle asChild>
-                <h3>Billing queue</h3>
-              </CardTitle>
-              <CardDescription>
+                  </TableHeader>
+                  <TableBody>
+                    {forecast.opportunityVisits.map((row) => (
+                      <TableRow key={row.locationSlug ?? 'unattributed'}>
+                        <TableCell>{row.locationName}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.visitCount}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatUsdFromCents(row.invoicedCents)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-sm font-medium">Billing queue</h3>
+              <p className="text-muted-foreground text-xs">
                 Invoices still <code>ready_to_bill</code> or <code>in_billing</code> — not unpaid
                 completed sales.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
+              </p>
               {canAccessPhi ? (
                 <p>
                   <Link
@@ -324,10 +335,10 @@ function ForecastSection({
                   </TableBody>
                 </Table>
               )}
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
-    </section>
+            </div>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
   )
 }

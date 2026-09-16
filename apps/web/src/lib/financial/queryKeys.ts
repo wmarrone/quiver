@@ -88,3 +88,25 @@ export function financialLedgerQueryKey(args: {
     args.scope?.tagSlug ?? null,
   ] as const
 }
+
+export function financialOpportunityVisitsQueryKey(args: {
+  view: FinancialDashboardView
+  orgSlug: string | null
+  xOrgContext: string | null
+  page: number
+  pageSize: number
+  scope?: FinancialDashboardScopeQuery
+}) {
+  return [
+    'financial',
+    'opportunity-visits',
+    args.view,
+    args.orgSlug,
+    args.xOrgContext,
+    args.page,
+    args.pageSize,
+    args.scope?.locationId ?? null,
+    args.scope?.operatingUnitSlug ?? null,
+    args.scope?.tagSlug ?? null,
+  ] as const
+}

@@ -293,6 +293,10 @@ describe('financial dashboard routes smoke', () => {
     expect(invoiceLinks).toHaveLength(4)
     expect(invoiceLinks[0]).toHaveAttribute('href', '/financial/practice/invoiced')
     expect(invoiceLinks[3]).toHaveAttribute('href', '/financial/practice/billing-queue')
+    expect(screen.getByRole('link', { name: /View appointments/i })).toHaveAttribute(
+      'href',
+      '/financial/practice/opportunity-visits',
+    )
     expect(screen.getAllByText('$81.00').length).toBeGreaterThan(0)
   })
 

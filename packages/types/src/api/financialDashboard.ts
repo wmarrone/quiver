@@ -123,7 +123,6 @@ export type FinancialForecastVisitBucket = {
   locationSlug: string | null
   locationName: string
   unattributed: boolean
-  scheduledDate: string
   visitCount: number
   invoicedCents: string
 }
@@ -226,4 +225,29 @@ export type FinancialLedgerRow = {
 export type FinancialLedgerResponse = OffsetPageResponse<FinancialLedgerRow> & {
   view: FinancialDashboardView
   kind: FinancialLedgerKind
+}
+
+export type FinancialOpportunityVisitQuery = FinancialDashboardScopeQuery & {
+  page?: number
+  limit?: number
+}
+
+export type FinancialOpportunityVisitRow = {
+  slug: string
+  /** Suno appointment number. Display this — never the slug. */
+  ehrId: string | null
+  patientSlug: string
+  patientDisplayName: string | null
+  locationSlug: string | null
+  locationName: string
+  unattributed: boolean
+  scheduledAt: string | null
+  visitStatus: string | null
+  appointmentTypeName: string | null
+  amountCents: string
+  sunoUrl: string | null
+}
+
+export type FinancialOpportunityVisitResponse = OffsetPageResponse<FinancialOpportunityVisitRow> & {
+  view: FinancialDashboardView
 }

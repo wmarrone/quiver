@@ -12,6 +12,7 @@ import {
   financialForecastQueryKey,
   financialLedgerQueryKey,
   financialMonthToDateQueryKey,
+  financialOpportunityVisitsQueryKey,
   financialWorklistQueryKey,
 } from '@/lib/financial/queryKeys'
 
@@ -113,6 +114,36 @@ export function useFinancialLedger(
       client.financialDashboard.getLedger(
         view,
         { ...scope, kind, page, limit: pageSize },
+        xOrgContext,
+      ),
+    enabled: enabled && session.data?.principal != null,
+  })
+}
+
+export function useFinancialOpportunityVisits(
+  view: FinancialDashboardView,
+  page: number,
+  pageSize: number,
+  enabled: boolean,
+  scope?: FinancialDashboardScopeQuery,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const session = useSessionQuery()
+  const orgSlug = session.data?.principal?.orgSlug ?? null
+  return useQuery({
+    queryKey: financialOpportunityVisitsQueryKey({
+      view,
+      orgSlug,
+      xOrgContext: xOrgContext ?? null,
+      page,
+      pageSize,
+      scope,
+    }),
+    queryFn: () =>
+      client.financialDashboard.getOpportunityVisits(
+        view,
+        { ...scope, page, limit: pageSize },
         xOrgContext,
       ),
     enabled: enabled && session.data?.principal != null,
