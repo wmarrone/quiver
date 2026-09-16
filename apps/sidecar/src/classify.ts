@@ -77,8 +77,32 @@ export function classifyPage(url: string): PageClass {
 }
 
 export function extractIdentity(signals: IdentitySignals): IdentityView {
-  const staff = signals.staff?.trim()
-  const practice = signals.practice?.trim()
-  if (!staff || !practice) return { kind: 'not_observed' }
-  return { kind: 'observed', staff, practice }
+  const practice = signals.practice?.trim() || ''
+  const practiceId = signals.practiceId?.trim() || undefined
+  const clinicId = signals.clinicId?.trim() || undefined
+  const staff = signals.staff?.trim() || ''
+  const staffId = signals.staffId?.trim() || undefined
+  const staffEmail = signals.staffEmail?.trim() || undefined
+  const hasPractice = Boolean(practice || practiceId)
+  const hasStaff = Boolean(staff || staffId || staffEmail)
+  if (hasStaff && hasPractice) {
+    return {
+      kind: 'observed',
+      staff: staff || staffId || staffEmail || '',
+      staffId,
+      staffEmail,
+      practice: practice || practiceId || '',
+      practiceId,
+      clinicId,
+    }
+  }
+  if (hasPractice) {
+    return {
+      kind: 'practice_only',
+      practice: practice || practiceId || '',
+      practiceId,
+      clinicId,
+    }
+  }
+  return { kind: 'not_observed' }
 }

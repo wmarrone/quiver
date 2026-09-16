@@ -3,9 +3,14 @@ export type SessionSignals = {
   appChromeVisible: boolean
 }
 
+/** Blackhat Ask A + Ask B allowlist. Do not add patient/chart fields. */
 export type IdentitySignals = {
   staff?: string
+  staffId?: string
+  staffEmail?: string
   practice?: string
+  practiceId?: string
+  clinicId?: string
 }
 
 export type SessionClass = 'signed_out' | 'signed_in' | 'unknown'
@@ -20,7 +25,21 @@ export type PageClass =
 
 export type IdentityView =
   | { kind: 'not_observed' }
-  | { kind: 'observed'; staff: string; practice: string }
+  | {
+      kind: 'practice_only'
+      practice: string
+      practiceId?: string
+      clinicId?: string
+    }
+  | {
+      kind: 'observed'
+      staff: string
+      staffId?: string
+      staffEmail?: string
+      practice: string
+      practiceId?: string
+      clinicId?: string
+    }
 
 export type PanelState =
   | { kind: 'loading' }

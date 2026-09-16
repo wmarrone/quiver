@@ -57,9 +57,20 @@ function row(doc: Document, label: string, value: string): HTMLElement {
   return p
 }
 
-function identityLabel(state: Extract<PanelState, { kind: 'ready' }>): string {
-  if (state.identity.kind === 'not_observed') return 'not_observed'
-  return `${state.identity.staff} / ${state.identity.practice}`
+function identityRows(doc: Document, state: Extract<PanelState, { kind: 'ready' }>): HTMLElement[] {
+  const identity = state.identity
+  if (identity.kind === 'not_observed') return [row(doc, 'identity', 'not_observed')]
+  const rows = [row(doc, 'identity', identity.kind)]
+  const practiceBits = [identity.practiceId, identity.practice].filter(Boolean)
+  if (practiceBits.length) rows.push(row(doc, 'practice', practiceBits.join(' ')))
+  if (identity.clinicId) rows.push(row(doc, 'clinic', identity.clinicId))
+  if (identity.kind === 'observed') {
+    const staffBits = [identity.staffId, identity.staffEmail, identity.staff].filter(Boolean)
+    rows.push(row(doc, 'staff', staffBits.join(' ')))
+  } else {
+    rows.push(row(doc, 'staff', 'not_observed'))
+  }
+  return rows
 }
 
 function renderBody(doc: Document, state: PanelState): HTMLElement {
@@ -83,7 +94,7 @@ function renderBody(doc: Document, state: PanelState): HTMLElement {
     row(doc, 'origin', state.originOk ? 'app.suno.tech' : 'inactive'),
     row(doc, 'session', state.session),
     row(doc, 'page', state.page),
-    row(doc, 'identity', identityLabel(state)),
+    ...identityRows(doc, state),
   )
   return body
 }

@@ -21,7 +21,7 @@ After a real clinician sign-in, reload the unpacked extension and walk the live 
 - `/patients/{digits}` or `/patients/{digits}/` → page `patient_detail`
 - `/patients` or `/patients/` (list, no id), `/home`, `/medical-scribes` → page `other`
 
-Digits only. The panel shows page class, not raw ids. Identity stays `not_observed` (see below).
+Digits only. The panel shows page class, not patient ids. Practice/staff join fields may appear when Ask A / Ask B allowlists fill (see below).
 
 **Live verification is navigate + read the panel only (Mark lock).** Do not create or edit appointments, patients, visits, or notes. This extension is a read-only observer: it must not click EHR buttons, fill scheduling or patient fields, autosubmit, or send any write (no POST/PUT/PATCH/DELETE, no Quiver writes, no network).
 
@@ -44,14 +44,15 @@ After login, **Suno’s React app** (not this extension) loads a staff profile f
 
 This extension **must not** perform any network I/O to that API host or to any origin (H1). Never call that host.
 
-**Blackhat H5 — identity path A only:**
+**Blackhat 2026-09-16 — Ask A + Ask B approved with locks. Ask C (network users-me) DENIED.**
 
-| Path  | What                                                     | Increment-001                                                           |
-| ----- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **A** | Isolated-world **visible DOM + URL** only                | **LOCKED.**                                                             |
-| **B** | MAIN-world read of the SPA store filled by that response | **CLOSED.** Do not implement. The SPA holding users-me does not open B. |
+| Ask   | What                                                                                                                                                       | Increment-001                                                                                                                                                                                                                                                     |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A** | Isolated `getItem('selectedClinic')` only (named helper, no key iteration)                                                                                 | **Approved.** Allow practice id, optional clinic id, clinic/practice name/label. Drop tokens, EIN, NPI, address, phone, email, billing keys. No raw JSON dump.                                                                                                    |
+| **B** | Static MAIN content script reads an **already loaded** in-memory staff profile. `postMessage` to isolated; `event.origin` must be `https://app.suno.tech`. | **Approved, stubbed.** No `scripting` permission. Cache locator is **unknown** — MAIN posts an empty envelope. Do not walk `window` keys. Allow staff id, email, optional display name, practice id/name. Drop tokens, role/groups dumps, default-clinic secrets. |
+| **C** | Extension network call for users-me                                                                                                                        | **Denied.** H1. Never call the Partner API host.                                                                                                                                                                                                                  |
 
-Ford box (Mark signed in, path A): the upper-right account menu paints a display name and a practice header. It does **not** show email or staff id. No PHI-safe structural selector (stable id / class / data-attr, not a literal name string) was recorded. Do not scrape list or chart. `mapIdentitySignals` stays `{}` → `not_observed`. Join keys (email / staff id) need a Blackhat MAIN allowlist or Increment-002.
+Practice-only from A is shown as `practice_only` (staff still `not_observed`). Identity is `observed` when allowlisted staff **and** practice fields exist. Synthetic fixtures only.
 
 ## Later path (not this increment)
 
@@ -59,21 +60,22 @@ A Chrome / Edge **browser side pane** could render the same classification model
 
 ## Permission justification
 
-| Manifest entry                                | Why Increment-001 needs it                                                                                                                                            | Why not broader                                                                                                                                                |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host_permissions`: `https://app.suno.tech/*` | Origin lock next to the static content-script match                                                                                                                   | Not a wildcard of every site. Not a `*.suno.tech` glob. Not the Partner API hostname. **Does not authorize network I/O** to this host or any other (H1).       |
-| `content_scripts.matches`: same origin        | Observe URL + visible chrome; mount the in-tab rail                                                                                                                   | Static match only. No scripting permission.                                                                                                                    |
-| `content_scripts.all_frames`: `false`         | **H2.** Inject only the top app-origin frame. Nested frames (SSO, payments, Noah, blank children) are not the EHR chrome we classify and must not get a second panel. | Never `true`. A child frame could host password/MFA.                                                                                                           |
-| Blank-frame match key                         | **Omitted (H2).** Blank frames are not Suno. Injecting there is a confused-deputy path.                                                                               | Do not add that key.                                                                                                                                           |
-| Permissions array                             | Empty.                                                                                                                                                                | No cookies API, no storage, no tabs, no scripting, no request intercept, no identity, no debugger, no clipboard, no native messaging, no side-pane permission. |
-| No network APIs in source                     | **H1.** Observer only.                                                                                                                                                | `host_permissions` is not a client.                                                                                                                            |
+| Manifest entry                                | Why Increment-001 needs it                                                                                                                                            | Why not broader                                                                                                                                                                                                                            |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `host_permissions`: `https://app.suno.tech/*` | Origin lock next to the static content-script match                                                                                                                   | Not a wildcard of every site. Not a `*.suno.tech` glob. Not the Partner API hostname. **Does not authorize network I/O** to this host or any other (H1).                                                                                   |
+| `content_scripts.matches`: same origin        | Observe URL + visible chrome; mount the in-tab rail                                                                                                                   | Static match only. No scripting permission.                                                                                                                                                                                                |
+| `content_scripts.all_frames`: `false`         | **H2.** Inject only the top app-origin frame. Nested frames (SSO, payments, Noah, blank children) are not the EHR chrome we classify and must not get a second panel. | Never `true`. A child frame could host password/MFA.                                                                                                                                                                                       |
+| Blank-frame match key                         | **Omitted (H2).** Blank frames are not Suno. Injecting there is a confused-deputy path.                                                                               | Do not add that key.                                                                                                                                                                                                                       |
+| Permissions array                             | Empty.                                                                                                                                                                | No cookies API, no `chrome.storage`, no tabs, no scripting (MAIN is a static `content_scripts` entry, not `chrome.scripting`), no request intercept, no identity, no debugger, no clipboard, no native messaging, no side-pane permission. |
+| `content_scripts` MAIN entry                  | Ask B: isolated cannot see page memory. Static `world: MAIN`, `all_frames: false`.                                                                                    | No extra permission. MAIN must not mount the panel or walk `window` keys.                                                                                                                                                                  |
+| No network APIs in source                     | **H1.** Observer only.                                                                                                                                                | `host_permissions` is not a client.                                                                                                                                                                                                        |
 
 ## What this increment does not do
 
 - **Observe-only (Mark).** No writes of any kind. No forms that mutate Suno. No clicks, field fills, or autosubmit in the EHR. Live check = navigate existing tabs and read the spike panel.
-- No network I/O to any origin (including the app origin). No POST/PUT/PATCH/DELETE.
+- No network I/O to any origin (including the app origin). No POST/PUT/PATCH/DELETE. Ask C denied.
 - No Quiver writes.
-- No cookie-jar or storage APIs; nothing is persisted.
-- No raw EHR identifiers in the panel.
-- No MAIN-world script (**H5** path B CLOSED). Identity is isolated DOM/URL only.
+- No cookie-jar or `chrome.storage`; nothing is persisted. Isolated may `getItem('selectedClinic')` only.
+- No patient EHR identifiers in the panel. Allowlisted practice/staff join fields may show.
+- MAIN script is a stub until a live pass names the in-memory staff-profile path. Do not scrape random `window` keys.
 - Not on `deploy-test` and not in root `pnpm dev`.

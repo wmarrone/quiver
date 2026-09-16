@@ -1,5 +1,11 @@
 import { APP_ORIGIN } from './classify.js'
+import {
+  mapSelectedClinic,
+  readSelectedClinicRaw,
+  selectedClinicStorage,
+} from './selectedClinic.js'
 import type { IdentitySignals, SessionSignals } from './types.js'
+import { composeIdentitySignals } from './usersMe.js'
 
 function hrefPathname(href: string): string | null {
   try {
@@ -43,12 +49,14 @@ export function mapSessionSignals(doc: Document): SessionSignals {
 }
 
 /**
- * H5 path A: isolated-world DOM / URL only. MAIN-world (B) is CLOSED.
- * Mark: account menu paints display name + practice header, no email
- * or staff id. No PHI-safe structural selector recorded. Do not scrape
- * list/chart. Join keys need a Blackhat MAIN allowlist or Increment-002.
- * Empty → not_observed.
+ * Ask A: named selectedClinic helper only. Ask B: staff from MAIN
+ * bridge payload (already mapped). Do not scrape list/chart.
  */
-export function mapIdentitySignals(_doc: Document): IdentitySignals {
-  return {}
+export function mapIdentitySignals(
+  _doc: Document,
+  storage: Pick<Storage, 'getItem'> = selectedClinicStorage(),
+  staffFromMain: IdentitySignals = {},
+): IdentitySignals {
+  const fromClinic = mapSelectedClinic(readSelectedClinicRaw(storage))
+  return composeIdentitySignals(fromClinic, staffFromMain)
 }

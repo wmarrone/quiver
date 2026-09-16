@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const outfile = path.join(__dirname, 'dist/content.js')
+const outdir = path.join(__dirname, 'dist')
 
-await rm(path.join(__dirname, 'dist'), { recursive: true, force: true })
+await rm(outdir, { recursive: true, force: true })
 
 await esbuild.build({
-  entryPoints: [path.join(__dirname, 'src/content.ts')],
-  outfile,
+  entryPoints: [path.join(__dirname, 'src/content.ts'), path.join(__dirname, 'src/main.ts')],
+  outdir,
+  entryNames: '[name]',
   bundle: true,
   platform: 'browser',
   target: ['chrome120'],
@@ -19,9 +20,11 @@ await esbuild.build({
   logLevel: 'info',
 })
 
-const emitted = await readFile(outfile, 'utf8')
-if (/(?:^|\n)\s*(?:import|export)\b/.test(emitted)) {
-  throw new Error(
-    'dist/content.js must be a classic IIFE with no top-level import/export (Chrome Load unpacked treats this content script as classic)',
-  )
+for (const name of ['content.js', 'main.js']) {
+  const emitted = await readFile(path.join(outdir, name), 'utf8')
+  if (/(?:^|\n)\s*(?:import|export)\b/.test(emitted)) {
+    throw new Error(
+      `${name} must be a classic IIFE with no top-level import/export (Chrome Load unpacked treats content scripts as classic)`,
+    )
+  }
 }

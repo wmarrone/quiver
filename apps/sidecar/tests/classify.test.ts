@@ -123,7 +123,38 @@ describe('extractIdentity', () => {
     expect(extractIdentity({})).toEqual({ kind: 'not_observed' })
   })
 
-  it('is not_observed when only one field is present', () => {
+  it('is not_observed when only staff is present', () => {
     expect(extractIdentity({ staff: 'Pat' })).toEqual({ kind: 'not_observed' })
+  })
+
+  it('is practice_only when Ask A practice fields exist without staff', () => {
+    expect(
+      extractIdentity({ practice: 'Synthetic Practice Label', practiceId: 'prac-syn-1' }),
+    ).toEqual({
+      kind: 'practice_only',
+      practice: 'Synthetic Practice Label',
+      practiceId: 'prac-syn-1',
+      clinicId: undefined,
+    })
+  })
+
+  it('is observed when staff and practice allowlisted fields exist', () => {
+    expect(
+      extractIdentity({
+        staff: 'Pat Example',
+        staffId: 'staff-syn-1',
+        staffEmail: 'pat@example.test',
+        practice: 'Synthetic Practice Label',
+        practiceId: 'prac-syn-1',
+      }),
+    ).toEqual({
+      kind: 'observed',
+      staff: 'Pat Example',
+      staffId: 'staff-syn-1',
+      staffEmail: 'pat@example.test',
+      practice: 'Synthetic Practice Label',
+      practiceId: 'prac-syn-1',
+      clinicId: undefined,
+    })
   })
 })
