@@ -13,7 +13,13 @@ This is not a Quiver client. Do not expect OAuth, a product overlay, or a store 
 5. Open `https://app.suno.tech/login`.
 6. Expect a right-edge rail with the **SPIKE / not-for-PHI-sharing** banner, `signed_out`, and page `login`. The rail must sit next to the login UI, not over the password field.
 
-After a real clinician sign-in, the same rail should show `signed_in` or `unknown`. App-chrome **DOM** landmarks are still unconfirmed, so session may stay `unknown` even when you are signed in. Identity is `not_observed` until isolated-world chrome shows staff/practice (see below).
+After a real clinician sign-in, reload the unpacked extension and walk the live paths:
+
+- `/login` → session `signed_out`, page `login`
+- `/scheduling` (and `/scheduling/…`) → session `signed_in` when the shell nav has an `<a href>` to `/scheduling` or `/patients`, page `scheduler`
+- `/home`, `/patients` (list), `/medical-scribes` → session `signed_in` with that same nav, page `other`
+
+`/patients` is the **list**. It is not `patient_detail`. Chart and visit path patterns were not opened on this live pass. Identity stays `not_observed` (see below).
 
 ## Edge notes
 
@@ -41,7 +47,7 @@ This extension **must not** perform any network I/O to that API host or to any o
 | **A** | Isolated-world **visible DOM + URL** only                | **LOCKED.**                                                             |
 | **B** | MAIN-world read of the SPA store filled by that response | **CLOSED.** Do not implement. The SPA holding users-me does not open B. |
 
-If staff / practice are not in visible isolated-world DOM, `not_observed` is the correct answer. `IdentitySignals` stay empty until A-path chrome exists.
+Ford box (Mark signed in, path A): the shell painted a greeting and a practice name, but no PHI-safe structural selector (stable id / class / data-attr, not the staff name string) was recorded. `/patients` list text is PHI. `mapIdentitySignals` stays `{}` rather than scraping header or list nodes. `not_observed` is the correct Increment-001 answer.
 
 ## Later path (not this increment)
 

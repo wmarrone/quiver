@@ -100,8 +100,18 @@ describe('SPA href watcher', () => {
     href = OTHER_IN_ORIGIN
     watcher.notify()
     expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
-    const text = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
-    expect(text).toContain('unknown')
-    expect(text).not.toContain('session: signed_out')
+    const otherText = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    expect(otherText).toContain('other')
+    expect(otherText).not.toContain('session: signed_out')
+
+    document.body.innerHTML = '<nav><a href="/scheduling">Schedule</a></nav>'
+    href = 'https://app.suno.tech/scheduling'
+    watcher.notify()
+    expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
+    const schedulingText =
+      document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    expect(schedulingText).toContain('scheduler')
+    expect(schedulingText).toContain('signed_in')
+    expect(schedulingText).toContain('not_observed')
   })
 })

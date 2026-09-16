@@ -34,10 +34,24 @@ export function classifySession(url: string, signals: SessionSignals): SessionCl
   return 'unknown'
 }
 
+function pathnameOf(url: string): string | null {
+  try {
+    return new URL(url).pathname
+  } catch {
+    return null
+  }
+}
+
 export function classifyPage(url: string): PageClass {
   if (!classifyOrigin(url).ok) return 'unknown'
   if (isLoginPath(url)) return 'login'
-  return 'unknown'
+  const pathname = pathnameOf(url)
+  if (!pathname) return 'unknown'
+  if (pathname === '/scheduling' || pathname.startsWith('/scheduling/')) return 'scheduler'
+  // /home, /patients (list), /medical-scribes, and any other in-origin path
+  // we have not fingerprinted as a chart/visit. Do not emit patient_detail
+  // or visit_detail from a list URL.
+  return 'other'
 }
 
 export function extractIdentity(signals: IdentitySignals): IdentityView {

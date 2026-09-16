@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { classifyOrigin, classifyPage, classifySession, extractIdentity } from '../src/classify.js'
 import {
+  HOME,
+  MEDICAL_SCRIBES,
   PATIENT_DETAIL_UNCONFIRMED,
+  PATIENTS_LIST,
+  SCHEDULING,
+  SCHEDULING_PREFIX,
   VISIT_DETAIL_UNCONFIRMED,
 } from './fixtures/unconfirmed-urls.js'
 
@@ -54,16 +59,23 @@ describe('classifyPage', () => {
     expect(classifyPage(LOGIN)).toBe('login')
   })
 
-  it('is unknown for the unconfirmed patient-detail hypothesis', () => {
-    expect(classifyPage(PATIENT_DETAIL_UNCONFIRMED)).toBe('unknown')
+  it('is scheduler on /scheduling and /scheduling/…', () => {
+    expect(classifyPage(SCHEDULING)).toBe('scheduler')
+    expect(classifyPage(SCHEDULING_PREFIX)).toBe('scheduler')
   })
 
-  it('is unknown for the unconfirmed visit-detail hypothesis', () => {
-    expect(classifyPage(VISIT_DETAIL_UNCONFIRMED)).toBe('unknown')
+  it('is other on live list/home/scribe paths, not patient_detail', () => {
+    expect(classifyPage(HOME)).toBe('other')
+    expect(classifyPage(PATIENTS_LIST)).toBe('other')
+    expect(classifyPage(MEDICAL_SCRIBES)).toBe('other')
+    expect(classifyPage(OTHER_IN_ORIGIN)).toBe('other')
   })
 
-  it('is unknown for other in-origin paths until the live pass', () => {
-    expect(classifyPage(OTHER_IN_ORIGIN)).toBe('unknown')
+  it('does not emit patient_detail or visit_detail from unconfirmed chart hypotheses', () => {
+    expect(classifyPage(PATIENT_DETAIL_UNCONFIRMED)).toBe('other')
+    expect(classifyPage(VISIT_DETAIL_UNCONFIRMED)).toBe('other')
+    expect(classifyPage(PATIENT_DETAIL_UNCONFIRMED)).not.toBe('patient_detail')
+    expect(classifyPage(VISIT_DETAIL_UNCONFIRMED)).not.toBe('visit_detail')
   })
 })
 
