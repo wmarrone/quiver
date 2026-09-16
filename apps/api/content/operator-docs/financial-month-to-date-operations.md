@@ -10,7 +10,11 @@ Audience: practice managers, finance, and platform operators who use the dashboa
 
 Those three cards will not match, and that is not a sync error. A pair of aids invoiced in August and delivered in September shows up as August invoiced dollars and September delivered revenue. Completed sales that insurance has not paid yet sit in invoiced vs collected, not in the billing queue.
 
-Each card has a help control that opens a short description of what that number includes.
+Each card has a help control that opens a short description of what that number includes. Under the dollar figure, a compact chart shows that day’s amount as a bar and the running total as a line. Hover or tap a day to read the amounts. Chart clicks do not open the invoice list.
+
+When you can see patient data, a **View invoices** link on each card opens a ledger of the invoices (or unattributed payments) that fed that card this month. The Invoice column is the Suno invoice number (or payment number when there is no invoice) — never an internal slug. Service date is the invoice’s Suno service date, even on the delivered and collected lists. Expanding Lines shows each line’s description and amount. The dollar on each row is only this month’s contribution to that card, not the invoice’s lifetime balance. Extra columns show this month’s payments and adjustments on the same invoice. Sessions that cannot see PHI keep the money cards and charts and do not get the link.
+
+**Net delivered** on the location table is this month’s delivered plus this month’s adjustments — not write-offs on these deliveries. A September write-off can sit on an August delivery; the two buckets are independent.
 
 **Unverified delivered** is a small bucket of non-device lines (warranty repairs, shipping fees) that have no visit and whose service date has already passed. **Adjustments** are write-offs and similar, shown separately from cash.
 

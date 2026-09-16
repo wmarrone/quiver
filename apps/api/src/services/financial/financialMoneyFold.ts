@@ -27,6 +27,11 @@ export function addFinancialTotals(
   }
 }
 
+/** Same-month delivered plus signed adjustments (write-offs typically negative). */
+export function netDeliveredCents(deliveredCents: string, adjustmentCents: string): string {
+  return addCents(deliveredCents, adjustmentCents)
+}
+
 /** Practice total is the sum of the location rows already in the catalog (scoped prune happens first). */
 export function sumFinancialLocationTotals(
   locations: readonly FinancialLocationMoneyRow[],

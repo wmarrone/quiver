@@ -26,6 +26,7 @@ vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
 const getMonthToDate = vi.fn()
 const getForecast = vi.fn()
 const getWorklist = vi.fn()
+const getLedger = vi.fn()
 const resolvePracticeOrgs = vi.fn()
 
 function grant(keys: string[]) {
@@ -57,6 +58,7 @@ function mount(principal: Principal | undefined) {
       getMonthToDate,
       getForecast,
       getWorklist,
+      getLedger,
     } as unknown as FinancialMonthToDateService,
     rollupService: { resolvePracticeOrgs } as never,
   })
@@ -87,6 +89,14 @@ function mount(principal: Principal | undefined) {
     req.params.view = 'portfolio'
     next()
   }, portfolio, phi, c.getWorklist)
+  app.get('/api/financial/practice/ledger', (req, _res, next) => {
+    req.params.view = 'practice'
+    next()
+  }, practice, phi, c.getLedger)
+  app.get('/api/financial/portfolio/ledger', (req, _res, next) => {
+    req.params.view = 'portfolio'
+    next()
+  }, portfolio, phi, c.getLedger)
   return app
 }
 
@@ -98,6 +108,7 @@ describe('financial dashboard routes', () => {
     getMonthToDate.mockReset().mockResolvedValue({ view: 'practice', locations: [], totals: {} })
     getForecast.mockReset().mockResolvedValue({ view: 'practice', opportunityVisits: [], billingQueue: [] })
     getWorklist.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
+    getLedger.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     resolvePracticeOrgs.mockReset().mockResolvedValue({ orgIds: [1], orgSlugs: ['a'] })
     auditLog = []
   })
@@ -234,5 +245,80 @@ describe('financial dashboard routes', () => {
     )
     const details = (auditLog[0] as { details: Record<string, unknown> }).details
     expect(JSON.stringify(details)).not.toMatch(/patient/i)
+  })
+
+  it('denies practice ledger without financial.dashboard.practice', async () => {
+    grant(['financial.dashboard.portfolio'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/ledger?kind=invoiced')
+    expect(res.status).toBe(403)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('403s ledger when canAccessPhi is false and does not return patient rows', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: false,
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/ledger?kind=invoiced')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('unit-scoped ledger callers receive only granted location ids', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: true,
+        nonclinicalScope: {
+          kind: 'units',
+          operatingUnitIds: [3],
+          operatingUnitSlugs: ['riverton'],
+          locationIds: [11, 12],
+        },
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/ledger?kind=delivered')
+    expect(res.status).toBe(200)
+    expect(getLedger).toHaveBeenCalledWith(
+      10,
+      'practice',
+      'https://app.suno.tech',
+      expect.objectContaining({ kind: 'delivered', page: 1, pageSize: 25 }),
+      { locationIds: [11, 12] },
+    )
+  })
+
+  it('audits ledger reads without PHI in details', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/ledger?kind=collected')
+    expect(res.status).toBe(200)
+    expect(getLedger).toHaveBeenCalled()
+    expect(auditLog[0]).toEqual(
+      expect.objectContaining({
+        action: FINANCIAL_DASHBOARD_AUDIT_ACTIONS.ledgerRead,
+        resourceType: 'financial_dashboard_ledger',
+        resourceId: 10,
+        details: expect.objectContaining({
+          view: 'practice',
+          kind: 'collected',
+          page: 1,
+          pageSize: 25,
+        }),
+      }),
+    )
+    const details = (auditLog[0] as { details: Record<string, unknown> }).details
+    expect(JSON.stringify(details)).not.toMatch(/patient/i)
+    expect(JSON.stringify(details)).not.toMatch(/amount/i)
   })
 })

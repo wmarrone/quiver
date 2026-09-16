@@ -15,6 +15,7 @@ Two feature keys, two API prefixes. The financial dashboards are money-only (KPI
 | `/financial/practice` | `financial.dashboard.practice` | `/api/financial/practice` |
 | `/financial/portfolio` | `financial.dashboard.portfolio` | `/api/financial/portfolio` |
 | `/operational/triage-worklists` | same key as the shell dashboard (`practice` or `portfolio`) | `/api/financial/{view}/worklist` |
+| `/financial/practice/invoiced` (and `delivered` / `collected`; same under portfolio) | same key as the shell dashboard **and** `requirePhiAccess` | `/api/financial/{view}/ledger` |
 
 Public handles are opaque slugs. Numeric location ids appear only as the existing mutually exclusive scope query (`locationId`, `operatingUnitSlug`, `tagSlug`) used by VCP planner actuals.
 
@@ -88,6 +89,32 @@ Non-clinical operating-unit grants prune location slices **before** money is fol
 The month-to-date response includes a flat adjacency list `nodes` using the same `id` / `parentId` / `kind` pattern as the VCP planner breakout (Total, network, practice, operating unit, location, unattributed). Public handles stay slugs inside those ids (`practice:<slug>`, `ou:<slug>`, `loc:<slug>`). Parent cents are the **sum** of descendant location leaves — not a second KPI query and not an Archimedes simulation. A rollup with a single top-level child promotes that child to the root, so a practice dashboard typically starts at the practice. Unattributed hangs under the sole practice when the rollup is one practice; otherwise it sits next to practices under Total, because the KPI queries still key unattributed dollars on `location_id` 0 across the rollup rather than per practice. The UI renders `nodes` as a nested table with practices and operating units expanded by default.
 
 The page heading year/month uses the attributed locations’ wall month when they all agree; mixed time zones (a Chicago clinic already in September while a Pacific clinic is still August) fall back to America/Chicago.
+
+---
+
+## Daily series
+
+Each KPI card’s day-by-day cents **sum to that card’s total**. There is no second query per metric. The existing location aggregates `GROUP BY` location and the metric instant; the service then folds that result into both `locations` / `nodes` totals and `daily`. The calendar day is **that location’s** wall date, not UTC `DATE()`.
+
+`daily` is filled from day 1 of the heading year/month through as-of (zeros, no future days). If mixed time zones produce a date outside that heading month, the extra date is **kept** so the sum still ties out. `runningCents` is derived in the UI from the sorted series and is not stored on the API.
+
+Delivered day uses the classification instant (`delivered_at` / completed `scheduled_at` / unverified `issued_at`), not always `issued_at`.
+
+---
+
+## Invoice ledger
+
+Do not reuse `/api/cdr/invoices`. `GET /api/financial/{practice|portfolio}/ledger?kind=invoiced|delivered|collected` uses the same catalog prune as month-to-date, then `requireFeature` **and** `requirePhiAccess()`. Default page size 25, max 100. SQL `COUNT(DISTINCT invoice)` (or distinct unattributed payment group) plus `LIMIT`/`OFFSET` — do not load matching PHI rows and slice in process.
+
+Each row is one invoice, or an unattributed payment with a null invoice. `amountCents` is **only** the dollars that fed that card this month. Extra columns are related **this-month** payments and adjustments on that invoice (not lifetime invoice history). `issuedAt` is the invoice service date (`issued_at`); it is null on unattributed payments and is not the delivered or collected classification instant. Child lines or payments are included so the UI can expand in place; this is not a second VCP-style tree. Each child carries `description` (line-item or payment text). The UI shows that text with the amount — never the kind label `line:` / `payment:`.
+
+Each read emits `req.audit.log` with action `financial_dashboard.ledger.read`. Details may include view, kind, page, and page size. No names or amounts in `details`. Public handle is the invoice slug (or payment slug) for routing only. The ledger Invoice column displays Suno `ehrId` (invoice number, or payment number when the invoice is null) — never the slug. The money cards themselves stay off `requirePhiAccess`; hiding the “View invoices” link is not the authorization control.
+
+---
+
+## Net delivered
+
+**Same-month formula, not net-of-those-sales.** Delivered and adjustments are independent month buckets: a September write-off can sit on an August delivery. Net delivered = `deliveredCents + adjustmentCents` (signed as stored; write-offs typically negative). Do not take `abs`. Parent net equals the sum of child nets because both fields already fold. The column is derived in the UI from the existing month-to-date payload; there is no extra KPI query.
 
 This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggregates by UTC calendar month over completed months from a precomputed snapshot. This view aggregates live rows by the location time zone over an in-progress month.
 

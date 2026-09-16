@@ -1,6 +1,7 @@
 import type {
   FinancialDashboardView,
   FinancialForecastResponse,
+  FinancialLedgerKind,
   FinancialMonthToDateResponse,
 } from '@quiver/types'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
@@ -18,11 +19,13 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
+import { Link } from 'react-router-dom'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useFinancialForecast, useFinancialMonthToDate } from '@/hooks/useFinancialDashboard'
 import { formatUsdFromCents } from '@/lib/format'
 import { FinancialKpiHelp } from '@/components/financial/FinancialKpiHelp'
+import { FinancialKpiMonthChart } from '@/components/financial/FinancialKpiMonthChart'
 import { FinancialRollupTable } from '@/components/financial/FinancialRollupTable'
 
 const MONTH_NAMES = [
@@ -76,9 +79,9 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
       <div className="space-y-4">
         <Skeleton className="h-10 w-64" />
         <div className="grid gap-4 sm:grid-cols-3">
-          <Skeleton className="h-28 w-full" />
-          <Skeleton className="h-28 w-full" />
-          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-44 w-full" />
+          <Skeleton className="h-44 w-full" />
+          <Skeleton className="h-44 w-full" />
         </div>
         <Skeleton className="h-48 w-full" />
       </div>
@@ -126,27 +129,33 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
       </p>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <MetricCard variant="gold">
-          <MetricCardLabel className="flex items-center justify-between gap-1">
-            Invoiced
-            <FinancialKpiHelp metric="invoiced" />
-          </MetricCardLabel>
-          <MetricCardValue>{formatUsdFromCents(data.totals.invoicedCents)}</MetricCardValue>
-        </MetricCard>
-        <MetricCard variant="forest">
-          <MetricCardLabel className="flex items-center justify-between gap-1">
-            Delivered
-            <FinancialKpiHelp metric="delivered" />
-          </MetricCardLabel>
-          <MetricCardValue>{formatUsdFromCents(data.totals.deliveredCents)}</MetricCardValue>
-        </MetricCard>
-        <MetricCard variant="nightfall">
-          <MetricCardLabel className="flex items-center justify-between gap-1">
-            Collected
-            <FinancialKpiHelp metric="collected" />
-          </MetricCardLabel>
-          <MetricCardValue>{formatUsdFromCents(data.totals.collectedCents)}</MetricCardValue>
-        </MetricCard>
+        <KpiCard
+          view={view}
+          metric="invoiced"
+          variant="gold"
+          label="Invoiced"
+          valueCents={data.totals.invoicedCents}
+          daily={data.daily}
+          canAccessPhi={principal.canAccessPhi}
+        />
+        <KpiCard
+          view={view}
+          metric="delivered"
+          variant="forest"
+          label="Delivered"
+          valueCents={data.totals.deliveredCents}
+          daily={data.daily}
+          canAccessPhi={principal.canAccessPhi}
+        />
+        <KpiCard
+          view={view}
+          metric="collected"
+          variant="nightfall"
+          label="Collected"
+          valueCents={data.totals.collectedCents}
+          daily={data.daily}
+          canAccessPhi={principal.canAccessPhi}
+        />
       </div>
       <p className="text-muted-foreground text-xs">
         Of delivered, unverified (no visit, service date already passed):{' '}
@@ -161,6 +170,45 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
 
       <ForecastSection forecast={forecast.data} isLoading={forecast.isLoading} isError={forecast.isError} />
     </div>
+  )
+}
+
+function KpiCard({
+  view,
+  metric,
+  variant,
+  label,
+  valueCents,
+  daily,
+  canAccessPhi,
+}: {
+  view: FinancialDashboardView
+  metric: FinancialLedgerKind
+  variant: 'gold' | 'forest' | 'nightfall'
+  label: string
+  valueCents: string
+  daily: FinancialMonthToDateResponse['daily']
+  canAccessPhi: boolean
+}) {
+  return (
+    <MetricCard variant={variant}>
+      <MetricCardLabel className="flex items-center justify-between gap-1">
+        {label}
+        <FinancialKpiHelp metric={metric} />
+      </MetricCardLabel>
+      <MetricCardValue>{formatUsdFromCents(valueCents)}</MetricCardValue>
+      <FinancialKpiMonthChart daily={daily} metric={metric} />
+      {canAccessPhi ? (
+        <p className="px-3.5 pt-1">
+          <Link
+            to={`/financial/${view}/${metric}`}
+            className="text-muted-foreground text-xs underline underline-offset-2"
+          >
+            View invoices
+          </Link>
+        </p>
+      ) : null}
+    </MetricCard>
   )
 }
 

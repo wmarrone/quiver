@@ -1,0 +1,657 @@
+import type { DataSource } from 'typeorm'
+import {
+  type FinancialDashboardView,
+  type FinancialLedgerChild,
+  type FinancialLedgerKind,
+  type FinancialLedgerResponse,
+  type FinancialLedgerRow,
+  type ListSortOrder,
+} from '@quiver/types'
+import { CdrAdjustment } from '../../entities/CdrAdjustment'
+import { CdrInvoice } from '../../entities/CdrInvoice'
+import { CdrLineItem } from '../../entities/CdrLineItem'
+import { CdrPatient } from '../../entities/CdrPatient'
+import { CdrPayment } from '../../entities/CdrPayment'
+import { CdrVisit } from '../../entities/CdrVisit'
+import { billingTransactionSignedCentsSql } from '../cdr/billingTransactionSignedCents'
+import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
+import { EXCLUDED_INVOICE_STATUSES } from '../vcp/vcpPlannerInvoiceWindow'
+import { offsetSkip } from '../../util/offsetListQuery'
+import {
+  FINANCIAL_DELIVERED_DEVICE_CODES,
+  financialDeliveredCandidateSql,
+  financialDeliveredInstantSql,
+} from './deliveredClassification'
+import type { FinancialCatalog } from './financialCatalog'
+import { centsString, parseCents } from './financialCents'
+import { locationInstantWindowOr } from './financialLocationPredicates'
+import { asDate, asLocationId } from './financialParse'
+import { sunoPatientUrl } from './financialSunoLinks'
+
+const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
+
+export type FinancialLedgerPage = {
+  kind: FinancialLedgerKind
+  page: number
+  pageSize: number
+  order: ListSortOrder
+}
+
+type NameRow = {
+  displayFullName: string | null
+  givenName: string | null
+  familyName: string | null
+}
+
+type GroupRaw = {
+  invoiceId: string | number | null
+  invoiceSlug: string | null
+  invoiceEhrId: string | null
+  paymentSlug: string | null
+  paymentId: string | number | null
+  paymentEhrId: string | null
+  patientSlug: string
+  displayFullName: string | null
+  givenName: string | null
+  familyName: string | null
+  patientEhrId: string | null
+  locationId: string | number | null
+  cents: string | number | null
+  issuedAt: Date | string | null
+  metricAt: Date | string | null
+}
+
+function patientDisplayName(row: NameRow): string | null {
+  if (row.displayFullName != null && row.displayFullName.trim().length > 0) {
+    return row.displayFullName.trim()
+  }
+  const parts = [row.givenName, row.familyName].filter(
+    (p): p is string => p != null && p.trim().length > 0,
+  )
+  return parts.length > 0 ? parts.join(' ') : null
+}
+
+function parseCount(value: string | number | null | undefined): number {
+  const n = Number.parseInt(String(value ?? 0), 10)
+  return Number.isFinite(n) ? n : 0
+}
+
+export function emptyLedgerResponse(
+  view: FinancialDashboardView,
+  page: FinancialLedgerPage,
+): FinancialLedgerResponse {
+  return {
+    view,
+    kind: page.kind,
+    items: [],
+    page: page.page,
+    pageSize: page.pageSize,
+    total: 0,
+  }
+}
+
+function ledgerResponse(
+  view: FinancialDashboardView,
+  page: FinancialLedgerPage,
+  items: FinancialLedgerRow[],
+  total: number,
+): FinancialLedgerResponse {
+  return {
+    view,
+    kind: page.kind,
+    items,
+    page: page.page,
+    pageSize: page.pageSize,
+    total,
+  }
+}
+
+function invoiceActiveSql(): string {
+  return '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))'
+}
+
+export async function listFinancialLedger(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  appBaseUrl: string,
+  page: FinancialLedgerPage,
+  asOf: Date,
+  view: FinancialDashboardView,
+): Promise<FinancialLedgerResponse> {
+  if (page.kind === 'invoiced') {
+    return listInvoicedLedger(dataSource, catalog, appBaseUrl, page, view)
+  }
+  if (page.kind === 'delivered') {
+    return listDeliveredLedger(dataSource, catalog, appBaseUrl, page, asOf, view)
+  }
+  return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view)
+}
+
+export async function listInvoicedLedger(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  appBaseUrl: string,
+  page: FinancialLedgerPage,
+  view: FinancialDashboardView,
+): Promise<FinancialLedgerResponse> {
+  const locSql = attributedLocationSql('invoice.locationId')
+  const window = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledInv')
+  const countQb = dataSource
+    .getRepository(CdrLineItem)
+    .createQueryBuilder('line')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+    .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+    .andWhere('line.deactivatedAt IS NULL')
+    .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere('invoice.issuedAt IS NOT NULL')
+    .andWhere(window.sql, window.params)
+    .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+  const total = parseCount(
+    (await countQb.select('COUNT(DISTINCT invoice.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
+      ?.cnt,
+  )
+
+  const raw = await dataSource
+    .getRepository(CdrLineItem)
+    .createQueryBuilder('line')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+    .innerJoin(CdrPatient, 'patient', 'patient.id = invoice.patientId')
+    .select('invoice.id', 'invoiceId')
+    .addSelect('invoice.slug', 'invoiceSlug')
+    .addSelect('MAX(invoice.ehr_id)', 'invoiceEhrId')
+    .addSelect('patient.slug', 'patientSlug')
+    .addSelect('patient.displayFullName', 'displayFullName')
+    .addSelect('patient.givenName', 'givenName')
+    .addSelect('patient.familyName', 'familyName')
+    .addSelect('patient.ehrId', 'patientEhrId')
+    .addSelect(locSql, 'locationId')
+    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect('MIN(invoice.issued_at)', 'issuedAt')
+    .addSelect('MIN(invoice.issued_at)', 'metricAt')
+    .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+    .andWhere('line.deactivatedAt IS NULL')
+    .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere('invoice.issuedAt IS NOT NULL')
+    .andWhere(window.sql, window.params)
+    .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+    .groupBy('invoice.id')
+    .addGroupBy('patient.id')
+    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .addOrderBy('invoice.id', page.order)
+    .skip(offsetSkip(page.page, page.pageSize))
+    .take(page.pageSize)
+    .getRawMany<GroupRaw>()
+
+  const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
+  const [childrenByInvoice, related] = await Promise.all([
+    loadLineChildren(dataSource, catalog, invoiceIds, 'invoiced'),
+    loadRelatedThisMonth(dataSource, catalog, invoiceIds),
+  ])
+  return ledgerResponse(
+    view,
+    page,
+    mapInvoiceGroups(raw, catalog, appBaseUrl, childrenByInvoice, related),
+    total,
+  )
+}
+
+export async function listDeliveredLedger(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  appBaseUrl: string,
+  page: FinancialLedgerPage,
+  asOf: Date,
+  view: FinancialDashboardView,
+): Promise<FinancialLedgerResponse> {
+  const locSql = attributedLocationSql('invoice.locationId')
+  const instantSql = financialDeliveredInstantSql()
+  const deviceWindow = locationInstantWindowOr(locSql, 'line.deliveredAt', catalog, 'ledDelDev')
+  const serviceWindow = locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'ledDelSvc')
+  const unverifiedWindow = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledDelUnv')
+  const whereSql = financialDeliveredCandidateSql({
+    deviceWindow,
+    serviceWindow,
+    unverifiedWindow,
+  })
+  const deliveredParams = {
+    deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
+    asOf,
+    excludedStatuses: EXCLUDED_STATUSES,
+    ...deviceWindow.params,
+    ...serviceWindow.params,
+    ...unverifiedWindow.params,
+  }
+
+  const countQb = dataSource
+    .getRepository(CdrLineItem)
+    .createQueryBuilder('line')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+    .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+    .andWhere('line.deactivatedAt IS NULL')
+    .andWhere(invoiceActiveSql())
+    .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+    .andWhere(whereSql)
+    .setParameters({ orgIds: catalog.orgIds, locationIds: catalog.locationIds, ...deliveredParams })
+  const total = parseCount(
+    (await countQb.select('COUNT(DISTINCT invoice.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
+      ?.cnt,
+  )
+
+  const raw = await dataSource
+    .getRepository(CdrLineItem)
+    .createQueryBuilder('line')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+    .innerJoin(CdrPatient, 'patient', 'patient.id = invoice.patientId')
+    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+    .select('invoice.id', 'invoiceId')
+    .addSelect('invoice.slug', 'invoiceSlug')
+    .addSelect('MAX(invoice.ehr_id)', 'invoiceEhrId')
+    .addSelect('patient.slug', 'patientSlug')
+    .addSelect('patient.displayFullName', 'displayFullName')
+    .addSelect('patient.givenName', 'givenName')
+    .addSelect('patient.familyName', 'familyName')
+    .addSelect('patient.ehrId', 'patientEhrId')
+    .addSelect(locSql, 'locationId')
+    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect('MIN(invoice.issued_at)', 'issuedAt')
+    .addSelect(`MIN(${instantSql})`, 'metricAt')
+    .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+    .andWhere('line.deactivatedAt IS NULL')
+    .andWhere(invoiceActiveSql())
+    .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+    .andWhere(whereSql)
+    .setParameters({ orgIds: catalog.orgIds, locationIds: catalog.locationIds, ...deliveredParams })
+    .groupBy('invoice.id')
+    .addGroupBy('patient.id')
+    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .addOrderBy('invoice.id', page.order)
+    .skip(offsetSkip(page.page, page.pageSize))
+    .take(page.pageSize)
+    .getRawMany<GroupRaw>()
+
+  const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
+  const [childrenByInvoice, related] = await Promise.all([
+    loadLineChildren(dataSource, catalog, invoiceIds, 'delivered', asOf),
+    loadRelatedThisMonth(dataSource, catalog, invoiceIds),
+  ])
+  return ledgerResponse(
+    view,
+    page,
+    mapInvoiceGroups(raw, catalog, appBaseUrl, childrenByInvoice, related),
+    total,
+  )
+}
+
+export async function listCollectedLedger(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  appBaseUrl: string,
+  page: FinancialLedgerPage,
+  view: FinancialDashboardView,
+): Promise<FinancialLedgerResponse> {
+  const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
+  const window = locationInstantWindowOr(locSql, 'payment.paidAt', catalog, 'ledCol')
+  const signed = billingTransactionSignedCentsSql('payment')
+  const groupSql =
+    "CASE WHEN payment.invoiceId IS NULL THEN CONCAT('p:', payment.id) ELSE CONCAT('i:', invoice.id) END"
+  const invoiceOk =
+    '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))'
+
+  const countQb = dataSource
+    .getRepository(CdrPayment)
+    .createQueryBuilder('payment')
+    .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
+    .where('payment.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+    .andWhere('payment.deactivatedAt IS NULL')
+    .andWhere('payment.paidAt IS NOT NULL')
+    .andWhere(window.sql, window.params)
+    .andWhere(invoiceOk, { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+  const total = parseCount(
+    (await countQb.select(`COUNT(DISTINCT ${groupSql})`, 'cnt').getRawOne<{ cnt: string | number | null }>())
+      ?.cnt,
+  )
+
+  const raw = await dataSource
+    .getRepository(CdrPayment)
+    .createQueryBuilder('payment')
+    .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
+    .innerJoin(CdrPatient, 'patient', 'patient.id = payment.patientId')
+    .select('invoice.id', 'invoiceId')
+    .addSelect('invoice.slug', 'invoiceSlug')
+    .addSelect('MAX(invoice.ehr_id)', 'invoiceEhrId')
+    .addSelect('MAX(payment.slug)', 'paymentSlug')
+    .addSelect('MAX(payment.id)', 'paymentId')
+    .addSelect('MAX(payment.ehr_id)', 'paymentEhrId')
+    .addSelect('patient.slug', 'patientSlug')
+    .addSelect('patient.displayFullName', 'displayFullName')
+    .addSelect('patient.givenName', 'givenName')
+    .addSelect('patient.familyName', 'familyName')
+    .addSelect('patient.ehrId', 'patientEhrId')
+    .addSelect(`MAX(${locSql})`, 'locationId')
+    .addSelect(`COALESCE(SUM(${signed}), 0)`, 'cents')
+    .addSelect('MIN(invoice.issued_at)', 'issuedAt')
+    .addSelect('MIN(payment.paid_at)', 'metricAt')
+    .where('payment.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+    .andWhere('payment.deactivatedAt IS NULL')
+    .andWhere('payment.paid_at IS NOT NULL')
+    .andWhere(window.sql, window.params)
+    .andWhere(invoiceOk, { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+    .groupBy(groupSql)
+    .addGroupBy('patient.id')
+    .addGroupBy('invoice.id')
+    .addGroupBy('invoice.slug')
+    .orderBy(`COALESCE(SUM(${signed}), 0)`, page.order)
+    .addOrderBy(groupSql, page.order)
+    .skip(offsetSkip(page.page, page.pageSize))
+    .take(page.pageSize)
+    .getRawMany<GroupRaw>()
+
+  const invoiceIds = raw
+    .map((row) => (row.invoiceId != null ? String(row.invoiceId) : null))
+    .filter((id): id is string => id != null && id !== 'null')
+  const paymentIds = raw
+    .filter((row) => row.invoiceId == null)
+    .map((row) => String(row.paymentId))
+    .filter((id) => id !== 'null')
+  const [childrenByKey, related] = await Promise.all([
+    loadPaymentChildren(dataSource, catalog, invoiceIds, paymentIds),
+    loadRelatedThisMonth(dataSource, catalog, invoiceIds),
+  ])
+
+  const meta = new Map(catalog.locations.map((l) => [l.id, l]))
+  const items = raw.map((row) => {
+    const locationId = asLocationId(row.locationId)
+    const loc = meta.get(locationId)
+    const invoiceId = row.invoiceId != null ? String(row.invoiceId) : null
+    const groupKey = invoiceId != null ? `i:${invoiceId}` : `p:${String(row.paymentId)}`
+    const relatedMoney = invoiceId != null ? related.get(invoiceId) : undefined
+    const invoiceSlug = row.invoiceSlug
+    const slug = invoiceSlug ?? String(row.paymentSlug ?? '')
+    const at = asDate(row.metricAt)
+    const ehrId = row.invoiceEhrId ?? row.paymentEhrId ?? null
+    const issuedAt = asDate(row.issuedAt)
+    return {
+      slug,
+      invoiceSlug,
+      ehrId,
+      patientSlug: row.patientSlug,
+      patientDisplayName: patientDisplayName(row),
+      locationSlug: loc?.slug ?? null,
+      locationName: loc?.name ?? 'Unattributed',
+      unattributed: loc?.unattributed ?? locationId === UNATTRIBUTED_LOCATION_ID,
+      amountCents: centsString(parseCents(row.cents)),
+      relatedPaymentCents: relatedMoney?.paymentCents ?? '0',
+      relatedAdjustmentCents: relatedMoney?.adjustmentCents ?? '0',
+      issuedAt: issuedAt?.toISOString() ?? null,
+      metricAt: at?.toISOString() ?? null,
+      sunoUrl: sunoPatientUrl(appBaseUrl, row.patientEhrId),
+      children: childrenByKey.get(groupKey) ?? [],
+    }
+  })
+  return ledgerResponse(view, page, items, total)
+}
+
+function mapInvoiceGroups(
+  raw: GroupRaw[],
+  catalog: FinancialCatalog,
+  appBaseUrl: string,
+  childrenByInvoice: Map<string, FinancialLedgerChild[]>,
+  related: Map<string, { paymentCents: string; adjustmentCents: string }>,
+): FinancialLedgerRow[] {
+  const meta = new Map(catalog.locations.map((l) => [l.id, l]))
+  return raw.map((row) => {
+    const locationId = asLocationId(row.locationId)
+    const loc = meta.get(locationId)
+    const invoiceId = String(row.invoiceId)
+    const relatedMoney = related.get(invoiceId)
+    const at = asDate(row.metricAt)
+    const issuedAt = asDate(row.issuedAt)
+    return {
+      slug: String(row.invoiceSlug ?? ''),
+      invoiceSlug: row.invoiceSlug,
+      ehrId: row.invoiceEhrId ?? null,
+      patientSlug: row.patientSlug,
+      patientDisplayName: patientDisplayName(row),
+      locationSlug: loc?.slug ?? null,
+      locationName: loc?.name ?? 'Unattributed',
+      unattributed: loc?.unattributed ?? locationId === UNATTRIBUTED_LOCATION_ID,
+      amountCents: centsString(parseCents(row.cents)),
+      relatedPaymentCents: relatedMoney?.paymentCents ?? '0',
+      relatedAdjustmentCents: relatedMoney?.adjustmentCents ?? '0',
+      issuedAt: issuedAt?.toISOString() ?? null,
+      metricAt: at?.toISOString() ?? null,
+      sunoUrl: sunoPatientUrl(appBaseUrl, row.patientEhrId),
+      children: childrenByInvoice.get(invoiceId) ?? [],
+    }
+  })
+}
+
+async function loadLineChildren(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  invoiceIds: string[],
+  kind: 'invoiced' | 'delivered',
+  asOf?: Date,
+): Promise<Map<string, FinancialLedgerChild[]>> {
+  const out = new Map<string, FinancialLedgerChild[]>()
+  if (invoiceIds.length === 0) return out
+  const locSql = attributedLocationSql('invoice.locationId')
+  if (kind === 'invoiced') {
+    const window = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledInvCh')
+    const rows = await dataSource
+      .getRepository(CdrLineItem)
+      .createQueryBuilder('line')
+      .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+      .select('invoice.id', 'invoiceId')
+      .addSelect('line.slug', 'slug')
+      .addSelect('line.description', 'description')
+      .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+      .addSelect('invoice.issuedAt', 'metricAt')
+      .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
+      .andWhere('line.deactivatedAt IS NULL')
+      .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
+      .andWhere(window.sql, window.params)
+      .getRawMany<{
+        invoiceId: string
+        slug: string
+        description: string | null
+        cents: string | number | null
+        metricAt: Date | string | null
+      }>()
+    for (const row of rows) {
+      const at = asDate(row.metricAt)
+      const list = out.get(String(row.invoiceId)) ?? []
+      list.push({
+        slug: row.slug,
+        kind: 'line',
+        description: row.description,
+        amountCents: centsString(parseCents(row.cents)),
+        metricAt: at?.toISOString() ?? null,
+      })
+      out.set(String(row.invoiceId), list)
+    }
+    return out
+  }
+
+  const instantSql = financialDeliveredInstantSql()
+  const deviceWindow = locationInstantWindowOr(locSql, 'line.deliveredAt', catalog, 'ledDelChDev')
+  const serviceWindow = locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'ledDelChSvc')
+  const unverifiedWindow = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledDelChUnv')
+  const whereSql = financialDeliveredCandidateSql({
+    deviceWindow,
+    serviceWindow,
+    unverifiedWindow,
+  })
+  const rows = await dataSource
+    .getRepository(CdrLineItem)
+    .createQueryBuilder('line')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+    .select('invoice.id', 'invoiceId')
+    .addSelect('line.slug', 'slug')
+    .addSelect('line.description', 'description')
+    .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+    .addSelect(instantSql, 'metricAt')
+    .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
+    .andWhere('line.deactivatedAt IS NULL')
+    .andWhere(invoiceActiveSql())
+    .andWhere(whereSql)
+    .setParameters({
+      invoiceIds,
+      excludedStatuses: EXCLUDED_STATUSES,
+      deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
+      asOf: asOf ?? new Date(),
+      ...deviceWindow.params,
+      ...serviceWindow.params,
+      ...unverifiedWindow.params,
+    })
+    .getRawMany<{
+      invoiceId: string
+      slug: string
+      description: string | null
+      cents: string | number | null
+      metricAt: Date | string | null
+    }>()
+  for (const row of rows) {
+    const at = asDate(row.metricAt)
+    const list = out.get(String(row.invoiceId)) ?? []
+    list.push({
+      slug: row.slug,
+      kind: 'line',
+      description: row.description,
+      amountCents: centsString(parseCents(row.cents)),
+      metricAt: at?.toISOString() ?? null,
+    })
+    out.set(String(row.invoiceId), list)
+  }
+  return out
+}
+
+async function loadPaymentChildren(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  invoiceIds: string[],
+  paymentIds: string[],
+): Promise<Map<string, FinancialLedgerChild[]>> {
+  const out = new Map<string, FinancialLedgerChild[]>()
+  if (invoiceIds.length === 0 && paymentIds.length === 0) return out
+  const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
+  const window = locationInstantWindowOr(locSql, 'payment.paidAt', catalog, 'ledColCh')
+  const signed = billingTransactionSignedCentsSql('payment')
+  const qb = dataSource
+    .getRepository(CdrPayment)
+    .createQueryBuilder('payment')
+    .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
+    .select('payment.invoiceId', 'invoiceId')
+    .addSelect('payment.id', 'paymentId')
+    .addSelect('payment.slug', 'slug')
+    .addSelect('payment.description', 'description')
+    .addSelect(signed, 'cents')
+    .addSelect('payment.paidAt', 'metricAt')
+    .where('payment.deactivatedAt IS NULL')
+    .andWhere('payment.paidAt IS NOT NULL')
+    .andWhere(window.sql, window.params)
+    .andWhere(
+      '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))',
+      { excludedStatuses: EXCLUDED_STATUSES },
+    )
+  if (invoiceIds.length > 0 && paymentIds.length > 0) {
+    qb.andWhere('(payment.invoiceId IN (:...invoiceIds) OR payment.id IN (:...paymentIds))', {
+      invoiceIds,
+      paymentIds,
+    })
+  } else if (invoiceIds.length > 0) {
+    qb.andWhere('payment.invoiceId IN (:...invoiceIds)', { invoiceIds })
+  } else {
+    qb.andWhere('payment.id IN (:...paymentIds)', { paymentIds })
+  }
+  const rows = await qb.getRawMany<{
+    invoiceId: string | number | null
+    paymentId: string
+    slug: string
+    description: string | null
+    cents: string | number | null
+    metricAt: Date | string | null
+  }>()
+  for (const row of rows) {
+    const at = asDate(row.metricAt)
+    const key = row.invoiceId != null ? `i:${String(row.invoiceId)}` : `p:${String(row.paymentId)}`
+    const list = out.get(key) ?? []
+    list.push({
+      slug: row.slug,
+      kind: 'payment',
+      description: row.description,
+      amountCents: centsString(parseCents(row.cents)),
+      metricAt: at?.toISOString() ?? null,
+    })
+    out.set(key, list)
+  }
+  return out
+}
+
+async function loadRelatedThisMonth(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  invoiceIds: string[],
+): Promise<Map<string, { paymentCents: string; adjustmentCents: string }>> {
+  const out = new Map<string, { paymentCents: string; adjustmentCents: string }>()
+  if (invoiceIds.length === 0) return out
+  const payLoc = 'COALESCE(payment.location_id, invoice.location_id, 0)'
+  const adjLoc = 'COALESCE(adj.location_id, invoice.location_id, 0)'
+  const payWindow = locationInstantWindowOr(payLoc, 'payment.paidAt', catalog, 'ledRelPay')
+  const adjWindow = locationInstantWindowOr(adjLoc, 'adj.adjustedAt', catalog, 'ledRelAdj')
+  const signed = billingTransactionSignedCentsSql('payment')
+
+  const [payments, adjustments] = await Promise.all([
+    dataSource
+      .getRepository(CdrPayment)
+      .createQueryBuilder('payment')
+      .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
+      .select('payment.invoiceId', 'invoiceId')
+      .addSelect(`COALESCE(SUM(${signed}), 0)`, 'cents')
+      .where('payment.invoiceId IN (:...invoiceIds)', { invoiceIds })
+      .andWhere('payment.deactivatedAt IS NULL')
+      .andWhere('payment.paidAt IS NOT NULL')
+      .andWhere(payWindow.sql, payWindow.params)
+      .andWhere(
+        '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))',
+        { excludedStatuses: EXCLUDED_STATUSES },
+      )
+      .groupBy('payment.invoiceId')
+      .getRawMany<{ invoiceId: string; cents: string | number | null }>(),
+    dataSource
+      .getRepository(CdrAdjustment)
+      .createQueryBuilder('adj')
+      .leftJoin(CdrInvoice, 'invoice', 'invoice.id = adj.invoiceId')
+      .select('adj.invoiceId', 'invoiceId')
+      .addSelect('COALESCE(SUM(CAST(adj.amountCents AS SIGNED)), 0)', 'cents')
+      .where('adj.invoiceId IN (:...invoiceIds)', { invoiceIds })
+      .andWhere('adj.deactivatedAt IS NULL')
+      .andWhere('adj.adjustedAt IS NOT NULL')
+      .andWhere(adjWindow.sql, adjWindow.params)
+      .andWhere(
+        '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))',
+        { excludedStatuses: EXCLUDED_STATUSES },
+      )
+      .groupBy('adj.invoiceId')
+      .getRawMany<{ invoiceId: string; cents: string | number | null }>(),
+  ])
+
+  for (const id of invoiceIds) {
+    out.set(id, { paymentCents: '0', adjustmentCents: '0' })
+  }
+  for (const row of payments) {
+    const existing = out.get(String(row.invoiceId)) ?? { paymentCents: '0', adjustmentCents: '0' }
+    existing.paymentCents = centsString(parseCents(row.cents))
+    out.set(String(row.invoiceId), existing)
+  }
+  for (const row of adjustments) {
+    const existing = out.get(String(row.invoiceId)) ?? { paymentCents: '0', adjustmentCents: '0' }
+    existing.adjustmentCents = centsString(parseCents(row.cents))
+    out.set(String(row.invoiceId), existing)
+  }
+  return out
+}

@@ -2,6 +2,8 @@ import type {
   FinancialDashboardScopeQuery,
   FinancialDashboardView,
   FinancialForecastResponse,
+  FinancialLedgerQuery,
+  FinancialLedgerResponse,
   FinancialMonthToDateResponse,
   FinancialWorklistQuery,
   FinancialWorklistResponse,
@@ -37,6 +39,11 @@ export type FinancialDashboardApi = {
     query: FinancialWorklistQuery,
     xOrgContext?: string,
   ): Promise<FinancialWorklistResponse>
+  getLedger(
+    view: FinancialDashboardView,
+    query: FinancialLedgerQuery,
+    xOrgContext?: string,
+  ): Promise<FinancialLedgerResponse>
 }
 
 export function createFinancialDashboardApi(client: ApiRequester): FinancialDashboardApi {
@@ -56,6 +63,17 @@ export function createFinancialDashboardApi(client: ApiRequester): FinancialDash
     },
     getWorklist(view, query, xOrgContext) {
       return client.request<FinancialWorklistResponse>('GET', `/api/financial/${view}/worklist`, {
+        ...ctx(xOrgContext),
+        query: {
+          ...scopeQuery(query),
+          kind: query.kind,
+          page: query.page,
+          limit: query.limit,
+        },
+      })
+    },
+    getLedger(view, query, xOrgContext) {
+      return client.request<FinancialLedgerResponse>('GET', `/api/financial/${view}/ledger`, {
         ...ctx(xOrgContext),
         query: {
           ...scopeQuery(query),

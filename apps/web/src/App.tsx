@@ -77,6 +77,8 @@ import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
+import PracticeFinancialLedgerRoute from '@/routes/financial/practice/[metric]'
+import PortfolioFinancialLedgerRoute from '@/routes/financial/portfolio/[metric]'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
 import OperationalLocationsRoute from '@/routes/operational/locations'
@@ -130,12 +132,24 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
+                  <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="/financial/practice/:metric"
+                      element={<PracticeFinancialLedgerRoute />}
+                    />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.portfolio" />}>
                   <Route
                     path="/financial/portfolio"
                     element={<PortfolioFinancialDashboardRoute />}
                   />
+                  <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="/financial/portfolio/:metric"
+                      element={<PortfolioFinancialLedgerRoute />}
+                    />
+                  </Route>
                 </Route>
                 <Route element={<RequirePhiAccess />}>
                   <Route

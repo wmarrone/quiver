@@ -7,6 +7,7 @@ import {
   type FinancialLocationMoneyRow,
   type FinancialMonthToDateResponse,
   type FinancialMonthToDateTotals,
+  type FinancialLedgerResponse,
   type FinancialWorklistResponse,
 } from '@quiver/types'
 import { CdrAdjustment } from '../../entities/CdrAdjustment'
@@ -31,12 +32,24 @@ import { foldBillingQueueByLocation } from './financialBillingQueue'
 import {
   FINANCIAL_DELIVERED_DEVICE_CODES,
   financialDeliveredCandidateSql,
+  financialDeliveredInstantSql,
   financialDeliveredUnverifiedCaseSql,
 } from './deliveredClassification'
 import { locationInstantWindowOr } from './financialLocationPredicates'
 import { asDate, asLocationId } from './financialParse'
 import { emptyFinancialTotals, sumFinancialLocationTotals } from './financialMoneyFold'
 import { loadFinancialRollupTree } from './financialRollup'
+import {
+  assembleFinancialDailySeries,
+  foldLocationInstantCents,
+  headingTimeZone,
+  type LocationInstantCents,
+} from './financialDaily'
+import {
+  emptyLedgerResponse,
+  listFinancialLedger,
+  type FinancialLedgerPage,
+} from './financialLedgers'
 import {
   emptyWorklistResponse,
   listFinancialWorklist,
@@ -56,7 +69,7 @@ export type FinancialDashboardScope = {
   locationIds?: number[]
 }
 
-export type { FinancialWorklistPage }
+export type { FinancialLedgerPage, FinancialWorklistPage }
 
 export class FinancialMonthToDateService {
   private readonly rollupService: VcpOrgRollupService
@@ -91,31 +104,31 @@ export class FinancialMonthToDateService {
         totals: emptyFinancialTotals(),
         locations: [],
         nodes: [],
+        daily: [],
         freshness: { lastSyncAt: null, lastBillingImportAt: null, source: 'unknown' },
       }
     }
 
     const heading = catalogHeadingYearMonth(catalog, fallback)
-    const [invoicedByLoc, collectedByLoc, adjustmentByLoc, delivered, freshness] = await Promise.all(
-      [
-        this.queryLocationCents(catalog, 'invoiced'),
-        this.queryLocationCents(catalog, 'collected'),
-        this.queryLocationCents(catalog, 'adjustment'),
-        this.queryDeliveredTotals(catalog, asOf),
+    const [invoicedFold, collectedFold, adjustmentFold, deliveredFold, freshness] =
+      await Promise.all([
+        this.queryLocationDayCents(catalog, 'invoiced'),
+        this.queryLocationDayCents(catalog, 'collected'),
+        this.queryLocationDayCents(catalog, 'adjustment'),
+        this.queryDeliveredDayCents(catalog, asOf),
         this.queryFreshness(catalog.orgIds),
-      ],
-    )
+      ])
 
     const locations: FinancialLocationMoneyRow[] = catalog.locations.map((loc) => ({
       locationSlug: loc.slug,
       locationName: loc.name,
       unattributed: loc.unattributed,
       timeZone: loc.timeZone,
-      invoicedCents: centsString(invoicedByLoc.get(loc.id) ?? 0),
-      deliveredCents: centsString(delivered.delivered.get(loc.id) ?? 0),
-      deliveredUnverifiedCents: centsString(delivered.unverified.get(loc.id) ?? 0),
-      collectedCents: centsString(collectedByLoc.get(loc.id) ?? 0),
-      adjustmentCents: centsString(adjustmentByLoc.get(loc.id) ?? 0),
+      invoicedCents: centsString(invoicedFold.byLocation.get(loc.id) ?? 0),
+      deliveredCents: centsString(deliveredFold.byLocation.get(loc.id) ?? 0),
+      deliveredUnverifiedCents: centsString(deliveredFold.byLocationUnverified.get(loc.id) ?? 0),
+      collectedCents: centsString(collectedFold.byLocation.get(loc.id) ?? 0),
+      adjustmentCents: centsString(adjustmentFold.byLocation.get(loc.id) ?? 0),
     }))
 
     const moneyByLocationId = new Map<number, FinancialMonthToDateTotals>()
@@ -138,6 +151,18 @@ export class FinancialMonthToDateService {
       moneyByLocationId,
     )
 
+    const daily = assembleFinancialDailySeries({
+      year: heading.year,
+      month: heading.month,
+      asOf,
+      headingTimeZone: headingTimeZone(catalog),
+      invoiced: invoicedFold.byDay,
+      delivered: deliveredFold.byDay,
+      unverified: deliveredFold.byDayUnverified,
+      collected: collectedFold.byDay,
+      adjustment: adjustmentFold.byDay,
+    })
+
     return {
       view,
       asOf: asOf.toISOString(),
@@ -146,6 +171,7 @@ export class FinancialMonthToDateService {
       totals: sumFinancialLocationTotals(locations),
       locations,
       nodes,
+      daily,
       freshness,
     }
   }
@@ -194,84 +220,126 @@ export class FinancialMonthToDateService {
     return listFinancialWorklist(this.dataSource, catalog, appBaseUrl, page, asOf, view)
   }
 
-  private async queryLocationCents(
+  async getLedger(
+    focusOrgId: number,
+    view: FinancialDashboardView,
+    appBaseUrl: string,
+    page: FinancialLedgerPage,
+    opts: FinancialDashboardScope & { asOf?: Date } = {},
+  ): Promise<FinancialLedgerResponse> {
+    const asOf = opts.asOf ?? new Date()
+    const catalog = await loadFinancialCatalog(
+      this.dataSource,
+      this.rollupService,
+      focusOrgId,
+      asOf,
+      opts.locationIds,
+    )
+    if (catalog.orgIds.length === 0 || catalog.locations.length === 0) {
+      return emptyLedgerResponse(view, page)
+    }
+    return listFinancialLedger(this.dataSource, catalog, appBaseUrl, page, asOf, view)
+  }
+
+  private async queryLocationDayCents(
     catalog: FinancialCatalog,
     kind: 'invoiced' | 'collected' | 'adjustment',
-  ): Promise<Map<number, number>> {
+  ) {
     if (kind === 'invoiced') {
-      const locSql = attributedLocationSql('invoice.locationId')
-      const window = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'inv')
+      const locSql = attributedLocationSql('invoice.location_id')
+      const instantSql = 'invoice.issued_at'
+      const window = locationInstantWindowOr(locSql, instantSql, catalog, 'inv')
       const rows = await this.dataSource
         .getRepository(CdrLineItem)
         .createQueryBuilder('line')
         .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
         .select(locSql, 'locationId')
-        .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+        .addSelect(instantSql, 'metricAt')
+        .addSelect('COALESCE(SUM(CAST(line.total_amount_cents AS SIGNED)), 0)', 'cents')
         .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
         .andWhere('line.deactivatedAt IS NULL')
         .andWhere('invoice.deactivatedAt IS NULL')
         .andWhere('(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))', {
           excludedStatuses: EXCLUDED_STATUSES,
         })
-        .andWhere('invoice.issuedAt IS NOT NULL')
+        .andWhere('invoice.issued_at IS NOT NULL')
         .andWhere(window.sql, window.params)
         .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-        .groupBy(locSql)
-        .getRawMany<{ locationId: string | number | null; cents: string | number | null }>()
-      return mapLocationCents(rows)
+        .groupBy('invoice.location_id')
+        .addGroupBy(instantSql)
+        .getRawMany<{
+          locationId: string | number | null
+          metricAt: Date | string | null
+          cents: string | number | null
+        }>()
+      return foldLocationInstantCents(toInstantRows(rows), catalog)
     }
 
     if (kind === 'collected') {
       const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
-      const window = locationInstantWindowOr(locSql, 'payment.paidAt', catalog, 'col')
+      const instantSql = 'payment.paid_at'
+      const window = locationInstantWindowOr(locSql, instantSql, catalog, 'col')
       const signed = billingTransactionSignedCentsSql('payment')
       const rows = await this.dataSource
         .getRepository(CdrPayment)
         .createQueryBuilder('payment')
         .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
         .select(locSql, 'locationId')
+        .addSelect(instantSql, 'metricAt')
         .addSelect(`COALESCE(SUM(${signed}), 0)`, 'cents')
         .where('payment.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
         .andWhere('payment.deactivatedAt IS NULL')
-        .andWhere('payment.paidAt IS NOT NULL')
+        .andWhere('payment.paid_at IS NOT NULL')
         .andWhere(window.sql, window.params)
         .andWhere(
           '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))',
           { excludedStatuses: EXCLUDED_STATUSES },
         )
         .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-        .groupBy(locSql)
-        .getRawMany<{ locationId: string | number | null; cents: string | number | null }>()
-      return mapLocationCents(rows)
+        .groupBy('payment.location_id')
+        .addGroupBy('invoice.location_id')
+        .addGroupBy(instantSql)
+        .getRawMany<{
+          locationId: string | number | null
+          metricAt: Date | string | null
+          cents: string | number | null
+        }>()
+      return foldLocationInstantCents(toInstantRows(rows), catalog)
     }
 
     const locSql = 'COALESCE(adj.location_id, invoice.location_id, 0)'
-    const window = locationInstantWindowOr(locSql, 'adj.adjustedAt', catalog, 'adj')
+    const instantSql = 'adj.adjusted_at'
+    const window = locationInstantWindowOr(locSql, instantSql, catalog, 'adj')
     const rows = await this.dataSource
       .getRepository(CdrAdjustment)
       .createQueryBuilder('adj')
       .leftJoin(CdrInvoice, 'invoice', 'invoice.id = adj.invoiceId')
       .select(locSql, 'locationId')
-      .addSelect('COALESCE(SUM(CAST(adj.amountCents AS SIGNED)), 0)', 'cents')
+      .addSelect(instantSql, 'metricAt')
+      .addSelect('COALESCE(SUM(CAST(adj.amount_cents AS SIGNED)), 0)', 'cents')
       .where('adj.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
       .andWhere('adj.deactivatedAt IS NULL')
-      .andWhere('adj.adjustedAt IS NOT NULL')
+      .andWhere('adj.adjusted_at IS NOT NULL')
       .andWhere(window.sql, window.params)
       .andWhere(
         '(adj.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))',
         { excludedStatuses: EXCLUDED_STATUSES },
       )
       .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-      .groupBy(locSql)
-      .getRawMany<{ locationId: string | number | null; cents: string | number | null }>()
-    return mapLocationCents(rows)
+      .groupBy('adj.location_id')
+      .addGroupBy('invoice.location_id')
+      .addGroupBy(instantSql)
+      .getRawMany<{
+        locationId: string | number | null
+        metricAt: Date | string | null
+        cents: string | number | null
+      }>()
+    return foldLocationInstantCents(toInstantRows(rows), catalog)
   }
 
-  private async queryDeliveredTotals(
-    catalog: FinancialCatalog,
-    asOf: Date,
-  ): Promise<{ delivered: Map<number, number>; unverified: Map<number, number> }> {
+  private async queryDeliveredDayCents(catalog: FinancialCatalog, asOf: Date) {
     const locSql = attributedLocationSql('invoice.locationId')
+    const instantSql = financialDeliveredInstantSql()
     const deviceWindow = locationInstantWindowOr(locSql, 'line.deliveredAt', catalog, 'delDev')
     const serviceWindow = locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'delSvc')
     const unverifiedWindow = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'delUnv')
@@ -287,6 +355,7 @@ export class FinancialMonthToDateService {
       .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
       .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
       .select(locSql, 'locationId')
+      .addSelect(instantSql, 'metricAt')
       .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
       .addSelect(`COALESCE(SUM(${unverifiedCase}), 0)`, 'unverifiedCents')
       .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
@@ -311,20 +380,26 @@ export class FinancialMonthToDateService {
         ...unverifiedWindow.params,
       })
       .groupBy(locSql)
+      .addGroupBy(instantSql)
       .getRawMany<{
         locationId: string | number | null
+        metricAt: Date | string | null
         cents: string | number | null
         unverifiedCents: string | number | null
       }>()
 
-    const delivered = new Map<number, number>()
-    const unverified = new Map<number, number>()
+    const instants: LocationInstantCents[] = []
     for (const row of rows) {
-      const locationId = asLocationId(row.locationId)
-      delivered.set(locationId, parseCents(row.cents))
-      unverified.set(locationId, parseCents(row.unverifiedCents))
+      const instant = asDate(row.metricAt)
+      if (instant == null) continue
+      instants.push({
+        locationId: asLocationId(row.locationId),
+        instant,
+        cents: parseCents(row.cents),
+        unverifiedCents: parseCents(row.unverifiedCents),
+      })
     }
-    return { delivered, unverified }
+    return foldLocationInstantCents(instants, catalog)
   }
 
   private async queryFreshness(orgIds: number[]): Promise<FinancialFreshness> {
@@ -497,14 +572,24 @@ export class FinancialMonthToDateService {
   }
 }
 
-function mapLocationCents(
-  rows: Array<{ locationId: string | number | null; cents: string | number | null }>,
-): Map<number, number> {
-  const totals = new Map<number, number>()
+function toInstantRows(
+  rows: Array<{
+    locationId: string | number | null
+    metricAt: Date | string | null
+    cents: string | number | null
+  }>,
+): LocationInstantCents[] {
+  const out: LocationInstantCents[] = []
   for (const row of rows) {
-    totals.set(asLocationId(row.locationId), parseCents(row.cents))
+    const instant = asDate(row.metricAt)
+    if (instant == null) continue
+    out.push({
+      locationId: asLocationId(row.locationId),
+      instant,
+      cents: parseCents(row.cents),
+    })
   }
-  return totals
+  return out
 }
 
 export function createFinancialMonthToDateService(

@@ -7,9 +7,19 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@quiver/core-ui/components/ui/tooltip'
 import { Tree, TreeItem } from '@quiver/core-ui/components/ui/tree'
 import { Folder, FolderOpen, MapPin } from 'lucide-react'
 import { formatUsdFromCents } from '@/lib/format'
+import { netDeliveredCents } from '@/lib/financial/netDelivered'
+
+const NET_DELIVERED_HELP =
+  "This month's delivered plus this month's adjustments — not write-offs on these deliveries"
 
 function kindSubtitle(kind: FinancialRollupNodeKind): string | undefined {
   switch (kind) {
@@ -74,6 +84,9 @@ function MoneyCells({
       </TableCell>
       <TableCell size="compact" align="right" className={valueClass}>
         {formatUsdFromCents(row.deliveredCents)}
+      </TableCell>
+      <TableCell size="compact" align="right" className={valueClass}>
+        {formatUsdFromCents(netDeliveredCents(row.deliveredCents, row.adjustmentCents))}
       </TableCell>
       <TableCell size="compact" align="right" className={valueClass}>
         {formatUsdFromCents(row.deliveredUnverifiedCents)}
@@ -162,45 +175,60 @@ export function FinancialRollupTable({ nodes }: { nodes: readonly FinancialRollu
   }
 
   return (
-    <Table role="treegrid" aria-label="Locations by practice and operating unit" className="min-w-max">
-      <TableHeader sticky>
-        <TableRow className="hover:bg-transparent">
-          <TableHead sticky="left" size="compact" className="min-w-56">
-            Practice / unit / location
-          </TableHead>
-          <TableHead size="compact" align="right">
-            Invoiced
-          </TableHead>
-          <TableHead size="compact" align="right">
-            Delivered
-          </TableHead>
-          <TableHead size="compact" align="right">
-            Unverified
-          </TableHead>
-          <TableHead size="compact" align="right">
-            Collected
-          </TableHead>
-          <TableHead size="compact" align="right">
-            Adjustments
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <Tree
-        variant="table"
-        selectedId={selectedId}
-        onSelectedIdChange={setSelectedId}
-        expandedIds={expandedIds}
-        onExpandedIdsChange={setExpandedIds}
-      >
-        {roots.map((root) => (
-          <RollupTreeBranch
-            key={root.id}
-            row={root}
-            childrenByParent={childrenByParent}
-            expandedIds={expandedIds}
-          />
-        ))}
-      </Tree>
-    </Table>
+    <div className="space-y-2">
+      <p className="text-muted-foreground text-xs">{NET_DELIVERED_HELP}.</p>
+      <Table role="treegrid" aria-label="Locations by practice and operating unit" className="min-w-max">
+        <TableHeader sticky>
+          <TableRow className="hover:bg-transparent">
+            <TableHead sticky="left" size="compact" className="min-w-56">
+              Practice / unit / location
+            </TableHead>
+            <TableHead size="compact" align="right">
+              Invoiced
+            </TableHead>
+            <TableHead size="compact" align="right">
+              Delivered
+            </TableHead>
+            <TableHead size="compact" align="right">
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="cursor-help border-b border-dotted border-current">
+                      Net delivered
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs">{NET_DELIVERED_HELP}</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            </TableHead>
+            <TableHead size="compact" align="right">
+              Unverified
+            </TableHead>
+            <TableHead size="compact" align="right">
+              Collected
+            </TableHead>
+            <TableHead size="compact" align="right">
+              Adjustments
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <Tree
+          variant="table"
+          selectedId={selectedId}
+          onSelectedIdChange={setSelectedId}
+          expandedIds={expandedIds}
+          onExpandedIdsChange={setExpandedIds}
+        >
+          {roots.map((root) => (
+            <RollupTreeBranch
+              key={root.id}
+              row={root}
+              childrenByParent={childrenByParent}
+              expandedIds={expandedIds}
+            />
+          ))}
+        </Tree>
+      </Table>
+    </div>
   )
 }

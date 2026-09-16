@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type {
   FinancialDashboardScopeQuery,
   FinancialDashboardView,
+  FinancialLedgerKind,
   FinancialWorklistKind,
 } from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
@@ -9,6 +10,7 @@ import { useOrgContext } from '@/hooks/useOrgContext'
 import { useSessionQuery } from '@/hooks/useSession'
 import {
   financialForecastQueryKey,
+  financialLedgerQueryKey,
   financialMonthToDateQueryKey,
   financialWorklistQueryKey,
 } from '@/lib/financial/queryKeys'
@@ -77,6 +79,38 @@ export function useFinancialWorklist(
     }),
     queryFn: () =>
       client.financialDashboard.getWorklist(
+        view,
+        { ...scope, kind, page, limit: pageSize },
+        xOrgContext,
+      ),
+    enabled: enabled && session.data?.principal != null,
+  })
+}
+
+export function useFinancialLedger(
+  view: FinancialDashboardView,
+  kind: FinancialLedgerKind,
+  page: number,
+  pageSize: number,
+  enabled: boolean,
+  scope?: FinancialDashboardScopeQuery,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const session = useSessionQuery()
+  const orgSlug = session.data?.principal?.orgSlug ?? null
+  return useQuery({
+    queryKey: financialLedgerQueryKey({
+      view,
+      orgSlug,
+      xOrgContext: xOrgContext ?? null,
+      kind,
+      page,
+      pageSize,
+      scope,
+    }),
+    queryFn: () =>
+      client.financialDashboard.getLedger(
         view,
         { ...scope, kind, page, limit: pageSize },
         xOrgContext,

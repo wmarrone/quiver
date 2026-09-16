@@ -7,6 +7,7 @@ import {
   FINANCIAL_DELIVERED_DEVICE_CODES,
   assertDeliveredSqlOmitsCloseOutColumns,
   financialDeliveredCandidateSql,
+  financialDeliveredInstantSql,
   financialDeliveredUnverifiedCaseSql,
 } from '../deliveredClassification'
 
@@ -85,5 +86,16 @@ describe('delivered SQL (production month-to-date query)', () => {
 
   it('future issued_at is excluded from unverified (issued_at <= asOf)', () => {
     expect(DELIVERED_SQL.unverified).toContain('invoice.issuedAt <= :asOf')
+  })
+
+  it('delivered day uses the classification instant, not always issued_at', () => {
+    const sql = financialDeliveredInstantSql()
+    expect(sql).toContain('line.delivered_at')
+    expect(sql).toContain('visit.scheduled_at')
+    expect(sql).toContain('invoice.issued_at')
+    expect(sql).not.toContain('deliveredAt')
+    expect(sql).not.toContain('scheduledAt')
+    expect(sql).not.toContain('issuedAt')
+    expect(sql.toLowerCase()).not.toMatch(/ended/)
   })
 })

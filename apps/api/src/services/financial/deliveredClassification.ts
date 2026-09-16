@@ -48,6 +48,33 @@ export function financialDeliveredCandidateSql(args: {
   return sql
 }
 
+/**
+ * Instant that places a delivered line on the calendar.
+ * Used in SELECT / GROUP BY as raw SQL, so identifiers must be real column
+ * names — TypeORM does not rewrite property paths inside a CASE in the field list.
+ */
+export function financialDeliveredInstantSql(): string {
+  const sql = `CASE
+    WHEN (line.type_code IN (:...deviceCodes) AND line.delivered_at IS NOT NULL)
+      THEN line.delivered_at
+    WHEN (
+      (line.type_code IS NULL OR line.type_code NOT IN (:...deviceCodes))
+      AND invoice.visit_id IS NOT NULL
+      AND visit.status = 'completed'
+      AND visit.scheduled_at IS NOT NULL
+    ) THEN visit.scheduled_at
+    WHEN (
+      (line.type_code IS NULL OR line.type_code NOT IN (:...deviceCodes))
+      AND invoice.visit_id IS NULL
+      AND invoice.issued_at IS NOT NULL
+      AND invoice.issued_at <= :asOf
+    ) THEN invoice.issued_at
+    ELSE NULL
+  END`
+  assertDeliveredSqlOmitsCloseOutColumns(sql)
+  return sql
+}
+
 export function financialDeliveredUnverifiedCaseSql(unverifiedWindow: { sql: string }): string {
   const sql = `CASE
     WHEN ${DELIVERED_SQL.unverified} AND ${unverifiedWindow.sql}

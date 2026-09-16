@@ -60,6 +60,12 @@ const KPI_HELP: Record<
           lines with no visit whose service date has already passed. It is included in Delivered and
           shown as its own subtotal under the cards.
         </p>
+        <p>
+          <strong className="text-foreground">Net delivered</strong> on the location table is this
+          month&apos;s delivered plus this month&apos;s adjustments — not write-offs on these
+          deliveries. A September write-off can sit on an August delivery; the two buckets are
+          independent.
+        </p>
       </>
     ),
   },

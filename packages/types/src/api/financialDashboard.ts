@@ -88,6 +88,16 @@ export type FinancialMonthToDateTotals = {
   adjustmentCents: string
 }
 
+/** One calendar day of the month-to-date series. Cents are location-TZ buckets folded together. */
+export type FinancialDailyMoneyRow = {
+  date: string
+  invoicedCents: string
+  deliveredCents: string
+  deliveredUnverifiedCents: string
+  collectedCents: string
+  adjustmentCents: string
+}
+
 export type FinancialFreshness = {
   lastSyncAt: string | null
   lastBillingImportAt: string | null
@@ -104,6 +114,8 @@ export type FinancialMonthToDateResponse = {
   locations: readonly FinancialLocationMoneyRow[]
   /** Practice → operating unit → location tree. Empty when the catalog has no locations. */
   nodes: readonly FinancialRollupNode[]
+  /** Day-by-day series; sum of each cents field equals the matching total. */
+  daily: readonly FinancialDailyMoneyRow[]
   freshness: FinancialFreshness
 }
 
@@ -159,4 +171,55 @@ export type FinancialWorklistRow = {
 export type FinancialWorklistResponse = OffsetPageResponse<FinancialWorklistRow> & {
   view: FinancialDashboardView
   kind: FinancialWorklistKind
+}
+
+export const FINANCIAL_LEDGER_KINDS = ['invoiced', 'delivered', 'collected'] as const
+export type FinancialLedgerKind = (typeof FINANCIAL_LEDGER_KINDS)[number]
+
+export function isFinancialLedgerKind(value: string): value is FinancialLedgerKind {
+  return (FINANCIAL_LEDGER_KINDS as readonly string[]).includes(value)
+}
+
+export const FINANCIAL_LEDGER_CHILD_KINDS = ['line', 'payment', 'adjustment'] as const
+export type FinancialLedgerChildKind = (typeof FINANCIAL_LEDGER_CHILD_KINDS)[number]
+
+export type FinancialLedgerQuery = FinancialDashboardScopeQuery & {
+  kind: FinancialLedgerKind
+  page?: number
+  limit?: number
+}
+
+export type FinancialLedgerChild = {
+  slug: string
+  kind: FinancialLedgerChildKind
+  /** Line-item or payment description. Display this — not the kind label. */
+  description: string | null
+  amountCents: string
+  metricAt: string | null
+}
+
+export type FinancialLedgerRow = {
+  slug: string
+  invoiceSlug: string | null
+  /** Suno invoice (or payment) number. Display this — never the slug. */
+  ehrId: string | null
+  patientSlug: string
+  patientDisplayName: string | null
+  locationSlug: string | null
+  locationName: string
+  unattributed: boolean
+  /** Dollars that fed this KPI this month. */
+  amountCents: string
+  relatedPaymentCents: string
+  relatedAdjustmentCents: string
+  /** Invoice `issued_at` — Suno service date. Null on unattributed payments. */
+  issuedAt: string | null
+  metricAt: string | null
+  sunoUrl: string | null
+  children: readonly FinancialLedgerChild[]
+}
+
+export type FinancialLedgerResponse = OffsetPageResponse<FinancialLedgerRow> & {
+  view: FinancialDashboardView
+  kind: FinancialLedgerKind
 }

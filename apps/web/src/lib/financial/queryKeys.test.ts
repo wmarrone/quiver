@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { financialMonthToDateQueryKey, financialWorklistQueryKey } from './queryKeys'
+import {
+  financialLedgerQueryKey,
+  financialMonthToDateQueryKey,
+  financialWorklistQueryKey,
+} from './queryKeys'
 
 describe('financial query keys', () => {
   it('include org slug and xOrgContext so caches cannot leak across orgs', () => {
@@ -25,5 +29,16 @@ describe('financial query keys', () => {
     })
     expect(worklist).toContain('org-a')
     expect(worklist).toContain('practice-x')
+    const ledger = financialLedgerQueryKey({
+      view: 'practice',
+      orgSlug: 'org-a',
+      xOrgContext: 'practice-x',
+      kind: 'invoiced',
+      page: 1,
+      pageSize: 25,
+    })
+    expect(ledger).toContain('org-a')
+    expect(ledger).toContain('practice-x')
+    expect(ledger).toContain('invoiced')
   })
 })

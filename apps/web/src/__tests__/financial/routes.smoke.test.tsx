@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -98,6 +99,24 @@ const monthToDate = {
       adjustmentCents: '100',
     },
   ],
+  daily: [
+    {
+      date: '2026-09-01',
+      invoicedCents: '4000',
+      deliveredCents: '3000',
+      deliveredUnverifiedCents: '0',
+      collectedCents: '2000',
+      adjustmentCents: '0',
+    },
+    {
+      date: '2026-09-14',
+      invoicedCents: '6000',
+      deliveredCents: '5000',
+      deliveredUnverifiedCents: '500',
+      collectedCents: '4000',
+      adjustmentCents: '100',
+    },
+  ],
   freshness: {
     lastSyncAt: '2026-09-14T08:00:00.000Z',
     lastBillingImportAt: '2026-09-14T07:00:00.000Z',
@@ -166,7 +185,9 @@ function renderWithProviders(ui: ReactNode) {
   })
   return render(
     <ApiClientProvider baseUrl={testApiBase}>
-      <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </QueryClientProvider>
     </ApiClientProvider>,
   )
 }
@@ -212,6 +233,7 @@ describe('financial dashboard routes smoke', () => {
     expect(screen.getByText('Main Clinic')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/Patient worklists are hidden/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /View invoices/i })).not.toBeInTheDocument()
     expect(practiceWorklistHits).toBe(0)
   })
 
@@ -234,6 +256,23 @@ describe('financial dashboard routes smoke', () => {
     expect(dialog).toHaveTextContent(/not cash/i)
   })
 
+  it('opens a Delivered help dialog that states net delivered is not write-offs on these deliveries', async () => {
+    const user = userEvent.setup()
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(false), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'What Delivered includes' }))
+    const dialog = await screen.findByRole('dialog', { name: /What Delivered includes/i })
+    expect(dialog).toHaveTextContent(/not write-offs on these deliveries/i)
+  })
+
   it('does not fetch patient worklists when PHI is allowed', async () => {
     mockActiveOrgName.mockReturnValue('Practice Org')
     mockSessionQuery.mockReturnValue({
@@ -250,6 +289,10 @@ describe('financial dashboard routes smoke', () => {
     })
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(practiceWorklistHits).toBe(0)
+    const invoiceLinks = screen.getAllByRole('link', { name: /View invoices/i })
+    expect(invoiceLinks).toHaveLength(3)
+    expect(invoiceLinks[0]).toHaveAttribute('href', '/financial/practice/invoiced')
+    expect(screen.getAllByText('$81.00').length).toBeGreaterThan(0)
   })
 
   it('renders portfolio KPIs without worklists when PHI is allowed', async () => {

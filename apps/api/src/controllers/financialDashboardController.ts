@@ -2,6 +2,7 @@ import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import {
   FINANCIAL_DASHBOARD_VIEWS,
+  isFinancialLedgerKind,
   isFinancialWorklistKind,
   type FinancialDashboardView,
 } from '@quiver/types'
@@ -16,6 +17,7 @@ import { VcpOrgRollupService } from '../services/vcp/vcpOrgRollupService'
 import { parseOffsetListQuery } from '../util/offsetListQuery'
 
 const WORKLIST_SORT_KEYS = ['amountCents'] as const
+const LEDGER_SORT_KEYS = ['amountCents'] as const
 
 function viewFromParam(raw: string | undefined): FinancialDashboardView | null {
   if (raw != null && (FINANCIAL_DASHBOARD_VIEWS as readonly string[]).includes(raw)) {
@@ -35,6 +37,7 @@ export function createFinancialDashboardController(
   getMonthToDate: RequestHandler
   getForecast: RequestHandler
   getWorklist: RequestHandler
+  getLedger: RequestHandler
 } {
   const service = deps?.service ?? new FinancialMonthToDateService(dataSource)
   const rollupService = deps?.rollupService ?? new VcpOrgRollupService(dataSource)
@@ -140,6 +143,61 @@ export function createFinancialDashboardController(
             {
               action: FINANCIAL_DASHBOARD_AUDIT_ACTIONS.worklistRead,
               resourceType: 'financial_dashboard_worklist',
+              resourceId: p.effectiveOrgId,
+              details: {
+                view,
+                kind: rawKind,
+                page: paging.value.page,
+                pageSize: paging.value.pageSize,
+              },
+            },
+            p,
+          )
+        }
+        res.json(result)
+      })
+    },
+    getLedger: async (req, res) => {
+      await withScope(req, res, async ({ view, effectiveOrgId, locationIds }) => {
+        const p = req.principal
+        if (p == null) return
+        const rawKind = typeof req.query.kind === 'string' ? req.query.kind : ''
+        if (!isFinancialLedgerKind(rawKind)) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid kind',
+            'kind must be invoiced, delivered, or collected',
+          )
+          return
+        }
+        const paging = parseOffsetListQuery(req.query as Record<string, unknown>, LEDGER_SORT_KEYS, {
+          sort: 'amountCents',
+          order: 'DESC',
+        })
+        if (!paging.ok) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid paging', paging.message)
+          return
+        }
+        const effective = await platformSettings.getEffective()
+        const result = await service.getLedger(
+          effectiveOrgId,
+          view,
+          effective.suno.appBaseUrl,
+          {
+            kind: rawKind,
+            page: paging.value.page,
+            pageSize: paging.value.pageSize,
+            order: paging.value.order,
+          },
+          { locationIds },
+        )
+        if (req.audit != null) {
+          await req.audit.log(
+            {
+              action: FINANCIAL_DASHBOARD_AUDIT_ACTIONS.ledgerRead,
+              resourceType: 'financial_dashboard_ledger',
               resourceId: p.effectiveOrgId,
               details: {
                 view,

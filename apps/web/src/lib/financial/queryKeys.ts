@@ -1,6 +1,7 @@
 import type {
   FinancialDashboardScopeQuery,
   FinancialDashboardView,
+  FinancialLedgerKind,
   FinancialWorklistKind,
 } from '@quiver/types'
 
@@ -52,6 +53,30 @@ export function financialWorklistQueryKey(args: {
   return [
     'financial',
     'worklist',
+    args.view,
+    args.orgSlug,
+    args.xOrgContext,
+    args.kind,
+    args.page,
+    args.pageSize,
+    args.scope?.locationId ?? null,
+    args.scope?.operatingUnitSlug ?? null,
+    args.scope?.tagSlug ?? null,
+  ] as const
+}
+
+export function financialLedgerQueryKey(args: {
+  view: FinancialDashboardView
+  orgSlug: string | null
+  xOrgContext: string | null
+  kind: FinancialLedgerKind
+  page: number
+  pageSize: number
+  scope?: FinancialDashboardScopeQuery
+}) {
+  return [
+    'financial',
+    'ledger',
     args.view,
     args.orgSlug,
     args.xOrgContext,
