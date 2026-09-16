@@ -1,6 +1,6 @@
 # Quiver — Capabilities by Persona
 
-> **As of:** 2026-09-15 · **Status:** Living reference — kept in sync with shipped capabilities.
+> **As of:** 2026-09-16 · **Status:** Living reference — kept in sync with shipped capabilities.
 
 > **Purpose:** Presentation source material describing what the Quiver platform (by Arrow Audiology)
 > can do today, organized by the people we build for. This is a capability catalog, not a technical
@@ -158,8 +158,8 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 
 | Capability                                      | Status  | Notes                                                                                          |
 | ----------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
-| Month-to-date invoiced / delivered / collected  | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. |
-| Triage worklists                                | Shipped | Undelivered devices, stuck appointments, missing serial — only when `canAccessPhi` is true     |
+| Month-to-date invoiced / delivered / collected  | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows. |
+| Triage worklists                                | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true. |
 
 ### Arrow Speech Index (ASI)
 
@@ -190,7 +190,8 @@ Same clinical residual as `p:HCP`: CDR stays practice-wide; unit grants only nar
 | Payments view                             | Shipped         | Payments tab and per-patient payments card                                                              |
 | Send guest intake / questionnaire packets | Shipped (pilot) | Create assignments, issue magic links, manage packets (`guest-workflow-access`)                         |
 | Appointment-type reference                | Shipped         | Appointment types synced per clinic from the EHR                                                        |
-| Practice financial dashboard              | Shipped         | Month-to-date invoiced, delivered, and collected by location; worklists when PHI is allowed |
+| Practice financial dashboard              | Shipped         | Month-to-date invoiced, delivered, and collected by location (money only) |
+| Triage worklists                          | Shipped         | Operational → Triage worklists when PHI is allowed (`financial.dashboard.practice`) |
 
 ---
 
@@ -210,7 +211,8 @@ VCP where enabled.
 | Everything providers & PCCs can do | Shipped | Clinical review, Bullseye, ASI, invoices/payments                    |
 | Manage users in the organization   | Shipped | Invite, edit, deactivate; set admin/provider flags; assign locations |
 | Manage clinic locations            | Shipped | Create/edit/deactivate sites (Practice shell)                        |
-| Practice financial dashboard       | Shipped | Month-to-date invoiced / delivered / collected for granted clinics (unit scope prunes the total) |
+| Practice financial dashboard       | Shipped | Month-to-date invoiced / delivered / collected for granted clinics (unit scope prunes the total); money only |
+| Triage worklists                   | Shipped | Operational → Triage worklists when PHI is allowed |
 | Portfolio financial dashboard      | Shipped | When operating a Network org (`financial.dashboard.portfolio`)       |
 | Value Creation Plan (VCP)          | Shipped | Calculator + org-scoped planner hydrated from billing actuals        |
 | Spot clinics needing attention     | Shipped | Dashboard roll-ups across locations                                  |
@@ -232,7 +234,8 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 | Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                 |
 | Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                  |
 | Reporting hours configuration             | Shipped                       | Per-clinic reporting hours feeding VCP capacity, not month-to-date dollars                 |
-| Practice & portfolio financial dashboards | Shipped                       | Month-to-date invoiced, delivered, and collected; triage worklists when PHI is allowed     |
+| Practice & portfolio financial dashboards | Shipped                       | Month-to-date invoiced, delivered, and collected (money only) |
+| Triage worklists                          | Shipped                       | Operational → Triage worklists when PHI is allowed (`financial.dashboard.*`) |
 | Reconciliation to source                  | Shipped                       | Provenance on every capture; re-runnable imports; overlapping ranges dedupe                |
 | Sage / GL export                          | Export-first (planned import) | Quiver → Sage export first; read/import later                                              |
 
@@ -267,7 +270,7 @@ include Clinical and they open an owned practice (`X-Org-Context`); Investor pat
 
 | Capability                       | Status            | Notes                                                               |
 | -------------------------------- | ----------------- | ------------------------------------------------------------------- |
-| Portfolio financial dashboard    | Shipped           | Money KPIs only; worklists stay hidden while `canAccessPhi` is false |
+| Portfolio financial dashboard    | Shipped           | Money KPIs only; Triage worklists stay out of Operational nav while `canAccessPhi` is false |
 | VCP read                         | Shipped           | `vcp.*` available to investor roles by default                      |
 | Self-serve results & performance | Shipped           | No dependence on others for updates                                 |
 | Clinical / PHI screens           | Blocked by design | Stakeholder-only paths force PHI off; clinical features default-off |
@@ -367,8 +370,8 @@ Defaults are enabled per org-type and role; every cell can be overridden per org
 | `cdr.clinical-review.read`      | Clinical Data Review  | Clinical             | practice manager / provider / PCC                  |
 | `bullseye.viewer`               | Bullseye Viewer       | Clinical             | practice manager / provider / PCC                  |
 | `bullseye.simulator`            | Bullseye Simulator    | Clinical             | platform (standalone)                              |
-| `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC                  |
-| `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) |
+| `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC — also unlocks Operational → Triage worklists (PHI) |
+| `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) — also unlocks Operational → Triage worklists (PHI) |
 | `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
 | `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page |
 | `org-admin.users.manage`        | Manage users          | Admin                | org admin / practice manager                       |

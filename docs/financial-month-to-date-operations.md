@@ -44,10 +44,10 @@ The timestamp under the title is when billing last landed. Prefer the nightly sa
 
 ## What each worklist is asking someone to fix
 
-Worklists list patients and link out to Suno. They are hidden when the session cannot see PHI (investors still get the money cards).
+Open **Operational → Triage worklists**. The same `financial.dashboard.practice` / `financial.dashboard.portfolio` keys that unlock the money dashboards unlock this page; there is no separate Feature Access row. Worklists list patients and link out to Suno. Investors and other sessions that cannot see PHI do not get the nav item (they still get the money cards).
 
 1. **Undelivered devices** — billed this month, no delivery stamp. Close the delivery in Suno or correct the invoice.
-2. **Stuck appointments** — the scheduled day has ended and the visit is still confirmed, unconfirmed, arrived, or ready. Complete, cancel, or no-show it. Rescheduled visits are not stuck; they have a new appointment.
+2. **Stuck appointments** — the scheduled day has ended and the visit is still confirmed, unconfirmed, arrived, or ready. Complete, cancel, or no-show it. Rescheduled visits are not stuck; they have a new appointment. The list shows that scheduled day and appointment type, and can be sorted or filtered (patient, location, type, status, day).
 3. **Missing serial** — a delivered hearing aid or cochlear line with no serial on the sale. If the patient device record already has a serial, copy it across.
 
 ---

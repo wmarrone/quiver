@@ -19,6 +19,7 @@ import {
   Landmark,
   Layers,
   LayoutDashboard,
+  ListChecks,
   MapPin,
   Settings,
   Settings2,
@@ -99,6 +100,13 @@ export const PRACTICE_PROFILE_NAV_LINK: NavLinkDefinition = {
   title: 'Practice profile',
   url: '/org-profile',
   icon: <Landmark className="size-4" />,
+}
+
+/** Financial-dashboard-gated PHI lists; last item in the primary Operational group. */
+export const TRIAGE_WORKLISTS_NAV_LINK: NavLinkDefinition = {
+  title: 'Triage worklists',
+  url: '/operational/triage-worklists',
+  icon: <ListChecks className="size-4" />,
 }
 
 /** @deprecated Replaced by Practices list for regular portfolio networks. */

@@ -210,8 +210,8 @@ describe('financial dashboard routes smoke', () => {
     expect(screen.getByText('Arrow Audiology')).toBeInTheDocument()
     expect(screen.getByText('North')).toBeInTheDocument()
     expect(screen.getByText('Main Clinic')).toBeInTheDocument()
-    expect(screen.getByText(/Patient worklists are hidden/i)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Patient worklists are hidden/i)).not.toBeInTheDocument()
     expect(practiceWorklistHits).toBe(0)
   })
 
@@ -234,7 +234,7 @@ describe('financial dashboard routes smoke', () => {
     expect(dialog).toHaveTextContent(/not cash/i)
   })
 
-  it('loads triage worklists when canAccessPhi is true', async () => {
+  it('does not fetch patient worklists when PHI is allowed', async () => {
     mockActiveOrgName.mockReturnValue('Practice Org')
     mockSessionQuery.mockReturnValue({
       data: { principal: principal(true), impersonation: null },
@@ -244,13 +244,15 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /Triage worklists/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
     await waitFor(() => {
-      expect(practiceWorklistHits).toBeGreaterThan(0)
+      expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
     })
+    expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
+    expect(practiceWorklistHits).toBe(0)
   })
 
-  it('renders portfolio KPIs and worklists when PHI is allowed', async () => {
+  it('renders portfolio KPIs without worklists when PHI is allowed', async () => {
     mockActiveOrgName.mockReturnValue('Network Org')
     mockSessionQuery.mockReturnValue({
       data: { principal: { ...principal(true), orgSlug: 'network-org', orgType: 1 }, impersonation: null },
@@ -266,9 +268,7 @@ describe('financial dashboard routes smoke', () => {
     await waitFor(() => {
       expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
     })
-    expect(await screen.findByRole('heading', { name: /Triage worklists/i })).toBeInTheDocument()
-    await waitFor(() => {
-      expect(portfolioWorklistHits).toBeGreaterThan(0)
-    })
+    expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
+    expect(portfolioWorklistHits).toBe(0)
   })
 })

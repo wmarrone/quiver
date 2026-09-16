@@ -9,6 +9,7 @@ import {
   type FinancialWorklistRow,
   type ListSortOrder,
 } from '@quiver/types'
+import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
@@ -50,6 +51,16 @@ function patientDisplayName(row: NameRow): string | null {
     (p): p is string => p != null && p.trim().length > 0,
   )
   return parts.length > 0 ? parts.join(' ') : null
+}
+
+function resolveAppointmentTypeName(
+  catalogName: string | null | undefined,
+  ehrAppointmentTypeId: string | null | undefined,
+): string | null {
+  const name = catalogName?.trim()
+  if (name != null && name.length > 0) return name
+  const ehrId = ehrAppointmentTypeId?.trim()
+  return ehrId != null && ehrId.length > 0 ? ehrId : null
 }
 
 export function emptyWorklistResponse(
@@ -155,6 +166,7 @@ export async function listUndeliveredDevicesWorklist(
       visitSlug: null,
       visitStatus: null,
       scheduledAt: null,
+      appointmentTypeName: null,
       serialNumber: null,
       deviceSerialNumber: null,
     }
@@ -208,6 +220,11 @@ export async function listStuckAppointmentsWorklist(
       { excludedStatuses: EXCLUDED_STATUSES },
     )
     .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+    .leftJoin(
+      CdrAppointmentType,
+      'apptType',
+      'apptType.id = visit.appointmentTypeId AND apptType.deactivatedAt IS NULL',
+    )
     .select('visit.slug', 'slug')
     .addSelect('patient.slug', 'patientSlug')
     .addSelect('patient.displayFullName', 'displayFullName')
@@ -217,6 +234,8 @@ export async function listStuckAppointmentsWorklist(
     .addSelect('visit.ehrId', 'visitEhrId')
     .addSelect('visit.status', 'visitStatus')
     .addSelect('visit.scheduledAt', 'scheduledAt')
+    .addSelect('MAX(apptType.name)', 'appointmentTypeName')
+    .addSelect('MAX(visit.ehrAppointmentTypeId)', 'ehrAppointmentTypeId')
     .addSelect(locSql, 'locationId')
     .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
     .addSelect('MAX(invoice.slug)', 'invoiceSlug')
@@ -242,6 +261,8 @@ export async function listStuckAppointmentsWorklist(
       visitEhrId: string | null
       visitStatus: string | null
       scheduledAt: Date | string | null
+      appointmentTypeName: string | null
+      ehrAppointmentTypeId: string | null
       locationId: string | number | null
       cents: string | number | null
       invoiceSlug: string | null
@@ -265,6 +286,10 @@ export async function listStuckAppointmentsWorklist(
       visitSlug: row.slug,
       visitStatus: row.visitStatus,
       scheduledAt: at?.toISOString() ?? null,
+      appointmentTypeName: resolveAppointmentTypeName(
+        row.appointmentTypeName,
+        row.ehrAppointmentTypeId,
+      ),
       serialNumber: null,
       deviceSerialNumber: null,
     }
@@ -358,6 +383,7 @@ export async function listMissingSerialWorklist(
       visitSlug: null,
       visitStatus: null,
       scheduledAt: null,
+      appointmentTypeName: null,
       serialNumber: (row.serialNumber as string | null) ?? null,
       deviceSerialNumber: (row.deviceSerialNumber as string | null) ?? null,
     }

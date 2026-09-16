@@ -150,6 +150,8 @@ export type FinancialWorklistRow = {
   visitSlug: string | null
   visitStatus: string | null
   scheduledAt: string | null
+  /** Catalog name, or EHR type id when the visit has no linked type. */
+  appointmentTypeName: string | null
   serialNumber: string | null
   deviceSerialNumber: string | null
 }

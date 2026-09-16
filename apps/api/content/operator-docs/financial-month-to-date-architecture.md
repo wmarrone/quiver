@@ -8,12 +8,13 @@ Related: [Financial month-to-date — operations](./financial-month-to-date-oper
 
 ## Surfaces
 
-Two feature keys, two API prefixes, one layout.
+Two feature keys, two API prefixes. The financial dashboards are money-only (KPIs, location rollup, forecast). Patient worklists live on a separate Operational page and must not be fetched from the dashboard.
 
 | Shell route | Feature key | API prefix |
 | ----------- | ----------- | ---------- |
 | `/financial/practice` | `financial.dashboard.practice` | `/api/financial/practice` |
 | `/financial/portfolio` | `financial.dashboard.portfolio` | `/api/financial/portfolio` |
+| `/operational/triage-worklists` | same key as the shell dashboard (`practice` or `portfolio`) | `/api/financial/{view}/worklist` |
 
 Public handles are opaque slugs. Numeric location ids appear only as the existing mutually exclusive scope query (`locationId`, `operatingUnitSlug`, `tagSlug`) used by VCP planner actuals.
 
@@ -62,15 +63,17 @@ Money and counts only; no patient rows; no `requirePhiAccess`.
 
 ## Worklists
 
+UI: `/operational/triage-worklists` (Operational nav). Practice vs portfolio follows the shell (home org type), the same split as the two dashboards. Tab and page persist on the query string (`kind`, `page`). The money dashboards do not render or request these rows.
+
 Patient rows. Guard is `requireFeature` for the view **and** `requirePhiAccess()`. Each read emits `req.audit.log` with action `financial_dashboard.worklist.read`. Details may include view, kind, page, and page size. No names, ehr ids, or amounts in `details`.
 
 Server-side paging: default 25, max 100. Each worklist query applies per-location time-zone predicates in SQL, then `COUNT(*)` (or `COUNT(DISTINCT visit.id)` for stuck appointments) plus `LIMIT`/`OFFSET` on the same filter. Do not load matching PHI rows and slice in process. Public handle on each row is the line or visit slug. Sort is `amountCents` (SQL `ORDER BY` that column). Suno deep links are built server-side from `suno.appBaseUrl` (catalog default `https://app.suno.tech`, env `SUNO_APP_BASE_URL`) plus patient and visit `ehr_id`. Do not derive the app host from `suno.apiBaseUrl`. Audit `resourceId` is the effective org id.
 
 1. **Undelivered devices** — device-branch line invoiced this month with `delivered_at` null.
-2. **Stuck appointments** — `scheduled_at` before end-of-day in the location time zone, status in `confirmed`, `unconfirmed`, `arrived`, `ready`. `rescheduled`, `no_show`, `canceled`, and `draft` stay out. Rank by invoiced dollars already attached to the visit.
+2. **Stuck appointments** — `scheduled_at` before end-of-day in the location time zone, status in `confirmed`, `unconfirmed`, `arrived`, `ready`. `rescheduled`, `no_show`, `canceled`, and `draft` stay out. Rank by invoiced dollars already attached to the visit. The UI shows the scheduled day (`scheduledAt`) and appointment type (`appointmentTypeName`, catalog name or EHR type id) and uses the shared DataTable for sort/filter of the loaded page.
 3. **Missing serial** — delivered `HAID` or `COIM` this month with a blank line `serial_number`. When the linked `cdr_patient_device` (`line_item_id`) has a serial, return it as `deviceSerialNumber`.
 
-The UI hides the worklist region when `canAccessPhi === false`. That is not the authorization control; the API still 403s.
+The sidebar omits Triage worklists when `canAccessPhi === false` (investors keep the money cards). The route is wrapped in `RequirePhiAccess`. That is not the authorization control; the API still 403s.
 
 ---
 

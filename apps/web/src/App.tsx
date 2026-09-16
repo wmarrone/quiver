@@ -92,6 +92,7 @@ import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import FacilitiesVendorsRoute from '@/routes/operational/vendors'
 import FacilitiesExternalCredentialsRoute from '@/routes/operational/external-credentials'
 import OperationalDocumentsRoute from '@/routes/operational/documents'
+import OperationalTriageWorklistsRoute from '@/routes/operational/triage-worklists'
 import AudiologyEquipmentRoute from '@/routes/operational/audiology'
 import BusinessEquipmentRoute from '@/routes/operational/business'
 import OperationalEquipmentImportRoute from '@/routes/operational/equipment/import'
@@ -135,6 +136,23 @@ export default function App() {
                     path="/financial/portfolio"
                     element={<PortfolioFinancialDashboardRoute />}
                   />
+                </Route>
+                <Route element={<RequirePhiAccess />}>
+                  <Route
+                    element={
+                      <RequireAnyFeatureLayout
+                        features={[
+                          'financial.dashboard.practice',
+                          'financial.dashboard.portfolio',
+                        ]}
+                      />
+                    }
+                  >
+                    <Route
+                      path="/operational/triage-worklists"
+                      element={<OperationalTriageWorklistsRoute />}
+                    />
+                  </Route>
                 </Route>
                 <Route element={<RequirePhiAccess />}>
                   <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>

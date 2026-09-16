@@ -1,13 +1,9 @@
-import { useState } from 'react'
 import type {
   FinancialDashboardView,
   FinancialForecastResponse,
   FinancialMonthToDateResponse,
-  FinancialWorklistKind,
-  FinancialWorklistResponse,
 } from '@quiver/types'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
-import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   MetricCard,
   MetricCardLabel,
@@ -22,14 +18,9 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@quiver/core-ui/components/ui/tabs'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useSessionQuery } from '@/hooks/useSession'
-import {
-  useFinancialForecast,
-  useFinancialMonthToDate,
-  useFinancialWorklist,
-} from '@/hooks/useFinancialDashboard'
+import { useFinancialForecast, useFinancialMonthToDate } from '@/hooks/useFinancialDashboard'
 import { formatUsdFromCents } from '@/lib/format'
 import { FinancialKpiHelp } from '@/components/financial/FinancialKpiHelp'
 import { FinancialRollupTable } from '@/components/financial/FinancialRollupTable'
@@ -48,12 +39,6 @@ const MONTH_NAMES = [
   'November',
   'December',
 ] as const
-
-const WORKLIST_TABS: Array<{ kind: FinancialWorklistKind; label: string }> = [
-  { kind: 'undelivered-devices', label: 'Undelivered devices' },
-  { kind: 'stuck-appointments', label: 'Stuck appointments' },
-  { kind: 'missing-serial', label: 'Missing serial' },
-]
 
 function monthTitle(year: number, month: number): string {
   const name = MONTH_NAMES[month - 1]
@@ -82,10 +67,6 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
   const orgName = useActiveOrgName()
   const monthToDate = useFinancialMonthToDate(view)
   const forecast = useFinancialForecast(view)
-  const canAccessPhi = principal?.canAccessPhi === true
-  const [worklistKind, setWorklistKind] = useState<FinancialWorklistKind>('undelivered-devices')
-  const [worklistPage, setWorklistPage] = useState(1)
-  const worklist = useFinancialWorklist(view, worklistKind, worklistPage, 25, canAccessPhi)
 
   const title =
     view === 'portfolio' ? 'Portfolio financial dashboard' : 'Financial dashboard'
@@ -179,25 +160,6 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
       </section>
 
       <ForecastSection forecast={forecast.data} isLoading={forecast.isLoading} isError={forecast.isError} />
-
-      {canAccessPhi ? (
-        <WorklistSection
-          kind={worklistKind}
-          onKindChange={(next) => {
-            setWorklistKind(next)
-            setWorklistPage(1)
-          }}
-          page={worklistPage}
-          onPageChange={setWorklistPage}
-          worklist={worklist.data}
-          isLoading={worklist.isLoading}
-          isError={worklist.isError}
-        />
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          Patient worklists are hidden in this organization context.
-        </p>
-      )}
     </div>
   )
 }
@@ -286,140 +248,5 @@ function ForecastSection({
         </div>
       ) : null}
     </section>
-  )
-}
-
-function WorklistSection({
-  kind,
-  onKindChange,
-  page,
-  onPageChange,
-  worklist,
-  isLoading,
-  isError,
-}: {
-  kind: FinancialWorklistKind
-  onKindChange: (kind: FinancialWorklistKind) => void
-  page: number
-  onPageChange: (page: number) => void
-  worklist: FinancialWorklistResponse | undefined
-  isLoading: boolean
-  isError: boolean
-}) {
-  const totalPages =
-    worklist != null && worklist.pageSize > 0
-      ? Math.max(1, Math.ceil(worklist.total / worklist.pageSize))
-      : 1
-  return (
-    <section className="space-y-2">
-      <h2 className="text-lg font-medium">Triage worklists</h2>
-      <Tabs
-        value={kind}
-        onValueChange={(value) => onKindChange(value as FinancialWorklistKind)}
-      >
-        <TabsList>
-          {WORKLIST_TABS.map((tab) => (
-            <TabsTrigger key={tab.kind} value={tab.kind}>
-              {tab.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        {WORKLIST_TABS.map((tab) => (
-          <TabsContent key={tab.kind} value={tab.kind}>
-            {isLoading ? <Skeleton className="h-32 w-full" /> : null}
-            {isError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Could not load worklist</AlertTitle>
-                <AlertDescription>Patient rows failed to load.</AlertDescription>
-              </Alert>
-            ) : null}
-            {worklist != null && worklist.kind === tab.kind ? (
-              <WorklistTable worklist={worklist} page={page} totalPages={totalPages} onPageChange={onPageChange} />
-            ) : null}
-          </TabsContent>
-        ))}
-      </Tabs>
-    </section>
-  )
-}
-
-function WorklistTable({
-  worklist,
-  page,
-  totalPages,
-  onPageChange,
-}: {
-  worklist: FinancialWorklistResponse
-  page: number
-  totalPages: number
-  onPageChange: (page: number) => void
-}) {
-  if (worklist.items.length === 0) {
-    return <p className="text-muted-foreground text-sm">Nothing in this worklist.</p>
-  }
-  return (
-    <div className="space-y-3">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Patient</TableHead>
-            <TableHead>Location</TableHead>
-            <TableHead className="text-right">Amount</TableHead>
-            {worklist.kind === 'stuck-appointments' ? <TableHead>Status</TableHead> : null}
-            {worklist.kind === 'missing-serial' ? <TableHead>Device serial</TableHead> : null}
-            <TableHead>Suno</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {worklist.items.map((row) => (
-            <TableRow key={row.slug}>
-              <TableCell>{row.patientDisplayName ?? '—'}</TableCell>
-              <TableCell>{row.locationName}</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {formatUsdFromCents(row.amountCents)}
-              </TableCell>
-              {worklist.kind === 'stuck-appointments' ? (
-                <TableCell>{row.visitStatus ?? '—'}</TableCell>
-              ) : null}
-              {worklist.kind === 'missing-serial' ? (
-                <TableCell className="font-mono text-xs">{row.deviceSerialNumber ?? '—'}</TableCell>
-              ) : null}
-              <TableCell>
-                {row.sunoUrl != null ? (
-                  <a href={row.sunoUrl} className="underline underline-offset-2" target="_blank" rel="noreferrer">
-                    Open
-                  </a>
-                ) : (
-                  '—'
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
-        >
-          Previous
-        </Button>
-        <span className="text-muted-foreground text-sm">
-          Page {page} of {totalPages} · {worklist.total} rows
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={page >= totalPages}
-          onClick={() => onPageChange(page + 1)}
-        >
-          Next
-        </Button>
-      </div>
-    </div>
   )
 }

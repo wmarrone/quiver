@@ -506,4 +506,23 @@ describe('shell landing paths', () => {
       ),
     ).toBe('/locations')
   })
+
+  it('does not land Operational-first users on triage worklists', () => {
+    expect(
+      shellDefaultPath(
+        'portfolio',
+        principal({ orgType: 5, homeOrgType: 5, canAccessPhi: true }),
+        access(['operational.facilities.manage', 'financial.dashboard.portfolio']),
+      ),
+    ).toBe('/operational/practices')
+    const titles = flattenNavTitles(
+      buildShellNav({
+        shell: 'portfolio',
+        principal: principal({ orgType: 5, homeOrgType: 5, canAccessPhi: true }),
+        features: access(['operational.facilities.manage', 'financial.dashboard.portfolio']),
+      }),
+    )
+    expect(titles).toContain('Triage worklists')
+    expect(titles.indexOf('Practices')).toBeLessThan(titles.indexOf('Triage worklists'))
+  })
 })

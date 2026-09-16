@@ -220,13 +220,15 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'financial.dashboard.practice',
     label: 'Practice dashboard',
-    description: 'Practice month-to-date invoiced, delivered, and collected by location.',
+    description:
+      'Practice month-to-date invoiced, delivered, and collected by location. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
   },
   {
     key: 'financial.dashboard.portfolio',
     label: 'Portfolio dashboard',
-    description: 'Portfolio month-to-date invoiced, delivered, and collected rollup.',
+    description:
+      'Portfolio month-to-date invoiced, delivered, and collected rollup. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
   },
   {
