@@ -330,6 +330,9 @@ importers:
       '@types/node':
         specifier: ^24.12.2
         version: 24.12.2
+      esbuild:
+        specifier: ^0.25.0
+        version: 0.25.12
       eslint:
         specifier: ^10.2.1
         version: 10.2.1(jiti@2.6.1)

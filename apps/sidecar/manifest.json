@@ -9,7 +9,6 @@
     {
       "matches": ["https://app.suno.tech/*"],
       "js": ["dist/content.js"],
-      "type": "module",
       "run_at": "document_idle",
       "all_frames": false,
       "world": "ISOLATED"

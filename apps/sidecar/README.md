@@ -6,7 +6,7 @@ This is not a Quiver client. Do not expect OAuth, a product overlay, or a store 
 
 ## Chrome — load unpacked (primary)
 
-1. From the repo root: `pnpm --filter @quiver/sidecar build` (emits `dist/`, which the manifest loads).
+1. From the repo root: `pnpm --filter @quiver/sidecar build` (emits a single classic IIFE at `dist/content.js` with no `import`/`export`; the manifest loads that file).
 2. Open `chrome://extensions`.
 3. Enable **Developer mode**.
 4. **Load unpacked** and select this folder: `apps/sidecar`.

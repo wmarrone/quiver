@@ -66,7 +66,7 @@ isProject: false
 | H4 | **Session adapter never reads input values.** Mapping DOM → `SessionSignals` **MUST NOT** read `input.value` / `.value` on password, OTP, or **any** input to decide `loginChromeVisible` / `appChromeVisible`. Presence of chrome only (URL + visible landmarks). | Adapter source has no `.value` read. A fixture with password/OTP values still classifies from presence flags only; those values never appear in signals or panel text. |
 | H5 | **Identity path A only.** Isolated-world DOM + URL. MAIN-world (**B**) stays **CLOSED** even though the Suno SPA holds a users-me payload in page memory. Do **not** implement MAIN world. If staff / practice are not in **visible** isolated-world DOM, `not_observed` is the correct Increment-001 answer. Never call the Partner API host (`prod.suno.tech`) — H1 already bans all network I/O. | No `world: "MAIN"`. Adapter does not read page `window` stores. Empty `IdentitySignals` when isolated-world DOM has no staff/practice chrome. Shipping B, or fetching users-me, fails Done-when. |
 
-**Already accepted (do not reopen):** empty `permissions`; origin lock `https://app.suno.tech`; **open** shadow (B2; closed shadow withdrawn); no bundler by default; no ADR; **identity path A / MAIN-world B CLOSED (H5)**; no raw ehr id in the panel; no persist; keep off `deploy-test.yml` and root `pnpm dev`; no `api-client`.
+**Already accepted (do not reopen):** empty `permissions`; origin lock `https://app.suno.tech`; **open** shadow (B2; closed shadow withdrawn); **local esbuild IIFE for `dist/content.js`** (Chrome refused ESM content-script `type: module` on Load unpacked); no root bundler; no ADR; **identity path A / MAIN-world B CLOSED (H5)**; no raw ehr id in the panel; no persist; keep off `deploy-test.yml` and root `pnpm dev`; no `api-client`.
 
 **Obsolete:** any “graduate later into `apps/`” language. Mark already put it at `apps/sidecar`.
 
@@ -148,7 +148,7 @@ Living under `apps/` does **not** make this a Quiver client. Do not add `@quiver
 | --- | --- | --- |
 | `lint` | `eslint .` | Clean under the repo `baseConfig`. No React eslint block. |
 | `typecheck` | `tsc --noEmit` | Clean. `turbo.json` `typecheck` depends on `^build`; sidecar has **no** workspace product deps, so `^build` is a no-op. |
-| `build` | `tsc` emit (no Vite / no bundler by default) | Writes `dist/**` so turbo’s `build.outputs` match. Manifest in the implementation points at the emitted JS Chrome can load unpacked. |
+| `build` | Local `esbuild` IIFE (`node esbuild.config.mjs`) | Writes a **single** classic `dist/content.js` (sync/panel/adapter/classify inlined, no top-level `import`/`export`). Chrome Load unpacked treated `type: module` as classic and threw `Cannot use import statement outside a module`. Manifest points at that one file and omits `type: module`. |
 | `test` | `vitest run` | B1–B5 tests green. This is also what B6 pastes. |
 
 Do **not** break `@quiver/api`, `@quiver/web`, `@quiver/care`, `@quiver/apex`:
@@ -158,7 +158,7 @@ Do **not** break `@quiver/api`, `@quiver/web`, `@quiver/care`, `@quiver/apex`:
 - Do not change `pnpm-workspace.yaml` (the glob already matches).
 - Do not change `turbo.json` or `.github/workflows/ci-pr.yml` unless a script truly cannot pass — then a **documented** turbo `--filter` that excludes sidecar must be written in the implementation PR and must not fail the job. Default is: no workflow edit.
 - Do not change `deploy-test.yml`.
-- New devDependencies only: `typescript`, `eslint`, `vitest`, `jsdom` (if needed), `@quiver/eslint-config`, `@quiver/tsconfig` — **same versions** as `apps/web` / the workspace. Update `pnpm-lock.yaml` so `pnpm install --frozen-lockfile` still passes. No new product libraries.
+- New devDependencies only: `typescript`, `eslint`, `vitest`, `jsdom` (if needed), `@quiver/eslint-config`, `@quiver/tsconfig` — **same versions** as `apps/web` / the workspace — plus **local `esbuild`** (`^0.25.0`, same specifier as `packages/cognito-email-otp-lambda`) after Chrome refused ESM content scripts. Do not add esbuild to the root workspace. Update `pnpm-lock.yaml` so `pnpm install --frozen-lockfile` still passes. No new product libraries.
 
 If a staged `.ts` file hits root `lint-staged`, it must satisfy `baseConfig`.
 
@@ -168,7 +168,8 @@ If a staged `.ts` file hits root `lint-staged`, it must satisfy `baseConfig`.
 apps/sidecar/
   README.md                 # unpacked install, Edge notes, permission table
   package.json              # @quiver/sidecar; lint/typecheck/build/test
-  manifest.json             # MV3, origin-locked; no sidePanel
+  esbuild.config.mjs        # IIFE bundle → dist/content.js (Chrome refused ESM content script)
+  manifest.json             # MV3, origin-locked; no sidePanel; no type:module
   tsconfig.json
   vitest.config.ts
   src/
@@ -196,6 +197,7 @@ No `side_panel` HTML page. No `background` service worker unless a later path ne
 - `content_scripts[0].all_frames`: **`false`** (explicit — **H2**)
 - `content_scripts[0].match_about_blank`: **omit / never true** (**H2**)
 - `content_scripts[0].run_at`: `document_idle` (rendered chrome, not a blank shell)
+- `content_scripts[0].js`: `["dist/content.js"]` only (one classic IIFE). **Omit** `type: module` — Chrome Load unpacked still parsed the ESM emit as a classic script (`Cannot use import statement outside a module`).
 - `content_scripts[0].world`: **ISOLATED** only. **H5:** MAIN-world (B) is **CLOSED**. Do not add `world: "MAIN"`.
 - `permissions`: **omit** (empty). The floating panel does not need `sidePanel`, `tabs`, or `scripting`.
 - Do **not** declare `side_panel`, `action` popup, or a service worker in this increment.
@@ -467,14 +469,14 @@ After login, the **Suno React app** (not the extension) calls `GET https://prod.
 11. **Raw ehr id in the panel.** **Accepted: no.** Page class only.
 12. **Shadow DOM vs plain div.** **B2:** all CSS inside **open** shadow. Blackhat withdrew a closed-shadow ask — do not switch to closed. Revisit only if a live pass shows the corporate browser breaking open shadow — then stop and ask Bob/Blackhat; do not dump CSS onto the page.
 13. **Background service worker.** Default **none** in Increment-001. Revisit if a later `sidePanel` path needs a hub.
-14. **Bundler.** **Accepted: no bundler by default.** Add a local Vite/esbuild only if Chrome refuses the TS/module shape. Do not add that toolchain to the root workspace in this increment.
+14. **Bundler.** Live Load unpacked on `app.suno.tech` threw `Cannot use import statement outside a module` at `dist/content.js:1` even with manifest `type: module`. **Exception fired:** local `esbuild` IIFE at `apps/sidecar` only (`dist/content.js`, no top-level import/export). Not a root bundler. Not Vite. Typecheck stays `tsc --noEmit`.
 15. **ADR now vs later.** **Accepted: no ADR** in Increment-001. Path is already `apps/sidecar`. Revisit when the sidecar calls Quiver, persists state, or adopts `sidePanel`.
 
 ---
 
 ## 9. Implementation order (after Bob + Blackhat, not this PR)
 
-1. Create `apps/sidecar` (`@quiver/sidecar`) with `lint` / `typecheck` / `build` / `test` scripts, lockfile update, manifest (empty `permissions`, static match, **`all_frames: false`**, no `match_about_blank`, no `sidePanel`) + `mountSpikePanel` (B2 open shadow) + README (H2 rows). Confirm root `pnpm lint`, `typecheck`, `build`, `test` still pass. Load unpacked from that app. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
+1. Create `apps/sidecar` (`@quiver/sidecar`) with `lint` / `typecheck` / `build` / `test` scripts, lockfile update, manifest (empty `permissions`, static match, **`all_frames: false`**, no `match_about_blank`, no `sidePanel`) + `mountSpikePanel` (B2 open shadow) + README (H2 rows). **`build` emits one classic IIFE** at `dist/content.js` (esbuild; Chrome refused ESM). Confirm root `pnpm lint`, `typecheck`, `build`, `test` still pass. Load unpacked from that app. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
 2. Land `classifyOrigin` / `classifySession` / `classifyPage` / `extractIdentity` with the **B1** type contracts. Login URL + negative-origin tests. Unconfirmed patient/visit fixtures assert `unknown` (B3). No scheduler URL test. No live fingerprints wired into classify.
 3. Live pass (Mark, field names only): Suno SPA calls Partner API `GET /api/auth/users/me/` on `prod.suno.tech` after login. Documented in this ledger and `apps/sidecar/README.md`. **No** real payload in the repo. **No** extension network call (never fetch `prod.suno.tech`). **H5:** identity path A only; MAIN-world B CLOSED. Identity stays `not_observed` until isolated-world DOM chrome is found. Do not flip page-class fixtures off `unknown` until URL/DOM classes are confirmed. Scheduler still unseen.
 4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. Adapter does not read input `.value` (**H4**). No `fetch`/XHR/WS/SSE (**H1**). No `chrome.sidePanel`. No MAIN world (**H5**). No `api-client`.
@@ -491,4 +493,4 @@ After login, the **Suno React app** (not the extension) calls `GET https://prod.
 | Blackhat (permissions / PHI) | Conditional re-pass @ `a857475b` plus **H5** identity lock after Mark fingerprint @ `a3a4b95e`: prefer A (isolated DOM/URL); MAIN-world B **CLOSED** even though users-me exists in the SPA. Closed shadow withdrawn. **H1–H5**. Never fetch `prod.suno.tech`. | Any `fetch`/XHR/WS/SSE (including to `prod.suno.tech`); MAIN world (path B) shipped; `all_frames` not false; `match_about_blank` present; panel `textContent` echoes fixture PHI; adapter reads input `.value`; extra permission; persist; raw ehr id; real users-me payload in the repo |
 | Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock; **path `apps/sidecar`** | Spike UI implemented as Chrome `sidePanel`; code placed under `extensions/`; ci-pr broken on api/web/care/apex |
 
-Implementation is on this branch (`apps/sidecar`). This ledger update is Blackhat **H5**: identity path A locked, MAIN-world B CLOSED. No merge to `master` by the agent. No real users-me payload in the repo. Never fetch `prod.suno.tech`.
+Implementation is on this branch (`apps/sidecar`). Live Load unpacked: `dist/content.js` is a classic IIFE (Chrome refused ESM). Blackhat **H5** still locked (identity path A; MAIN B CLOSED). No merge to `master` by the agent. No real users-me payload in the repo. Never fetch `prod.suno.tech`.
