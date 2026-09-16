@@ -1,15 +1,15 @@
 ---
 name: FEAT-54 Increment-001 Suno sidecar spike
-overview: "Plan only. New app at apps/sidecar (Mark lock). MV3 Chrome-first sidecar on origin https://app.suno.tech. Workspace/turbo participant: lint, typecheck, build, test must pass on ci-pr without breaking api/web/care/apex. Bob send-backs B1–B6 remain hard. In-tab floating panel. No Quiver OAuth, api-client, overlay, or Web Store."
+overview: "Plan only. New app at apps/sidecar (Mark lock). Bob B1–B6 and Blackhat H1–H4 (no network I/O, all_frames false, PHI non-echo, adapter never reads input.value) are hard Done-when. Open shadow kept. In-tab floating panel. Empty permissions, origin lock, no MAIN, no api-client, off deploy-test / root pnpm dev."
 todos:
   - id: path-and-ci
     content: "Create apps/sidecar (folder name sidecar, package @quiver/sidecar). It matches apps/* — must ship lint, typecheck, build, and test scripts that pass on ci-pr turbo. Do not break api/web/care/apex. Do not add api-client, Quiver OAuth, or overlay. Do not add sidecar to root pnpm dev or deploy-test."
     status: pending
   - id: mv3-manifest
-    content: "MV3 manifest locked to host_permissions + content_scripts matches https://app.suno.tech/* only. Increment-001 permissions array is empty — no sidePanel, cookies, storage, tabs, scripting, webRequest, identity, debugger, clipboard, nativeMessaging, or <all_urls>. Chrome sidePanel is a later optional path, not declared now."
+    content: "MV3: empty permissions; content_scripts matches https://app.suno.tech/* only; all_frames false; never match_about_blank; no MAIN world. No fetch/XHR/WebSocket/EventSource to any origin including app.suno.tech."
     status: pending
   - id: classify-seams
-    content: "Named contracts: SessionSignals = { loginChromeVisible, appChromeVisible } booleans only; IdentitySignals = optional staff/practice strings already in chrome. classifyOrigin/Session/Page and extractIdentity never take Element, Document, or chrome APIs. Isolated world; no MAIN world."
+    content: "Named contracts: SessionSignals = { loginChromeVisible, appChromeVisible } booleans only; IdentitySignals = optional staff/practice strings already in chrome. classify never takes Element/Document/chrome. Content-script adapter must not read input .value (password/OTP/any input) to decide those booleans."
     status: pending
   - id: sidecar-panel
     content: "In-tab floating panel via mountSpikePanel: named host id constant; all CSS in open shadow; no .focus(); no inputs on the login fixture; no second host on update. SPIKE / not-for-PHI-sharing banner on every state including loading and error."
@@ -21,7 +21,7 @@ todos:
     content: "Unpacked-install README (Chrome first, Edge notes) plus the Blackhat permission-justification table. Note chrome.sidePanel as an optional later path. Corporate allowlist note only — no Web Store."
     status: pending
   - id: done-when-tests
-    content: "Local Vitest only. Implementation PR must paste pnpm test output; red local = not done. Until live pass, in-origin non-login paths classify as unknown (hypothesis fixtures named/unconfirmed). No scheduler URL test until live. Pathname change updates panel; host count stays 1. Assert loading and error states with banner present."
+    content: "B1–B6 plus H3 PHI non-echo (synthetic patient name/DOB/note must not appear in panel textContent). Paste local pnpm test; red = not done. git grep bans fetch/XHR/WebSocket/EventSource, api-client, match_about_blank."
     status: pending
 isProject: false
 ---
@@ -54,7 +54,18 @@ isProject: false
 | B5 | **Loading and error states.** Panel has explicit `loading` and `error` renders. Banner stays present on both. | Tests mount those states and assert SPIKE / not-for-PHI-sharing banner text is still in the shadow. |
 | B6 | **Local Vitest paste.** Implementation PR **MUST paste** the `pnpm test` output from `apps/sidecar` (or `pnpm --filter @quiver/sidecar test`). Red local = **not done**. ci-pr turbo will also run this `test` script because the package is under `apps/*` — both must be green. | Missing paste, or a red paste, fails Done-when. Red ci-pr `test` on `@quiver/sidecar` fails Done-when. |
 
-**Already accepted (do not reopen):** empty `permissions` + static `content_scripts` match; no bundler by default; no ADR; no MAIN world; no raw ehr id in the panel.
+**Blackhat re-pass @ `a857475b` is conditional.** Path `apps/sidecar` is OK. Closed shadow was withdrawn — **keep Bob open shadow (B2)**. The rows below are **Done-when / git-grep / permission-table law**.
+
+### Blackhat send-backs — hard builder constraints
+
+| # | Constraint | Done-when |
+| --- | --- | --- |
+| H1 | **No network I/O at all**, including to `app.suno.tech`. No `fetch`, `XMLHttpRequest` / `XHR`, `WebSocket`, or `EventSource` to **any** origin. Observer only. | `git grep` over `apps/sidecar` finds none of: `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`. A hit fails Done-when (comments that mention the ban are not a substitute for a clean tree — do not write those identifiers in source). |
+| H2 | **`content_scripts.all_frames`: `false`** (explicit). **Never** `match_about_blank`. Top frame of `app.suno.tech` only. | Manifest has `all_frames: false`. `git grep` over `apps/sidecar` finds no `match_about_blank`. Permission table has a row that states why (below). |
+| H3 | **PHI non-echo.** A Vitest fixture document that contains a synthetic patient name, DOB, and note **MUST NOT** leak those strings into the panel `textContent`. | Test would fail if the adapter or `mountSpikePanel` copies chart text. Assert `shadowRoot.textContent` excludes those three fixture strings. |
+| H4 | **Session adapter never reads input values.** Mapping DOM → `SessionSignals` **MUST NOT** read `input.value` / `.value` on password, OTP, or **any** input to decide `loginChromeVisible` / `appChromeVisible`. Presence of chrome only (URL + visible landmarks). | Adapter source has no `.value` read. A fixture with password/OTP values still classifies from presence flags only; those values never appear in signals or panel text. |
+
+**Already accepted (do not reopen):** empty `permissions`; origin lock `https://app.suno.tech`; **open** shadow (B2; closed shadow withdrawn); no bundler by default; no ADR; no MAIN world; no raw ehr id in the panel; no persist; keep off `deploy-test.yml` and root `pnpm dev`; no `api-client`.
 
 **Obsolete:** any “graduate later into `apps/`” language. Mark already put it at `apps/sidecar`.
 
@@ -102,7 +113,8 @@ The last arrow is a host node the content script attaches **beside** Suno chrome
 | Quiver OAuth / Cognito / `packages/api-client` | Increment-001 is not a Quiver client. [`planning/context/system-architecture.md`](../../planning/context/system-architecture.md) “Chrome extension = client of the same REST API” is a later increment. |
 | Product overlay | Quiver workflow chrome, chart actions, or PHI-reconcile UI painted over Suno. The spike floating panel is a debug sidecar with a SPIKE banner, not that product. |
 | Chrome `sidePanel` / extension pane as the spike UI | Mark locked a **visible in-tab** sidecar. `sidePanel` is an optional later path only. Do not declare the permission in Increment-001. |
-| Quiver PHI calls | No `fetch` to Quiver. No CDR, Bullseye, clinical-review, or harvest routes. |
+| Quiver PHI calls | No network to Quiver. No CDR, Bullseye, clinical-review, or harvest routes. |
+| **Any network I/O** (`fetch`, XHR, `WebSocket`, `EventSource`) | **H1.** Includes calls to `app.suno.tech`. Origin lock is for the content script, not a fetch grant. |
 | Chrome Web Store / Edge Add-ons | Corporate unpacked only. |
 | `apps/api`, `apps/web`, `apps/care`, `apps/apex`, `apps/ztheme`, `packages/*` | Do not edit existing apps or shared packages. Sidecar is a **new** app only. |
 | Quiver OAuth / `api-client` / product overlay **because** the folder is under `apps/` | Living next to web/care does not make this a Quiver client. Increment-001 stays a local observer. |
@@ -110,7 +122,7 @@ The last arrow is a host node the content script attaches **beside** Suno chrome
 | Suno Partner API (`https://prod.suno.tech`) | Different host. Already used server-side by CDR harvest. The extension must not call it. |
 | `chrome.cookies`, `webRequest`, `debugger`, `identity`, `clipboardRead` / `clipboardWrite`, `nativeMessaging`, `<all_urls>` | Attack-surface hard no. |
 | `chrome.storage` of page contents, patient names, DOB, notes, or raw HTML | No persistence of PHI. Panel state is ephemeral. |
-| Reading `document.cookie`, password inputs, OTP/MFA inputs | Session class comes from URL + visible app chrome, not credentials. |
+| Reading `document.cookie`, password/OTP/**any input `.value`** | **H4.** Session flags come from URL + visible chrome presence, never field values. |
 | Invented Suno hosts or scheduler paths | Discover on a live session or leave `unknown`. |
 | Operator-docs / `pnpm updocs` | `.cursor/plans` and this spike README are repo-only. Do not link them from a manifest page. |
 | ADR in `docs/adr/` | Spike. Write an ADR when a later increment becomes a Quiver client, persists anything, or adopts `sidePanel`. R0.5 is recorded in the decision ledger below. |
@@ -180,6 +192,8 @@ No `side_panel` HTML page. No `background` service worker unless a later path ne
 - `manifest_version`: 3
 - `host_permissions`: `["https://app.suno.tech/*"]` only
 - `content_scripts[0].matches`: `["https://app.suno.tech/*"]` only
+- `content_scripts[0].all_frames`: **`false`** (explicit — **H2**)
+- `content_scripts[0].match_about_blank`: **omit / never true** (**H2**)
 - `content_scripts[0].run_at`: `document_idle` (rendered chrome, not a blank shell)
 - `content_scripts[0].world`: **ISOLATED** only. **No MAIN world** (accepted).
 - `permissions`: **omit** (empty). The floating panel does not need `sidePanel`, `tabs`, or `scripting`.
@@ -216,9 +230,11 @@ Document in the README, do not build:
 
 ### Session class, without stealing the session
 
-Never: `document.cookie`, `chrome.cookies`, password `input` values, OTP/MFA field values, network sniffing, or token storage.
+Never: `document.cookie`, `chrome.cookies`, password `input` values, OTP/MFA field values, **any input `.value`**, network I/O (**H1**), or token storage.
 
 `classifySession(url, signals: SessionSignals)` only. `SessionSignals` is **exactly** `{ loginChromeVisible: boolean, appChromeVisible: boolean }` (B1). The content script, not classify, decides those booleans from the live DOM.
+
+**H4 (adapter one-liner):** the content-script mapping to `SessionSignals` **MUST NOT** read `input.value` (password, OTP, or any input) to set `loginChromeVisible` or `appChromeVisible`. Use presence / visibility of login chrome vs app chrome only (e.g. a landmark exists and is shown). Values stay in the EHR fields.
 
 Signed-out is true when any of these hold:
 
@@ -274,7 +290,7 @@ Visible on every open render:
 - Identity: staff display name and practice label, or `not_observed`.
 - **Loading** and **error** states (B5): explicit renders (“classifying…,” “classification failed”). Banner **MUST** still be present on both. No happy-path-only panel.
 
-The panel consumes `{ originOk, session, page, identity }` **in-process** from the classify seams, or a `loading` / `error` flag from the content script. It does not `fetch`. It does not need a service worker. It does not log patient fields (`console.log` of names, DOB, notes, or ehr ids is a PHI leak into local logs). Staff display name already visible in Suno chrome may appear in the panel; do not add it to `console`. No raw ehr id.
+The panel consumes `{ originOk, session, page, identity }` **in-process** from the classify seams, or a `loading` / `error` flag from the content script. **H1:** no `fetch` / XHR / WebSocket / EventSource. It does not need a service worker. It does not log patient fields. Staff display name already visible in Suno chrome may appear in the panel; do not add it to `console`. No raw ehr id. **H3:** patient name / DOB / notes in the page must not appear in panel `textContent`.
 
 ---
 
@@ -293,8 +309,10 @@ Must include:
 
 | Manifest entry | Why Increment-001 needs it | Why not broader |
 | --- | --- | --- |
-| `host_permissions`: `https://app.suno.tech/*` | Declared content script on the locked Suno **app** origin | Not `<all_urls>`. Not `https://*.suno.tech/*`. Not `https://prod.suno.tech/*` (API). |
+| `host_permissions`: `https://app.suno.tech/*` | Origin lock next to the static content-script match | Not `<all_urls>`. Not `https://*.suno.tech/*`. Not `https://prod.suno.tech/*` (API). **Does not authorize `fetch`/XHR/WS/SSE** to this host or any other (**H1**). |
 | `content_scripts.matches`: same origin | Observe URL + visible chrome; mount the in-tab floating panel | Static match only. No `scripting` permission. |
+| `content_scripts.all_frames`: **`false`** | **H2.** Inject only the top `app.suno.tech` frame. Nested iframes (SSO, payments, Noah, about:blank children) are not the EHR chrome we classify and must not get a second panel or a second observer. | Never `true`. A true value would run the spike inside frames we do not understand and could cover password/MFA hosted in a child frame. |
+| **Not** `match_about_blank` | **H2.** Blank frames are not Suno. Injecting there is a confused-deputy path (extension script in a frame with an opaque origin). | Omit the key. `git grep` must not find it. |
 | **Not** `sidePanel` | Spike UI is the in-tab panel (Mark lock) | Optional later path only. Adding it now is an unused permission. |
 | **Not** `action` popup | Panel is in the tab | No second product UI. |
 | **Not** `cookies` | Session class does not need the cookie jar | Would be credential theft. |
@@ -305,6 +323,7 @@ Must include:
 | **Not** `identity` | No Quiver OAuth | Out of increment. |
 | **Not** `debugger` | No. | |
 | **Not** clipboard / `nativeMessaging` | No. | |
+| **Not** any network API in source | **H1.** No `fetch`, XHR, `WebSocket`, `EventSource` — including to `app.suno.tech`. | Observer. `host_permissions` is not a client. |
 
 ---
 
@@ -334,7 +353,7 @@ Those two types are **closed**. Do not add fields. Do not pass a third boolean �
 | `extractIdentity` | `IdentitySignals` | `{ staff, practice }` or `not_observed` | `Element`, `Document`, `chrome` |
 | `mountSpikePanel` | `Document` + panel state (`loading` \| `error` \| classified) | Host (named id constant) + open shadow | `.focus()`; inputs on the login fixture |
 
-The content script is the only adapter: observe SPA nav (B4), query the live DOM, fill `SessionSignals` / `IdentitySignals`, call classify with URL + those structs, mount or update the panel. Tests never import `chrome`. Classify tests never construct a `Document`. Panel tests use jsdom (or the repo’s existing jsdom stack) and a synthetic document.
+The content script is the only adapter: observe SPA nav (B4), query the live DOM **without reading input `.value` (H4)**, fill `SessionSignals` / `IdentitySignals`, call classify with URL + those structs, mount or update the panel. Tests never import `chrome`. Classify tests never construct a `Document`. Panel tests use jsdom (or the repo’s existing jsdom stack) and a synthetic document. **H1:** adapter does not call `fetch` / XHR / WS / SSE.
 
 **Done when** (Increment-001 implementation PR, not this plan PR). Every line is required.
 
@@ -353,11 +372,14 @@ The content script is the only adapter: observe SPA nav (B4), query the live DOM
    - **B2:** `mountSpikePanel` uses the **named host id constant**; all CSS is inside `host.shadowRoot`; login fixture has **zero** `input, textarea, select` in the shadow; `panel.ts` has **no** `.focus()`; second call does not add a second host
    - **B4:** a pathname change (observer helper given a new URL string, or jsdom location update + content-script observe function) updates panel fields; host count stays **1**
    - **B5:** `loading` and `error` mounts still contain the SPIKE / not-for-PHI-sharing banner
+   - **H3:** a document fixture that contains synthetic patient **name**, **DOB**, and **note** strings; after map + `mountSpikePanel`, `host.shadowRoot.textContent` contains **none** of those three strings
+   - **H4:** session adapter fixture with filled password/OTP inputs still only produces `{ loginChromeVisible, appChromeVisible }` from chrome presence; those input values do not appear in signals or panel text; adapter source does not read `.value`
 6. No test reads `_sandbox/` or `_localdata/` ([R9.9](../../docs/dev/engineering-standards.md)).
-7. README contains the permission table and names `sidePanel` as a later path only.
-8. `git grep` over `apps/sidecar` finds no `api-client`, no `@quiver/types` product import, no Cognito, no `chrome.cookies`, no `chrome.sidePanel`, no `prod.suno.tech`, no `<all_urls>`.
-9. **B6:** Implementation PR **pastes** the full local `pnpm test` / `pnpm --filter @quiver/sidecar test` output. Red local = not done. Missing paste = not done.
-10. **ci-pr:** `pnpm lint`, `pnpm typecheck`, `pnpm build`, and `pnpm test` are green with `@quiver/sidecar` in the workspace. api/web/care/apex still pass. No `ci-pr.yml` edit unless a documented turbo filter is the only way (default: no filter). `deploy-test.yml` and root `pnpm dev` unchanged.
+7. README contains the permission table, including **H2** `all_frames: false` / no `match_about_blank`, and names `sidePanel` as a later path only.
+8. `git grep` over `apps/sidecar` finds **none** of: `api-client`, `@quiver/types` product import, Cognito, `chrome.cookies`, `chrome.sidePanel`, `prod.suno.tech`, `<all_urls>`, `match_about_blank`, `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource` (**H1**, **H2**).
+9. Manifest has explicit `all_frames: false` (**H2**).
+10. **B6:** Implementation PR **pastes** the full local `pnpm test` / `pnpm --filter @quiver/sidecar test` output. Red local = not done. Missing paste = not done.
+11. **ci-pr:** `pnpm lint`, `pnpm typecheck`, `pnpm build`, and `pnpm test` are green with `@quiver/sidecar` in the workspace. api/web/care/apex still pass. No `ci-pr.yml` edit unless a documented turbo filter is the only way (default: no filter). `deploy-test.yml` and root `pnpm dev` unchanged.
 
 ---
 
@@ -367,7 +389,7 @@ The content script is the only adapter: observe SPA nav (B4), query the live DOM
 
 **What Increment-001 is allowed to do with that:** classify page and session; optionally copy **staff** display name and **practice** label that are already in page chrome; show those in the in-tab floating panel.
 
-**What it must not do:** persist PHI; send PHI (or anything) to Quiver or any other origin; log patient identifiers; read cookies or credentials; intercept requests; inject into other origins; ship a product overlay; open a Web Store distribution path.
+**What it must not do:** persist PHI; **any network I/O (H1)** including to `app.suno.tech`; echo patient name/DOB/notes into the panel (**H3**); read input `.value` (**H4**); log patient identifiers; read cookies; intercept requests; inject into iframes / `about:blank` (**H2**); ship a product overlay; open a Web Store distribution path.
 
 Injecting a host node **is** new page coupling versus a `sidePanel` page. That is the Mark-locked tradeoff: a smaller permission set (no `sidePanel`) and a visible spike, in exchange for one Shadow-DOM host on `app.suno.tech`. Blackhat reviews that host: no input capture, no covering of password/MFA, no reading of our own panel as “Suno chrome,” no style leak.
 
@@ -386,16 +408,20 @@ flowchart TB
     store["Web Store"]
     persist["chrome.storage of PHI"]
     apiHost["prod.suno.tech"]
+    anyNet["fetch / XHR / WS / SSE any origin"]
+    inputVal["input.value password OTP any"]
   end
   url --> panel
   chrome --> panel
   cookies -.-> panel
   quiver -.-> panel
+  anyNet -.-> panel
+  inputVal -.-> panel
 ```
 
 Dashed edges are refusals, not data flow.
 
-Blackhat review gate (before build): the permission table (including **not** `sidePanel`), isolated-vs-MAIN world, Shadow-DOM host rules, and the rule that raw ehr ids stay out of the panel.
+Blackhat review gate: **H1–H4**, permission table (`all_frames: false`, no `match_about_blank`, no network), isolated-vs-MAIN, **open** shadow (closed withdrawn), raw ehr ids out, no persist.
 
 ---
 
@@ -414,7 +440,7 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 9. **SPA navigation signal.** Path-based vs hash-based vs fully virtual. **B4:** content script owns observation; classify stays URL-in. Confirm live that `pathname` updates without reload. Done-when is host count 1 after a pathname change, not a guessed event name.
 10. **Login path variants.** Mark locked `https://app.suno.tech/login`. Trailing slash, query (`?next=`), and SSO bounce URLs are unknown. Treat those as signed-out only after a live look. Do not add extra hosts for an IdP.
 11. **Raw ehr id in the panel.** **Accepted: no.** Page class only.
-12. **Shadow DOM vs plain div.** **B2:** all CSS inside **open** shadow. Not optional. Revisit only if a live pass shows the corporate browser breaking open shadow — then stop and ask Bob/Blackhat; do not dump CSS onto the page.
+12. **Shadow DOM vs plain div.** **B2:** all CSS inside **open** shadow. Blackhat withdrew a closed-shadow ask — do not switch to closed. Revisit only if a live pass shows the corporate browser breaking open shadow — then stop and ask Bob/Blackhat; do not dump CSS onto the page.
 13. **Background service worker.** Default **none** in Increment-001. Revisit if a later `sidePanel` path needs a hub.
 14. **Bundler.** **Accepted: no bundler by default.** Add a local Vite/esbuild only if Chrome refuses the TS/module shape. Do not add that toolchain to the root workspace in this increment.
 15. **ADR now vs later.** **Accepted: no ADR** in Increment-001. Path is already `apps/sidecar`. Revisit when the sidecar calls Quiver, persists state, or adopts `sidePanel`.
@@ -423,10 +449,10 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 
 ## 9. Implementation order (after Bob + Blackhat, not this PR)
 
-1. Create `apps/sidecar` (`@quiver/sidecar`) with `lint` / `typecheck` / `build` / `test` scripts, lockfile update, manifest (empty `permissions`, static match, no `sidePanel`) + `mountSpikePanel` (B2) + README. Confirm root `pnpm lint`, `typecheck`, `build`, `test` still pass. Load unpacked from that app. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
+1. Create `apps/sidecar` (`@quiver/sidecar`) with `lint` / `typecheck` / `build` / `test` scripts, lockfile update, manifest (empty `permissions`, static match, **`all_frames: false`**, no `match_about_blank`, no `sidePanel`) + `mountSpikePanel` (B2 open shadow) + README (H2 rows). Confirm root `pnpm lint`, `typecheck`, `build`, `test` still pass. Load unpacked from that app. Confirm the in-tab panel appears only on `app.suno.tech` and shows the SPIKE / not-for-PHI-sharing banner.
 2. Land `classifyOrigin` / `classifySession` / `classifyPage` / `extractIdentity` with the **B1** type contracts. Login URL + negative-origin tests. Unconfirmed patient/visit fixtures assert `unknown` (B3). No scheduler URL test. No live fingerprints wired into classify.
 3. Live pass on a real signed-in session. Write redacted notes into the implementation PR (selectors, paths, dock rectangle). Only then flip confirmed fixtures off `unknown`. Add scheduler only if seen.
-4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. No `fetch`. No `chrome.sidePanel`. No MAIN world. No `api-client`.
+4. Content script owns SPA observation (B4) → classify (URL + structs) → `mountSpikePanel` update. Host count 1. Adapter does not read input `.value` (**H4**). No `fetch`/XHR/WS/SSE (**H1**). No `chrome.sidePanel`. No MAIN world. No `api-client`.
 5. **B6:** run `pnpm --filter @quiver/sidecar test`. Paste the output on the implementation PR. Red = not done. ci-pr turbo must also be green.
 6. Stop. Later increments (product overlay, Quiver OAuth, PHI reconcile, optional `sidePanel` surface) are other plans.
 
@@ -437,7 +463,7 @@ Silent calls, **least-confident first**. Implementation must not fill these with
 | Reviewer | Reads | Blocks build if |
 | --- | --- | --- |
 | Bob (craft) | Craft-passed @ `7358c61e` **with send-backs B1–B6**. Re-read those rows as Done-when, not notes. Path is now `apps/sidecar` (Mark); B6 paste is from that package. | Any send-back treated as optional; classify takes `Element`/`Document`/`chrome`; `mountSpikePanel` uses `.focus()`, page CSS, or a second host; in-origin hypothesis paths classify as anything but `unknown` before the live pass; scheduler URL test invented; loading/error omit the banner; implementation PR missing or red `pnpm test` paste |
-| Blackhat (permissions / PHI) | Permission table (no `sidePanel`), isolated-vs-MAIN, cookie ban, host-node rules, ehr-id display default, no persistence, banner = not-for-PHI-sharing | Any extra permission, any host beyond `app.suno.tech`, any path that stores or exfiltrates PHI, panel covering password/MFA |
+| Blackhat (permissions / PHI) | Conditional re-pass @ `a857475b`. Path `apps/sidecar` OK. Closed shadow withdrawn. **H1–H4** + permission table (`all_frames: false`, no `match_about_blank`, no network) | Any `fetch`/XHR/WS/SSE; `all_frames` not false; `match_about_blank` present; panel `textContent` echoes fixture PHI; adapter reads input `.value`; extra permission; persist; MAIN world; raw ehr id |
 | Mark | Merge of this plan branch; merge of any later implementation branch; visible-sidecar lock; **path `apps/sidecar`** | Spike UI implemented as Chrome `sidePanel`; code placed under `extensions/`; ci-pr broken on api/web/care/apex |
 
 This PR is plan-only. No extension source. No merge to `master` by the agent.
