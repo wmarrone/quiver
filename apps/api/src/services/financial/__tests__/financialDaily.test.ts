@@ -1,34 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { UNATTRIBUTED_LOCATION_ID } from '../../vcp/vcpAttributedLocation'
-import type { FinancialCatalog, FinancialLocationMeta } from '../financialCatalog'
+import {
+  buildFinancialLocationMeta,
+  type FinancialCatalog,
+  type FinancialLocationMeta,
+} from '../financialCatalog'
 import { centsString } from '../financialCents'
 import {
   assembleFinancialDailySeries,
   foldLocationInstantCents,
   headingTimeZone,
 } from '../financialDaily'
-import { currentMonthWindow, FINANCIAL_FALLBACK_TIME_ZONE } from '../locationMonthWindow'
+import { FINANCIAL_FALLBACK_TIME_ZONE } from '../locationMonthWindow'
 import { parseCents } from '../financialCents'
 import { sumFinancialLocationTotals } from '../financialMoneyFold'
 
 const asOf = new Date('2026-09-15T17:00:00.000Z')
 
-function loc(
-  id: number,
-  slug: string,
-  timeZone: string,
-): FinancialLocationMeta {
-  const window = { ...currentMonthWindow(asOf, timeZone), locationId: id }
-  return {
-    id,
-    slug,
-    name: slug,
-    unattributed: false,
-    orgId: 10,
-    operatingUnitId: null,
-    timeZone,
-    window,
-  }
+function loc(id: number, slug: string, timeZone: string): FinancialLocationMeta {
+  return buildFinancialLocationMeta(id, slug, slug, false, 10, null, timeZone, asOf)
 }
 
 function catalogOf(locations: FinancialLocationMeta[]): FinancialCatalog {
@@ -128,19 +118,16 @@ describe('financial daily series fold', () => {
     const chicago = loc(11, 'riverton', 'America/Chicago')
     const catalog = catalogOf([
       chicago,
-      {
-        id: UNATTRIBUTED_LOCATION_ID,
-        slug: null,
-        name: 'Unattributed',
-        unattributed: true,
-        orgId: null,
-        operatingUnitId: null,
-        timeZone: FINANCIAL_FALLBACK_TIME_ZONE,
-        window: {
-          ...currentMonthWindow(asOf, FINANCIAL_FALLBACK_TIME_ZONE),
-          locationId: UNATTRIBUTED_LOCATION_ID,
-        },
-      },
+      buildFinancialLocationMeta(
+        UNATTRIBUTED_LOCATION_ID,
+        null,
+        'Unattributed',
+        true,
+        null,
+        null,
+        FINANCIAL_FALLBACK_TIME_ZONE,
+        asOf,
+      ),
     ])
     const fold = foldLocationInstantCents(
       [
@@ -178,5 +165,67 @@ describe('financial daily series fold', () => {
     expect(sumFinancialLocationTotals(locations).invoicedCents).toBe(
       centsString(daily.reduce((acc, row) => acc + parseCents(row.invoicedCents), 0)),
     )
+  })
+
+  it('civil dayMode buckets UTC midnight Sep 1 as 2026-09-01, not Chicago Aug 31', () => {
+    const chicago = loc(11, 'riverton', 'America/Chicago')
+    const catalog = catalogOf([chicago])
+    const fold = foldLocationInstantCents(
+      [
+        {
+          locationId: 11,
+          instant: new Date('2026-09-01T00:00:00.000Z'),
+          cents: 33315,
+          dayMode: 'civil',
+        },
+      ],
+      catalog,
+    )
+    expect(fold.byDay.get('2026-09-01')).toBe(33315)
+    expect(fold.byDay.has('2026-08-31')).toBe(false)
+  })
+
+  it('visit instants still fold on the location wall date', () => {
+    const chicago = loc(11, 'riverton', 'America/Chicago')
+    const catalog = catalogOf([chicago])
+    const fold = foldLocationInstantCents(
+      [
+        {
+          locationId: 11,
+          instant: new Date('2026-09-16T04:30:00.000Z'),
+          cents: 4000,
+          dayMode: 'instant',
+        },
+      ],
+      catalog,
+    )
+    expect(fold.byDay.get('2026-09-15')).toBe(4000)
+    expect(fold.byDay.has('2026-09-16')).toBe(false)
+  })
+
+  it('keeps an Eastern-ahead civil date after the Chicago heading as-of so the series still ties out', () => {
+    // 11:30pm Chicago Sep 15; New York is already Sep 16. Heading stays Chicago.
+    const lateChicago = new Date('2026-09-16T04:30:00.000Z')
+    const daily = assembleFinancialDailySeries({
+      year: 2026,
+      month: 9,
+      asOf: lateChicago,
+      headingTimeZone: FINANCIAL_FALLBACK_TIME_ZONE,
+      invoiced: new Map([
+        ['2026-08-31', 800],
+        ['2026-09-16', 500],
+      ]),
+      delivered: new Map(),
+      unverified: new Map(),
+      collected: new Map(),
+      adjustment: new Map(),
+    })
+    expect(daily.some((d) => d.date === '2026-08-31' && d.invoicedCents === centsString(800))).toBe(
+      true,
+    )
+    expect(daily.some((d) => d.date === '2026-09-16' && d.invoicedCents === centsString(500))).toBe(
+      true,
+    )
+    expect(daily.reduce((acc, row) => acc + parseCents(row.invoicedCents), 0)).toBe(1300)
   })
 })

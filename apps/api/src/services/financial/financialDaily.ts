@@ -4,6 +4,7 @@ import { centsString } from './financialCents'
 import {
   calendarDateInZone,
   FINANCIAL_FALLBACK_TIME_ZONE,
+  utcCalendarDate,
   wallPartsInZone,
 } from './locationMonthWindow'
 
@@ -12,6 +13,8 @@ export type LocationInstantCents = {
   instant: Date
   cents: number
   unverifiedCents?: number
+  /** Civil Suno stamps use UTC date; visit instants use location wall date. */
+  dayMode?: 'instant' | 'civil'
 }
 
 export type LocationDayFold = {
@@ -45,7 +48,10 @@ export function foldLocationInstantCents(
   for (const row of rows) {
     const window = catalog.windowById.get(row.locationId)
     if (window == null) continue
-    const date = calendarDateInZone(row.instant, window.timeZone)
+    const date =
+      row.dayMode === 'civil'
+        ? utcCalendarDate(row.instant)
+        : calendarDateInZone(row.instant, window.timeZone)
     byLocation.set(row.locationId, (byLocation.get(row.locationId) ?? 0) + row.cents)
     byDay.set(date, (byDay.get(date) ?? 0) + row.cents)
     if (row.unverifiedCents != null && row.unverifiedCents !== 0) {
@@ -86,7 +92,9 @@ export function assembleFinancialDailySeries(opts: {
     dates.add(isoDate(opts.year, opts.month, day))
   }
   for (const map of [opts.invoiced, opts.delivered, opts.unverified, opts.collected, opts.adjustment]) {
-    for (const date of map.keys()) dates.add(date)
+    for (const date of map.keys()) {
+      dates.add(date)
+    }
   }
 
   return [...dates].sort().map((date) => ({

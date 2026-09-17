@@ -181,7 +181,7 @@ export function createFinancialDashboardController(
             400,
             PROBLEM_TYPES.badRequest,
             'Invalid kind',
-            'kind must be invoiced, delivered, collected, or billing-queue',
+            'kind must be invoiced, delivered, collected, billing-queue, or upcoming-invoiced',
           )
           return
         }

@@ -1,5 +1,6 @@
 import { testApiBase } from '@/__tests__/test-utils'
 import { InvoiceLedgerPage } from '@/components/financial/InvoiceLedgerPage'
+import type * as LedgerCsvModule from '@/lib/financial/ledgerCsv'
 import { formatDate } from '@/lib/format'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -36,9 +37,13 @@ vi.mock('@/hooks/useFeatureAccess', () => ({
   useFeatureAccessQuery: () => mockFeatureAccess(),
 }))
 
-vi.mock('@/lib/financial/ledgerCsv', () => ({
-  downloadLedgerCsv: (...args: unknown[]) => mockDownloadCsv(...args),
-}))
+vi.mock('@/lib/financial/ledgerCsv', async (importOriginal) => {
+  const actual = await importOriginal<typeof LedgerCsvModule>()
+  return {
+    ...actual,
+    downloadLedgerCsv: (...args: unknown[]) => mockDownloadCsv(...args),
+  }
+})
 
 let ledgerHits = 0
 
@@ -160,7 +165,7 @@ describe('invoice ledger page', () => {
       '/clinical-review/invoices/inv-1',
     )
     expect(screen.queryByText('inv-1')).not.toBeInTheDocument()
-    expect(screen.getByText(formatDate('2026-09-02T12:00:00.000Z'))).toBeInTheDocument()
+    expect(screen.getByText(formatDate('2026-09-02'))).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Show 2 lines/i }))
     expect(screen.getByText(/Phonak Audeo Sphere/)).toBeInTheDocument()
     expect(screen.getByText(/Receiver 4.0/)).toBeInTheDocument()
@@ -251,6 +256,177 @@ describe('invoice ledger page', () => {
     )
     expect(screen.queryByText('inv-q')).not.toBeInTheDocument()
     expect(ledgerHits).toBe(1)
+  })
+
+  it('loads upcoming-invoiced via kind=upcoming-invoiced and does not treat it as collected', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockFeatureAccess.mockReturnValue({
+      data: { features: ['cdr.clinical-review.read'], decisions: {} },
+      isLoading: false,
+    })
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: {
+          id: 1,
+          slug: 'user-1',
+          email: 'a@b.com',
+          firstName: 'A',
+          lastName: 'B',
+          orgId: 10,
+          orgSlug: 'practice-org',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+          cognitoSub: null,
+          canAccessPhi: true,
+          homeUserId: 1,
+          homeOrgId: 10,
+          homeOrgType: 2,
+          homeIsAdmin: true,
+        },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    server.use(
+      http.get(`${testApiBase}/api/financial/practice/ledger`, ({ request }) => {
+        ledgerHits += 1
+        const url = new URL(request.url)
+        expect(url.searchParams.get('kind')).toBe('upcoming-invoiced')
+        return HttpResponse.json({
+          view: 'practice',
+          kind: 'upcoming-invoiced',
+          items: [
+            {
+              slug: 'inv-up',
+              invoiceSlug: 'inv-up',
+              ehrId: 'SALE-2400',
+              patientSlug: 'pat-3',
+              patientDisplayName: 'Katherine Johnson',
+              locationSlug: 'main',
+              locationName: 'Main Clinic',
+              unattributed: false,
+              amountCents: '1470000',
+              relatedPaymentCents: '0',
+              relatedAdjustmentCents: '0',
+              issuedAt: '2026-09-24T00:00:00.000Z',
+              metricAt: '2026-09-24T00:00:00.000Z',
+              sunoUrl: null,
+              children: [
+                {
+                  slug: 'line-up',
+                  kind: 'line',
+                  description: 'Later-month aids',
+                  amountCents: '1000000',
+                  metricAt: '2026-09-24T00:00:00.000Z',
+                },
+                {
+                  slug: 'line-up-2',
+                  kind: 'line',
+                  description: 'Later-month accessory',
+                  amountCents: '470000',
+                  metricAt: '2026-09-24T00:00:00.000Z',
+                },
+              ],
+            },
+          ],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+        })
+      }),
+    )
+
+    renderLedger('/financial/practice/upcoming-invoiced')
+
+    expect(await screen.findByRole('heading', { name: /Upcoming invoiced/i })).toBeInTheDocument()
+    expect(screen.getByText(/service date is still this month, after today/i)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText('Katherine Johnson')).toBeInTheDocument()
+    })
+    expect(screen.getByText(formatDate('2026-09-24'))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Show 2 lines/i }))
+    expect(screen.getByText(/Later-month aids/)).toBeInTheDocument()
+    expect(screen.getByText(/Later-month accessory/)).toBeInTheDocument()
+    expect(ledgerHits).toBe(1)
+  })
+
+  it('shows a UTC-midnight Sep 1 service date as 2026-09-01, not Chicago Aug 31', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockFeatureAccess.mockReturnValue({
+      data: { features: ['cdr.clinical-review.read'], decisions: {} },
+      isLoading: false,
+    })
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: {
+          id: 1,
+          slug: 'user-1',
+          email: 'a@b.com',
+          firstName: 'A',
+          lastName: 'B',
+          orgId: 10,
+          orgSlug: 'practice-org',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+          cognitoSub: null,
+          canAccessPhi: true,
+          homeUserId: 1,
+          homeOrgId: 10,
+          homeOrgType: 2,
+          homeIsAdmin: true,
+        },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    server.use(
+      http.get(`${testApiBase}/api/financial/practice/ledger`, () => {
+        return HttpResponse.json({
+          view: 'practice',
+          kind: 'invoiced',
+          items: [
+            {
+              slug: 'inv-sep1',
+              invoiceSlug: 'inv-sep1',
+              ehrId: 'SALE-0901',
+              patientSlug: 'pat-1',
+              patientDisplayName: 'Ada Lovelace',
+              locationSlug: 'main',
+              locationName: 'Main Clinic',
+              unattributed: false,
+              amountCents: '3331500',
+              relatedPaymentCents: '0',
+              relatedAdjustmentCents: '0',
+              issuedAt: '2026-09-01T00:00:00.000Z',
+              metricAt: '2026-09-01T00:00:00.000Z',
+              sunoUrl: null,
+              children: [],
+            },
+          ],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+        })
+      }),
+    )
+
+    renderLedger()
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument()
+    expect(screen.getByText(formatDate('2026-09-01'))).toBeInTheDocument()
+    expect(
+      formatDate('2026-09-01T00:00:00.000Z', {
+        timeZone: 'America/Chicago',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }),
+    ).toBe('08/31/2026')
   })
 
   it('requests limit=all when All is selected in rows per page', async () => {

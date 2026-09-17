@@ -118,7 +118,12 @@ describe('financial dashboard routes', () => {
   beforeEach(() => {
     mockResolve.mockReset()
     getMonthToDate.mockReset().mockResolvedValue({ view: 'practice', locations: [], totals: {} })
-    getForecast.mockReset().mockResolvedValue({ view: 'practice', opportunityVisits: [], billingQueue: [] })
+    getForecast.mockReset().mockResolvedValue({
+      view: 'practice',
+      opportunityVisits: [],
+      billingQueue: [],
+      upcomingInvoiced: [],
+    })
     getWorklist.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     getLedger.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     getOpportunityVisits.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
@@ -365,6 +370,30 @@ describe('financial dashboard routes', () => {
     const details = (auditLog[0] as { details: Record<string, unknown> }).details
     expect(JSON.stringify(details)).not.toMatch(/patient/i)
     expect(JSON.stringify(details)).not.toMatch(/amount/i)
+  })
+
+  it('403s upcoming-invoiced ledger when canAccessPhi is false and does not return patient rows', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: false,
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/ledger?kind=upcoming-invoiced')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('denies upcoming-invoiced ledger without financial.dashboard.practice', async () => {
+    grant(['financial.dashboard.portfolio'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/ledger?kind=upcoming-invoiced')
+    expect(res.status).toBe(403)
+    expect(getLedger).not.toHaveBeenCalled()
   })
 
   it('403s billing-queue ledger when canAccessPhi is false and does not return patient rows', async () => {

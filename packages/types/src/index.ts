@@ -717,6 +717,7 @@ export type {
   FinancialDashboardView,
   FinancialForecastBillingQueueRow,
   FinancialForecastResponse,
+  FinancialForecastUpcomingInvoicedRow,
   FinancialForecastVisitBucket,
   FinancialOpportunityVisitQuery,
   FinancialOpportunityVisitResponse,

@@ -75,17 +75,18 @@ describe('delivered SQL (production month-to-date query)', () => {
     expect(DELIVERED_SQL.service).not.toContain('ready')
   })
 
-  it('unverified is non-device, no visit, issued_at already elapsed', () => {
+  it('unverified is non-device, no visit, issued_at present; civil window is the cap', () => {
     expect(DELIVERED_SQL.unverified).toContain('invoice.visitId IS NULL')
     expect(DELIVERED_SQL.unverified).toContain('invoice.issuedAt IS NOT NULL')
-    expect(DELIVERED_SQL.unverified).toContain('invoice.issuedAt <= :asOf')
+    expect(DELIVERED_SQL.unverified).not.toContain('issuedAt <= :asOf')
     const unverifiedCase = financialDeliveredUnverifiedCaseSql({ sql: '(1=1)' })
     expect(unverifiedCase).toContain(DELIVERED_SQL.unverified)
     expect(unverifiedCase.toLowerCase()).not.toMatch(/ended/)
   })
 
-  it('future issued_at is excluded from unverified (issued_at <= asOf)', () => {
-    expect(DELIVERED_SQL.unverified).toContain('invoice.issuedAt <= :asOf')
+  it('instant CASE and unverified predicate stay in lockstep without issued_at <= asOf', () => {
+    expect(financialDeliveredInstantSql()).not.toContain('issued_at <= :asOf')
+    expect(DELIVERED_SQL.unverified).not.toContain('issuedAt <= :asOf')
   })
 
   it('delivered day uses the classification instant, not always issued_at', () => {

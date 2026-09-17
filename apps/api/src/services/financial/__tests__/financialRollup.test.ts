@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { UNATTRIBUTED_LOCATION_ID } from '../../vcp/vcpAttributedLocation'
-import type { FinancialCatalog, FinancialLocationMeta } from '../financialCatalog'
+import {
+  buildFinancialLocationMeta,
+  type FinancialCatalog,
+  type FinancialLocationMeta,
+} from '../financialCatalog'
 import { centsString } from '../financialCents'
 import { emptyFinancialTotals } from '../financialMoneyFold'
 import {
@@ -8,7 +12,7 @@ import {
   FINANCIAL_ROLLUP_ROOT_ID,
   type FinancialRollupContainment,
 } from '../financialRollup'
-import { currentMonthWindow, FINANCIAL_FALLBACK_TIME_ZONE } from '../locationMonthWindow'
+import { FINANCIAL_FALLBACK_TIME_ZONE } from '../locationMonthWindow'
 
 const asOf = new Date('2026-09-15T17:00:00.000Z')
 
@@ -19,33 +23,29 @@ function loc(
   orgId: number,
   operatingUnitId: number | null,
 ): FinancialLocationMeta {
-  const timeZone = FINANCIAL_FALLBACK_TIME_ZONE
-  const window = { ...currentMonthWindow(asOf, timeZone), locationId: id }
-  return {
+  return buildFinancialLocationMeta(
     id,
     slug,
     name,
-    unattributed: false,
+    false,
     orgId,
     operatingUnitId,
-    timeZone,
-    window,
-  }
+    FINANCIAL_FALLBACK_TIME_ZONE,
+    asOf,
+  )
 }
 
 function unattributed(): FinancialLocationMeta {
-  const timeZone = FINANCIAL_FALLBACK_TIME_ZONE
-  const window = { ...currentMonthWindow(asOf, timeZone), locationId: UNATTRIBUTED_LOCATION_ID }
-  return {
-    id: UNATTRIBUTED_LOCATION_ID,
-    slug: null,
-    name: 'Unattributed',
-    unattributed: true,
-    orgId: null,
-    operatingUnitId: null,
-    timeZone,
-    window,
-  }
+  return buildFinancialLocationMeta(
+    UNATTRIBUTED_LOCATION_ID,
+    null,
+    'Unattributed',
+    true,
+    null,
+    null,
+    FINANCIAL_FALLBACK_TIME_ZONE,
+    asOf,
+  )
 }
 
 function catalogOf(locations: FinancialLocationMeta[], orgIds = [10]): FinancialCatalog {

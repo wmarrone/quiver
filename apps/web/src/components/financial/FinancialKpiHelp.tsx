@@ -30,8 +30,14 @@ const KPI_HELP: Record<
       <>
         <p>
           Invoiced is the sum of invoice line amounts whose <strong className="text-foreground">service
-          date</strong> (Suno <code>issued_at</code>) falls in this month. Each clinic uses its own
-          time zone; Unattributed uses America/Chicago.
+          date</strong> (Suno calendar day on <code>issued_at</code>) falls in this month through
+          today. The clinic time zone chooses which calendar month and what “today” is;
+          Unattributed uses America/Chicago. The stamp itself is the UTC civil day Suno stored,
+          not the Chicago wall-clock of midnight UTC.
+        </p>
+        <p>
+          Later service dates still in this month are on Forecast (Upcoming invoiced), not on this
+          card.
         </p>
         <p>Draft and canceled invoices are omitted. This is not delivered, and it is not cash.</p>
         <p>
@@ -48,13 +54,14 @@ const KPI_HELP: Record<
       <>
         <p>
           <strong className="text-foreground">Hearing aids, accessories, supplies, and cochlear
-          implants</strong> count when they have a delivery stamp (<code>delivered_at</code>) in
-          this month. A billed device with no delivery stamp is not in this number — it is on the
-          undelivered-devices worklist.
+          implants</strong> count when they have a delivery stamp (<code>delivered_at</code>) on a
+          UTC civil day in this month through today. A billed device with no delivery stamp is not
+          in this number — it is on the undelivered-devices worklist.
         </p>
         <p>
           <strong className="text-foreground">Services and fees</strong> count on the completed
-          visit’s scheduled day. Arrived or ready is not complete. The visit’s end time is not used.
+          visit’s scheduled day in the clinic time zone, through today. Arrived or ready is not
+          complete. The visit’s end time is not used.
         </p>
         <p>
           <strong className="text-foreground">Unverified</strong> is a small bucket of non-device
@@ -77,8 +84,8 @@ const KPI_HELP: Record<
       <>
         <p>
           Collected sums payments and credit payments as positive and refunds as negative, using the
-          payment date (<code>paid_at</code>). Location comes from the payment, or the invoice if
-          the payment has none.
+          UTC civil payment day (<code>paid_at</code>) through today. Location comes from the
+          payment, or the invoice if the payment has none.
         </p>
         <p>
           <strong className="text-foreground">Adjustments</strong> (write-offs and similar) are

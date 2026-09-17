@@ -137,11 +137,20 @@ export type FinancialForecastBillingQueueRow = {
   invoicedCents: string
 }
 
+export type FinancialForecastUpcomingInvoicedRow = {
+  locationSlug: string | null
+  locationName: string
+  unattributed: boolean
+  invoiceCount: number
+  invoicedCents: string
+}
+
 export type FinancialForecastResponse = {
   view: FinancialDashboardView
   asOf: string
   opportunityVisits: readonly FinancialForecastVisitBucket[]
   billingQueue: readonly FinancialForecastBillingQueueRow[]
+  upcomingInvoiced: readonly FinancialForecastUpcomingInvoicedRow[]
 }
 
 export type FinancialWorklistQuery = FinancialDashboardScopeQuery & {
@@ -178,7 +187,11 @@ export type FinancialWorklistResponse = OffsetPageResponse<FinancialWorklistRow>
 export const FINANCIAL_KPI_LEDGER_KINDS = ['invoiced', 'delivered', 'collected'] as const
 export type FinancialKpiLedgerKind = (typeof FINANCIAL_KPI_LEDGER_KINDS)[number]
 
-export const FINANCIAL_LEDGER_KINDS = [...FINANCIAL_KPI_LEDGER_KINDS, 'billing-queue'] as const
+export const FINANCIAL_LEDGER_KINDS = [
+  ...FINANCIAL_KPI_LEDGER_KINDS,
+  'billing-queue',
+  'upcoming-invoiced',
+] as const
 export type FinancialLedgerKind = (typeof FINANCIAL_LEDGER_KINDS)[number]
 
 export function isFinancialLedgerKind(value: string): value is FinancialLedgerKind {

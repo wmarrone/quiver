@@ -25,7 +25,11 @@ import {
 } from './deliveredClassification'
 import type { FinancialCatalog } from './financialCatalog'
 import { centsString, parseCents } from './financialCents'
-import { locationInstantWindowOr } from './financialLocationPredicates'
+import {
+  locationInstantWindowOr,
+  locationServiceDeliveredWindowOr,
+} from './financialLocationPredicates'
+import type { FinancialWindowKind } from './financialCatalog'
 import { asDate, asLocationId } from './financialParse'
 import { sunoPatientUrl } from './financialSunoLinks'
 
@@ -129,16 +133,30 @@ export async function listFinancialLedger(
   asOf: Date,
   view: FinancialDashboardView,
 ): Promise<FinancialLedgerResponse> {
-  if (page.kind === 'invoiced') {
-    return listInvoicedLedger(dataSource, catalog, appBaseUrl, page, view)
+  switch (page.kind) {
+    case 'invoiced':
+      return listIssuedAtLedger(dataSource, catalog, appBaseUrl, page, view, {
+        windowKind: 'civilThroughAsOf',
+        prefix: 'ledInv',
+        childKind: 'invoiced',
+      })
+    case 'upcoming-invoiced':
+      return listIssuedAtLedger(dataSource, catalog, appBaseUrl, page, view, {
+        windowKind: 'civilUpcoming',
+        prefix: 'ledUp',
+        childKind: 'upcoming-invoiced',
+      })
+    case 'delivered':
+      return listDeliveredLedger(dataSource, catalog, appBaseUrl, page, asOf, view)
+    case 'billing-queue':
+      return listBillingQueueLedger(dataSource, catalog, appBaseUrl, page, view)
+    case 'collected':
+      return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view)
+    default: {
+      const _exhaustive: never = page.kind
+      return _exhaustive
+    }
   }
-  if (page.kind === 'delivered') {
-    return listDeliveredLedger(dataSource, catalog, appBaseUrl, page, asOf, view)
-  }
-  if (page.kind === 'billing-queue') {
-    return listBillingQueueLedger(dataSource, catalog, appBaseUrl, page, view)
-  }
-  return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view)
 }
 
 export async function listInvoicedLedger(
@@ -148,8 +166,33 @@ export async function listInvoicedLedger(
   page: FinancialLedgerPage,
   view: FinancialDashboardView,
 ): Promise<FinancialLedgerResponse> {
+  return listIssuedAtLedger(dataSource, catalog, appBaseUrl, page, view, {
+    windowKind: 'civilThroughAsOf',
+    prefix: 'ledInv',
+    childKind: 'invoiced',
+  })
+}
+
+async function listIssuedAtLedger(
+  dataSource: DataSource,
+  catalog: FinancialCatalog,
+  appBaseUrl: string,
+  page: FinancialLedgerPage,
+  view: FinancialDashboardView,
+  opts: {
+    windowKind: Extract<FinancialWindowKind, 'civilThroughAsOf' | 'civilUpcoming'>
+    prefix: string
+    childKind: 'invoiced' | 'upcoming-invoiced'
+  },
+): Promise<FinancialLedgerResponse> {
   const locSql = attributedLocationSql('invoice.locationId')
-  const window = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledInv')
+  const window = locationInstantWindowOr(
+    locSql,
+    'invoice.issuedAt',
+    catalog,
+    opts.prefix,
+    opts.windowKind,
+  )
   const countQb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
@@ -196,7 +239,7 @@ export async function listInvoicedLedger(
 
   const invoiceIds = raw.map((row) => String(row.invoiceId)).filter((id) => id !== 'null')
   const [childrenByInvoice, related] = await Promise.all([
-    loadLineChildren(dataSource, catalog, invoiceIds, 'invoiced'),
+    loadLineChildren(dataSource, catalog, invoiceIds, opts.childKind),
     loadRelatedThisMonth(dataSource, catalog, invoiceIds),
   ])
   return ledgerResponse(
@@ -283,9 +326,21 @@ export async function listDeliveredLedger(
 ): Promise<FinancialLedgerResponse> {
   const locSql = attributedLocationSql('invoice.locationId')
   const instantSql = financialDeliveredInstantSql()
-  const deviceWindow = locationInstantWindowOr(locSql, 'line.deliveredAt', catalog, 'ledDelDev')
-  const serviceWindow = locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'ledDelSvc')
-  const unverifiedWindow = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledDelUnv')
+  const deviceWindow = locationInstantWindowOr(
+    locSql,
+    'line.deliveredAt',
+    catalog,
+    'ledDelDev',
+    'civilThroughAsOf',
+  )
+  const serviceWindow = locationServiceDeliveredWindowOr(locSql, catalog, asOf, 'ledDelSvc')
+  const unverifiedWindow = locationInstantWindowOr(
+    locSql,
+    'invoice.issuedAt',
+    catalog,
+    'ledDelUnv',
+    'civilThroughAsOf',
+  )
   const whereSql = financialDeliveredCandidateSql({
     deviceWindow,
     serviceWindow,
@@ -293,7 +348,6 @@ export async function listDeliveredLedger(
   })
   const deliveredParams = {
     deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-    asOf,
     excludedStatuses: EXCLUDED_STATUSES,
     ...deviceWindow.params,
     ...serviceWindow.params,
@@ -367,7 +421,13 @@ export async function listCollectedLedger(
   view: FinancialDashboardView,
 ): Promise<FinancialLedgerResponse> {
   const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
-  const window = locationInstantWindowOr(locSql, 'payment.paidAt', catalog, 'ledCol')
+  const window = locationInstantWindowOr(
+    locSql,
+    'payment.paidAt',
+    catalog,
+    'ledCol',
+    'civilThroughAsOf',
+  )
   const signed = billingTransactionSignedCentsSql('payment')
   const groupSql =
     "CASE WHEN payment.invoiceId IS NULL THEN CONCAT('p:', payment.id) ELSE CONCAT('i:', invoice.id) END"
@@ -507,136 +567,168 @@ async function loadLineChildren(
   dataSource: DataSource,
   catalog: FinancialCatalog,
   invoiceIds: string[],
-  kind: 'invoiced' | 'delivered' | 'billing-queue',
+  kind: FinancialLedgerKind,
   asOf?: Date,
 ): Promise<Map<string, FinancialLedgerChild[]>> {
   const out = new Map<string, FinancialLedgerChild[]>()
   if (invoiceIds.length === 0) return out
   const locSql = attributedLocationSql('invoice.locationId')
-  if (kind === 'billing-queue') {
-    const rows = await dataSource
-      .getRepository(CdrLineItem)
-      .createQueryBuilder('line')
-      .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-      .select('invoice.id', 'invoiceId')
-      .addSelect('line.slug', 'slug')
-      .addSelect('line.description', 'description')
-      .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
-      .addSelect('invoice.issuedAt', 'metricAt')
-      .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
-      .andWhere('line.deactivatedAt IS NULL')
-      .andWhere('invoice.deactivatedAt IS NULL')
-      .andWhere('invoice.status IN (:...queueStatuses)', { queueStatuses: BILLING_QUEUE_STATUSES })
-      .getRawMany<{
-        invoiceId: string
-        slug: string
-        description: string | null
-        cents: string | number | null
-        metricAt: Date | string | null
-      }>()
-    for (const row of rows) {
-      const at = asDate(row.metricAt)
-      const list = out.get(String(row.invoiceId)) ?? []
-      list.push({
-        slug: row.slug,
-        kind: 'line',
-        description: row.description,
-        amountCents: centsString(parseCents(row.cents)),
-        metricAt: at?.toISOString() ?? null,
-      })
-      out.set(String(row.invoiceId), list)
+  switch (kind) {
+    case 'billing-queue': {
+      const rows = await dataSource
+        .getRepository(CdrLineItem)
+        .createQueryBuilder('line')
+        .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+        .select('invoice.id', 'invoiceId')
+        .addSelect('line.slug', 'slug')
+        .addSelect('line.description', 'description')
+        .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+        .addSelect('invoice.issuedAt', 'metricAt')
+        .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
+        .andWhere('line.deactivatedAt IS NULL')
+        .andWhere('invoice.deactivatedAt IS NULL')
+        .andWhere('invoice.status IN (:...queueStatuses)', { queueStatuses: BILLING_QUEUE_STATUSES })
+        .getRawMany<{
+          invoiceId: string
+          slug: string
+          description: string | null
+          cents: string | number | null
+          metricAt: Date | string | null
+        }>()
+      for (const row of rows) {
+        const at = asDate(row.metricAt)
+        const list = out.get(String(row.invoiceId)) ?? []
+        list.push({
+          slug: row.slug,
+          kind: 'line',
+          description: row.description,
+          amountCents: centsString(parseCents(row.cents)),
+          metricAt: at?.toISOString() ?? null,
+        })
+        out.set(String(row.invoiceId), list)
+      }
+      return out
     }
-    return out
-  }
-  if (kind === 'invoiced') {
-    const window = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledInvCh')
-    const rows = await dataSource
-      .getRepository(CdrLineItem)
-      .createQueryBuilder('line')
-      .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-      .select('invoice.id', 'invoiceId')
-      .addSelect('line.slug', 'slug')
-      .addSelect('line.description', 'description')
-      .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
-      .addSelect('invoice.issuedAt', 'metricAt')
-      .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
-      .andWhere('line.deactivatedAt IS NULL')
-      .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
-      .andWhere(window.sql, window.params)
-      .getRawMany<{
-        invoiceId: string
-        slug: string
-        description: string | null
-        cents: string | number | null
-        metricAt: Date | string | null
-      }>()
-    for (const row of rows) {
-      const at = asDate(row.metricAt)
-      const list = out.get(String(row.invoiceId)) ?? []
-      list.push({
-        slug: row.slug,
-        kind: 'line',
-        description: row.description,
-        amountCents: centsString(parseCents(row.cents)),
-        metricAt: at?.toISOString() ?? null,
-      })
-      out.set(String(row.invoiceId), list)
+    case 'invoiced':
+    case 'upcoming-invoiced': {
+      const window = locationInstantWindowOr(
+        locSql,
+        'invoice.issuedAt',
+        catalog,
+        kind === 'upcoming-invoiced' ? 'ledUpCh' : 'ledInvCh',
+        kind === 'upcoming-invoiced' ? 'civilUpcoming' : 'civilThroughAsOf',
+      )
+      const rows = await dataSource
+        .getRepository(CdrLineItem)
+        .createQueryBuilder('line')
+        .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+        .select('invoice.id', 'invoiceId')
+        .addSelect('line.slug', 'slug')
+        .addSelect('line.description', 'description')
+        .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+        .addSelect('invoice.issuedAt', 'metricAt')
+        .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
+        .andWhere('line.deactivatedAt IS NULL')
+        .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
+        .andWhere(window.sql, window.params)
+        .getRawMany<{
+          invoiceId: string
+          slug: string
+          description: string | null
+          cents: string | number | null
+          metricAt: Date | string | null
+        }>()
+      for (const row of rows) {
+        const at = asDate(row.metricAt)
+        const list = out.get(String(row.invoiceId)) ?? []
+        list.push({
+          slug: row.slug,
+          kind: 'line',
+          description: row.description,
+          amountCents: centsString(parseCents(row.cents)),
+          metricAt: at?.toISOString() ?? null,
+        })
+        out.set(String(row.invoiceId), list)
+      }
+      return out
     }
-    return out
+    case 'collected':
+      return out
+    case 'delivered': {
+      const instantSql = financialDeliveredInstantSql()
+      const deviceWindow = locationInstantWindowOr(
+        locSql,
+        'line.deliveredAt',
+        catalog,
+        'ledDelChDev',
+        'civilThroughAsOf',
+      )
+      const serviceWindow = locationServiceDeliveredWindowOr(
+        locSql,
+        catalog,
+        asOf ?? new Date(),
+        'ledDelChSvc',
+      )
+      const unverifiedWindow = locationInstantWindowOr(
+        locSql,
+        'invoice.issuedAt',
+        catalog,
+        'ledDelChUnv',
+        'civilThroughAsOf',
+      )
+      const whereSql = financialDeliveredCandidateSql({
+        deviceWindow,
+        serviceWindow,
+        unverifiedWindow,
+      })
+      const rows = await dataSource
+        .getRepository(CdrLineItem)
+        .createQueryBuilder('line')
+        .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
+        .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+        .select('invoice.id', 'invoiceId')
+        .addSelect('line.slug', 'slug')
+        .addSelect('line.description', 'description')
+        .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+        .addSelect(instantSql, 'metricAt')
+        .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
+        .andWhere('line.deactivatedAt IS NULL')
+        .andWhere(invoiceActiveSql())
+        .andWhere(whereSql)
+        .setParameters({
+          invoiceIds,
+          excludedStatuses: EXCLUDED_STATUSES,
+          deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
+          ...deviceWindow.params,
+          ...serviceWindow.params,
+          ...unverifiedWindow.params,
+        })
+        .getRawMany<{
+          invoiceId: string
+          slug: string
+          description: string | null
+          cents: string | number | null
+          metricAt: Date | string | null
+        }>()
+      for (const row of rows) {
+        const at = asDate(row.metricAt)
+        const list = out.get(String(row.invoiceId)) ?? []
+        list.push({
+          slug: row.slug,
+          kind: 'line',
+          description: row.description,
+          amountCents: centsString(parseCents(row.cents)),
+          metricAt: at?.toISOString() ?? null,
+        })
+        out.set(String(row.invoiceId), list)
+      }
+      return out
+    }
+    default: {
+      const _exhaustive: never = kind
+      return _exhaustive
+    }
   }
-
-  const instantSql = financialDeliveredInstantSql()
-  const deviceWindow = locationInstantWindowOr(locSql, 'line.deliveredAt', catalog, 'ledDelChDev')
-  const serviceWindow = locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'ledDelChSvc')
-  const unverifiedWindow = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'ledDelChUnv')
-  const whereSql = financialDeliveredCandidateSql({
-    deviceWindow,
-    serviceWindow,
-    unverifiedWindow,
-  })
-  const rows = await dataSource
-    .getRepository(CdrLineItem)
-    .createQueryBuilder('line')
-    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
-    .select('invoice.id', 'invoiceId')
-    .addSelect('line.slug', 'slug')
-    .addSelect('line.description', 'description')
-    .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
-    .addSelect(instantSql, 'metricAt')
-    .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere(invoiceActiveSql())
-    .andWhere(whereSql)
-    .setParameters({
-      invoiceIds,
-      excludedStatuses: EXCLUDED_STATUSES,
-      deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-      asOf: asOf ?? new Date(),
-      ...deviceWindow.params,
-      ...serviceWindow.params,
-      ...unverifiedWindow.params,
-    })
-    .getRawMany<{
-      invoiceId: string
-      slug: string
-      description: string | null
-      cents: string | number | null
-      metricAt: Date | string | null
-    }>()
-  for (const row of rows) {
-    const at = asDate(row.metricAt)
-    const list = out.get(String(row.invoiceId)) ?? []
-    list.push({
-      slug: row.slug,
-      kind: 'line',
-      description: row.description,
-      amountCents: centsString(parseCents(row.cents)),
-      metricAt: at?.toISOString() ?? null,
-    })
-    out.set(String(row.invoiceId), list)
-  }
-  return out
 }
 
 async function loadPaymentChildren(
@@ -648,7 +740,13 @@ async function loadPaymentChildren(
   const out = new Map<string, FinancialLedgerChild[]>()
   if (invoiceIds.length === 0 && paymentIds.length === 0) return out
   const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
-  const window = locationInstantWindowOr(locSql, 'payment.paidAt', catalog, 'ledColCh')
+  const window = locationInstantWindowOr(
+    locSql,
+    'payment.paidAt',
+    catalog,
+    'ledColCh',
+    'civilThroughAsOf',
+  )
   const signed = billingTransactionSignedCentsSql('payment')
   const qb = dataSource
     .getRepository(CdrPayment)
@@ -710,8 +808,20 @@ async function loadRelatedThisMonth(
   if (invoiceIds.length === 0) return out
   const payLoc = 'COALESCE(payment.location_id, invoice.location_id, 0)'
   const adjLoc = 'COALESCE(adj.location_id, invoice.location_id, 0)'
-  const payWindow = locationInstantWindowOr(payLoc, 'payment.paidAt', catalog, 'ledRelPay')
-  const adjWindow = locationInstantWindowOr(adjLoc, 'adj.adjustedAt', catalog, 'ledRelAdj')
+  const payWindow = locationInstantWindowOr(
+    payLoc,
+    'payment.paidAt',
+    catalog,
+    'ledRelPay',
+    'civilThroughAsOf',
+  )
+  const adjWindow = locationInstantWindowOr(
+    adjLoc,
+    'adj.adjustedAt',
+    catalog,
+    'ledRelAdj',
+    'civilThroughAsOf',
+  )
   const signed = billingTransactionSignedCentsSql('payment')
 
   const [payments, adjustments] = await Promise.all([

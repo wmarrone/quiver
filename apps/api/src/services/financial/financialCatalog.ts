@@ -3,6 +3,8 @@ import { Location } from '../../entities/Location'
 import { UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import type { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 import {
+  civilDateThroughAsOf,
+  civilDateUpcoming,
   currentMonthWindow,
   FINANCIAL_FALLBACK_TIME_ZONE,
   resolveFinancialTimeZone,
@@ -18,7 +20,23 @@ export type FinancialLocationMeta = {
   orgId: number | null
   operatingUnitId: number | null
   timeZone: string
+  /** Location-TZ instant month. Visits and stuck appointments. */
   window: LocationMonthWindow
+  /** UTC-midnight civil dates through as-of in this location's wall month. */
+  civilThroughAsOf: LocationMonthWindow
+  /** UTC-midnight civil dates after as-of, still this wall month. */
+  civilUpcoming: LocationMonthWindow
+}
+
+export type FinancialWindowKind = 'instant' | 'civilThroughAsOf' | 'civilUpcoming'
+
+export function locationWindowForKind(
+  loc: FinancialLocationMeta,
+  kind: FinancialWindowKind = 'instant',
+): LocationMonthWindow {
+  if (kind === 'civilThroughAsOf') return loc.civilThroughAsOf
+  if (kind === 'civilUpcoming') return loc.civilUpcoming
+  return loc.window
 }
 
 export type FinancialCatalog = {
@@ -27,6 +45,30 @@ export type FinancialCatalog = {
   locations: FinancialLocationMeta[]
   windowById: Map<number, LocationMonthWindow>
   union: { startInclusive: Date; endExclusive: Date }
+}
+
+export function buildFinancialLocationMeta(
+  id: number,
+  slug: string | null,
+  name: string,
+  unattributed: boolean,
+  orgId: number | null,
+  operatingUnitId: number | null,
+  timeZone: string,
+  asOf: Date,
+): FinancialLocationMeta {
+  return {
+    id,
+    slug,
+    name,
+    unattributed,
+    orgId,
+    operatingUnitId,
+    timeZone,
+    window: { ...currentMonthWindow(asOf, timeZone), locationId: id },
+    civilThroughAsOf: { ...civilDateThroughAsOf(asOf, timeZone), locationId: id },
+    civilUpcoming: { ...civilDateUpcoming(asOf, timeZone), locationId: id },
+  }
 }
 
 export class FinancialDashboardLocationNotInScopeError extends Error {
@@ -109,33 +151,32 @@ export async function loadFinancialCatalog(
   const locations: FinancialLocationMeta[] = []
   for (const loc of inScope) {
     const timeZone = resolveFinancialTimeZone(loc.timeZone)
-    const window = { ...currentMonthWindow(asOf, timeZone), locationId: loc.id }
-    locations.push({
-      id: loc.id,
-      slug: loc.slug,
-      name: loc.name,
-      unattributed: false,
-      orgId: loc.orgId,
-      operatingUnitId: loc.operatingUnitId ?? null,
-      timeZone,
-      window,
-    })
+    locations.push(
+      buildFinancialLocationMeta(
+        loc.id,
+        loc.slug,
+        loc.name,
+        false,
+        loc.orgId,
+        loc.operatingUnitId ?? null,
+        timeZone,
+        asOf,
+      ),
+    )
   }
   if (includeUnattributed) {
-    const window = {
-      ...currentMonthWindow(asOf, FINANCIAL_FALLBACK_TIME_ZONE),
-      locationId: UNATTRIBUTED_LOCATION_ID,
-    }
-    locations.push({
-      id: UNATTRIBUTED_LOCATION_ID,
-      slug: null,
-      name: 'Unattributed',
-      unattributed: true,
-      orgId: null,
-      operatingUnitId: null,
-      timeZone: FINANCIAL_FALLBACK_TIME_ZONE,
-      window,
-    })
+    locations.push(
+      buildFinancialLocationMeta(
+        UNATTRIBUTED_LOCATION_ID,
+        null,
+        'Unattributed',
+        true,
+        null,
+        null,
+        FINANCIAL_FALLBACK_TIME_ZONE,
+        asOf,
+      ),
+    )
   }
 
   const windowById = new Map(locations.map((l) => [l.id, l.window]))

@@ -19,7 +19,6 @@ export const DELIVERED_SQL = {
       (line.typeCode IS NULL OR line.typeCode NOT IN (:...deviceCodes))
       AND invoice.visitId IS NULL
       AND invoice.issuedAt IS NOT NULL
-      AND invoice.issuedAt <= :asOf
     )`,
 } as const
 
@@ -67,7 +66,6 @@ export function financialDeliveredInstantSql(): string {
       (line.type_code IS NULL OR line.type_code NOT IN (:...deviceCodes))
       AND invoice.visit_id IS NULL
       AND invoice.issued_at IS NOT NULL
-      AND invoice.issued_at <= :asOf
     ) THEN invoice.issued_at
     ELSE NULL
   END`
@@ -80,6 +78,26 @@ export function financialDeliveredUnverifiedCaseSql(unverifiedWindow: { sql: str
     WHEN ${DELIVERED_SQL.unverified} AND ${unverifiedWindow.sql}
     THEN CAST(line.totalAmountCents AS SIGNED)
     ELSE 0
+  END`
+  assertDeliveredSqlOmitsCloseOutColumns(sql)
+  return sql
+}
+
+/**
+ * Civil vs location-TZ day for the mixed delivered fold.
+ * Device and unverified are UTC civil dates; completed-visit services are instants.
+ */
+export function financialDeliveredDayModeSql(): string {
+  const sql = `CASE
+    WHEN (line.type_code IN (:...deviceCodes) AND line.delivered_at IS NOT NULL)
+      THEN 'civil'
+    WHEN (
+      (line.type_code IS NULL OR line.type_code NOT IN (:...deviceCodes))
+      AND invoice.visit_id IS NOT NULL
+      AND visit.status = 'completed'
+      AND visit.scheduled_at IS NOT NULL
+    ) THEN 'instant'
+    ELSE 'civil'
   END`
   assertDeliveredSqlOmitsCloseOutColumns(sql)
   return sql

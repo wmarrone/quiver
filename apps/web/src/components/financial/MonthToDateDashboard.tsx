@@ -315,7 +315,8 @@ function ForecastSection({
           <h2>Forecast</h2>
         </CardTitle>
         <CardDescription>
-          Remaining opportunity visits this month and sales still in the billing queue.
+          Remaining opportunity visits, later-this-month invoiced sales, and the billing queue.
+          These lists can overlap; they do not partition the same dollars.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -323,11 +324,13 @@ function ForecastSection({
         {isError ? (
           <Alert variant="destructive">
             <AlertTitle>Could not load forecast</AlertTitle>
-            <AlertDescription>Opportunity visits and the billing queue failed to load.</AlertDescription>
+            <AlertDescription>
+              Opportunity visits, upcoming invoiced, and the billing queue failed to load.
+            </AlertDescription>
           </Alert>
         ) : null}
         {forecast != null ? (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
             <ForecastPanel
               title="Remaining opportunity visits"
               description="Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked as an opportunity."
@@ -361,6 +364,47 @@ function ForecastSection({
                     <TableRow key={row.locationSlug ?? 'unattributed'}>
                       <TableCell>{row.locationName}</TableCell>
                       <TableCell className="text-right tabular-nums">{row.visitCount}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatUsdFromCents(row.invoicedCents)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ForecastPanel>
+            <ForecastPanel
+              title="Upcoming invoiced"
+              description="Service date still this month, after today. Later deliveries, payments, and adjustments are not listed here."
+              link={
+                canAccessPhi
+                  ? {
+                      to: withFinancialPracticeSlug(
+                        `/financial/${view}/upcoming-invoiced`,
+                        practiceSlug,
+                      ),
+                      label: 'View invoices',
+                    }
+                  : null
+              }
+              empty="No upcoming invoiced sales this month."
+              emptyIsEmpty={forecast.upcomingInvoiced.length === 0}
+            >
+              <Table
+                accessibleName="Upcoming invoiced"
+                containerClassName="border-0 bg-transparent shadow-none"
+              >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Location</TableHead>
+                    <TableHead className="text-right">Invoices</TableHead>
+                    <TableHead className="text-right">Amount</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {forecast.upcomingInvoiced.map((row) => (
+                    <TableRow key={row.locationSlug ?? 'unattributed'}>
+                      <TableCell>{row.locationName}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.invoiceCount}</TableCell>
                       <TableCell className="text-right tabular-nums">
                         {formatUsdFromCents(row.invoicedCents)}
                       </TableCell>

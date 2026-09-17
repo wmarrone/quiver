@@ -39,7 +39,7 @@ function centsToDollars(cents: string | null | undefined): string {
   return (n / 100).toFixed(2)
 }
 
-function serviceDate(iso: string | null): string {
+export function ledgerServiceDate(iso: string | null): string {
   if (iso == null || iso.trim() === '') return ''
   const day = iso.trim().slice(0, 10)
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : ''
@@ -69,7 +69,7 @@ export function ledgerToCsv(kind: FinancialLedgerKind, rows: readonly FinancialL
       [
         row.patientDisplayName ?? '',
         row.ehrId ?? '',
-        serviceDate(row.issuedAt),
+        ledgerServiceDate(row.issuedAt),
         row.locationName,
         centsToDollars(row.amountCents),
         centsToDollars(row.relatedPaymentCents),

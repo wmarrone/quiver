@@ -1,29 +1,41 @@
 import { describe, expect, it } from 'vitest'
-import { currentMonthWindow } from '../locationMonthWindow'
-import { locationBeforeInstantOr, locationInstantWindowOr } from '../financialLocationPredicates'
-import type { FinancialCatalog } from '../financialCatalog'
+import { buildFinancialLocationMeta, type FinancialCatalog } from '../financialCatalog'
+import {
+  locationBeforeInstantOr,
+  locationInstantWindowOr,
+  locationServiceDeliveredWindowOr,
+} from '../financialLocationPredicates'
+import { civilDateThroughAsOf, currentMonthWindow } from '../locationMonthWindow'
 
 function catalogOf(
-  locations: Array<{ id: number; timeZone: string; window: ReturnType<typeof currentMonthWindow> }>,
+  asOf: Date,
+  locations: Array<{ id: number; timeZone: string }>,
 ): FinancialCatalog {
-  const windowById = new Map(locations.map((l) => [l.id, { ...l.window, locationId: l.id }]))
+  const metas = locations.map((l) =>
+    buildFinancialLocationMeta(
+      l.id,
+      `loc-${l.id}`,
+      `Loc ${l.id}`,
+      l.id === 0,
+      l.id === 0 ? null : 10,
+      null,
+      l.timeZone,
+      asOf,
+    ),
+  )
+  const windowById = new Map(metas.map((l) => [l.id, l.window]))
   return {
     orgIds: [10],
-    locationIds: locations.map((l) => l.id),
-    locations: locations.map((l) => ({
-      id: l.id,
-      slug: `loc-${l.id}`,
-      name: `Loc ${l.id}`,
-      unattributed: l.id === 0,
-      orgId: l.id === 0 ? null : 10,
-      operatingUnitId: null,
-      timeZone: l.timeZone,
-      window: { ...l.window, locationId: l.id },
-    })),
+    locationIds: metas.map((l) => l.id),
+    locations: metas,
     windowById,
     union: {
-      startInclusive: new Date(Math.min(...[...windowById.values()].map((w) => w.startInclusive.getTime()))),
-      endExclusive: new Date(Math.max(...[...windowById.values()].map((w) => w.endExclusive.getTime()))),
+      startInclusive: new Date(
+        Math.min(...[...windowById.values()].map((w) => w.startInclusive.getTime())),
+      ),
+      endExclusive: new Date(
+        Math.max(...[...windowById.values()].map((w) => w.endExclusive.getTime())),
+      ),
     },
   }
 }
@@ -31,12 +43,12 @@ function catalogOf(
 describe('financial location SQL predicates', () => {
   const asOf = new Date('2026-09-15T17:00:00.000Z')
 
-  it('emits a per-location month window, not a single union bound', () => {
+  it('default window is the location-TZ instant month, not a single union bound', () => {
     const chicago = currentMonthWindow(asOf, 'America/Chicago')
     const pacific = currentMonthWindow(asOf, 'America/Los_Angeles')
-    const catalog = catalogOf([
-      { id: 11, timeZone: 'America/Chicago', window: chicago },
-      { id: 12, timeZone: 'America/Los_Angeles', window: pacific },
+    const catalog = catalogOf(asOf, [
+      { id: 11, timeZone: 'America/Chicago' },
+      { id: 12, timeZone: 'America/Los_Angeles' },
     ])
     const pred = locationInstantWindowOr('invoice.locationId', 'invoice.issuedAt', catalog, 'inv')
     expect(pred.sql).toContain('invoice.locationId = :invLoc0')
@@ -46,6 +58,32 @@ describe('financial location SQL predicates', () => {
     expect(pred.params.invEnd0).toEqual(chicago.endExclusive)
     expect(pred.params.invStart1).toEqual(pacific.startInclusive)
     expect(pred.params.invEnd1).toEqual(pacific.endExclusive)
+  })
+
+  it('civilThroughAsOf selector emits UTC-midnight civil bounds through as-of', () => {
+    const chicagoCivil = civilDateThroughAsOf(asOf, 'America/Chicago')
+    const catalog = catalogOf(asOf, [{ id: 11, timeZone: 'America/Chicago' }])
+    const pred = locationInstantWindowOr(
+      'invoice.locationId',
+      'invoice.issuedAt',
+      catalog,
+      'inv',
+      'civilThroughAsOf',
+    )
+    expect(pred.params.invStart0).toEqual(chicagoCivil.startInclusive)
+    expect(pred.params.invEnd0).toEqual(chicagoCivil.endExclusive)
+    expect((pred.params.invStart0 as Date).toISOString()).toBe('2026-09-01T00:00:00.000Z')
+    expect((pred.params.invEnd0 as Date).toISOString()).toBe('2026-09-16T00:00:00.000Z')
+  })
+
+  it('service delivered window keeps Chicago September on local EOD, not UTC midnight', () => {
+    const asOfMid = new Date('2026-09-16T18:30:00.000Z')
+    const catalog = catalogOf(asOfMid, [{ id: 11, timeZone: 'America/Chicago' }])
+    const pred = locationServiceDeliveredWindowOr('invoice.locationId', catalog, asOfMid, 'delSvc')
+    const stillAugust = new Date('2026-09-01T04:30:00.000Z')
+    expect((pred.params.delSvcStart0 as Date).getTime()).toBeGreaterThan(stillAugust.getTime())
+    expect(pred.sql).toContain('visit.scheduledAt')
+    expect(pred.sql).toContain('delSvcEod')
   })
 
   it('stuck-appointment bound is per-location end of local day', () => {

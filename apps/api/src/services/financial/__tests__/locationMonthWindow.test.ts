@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  civilDateThroughAsOf,
+  civilDateUpcoming,
   currentMonthWindow,
   endOfLocalDayExclusive,
   FINANCIAL_FALLBACK_TIME_ZONE,
   isInWindow,
+  utcCalendarDate,
   wallPartsInZone,
 } from '../locationMonthWindow'
 
@@ -32,6 +35,30 @@ describe('locationMonthWindow', () => {
     const utc = currentMonthWindow(asOf, 'UTC')
     expect(chicago.month).toBe(8)
     expect(utc.month).toBe(9)
+  })
+
+  it('civil through-as-of includes UTC midnight Sep 1 and stops after as-of day', () => {
+    const asOf = new Date('2026-09-16T18:30:00.000Z')
+    const window = civilDateThroughAsOf(asOf, 'America/Chicago')
+    expect(window.startInclusive.toISOString()).toBe('2026-09-01T00:00:00.000Z')
+    expect(window.endExclusive.toISOString()).toBe('2026-09-17T00:00:00.000Z')
+    expect(isInWindow(new Date('2026-09-01T00:00:00.000Z'), window)).toBe(true)
+    expect(isInWindow(new Date('2026-09-16T00:00:00.000Z'), window)).toBe(true)
+    expect(isInWindow(new Date('2026-09-17T00:00:00.000Z'), window)).toBe(false)
+    expect(isInWindow(new Date('2026-09-24T00:00:00.000Z'), window)).toBe(false)
+  })
+
+  it('civil upcoming is after as-of through month end', () => {
+    const asOf = new Date('2026-09-16T18:30:00.000Z')
+    const window = civilDateUpcoming(asOf, 'America/Chicago')
+    expect(window.startInclusive.toISOString()).toBe('2026-09-17T00:00:00.000Z')
+    expect(window.endExclusive.toISOString()).toBe('2026-10-01T00:00:00.000Z')
+    expect(isInWindow(new Date('2026-09-16T00:00:00.000Z'), window)).toBe(false)
+    expect(isInWindow(new Date('2026-09-24T00:00:00.000Z'), window)).toBe(true)
+  })
+
+  it('utcCalendarDate is the ISO UTC day, not Chicago wall', () => {
+    expect(utcCalendarDate(new Date('2026-09-01T00:00:00.000Z'))).toBe('2026-09-01')
   })
 
   it('end of local day is exclusive midnight next calendar day', () => {

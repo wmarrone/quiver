@@ -129,6 +129,7 @@ const forecast = {
   asOf: '2026-09-14T19:00:00.000Z',
   opportunityVisits: [],
   billingQueue: [],
+  upcomingInvoiced: [],
 }
 
 let practiceWorklistHits = 0
@@ -258,6 +259,8 @@ describe('financial dashboard routes smoke', () => {
     await user.click(screen.getByRole('button', { name: 'What Invoiced includes' }))
     const dialog = await screen.findByRole('dialog', { name: /What Invoiced includes/i })
     expect(dialog).toHaveTextContent(/service date/i)
+    expect(dialog).toHaveTextContent(/UTC civil day/i)
+    expect(dialog).toHaveTextContent(/Upcoming invoiced/i)
     expect(dialog).toHaveTextContent(/not delivered/i)
     expect(dialog).toHaveTextContent(/not cash/i)
   })
@@ -296,9 +299,13 @@ describe('financial dashboard routes smoke', () => {
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(practiceWorklistHits).toBe(0)
     const invoiceLinks = screen.getAllByRole('link', { name: /View invoices/i })
-    expect(invoiceLinks).toHaveLength(4)
-    expect(invoiceLinks[0]).toHaveAttribute('href', '/financial/practice/invoiced')
-    expect(invoiceLinks[3]).toHaveAttribute('href', '/financial/practice/billing-queue')
+    expect(invoiceLinks).toHaveLength(5)
+    const hrefs = invoiceLinks.map((el) => el.getAttribute('href'))
+    expect(hrefs).toContain('/financial/practice/invoiced')
+    expect(hrefs).toContain('/financial/practice/delivered')
+    expect(hrefs).toContain('/financial/practice/collected')
+    expect(hrefs).toContain('/financial/practice/upcoming-invoiced')
+    expect(hrefs).toContain('/financial/practice/billing-queue')
     expect(screen.getByRole('link', { name: /View appointments/i })).toHaveAttribute(
       'href',
       '/financial/practice/opportunity-visits',
@@ -376,14 +383,10 @@ describe('financial dashboard routes smoke', () => {
     )
     expect(screen.queryByRole('link', { name: /View Arrow Audiology/i })).not.toBeInTheDocument()
     const invoiceLinks = screen.getAllByRole('link', { name: /View invoices/i })
-    expect(invoiceLinks[0]).toHaveAttribute(
-      'href',
-      '/financial/portfolio/invoiced?practiceSlug=arrow',
-    )
-    expect(invoiceLinks[3]).toHaveAttribute(
-      'href',
-      '/financial/portfolio/billing-queue?practiceSlug=arrow',
-    )
+    const hrefs = invoiceLinks.map((el) => el.getAttribute('href'))
+    expect(hrefs).toContain('/financial/portfolio/invoiced?practiceSlug=arrow')
+    expect(hrefs).toContain('/financial/portfolio/upcoming-invoiced?practiceSlug=arrow')
+    expect(hrefs).toContain('/financial/portfolio/billing-queue?practiceSlug=arrow')
     expect(screen.getByRole('link', { name: /View appointments/i })).toHaveAttribute(
       'href',
       '/financial/portfolio/opportunity-visits?practiceSlug=arrow',

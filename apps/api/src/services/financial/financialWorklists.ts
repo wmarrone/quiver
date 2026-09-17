@@ -119,7 +119,13 @@ export async function listUndeliveredDevicesWorklist(
   view: FinancialDashboardView,
 ): Promise<FinancialWorklistResponse> {
   const locSql = attributedLocationSql('invoice.locationId')
-  const issuedWindow = locationInstantWindowOr(locSql, 'invoice.issuedAt', catalog, 'undeliv')
+  const issuedWindow = locationInstantWindowOr(
+    locSql,
+    'invoice.issuedAt',
+    catalog,
+    'undeliv',
+    'civilThroughAsOf',
+  )
   const qb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
@@ -305,7 +311,13 @@ export async function listMissingSerialWorklist(
   view: FinancialDashboardView,
 ): Promise<FinancialWorklistResponse> {
   const locSql = attributedLocationSql('invoice.locationId')
-  const deliveredWindow = locationInstantWindowOr(locSql, 'line.deliveredAt', catalog, 'serial')
+  const deliveredWindow = locationInstantWindowOr(
+    locSql,
+    'line.deliveredAt',
+    catalog,
+    'serial',
+    'civilThroughAsOf',
+  )
   const qb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')

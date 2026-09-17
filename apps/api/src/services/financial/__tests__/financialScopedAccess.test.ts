@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { UNATTRIBUTED_LOCATION_ID } from '../../vcp/vcpAttributedLocation'
-import { catalogHeadingYearMonth, loadFinancialCatalog } from '../financialCatalog'
+import {
+  buildFinancialLocationMeta,
+  catalogHeadingYearMonth,
+  loadFinancialCatalog,
+} from '../financialCatalog'
 import { currentMonthWindow, FINANCIAL_FALLBACK_TIME_ZONE } from '../locationMonthWindow'
 import { centsString } from '../financialCents'
 import { sumFinancialLocationTotals } from '../financialMoneyFold'
@@ -103,16 +107,16 @@ describe('financial catalog scoped access', () => {
         orgIds: [10],
         locationIds: [11],
         locations: [
-          {
-            id: 11,
-            slug: 'honolulu-adjacent',
-            name: 'Pacific',
-            unattributed: false,
-            orgId: 10,
-            operatingUnitId: null,
-            timeZone: 'America/Los_Angeles',
-            window: { ...pacific, locationId: 11 },
-          },
+          buildFinancialLocationMeta(
+            11,
+            'honolulu-adjacent',
+            'Pacific',
+            false,
+            10,
+            null,
+            'America/Los_Angeles',
+            pacificAsOf,
+          ),
         ],
         windowById: new Map([[11, { ...pacific, locationId: 11 }]]),
         union: { startInclusive: pacific.startInclusive, endExclusive: pacific.endExclusive },

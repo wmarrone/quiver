@@ -24,7 +24,7 @@ import { useOrgContext } from '@/hooks/useOrgContext'
 import { useSessionQuery } from '@/hooks/useSession'
 import { canAccessFeature } from '@/lib/featureAccess'
 import { formatDate, formatUsdFromCents } from '@/lib/format'
-import { downloadLedgerCsv } from '@/lib/financial/ledgerCsv'
+import { downloadLedgerCsv, ledgerServiceDate } from '@/lib/financial/ledgerCsv'
 import {
   financialDashboardScopeFromSearch,
   parseFinancialPracticeSlug,
@@ -43,6 +43,7 @@ const TITLES: Record<FinancialLedgerKind, string> = {
   delivered: 'Delivered invoices',
   collected: 'Collected invoices',
   'billing-queue': 'Billing queue invoices',
+  'upcoming-invoiced': 'Upcoming invoiced',
 }
 
 const LEDGER_SUBTITLES: Record<FinancialLedgerKind, string> = {
@@ -51,6 +52,8 @@ const LEDGER_SUBTITLES: Record<FinancialLedgerKind, string> = {
   collected: 'Dollars that fed this month-to-date card, grouped by invoice.',
   'billing-queue':
     'Sales still ready to bill or in billing, grouped by invoice. This is not unpaid completed sales, and it is not a month-to-date card.',
+  'upcoming-invoiced':
+    'Invoices whose service date is still this month, after today. This is not the Invoiced card, and it is not the billing queue.',
 }
 
 const EMPTY_LEDGER: Record<FinancialLedgerKind, string> = {
@@ -58,6 +61,7 @@ const EMPTY_LEDGER: Record<FinancialLedgerKind, string> = {
   delivered: 'No invoices contributed to this card this month.',
   collected: 'No invoices contributed to this card this month.',
   'billing-queue': 'No invoices in the billing queue.',
+  'upcoming-invoiced': 'No invoices with a later service date this month.',
 }
 
 function parsePage(raw: string | null): number {
@@ -334,7 +338,9 @@ function ledgerColumns(
       accessorFn: (row) => row.issuedAt ?? '',
       header: ({ column }) => <DataTableColumnHeader column={column} title="Service date" />,
       cell: ({ row }) => (
-        <span className="whitespace-nowrap text-xs">{formatDate(row.original.issuedAt)}</span>
+        <span className="whitespace-nowrap text-xs">
+          {formatDate(ledgerServiceDate(row.original.issuedAt) || null)}
+        </span>
       ),
       meta: { label: 'Service date' },
     },

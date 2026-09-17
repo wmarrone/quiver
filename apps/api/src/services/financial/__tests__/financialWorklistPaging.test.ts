@@ -2,27 +2,17 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { currentMonthWindow } from '../locationMonthWindow'
 import { listUndeliveredDevicesWorklist, type FinancialWorklistPage } from '../financialWorklists'
-import type { FinancialCatalog } from '../financialCatalog'
+import { buildFinancialLocationMeta, type FinancialCatalog } from '../financialCatalog'
 
 const asOf = new Date('2026-09-15T17:00:00.000Z')
 const chicago = currentMonthWindow(asOf, 'America/Chicago')
+const main = buildFinancialLocationMeta(11, 'main', 'Main', false, 10, null, 'America/Chicago', asOf)
 
 const catalog: FinancialCatalog = {
   orgIds: [10],
   locationIds: [11],
-  locations: [
-    {
-      id: 11,
-      slug: 'main',
-      name: 'Main',
-      unattributed: false,
-      orgId: 10,
-      operatingUnitId: null,
-      timeZone: 'America/Chicago',
-      window: { ...chicago, locationId: 11 },
-    },
-  ],
-  windowById: new Map([[11, { ...chicago, locationId: 11 }]]),
+  locations: [main],
+  windowById: new Map([[11, main.window]]),
   union: { startInclusive: chicago.startInclusive, endExclusive: chicago.endExclusive },
 }
 

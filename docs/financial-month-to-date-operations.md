@@ -6,7 +6,7 @@ Audience: practice managers, finance, and platform operators who use the dashboa
 
 ## What the three headline numbers mean
 
-**Invoiced** is what was billed this month, using Suno’s service date on the invoice. **Delivered** is what was actually given to the patient this month — a hearing aid or accessory with a delivery stamp, or a completed appointment on the day it was scheduled. **Collected** is cash in (payments minus refunds) on the day the payment posted.
+**Invoiced** is what was billed this month through today, using Suno’s service date on the invoice (the calendar day Suno stored, not the Chicago clock of midnight UTC). **Delivered** is what was actually given to the patient this month through today — a hearing aid or accessory with a delivery stamp on that same calendar day, or a completed appointment on the clinic’s scheduled day. **Collected** is cash in (payments minus refunds) on the payment calendar day through today. Each clinic’s time zone chooses which month and what “today” is.
 
 Those three cards will not match, and that is not a sync error. A pair of aids invoiced in August and delivered in September shows up as August invoiced dollars and September delivered revenue. Completed sales that insurance has not paid yet sit in invoiced vs collected, not in the billing queue.
 
@@ -14,7 +14,9 @@ Each card has a help control that opens a short description of what that number 
 
 When you can see patient data, a **View invoices** link on each card opens a ledger of the invoices (or unattributed payments) that fed that card this month. Rows per page includes **All**, which loads every invoice that fed that card this month (or every billing-queue invoice) in one page. **Download CSV** saves that full list, not just the page you are looking at. The Invoice column is the Suno invoice number (or payment number when there is no invoice) — never an internal slug. Service date is the invoice’s Suno service date, even on the delivered and collected lists. Expanding Lines shows each line’s description and amount. The dollar on each row is only this month’s contribution to that card, not the invoice’s lifetime balance. Extra columns show this month’s payments and adjustments on the same invoice. Sessions that cannot see PHI keep the money cards and charts and do not get the link.
 
-The same **View invoices** link sits under **Billing queue**. That list is every sale still ready to bill or in billing — not this month’s invoiced card, and not unpaid completed sales. The dollar on each row is the invoice’s line total, matching the Amount column on the queue table.
+The same **View invoices** link sits under **Upcoming invoiced** and **Billing queue**. Upcoming invoiced is later-this-month billed sales after today — not the Invoiced card. Billing queue is every sale still ready to bill or in billing — not this month’s invoiced card, and not unpaid completed sales. The dollar on each upcoming or queue row is the invoice’s line total. Those two lists can overlap each other and can overlap remaining opportunity visits; they are not three slices of the same dollars.
+
+Later-this-month deliveries, payments, and adjustments drop off the cards and are **not** listed on Forecast. Only later invoices move there.
 
 **Net delivered** on the location table is this month’s delivered plus this month’s adjustments — not write-offs on these deliveries. A September write-off can sit on an August delivery; the two buckets are independent.
 
@@ -30,7 +32,7 @@ On the portfolio dashboard, the filter icon on the right of a practice name open
 
 ## Why this page does not match the VCP Planner
 
-The Value Creation Plan looks at finished months in UTC from a nightly snapshot. This page looks at the month you are still in, in each clinic’s time zone, from live billing rows. Diffing the two to the cent will always fail. Use each page for what it measures.
+The Value Creation Plan looks at finished months in UTC from a nightly snapshot. This page looks at the month you are still in, through today, from live billing rows. Clinic time zones choose the month and “today”; Suno service, payment, adjustment, and delivery stamps use that calendar day. Diffing the two to the cent will always fail. Use each page for what it measures.
 
 Reporting hours on a clinic are VCP capacity. They do not start or end this month’s dollars.
 
@@ -45,6 +47,8 @@ The timestamp under the title is when billing last landed. Prefer the nightly sa
 ## Forecast
 
 **Remaining opportunity visits** are still-upcoming visits this month that Suno marked as an opportunity, plus remaining visits whose appointment type is mapped in Quiver as Testing or Test and Fit. A “not opportunity” mark in Suno is ignored when the type is one of those two. Canceled and rescheduled visits are omitted; draft stays in. The Forecast card counts them by clinic. When you can see patient data, **View appointments** opens the visit list. Sessions that cannot see PHI keep the clinic counts and do not get the link.
+
+**Upcoming invoiced** is billed sales whose service date is still this month, after today. When you can see patient data, **View invoices** opens that list. It can overlap the billing queue and remaining opportunity visits. Later deliveries, payments, and adjustments are not forecasted.
 
 **Billing queue** is sales still sitting in Suno as ready to bill or in billing. It is not “unpaid.” A finished sale with an insurance balance belongs in collected vs invoiced. When you can see patient data, **View invoices** opens that queue as a ledger. Sessions that cannot see PHI keep the clinic counts and amounts and do not get the link.
 
