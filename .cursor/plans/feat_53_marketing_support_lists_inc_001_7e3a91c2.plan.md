@@ -1,31 +1,43 @@
 ---
 name: FEAT-53 Increment-001 Marketing Support Lists
-overview: "Plan-only. Increment-001 builds config-driven marketing support lists (cohorts) for lists A (45-day post-fit) and B (completed appointment review): structured criteria, live match preview, shared column/token model, CSV download, and partner webhook. Flag marketing.support_lists default off. Apps api + web only. OTP and auto-watch stay later. No application code in this PR — waiting for Blackhat and Crazy Uncle Bob plan review."
+overview: "Plan-only. Increment-001 builds config-driven marketing support lists (cohorts) for lists A (45-day post-fit) and B (completed appointment review): structured criteria, live match preview, shared column/token model, CSV download, and partner webhook. Flag marketing.support_lists default off. Apps api + web only. OTP and auto-watch stay later. Bob B1–B7 folded 2026-09-18. No application code in this PR — waiting for Blackhat review and Bob re-ack."
 todos:
   - id: slice-0-flag
     content: "Catalog key marketing.support_lists (PHI, default off), nav section, deny-when-absent grants, empty API/UI mounts so flag-off means no UI / no export / no outbound POST. Docs stubs + persona planned row. No CDR field invention."
     status: pending
   - id: slice-1-matcher
-    content: "Closed criteria JSON + Zod in @quiver/types; matcher service over harvested CDR only (visits, devices, line items, DOB). Evaluation clock injected. Constrained fit-signal OR for List A. Stream dedupe as list flag. Unit tests for A/B fixtures. No HTTP writes."
+    content: "Closed criteria JSON + Zod in @quiver/types. Split: loadCandidateGraphs (DB) vs pure evaluateMatch(graph, criteria, evaluationAt). Slice-1 unit tests call evaluateMatch only — no DB. Zod rejects unknown predicate/event; exhaustive switch default fails (R3.6). Constrained fit-signal OR for List A. Stream dedupe as list flag."
     status: pending
   - id: slice-2-preview-crud
-    content: "List/run/membership tables + CRUD. Live match preview (count + sample) is read-only and does not write hits. requireFeature + requirePhiAccess. Audit define/preview. Org scope via effectiveOrgId only."
+    content: "List/run/membership tables + CRUD. Membership unique on (list_id, patient_id, trigger_key). Live match preview (count + sample) is read-only and does not write hits. Preview and run both call evaluateMatch. requireFeature + requirePhiAccess. Audit define/preview. Org scope via effectiveOrgId only."
     status: pending
   - id: slice-3-run-csv
-    content: "Run now upserts hits (stream dedupe). Membership ledger + manual activate. Server-built CSV from selected columns only. Audit run/download/activate. No webhook yet."
+    content: "Run now upserts hits (stream dedupe). Membership ledger + manual activate. Column picker API + server-built CSV from selected columns. Audit run/download/activate. Ships even if slice 4 is held. No webhook send."
     status: pending
   - id: slice-4-webhook
-    content: "Allowlisted destination + template tokens from the same column picker. Hydrate + send (default one POST per match). Activate only on success. HMAC/auth/retries per Blackhat. Isolated slice so egress can be held."
+    content: "Allowlisted destination + template tokens from the same column picker. Hydrate + send (default one POST per match). Activate only on success. HMAC/auth/retries per Blackhat. Isolated slice — may be held; then slice 5 ships without send/destination UI."
     status: pending
   - id: slice-5-web
-    content: "apps/web only — index + editor tabs (Basics, Criteria+preview, Columns & delivery, Membership, Runs). RequireFeatureLayout + RequirePhiAccess. api-client methods the UI imports. Loading/empty/error. Portfolio practice gate if Mark locks network use."
+    content: "apps/web only — index + editor tabs. If slice 4 is held: no send/destination/template UI; column picker + CSV still ship. RequireFeatureLayout + RequirePhiAccess. api-client methods the UI imports. Loading/empty/error. Marketing query keys cleared via existing resetAllQueries on org switch/logout — do not hand-roll a third reset."
     status: pending
 isProject: false
 ---
 
 # FEAT-53 Increment-001 — implementation plan (plan-only)
 
-**This PR is plan-only.** No application feature code, no production-enable migration, no unflag. Waiting for **Blackhat** (security) and **Crazy Uncle Bob** (craftsmanship) to review this plan before any of the slices above are built.
+**This PR is plan-only.** No application feature code, no production-enable migration, no unflag. **Crazy Uncle Bob** reviewed @ `6cb44826` as **changes-needed**. B1–B7 are folded below. Still waiting for **Blackhat** (security) review and **Bob re-ack** before any of the slices above are built.
+
+### Bob send-backs folded (2026-09-18)
+
+| ID | Ask | Where in this plan |
+| -- | --- | ------------------ |
+| **B1** | Split `loadCandidateGraphs` (DB) vs pure `evaluateMatch(graph, criteria, evaluationAt)`. Preview and run both call `evaluateMatch`. Slice-1 unit tests exercise `evaluateMatch` without DB. | §3.6, §5, §7.1, §13.1 |
+| **B2** | Promote “one matcher for preview and run” to a numbered invariant. | §10 invariant 16 |
+| **B3** | Slice-1 Done-when: Zod rejects unknown predicate/event; exhaustive switch default fails (R3.6). | §3.6 Done-when, §13.1 |
+| **B4** | Name MySQL uniqueness strategy for nullable triggering visit/device (`trigger_key`). Do not leave to implementer inventiveness. | §3.2 |
+| **B5** | If slice 4 is held: slice 5 ships **without** send/destination UI; CSV/columns still ship with slice 3. | §1, §7.3, §9 |
+| **B6** | “Five sequential PRs” → **six** (slices 0–5). | §1 |
+| **B7** | Web Done-when: marketing query keys cleared on org switch/logout via existing `resetAllQueries` — do not hand-roll a third reset. | §9, §13.7 |
 
 **Work item:** Marketing Automation Support Lists ([FEAT-53 Requirements](../../../quiver-pm/FEAT-53/FEAT-53%20Requirements.md), [Increment-001](../../../quiver-pm/FEAT-53/FEAT-53%20Increment-001.md)).
 **Apps:** `api` + `web`. Not `care`. Not `apex`.
@@ -53,18 +65,18 @@ There is **no** existing marketing-list, cohort-export, or staff-initiated outbo
 
 ## 1. Slice boundaries (Increment-001 only)
 
-Build as five sequential PRs after this plan is approved. Each slice must be shippable behind the flag. Do not start slice N+1 until N’s done bar items that it owns are true.
+Build as **six** sequential PRs after this plan is approved (slices **0–5**). Each slice must be shippable behind the flag. Do not start slice N+1 until N’s done bar items that it owns are true.
 
 | Slice | Ships | Must not |
 | ----- | ----- | -------- |
 | **0 — Flag + empty mounts** | Catalog key, PHI listing, nav section, grant posture (off), deny tests, persona **(planned)** row, architecture/operations stubs | Matcher, tables, UI screens, any PHI payload |
-| **1 — Criteria + matcher** | Closed JSON vocabulary + Zod; matcher over harvested CDR; A/B fixture tests; evaluation clock injected | HTTP write, CSV, webhook, invented columns |
-| **2 — CRUD + live preview** | List entity CRUD; preview count + sample; audit define/preview; `requireFeature` + `requirePhiAccess` | Membership writes, CSV, webhook |
-| **3 — Run + ledger + CSV** | Run confirm → upsert hits; membership + manual activate; server CSV; audit run/download/activate | Outbound HTTP |
+| **1 — Criteria + matcher** | Closed JSON + Zod; `loadCandidateGraphs` vs pure `evaluateMatch`; A/B fixtures on `evaluateMatch` **without DB**; Zod unknown-reject; exhaustive switch default fails | HTTP write, CSV, webhook, invented columns, DB-backed slice-1 unit tests |
+| **2 — CRUD + live preview** | List entity CRUD; `trigger_key` unique; preview count + sample via `evaluateMatch`; audit define/preview; `requireFeature` + `requirePhiAccess` | Membership writes, CSV, webhook |
+| **3 — Run + ledger + CSV** | Run confirm → upsert hits; membership + manual activate; **column picker API + server CSV**; audit run/download/activate | Outbound HTTP; webhook destination CRUD |
 | **4 — Webhook** | Destination allowlist, template hydrate, send, activate-on-success, payload preview; ADR for egress | OTP, retries-as-a-queue, auto-watch |
-| **5 — Web** | `/marketing/lists` (or the path Mark locks) in `apps/web` only; api-client methods the UI imports; loading/empty/error | Care/Apex; OTP UI; watch toggles that enqueue work |
+| **5 — Web** | `/marketing/lists` in `apps/web` only; api-client methods the UI imports; loading/empty/error; column picker + CSV UI from slice 3 | Care/Apex; OTP UI; watch toggles; **if slice 4 is held: no send, destination, or template UI** |
 
-**Slice 4 is isolated on purpose.** Blackhat can accept 0–3 + 5 and hold egress.
+**Slice 4 is isolated on purpose.** Blackhat can accept slices 0–3 and 5 and hold egress. If 4 is held, slice 5 still ships the list editor, preview, column picker, run, membership, and CSV download — it does **not** mount send/destination/template controls or import webhook client methods.
 
 **Later increments (do not build):** OTP web CSV; cron / appointment listeners; OR-group UI; private-pay / warranty filters.
 
@@ -125,8 +137,8 @@ All new tables are org-scoped, soft-deletable (`deactivated_at`), slug-addressed
 | `stream_dedupe` | Boolean. Default **on** for review/experience-style lists (List B). |
 | `criteria_json` | Closed predicate document (Zod). Not SQL. |
 | `column_selection_json` | Ordered allowlist keys. Drives CSV headers **and** webhook tokens. |
-| `webhook_destination_slug` | Nullable FK to allowlisted destination. |
-| `webhook_template` | Text/JSON body with `{{token}}` placeholders from the column picker only. |
+| `webhook_destination_slug` | Nullable FK. **Slice 4 column** — omit from the slice-2 migration if 4 may be held. |
+| `webhook_template` | Text/JSON body with `{{token}}` placeholders from the column picker only. **Slice 4 column.** |
 | `plain_english_cache` | Optional derived summary string; recompute on save. |
 | `deactivated_at`, timestamps, `created_by_user_id` | Soft-delete. |
 
@@ -138,6 +150,7 @@ All new tables are org-scoped, soft-deletable (`deactivated_at`), slug-addressed
 | `patient_id` | Internal FK; API exposes `patient.slug`. |
 | `triggering_visit_id` | Nullable FK to `cdr_visit` when the qualifier is an appointment. |
 | `triggering_device_id` | Nullable; only when the qualifier is an HA-fit device row (List A device arm). |
+| `trigger_key` | **NOT NULL** `varchar(40)`. Write-time value, not a MySQL generated column. See uniqueness below. |
 | `hit_at` | Became eligible at this run. |
 | `activated_at` | Handoff happened. **Hit ≠ activated.** |
 | `activation_channel` | Closed: `csv_manual` \| `webhook` \| `manual`. No `otp` until 002. |
@@ -145,11 +158,16 @@ All new tables are org-scoped, soft-deletable (`deactivated_at`), slug-addressed
 | `last_run_id` | |
 | `deactivated_at` | Soft-delete only. |
 
-**Uniqueness**
+**Uniqueness (locked — B4; do not invent a second scheme)**
 
-- Always unique `(list_id, patient_id, triggering_visit_id, triggering_device_id)` among live rows (use a sentinel / generated key if MySQL unique-null is painful — record the choice at implement time).
-- When `stream_dedupe` is on: at most one live membership per `(list_id, patient_id)`. Matcher skips if any live hit/activated row exists for that pair.
-- Re-run **upserts hits**; never nulls `activated_at`.
+MySQL `UNIQUE (a, b, nullable_c, nullable_d)` treats each `NULL` as distinct, so a unique on the two triggering FKs would allow duplicate “no visit / no device” rows. Do **not** use a partial unique index (MySQL has none) and do **not** store `0` in the FK columns (breaks `RESTRICT` / real FKs).
+
+Lock:
+
+- Exactly one triggering arm per row: visit **or** device, never both, never neither. Matcher prefer-visit rule means a dual match writes `triggering_visit_id` only (`triggering_device_id` stays null). Insert with both-null or both-set is a 422 (matcher bug, not a third arm).
+- `trigger_key` is `visit:{id}` or `device:{id}` (decimal id, no spaces). Service sets it in the same write as the FKs.
+- Unique index: `UNIQUE KEY UQ_mslm_list_patient_trigger (list_id, patient_id, trigger_key)` on **all** rows, including soft-deleted. Re-run **upserts** the existing row (refresh `hit_at` / `last_run_id`; never null `activated_at`). A deactivated membership still occupies the slot so a later run cannot insert a twin.
+- Stream dedupe (application, not this unique key): when the list flag is on, skip if any live (`deactivated_at IS NULL`) membership exists for `(list_id, patient_id)` regardless of `trigger_key`.
 
 ### 3.3 `marketing_support_list_run`
 
@@ -192,11 +210,41 @@ type EventKey = 'fitting_completed' | 'haf_completed' | 'ha_fit' | 'appointment_
 
 `haf_completed` stays in the type union so List A’s vocabulary matches the spec, but the matcher **must not** treat clinic type **name** substring `"HAF"` as a lock. Until D2 is decided it either aliases `fitting_completed` (documented) or is rejected as `not_implemented` (loud — R0.4). Do not silently match on display name.
 
+### 3.6 Matcher split (B1)
+
+Two functions, two layers. Do not put TypeORM on `evaluateMatch`. Do not put predicate logic in the controller or in a second “run-only” copy.
+
+```ts
+// apps/api — shape, not shipped code
+loadCandidateGraphs(orgId, criteria, evaluationAt): Promise<CandidateGraph[]>
+evaluateMatch(graph: CandidateGraph, criteria: CriteriaDocument, evaluationAt: Date): MatchResult
+```
+
+| Function | May touch | Must not |
+| -------- | --------- | -------- |
+| `loadCandidateGraphs` | TypeORM / repositories (`orgId` required). Loads org-scoped patient + visits + devices + live memberships (for stream-dedupe input on the graph). May apply cheap structural filters (active org, not deactivated). | Apply business predicates (delay, age, not-returned, type include/exclude). Those live only in `evaluateMatch`. |
+| `evaluateMatch` | The in-memory `CandidateGraph` + criteria + `evaluationAt`. Pure: no `DataSource`, no `getRepository`, no clock `new Date()`. | I/O. If it needs a fact, `loadCandidateGraphs` forgot to put it on the graph. |
+
+**Callers**
+
+- Preview: `graphs = loadCandidateGraphs(...)` then `results = graphs.map(g => evaluateMatch(g, criteria, evaluationAt))` → count + sample. No membership writes.
+- Run: same pair, same `evaluationAt`, then upsert hits from `results` that match.
+
+Count is `results.filter(r => r.matched).length`. Do not add a third SQL `COUNT(*)` that re-implements predicates (that is how preview and run diverge).
+
+`CandidateGraph` is a plain type in the API layer (or `@quiver/types` if the fixture shape is shared with tests). Slice-1 fixtures construct it inline.
+
+**Slice-1 Done-when (B1 + B3)**
+
+1. Zod schema rejects unknown `type`, unknown `event`, unknown column key, and extra keys (`strict` / discriminated union). Test: `{ type: 'sql', sql: '…' }` and `{ type: 'event_delay', event: 'yesterday' }` fail parse.
+2. `evaluateMatch` switches on `predicate.type` (and `event` where needed) with a `default` that `throws` on `never` / unexpected discriminant (R3.6). A test that widens the union without a case fails at compile or at that default — not by matching everyone.
+3. A/B rule tests in §13.1 call **`evaluateMatch` only**. They do not create a `DataSource`, mock TypeORM, or import `loadCandidateGraphs`. `loadCandidateGraphs` is tested in slice 2+ (org scope, over-fetch, no predicate leakage).
+
 ---
 
 ## 4. Criteria → harvested fields (lists A and B)
 
-Evaluation clock `T` is injected (`evaluationAt`). Preview and Run pass the same clock helper. Relative delay: precursor event time `E` qualifies iff `E + delayDays <= T` (civil-date vs instant is D7).
+Evaluation clock `T` is injected (`evaluationAt`) into **`evaluateMatch`**. Preview and run pass the same clock (invariant 16). Relative delay: precursor event time `E` qualifies iff `E + delayDays <= T` (civil-date vs instant is D7).
 
 ### List A — 45-day post-fit
 
@@ -228,7 +276,7 @@ Plain-English summary is derived from the document (required on the editor). Exa
 - Endpoint: `POST /api/marketing/support-lists/preview` (unsaved draft) and `POST /api/marketing/support-lists/:slug/preview` (saved). Body = current criteria + stream-dedupe flag. **No membership writes. No run row.**
 - Response: `{ count, sample[], evaluationAt, stale? }` — sample is a small bounded page (default 10, max 25) of patient identity + triggering appointment/device summary. Same PHI redaction rules as Clinical Review list items.
 - Debounce is a **UI** concern (300–500 ms) plus a manual Refresh. Server is stateless per request.
-- Cost (R0): one QueryBuilder path shared by preview count, preview sample, and run candidate select (R3.5). Cap preview with a hard timeout / max-scan; if exceeded return `countStatus: 'partial'` **loudly** — do not invent a quiet wrong count (R0.4).
+- Cost (R0): one `loadCandidateGraphs` for the candidate set; **every** include/exclude decision is `evaluateMatch` (invariant 16). Cap load with a hard timeout / max-scan; if exceeded return `countStatus: 'partial'` **loudly** — do not invent a quiet wrong count (R0.4). Do not add a parallel SQL count that re-encodes criteria.
 - Indexes to add only after EXPLAIN on synthetic fixtures: likely `(org_id, status, ended_at)` / `(org_id, patient_id, scheduled_at)` on `cdr_visit`. Do not add unused indexes.
 
 ---
@@ -260,11 +308,11 @@ Template hydrate is a dumb replace with JSON-string escaping when the template i
 
 ### 7.1 Run now
 
-1. Recompute preview with the same matcher + clock.
-2. Confirm in UI with count + sample.
+1. `loadCandidateGraphs` + `evaluateMatch` with the same `evaluationAt` as the confirm preview (invariant 16).
+2. Confirm in UI with count + sample from those results.
 3. Insert `run`; upsert membership hits for new qualifiers; skip stream-deduped patients.
-4. Optional: CSV download of **this run’s new hits** or of current membership (explicit query).
-5. Optional: webhook send for new (or selected) hits — slice 4.
+4. Optional: CSV download of **this run’s new hits** or of current membership (explicit query). Column picker + CSV **ship in this slice** even if slice 4 is held (B5).
+5. Optional: webhook send for new (or selected) hits — **slice 4 only**. Slice 3 does not call outbound HTTP.
 
 Draft lists preview only. Paused lists do not run.
 
@@ -276,6 +324,8 @@ Draft lists preview only. Paused lists do not run.
 - Audit `marketing_support_list.csv_download` with `listSlug`, `rowCount`, `columnKeys` — no cell values.
 
 ### 7.3 Webhook (slice 4)
+
+If this slice is **held**, do not merge destination CRUD, send, or hydrate-preview endpoints. Slice 3 CSV and slice 5 column/CSV UI still ship. List row may gain `webhook_*` columns in slice 4 (nullable unused until then) — do not require them for slice 2/3/5.
 
 - Default **one HTTPS POST per match** (D6). Batch array only if Mark locks it.
 - Hydrate template from that row’s selected columns.
@@ -322,19 +372,21 @@ Public handle is always `slug`.
 | GET | `/api/marketing/support-lists/:slug/memberships` | feature + PHI | `membership_list` |
 | GET | `/api/marketing/support-lists/:slug/membership.csv` | feature + PHI | `csv_download` |
 | POST | `/api/marketing/support-lists/:slug/memberships/:memberSlug/activate` | feature + PHI | `activate` |
-| POST | `/api/marketing/support-lists/:slug/webhook/send` | feature + PHI | `webhook_send` (attempted/succeeded counts) |
+| POST | `/api/marketing/support-lists/:slug/webhook/send` | feature + PHI | `webhook_send` (attempted/succeeded counts). **Slice 4 only** — omit from the router while 4 is held. |
 | GET | `/api/marketing/support-lists/:slug/runs` | feature + PHI | `run_list` |
-| Destination CRUD | `/api/marketing/support-list-destinations` | feature + PHI **or** `requireOperator` if destinations are platform-owned (D6) | `destination_*` |
+| Destination CRUD | `/api/marketing/support-list-destinations` | feature + PHI **or** `requireOperator` if destinations are platform-owned (D6) | `destination_*`. **Slice 4 only.** |
 
-Layering (R3): `marketingSupportListController` (parse + audit + map) → `marketingSupportListService` (rules, callable without HTTP) → repositories that **require** `orgId`. Matcher is a pure-ish service with `dataSource` + `evaluationAt`.
+Layering (R3): `marketingSupportListController` (parse + audit + map) → `marketingSupportListService` (preview/run orchestration, callable without HTTP) → `loadCandidateGraphs` (repository / `orgId` required) + **`evaluateMatch` (pure)** → repositories that **require** `orgId`. The controller does not import TypeORM (R3.2). `evaluateMatch` does not import TypeORM (B1).
 
-`packages/api-client`: `marketingSupportLists.ts` methods the UI imports; CSV via `fetchBinaryDownload`; responses through `parseResponse` (R4.9 — new module complies).
+`packages/api-client`: `marketingSupportLists.ts` methods the UI imports; CSV via `fetchBinaryDownload`; responses through `parseResponse` (R4.9 — new module complies). While slice 4 is held, the client module **does not export** send/destination methods (or exports them only after 4 merges). Slice 5 must not import webhook methods that do not exist.
 
-**Web (slice 5):** lists index (name, status, last run, member / hit / activated counts, delivery summary); editor tabs Basics · Criteria (+ preview) · Columns & delivery · Membership · Runs. Duplicate / pause. Run confirm reuses preview. Not `apps/care`. Not `apps/apex`.
+**Web (slice 5):** lists index (name, status, last run, member / hit / activated counts, delivery summary); editor tabs Basics · Criteria (+ preview) · Columns & delivery · Membership · Runs. Duplicate / pause. Run confirm reuses preview (`evaluateMatch` results). Not `apps/care`. Not `apps/apex`.
+
+**Slice 5 if slice 4 is held (B5):** Columns & delivery shows the column picker and CSV download only. No destination picker, no template editor, no “send webhook”, no hydrated-payload preview. Do not ship a disabled tease that still collects a URL.
+
+**Web Done-when (B7):** Marketing hooks use TanStack Query with org-scoped keys (same idea as [`apps/web/src/lib/financial/queryKeys.ts`](../../apps/web/src/lib/financial/queryKeys.ts)). Org switch and logout already call [`resetAllQueries`](../../apps/web/src/lib/resetAppState.ts) (`qc.cancelQueries()` + `qc.clear()`) from `useMyOrgs` and `ShellSelector`. **Reuse that.** Do not add `resetMarketingQueries`, a second QueryClient, or localStorage PHI. Test: seed a marketing query key, `await resetAllQueries(qc)`, key is gone — copy [`resetAppState.financial.test.ts`](../../apps/web/src/lib/resetAppState.financial.test.ts); keep the existing source assertion that switch/logout call `resetAllQueries`.
 
 Portfolio / network: patients live on **practices**. If Mark allows network hats (D4), reuse `ClinicalPracticeGate` / `isCustomerClinicalPath` — **add `/marketing` to that allowlist** or the gate will not send `X-Org-Context` and lists will be empty. Do not invent a second practice picker.
-
-Org switch / logout: existing `resetAllQueries` path; new query keys must be org-scoped.
 
 ---
 
@@ -355,6 +407,7 @@ Org switch / logout: existing `resetAllQueries` path; new query keys must be org
 13. **Guest / Care / Apex never see this.** Staff cookie, `/api` only.
 14. **No impersonation start from this path.**
 15. **Deactivated patients / discarded visits** are not members.
+16. **One matcher for preview and run (B2).** Preview and run both call `evaluateMatch` on graphs from `loadCandidateGraphs`. No second predicate implementation in SQL, in the controller, or in a “run-only” helper. Same `criteria` + same `evaluationAt` ⇒ same match set. A test that runs both paths on one fixture fails if the sets differ.
 
 ---
 
@@ -403,7 +456,14 @@ R10.1 / done-bar item 7: every slice ships a test that **fails if the change is 
 
 ### 13.1 Requirement tests (matcher — slice 1)
 
-Write fixtures as in-memory patient/visit/device graphs. Name tests after the **rule**:
+**Harness (B1):** every test in this subsection imports `evaluateMatch` and builds an in-memory `CandidateGraph`. No `DataSource`, no TypeORM mock, no `loadCandidateGraphs` import. Clock is the `evaluationAt` argument. No wall clock (R10.7).
+
+**Zod + switch (B3) — Done-when, must fail if missing:**
+
+- Parse rejects `{ type: 'sql', sql: 'select 1' }`, `{ type: 'event_delay', event: 'yesterday', delayDays: 5 }`, and unknown extra keys.
+- `evaluateMatch` exhaustive `switch` on `predicate.type`: add a fake discriminant in a test double or rely on `satisfies never` in `default`. Shipping a `default: return true` is a defect.
+
+**Rule-named cases** (same fixtures as before; they call `evaluateMatch` only):
 
 - List A: fitting completed 45 days ago, HA still not-returned, no upcoming visit → **one** match; triggering visit is the fitting.
 - List A: fitting yesterday → **no** match (delay).
@@ -412,10 +472,9 @@ Write fixtures as in-memory patient/visit/device graphs. Name tests after the **
 - List A: private-pay / warranty fields populated → **still matches** (dropped filters unused).
 - List B: completed consult 5+ days ago, age 18+ → match.
 - List B: age 17 → **no** match.
-- List B: stream dedupe on + existing hit → second completed HAF **no** match; other list still matches.
-- Preview vs run: same fixture + same `evaluationAt` → same count.
+- List B: stream dedupe on + existing hit on the graph → second completed HAF **no** match; other list still matches.
 
-Clock is injected. No wall clock (R10.7).
+**Invariant 16 (slice 2+, not slice 1):** one fixture + one `evaluationAt` through the preview service path and the run service path → identical match slugs. That test may use a fake `loadCandidateGraphs`. It must not re-code predicates in the fake.
 
 ### 13.2 Authz / PHI (slices 0, 2–4)
 
@@ -450,16 +509,23 @@ Mock `fetch` at the system boundary:
 
 With no grant: UI Access denied; every API 403; no destination POST.
 
-### 13.7 What we will not call verification
+### 13.7 Web query reset (slice 5 — B7)
+
+- Marketing list/preview/membership hooks live in TanStack Query with org-scoped keys.
+- A test modeled on [`resetAppState.financial.test.ts`](../../apps/web/src/lib/resetAppState.financial.test.ts) seeds a marketing key, calls `resetAllQueries`, and asserts the key is gone.
+- Source test (already exists) keeps asserting `useMyOrgs` and `ShellSelector` call `resetAllQueries`. Do **not** add `resetMarketingQueries`.
+- If slice 4 is held: grep the slice-5 UI for webhook/destination/send strings — those files must not exist or must not be imported.
+
+### 13.8 What we will not call verification
 
 - “I read the diff.”
 - Snapshot of the criteria JSON that mirrors the matcher.
 - A helper unit test that only checks function names.
 - A single screenshot of the editor.
 
-UI slice: exercise create → criteria → preview loading/empty/error → columns → run confirm → CSV download in the browser when tools exist; otherwise Playwright/component tests plus the route-guard source test. Say what could not be clicked.
+UI slice: exercise create → criteria → preview loading/empty/error → columns → run confirm → CSV download in the browser when tools exist; otherwise Playwright/component tests plus the route-guard source test. Say what could not be clicked. If slice 4 is held, that walk **stops at CSV** (no send).
 
-### 13.8 Docs
+### 13.9 Docs
 
 New `docs/marketing-support-lists-architecture.md` + operations page (no links to `AGENTS.md` or `planning/*`). Add to `OPERATOR_DOCS_MANIFEST`. `pnpm updocs`. Update `docs/features-roles-and-shells.md` and a **(planned)** row in `docs/persona-capabilities.md` until unflagged, then flip to Shipped. `AGENTS.md` pointer table: add a marketing row if the pages exist.
 
@@ -486,12 +552,15 @@ Identity: guard tree §6.1; audit §8; hard lines on `X-Org-Context`, PHI, guest
 
 **Crazy Uncle Bob**
 
-- Slice isolation (webhook held; matcher not in the controller).
-- Closed vocabulary vs a half-SQL JSON blob.
-- One matcher used by preview and run (no duplicated query).
-- R10 tests named after rules, not helpers.
-- No reuse of VCP cohort tables; no Care/Apex; no invented CDR columns.
-- Layering R3.2 / R3.4; query keys reset on org switch.
+B1–B7 from the `6cb44826` review are folded (table at the top). Please **re-ack**. Still look at:
+
+- Split is real: `evaluateMatch` has no DB; slice-1 tests prove it.
+- Invariant 16 is numbered and tested.
+- `trigger_key` is the uniqueness strategy — not “implementer chooses.”
+- Six PRs; held webhook does not leak send UI into slice 5.
+- Query reset reuses `resetAllQueries`, not a third helper.
+- Closed Zod vocabulary; R10 rule-named tests; no VCP cohort tables; no Care/Apex; no invented CDR columns (D2/D3 stay open).
+- SSRF/HMAC stay Blackhat’s lane.
 
 ---
 
@@ -500,9 +569,11 @@ Identity: guard tree §6.1; audit §8; hard lines on `X-Org-Context`, PHI, guest
 | Item | Status |
 | ---- | ------ |
 | Plan under `/.cursor/plans/` | This file |
-| PR against `master` | Opened with this commit only |
+| PR against `master` | #12 — Bob B1–B7 folded; still waiting Blackhat + Bob re-ack |
 | Application feature code | **None** |
 | Migrations / unflag | **None** |
 | Implementation slices | Listed above; not started |
+
+**Plan changelog (this revision):** B1 matcher split + slice-1 no-DB tests; B2 invariant 16; B3 Zod/exhaustive Done-when; B4 `trigger_key` uniqueness locked; B5 held-webhook UI rule; B6 six PRs; B7 `resetAllQueries` Done-when.
 
 After approval, implement from this plan and the FEAT-53 spec docs — not from `docs/dev/audit.md` or chat archaeology.
