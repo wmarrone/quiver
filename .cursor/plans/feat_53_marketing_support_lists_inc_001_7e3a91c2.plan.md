@@ -1,9 +1,9 @@
 ---
 name: FEAT-53 Increment-001 Marketing Support Lists
-overview: "Plan-only. Increment-001 builds config-driven marketing support lists (cohorts) for lists A (45-day post-fit) and B (completed appointment review): structured criteria, live match preview, shared column/token model, CSV download, and partner webhook. Flag marketing.support_lists default off. Apps api + web only. OTP and auto-watch stay later. Bob B1–B7 folded 2026-09-18. No application code in this PR — waiting for Blackhat review and Bob re-ack."
+overview: "Plan-only. Increment-001 builds config-driven marketing support lists (cohorts) for lists A (45-day post-fit) and B (completed appointment review): structured criteria, live match preview, shared column/token model, CSV download, and partner webhook. Flag marketing.support_lists default off. Apps api + web only. OTP and auto-watch stay later. Bob B1–B7 and Blackhat C1–C8 folded 2026-09-18. Slices 0–3+5 cleared for implement after this fold; slice 4 gated on D8 ADR + C1. No application code in this PR."
 todos:
   - id: slice-0-flag
-    content: "Catalog key marketing.support_lists (PHI, default off), nav section, deny-when-absent grants, empty API/UI mounts so flag-off means no UI / no export / no outbound POST. Docs stubs + persona planned row. No CDR field invention."
+    content: "Catalog key marketing.support_lists (PHI, default off), nav section, deny-when-absent grants, empty API/UI mounts so flag-off means no UI / no export / no outbound POST. No platform_admin auto-grant (C4) — pilots via Feature Access only. Docs stubs + persona planned row. No CDR field invention."
     status: pending
   - id: slice-1-matcher
     content: "Closed criteria JSON + Zod in @quiver/types. Split: loadCandidateGraphs (DB) vs pure evaluateMatch(graph, criteria, evaluationAt). Slice-1 unit tests call evaluateMatch only — no DB. Zod rejects unknown predicate/event; exhaustive switch default fails (R3.6). Constrained fit-signal OR for List A. Stream dedupe as list flag."
@@ -15,7 +15,7 @@ todos:
     content: "Run now upserts hits (stream dedupe). Membership ledger + manual activate. Column picker API + server-built CSV from selected columns. Audit run/download/activate. Ships even if slice 4 is held. No webhook send."
     status: pending
   - id: slice-4-webhook
-    content: "Allowlisted destination + template tokens from the same column picker. Hydrate + send (default one POST per match). Activate only on success. HMAC/auth/retries per Blackhat. Isolated slice — may be held; then slice 5 ships without send/destination UI."
+    content: "GATED: do not merge until D8 ADR is written and Blackhat re-acks it. Org-scoped destinations only (C5). HMAC/idempotency/zero-retry/SSRF per C3. Fail-closed on do_not_email/do_not_message when email/phone outbound (C1). Hydrated preview UI-only, never persisted (C8). If held: slice 5 ships without send/destination UI."
     status: pending
   - id: slice-5-web
     content: "apps/web only — index + editor tabs. If slice 4 is held: no send/destination/template UI; column picker + CSV still ship. RequireFeatureLayout + RequirePhiAccess. api-client methods the UI imports. Loading/empty/error. Marketing query keys cleared via existing resetAllQueries on org switch/logout — do not hand-roll a third reset."
@@ -25,7 +25,9 @@ isProject: false
 
 # FEAT-53 Increment-001 — implementation plan (plan-only)
 
-**This PR is plan-only.** No application feature code, no production-enable migration, no unflag. **Crazy Uncle Bob** reviewed @ `6cb44826` as **changes-needed**. B1–B7 are folded below. Still waiting for **Blackhat** (security) review and **Bob re-ack** before any of the slices above are built.
+**This PR is plan-only.** No application feature code, no production-enable migration, no unflag. **Crazy Uncle Bob** reviewed @ `6cb44826` as **changes-needed** — B1–B7 folded in `4d06388c`. **Blackhat** reviewed the same tip as **changes-needed** — C1–C8 folded in this revision.
+
+**Gate:** slices **0–3 + 5** are cleared for implement once C1–C8 are in this plan. **Slice 4 is gated** until a written D8 ADR exists (C3 locks) **and** C1 is in the plan (it is) **and** Blackhat re-acks that ADR when slice 4 is built. Bob re-ack of B1–B7 still welcome; it does not block 0–3+5.
 
 ### Bob send-backs folded (2026-09-18)
 
@@ -38,6 +40,19 @@ isProject: false
 | **B5** | If slice 4 is held: slice 5 ships **without** send/destination UI; CSV/columns still ship with slice 3. | §1, §7.3, §9 |
 | **B6** | “Five sequential PRs” → **six** (slices 0–5). | §1 |
 | **B7** | Web Done-when: marketing query keys cleared on org switch/logout via existing `resetAllQueries` — do not hand-roll a third reset. | §9, §13.7 |
+
+### Blackhat send-backs folded (2026-09-18)
+
+| ID | Ask | Where in this plan |
+| -- | --- | ------------------ |
+| **C1** | Webhook fail-closed on `do_not_email` / `do_not_message` when outbound columns/template include email or phone. CSV may show those flags without auto-filter. Silent partner POST despite suppressions is not OK. | §7.3, §10 invariant 17, §12 D1, §13.5 |
+| **C2** | Deny `ehr_id` and serials (and notes/raw) in Inc-001 allowlist. Minimal default: name / DOB / visit type+date / email / phone. Prefer `patient.slug`. Partner Suno id → Mark ask. | §6, §12 D5 |
+| **C3** | D8 locks (HMAC headers, zero retries, SSRF, immutable host, `Cache-Control: no-store`, parallelism ≤5). Write ADR before webhook merge. | §7.2, §7.3, §12 D8 |
+| **C4** | No `platform_admin` auto-grant. Pilots via Feature Access only. | §8, §12 D1 |
+| **C5** | Org-scoped destinations only. No platform-owned until Mark asks. | §3.4, §12 D6 |
+| **C6** | Do not add `/marketing` to `isCustomerClinicalPath` until Mark says networks may run lists. | §9, §12 D4 |
+| **C7** | No `secondary_phone` in allowlist unless Mark asks; full street out of the default. | §6, §12 D5 |
+| **C8** | Hydrated webhook preview is UI-only — never persist body to DB / logs / audit. | §7.3, §10 invariant 18, §13.5 |
 
 **Work item:** Marketing Automation Support Lists ([FEAT-53 Requirements](../../../quiver-pm/FEAT-53/FEAT-53%20Requirements.md), [Increment-001](../../../quiver-pm/FEAT-53/FEAT-53%20Increment-001.md)).
 **Apps:** `api` + `web`. Not `care`. Not `apex`.
@@ -73,10 +88,10 @@ Build as **six** sequential PRs after this plan is approved (slices **0–5**). 
 | **1 — Criteria + matcher** | Closed JSON + Zod; `loadCandidateGraphs` vs pure `evaluateMatch`; A/B fixtures on `evaluateMatch` **without DB**; Zod unknown-reject; exhaustive switch default fails | HTTP write, CSV, webhook, invented columns, DB-backed slice-1 unit tests |
 | **2 — CRUD + live preview** | List entity CRUD; `trigger_key` unique; preview count + sample via `evaluateMatch`; audit define/preview; `requireFeature` + `requirePhiAccess` | Membership writes, CSV, webhook |
 | **3 — Run + ledger + CSV** | Run confirm → upsert hits; membership + manual activate; **column picker API + server CSV**; audit run/download/activate | Outbound HTTP; webhook destination CRUD |
-| **4 — Webhook** | Destination allowlist, template hydrate, send, activate-on-success, payload preview; ADR for egress | OTP, retries-as-a-queue, auto-watch |
-| **5 — Web** | `/marketing/lists` in `apps/web` only; api-client methods the UI imports; loading/empty/error; column picker + CSV UI from slice 3 | Care/Apex; OTP UI; watch toggles; **if slice 4 is held: no send, destination, or template UI** |
+| **4 — Webhook** | Destination allowlist, template hydrate, send, activate-on-success, **UI-only** payload preview. **Gated** on written D8 ADR + Blackhat re-ack of that ADR | OTP, auto-retries, auto-watch, persisted hydrate bodies, platform-owned destinations |
+| **5 — Web** | `/marketing/lists` in `apps/web` only; api-client methods the UI imports; loading/empty/error; column picker + CSV UI from slice 3 | Care/Apex; OTP UI; watch toggles; **`isCustomerClinicalPath` change**; **if slice 4 is held: no send, destination, or template UI** |
 
-**Slice 4 is isolated on purpose.** Blackhat can accept slices 0–3 and 5 and hold egress. If 4 is held, slice 5 still ships the list editor, preview, column picker, run, membership, and CSV download — it does **not** mount send/destination/template controls or import webhook client methods.
+**Slice 4 is isolated and gated.** After this fold, Blackhat clears **0–3 + 5** for implement. Slice 4 does not start until the D8 ADR is written (C3 locks below) and does not merge until Blackhat re-acks that ADR. If 4 is held, slice 5 still ships the list editor, preview, column picker, run, membership, and CSV download — it does **not** mount send/destination/template controls or import webhook client methods.
 
 **Later increments (do not build):** OTP web CSV; cron / appointment listeners; OR-group UI; private-pay / warranty filters.
 
@@ -88,9 +103,9 @@ Build as **six** sequential PRs after this plan is approved (slices **0–5**). 
 
 ### 2.1 Patient (`cdr_patient`)
 
-Usable for criteria or columns: `slug`, name parts, `date_of_birth`, `email`, `phone` / `secondary_phone` + types, address parts, `preferred_clinic_ehr_id`, `preferred_provider_ehr_id`, `preferred_communication_method`, `do_not_email`, `do_not_message`, referral display names, `crm_segment`, `ehr_id`, `deactivated_at`.
+Usable for criteria or columns: `slug`, name parts, `date_of_birth`, `email`, `phone` (not `secondary_phone` — C7), city / state / postal (not street lines in the default — C7), `preferred_communication_method`, `do_not_email`, `do_not_message`, referral display names, `crm_segment`, `deactivated_at`.
 
-`crm_segment` is a **lifecycle** code (`prospect` / `not_converted` / `ha_user` / `end_of_warranty`) — not a marketing opt-in. `do_not_email` / `do_not_message` are harvested vendor flags; whether they gate hit vs activate is **open** (ledger D1).
+`crm_segment` is a **lifecycle** code (`prospect` / `not_converted` / `ha_user` / `end_of_warranty`) — not a marketing opt-in. `do_not_email` / `do_not_message` are harvested vendor flags. **C1 lock:** they do **not** auto-filter hits or CSV; they **do** fail-close webhook send when email/phone is outbound (invariant 17). `ehr_id` is harvested but **denied** on the Inc-001 allowlist (C2).
 
 ### 2.2 Visit (`cdr_visit`) + type (`cdr_appointment_type`)
 
@@ -175,9 +190,9 @@ Lock:
 
 ### 3.4 Destination (webhook allowlist)
 
-`marketing_support_list_destination`: `slug`, `org_id` or platform-owned (D6), `label`, `https_url`, `hmac_secret_ciphertext` (`EncryptedFieldService`, purpose `marketing_support_list.webhook_hmac`, subject = destination slug), `deactivated_at`.
+`marketing_support_list_destination`: `slug`, **`org_id` required** (C5 — org-scoped only in Inc-001; no platform-owned row until Mark asks), `label`, `https_url`, `host` (immutable after create — C3), `hmac_secret_ciphertext` (`EncryptedFieldService`, purpose `marketing_support_list.webhook_hmac`, subject = destination slug), `deactivated_at`.
 
-URL is not free-form at send time. Operator picks a destination row. Creating a destination is a separate audited write. **HTTPS only**; reject private/link-local/metadata hosts in the service (Blackhat D8).
+URL is not free-form at send time. Operator picks a destination row owned by `effectiveOrgId`. Creating a destination is a separate audited write. SSRF checks run at **create, update, and send** (C3 / §7.3).
 
 Do not store partner secrets in `platform_setting` (plaintext). Do not use the central CMK or Secrets Manager per destination (ADR-0005).
 
@@ -285,15 +300,15 @@ Plain-English summary is derived from the document (required on the editor). Exa
 
 Closed allowlist in `@quiver/types` (`MARKETING_SUPPORT_LIST_COLUMNS`). Each entry: `key`, `token` (e.g. `patient.first_name`), `header`, `source` (`patient` \| `visit` \| `device` \| `location` \| `provider`), `phiClass`.
 
-**Proposed v1 allowlist (subset of harvested fields — Mark + Blackhat cut, D5):**
+**Inc-001 allowlist (locked — C2 / C7; not “Mark + Blackhat later”):**
 
-- Patient: `slug`, `given_name`, `family_name`, `preferred_name`, `display_full_name`, `date_of_birth`, `email`, `phone`, `city`, `state`, `postal_code`, `do_not_email`, `do_not_message`, `ehr_id` (include `ehr_id` only if Blackhat allows).
+- Patient: `slug` (correlation handle — prefer this over any vendor id), `given_name`, `family_name`, `preferred_name`, `display_full_name`, `date_of_birth`, `email`, `phone`, `do_not_email`, `do_not_message`. Optional (not in the default): `city`, `state`, `postal_code`.
 - Triggering appointment: `visit.slug`, `status`, `scheduled_at`, `ended_at`, `type_name`, `quiver_type_key`, `location_name`, `provider_name`.
-- Triggering device (when present): `device.type_code`, `observed_at` — **not** serial by default (D5).
+- Triggering device (when present): `device.type_code`, `observed_at` only.
 
-**Forbidden unless Blackhat explicitly allows:** visit `notes` / `outcome_notes` / `patient_feedback_text`, raw payloads, policy member ids, SSN (none exists), serial numbers, measure blobs.
+**Denied in Inc-001 (do not add to the type union):** `ehr_id`, any serial, visit `notes` / `outcome_notes` / `patient_feedback_text`, raw payloads, policy member ids, SSN (none exists), measure blobs, `secondary_phone`, `address_line1` / `address_line2`. Partner needs a Suno id → **Mark ask**, not a silent allowlist add. Correlation is `patient.slug`.
 
-Default column **sets** for A vs B are **open** (D5). Implementer ships the allowlist and an empty-or-minimal default (name + DOB + triggering type/date). Do not invent a “full dump” default.
+**Minimal default (locked — C2):** name (`given_name` + `family_name` or `display_full_name`), `date_of_birth`, visit type + date, `email`, `phone`. Do **not** default street, `ehr_id`, serial, or `secondary_phone`. Do not invent a “full dump” default. List A vs B may share this one default until Mark asks for two sets.
 
 Same selection:
 
@@ -319,22 +334,32 @@ Draft lists preview only. Paused lists do not run.
 ### 7.2 CSV
 
 - `GET /api/marketing/support-lists/:slug/membership.csv?runSlug=` (or POST if we need a body — prefer GET with query).
-- Server builds CSV from selected columns only. `Content-Type: text/csv`, `Content-Disposition: attachment`.
+- Server builds CSV from selected columns only. `Content-Type: text/csv`, `Content-Disposition: attachment`, **`Cache-Control: no-store`** (C3).
 - Client uses `fetchBinaryDownload`. The SPA must not concatenate preview rows into a file and call that a download.
 - Audit `marketing_support_list.csv_download` with `listSlug`, `rowCount`, `columnKeys` — no cell values.
+- CSV **may** include `do_not_email` / `do_not_message` as columns. CSV does **not** auto-drop rows for those flags (C1). Webhook send is the fail-closed surface.
 
-### 7.3 Webhook (slice 4)
+### 7.3 Webhook (slice 4 — gated)
 
-If this slice is **held**, do not merge destination CRUD, send, or hydrate-preview endpoints. Slice 3 CSV and slice 5 column/CSV UI still ship. List row may gain `webhook_*` columns in slice 4 (nullable unused until then) — do not require them for slice 2/3/5.
+If this slice is **held**, do not merge destination CRUD, send, or hydrate-preview endpoints. Slice 3 CSV and slice 5 column/CSV UI still ship. List row may gain `webhook_*` columns in slice 4 — do not require them for slice 2/3/5.
 
-- Default **one HTTPS POST per match** (D6). Batch array only if Mark locks it.
-- Hydrate template from that row’s selected columns.
-- Config payload preview: pick one **preview** sample row → show hydrated body (PHI UI, not written).
-- Success (2xx): set `activated_at`, `activation_channel = webhook`. Non-2xx: no activate; store run error counts.
-- Auth: HMAC header from `hmac_secret_ciphertext` (Blackhat names the header and canonical string). No secret in logs or audit `details`.
-- Retries: **bounded in-process** (R0 / R7.3) — e.g. 0 or 1 retry, then surface failure. Do not add SQS for Increment-001. Record the tradeoff (R0.5) in the webhook ADR.
-- SSRF: HTTPS, allowlisted host, deny RFC1918 / link-local / `169.254.169.254` / DNS rebinding (resolve and pin, or deny IP literals that are private).
-- This is the **first** staff-initiated PHI HTTP egress in the API. It needs an ADR (next unused number at write time; do not reuse 0010 if VCP takes it).
+**Do not start slice 4 until the D8 ADR is written. Do not merge slice 4 until Blackhat re-acks that ADR.** The ADR restates the locks below (C3). Next unused ADR number at write time; do not reuse 0010 if VCP takes it.
+
+- Default **one HTTPS POST per match** (D6). Batch array only if Mark locks it later.
+- Destinations are **org-scoped** (`org_id` = `effectiveOrgId`) (C5). Host is **immutable after create**; path/query may be updated only if SSRF re-runs and the host is unchanged (C3).
+- Hydrate template from that row’s selected columns. Unknown token → 400.
+- **C1 fail-closed (not optional):** before each POST, if the selected columns **or** the template tokens include `email` and `do_not_email` is true → **do not POST**, do not set `activated_at`, count as `suppressed`. Same for `phone` / `do_not_message`. A silent partner POST despite those flags is a defect. Hits and CSV are unchanged (operators can still see the flags as columns).
+- **C8:** Config payload preview is **UI-only**. Pick one preview sample → hydrate in memory → return to the editor. Never write the body to DB, logs, or audit `details`. Audit `webhook_preview` may record `listSlug` + `tokenKeys` only.
+- Success (2xx): set `activated_at`, `activation_channel = webhook`. Timeout or non-2xx: `activated_at` stays null; operator **re-sends** (no automatic retry).
+- **C3 HMAC (locked):**
+  - `X-Quiver-Timestamp` = unix seconds (or RFC3339 — pick one in the ADR and pin it).
+  - `X-Quiver-Signature: v1=<hmac_sha256(secret, timestamp + "." + rawBody)>`.
+  - Partner (and our verify tests) reject skew **> 300 seconds**.
+  - `Idempotency-Key` = membership `slug`.
+- **C3 retries:** **zero** automatic retries. No SQS. Record “operator re-send” as the R0.5 tradeoff in the ADR.
+- **C3 SSRF** at destination **create, update, and send**: HTTPS only; **no IP literals**; resolve DNS then deny private / link-local / ULA / metadata (`169.254.169.254`, IPv6 equivalents); **no redirects**, or same-host-only redirects after the same deny list. Re-resolve at send so a DNS change cannot bypass create-time checks.
+- **C3 parallelism:** cap concurrent outbound POSTs at **≤ 5** per send action. Track in-flight (R7.3); no bare `void fetch`.
+- Ciphertext / HMAC secret never in DTOs, logs, or audit.
 
 ### 7.4 Manual activate
 
@@ -349,7 +374,7 @@ If this slice is **held**, do not merge destination CRUD, send, or hydrate-previ
 | Catalog | Add to `FEATURE_KEYS`, `FEATURES`, a new `FEATURE_SETS` entry `marketing`, `NavSectionKey` `marketing` under **operational** (business family — a marketing tool that reads PHI, not clinical tooling). Label: “Marketing support lists”. |
 | PHI | Add to `PHI_FEATURE_KEYS`. `isPhiFeatureKey` then hides nav when `canAccessPhi=false`. |
 | Defaults | `defaultFeatureEnabled` stays `false` (fall-through). **No** `feature_default` enabled=1. **No** customer `org_feature_grant` backfill. New orgs stay off. |
-| Platform admin | **Open (D1).** Either skip backfill (nobody has the key until Feature Access) or insert Platform `platform_admin` enabled=1 so operators can grant pilots. Do not grant all existing orgs. |
+| Platform admin | **C4 lock: no auto-grant.** Do **not** backfill `org_feature_grant` enabled=1 for this key on any org, including Platform. Carve `marketing.support_lists` out of `buildPlatformAdminGrantRows` / `platformAdminAllFeatures` so a new Platform org does not inherit it. Pilots are granted only via Feature Access. |
 | Guards | Every marketing route: `requireFeature(..., 'marketing.support_lists')` + `requirePhiAccess()`. Flag off → 403, no CSV bytes, no outbound POST. |
 | UI | `RequireFeatureLayout` + `RequirePhiAccess` around `/marketing/lists`. `navRegistry` entry. `featureRouteGuards` test must see the path. |
 | Investor / support_service | Clinical-default helper does not apply (business family). Still off unless granted. Investor `canAccessPhi` is already false → 403 on these routes. |
@@ -374,7 +399,7 @@ Public handle is always `slug`.
 | POST | `/api/marketing/support-lists/:slug/memberships/:memberSlug/activate` | feature + PHI | `activate` |
 | POST | `/api/marketing/support-lists/:slug/webhook/send` | feature + PHI | `webhook_send` (attempted/succeeded counts). **Slice 4 only** — omit from the router while 4 is held. |
 | GET | `/api/marketing/support-lists/:slug/runs` | feature + PHI | `run_list` |
-| Destination CRUD | `/api/marketing/support-list-destinations` | feature + PHI **or** `requireOperator` if destinations are platform-owned (D6) | `destination_*`. **Slice 4 only.** |
+| Destination CRUD | `/api/marketing/support-list-destinations` | feature + PHI; **org-scoped only (C5)** — not `requireOperator` platform-global | `destination_*`. **Slice 4 only.** |
 
 Layering (R3): `marketingSupportListController` (parse + audit + map) → `marketingSupportListService` (preview/run orchestration, callable without HTTP) → `loadCandidateGraphs` (repository / `orgId` required) + **`evaluateMatch` (pure)** → repositories that **require** `orgId`. The controller does not import TypeORM (R3.2). `evaluateMatch` does not import TypeORM (B1).
 
@@ -386,7 +411,7 @@ Layering (R3): `marketingSupportListController` (parse + audit + map) → `marke
 
 **Web Done-when (B7):** Marketing hooks use TanStack Query with org-scoped keys (same idea as [`apps/web/src/lib/financial/queryKeys.ts`](../../apps/web/src/lib/financial/queryKeys.ts)). Org switch and logout already call [`resetAllQueries`](../../apps/web/src/lib/resetAppState.ts) (`qc.cancelQueries()` + `qc.clear()`) from `useMyOrgs` and `ShellSelector`. **Reuse that.** Do not add `resetMarketingQueries`, a second QueryClient, or localStorage PHI. Test: seed a marketing query key, `await resetAllQueries(qc)`, key is gone — copy [`resetAppState.financial.test.ts`](../../apps/web/src/lib/resetAppState.financial.test.ts); keep the existing source assertion that switch/logout call `resetAllQueries`.
 
-Portfolio / network: patients live on **practices**. If Mark allows network hats (D4), reuse `ClinicalPracticeGate` / `isCustomerClinicalPath` — **add `/marketing` to that allowlist** or the gate will not send `X-Org-Context` and lists will be empty. Do not invent a second practice picker.
+Portfolio / network: patients live on **practices**. **C6 lock:** do **not** add `/marketing` to `isCustomerClinicalPath` in Increment-001. Practice-hat uses home `effectiveOrgId`. Network-hat sees empty lists plus copy that this surface is practice-scoped until Mark says networks may run lists. Do not invent a second practice picker. Do not “helpfully” wire the clinical gate.
 
 ---
 
@@ -408,6 +433,8 @@ Portfolio / network: patients live on **practices**. If Mark allows network hats
 14. **No impersonation start from this path.**
 15. **Deactivated patients / discarded visits** are not members.
 16. **One matcher for preview and run (B2).** Preview and run both call `evaluateMatch` on graphs from `loadCandidateGraphs`. No second predicate implementation in SQL, in the controller, or in a “run-only” helper. Same `criteria` + same `evaluationAt` ⇒ same match set. A test that runs both paths on one fixture fails if the sets differ.
+17. **Webhook fail-closed on harvested suppressions (C1).** If selected columns or template tokens include `email` and `do_not_email` is true, do not POST and do not activate. Same for `phone` / `do_not_message`. Hits and CSV are not auto-filtered. A partner POST despite those flags is a defect.
+18. **Hydrated webhook body is UI-only (C8).** Never persist the body to DB, logs, or audit `details`.
 
 ---
 
@@ -417,11 +444,12 @@ Portfolio / network: patients live on **practices**. If Mark allows network hats
 | ------- | ---- | --------------------- |
 | Criteria JSON | Injection / unexpected field read | Zod closed enum; matcher switch exhaustive (R3.6); no query builder from user strings |
 | Match preview | PHI enumeration | Feature + PHI; sample cap; audit count not names; same org scope as CDR |
-| CSV | Bulk PHI exfil | Server columns only; attachment; audit; flag off; no browser-side PHI file |
-| Webhook URL | SSRF, open proxy, metadata | Allowlist rows; HTTPS; deny private IPs; no user-supplied URL at send |
-| Webhook body | PHI to wrong party; template injection | Tokens from allowlist; JSON escape; destination HMAC; ciphertext never in DTO |
+| CSV | Bulk PHI exfil | Server columns only; attachment; `Cache-Control: no-store`; audit; flag off; no browser-side PHI file; no `ehr_id` / serial |
+| Webhook URL | SSRF, open proxy, metadata | Org-scoped allowlist; HTTPS; no IP literals; resolve + deny private/link-local/ULA/metadata at create **and** send; no (or same-host) redirects; host immutable |
+| Webhook body | PHI to wrong party; template injection; suppression bypass | Tokens from allowlist; JSON escape; C1 fail-closed; C8 never persist hydrate; destination HMAC |
 | HMAC secret | Secret leak | `EncryptedFieldService`; no reveal in v1 unless Mark asks; never in audit |
-| Destination create | Operator plants `http://169.254...` | Validate at write, not only at send |
+| Destination create | Operator plants `http://169.254...` | SSRF at write and send (C3) |
+| Suppression flags | Silent POST despite `do_not_email` / `do_not_message` | C1 fail-closed on webhook when email/phone outbound |
 | Cross-org | List A org reads list B org patients | `org_id` on every query from `effectiveOrgId` |
 | Stakeholder hat | `canAccessPhi=false` | `requirePhiAccess` 403 |
 | Missing feature | Guess URL | `requireFeature` 403; UI Access denied |
@@ -435,18 +463,18 @@ OTP (002) adds a time-limited public fetch — **out of scope**, but do not desi
 
 ## 12. Decision ledger (least-confident first)
 
-These are **not** product locks. Implementers must not fill them in as if Mark/Blackhat already decided.
+Open items stay open. **C1–C8 locked D1 / D4 / D5 / D6 / D8** — implementers must not re-open them as “until Mark/Blackhat decide.” D2 / D3 / D7 remain Mark/harvest questions.
 
-| ID | Confidence | Question | What the code may do until answered |
-| -- | ---------- | -------- | ----------------------------------- |
-| **D2** | Lowest | Exact Suno/CDR fields for **not returned**, **HA fit vs HAF completed**, and the device-arm event timestamp (`observed_at` vs line `delivered_at`). | Ship predicates as names; matcher uses the **documented candidate** in §4 and fails loud if `haf_completed` is selected before a mapping exists. Do not parse clinic type names. |
-| **D3** | Low | Pediatric: age &lt; 18 vs appointment type. | **AgeMin 18** is the v1 path (DOB exists). Type exclude waits for a quiver key or a Mark-approved clinic-type list. |
-| **D6** | Low | Webhook: one POST vs batch; first partner; who owns destination rows (org vs platform). | Code the one-POST path and org-scoped destinations. Batch is a later toggle, not a second template language. |
-| **D8** | Low | Webhook HMAC header, retry count, IP deny-list completeness, whether platform_admin auto-gets the feature. | Slice 4 does not merge without Blackhat written answers. HMAC purpose name is proposed; header name is not. |
-| **D5** | Medium | Default column sets for A/B; whether `ehr_id` / serial / address are allowed. | Ship a **minimal** default (name, DOB, visit type, visit date, email, phone). Full allowlist is in types for Mark to tick. |
-| **D1** | Medium | Who may create/run (role); consent / `do_not_*` on hit vs activate. | Feature key only (ADR-0004). Do **not** also require `cdr.clinical-review.read`. Do not auto-filter `do_not_email` until Mark says; surface the flags as columns so operators can see them. |
-| **D4** | Medium | Practice vs network scope. | Persist `org_id` = `effectiveOrgId`. Practice-hat works. Network-hat requires adding `/marketing` to `isCustomerClinicalPath` **only after** Mark says networks may run lists. Until then, empty + copy: select a practice. |
-| **D7** | Medium | Civil date vs instant for delay and “future appointment.” | Use `ended_at ?? visit_anchor_at` for completed events and `scheduled_at` for lookahead. If VCP’s `visit_anchor_date` lands first, prefer that DATE for delay math — do not fork a third clock. |
+| ID | Status | Question | What the code may do |
+| -- | ------ | -------- | -------------------- |
+| **D2** | **Open** (lowest) | Exact Suno/CDR fields for **not returned**, **HA fit vs HAF completed**, and the device-arm event timestamp (`observed_at` vs line `delivered_at`). | Ship predicates as names; matcher uses the **documented candidate** in §4 and fails loud if `haf_completed` is selected before a mapping exists. Do not parse clinic type names. |
+| **D3** | **Open** (low) | Pediatric: age &lt; 18 vs appointment type. | **AgeMin 18** is the v1 path (DOB exists). Type exclude waits for a quiver key or a Mark-approved clinic-type list. |
+| **D8** | **Locked (C3)** — ADR still required before slice 4 merge | Webhook HMAC, retries, SSRF, host immutability, CSV cache, outbound parallelism. | **Do not invent.** Write the D8 ADR restating §7.3: `X-Quiver-Timestamp` + `X-Quiver-Signature: v1=<hmac_sha256(secret, timestamp+"."+rawBody)>`; reject skew &gt;300s; `Idempotency-Key` = membership slug; **zero** automatic retries; SSRF at create/update/send (HTTPS, no IP literals, resolve+deny private/link-local/ULA/metadata, no or same-host redirects); host immutable after create; CSV `Cache-Control: no-store`; parallelism ≤5. Slice 4 does not start until that ADR exists and does not merge until Blackhat re-acks it. `platform_admin` auto-grant moved to D1/C4 — not an HMAC question. |
+| **D6** | **Locked (C5)** on ownership; one-POST remains the default | First partner; batch vs one POST. | Destinations are **org-scoped only** in Inc-001. No platform-owned row until Mark asks. Code the one-POST path. Batch is a later toggle, not a second template language. First partner is still a Mark ask. |
+| **D5** | **Locked (C2 / C7)** | Default columns; `ehr_id` / serial / address / `secondary_phone`. | **Deny** `ehr_id`, serials, notes/raw, `secondary_phone` on the Inc-001 allowlist (not even optional ticks). Street lines out of the default and out of the allowlist unless Mark asks. Minimal default = name / DOB / visit type+date / email / phone. Correlation = `patient.slug`. Partner needs Suno id → Mark ask. |
+| **D1** | **Locked (C1 / C4)** on grant + webhook suppressions | Extra role gates beyond the feature key. | Feature key only (ADR-0004). Do **not** also require `cdr.clinical-review.read`. **No `platform_admin` auto-grant** — carve the key out of `buildPlatformAdminGrantRows` / `platformAdminAllFeatures`; pilots via Feature Access only. CSV may surface `do_not_email` / `do_not_message` without auto-filter. **Webhook fail-closed** when outbound columns/template include email or phone and the matching flag is true (invariant 17). |
+| **D4** | **Locked (C6)** for Inc-001 | Practice vs network scope. | Persist `org_id` = `effectiveOrgId`. Practice-hat works. **Do not add `/marketing` to `isCustomerClinicalPath`** until Mark says networks may run lists. Network-hat: empty + copy. Do not invent a second practice picker. |
+| **D7** | **Open** (medium) | Civil date vs instant for delay and “future appointment.” | Use `ended_at ?? visit_anchor_at` for completed events and `scheduled_at` for lookahead. If VCP’s `visit_anchor_date` lands first, prefer that DATE for delay math — do not fork a third clock. |
 
 ---
 
@@ -484,6 +512,8 @@ Mirror [`cdrGuards.test.ts`](../../apps/api/src/routes/__tests__/cdrGuards.test.
 - Missing feature → 403, zero CSV bytes, zero HTTP client calls (mock outbound).
 - `canAccessPhi=false` → 403 (not an empty 200).
 - Wrong `effectiveOrgId` → 404/empty, never another org’s patient.
+- **C4:** `buildPlatformAdminGrantRows` / `platformAdminAllFeatures` do **not** include `marketing.support_lists`. A new Platform org + `platform_admin` membership still 403s until Feature Access grants the key. Do not “fix” a blocked operator by adding an auto-grant.
+- **C6:** `isCustomerClinicalPath` source does **not** list `/marketing`.
 - Web: `/marketing/lists` is inside `RequireFeatureLayout` + `RequirePhiAccess`.
 - api-client module exports the methods the UI imports (grep/import test).
 
@@ -493,15 +523,26 @@ DB-backed or repository-fake: N preview posts → membership table still 0; run 
 
 ### 13.4 CSV (slice 3)
 
-Selected columns only; forbidden field absent even if present on the entity; header order = picker order; audit details have `rowCount` and no name/email.
+- Selected columns only; header order = picker order; `Cache-Control: no-store` (C3).
+- **C2 / C7 deny:** `ehr_id`, serial, `secondary_phone`, street lines, notes/raw absent from the allowlist type union **and** from CSV even if present on the entity. A test that would fail if those keys were added to `MARKETING_SUPPORT_LIST_COLUMNS`.
+- `do_not_email` / `do_not_message` **may** appear as columns; rows are **not** auto-dropped (C1).
+- Audit details have `rowCount` + `columnKeys` and no name/email/cell values.
 
-### 13.5 Webhook (slice 4)
+### 13.5 Webhook (slice 4 — gated; write these tests when 4 is built)
 
-Mock `fetch` at the system boundary:
+Mock `fetch` at the system boundary. These must fail if C1 / C3 / C8 are missing:
 
-- Template `{{patient.given_name}}` hydrates; `{{patient.notes}}` or unknown token → 400.
-- Private URL → rejected at destination save **and** at send.
-- 500 from partner → `activated_at` still null; 200 → set.
+- Template `{{patient.given_name}}` hydrates; `{{patient.notes}}`, `{{patient.ehr_id}}`, or unknown token → 400 (C2).
+- **C1 fail-closed:** columns or tokens include `email` and `do_not_email=true` → mock fetch call count 0, `activated_at` null, counted `suppressed`. Same for `phone` / `do_not_message`. CSV/hit of the same row still exists.
+- **C1 negative:** neither email nor phone outbound → flags do **not** block the POST (operator-chosen columns without contact fields).
+- **C3 HMAC:** outgoing request has `X-Quiver-Timestamp` and `X-Quiver-Signature: v1=<hex>`; signature is `hmac_sha256(secret, timestamp+"."+rawBody)`; a verify helper rejects skew &gt;300s.
+- **C3 idempotency:** `Idempotency-Key` = membership slug.
+- **C3 zero retries:** partner 500 or timeout → exactly **one** fetch; `activated_at` still null; no SQS / no automatic second POST. 2xx → set `activated_at`.
+- **C3 SSRF:** IP literal, `http://`, private/link-local/ULA/metadata host → rejected at destination **create**, **update**, and **send**. Redirect to another host → reject (or same-host only after re-check). Re-resolve at send: create-time public host that now resolves private → send denied.
+- **C3 host immutable:** PATCH that changes host → 422; path/query change re-runs SSRF and keeps host.
+- **C3 parallelism:** a send of &gt;5 hits never has more than 5 in-flight POSTs.
+- **C8:** hydrate-preview response returns a body; no DB row, log line, or audit `details` contains that body (assert audit has `listSlug` + `tokenKeys` only).
+- **C5:** destination without `org_id` / cross-org destination slug → 404; no platform-owned create path.
 - Flag off → mock fetch call count 0.
 - Ciphertext / HMAC secret absent from JSON responses.
 
@@ -543,16 +584,21 @@ Identity: guard tree §6.1; audit §8; hard lines on `X-Org-Context`, PHI, guest
 
 **Blackhat**
 
-- Webhook SSRF + allowlist + HMAC + retry/idempotency.
-- CSV as a PHI bulk export (column minimums / forbidden fields, especially `ehr_id`, serial, notes).
+C1–C8 from the `6cb44826` review are folded (table at the top). **Slices 0–3 + 5 are cleared for implement.** **Slice 4 stays gated** until the D8 ADR is written (C3 locks in §7.3) and you re-ack that ADR when 4 is built. Please **re-ack this fold** (or say what is still missing). When reviewing later code:
+
+- **C1:** webhook fail-closed on `do_not_email` / `do_not_message` when email/phone is outbound — not a silent POST; CSV may still show the flags.
+- **C2 / C7:** `ehr_id`, serials, notes/raw, `secondary_phone` denied; street out of default; `patient.slug` for correlation.
+- **C3:** HMAC headers, zero retries, SSRF at create+update+send, immutable host, `Cache-Control: no-store`, parallelism ≤5 — all in the D8 ADR before merge.
+- **C4:** no `platform_admin` auto-grant (carve-out, not just skipped backfill).
+- **C5:** org-scoped destinations only.
+- **C6:** `/marketing` stays off `isCustomerClinicalPath`.
+- **C8:** hydrated preview never persisted.
 - Preview as an enumeration API (caps, audit, 403 vs empty).
 - Destination secret storage (ADR-0005 purpose).
-- Whether `platform_admin` auto-grant punches a hole while the customer flag is “off.”
-- Consent (`do_not_email`) **not** implemented as a silent gate — confirm that is acceptable.
 
 **Crazy Uncle Bob**
 
-B1–B7 from the `6cb44826` review are folded (table at the top). Please **re-ack**. Still look at:
+B1–B7 from the `6cb44826` review are folded (table at the top). Please **re-ack**. Re-ack does **not** block 0–3+5. Still look at:
 
 - Split is real: `evaluateMatch` has no DB; slice-1 tests prove it.
 - Invariant 16 is numbered and tested.
@@ -569,11 +615,14 @@ B1–B7 from the `6cb44826` review are folded (table at the top). Please **re-ac
 | Item | Status |
 | ---- | ------ |
 | Plan under `/.cursor/plans/` | This file |
-| PR against `master` | #12 — Bob B1–B7 folded; still waiting Blackhat + Bob re-ack |
+| PR against `master` | #12 — Bob B1–B7 + Blackhat C1–C8 folded; slice 4 gated |
 | Application feature code | **None** |
 | Migrations / unflag | **None** |
-| Implementation slices | Listed above; not started |
+| Implementation slices | **0–3 + 5 cleared** for implement after this fold. **Slice 4 gated** on written D8 ADR + Blackhat re-ack of that ADR. Not started. |
 
-**Plan changelog (this revision):** B1 matcher split + slice-1 no-DB tests; B2 invariant 16; B3 Zod/exhaustive Done-when; B4 `trigger_key` uniqueness locked; B5 held-webhook UI rule; B6 six PRs; B7 `resetAllQueries` Done-when.
+**Plan changelog**
+
+- **Bob fold (`4d06388c`):** B1 matcher split + slice-1 no-DB tests; B2 invariant 16; B3 Zod/exhaustive Done-when; B4 `trigger_key` uniqueness locked; B5 held-webhook UI rule; B6 six PRs; B7 `resetAllQueries` Done-when.
+- **Blackhat fold (this revision):** C1 webhook fail-closed on harvested suppressions (CSV may show flags); C2 deny `ehr_id`/serials/notes + locked minimal default + `patient.slug`; C3 D8 locks (HMAC, zero retries, SSRF, immutable host, `Cache-Control: no-store`, parallelism ≤5) + slice 4 gated on written ADR; C4 no `platform_admin` auto-grant (carve-out); C5 org-scoped destinations only; C6 do not add `/marketing` to `isCustomerClinicalPath`; C7 no `secondary_phone` / street out of default; C8 hydrate preview UI-only (never persist). Ledger D1/D4/D5/D6/D8 locked to those; D2/D3/D7 stay open.
 
 After approval, implement from this plan and the FEAT-53 spec docs — not from `docs/dev/audit.md` or chat archaeology.
