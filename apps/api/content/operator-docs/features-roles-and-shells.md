@@ -78,10 +78,11 @@ Clinical provider stays off.
 
 Capabilities are **feature keys** only (examples):
 
-| Area               | Examples (human label)                                  |
-| ------------------ | ------------------------------------------------------- |
-| VCP                | VCP Calculator, VCP Planner                             |
-| Organization admin | Manage users, Manage locations                          |
+| Area               | Examples (human label)                                                               |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| VCP                | VCP Calculator, VCP Planner                                                          |
+| Organization admin | Manage users, Manage locations                                                       |
+| Marketing          | Support lists (`marketing.support_lists`, default off; no platform_admin auto-grant) |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
@@ -130,10 +131,10 @@ Changes to the template and per-org grants emit audit rows with structured **fea
 
 ## 6. Shells (web)
 
-| Shell         | When                                                               |
-| ------------- | ------------------------------------------------------------------ |
-| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
-| **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
+| Shell         | When                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin).                             |
+| **Practice**  | Effective org type is Audiology Practice or ENT Practice.                                      |
 | **Portfolio** | Other customer org types (network — including practice-group CEs — support service, investor). |
 
 The Operator sidebar uses **night-500** so platform chrome is distinct from the Nightfall Practice and Portfolio sidebars. While an operator is inside a specific organization (`/admin/orgs/:slug`), that org’s nav block uses **night-100** in the same gray family.

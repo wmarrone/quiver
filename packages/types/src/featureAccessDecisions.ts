@@ -29,6 +29,7 @@ export const PHI_FEATURE_KEYS = [
   'bullseye.viewer',
   'bullseye.simulator',
   'guest-workflow-access',
+  'marketing.support_lists',
 ] as const satisfies readonly FeatureKey[]
 
 export function isPhiFeatureKey(key: FeatureKey): boolean {

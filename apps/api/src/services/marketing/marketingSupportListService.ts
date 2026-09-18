@@ -1,0 +1,517 @@
+import { IsNull } from 'typeorm'
+import type { DataSource } from 'typeorm'
+import {
+  MARKETING_SUPPORT_LIST_COLUMNS,
+  MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
+  generateSlug,
+  marketingSupportListCriteriaSchema,
+  type CreateMarketingSupportListRequest,
+  type MarketingSupportListActivationChannel,
+  type MarketingSupportListColumnKey,
+  type MarketingSupportListCriteria,
+  type MarketingSupportListDetail,
+  type MarketingSupportListListResponse,
+  type MarketingSupportListMembershipListResponse,
+  type MarketingSupportListPreviewResponse,
+  type MarketingSupportListPreviewSample,
+  type MarketingSupportListRunItem,
+  type MarketingSupportListRunListResponse,
+  type MarketingSupportListSummary,
+  type PatchMarketingSupportListRequest,
+} from '@quiver/types'
+import { MarketingSupportList } from '../../entities/MarketingSupportList'
+import { MarketingSupportListMembership } from '../../entities/MarketingSupportListMembership'
+import { MarketingSupportListRun } from '../../entities/MarketingSupportListRun'
+import {
+  CriteriaNotImplementedError,
+  type CandidateGraph,
+  type MatchTrigger,
+} from './candidateGraph.js'
+import { buildCsv, patientDisplayName } from './columnValues.js'
+import { collectUnimplementedEvents, evaluateMatch } from './evaluateMatch.js'
+import { loadCandidateGraphs } from './loadCandidateGraphs.js'
+import { summarizeCriteria } from './plainEnglish.js'
+
+const PREVIEW_DEFAULT_SAMPLE = 10
+const PREVIEW_MAX_SAMPLE = 25
+
+export class MarketingListNotFoundError extends Error {
+  readonly code = 'not_found'
+  constructor() {
+    super('Marketing support list not found')
+    this.name = 'MarketingListNotFoundError'
+  }
+}
+
+export class MarketingListNotRunnableError extends Error {
+  readonly code = 'not_runnable'
+  constructor() {
+    super('Only active lists may run')
+    this.name = 'MarketingListNotRunnableError'
+  }
+}
+
+export class MembershipNotFoundError extends Error {
+  readonly code = 'not_found'
+  constructor() {
+    super('Membership not found')
+    this.name = 'MembershipNotFoundError'
+  }
+}
+
+function parseStoredCriteria(raw: unknown): MarketingSupportListCriteria {
+  const parsed = marketingSupportListCriteriaSchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new Error('Stored criteria_json failed Zod parse')
+  }
+  return parsed.data
+}
+
+function parseColumnKeys(raw: unknown): MarketingSupportListColumnKey[] {
+  if (!Array.isArray(raw)) return [...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS]
+  const allow = new Set<string>(MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS)
+  for (const col of MARKETING_SUPPORT_LIST_COLUMNS) allow.add(col.key)
+  return raw.filter(
+    (k): k is MarketingSupportListColumnKey => typeof k === 'string' && allow.has(k),
+  )
+}
+
+function iso(d: Date): string {
+  return d.toISOString()
+}
+
+function toSummary(
+  list: MarketingSupportList,
+  counts: { memberCount: number; hitCount: number; activatedCount: number },
+  lastRun: MarketingSupportListRun | null,
+): MarketingSupportListSummary {
+  return {
+    slug: list.slug,
+    name: list.name,
+    description: list.description,
+    status: list.status,
+    streamDedupe: list.streamDedupe,
+    memberCount: counts.memberCount,
+    hitCount: counts.hitCount,
+    activatedCount: counts.activatedCount,
+    lastRunAt:
+      lastRun?.finishedAt != null
+        ? iso(lastRun.finishedAt)
+        : lastRun != null
+          ? iso(lastRun.startedAt)
+          : null,
+    lastRunSlug: lastRun?.slug ?? null,
+    updatedAt: iso(list.updatedAt),
+  }
+}
+
+function toDetail(
+  list: MarketingSupportList,
+  counts: { memberCount: number; hitCount: number; activatedCount: number },
+  lastRun: MarketingSupportListRun | null,
+): MarketingSupportListDetail {
+  const criteria = parseStoredCriteria(list.criteriaJson)
+  return {
+    ...toSummary(list, counts, lastRun),
+    criteria,
+    columnKeys: parseColumnKeys(list.columnSelectionJson),
+    plainEnglish: list.plainEnglishCache ?? summarizeCriteria(criteria, list.streamDedupe),
+    createdAt: iso(list.createdAt),
+  }
+}
+
+function sampleFromMatch(
+  graph: CandidateGraph,
+  trigger: MatchTrigger,
+): MarketingSupportListPreviewSample {
+  const visit =
+    trigger.arm === 'visit' ? graph.visits.find((v) => v.id === trigger.visitId) : undefined
+  const device =
+    trigger.arm === 'device' ? graph.devices.find((d) => d.id === trigger.deviceId) : undefined
+  return {
+    patientSlug: graph.patient.slug,
+    displayName: patientDisplayName(graph),
+    dateOfBirth: graph.patient.dateOfBirth,
+    triggerKey: trigger.triggerKey,
+    visitSlug: visit?.slug ?? null,
+    visitTypeName: visit?.typeName ?? null,
+    visitScheduledAt: visit?.scheduledAt != null ? iso(visit.scheduledAt) : null,
+    deviceTypeCode: device?.typeCode ?? null,
+  }
+}
+
+export function createMarketingSupportListService(dataSource: DataSource) {
+  const lists = dataSource.getRepository(MarketingSupportList)
+  const memberships = dataSource.getRepository(MarketingSupportListMembership)
+  const runs = dataSource.getRepository(MarketingSupportListRun)
+
+  async function requireList(orgId: number, slug: string): Promise<MarketingSupportList> {
+    const list = await lists.findOne({ where: { orgId, slug, deactivatedAt: IsNull() } })
+    if (list == null) throw new MarketingListNotFoundError()
+    return list
+  }
+
+  async function countsFor(orgId: number, listId: number) {
+    const live = await memberships.find({ where: { orgId, listId, deactivatedAt: IsNull() } })
+    return {
+      memberCount: live.length,
+      hitCount: live.length,
+      activatedCount: live.filter((m) => m.activatedAt != null).length,
+    }
+  }
+
+  async function lastRunFor(
+    orgId: number,
+    listId: number,
+  ): Promise<MarketingSupportListRun | null> {
+    return runs.findOne({
+      where: { orgId, listId },
+      order: { startedAt: 'DESC' },
+    })
+  }
+
+  async function evaluateList(
+    orgId: number,
+    listId: number | null,
+    criteria: MarketingSupportListCriteria,
+    streamDedupe: boolean,
+    evaluationAt: Date,
+  ) {
+    const unimplemented = collectUnimplementedEvents(criteria)
+    if (unimplemented.length > 0) {
+      throw new CriteriaNotImplementedError(unimplemented[0]!)
+    }
+    const loaded = await loadCandidateGraphs(dataSource, orgId, listId)
+    const matched: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
+    for (const graph of loaded.graphs) {
+      const result = evaluateMatch(graph, criteria, evaluationAt, { streamDedupe })
+      if (result.matched && result.trigger != null) {
+        matched.push({ graph, trigger: result.trigger })
+      }
+    }
+    return { matched, partial: loaded.partial }
+  }
+
+  return {
+    async list(orgId: number): Promise<MarketingSupportListListResponse> {
+      const rows = await lists.find({
+        where: { orgId, deactivatedAt: IsNull() },
+        order: { updatedAt: 'DESC' },
+      })
+      const items: MarketingSupportListSummary[] = []
+      for (const row of rows) {
+        items.push(toSummary(row, await countsFor(orgId, row.id), await lastRunFor(orgId, row.id)))
+      }
+      return { items }
+    },
+
+    async get(orgId: number, slug: string): Promise<MarketingSupportListDetail> {
+      const list = await requireList(orgId, slug)
+      return toDetail(list, await countsFor(orgId, list.id), await lastRunFor(orgId, list.id))
+    },
+
+    async create(
+      orgId: number,
+      userId: number,
+      body: CreateMarketingSupportListRequest,
+    ): Promise<MarketingSupportListDetail> {
+      const columnKeys = body.columnKeys ?? [...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS]
+      const streamDedupe = body.streamDedupe ?? true
+      const row = lists.create({
+        slug: generateSlug(),
+        orgId,
+        name: body.name,
+        description: body.description ?? null,
+        status: body.status ?? 'draft',
+        streamDedupe,
+        criteriaJson: body.criteria,
+        columnSelectionJson: columnKeys,
+        plainEnglishCache: summarizeCriteria(body.criteria, streamDedupe),
+        createdByUserId: userId,
+      })
+      const saved = await lists.save(row)
+      return toDetail(saved, { memberCount: 0, hitCount: 0, activatedCount: 0 }, null)
+    },
+
+    async update(
+      orgId: number,
+      slug: string,
+      body: PatchMarketingSupportListRequest,
+    ): Promise<MarketingSupportListDetail> {
+      const list = await requireList(orgId, slug)
+      if (body.name != null) list.name = body.name
+      if (body.description !== undefined) list.description = body.description
+      if (body.status != null) list.status = body.status
+      if (body.streamDedupe != null) list.streamDedupe = body.streamDedupe
+      if (body.criteria != null) list.criteriaJson = body.criteria
+      if (body.columnKeys != null) list.columnSelectionJson = body.columnKeys
+      const criteria = parseStoredCriteria(list.criteriaJson)
+      list.plainEnglishCache = summarizeCriteria(criteria, list.streamDedupe)
+      const saved = await lists.save(list)
+      return toDetail(saved, await countsFor(orgId, saved.id), await lastRunFor(orgId, saved.id))
+    },
+
+    async preview(args: {
+      orgId: number
+      listSlug?: string
+      criteria: MarketingSupportListCriteria
+      streamDedupe: boolean
+      sampleSize?: number
+      evaluationAt?: Date
+    }): Promise<MarketingSupportListPreviewResponse> {
+      const evaluationAt = args.evaluationAt ?? new Date()
+      let listId: number | null = null
+      if (args.listSlug != null) {
+        const list = await requireList(args.orgId, args.listSlug)
+        listId = list.id
+      }
+      const { matched, partial } = await evaluateList(
+        args.orgId,
+        listId,
+        args.criteria,
+        args.streamDedupe,
+        evaluationAt,
+      )
+      const size = Math.min(args.sampleSize ?? PREVIEW_DEFAULT_SAMPLE, PREVIEW_MAX_SAMPLE)
+      return {
+        count: matched.length,
+        sample: matched.slice(0, size).map((m) => sampleFromMatch(m.graph, m.trigger)),
+        evaluationAt: iso(evaluationAt),
+        countStatus: partial ? 'partial' : 'complete',
+      }
+    },
+
+    async run(
+      orgId: number,
+      slug: string,
+      userId: number,
+      evaluationAt?: Date,
+    ): Promise<{
+      run: MarketingSupportListRunItem
+      preview: MarketingSupportListPreviewResponse
+    }> {
+      const list = await requireList(orgId, slug)
+      if (list.status !== 'active') {
+        throw new MarketingListNotRunnableError()
+      }
+      const clock = evaluationAt ?? new Date()
+      const criteria = parseStoredCriteria(list.criteriaJson)
+      const started = new Date()
+      const run = runs.create({
+        slug: generateSlug(),
+        orgId,
+        listId: list.id,
+        startedAt: started,
+        actorUserId: userId,
+        evaluationAt: clock,
+        matchCount: 0,
+        newHitCount: 0,
+        status: 'completed',
+      })
+      const savedRun = await runs.save(run)
+
+      const { matched, partial } = await evaluateList(
+        orgId,
+        list.id,
+        criteria,
+        list.streamDedupe,
+        clock,
+      )
+
+      let newHitCount = 0
+      for (const item of matched) {
+        const existing = await memberships.findOne({
+          where: {
+            orgId,
+            listId: list.id,
+            patientId: item.graph.patient.id,
+            triggerKey: item.trigger.triggerKey,
+          },
+        })
+        if (existing != null) {
+          existing.hitAt = clock
+          existing.lastRunId = savedRun.id
+          await memberships.save(existing)
+          continue
+        }
+        if (item.trigger.arm !== 'visit' && item.trigger.arm !== 'device') {
+          continue
+        }
+        const row = memberships.create({
+          slug: generateSlug(),
+          orgId,
+          listId: list.id,
+          patientId: item.graph.patient.id,
+          triggeringVisitId: item.trigger.arm === 'visit' ? item.trigger.visitId : null,
+          triggeringDeviceId: item.trigger.arm === 'device' ? item.trigger.deviceId : null,
+          triggerKey: item.trigger.triggerKey,
+          hitAt: clock,
+          lastRunId: savedRun.id,
+        })
+        await memberships.save(row)
+        newHitCount += 1
+      }
+
+      savedRun.matchCount = matched.length
+      savedRun.newHitCount = newHitCount
+      savedRun.finishedAt = new Date()
+      savedRun.status = 'completed'
+      await runs.save(savedRun)
+
+      const sampleSize = PREVIEW_DEFAULT_SAMPLE
+      return {
+        run: {
+          slug: savedRun.slug,
+          startedAt: iso(savedRun.startedAt),
+          finishedAt: savedRun.finishedAt != null ? iso(savedRun.finishedAt) : null,
+          evaluationAt: iso(savedRun.evaluationAt),
+          matchCount: savedRun.matchCount,
+          newHitCount: savedRun.newHitCount,
+          status: savedRun.status,
+          errorCode: savedRun.errorCode,
+        },
+        preview: {
+          count: matched.length,
+          sample: matched.slice(0, sampleSize).map((m) => sampleFromMatch(m.graph, m.trigger)),
+          evaluationAt: iso(clock),
+          countStatus: partial ? 'partial' : 'complete',
+        },
+      }
+    },
+
+    async listMemberships(
+      orgId: number,
+      slug: string,
+      page: number,
+      pageSize: number,
+    ): Promise<MarketingSupportListMembershipListResponse> {
+      const list = await requireList(orgId, slug)
+      const [rows, total] = await memberships.findAndCount({
+        where: { orgId, listId: list.id, deactivatedAt: IsNull() },
+        relations: { patient: true, triggeringVisit: { appointmentType: true } },
+        order: { hitAt: 'DESC' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      })
+      return {
+        page,
+        pageSize,
+        total,
+        items: rows.map((m) => ({
+          slug: m.slug,
+          patientSlug: m.patient.slug,
+          displayName:
+            (m.patient.displayFullName != null && m.patient.displayFullName.trim().length > 0
+              ? m.patient.displayFullName
+              : [m.patient.givenName, m.patient.familyName].filter(Boolean).join(' ').trim()) ||
+            m.patient.slug,
+          triggerKey: m.triggerKey,
+          hitAt: iso(m.hitAt),
+          activatedAt: m.activatedAt != null ? iso(m.activatedAt) : null,
+          activationChannel: m.activationChannel,
+          visitSlug: m.triggeringVisit?.slug ?? null,
+          visitTypeName: m.triggeringVisit?.appointmentType?.name ?? null,
+          visitScheduledAt:
+            m.triggeringVisit?.scheduledAt != null ? iso(m.triggeringVisit.scheduledAt) : null,
+        })),
+      }
+    },
+
+    async buildMembershipCsv(
+      orgId: number,
+      slug: string,
+    ): Promise<{
+      filename: string
+      body: string
+      rowCount: number
+      columnKeys: MarketingSupportListColumnKey[]
+    }> {
+      const list = await requireList(orgId, slug)
+      const columnKeys = parseColumnKeys(list.columnSelectionJson)
+      const live = await memberships.find({
+        where: { orgId, listId: list.id, deactivatedAt: IsNull() },
+      })
+      const loaded = await loadCandidateGraphs(dataSource, orgId, list.id)
+      const byPatient = new Map(loaded.graphs.map((g) => [g.patient.id, g]))
+      const csvRows: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
+      for (const m of live) {
+        const graph = byPatient.get(m.patientId)
+        if (graph == null) continue
+        const trigger: MatchTrigger =
+          m.triggeringVisitId != null
+            ? { arm: 'visit', visitId: String(m.triggeringVisitId), triggerKey: m.triggerKey }
+            : {
+                arm: 'device',
+                deviceId: m.triggeringDeviceId ?? 0,
+                triggerKey: m.triggerKey,
+              }
+        csvRows.push({ graph, trigger })
+      }
+      return {
+        filename: `${list.slug}.membership.csv`,
+        body: buildCsv(columnKeys, csvRows),
+        rowCount: csvRows.length,
+        columnKeys,
+      }
+    },
+
+    async activate(
+      orgId: number,
+      listSlug: string,
+      memberSlug: string,
+      channel: Extract<MarketingSupportListActivationChannel, 'manual' | 'csv_manual'>,
+    ) {
+      const list = await requireList(orgId, listSlug)
+      const row = await memberships.findOne({
+        where: { orgId, listId: list.id, slug: memberSlug, deactivatedAt: IsNull() },
+      })
+      if (row == null) throw new MembershipNotFoundError()
+      if (row.activatedAt == null) {
+        row.activatedAt = new Date()
+        row.activationChannel = channel
+        await memberships.save(row)
+      }
+      return {
+        slug: row.slug,
+        activatedAt: iso(row.activatedAt),
+        activationChannel: row.activationChannel,
+      }
+    },
+
+    async listRuns(orgId: number, slug: string): Promise<MarketingSupportListRunListResponse> {
+      const list = await requireList(orgId, slug)
+      const rows = await runs.find({
+        where: { orgId, listId: list.id },
+        order: { startedAt: 'DESC' },
+        take: 50,
+      })
+      return {
+        items: rows.map((r) => ({
+          slug: r.slug,
+          startedAt: iso(r.startedAt),
+          finishedAt: r.finishedAt != null ? iso(r.finishedAt) : null,
+          evaluationAt: iso(r.evaluationAt),
+          matchCount: r.matchCount,
+          newHitCount: r.newHitCount,
+          status: r.status,
+          errorCode: r.errorCode,
+        })),
+      }
+    },
+
+    columns() {
+      return {
+        columns: MARKETING_SUPPORT_LIST_COLUMNS.map((c) => ({
+          key: c.key,
+          token: c.token,
+          header: c.header,
+          source: c.source,
+          phiClass: c.phiClass,
+        })),
+        defaultKeys: [...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS],
+      }
+    },
+  }
+}
+
+export type MarketingSupportListService = ReturnType<typeof createMarketingSupportListService>

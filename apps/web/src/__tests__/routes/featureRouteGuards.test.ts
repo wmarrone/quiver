@@ -5,10 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { canAccessFeature } from '@/lib/featureAccess'
 import type { FeatureAccessResponse, FeatureKey } from '@quiver/types'
 
-const appSrc = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../../App.tsx'),
-  'utf8',
-)
+const appSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../App.tsx'), 'utf8')
 
 function featuresFromOpenTag(openTag: string): string[] | null {
   const single = openTag.match(/<RequireFeatureLayout\s+feature="([^"]+)"/)
@@ -135,6 +132,8 @@ const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
   },
   { path: 'reporting-hours', features: ['org-admin.locations.manage'] },
   { path: 'bullseye', features: ['bullseye.viewer'] },
+  { path: '/marketing/lists', features: ['marketing.support_lists'] },
+  { path: '/marketing/lists/:slug', features: ['marketing.support_lists'] },
 ]
 
 describe('App.tsx feature route guards', () => {
@@ -144,6 +143,14 @@ describe('App.tsx feature route guards', () => {
     for (const guard of found) {
       expect(guard).toEqual(features)
     }
+  })
+
+  it('wraps marketing lists in both PHI and marketing.support_lists', () => {
+    expect(appSrc).toContain('feature="marketing.support_lists"')
+    expect(appSrc).toContain('path="/marketing/lists"')
+    const marketingIdx = appSrc.indexOf('feature="marketing.support_lists"')
+    const preceding = appSrc.slice(Math.max(0, marketingIdx - 400), marketingIdx)
+    expect(preceding).toContain('RequirePhiAccess')
   })
 
   it('wraps admin clinical-review in both PHI and the clinical-review feature', () => {

@@ -1,6 +1,6 @@
 ---
 name: FEAT-53 Increment-001 Marketing Support Lists
-overview: "Plan-only. Increment-001 builds config-driven marketing support lists (cohorts) for lists A (45-day post-fit) and B (completed appointment review): structured criteria, live match preview, shared column/token model, CSV download, and partner webhook. Flag marketing.support_lists default off. Apps api + web only. OTP and auto-watch stay later. Bob B1–B7 and Blackhat C1–C8 folded 2026-09-18. Slices 0–3+5 cleared for implement after this fold; slice 4 gated on D8 ADR + C1. No application code in this PR."
+overview: "Increment-001 marketing support lists. Slices 0–3 + 5 implemented on this branch (flag, matcher, CRUD/preview, run/CSV, web editor). Slice 4 webhook remains gated on a written D8 ADR + Blackhat re-ack. Flag marketing.support_lists default off; no platform_admin auto-grant. Apps api + web only."
 todos:
   - id: slice-0-flag
     content: "Catalog key marketing.support_lists (PHI, default off), nav section, deny-when-absent grants, empty API/UI mounts so flag-off means no UI / no export / no outbound POST. No platform_admin auto-grant (C4) — pilots via Feature Access only. Docs stubs + persona planned row. No CDR field invention."
@@ -25,7 +25,7 @@ isProject: false
 
 # FEAT-53 Increment-001 — implementation plan (plan-only)
 
-**This PR is plan-only.** No application feature code, no production-enable migration, no unflag. **Crazy Uncle Bob** reviewed @ `6cb44826` as **changes-needed** — B1–B7 folded in `4d06388c`. **Blackhat** reviewed the same tip as **changes-needed** — C1–C8 folded in this revision.
+**Slices 0–3 + 5 are implemented on this branch.** Slice 4 (webhook) is still gated — no send path, destination CRUD, template, HMAC, or D8 ADR in this run. **Crazy Uncle Bob** and **Blackhat** re-acked **pass** on plan tip `a870873e`.
 
 **Gate:** slices **0–3 + 5** are cleared for implement once C1–C8 are in this plan. **Slice 4 is gated** until a written D8 ADR exists (C3 locks) **and** C1 is in the plan (it is) **and** Blackhat re-acks that ADR when slice 4 is built. Bob re-ack of B1–B7 still welcome; it does not block 0–3+5.
 

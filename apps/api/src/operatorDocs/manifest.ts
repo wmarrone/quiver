@@ -182,6 +182,18 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'marketing-support-lists-architecture',
+    title: 'Marketing support lists — architecture',
+    sourceFile: 'marketing-support-lists-architecture.md',
+    group: 'operations',
+  },
+  {
+    slug: 'marketing-support-lists-operations',
+    title: 'Marketing support lists — operations',
+    sourceFile: 'marketing-support-lists-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'secrets-and-encryption',
     title: 'Secrets and encryption',
     sourceFile: 'secrets-and-encryption.md',
