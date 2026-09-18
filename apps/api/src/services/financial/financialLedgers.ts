@@ -14,7 +14,11 @@ import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPayment } from '../../entities/CdrPayment'
 import { CdrVisit } from '../../entities/CdrVisit'
-import { billingTransactionSignedCentsSql } from '../cdr/billingTransactionSignedCents'
+import {
+  billingInboundCentsSql,
+  billingRefundOutflowCentsSql,
+  billingTransactionSignedCentsSql,
+} from '../cdr/billingTransactionSignedCents'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import { EXCLUDED_INVOICE_STATUSES } from '../vcp/vcpPlannerInvoiceWindow'
 import { offsetSkip } from '../../util/offsetListQuery'
@@ -151,7 +155,11 @@ export async function listFinancialLedger(
     case 'billing-queue':
       return listBillingQueueLedger(dataSource, catalog, appBaseUrl, page, view)
     case 'collected':
-      return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view)
+      return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view, 'collected')
+    case 'draft-payments':
+      return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view, 'draft-payments')
+    case 'refunds':
+      return listCollectedLedger(dataSource, catalog, appBaseUrl, page, view, 'refunds')
     default: {
       const _exhaustive: never = page.kind
       return _exhaustive
@@ -413,26 +421,69 @@ export async function listDeliveredLedger(
   )
 }
 
+type PaymentLedgerMode = 'collected' | 'draft-payments' | 'refunds'
+
+const LIVE_INVOICE_OK =
+  '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))'
+const DRAFT_INVOICE_OK = '(invoice.deactivatedAt IS NULL AND invoice.status = :draftStatus)'
+
+function paymentLedgerSpec(mode: PaymentLedgerMode): {
+  prefix: string
+  childPrefix: string
+  invoiceSql: string
+  invoiceParams: Record<string, unknown>
+  typeSql: string | null
+  sumSql: string
+} {
+  if (mode === 'draft-payments') {
+    return {
+      prefix: 'ledDraft',
+      childPrefix: 'ledDraftCh',
+      invoiceSql: DRAFT_INVOICE_OK,
+      invoiceParams: { draftStatus: 'draft' },
+      typeSql: "payment.transaction_type IN ('payment', 'credit_payment')",
+      sumSql: billingInboundCentsSql('payment'),
+    }
+  }
+  if (mode === 'refunds') {
+    return {
+      prefix: 'ledRef',
+      childPrefix: 'ledRefCh',
+      invoiceSql: LIVE_INVOICE_OK,
+      invoiceParams: { excludedStatuses: EXCLUDED_STATUSES },
+      typeSql: "payment.transaction_type = 'refund'",
+      sumSql: billingRefundOutflowCentsSql('payment'),
+    }
+  }
+  return {
+    prefix: 'ledCol',
+    childPrefix: 'ledColCh',
+    invoiceSql: LIVE_INVOICE_OK,
+    invoiceParams: { excludedStatuses: EXCLUDED_STATUSES },
+    typeSql: null,
+    sumSql: billingTransactionSignedCentsSql('payment'),
+  }
+}
+
 export async function listCollectedLedger(
   dataSource: DataSource,
   catalog: FinancialCatalog,
   appBaseUrl: string,
   page: FinancialLedgerPage,
   view: FinancialDashboardView,
+  mode: PaymentLedgerMode = 'collected',
 ): Promise<FinancialLedgerResponse> {
+  const spec = paymentLedgerSpec(mode)
   const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
   const window = locationInstantWindowOr(
     locSql,
     'payment.paidAt',
     catalog,
-    'ledCol',
+    spec.prefix,
     'civilThroughAsOf',
   )
-  const signed = billingTransactionSignedCentsSql('payment')
   const groupSql =
     "CASE WHEN payment.invoiceId IS NULL THEN CONCAT('p:', payment.id) ELSE CONCAT('i:', invoice.id) END"
-  const invoiceOk =
-    '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))'
 
   const countQb = dataSource
     .getRepository(CdrPayment)
@@ -442,8 +493,9 @@ export async function listCollectedLedger(
     .andWhere('payment.deactivatedAt IS NULL')
     .andWhere('payment.paidAt IS NOT NULL')
     .andWhere(window.sql, window.params)
-    .andWhere(invoiceOk, { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere(spec.invoiceSql, spec.invoiceParams)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+  if (spec.typeSql != null) countQb.andWhere(spec.typeSql)
   const total = parseCount(
     (await countQb.select(`COUNT(DISTINCT ${groupSql})`, 'cnt').getRawOne<{ cnt: string | number | null }>())
       ?.cnt,
@@ -466,20 +518,22 @@ export async function listCollectedLedger(
     .addSelect('patient.familyName', 'familyName')
     .addSelect('patient.ehrId', 'patientEhrId')
     .addSelect(`MAX(${locSql})`, 'locationId')
-    .addSelect(`COALESCE(SUM(${signed}), 0)`, 'cents')
+    .addSelect(`COALESCE(SUM(${spec.sumSql}), 0)`, 'cents')
     .addSelect('MIN(invoice.issued_at)', 'issuedAt')
     .addSelect('MIN(payment.paid_at)', 'metricAt')
     .where('payment.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
     .andWhere('payment.deactivatedAt IS NULL')
     .andWhere('payment.paid_at IS NOT NULL')
     .andWhere(window.sql, window.params)
-    .andWhere(invoiceOk, { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere(spec.invoiceSql, spec.invoiceParams)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+  if (spec.typeSql != null) rawQb.andWhere(spec.typeSql)
+  rawQb
     .groupBy(groupSql)
     .addGroupBy('patient.id')
     .addGroupBy('invoice.id')
     .addGroupBy('invoice.slug')
-    .orderBy(`COALESCE(SUM(${signed}), 0)`, page.order)
+    .orderBy(`COALESCE(SUM(${spec.sumSql}), 0)`, page.order)
     .addOrderBy(groupSql, page.order)
   const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
@@ -491,8 +545,11 @@ export async function listCollectedLedger(
     .map((row) => String(row.paymentId))
     .filter((id) => id !== 'null')
   const [childrenByKey, related] = await Promise.all([
-    loadPaymentChildren(dataSource, catalog, invoiceIds, paymentIds),
-    loadRelatedThisMonth(dataSource, catalog, invoiceIds),
+    loadPaymentChildren(dataSource, catalog, invoiceIds, paymentIds, spec),
+    loadRelatedThisMonth(dataSource, catalog, invoiceIds, {
+      invoiceMode: mode === 'draft-payments' ? 'draft' : 'live',
+      paymentSum: mode === 'collected' ? 'signed' : 'inbound',
+    }),
   ])
 
   const meta = new Map(catalog.locations.map((l) => [l.id, l]))
@@ -652,8 +709,6 @@ async function loadLineChildren(
       }
       return out
     }
-    case 'collected':
-      return out
     case 'delivered': {
       const instantSql = financialDeliveredInstantSql()
       const deviceWindow = locationInstantWindowOr(
@@ -724,6 +779,10 @@ async function loadLineChildren(
       }
       return out
     }
+    case 'collected':
+    case 'draft-payments':
+    case 'refunds':
+      return out
     default: {
       const _exhaustive: never = kind
       return _exhaustive
@@ -736,6 +795,7 @@ async function loadPaymentChildren(
   catalog: FinancialCatalog,
   invoiceIds: string[],
   paymentIds: string[],
+  spec: ReturnType<typeof paymentLedgerSpec>,
 ): Promise<Map<string, FinancialLedgerChild[]>> {
   const out = new Map<string, FinancialLedgerChild[]>()
   if (invoiceIds.length === 0 && paymentIds.length === 0) return out
@@ -744,10 +804,9 @@ async function loadPaymentChildren(
     locSql,
     'payment.paidAt',
     catalog,
-    'ledColCh',
+    spec.childPrefix,
     'civilThroughAsOf',
   )
-  const signed = billingTransactionSignedCentsSql('payment')
   const qb = dataSource
     .getRepository(CdrPayment)
     .createQueryBuilder('payment')
@@ -756,15 +815,13 @@ async function loadPaymentChildren(
     .addSelect('payment.id', 'paymentId')
     .addSelect('payment.slug', 'slug')
     .addSelect('payment.description', 'description')
-    .addSelect(signed, 'cents')
+    .addSelect(spec.sumSql, 'cents')
     .addSelect('payment.paidAt', 'metricAt')
     .where('payment.deactivatedAt IS NULL')
     .andWhere('payment.paidAt IS NOT NULL')
     .andWhere(window.sql, window.params)
-    .andWhere(
-      '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))',
-      { excludedStatuses: EXCLUDED_STATUSES },
-    )
+    .andWhere(spec.invoiceSql, spec.invoiceParams)
+  if (spec.typeSql != null) qb.andWhere(spec.typeSql)
   if (invoiceIds.length > 0 && paymentIds.length > 0) {
     qb.andWhere('(payment.invoiceId IN (:...invoiceIds) OR payment.id IN (:...paymentIds))', {
       invoiceIds,
@@ -803,7 +860,13 @@ async function loadRelatedThisMonth(
   dataSource: DataSource,
   catalog: FinancialCatalog,
   invoiceIds: string[],
+  opts: { invoiceMode?: 'live' | 'draft'; paymentSum?: 'signed' | 'inbound' } = {},
 ): Promise<Map<string, { paymentCents: string; adjustmentCents: string }>> {
+  const invoiceMode = opts.invoiceMode ?? 'live'
+  const paymentSumSql =
+    opts.paymentSum === 'inbound'
+      ? billingInboundCentsSql('payment')
+      : billingTransactionSignedCentsSql('payment')
   const out = new Map<string, { paymentCents: string; adjustmentCents: string }>()
   if (invoiceIds.length === 0) return out
   const payLoc = 'COALESCE(payment.location_id, invoice.location_id, 0)'
@@ -822,7 +885,14 @@ async function loadRelatedThisMonth(
     'ledRelAdj',
     'civilThroughAsOf',
   )
-  const signed = billingTransactionSignedCentsSql('payment')
+  const relatedInvoiceSql =
+    invoiceMode === 'draft'
+      ? '(invoice.deactivatedAt IS NULL AND invoice.status = :draftStatus)'
+      : '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))'
+  const relatedInvoiceParams =
+    invoiceMode === 'draft'
+      ? { draftStatus: 'draft' }
+      : { excludedStatuses: EXCLUDED_STATUSES }
 
   const [payments, adjustments] = await Promise.all([
     dataSource
@@ -830,15 +900,12 @@ async function loadRelatedThisMonth(
       .createQueryBuilder('payment')
       .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
       .select('payment.invoiceId', 'invoiceId')
-      .addSelect(`COALESCE(SUM(${signed}), 0)`, 'cents')
+      .addSelect(`COALESCE(SUM(${paymentSumSql}), 0)`, 'cents')
       .where('payment.invoiceId IN (:...invoiceIds)', { invoiceIds })
       .andWhere('payment.deactivatedAt IS NULL')
       .andWhere('payment.paidAt IS NOT NULL')
       .andWhere(payWindow.sql, payWindow.params)
-      .andWhere(
-        '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))',
-        { excludedStatuses: EXCLUDED_STATUSES },
-      )
+      .andWhere(relatedInvoiceSql, relatedInvoiceParams)
       .groupBy('payment.invoiceId')
       .getRawMany<{ invoiceId: string; cents: string | number | null }>(),
     dataSource
@@ -851,10 +918,7 @@ async function loadRelatedThisMonth(
       .andWhere('adj.deactivatedAt IS NULL')
       .andWhere('adj.adjustedAt IS NOT NULL')
       .andWhere(adjWindow.sql, adjWindow.params)
-      .andWhere(
-        '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))',
-        { excludedStatuses: EXCLUDED_STATUSES },
-      )
+      .andWhere(relatedInvoiceSql, relatedInvoiceParams)
       .groupBy('adj.invoiceId')
       .getRawMany<{ invoiceId: string; cents: string | number | null }>(),
   ])

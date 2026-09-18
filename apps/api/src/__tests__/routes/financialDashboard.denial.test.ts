@@ -372,6 +372,54 @@ describe('financial dashboard routes', () => {
     expect(JSON.stringify(details)).not.toMatch(/amount/i)
   })
 
+  it('403s draft-payments ledger when canAccessPhi is false and does not return patient rows', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: false,
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/ledger?kind=draft-payments')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('denies draft-payments ledger without financial.dashboard.practice', async () => {
+    grant(['financial.dashboard.portfolio'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/ledger?kind=draft-payments')
+    expect(res.status).toBe(403)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('403s refunds ledger when canAccessPhi is false and does not return patient rows', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: false,
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/ledger?kind=refunds')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('denies refunds ledger without financial.dashboard.practice', async () => {
+    grant(['financial.dashboard.portfolio'])
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const res = await request(app).get('/api/financial/practice/ledger?kind=refunds')
+    expect(res.status).toBe(403)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
   it('403s upcoming-invoiced ledger when canAccessPhi is false and does not return patient rows', async () => {
     grant(['financial.dashboard.practice'])
     const app = mount(

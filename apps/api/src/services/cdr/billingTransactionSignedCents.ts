@@ -25,6 +25,32 @@ export function billingTransactionSignedCentsSql(alias: string): string {
   END`
 }
 
+/** Inbound cash only. Unknown types are 0 (SQL aggregate path). */
+export function billingInboundCents(transactionType: string, amountCents: number): number {
+  if (transactionType === 'payment' || transactionType === 'credit_payment') return amountCents
+  return 0
+}
+
+export function billingInboundCentsSql(alias: string): string {
+  return `CASE
+    WHEN ${alias}.transaction_type IN ('payment', 'credit_payment') THEN CAST(${alias}.amount_cents AS SIGNED)
+    ELSE 0
+  END`
+}
+
+/** Positive refund outflow. Magnitude matches `billingTransactionSignedCents` for refunds. */
+export function billingRefundOutflowCents(transactionType: string, amountCents: number): number {
+  if (transactionType === 'refund') return Math.abs(amountCents)
+  return 0
+}
+
+export function billingRefundOutflowCentsSql(alias: string): string {
+  return `CASE
+    WHEN ${alias}.transaction_type = 'refund' THEN ABS(CAST(${alias}.amount_cents AS SIGNED))
+    ELSE 0
+  END`
+}
+
 export function namespacedPaymentEhrId(paymentId: string): string {
   return `payment:${paymentId}`
 }

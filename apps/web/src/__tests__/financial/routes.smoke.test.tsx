@@ -41,6 +41,8 @@ const monthToDate = {
     deliveredUnverifiedCents: '500',
     collectedCents: '6000',
     adjustmentCents: '100',
+    draftPaymentsCents: '1500',
+    refundsCents: '400',
   },
   locations: [
     {
@@ -231,7 +233,7 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
     })
@@ -241,6 +243,14 @@ describe('financial dashboard routes smoke', () => {
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/Patient worklists are hidden/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /View invoices/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /View draft-sale payments/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /View refunds/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/on Draft:/)).toBeInTheDocument()
+    expect(screen.getByText(/Refunded:/)).toBeInTheDocument()
+    expect(screen.getByText('$15.00')).toBeInTheDocument()
+    expect(screen.getByText('$4.00')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '$15.00' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '$4.00' })).not.toBeInTheDocument()
     expect(practiceWorklistHits).toBe(0)
   })
 
@@ -255,7 +265,7 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'What Invoiced includes' }))
     const dialog = await screen.findByRole('dialog', { name: /What Invoiced includes/i })
     expect(dialog).toHaveTextContent(/service date/i)
@@ -263,6 +273,29 @@ describe('financial dashboard routes smoke', () => {
     expect(dialog).toHaveTextContent(/Upcoming invoiced/i)
     expect(dialog).toHaveTextContent(/not delivered/i)
     expect(dialog).toHaveTextContent(/not cash/i)
+  })
+
+  it('opens a Collected help dialog that names draft-sale payments, refunds, and Suno file lag', async () => {
+    const user = userEvent.setup()
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockSessionQuery.mockReturnValue({
+      data: { principal: principal(false), impersonation: null },
+      isLoading: false,
+      isError: false,
+    })
+
+    renderWithProviders(<PracticeFinancialDashboard />)
+
+    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'What Collected includes' }))
+    const dialog = await screen.findByRole('dialog', { name: /What Collected includes/i })
+    expect(dialog).toHaveTextContent(/Draft and canceled sales are omitted from this headline/)
+    expect(dialog).toHaveTextContent(/Draft-sale payments/)
+    expect(dialog).toHaveTextContent(/not the undelivered-devices worklist/)
+    expect(dialog).toHaveTextContent(/When the sale is completed, they leave that line/)
+    expect(dialog).toHaveTextContent(/Refunds \(already subtracted\)/)
+    expect(dialog).toHaveTextContent(/Collected \+ Refunds \+ Draft-sale payments/)
+    expect(dialog).toHaveTextContent(/nightly billing file/)
   })
 
   it('opens a Delivered help dialog that states net delivered is not write-offs on these deliveries', async () => {
@@ -276,7 +309,7 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'What Delivered includes' }))
     const dialog = await screen.findByRole('dialog', { name: /What Delivered includes/i })
     expect(dialog).toHaveTextContent(/not write-offs on these deliveries/i)
@@ -292,7 +325,7 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
     })
@@ -306,6 +339,14 @@ describe('financial dashboard routes smoke', () => {
     expect(hrefs).toContain('/financial/practice/collected')
     expect(hrefs).toContain('/financial/practice/upcoming-invoiced')
     expect(hrefs).toContain('/financial/practice/billing-queue')
+    expect(screen.getByRole('link', { name: 'View draft-sale payments' })).toHaveAttribute(
+      'href',
+      '/financial/practice/draft-payments',
+    )
+    expect(screen.getByRole('link', { name: 'View refunds' })).toHaveAttribute(
+      'href',
+      '/financial/practice/refunds',
+    )
     expect(screen.getByRole('link', { name: /View appointments/i })).toHaveAttribute(
       'href',
       '/financial/practice/opportunity-visits',
@@ -324,7 +365,7 @@ describe('financial dashboard routes smoke', () => {
     renderWithProviders(<PortfolioFinancialDashboard />)
 
     expect(
-      await screen.findByRole('heading', { name: /Portfolio financial dashboard/i }),
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
     ).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
@@ -351,7 +392,7 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /Financial dashboard/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /View Arrow Audiology/i })).not.toBeInTheDocument()
   })
 
@@ -371,7 +412,7 @@ describe('financial dashboard routes smoke', () => {
     ])
 
     expect(
-      await screen.findByRole('heading', { name: /Portfolio financial dashboard/i }),
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
     ).toBeInTheDocument()
     await waitFor(() => {
       expect(lastPortfolioMonthToDateUrl).toMatch(/practiceSlug=arrow/)
@@ -387,6 +428,14 @@ describe('financial dashboard routes smoke', () => {
     expect(hrefs).toContain('/financial/portfolio/invoiced?practiceSlug=arrow')
     expect(hrefs).toContain('/financial/portfolio/upcoming-invoiced?practiceSlug=arrow')
     expect(hrefs).toContain('/financial/portfolio/billing-queue?practiceSlug=arrow')
+    expect(screen.getByRole('link', { name: 'View draft-sale payments' })).toHaveAttribute(
+      'href',
+      '/financial/portfolio/draft-payments?practiceSlug=arrow',
+    )
+    expect(screen.getByRole('link', { name: 'View refunds' })).toHaveAttribute(
+      'href',
+      '/financial/portfolio/refunds?practiceSlug=arrow',
+    )
     expect(screen.getByRole('link', { name: /View appointments/i })).toHaveAttribute(
       'href',
       '/financial/portfolio/opportunity-visits?practiceSlug=arrow',

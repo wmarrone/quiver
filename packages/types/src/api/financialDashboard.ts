@@ -88,6 +88,10 @@ export type FinancialMonthToDateTotals = {
   deliveredUnverifiedCents: string
   collectedCents: string
   adjustmentCents: string
+  /** Inbound cash on invoices whose current status is draft. Totals only. */
+  draftPaymentsCents: string
+  /** Refund outflow already subtracted from collectedCents. Totals only. */
+  refundsCents: string
 }
 
 /** One calendar day of the month-to-date series. Cents are location-TZ buckets folded together. */
@@ -189,6 +193,8 @@ export type FinancialKpiLedgerKind = (typeof FINANCIAL_KPI_LEDGER_KINDS)[number]
 
 export const FINANCIAL_LEDGER_KINDS = [
   ...FINANCIAL_KPI_LEDGER_KINDS,
+  'draft-payments',
+  'refunds',
   'billing-queue',
   'upcoming-invoiced',
 ] as const

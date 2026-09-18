@@ -590,4 +590,92 @@ describe('invoice ledger page', () => {
     expect(downloaded[0]).toBe('invoiced')
     expect(downloaded[1].map((r) => r.ehrId)).toEqual(['SALE-1001', 'SALE-1002'])
   })
+
+  it('expands draft-sale payment children as payments, not lines', async () => {
+    mockActiveOrgName.mockReturnValue('Practice Org')
+    mockFeatureAccess.mockReturnValue({
+      data: { features: ['cdr.clinical-review.read'], decisions: {} },
+      isLoading: false,
+    })
+    mockSessionQuery.mockReturnValue({
+      data: {
+        principal: {
+          id: 1,
+          slug: 'user-1',
+          email: 'a@b.com',
+          firstName: 'A',
+          lastName: 'B',
+          orgId: 10,
+          orgSlug: 'practice-org',
+          orgType: 2,
+          isAdmin: true,
+          isProvider: false,
+          cognitoSub: null,
+          canAccessPhi: true,
+          homeUserId: 1,
+          homeOrgId: 10,
+          homeOrgType: 2,
+          homeIsAdmin: true,
+        },
+        impersonation: null,
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    server.use(
+      http.get(`${testApiBase}/api/financial/practice/ledger`, ({ request }) => {
+        const url = new URL(request.url)
+        expect(url.searchParams.get('kind')).toBe('draft-payments')
+        return HttpResponse.json({
+          view: 'practice',
+          kind: 'draft-payments',
+          items: [
+            {
+              slug: 'inv-d',
+              invoiceSlug: 'inv-d',
+              ehrId: 'SALE-3003',
+              patientSlug: 'pat-3',
+              patientDisplayName: 'Ada Lovelace',
+              locationSlug: 'main',
+              locationName: 'Main Clinic',
+              unattributed: false,
+              amountCents: '1500',
+              relatedPaymentCents: '1500',
+              relatedAdjustmentCents: '0',
+              issuedAt: '2026-09-02T12:00:00.000Z',
+              metricAt: '2026-09-02T12:00:00.000Z',
+              sunoUrl: null,
+              children: [
+                {
+                  slug: 'pay-1',
+                  kind: 'payment',
+                  description: 'HA deposit',
+                  amountCents: '1000',
+                  metricAt: '2026-09-02T12:00:00.000Z',
+                },
+                {
+                  slug: 'pay-2',
+                  kind: 'payment',
+                  description: 'Second deposit',
+                  amountCents: '500',
+                  metricAt: '2026-09-03T12:00:00.000Z',
+                },
+              ],
+            },
+          ],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+        })
+      }),
+    )
+
+    renderLedger('/financial/practice/draft-payments')
+
+    expect(await screen.findByRole('heading', { name: /Draft-sale payments/i })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: /Show 2 payments/i }))
+    expect(screen.getByText(/HA deposit/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Show 2 lines/i })).not.toBeInTheDocument()
+  })
 })

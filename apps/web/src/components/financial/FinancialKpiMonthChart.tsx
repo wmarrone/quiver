@@ -54,8 +54,8 @@ export function FinancialKpiMonthChart({
     <div className="mt-2 space-y-1 px-3.5">
       <ChartContainer
         config={CHART_CONFIG}
-        className="aspect-auto h-20 w-full"
-        initialDimension={{ width: 240, height: 80 }}
+        className="aspect-auto h-32 w-full"
+        initialDimension={{ width: 240, height: 128 }}
       >
         <ComposedChart
           data={points}

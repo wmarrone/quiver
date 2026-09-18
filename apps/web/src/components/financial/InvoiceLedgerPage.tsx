@@ -39,27 +39,39 @@ const DEFAULT_PAGE_SIZE = 25
 const PAGE_SIZE_LABELS: Record<number, string> = { [ALL_PAGE_SIZE]: 'All' }
 
 const TITLES: Record<FinancialLedgerKind, string> = {
-  invoiced: 'Invoiced invoices',
-  delivered: 'Delivered invoices',
-  collected: 'Collected invoices',
+  invoiced: 'Invoiced invoices this month',
+  delivered: 'Delivered invoices this month',
+  collected: 'Collected invoices this month',
+  'draft-payments': 'Draft-sale payments this month',
+  refunds: 'Refunds this month',
   'billing-queue': 'Billing queue invoices',
-  'upcoming-invoiced': 'Upcoming invoiced',
+  'upcoming-invoiced': 'Upcoming invoiced this month',
 }
 
 const LEDGER_SUBTITLES: Record<FinancialLedgerKind, string> = {
   invoiced: 'Dollars that fed this month-to-date card, grouped by invoice.',
   delivered: 'Dollars that fed this month-to-date card, grouped by invoice.',
   collected: 'Dollars that fed this month-to-date card, grouped by invoice.',
+  'draft-payments':
+    'Payments on sales that are still Draft. These dollars follow the payment day, not the service date. They are not inside Collected. Payments (this month) is inbound cash on that sale, not a signed net.',
+  refunds:
+    'Refunds already subtracted from Collected, grouped by invoice. These dollars follow the payment day. The Service date column is still the sale’s service date. Payments (this month) is inbound cash on that sale this month — not this list’s refund outflow.',
   'billing-queue':
     'Sales still ready to bill or in billing, grouped by invoice. This is not unpaid completed sales, and it is not a month-to-date card.',
   'upcoming-invoiced':
     'Invoices whose service date is still this month, after today. This is not the Invoiced card, and it is not the billing queue.',
 }
 
+function isPaymentLedgerKind(kind: FinancialLedgerKind): boolean {
+  return kind === 'collected' || kind === 'draft-payments' || kind === 'refunds'
+}
+
 const EMPTY_LEDGER: Record<FinancialLedgerKind, string> = {
   invoiced: 'No invoices contributed to this card this month.',
   delivered: 'No invoices contributed to this card this month.',
   collected: 'No invoices contributed to this card this month.',
+  'draft-payments': 'No payments on draft sales this month.',
+  refunds: 'No refunds on live sales this month.',
   'billing-queue': 'No invoices in the billing queue.',
   'upcoming-invoiced': 'No invoices with a later service date this month.',
 }
@@ -416,7 +428,9 @@ function ledgerColumns(
                 setExpanded(next)
               }}
             >
-              {open ? 'Hide' : `Show ${children.length} ${kind === 'collected' ? 'payments' : 'lines'}`}
+              {open
+                ? 'Hide'
+                : `Show ${children.length} ${isPaymentLedgerKind(kind) ? 'payments' : 'lines'}`}
             </Button>
             {open ? (
               <ul className="text-muted-foreground space-y-0.5 text-xs">
