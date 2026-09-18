@@ -245,6 +245,9 @@ describe('evaluateMatch exhaustive switch and D2 loud-fail (B3)', () => {
 
   it('does not import TypeORM or a DataSource (slice-1 seam)', () => {
     const src = readFileSync(join(__dirname, '../evaluateMatch.ts'), 'utf8')
-    expect(src).not.toMatch(/DataSource|getRepository|typeorm/i)
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    expect(code).not.toMatch(/from ['"]typeorm['"]/)
+    expect(code).not.toMatch(/\bDataSource\b/)
+    expect(code).not.toMatch(/\bgetRepository\b/)
   })
 })

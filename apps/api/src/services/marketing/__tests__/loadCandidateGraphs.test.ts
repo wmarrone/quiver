@@ -10,10 +10,7 @@ import { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
 import { CdrVisit } from '../../../entities/CdrVisit'
 import { MarketingSupportListMembership } from '../../../entities/MarketingSupportListMembership'
 import { evaluateMatch } from '../evaluateMatch.js'
-import {
-  MARKETING_CANDIDATE_SCAN_CAP,
-  loadCandidateGraphs,
-} from '../loadCandidateGraphs.js'
+import { MARKETING_CANDIDATE_SCAN_CAP, loadCandidateGraphs } from '../loadCandidateGraphs.js'
 
 const HOME_ORG = 7
 const OTHER_ORG = 9
@@ -56,7 +53,7 @@ function operatorValues(value: FindOperator<unknown>): unknown[] {
   return inner === undefined ? [] : [inner]
 }
 
-function matchesClause(row: Row, expected: unknown, actual: unknown): boolean {
+function matchesClause(expected: unknown, actual: unknown): boolean {
   if (expected instanceof FindOperator) {
     const type = operatorType(expected)
     if (type === 'isNull') return actual == null
@@ -73,7 +70,7 @@ function matchesWhere(row: Row, where: ObjectLiteral | ObjectLiteral[] | undefin
   if (where == null) return true
   const clauses = Array.isArray(where) ? where : [where]
   return clauses.some((clause) =>
-    Object.entries(clause).every(([key, expected]) => matchesClause(row, expected, row[key])),
+    Object.entries(clause).every(([key, expected]) => matchesClause(expected, row[key])),
   )
 }
 
