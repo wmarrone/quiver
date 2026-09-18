@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { MarketingSupportListCriteria } from '@quiver/types'
 import {
@@ -242,7 +244,7 @@ describe('evaluateMatch exhaustive switch and D2 loud-fail (B3)', () => {
   })
 
   it('does not import TypeORM or a DataSource (slice-1 seam)', () => {
-    const src = [evaluateMatch.toString()].join('\n')
+    const src = readFileSync(join(__dirname, '../evaluateMatch.ts'), 'utf8')
     expect(src).not.toMatch(/DataSource|getRepository|typeorm/i)
   })
 })

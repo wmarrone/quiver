@@ -24,6 +24,7 @@ import {
 } from '@/hooks/useMarketingSupportLists'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useOrgContext } from '@/hooks/useOrgContext'
+import { allowlistedColumnKeys } from './allowlistedColumnKeys'
 
 const LIST_A: MarketingSupportListCriteria = {
   version: 1,
@@ -88,7 +89,7 @@ export default function MarketingSupportListEditorRoute() {
     setStatus(detail.data.status)
     setStreamDedupe(detail.data.streamDedupe)
     setCriteria(detail.data.criteria)
-    setColumnKeys(detail.data.columnKeys)
+    setColumnKeys(allowlistedColumnKeys(detail.data.columnKeys))
   }, [detail.data])
 
   const columnsQuery = useMemo(
@@ -99,7 +100,9 @@ export default function MarketingSupportListEditorRoute() {
     ...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
   ])
   useEffect(() => {
-    void columnsQuery.then((r) => setAvailableKeys(r.columns.map((c) => c.key)))
+    void columnsQuery.then((r) =>
+      setAvailableKeys(allowlistedColumnKeys(r.columns.map((c) => c.key))),
+    )
   }, [columnsQuery])
 
   if (!isNew && detail.isError) {
