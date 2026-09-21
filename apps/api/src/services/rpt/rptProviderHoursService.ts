@@ -1,4 +1,4 @@
-import { In, IsNull, type DataSource } from 'typeorm'
+import { In, IsNull, type DataSource, type EntityManager } from 'typeorm'
 import type { RptLocationMonthlyHoursSource } from '../../entities/RptLocationMonthlyHours'
 import { RptLocationMonthlyHours } from '../../entities/RptLocationMonthlyHours'
 import { RptProviderLocationAssignment } from '../../entities/RptProviderLocationAssignment'
@@ -6,6 +6,8 @@ import { Location } from '../../entities/Location'
 import { isVcpPlannerLazyMaterialize } from '../../config/env'
 
 const MS_PER_DAY = 86400000
+
+type RepoHost = DataSource | EntityManager
 
 export type CalendarMonth = {
   year: number
@@ -80,9 +82,10 @@ export class RptProviderHoursService {
     locationId: number,
     year: number,
     month: number,
+    host: RepoHost = this.dataSource,
   ): Promise<number> {
     const monthIndex0 = month - 1
-    const assignments = await this.dataSource.getRepository(RptProviderLocationAssignment).find({
+    const assignments = await host.getRepository(RptProviderLocationAssignment).find({
       where: {
         orgId,
         locationId,
@@ -110,14 +113,15 @@ export class RptProviderHoursService {
     locationId: number,
     year: number,
     month: number,
+    host: RepoHost = this.dataSource,
   ): Promise<RptLocationMonthlyHours> {
-    const repo = this.dataSource.getRepository(RptLocationMonthlyHours)
+    const repo = host.getRepository(RptLocationMonthlyHours)
     const existing = await repo.findOne({ where: { orgId, locationId, year, month } })
     if (existing != null && existing.source === 'manual') {
       return existing
     }
 
-    const hours = await this.computeLocationMonthlyHours(orgId, locationId, year, month)
+    const hours = await this.computeLocationMonthlyHours(orgId, locationId, year, month, host)
     if (existing != null) {
       existing.hours = hours.toFixed(2)
       existing.source = 'computed'
@@ -219,21 +223,21 @@ export class RptProviderHoursService {
     locationId: number,
     asOf: Date = new Date(),
   ): Promise<void> {
-    let year = asOf.getUTCFullYear()
-    let month = asOf.getUTCMonth() + 1
+    const year = asOf.getUTCFullYear()
+    const month = asOf.getUTCMonth() + 1
+    await this.materializeMonthsInRange(orgId, locationId, { year, month }, addCalendarMonths({ year, month }, 23))
+  }
 
-    for (let i = 0; i < 24; i++) {
-      const existing = await this.dataSource.getRepository(RptLocationMonthlyHours).findOne({
-        where: { orgId, locationId, year, month },
-      })
-      if (existing?.source !== 'manual') {
-        await this.materializeLocationMonthlyHours(orgId, locationId, year, month)
-      }
-      month++
-      if (month > 12) {
-        month = 1
-        year++
-      }
+  async materializeMonthsInRange(
+    orgId: number,
+    locationId: number,
+    from: CalendarMonth,
+    to: CalendarMonth,
+    host: RepoHost = this.dataSource,
+  ): Promise<void> {
+    const months = enumerateCalendarMonths(from, to)
+    for (const { year, month } of months) {
+      await this.materializeLocationMonthlyHours(orgId, locationId, year, month, host)
     }
   }
 
@@ -446,6 +450,11 @@ export class RptProviderHoursService {
     }
     return snapshots
   }
+}
+
+export function addCalendarMonths(from: CalendarMonth, count: number): CalendarMonth {
+  const index = from.year * 12 + (from.month - 1) + count
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 }
 }
 
 export function enumerateCalendarMonths(from: CalendarMonth, to: CalendarMonth): CalendarMonth[] {

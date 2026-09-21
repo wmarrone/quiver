@@ -34,6 +34,19 @@ Source-of-truth and sync detail for operators: [Suno CDR patient sync](./suno-cd
 
 We do **not** invent planner numbers from spreadsheets or manual entry. If a visit or invoice never synced—or synced without a location—the planner can only reflect what is in the repository.
 
+### Seeding hours, providers, and type maps from visits
+
+After harvest, **Provider hours** includes **Suggest from appointments**. That wizard guesses from the last 12 complete local weeks of visits (first appointment of the day to last, not booked minutes). The operator confirms; nothing is written until Apply.
+
+- **Who is a provider.** Suno does not send `is_provider`. Appointment staff in that window are the setup signal. Confirming a name calls the same override path as EHR-user admin (`is_provider_overridden`), so later harvest cannot flip them back. The wizard never un-marks an existing provider.
+- **Location office hours, opened-on, and full-time vs part-time.** Same weekday envelope, rolled up per site. Harvest does not write `location_hours` or `time_zone`. A location with no stored zone is read as Central until the operator confirms one.
+- **Appointment-type maps.** Guessed from the EHR type name only (word-boundary tokens). Unmatched stay unmapped. Planner new-patient / show-rate / TNS cohorts still need those keys after apply; refreshing cohorts is a separate button.
+- **Assignment `effectiveStart`.** The month start of the location’s first observed visit, not the 12-week window start. That is a deliberate reach-back so a 12-month planner window is not mostly zeros. The wizard shows the date; the operator can shorten it.
+
+**How times are read.** The nightly file’s 12-hour clock is the UTC time of the visit, the same clock as the EHR `start_time` string, stored as a UTC instant. Live EHR `start_moment` is that same instant with a zone offset. The wizard converts both through the location time zone. A site with no stored zone uses Central.
+
+Planner hours available still come only from `rpt_provider_location_assignment` after apply. Used hours still come from visits.
+
 ---
 
 ## How each metric is attributed to a location
@@ -44,7 +57,7 @@ We do **not** invent planner numbers from spreadsheets or manual entry. If a vis
 | **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                                |
 | **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                        |
 | **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                     |
-| **Hours available**                             | …the provider was scheduled / assigned for capacity.                                                                                                                                                             |
+| **Hours available**                             | …the provider was scheduled / assigned for capacity. Day-0 setup can **seed** those assignment rows (and location office hours) from a first-to-last visit envelope; the planner still reads only saved assignment rows after apply. |
 | **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                                   |
 | **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.                   |
 | **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                                             |

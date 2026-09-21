@@ -153,6 +153,8 @@ Use **Sync appointments from date** when you need to pull visit history for a sp
 
 The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path updates `harvest_state.appointments` backfill cursors only — it does **not** replace incremental visit watermarks used by **Refresh API data**.
 
+After visits are in, open **Provider hours → Suggest from appointments** to confirm who is a provider (Suno does not send that flag), seed location office hours / opened-on / full-time vs part-time, guess appointment-type maps, and create starting provider × location weekly hours. Nightly `appointment.csv` alone is not enough for provider identity — that field is API-owned. Apply writes only what you confirm; it does not overwrite existing hours or maps unless you choose Replace.
+
 ### Sync all clinical measures
 
 Use **Sync all clinical measures** when onboarding a new clinic and you need every patient's NOAH history in one job. This runs **clinical measures + NOAH device enrichment only** — it does not re-harvest clinics, staff, patients, visits, or the practice-wide device inventory.

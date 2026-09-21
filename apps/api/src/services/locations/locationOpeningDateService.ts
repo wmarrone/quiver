@@ -100,6 +100,7 @@ export async function buildLocationOpeningContext(
   dataSource: DataSource,
   orgId: number,
   locations: readonly Location[],
+  opts: { persistIfMissing?: boolean } = {},
 ): Promise<LocationOpeningContext[]> {
   const firstScheduledByLocationId = await loadFirstScheduledAtByLocationId(
     dataSource,
@@ -107,7 +108,9 @@ export async function buildLocationOpeningContext(
     locations.map((location) => location.id),
   )
 
-  await persistCalculatedOpenedOnIfMissing(dataSource, orgId, locations, firstScheduledByLocationId)
+  if (opts.persistIfMissing === true) {
+    await persistCalculatedOpenedOnIfMissing(dataSource, orgId, locations, firstScheduledByLocationId)
+  }
 
   return locations.map((location) => {
     const firstScheduledAt = firstScheduledByLocationId.get(location.id) ?? null

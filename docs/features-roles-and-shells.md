@@ -25,7 +25,7 @@ Every user belongs to exactly one **home organization**. That org has a **type**
 
 **Locations** are practice-owned physical locations with two UI lenses:
 
-- **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types.
+- **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types. **Suggest from appointments** opens the same wizard from Provider hours, from Locations (on the hours step), and from Appointment types (on the mapping step).
 - **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — dashboard cards with spend/attention rollups and a single-scroll detail for facilities attributes, contracts, licenses, equipment, and documents.
 
 Both lenses call `/api/locations`, which accepts either feature.

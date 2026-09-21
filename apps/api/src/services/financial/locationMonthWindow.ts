@@ -1,7 +1,19 @@
-import { isUsTimeZoneId } from '@quiver/types'
+import {
+  CIVIL_FALLBACK_TIME_ZONE,
+  resolveCivilTimeZone,
+  wallPartsInZone,
+  wallToUtc,
+} from '../time/civilDate'
 
 /** Unattributed rows and locations with a null TZ use Central. */
-export const FINANCIAL_FALLBACK_TIME_ZONE = 'America/Chicago'
+export const FINANCIAL_FALLBACK_TIME_ZONE = CIVIL_FALLBACK_TIME_ZONE
+
+export {
+  calendarDateInZone,
+  utcCalendarDate,
+  wallPartsInZone,
+  wallToUtc,
+} from '../time/civilDate'
 
 export type LocationMonthWindow = {
   locationId: number
@@ -12,60 +24,8 @@ export type LocationMonthWindow = {
   endExclusive: Date
 }
 
-type WallParts = {
-  year: number
-  month: number
-  day: number
-  hour: number
-  minute: number
-}
-
 export function resolveFinancialTimeZone(timeZone: string | null | undefined): string {
-  if (timeZone != null && isUsTimeZoneId(timeZone)) return timeZone
-  return FINANCIAL_FALLBACK_TIME_ZONE
-}
-
-export function wallPartsInZone(instant: Date, timeZone: string): WallParts {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: 'numeric',
-      minute: 'numeric',
-      hourCycle: 'h23',
-    })
-      .formatToParts(instant)
-      .map((p) => [p.type, p.value]),
-  )
-  return {
-    year: Number.parseInt(parts.year ?? '0', 10),
-    month: Number.parseInt(parts.month ?? '0', 10),
-    day: Number.parseInt(parts.day ?? '0', 10),
-    hour: Number.parseInt(parts.hour ?? '0', 10),
-    minute: Number.parseInt(parts.minute ?? '0', 10),
-  }
-}
-
-export function wallToUtc(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-  timeZone: string,
-): Date {
-  let utc = Date.UTC(year, month - 1, day, hour, minute, 0)
-  for (let i = 0; i < 4; i++) {
-    const seen = wallPartsInZone(new Date(utc), timeZone)
-    const seenAsUtc = Date.UTC(seen.year, seen.month - 1, seen.day, seen.hour, seen.minute, 0)
-    const target = Date.UTC(year, month - 1, day, hour, minute, 0)
-    const delta = target - seenAsUtc
-    utc += delta
-    if (delta === 0) break
-  }
-  return new Date(utc)
+  return resolveCivilTimeZone(timeZone)
 }
 
 export function currentMonthWindow(asOf: Date, timeZone: string): LocationMonthWindow {
@@ -82,11 +42,6 @@ export function currentMonthWindow(asOf: Date, timeZone: string): LocationMonthW
     startInclusive,
     endExclusive,
   }
-}
-
-/** UTC calendar day of a Suno civil stamp stored as UTC midnight. */
-export function utcCalendarDate(instant: Date): string {
-  return instant.toISOString().slice(0, 10)
 }
 
 function utcMidnight(year: number, month: number, day: number): Date {
@@ -144,13 +99,6 @@ export function endOfLocalDayExclusive(asOf: Date, timeZone: string): Date {
   const next = new Date(noon.getTime() + 24 * 60 * 60 * 1000)
   const nextWall = wallPartsInZone(next, timeZone)
   return wallToUtc(nextWall.year, nextWall.month, nextWall.day, 0, 0, timeZone)
-}
-
-export function calendarDateInZone(instant: Date, timeZone: string): string {
-  const wall = wallPartsInZone(instant, timeZone)
-  const mm = String(wall.month).padStart(2, '0')
-  const dd = String(wall.day).padStart(2, '0')
-  return `${wall.year}-${mm}-${dd}`
 }
 
 export function isInWindow(instant: Date | null, window: LocationMonthWindow): boolean {

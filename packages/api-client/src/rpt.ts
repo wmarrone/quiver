@@ -1,4 +1,6 @@
 import type {
+  ApplyRptSetupSuggestionsRequest,
+  ApplyRptSetupSuggestionsResponse,
   CreateRptProviderAssignmentRequest,
   PatchRptProviderAssignmentRequest,
   PutRptLocationMonthlyHoursRequest,
@@ -10,6 +12,8 @@ import type {
   RptPatientCohortRebuildRangeResponse,
   RptProviderLocationAssignmentResponse,
   RptProviderSummary,
+  RptSetupSuggestionsQuery,
+  RptSetupSuggestionsResponse,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
@@ -59,6 +63,14 @@ export type RptApi = {
     body: RecomputeRptPatientCohortsRequest,
     xOrgContext?: string,
   ): Promise<void>
+  getProviderAssignmentSuggestions(
+    query?: RptSetupSuggestionsQuery,
+    xOrgContext?: string,
+  ): Promise<RptSetupSuggestionsResponse>
+  applyProviderAssignmentSuggestions(
+    body: ApplyRptSetupSuggestionsRequest,
+    xOrgContext?: string,
+  ): Promise<ApplyRptSetupSuggestionsResponse>
 }
 
 export function createRptApi(client: ApiRequester): RptApi {
@@ -145,6 +157,28 @@ export function createRptApi(client: ApiRequester): RptApi {
         ...ctx(xOrgContext),
         body,
       })
+    },
+
+    getProviderAssignmentSuggestions(query, xOrgContext) {
+      return client.request<RptSetupSuggestionsResponse>(
+        'GET',
+        '/api/rpt/provider-assignments/suggestions',
+        {
+          ...ctx(xOrgContext),
+          query:
+            query?.timeZoneByLocationSlug != null
+              ? { timeZoneByLocationSlug: JSON.stringify(query.timeZoneByLocationSlug) }
+              : undefined,
+        },
+      )
+    },
+
+    applyProviderAssignmentSuggestions(body, xOrgContext) {
+      return client.request<ApplyRptSetupSuggestionsResponse>(
+        'POST',
+        '/api/rpt/provider-assignments/suggestions/apply',
+        { ...ctx(xOrgContext), body },
+      )
     },
   }
 }

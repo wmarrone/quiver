@@ -1,10 +1,12 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
+  ApplyRptSetupSuggestionsRequest,
   CreateRptProviderAssignmentRequest,
   PatchRptProviderAssignmentRequest,
   PutRptLocationMonthlyHoursRequest,
   RecomputeRptLocationMonthlyHoursRequest,
+  RptSetupSuggestionsQuery,
 } from '@quiver/types'
 import type { RptLocationMonthlyHoursQuery } from '@quiver/api-client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -106,6 +108,38 @@ export function useRecomputeRptLocationMonthlyHoursMutation() {
       client.rpt.recomputeLocationMonthlyHours(body, xOrgContext),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['rpt'] })
+    },
+  })
+}
+
+export function rptSetupSuggestionsQueryKey(
+  query: RptSetupSuggestionsQuery,
+  xOrgContext: string | null | undefined,
+) {
+  return ['rpt', 'setup-suggestions', { ...query, xOrgContext: xOrgContext ?? null }] as const
+}
+
+export function useRptSetupSuggestionsQuery(query: RptSetupSuggestionsQuery = {}, enabled = true) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: rptSetupSuggestionsQueryKey(query, xOrgContext),
+    queryFn: () => client.rpt.getProviderAssignmentSuggestions(query, xOrgContext),
+    enabled,
+  })
+}
+
+export function useApplyRptSetupSuggestionsMutation() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { xOrgContext } = useOrgContext()
+  return useMutation({
+    mutationFn: (body: ApplyRptSetupSuggestionsRequest) =>
+      client.rpt.applyProviderAssignmentSuggestions(body, xOrgContext),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['rpt'] })
+      void qc.invalidateQueries({ queryKey: ['locations'] })
+      void qc.invalidateQueries({ queryKey: ['cdr', 'appointment-types'] })
     },
   })
 }
