@@ -40,7 +40,7 @@ export async function queryScheduledOpportunityMembershipForMonth(
     .filter((event) => !priorPatientIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.scheduledAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
 
@@ -48,7 +48,7 @@ export async function queryScheduledOpportunityMembershipForMonth(
     .filter((event) => priorPatientIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.scheduledAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
   const repurchaseIds = await patientIdsInRepurchaseCohortForEvents(
@@ -60,7 +60,7 @@ export async function queryScheduledOpportunityMembershipForMonth(
     .filter((event) => repurchaseIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.testAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
 
@@ -93,7 +93,7 @@ export async function queryScheduledCompletedOpportunityMembershipForMonth(
     .filter((event) => !priorPatientIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.scheduledAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
 
@@ -101,7 +101,7 @@ export async function queryScheduledCompletedOpportunityMembershipForMonth(
     .filter((event) => priorPatientIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.scheduledAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
   const repurchaseIds = await patientIdsInRepurchaseCohortForEvents(
@@ -113,7 +113,7 @@ export async function queryScheduledCompletedOpportunityMembershipForMonth(
     .filter((event) => repurchaseIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.testAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
 

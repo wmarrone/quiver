@@ -4,6 +4,7 @@ import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributed
 import {
   hearingTestEventsUnionParams,
   sqlHearingTestEventsUnion,
+  VISIT_ANCHOR_DATE_SQL,
   VISIT_ANCHOR_SQL,
 } from './vcpHearingTestEvents'
 import { managedCareInvoiceCondition } from './vcpManagedCare'
@@ -94,7 +95,7 @@ export async function queryVisitTimeByLocation(
       ${sqlHearingTestEventsUnion()}
     ),
     first_hearing_test AS (
-      SELECT org_id, patient_id, MIN(test_at) AS first_test_at
+      SELECT org_id, patient_id, MIN(test_date) AS first_test_date
       FROM hearing_test_events
       GROUP BY org_id, patient_id
     ),
@@ -105,6 +106,7 @@ export async function queryVisitTimeByLocation(
         visit.patient_id,
         ${attributedLocationSql('visit.location_id')} AS location_id,
         ${VISIT_ANCHOR_SQL} AS visit_anchor,
+        ${VISIT_ANCHOR_DATE_SQL} AS visit_anchor_date,
         ${VISIT_DURATION_MINUTES_SQL} AS duration_minutes
       FROM cdr_visit visit
       LEFT JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
@@ -114,9 +116,9 @@ export async function queryVisitTimeByLocation(
         AND visit.deactivated_at IS NULL
         AND visit.provider_ehr_user_id IS NOT NULL
         AND visit.status IN (${eligibleStatuses})
-        AND ${VISIT_ANCHOR_SQL} IS NOT NULL
-        AND ${VISIT_ANCHOR_SQL} >= ?
-        AND ${VISIT_ANCHOR_SQL} < ?
+        AND ${VISIT_ANCHOR_DATE_SQL} IS NOT NULL
+        AND ${VISIT_ANCHOR_DATE_SQL} >= ?
+        AND ${VISIT_ANCHOR_DATE_SQL} < ?
         AND ${VISIT_DURATION_MINUTES_SQL} IS NOT NULL
         AND ${VISIT_DURATION_MINUTES_SQL} > 0
     ),
@@ -141,9 +143,9 @@ export async function queryVisitTimeByLocation(
         wv.patient_id,
         wv.duration_minutes,
         CASE
-          WHEN fht.first_test_at IS NOT NULL
-            AND wv.visit_anchor >= fht.first_test_at
-            AND wv.visit_anchor < DATE_ADD(fht.first_test_at, INTERVAL ? DAY)
+          WHEN fht.first_test_date IS NOT NULL
+            AND wv.visit_anchor_date >= fht.first_test_date
+            AND wv.visit_anchor_date < DATE_ADD(fht.first_test_date, INTERVAL ? DAY)
           THEN 1
           ELSE 0
         END AS is_new_patient_window
@@ -159,8 +161,8 @@ export async function queryVisitTimeByLocation(
         AND invoice.patient_id = fht.patient_id
         AND invoice.deactivated_at IS NULL
         AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= fht.first_test_at
-        AND invoice.issued_at < DATE_ADD(fht.first_test_at, INTERVAL ? DAY)
+        AND invoice.issued_at >= fht.first_test_date
+        AND invoice.issued_at < DATE_ADD(fht.first_test_date, INTERVAL ? DAY)
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
         AND line.org_id = invoice.org_id
@@ -174,8 +176,8 @@ export async function queryVisitTimeByLocation(
         AND invoice.patient_id = fht.patient_id
         AND invoice.deactivated_at IS NULL
         AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= fht.first_test_at
-        AND invoice.issued_at < DATE_ADD(fht.first_test_at, INTERVAL ? DAY)
+        AND invoice.issued_at >= fht.first_test_date
+        AND invoice.issued_at < DATE_ADD(fht.first_test_date, INTERVAL ? DAY)
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
         AND ${managedCareCondition}
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
@@ -245,8 +247,8 @@ export async function queryVisitTimeByLocation(
     [
       ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
       params.orgIds,
-      params.window.startInclusive,
-      params.window.endExclusive,
+      params.window.startDateInclusive,
+      params.window.endDateExclusive,
       NEW_PATIENT_TIME_ON_DAYS,
       NEW_PATIENT_TIME_ON_DAYS,
       NEW_PATIENT_TIME_ON_DAYS,

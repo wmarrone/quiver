@@ -40,22 +40,22 @@ function windowOppsCte(monthsLength: number, locationIds?: number[]): string {
   const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH window_opps AS (
-      SELECT org_id, patient_id, test_at, location_id
+      SELECT org_id, patient_id, test_date, location_id
       FROM rpt_org_monthly_cohort_member
       WHERE org_id IN (?)
-        AND test_at IS NOT NULL
+        AND test_date IS NOT NULL
         AND (${buildMonthFilterClause(monthsLength)})
         ${locationClause}
     ),
     sold_opps AS (
-      SELECT DISTINCT wo.org_id, wo.patient_id, wo.test_at
+      SELECT DISTINCT wo.org_id, wo.patient_id, wo.test_date
       FROM window_opps wo
       INNER JOIN cdr_invoice invoice ON invoice.org_id = wo.org_id
         AND invoice.patient_id = wo.patient_id
         AND invoice.deactivated_at IS NULL
         AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wo.test_at
-        AND invoice.issued_at < DATE_ADD(wo.test_at, INTERVAL ? MONTH)
+        AND invoice.issued_at >= wo.test_date
+        AND invoice.issued_at < DATE_ADD(wo.test_date, INTERVAL ? MONTH)
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
         AND line.org_id = invoice.org_id
@@ -96,7 +96,7 @@ export async function queryVcpPlannerTnsActuals(
     LEFT JOIN sold_opps so
       ON so.org_id = wo.org_id
       AND so.patient_id = wo.patient_id
-      AND so.test_at = wo.test_at
+      AND so.test_date = wo.test_date
     WHERE so.patient_id IS NULL
     `,
     tnsBinds(params.orgIds, months, params.locationIds),
@@ -127,7 +127,7 @@ export async function queryTnsCountsByLocation(
     LEFT JOIN sold_opps so
       ON so.org_id = wo.org_id
       AND so.patient_id = wo.patient_id
-      AND so.test_at = wo.test_at
+      AND so.test_date = wo.test_date
     WHERE so.patient_id IS NULL
     GROUP BY wo.location_id
     `,

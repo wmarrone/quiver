@@ -13,6 +13,7 @@ import {
   type RemMeasureSessionGroup,
 } from '@/lib/remMeasureSessions'
 import { formatDateTime } from '@/lib/format'
+import { ApiError } from '@quiver/api-client'
 import {
   CDR_PATIENT_DETAIL_MEASURES_LIMIT,
   CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE,
@@ -178,8 +179,12 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
             ? `Suno patient id ${detail.patient.ehrId}`
             : 'patient'
       toast.success(`Clinical measures sync started for ${ehrLabel}`)
-    } catch {
-      toast.error('Failed to start clinical measures sync')
+    } catch (e) {
+      toast.error(
+        e instanceof ApiError
+          ? (e.detail ?? e.title)
+          : 'Failed to start clinical measures sync',
+      )
     }
   }
 

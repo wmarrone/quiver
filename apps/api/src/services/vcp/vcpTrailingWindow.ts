@@ -1,9 +1,21 @@
 import type { VcpActualsHorizon } from '@quiver/types'
+import { wallPartsInZone } from '../time/civilDate'
+
+/**
+ * Completed-month boundary shared by snapshot write and live read.
+ * Independent of {@link CIVIL_FALLBACK_TIME_ZONE} so a null-location fallback
+ * change cannot move planner month keys.
+ */
+export const PLANNER_REFERENCE_TIME_ZONE = 'America/Chicago'
 
 export type TrailingMonthWindow = {
   startInclusive: Date
   endInclusive: Date
   endExclusive: Date
+  /** YYYY-MM-DD civil start, inclusive. Visit and cohort filters use this. */
+  startDateInclusive: string
+  /** YYYY-MM-DD civil end, exclusive. */
+  endDateExclusive: string
   periodStart: string
   periodEnd: string
 }
@@ -14,18 +26,26 @@ export type UtcMonth = {
   month: number
 }
 
-function isoDateUtc(d: Date): string {
+export function isoDateUtc(d: Date): string {
   const y = d.getUTCFullYear()
   const m = String(d.getUTCMonth() + 1).padStart(2, '0')
   const day = String(d.getUTCDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
 }
 
-/** Last UTC calendar day of the month before `asOf`. */
+/**
+ * Wall year/month (month 1–12) of `asOf` in the platform reference zone.
+ * Snapshot write and live read must share this so month keys cannot drift.
+ */
+export function referenceWallMonth(asOf: Date = new Date()): { year: number; month: number } {
+  const wall = wallPartsInZone(asOf, PLANNER_REFERENCE_TIME_ZONE)
+  return { year: wall.year, month: wall.month }
+}
+
+/** Last calendar day of the month before `asOf` in America/Chicago. */
 export function lastCompletedMonthEnd(asOf: Date = new Date()): Date {
-  const y = asOf.getUTCFullYear()
-  const m = asOf.getUTCMonth()
-  return new Date(Date.UTC(y, m, 0, 23, 59, 59, 999))
+  const { year, month } = referenceWallMonth(asOf)
+  return new Date(Date.UTC(year, month - 1, 0, 23, 59, 59, 999))
 }
 
 export function trailingMonthWindow(horizon: VcpActualsHorizon, asOf?: Date): TrailingMonthWindow {
@@ -39,6 +59,8 @@ export function trailingMonthWindow(horizon: VcpActualsHorizon, asOf?: Date): Tr
     startInclusive,
     endInclusive,
     endExclusive,
+    startDateInclusive: isoDateUtc(startInclusive),
+    endDateExclusive: isoDateUtc(endExclusive),
     periodStart: isoDateUtc(startInclusive),
     periodEnd: isoDateUtc(endInclusive),
   }
@@ -74,12 +96,12 @@ export function utcMonthPeriodDates(
   return { periodStart, periodEnd }
 }
 
-/** 18 calendar months inclusive of the snapshot month, ending at month end. */
+/** 18 civil months inclusive of the snapshot month, as YYYY-MM-DD bounds. */
 export function activeDatabaseLookbackRange(
   snapshotYear: number,
   snapshotMonth: number,
-): { lookbackStart: Date; lookbackEndExclusive: Date } {
-  const lookbackStart = new Date(Date.UTC(snapshotYear, snapshotMonth - 17, 1, 0, 0, 0, 0))
-  const lookbackEndExclusive = new Date(Date.UTC(snapshotYear, snapshotMonth + 1, 1, 0, 0, 0, 0))
+): { lookbackStart: string; lookbackEndExclusive: string } {
+  const lookbackStart = isoDateUtc(new Date(Date.UTC(snapshotYear, snapshotMonth - 17, 1)))
+  const lookbackEndExclusive = isoDateUtc(new Date(Date.UTC(snapshotYear, snapshotMonth + 1, 1)))
   return { lookbackStart, lookbackEndExclusive }
 }

@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
-import { AppDataSource } from '../../../apps/api/src/db/data-source'
-import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { expectOneAudit } from '../helpers/expectOneAudit'
 import { createLoggedInPlatformAdminClient } from '../helpers/platformAdminClient'
 import { describeDb } from '../setup'
 
@@ -21,10 +20,6 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
   }
 })
 
-async function countAudit(action: string): Promise<number> {
-  return AppDataSource.getRepository(AuditLog).count({ where: { action: action as never } })
-}
-
 describeDb('integration: admin orgs via ApiClient + audit', () => {
   it('creates, reads, patches, deactivates an org with ORG_* audit rows', async () => {
     const { client } = await createLoggedInPlatformAdminClient(vi.mocked(exchangeAuthorizationCode))
@@ -32,26 +27,23 @@ describeDb('integration: admin orgs via ApiClient + audit', () => {
     const slug = generateSlug()
     const audPractice = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 
-    const nCreate0 = await countAudit('ORG_CREATED')
     const created = await client.orgs.create({
       name: `Integration Org ${slug}`,
       type: audPractice,
       slug,
     })
     expect(created.slug).toBe(slug)
-    expect((await countAudit('ORG_CREATED')) - nCreate0).toBe(1)
+    await expectOneAudit('ORG_CREATED', 'org', created.id)
 
     const got = await client.orgs.get(slug)
     expect(got.name).toBe(created.name)
 
-    const nUp0 = await countAudit('ORG_UPDATED')
     const patched = await client.orgs.update(slug, { name: 'Renamed Integration Org' })
     expect(patched.name).toBe('Renamed Integration Org')
-    expect((await countAudit('ORG_UPDATED')) - nUp0).toBe(1)
+    await expectOneAudit('ORG_UPDATED', 'org', created.id)
 
-    const nDe0 = await countAudit('ORG_DEACTIVATED')
     await client.orgs.deactivate(slug)
-    expect((await countAudit('ORG_DEACTIVATED')) - nDe0).toBe(1)
+    await expectOneAudit('ORG_DEACTIVATED', 'org', created.id)
 
     const inactive = await client.orgs.get(slug, { includeDeactivated: true })
     expect(inactive.deactivatedAt).not.toBeNull()

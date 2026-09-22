@@ -33,6 +33,11 @@ output "api_task_role_arn" {
   value       = module.ecs_service.task_role_arn
 }
 
+output "cdr_harvest_task_role_arn" {
+  description = "Dedicated CDR harvest task role (split/archive Get + app-fields KMS). Not the API task role."
+  value       = aws_iam_role.cdr_harvest_task.arn
+}
+
 output "app_fields_kms_key_arn" {
   description = "Per-env app-fields CMK key ARN (ADR-0005). Use it to check the value this composition put on the API task, and as the local APP_FIELDS_KMS_KEY_ARN for developers pointing at test."
   value       = local.app_fields_kms_key_arn

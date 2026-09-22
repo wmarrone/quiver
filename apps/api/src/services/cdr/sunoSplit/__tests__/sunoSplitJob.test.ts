@@ -13,7 +13,7 @@ const COMPLETE =
 /** Extra physical newlines inside a quoted cell — one record, not extra rows. */
 const QUOTED_EMBEDDED_NEWLINE =
   `${PATIENT_HEADER},note\n1333,9,2026-09-01 12:00:00,"line1\nline2"\n2001,10,2026-09-01 13:00:00,ok\n`
-const LINE_ITEM_CSV = 'practice_id,sale_item_id\n1333,91\n2001,92\n'
+const LINE_ITEM_CSV = 'practice_id,sale_item_id,item_amount\n1333,91,115.00\n2001,92,25.00\n'
 const HEARING_AID_CSV =
   'Product Id,Patient Id,Hearing Aid,Practice Id,Updated At\n1,2,yes,1333,2026-09-01 12:00:00\n3,4,yes,2001,2026-09-01 13:00:00\n'
 const MISSING_TRAILING_NEWLINE =
@@ -136,8 +136,16 @@ function memoryLog(): SunoSplitLogStore & {
 }
 
 function withArchive(
-  store: Omit<SunoSplitObjectStore, 'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey'> &
-    Partial<Pick<SunoSplitObjectStore, 'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey'>>,
+  store: Omit<
+    SunoSplitObjectStore,
+    'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey' | 'getArchiveObjectStreamByKey'
+  > &
+    Partial<
+      Pick<
+        SunoSplitObjectStore,
+        'archiveInboundObject' | 'listInboundInbox' | 'getObjectStreamByKey' | 'getArchiveObjectStreamByKey'
+      >
+    >,
 ): SunoSplitObjectStore {
   return {
     archiveInboundObject: async () => {},
@@ -146,6 +154,9 @@ function withArchive(
     },
     async getObjectStreamByKey() {
       throw new Error('suno-split test store: getObjectStreamByKey is unused')
+    },
+    async getArchiveObjectStreamByKey() {
+      throw new Error('suno-split test store: getArchiveObjectStreamByKey is unused')
     },
     ...store,
   }
@@ -186,6 +197,9 @@ function trackingStore(
       },
       async getObjectStreamByKey() {
         throw new Error('suno-split test store: getObjectStreamByKey is unused')
+      },
+      async getArchiveObjectStreamByKey() {
+        throw new Error('suno-split test store: getArchiveObjectStreamByKey is unused')
       },
       async putObject(_k, stream) {
         await drain(stream)
@@ -321,6 +335,24 @@ describe('runSunoSplitJob', () => {
     expect(log.drops[0]!.headerNewline).toBe('\r\n')
     expect(log.files).toEqual([])
     expect(puts).toEqual([])
+  })
+
+  it('persists a patient header longer than varchar(1024) without truncating', async () => {
+    const longHeader = `${PATIENT_HEADER},${Array.from({ length: 160 }, (_, i) => `extra_${i}`).join(',')}`
+    expect(longHeader.length).toBeGreaterThan(1024)
+    const body = `${longHeader}\n1333,9,2026-09-01 12:00:00\n`
+    const log = memoryLog()
+    const result = await runSunoSplitJob({
+      store: storeFor(body),
+      log,
+      bucket: 'relay',
+      now: new Date('2026-09-02T02:10:00Z'),
+      stabilityMs: 0,
+      graceHours: 6,
+    })
+    expect(result.outcomes[0]?.action).toBe('ok')
+    expect(log.drops[0]!.headerLine).toBe(longHeader)
+    expect(log.drops[0]!.headerLine?.length).toBeGreaterThan(1024)
   })
 
   it('marks missing trailing newline as retryable incomplete with no puts', async () => {

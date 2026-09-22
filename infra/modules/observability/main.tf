@@ -28,6 +28,53 @@ resource "aws_cloudwatch_log_group" "suno_split" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_group" "work_queue" {
+  name              = "/aws/ecs/${var.name_prefix}/work-queue"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
+}
+
+resource "aws_cloudwatch_log_metric_filter" "work_queue_failed" {
+  name           = "${var.name_prefix}-work-queue-failed"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "?\"[work-queue] Failed\" ?\"[work-queue] Shutdown error\" ?\"status=failed\""
+
+  metric_transformation {
+    name      = "WorkQueueFailureEvents"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "work_queue_failures" {
+  alarm_name          = "${var.name_prefix}-work-queue-failures"
+  alarm_description   = "Background work queue reported a failed job."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "WorkQueueFailureEvents"
+  statistic           = "Sum"
+  period              = 1800
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+resource "aws_cloudwatch_log_metric_filter" "work_queue_deferred" {
+  name           = "${var.name_prefix}-work-queue-deferred"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[work-queue]\" \"status=deferred\""
+
+  metric_transformation {
+    name      = "WorkQueueDeferred"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
 resource "aws_cloudwatch_log_group" "sage_publish" {
   name              = "/aws/ecs/${var.name_prefix}/sage-publish"
   retention_in_days = var.log_retention_days
@@ -121,6 +168,58 @@ resource "aws_cloudwatch_metric_alarm" "cdr_harvest_failures" {
 
   alarm_actions = [aws_sns_topic.oncall.arn]
   ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+# ADR-0008 skips are not failures. These metrics stay off the failure alarm so a
+# cluster at cap (or Shape B already-running overlap) is visible without paging.
+# Require `[cdr-harvest]` + `status=skipped` so the tick summary (`  - org=… skip=`)
+# does not double-count the same skip.
+resource "aws_cloudwatch_log_metric_filter" "cdr_harvest_skip_concurrency_cap" {
+  name           = "${var.name_prefix}-cdr-harvest-skip-concurrency-cap"
+  log_group_name = aws_cloudwatch_log_group.cdr_harvest.name
+  pattern        = "\"[cdr-harvest]\" \"status=skipped\" \"skip=concurrency-cap\""
+
+  metric_transformation {
+    name      = "CdrHarvestSkipConcurrencyCap"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "cdr_harvest_skip_heavy_cap" {
+  name           = "${var.name_prefix}-cdr-harvest-skip-heavy-cap"
+  log_group_name = aws_cloudwatch_log_group.cdr_harvest.name
+  pattern        = "\"[cdr-harvest]\" \"status=skipped\" \"skip=heavy-cap\""
+
+  metric_transformation {
+    name      = "CdrHarvestSkipHeavyCap"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "cdr_harvest_skip_already_running" {
+  name           = "${var.name_prefix}-cdr-harvest-skip-already-running"
+  log_group_name = aws_cloudwatch_log_group.cdr_harvest.name
+  pattern        = "\"[cdr-harvest]\" \"status=skipped\" \"skip=already-running\""
+
+  metric_transformation {
+    name      = "CdrHarvestSkipAlreadyRunning"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "cdr_harvest_tick_all_skipped" {
+  name           = "${var.name_prefix}-cdr-harvest-tick-all-skipped"
+  log_group_name = aws_cloudwatch_log_group.cdr_harvest.name
+  pattern        = "\"tick-all-skipped\""
+
+  metric_transformation {
+    name      = "CdrHarvestTickAllSkipped"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
 }
 
 resource "aws_sns_topic" "oncall" {

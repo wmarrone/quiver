@@ -18,6 +18,7 @@ export {
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
   Cell,
   Legend,
   Line,

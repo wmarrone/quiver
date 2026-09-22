@@ -6,10 +6,14 @@
 #
 # Required environment variables: same as run-precompute-task.sh, plus:
 #   APP_FIELDS_KMS_KEY_ARN
+#   TASK_ROLE_ARN          — dedicated harvest role (quiver-<env>-cdr-harvest-task),
+#                            not the interactive API task role
 #
 # Optional (passed to the container as environment, equivalent to --org / --dry-run):
 #   CDR_HARVEST_ORG      — org slug or id (forces that org if auto-sync enabled)
 #   CDR_HARVEST_DRY_RUN  — "true" to list due orgs without harvesting
+#   FILE_RELAY_BUCKET    — prod one-offs that import feeds; omit on test (no relay)
+#   FILE_RELAY_BACKEND   — "s3" when FILE_RELAY_BUCKET is set; omit on test
 #
 # Requires: aws CLI v2, envsubst (gettext), python3
 
@@ -22,6 +26,8 @@ TEMPLATE="${SCRIPT_DIR}/cdr-harvest-taskdef.template.json"
 PREFIX="[run-cdr-harvest-task:${ENV_NAME}]"
 CDR_HARVEST_ORG="${CDR_HARVEST_ORG:-}"
 CDR_HARVEST_DRY_RUN="${CDR_HARVEST_DRY_RUN:-false}"
+FILE_RELAY_BUCKET="${FILE_RELAY_BUCKET:-}"
+FILE_RELAY_BACKEND="${FILE_RELAY_BACKEND:-}"
 
 : "${AWS_REGION:?}"
 : "${ECS_CLUSTER:?}"
@@ -42,7 +48,8 @@ for cmd in aws envsubst python3; do
 done
 
 export IMAGE_URI EXECUTION_ROLE_ARN TASK_ROLE_ARN LOG_GROUP AWS_REGION TASK_FAMILY \
-  DB_CREDENTIALS_SECRET_ARN ENV_NAME APP_FIELDS_KMS_KEY_ARN CDR_HARVEST_ORG CDR_HARVEST_DRY_RUN
+  DB_CREDENTIALS_SECRET_ARN ENV_NAME APP_FIELDS_KMS_KEY_ARN CDR_HARVEST_ORG CDR_HARVEST_DRY_RUN \
+  FILE_RELAY_BUCKET FILE_RELAY_BACKEND
 
 TMP_TASKDEF="$(mktemp)"
 TMP_RUN="$(mktemp)"

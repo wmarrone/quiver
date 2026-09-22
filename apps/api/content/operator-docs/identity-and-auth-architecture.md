@@ -233,6 +233,7 @@ Backing store for `express-session`. Keyed by `sid`, value is the serialized ses
 | `UserLocation`                          | Hard (cascades when user/location is hard-deleted; otherwise replaced wholesale on user PATCH)                                                  |
 | `AuditLog`                              | Append-only — no delete API                                                                                                                     |
 | `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                 |
+| Billing CDR facts and billing captures  | **Named exception (ADR-0009).** Pre-launch only, one org at a time, and that purge has been run for the practices that had billing content — do not run it again. `cdr-billing-reprocess` hard-deletes `cdr_payment`, `cdr_adjustment`, `cdr_line_item`, `cdr_invoice`, and `cdr_source_capture` rows for `invoice_feed`, `line_item_feed`, `payment_feed`, `refund_feed`, `adjustment_feed`, `hearing_aid_feed`, harvest `line_item`, and break-glass `invoice` / `payment`. Device rows stay (`invoice_id` / `line_item_id` null via `ON DELETE SET NULL`). Not patients, visits, devices, measures, or any IWMS table. |
 
 ---
 
@@ -719,7 +720,7 @@ Any other state (`unverified`, `verifying`, `verified`, `provisioning`, `deprovi
 | -------------------------- | --------------------------------------------------- | ------------------------------- |
 | Controller in HTTP context | `req.audit.log(event, principal)`                   | Most actions on `/api/*`        |
 | Pre-login / non-HTTP code  | `recordAuditEvent({ dataSource, request? }, event)` | Login failures, callback errors |
-| Standalone (jobs)          | `appendAuditEvent(dataSource, eventWithIp)`         | Maintenance scripts             |
+| Standalone (jobs)          | `appendAuditEvent(dataSource, eventWithIp)`         | Maintenance scripts; scheduled CDR harvest (`actor_user_id` null) |
 
 [recordAuditEvent](../apps/api/src/services/audit/recordAuditEvent.ts) is the recommended entry point: it prefers a bound writer, then falls back to `req.audit`, then to building a row directly from the request, then finally to `appendAuditEvent` if there is neither request nor writer (in which case `ipAddress` must be provided explicitly).
 

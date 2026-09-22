@@ -19,4 +19,6 @@ module "sftp_relay" {
   log_retention_days    = 365
   object_retention_days = 90
   desired_count         = 1
+
+  depends_on = [terraform_data.require_prod_image_digests]
 }

@@ -19,6 +19,7 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_line_item_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_line_item_invoice', ['orgId', 'invoiceId'])
 @Index('IX_cdr_line_item_org_type_code', ['orgId', 'typeCode', 'deactivatedAt'])
+@Index('IX_cdr_line_item_org_legacy_ehr', ['orgId', 'legacyEhrId'])
 @Index('UQ_cdr_line_item_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrLineItem {
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -42,8 +43,18 @@ export class CdrLineItem {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
 
+  /** Pre-6a synthetic / Charge-style id. Set only by remap. Not unique. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'legacy_ehr_id' })
+  legacyEhrId!: string | null
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   description!: string | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'item_type' })
+  itemType!: string | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'item_subtype' })
+  itemSubtype!: string | null
 
   @Column({ type: 'char', length: 4, nullable: true, name: 'type_code' })
   typeCode!: string | null
@@ -87,6 +98,18 @@ export class CdrLineItem {
   @Column({ type: 'bigint', nullable: true, name: 'line_amount_returned_cents' })
   lineAmountReturnedCents!: string | null
 
+  /** API-owned. Partner `/v1/sale-items/` `patient_responsibility`. Feed omits. */
+  @Column({ type: 'bigint', nullable: true, name: 'patient_responsibility_cents' })
+  patientResponsibilityCents!: string | null
+
+  /** API-owned. Partner `/v1/sale-items/` `insurer_responsibility`. Feed omits. */
+  @Column({ type: 'bigint', nullable: true, name: 'insurer_responsibility_cents' })
+  insurerResponsibilityCents!: string | null
+
+  /** API-owned. Partner `/v1/sale-items/` `billable`. Feed omits. */
+  @Column({ type: 'boolean', nullable: true })
+  billable!: boolean | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'returned_at' })
   returnedAt!: Date | null
 
@@ -110,6 +133,15 @@ export class CdrLineItem {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'sub_referral_source' })
   subReferralSource!: string | null
 
+  @Column({ type: 'date', nullable: true, name: 'manufacturer_warranty_expiration' })
+  manufacturerWarrantyExpiration!: string | null
+
+  @Column({ type: 'date', nullable: true, name: 'loss_and_damage_warranty_expiration' })
+  lossAndDamageWarrantyExpiration!: string | null
+
+  @Column({ type: 'text', nullable: true, name: 'assigned_tags' })
+  assignedTags!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 
@@ -118,6 +150,18 @@ export class CdrLineItem {
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ehr_updated_at' })
   ehrUpdatedAt!: Date | null
+
+  /** Last CSV-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'csv_source_updated_at' })
+  csvSourceUpdatedAt!: Date | null
+
+  /** Last API-channel record stamp applied. Not `max()` with the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'api_source_updated_at' })
+  apiSourceUpdatedAt!: Date | null
+
+  /** Stamp of the write that last set shared columns. Not `max()` of the other two. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'shared_fields_source_updated_at' })
+  sharedFieldsSourceUpdatedAt!: Date | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

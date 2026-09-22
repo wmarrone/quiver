@@ -1,8 +1,11 @@
 import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
+import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
+import { getAuthSystemAuditOrgId } from '../../config/env'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import type { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
+import { appendAuditEvent } from '../audit/AuditLogWriter'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../platformSettings/PlatformSettingsService'
 import { CdrHarvestService } from './CdrHarvestService'
@@ -17,11 +20,22 @@ import {
 } from './orgIngestLease'
 import {
   interruptStaleRunningIngests,
-  SCHEDULED_FULL_SOURCE_REF,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
 } from './staleIngestRuns'
+import { orgNeedsBillingRemapFullLease } from './billingRemapGate'
+import {
+  drainFeedImportCandidates,
+  hasInProgressFeedImport,
+  listFeedImportCandidates,
+} from './sunoFeed/feedCandidates'
+import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
+
+const CAP_BUSY_SKIP_REASONS = new Set(['concurrency-cap', 'heavy-cap', 'already-running'])
+
+const HARVEST_AUDIT_IP = '127.0.0.1'
+const HARVEST_AUDIT_PATH = '/internal/cdr-harvest'
 
 export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[] {
   if (errorsSummary == null || typeof errorsSummary !== 'object') return []
@@ -30,12 +44,17 @@ export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[
   return raw.filter((k): k is string => typeof k === 'string')
 }
 
-/** Queued full walks must retry if the patient kind did not finish. */
+/** Queued due-now loop ends when a dual-write kind harvested this tick. */
 export function shouldClearPendingFullResync(
   status: string,
   kindsSucceeded: readonly string[],
 ): boolean {
-  return (status === 'succeeded' || status === 'partial') && kindsSucceeded.includes('patient')
+  return (
+    (status === 'succeeded' || status === 'partial') &&
+    (kindsSucceeded.includes('patient') ||
+      kindsSucceeded.includes('visit') ||
+      kindsSucceeded.includes('line_item'))
+  )
 }
 
 export type ScheduledHarvestOrgResult = {
@@ -139,8 +158,131 @@ async function recordScheduledOutcome(
   })
 }
 
+export function feedDrainSkipResidualFromErrorsSummary(errorsSummary: unknown): boolean | null {
+  if (errorsSummary == null || typeof errorsSummary !== 'object') return null
+  const raw = (errorsSummary as { feed_drain?: { skipResidual?: unknown } }).feed_drain
+  if (raw == null || typeof raw !== 'object') return null
+  if (typeof raw.skipResidual !== 'boolean') return null
+  return raw.skipResidual
+}
+
+/** Clear only on remaining 0 and explicit skipResidual === false. Missing field retains. */
+export function shouldClearPendingFileImport(opts: {
+  remaining: number
+  status: string
+  errorsSummary: unknown
+}): boolean {
+  if (opts.remaining > 0) return false
+  if (opts.status !== 'succeeded' && opts.status !== 'partial') return false
+  return feedDrainSkipResidualFromErrorsSummary(opts.errorsSummary) === false
+}
+
+async function maybeClearPendingFileImport(
+  dataSource: DataSource,
+  org: Org,
+  connection: OrgEhrConnection,
+  run: { status: string; errorsSummary: unknown },
+): Promise<void> {
+  if (connection.pendingFileImportAt == null) return
+  const practiceId = org.ehrPracticeId
+  if (practiceId == null) return
+  const remaining = drainFeedImportCandidates(await listFeedImportCandidates(dataSource, practiceId))
+  if (
+    !shouldClearPendingFileImport({
+      remaining: remaining.length,
+      status: run.status,
+      errorsSummary: run.errorsSummary,
+    })
+  ) {
+    return
+  }
+  connection.pendingFileImportAt = null
+  await dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+    pendingFileImportAt: null,
+  })
+}
+
 function logSkip(orgSlug: string, reason: string): void {
   console.log(`[cdr-harvest] org=${orgSlug} status=skipped skip=${reason}`)
+}
+
+function isCapBusySkip(result: ScheduledHarvestOrgResult): boolean {
+  return (
+    result.status === 'skipped' &&
+    result.skipReason != null &&
+    CAP_BUSY_SKIP_REASONS.has(result.skipReason)
+  )
+}
+
+function logTickAllSkippedIfNeeded(
+  dueCount: number,
+  results: ScheduledHarvestOrgResult[],
+): void {
+  if (dueCount === 0 || results.length === 0) return
+  if (!results.every(isCapBusySkip)) return
+  console.log(`[cdr-harvest] tick-all-skipped due=${dueCount} harvested=0`)
+}
+
+async function auditScheduledHarvestTickStart(
+  dataSource: DataSource,
+  holder: string,
+  dueOrgCount: number,
+): Promise<void> {
+  const systemOrgId = getAuthSystemAuditOrgId()
+  await appendAuditEvent(dataSource, {
+    action: CDR_AUDIT_ACTIONS.scheduledHarvest.tickStart,
+    actorUserId: null,
+    actorOrgId: systemOrgId,
+    effectiveOrgId: systemOrgId,
+    resourceType: 'cdr_scheduled_harvest',
+    resourceId: systemOrgId,
+    details: {
+      holder,
+      dueOrgCount,
+    },
+    ipAddress: HARVEST_AUDIT_IP,
+    requestPath: HARVEST_AUDIT_PATH,
+    requestMethod: 'POST',
+  })
+}
+
+async function auditScheduledHarvestOrgTerminal(
+  dataSource: DataSource,
+  result: ScheduledHarvestOrgResult,
+): Promise<void> {
+  const details: Record<string, unknown> = {
+    orgSlug: result.orgSlug,
+    status: result.status,
+    sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+  }
+  if (result.runSlug != null) details.runSlug = result.runSlug
+  if (result.skipReason != null) details.skipReason = result.skipReason
+  await appendAuditEvent(dataSource, {
+    action: CDR_AUDIT_ACTIONS.scheduledHarvest.orgTerminal,
+    actorUserId: null,
+    actorOrgId: getAuthSystemAuditOrgId(),
+    effectiveOrgId: result.orgId,
+    resourceType: 'org',
+    resourceId: result.orgId,
+    details,
+    ipAddress: HARVEST_AUDIT_IP,
+    requestPath: HARVEST_AUDIT_PATH,
+    requestMethod: 'POST',
+  })
+}
+
+async function auditScheduledHarvestOrgTerminals(
+  dataSource: DataSource,
+  results: ScheduledHarvestOrgResult[],
+): Promise<void> {
+  for (const row of results) {
+    try {
+      await auditScheduledHarvestOrgTerminal(dataSource, row)
+    } catch (err) {
+      // Must not reject the tick or bump the failure streak. Do not log status=failed.
+      console.error(`[cdr-harvest] org=${row.orgSlug} audit-terminal-failed`, err)
+    }
+  }
 }
 
 async function harvestDueOrg(opts: {
@@ -153,8 +295,19 @@ async function harvestDueOrg(opts: {
   onAcquired: () => void
 }): Promise<ScheduledHarvestOrgResult> {
   const { org, connection } = opts.item
-  const queuedFull = connection.pendingFullResyncAt != null
-  const leaseClass: OrgIngestLeaseClass = queuedFull ? 'full' : 'incremental'
+  const inProgressFeed =
+    org.ehrPracticeId != null &&
+    (await hasInProgressFeedImport(
+      opts.dataSource,
+      org.ehrPracticeId,
+      connection.billingIdsRemappedAt,
+    ))
+  const remapFull = await orgNeedsBillingRemapFullLease(opts.dataSource, {
+    orgId: org.id,
+    sunoPracticeId: org.ehrPracticeId,
+    billingIdsRemappedAt: connection.billingIdsRemappedAt,
+  })
+  const leaseClass: OrgIngestLeaseClass = inProgressFeed || remapFull ? 'full' : 'incremental'
   let held = false
 
   try {
@@ -178,11 +331,19 @@ async function harvestDueOrg(opts: {
     }
     held = true
 
+    const splitGet = tryCreateHarvestSplitGet()
+    if (splitGet == null) {
+      console.error(`[cdr-harvest] org=${org.slug} skip=feed-split-get-unavailable`)
+    }
+
     const { runSlug } = await opts.harvestService.runHarvest(org.id, null, {
-      mode: queuedFull ? 'full' : 'incremental',
-      sourceRef: queuedFull ? SCHEDULED_FULL_SOURCE_REF : SCHEDULED_INCREMENTAL_SOURCE_REF,
+      mode: 'incremental',
+      sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
       awaitCompletion: true,
       leaseHeldByCaller: true,
+      importPendingFeedFiles: true,
+      drainUntilEmpty: connection.pendingFileImportAt != null,
+      splitGet,
       onHeartbeat: () => renewOrgIngestLease(opts.dataSource, org.id, opts.holder),
     })
 
@@ -197,6 +358,10 @@ async function harvestDueOrg(opts: {
       opts.nowFn(),
       kindsSucceededFromErrorsSummary(runRow?.errorsSummary),
     )
+    await maybeClearPendingFileImport(opts.dataSource, org, connection, {
+      status,
+      errorsSummary: runRow?.errorsSummary,
+    })
 
     console.log(
       `[cdr-harvest] org=${org.slug} run=${runSlug} status=${status}` +
@@ -225,6 +390,10 @@ async function harvestDueOrg(opts: {
     }
     const message = err instanceof Error ? err.message : String(err)
     await recordScheduledOutcome(opts.dataSource, connection, 'failed', opts.nowFn())
+    await maybeClearPendingFileImport(opts.dataSource, org, connection, {
+      status: 'failed',
+      errorsSummary: undefined,
+    })
     // Keep `status=failed` in the message: the CloudWatch metric filter matches it.
     console.error(`[cdr-harvest] org=${org.slug} status=failed`, message)
     return {
@@ -302,6 +471,8 @@ export async function runScheduledHarvestTick(
     orgSlug: options.orgSlug,
   })
 
+  await auditScheduledHarvestTickStart(deps.dataSource, holder, due.length)
+
   const harvestService =
     deps.createHarvestService?.() ??
     new CdrHarvestService({
@@ -347,6 +518,9 @@ export async function runScheduledHarvestTick(
       error: message,
     }
   })
+
+  await auditScheduledHarvestOrgTerminals(deps.dataSource, results)
+  logTickAllSkippedIfNeeded(due.length, results)
 
   return { holder, dryRun, results }
 }

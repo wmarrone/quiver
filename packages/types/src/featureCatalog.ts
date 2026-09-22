@@ -187,7 +187,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'cdr.clinical-review.read',
     label: 'Clinical Data Review',
-    description: 'Search and review patients synced from the connected EHR.',
+    description: 'Search and review patients and appointments synced from the connected EHR.',
     navSection: 'clinical-data',
   },
   {
@@ -200,7 +200,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'vcp.planner',
     label: 'VCP Planner',
-    description: 'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
+    description:
+      'Create a Value Creation Plan from hydrated clinic actuals (Plans → From clinic actuals).',
     navSection: 'vcp',
   },
   {
@@ -219,13 +220,15 @@ export const FEATURES: readonly FeatureDefinition[] = [
   {
     key: 'financial.dashboard.practice',
     label: 'Practice dashboard',
-    description: 'Practice financial performance dashboard.',
+    description:
+      'Practice month-to-date invoiced, delivered, and collected by location. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
   },
   {
     key: 'financial.dashboard.portfolio',
     label: 'Portfolio dashboard',
-    description: 'Portfolio rollup financial dashboard.',
+    description:
+      'Portfolio month-to-date invoiced, delivered, and collected rollup. Also unlocks Operational → Triage worklists when the session may see PHI.',
     navSection: 'dashboard',
   },
   {

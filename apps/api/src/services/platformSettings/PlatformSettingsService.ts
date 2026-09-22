@@ -12,6 +12,7 @@ import {
 } from '@quiver/types'
 import {
   readSunoApiBaseUrlOverride,
+  readSunoAppBaseUrlOverride,
   readSunoApiMaxRetriesOverride,
   readSunoApiPageDelayMsOverride,
   readSunoApiRateLimitMaxRetriesOverride,
@@ -19,6 +20,7 @@ import {
   readSunoScheduledHarvestMaxConcurrentHeavyOverride,
   readSunoScheduledHarvestMaxConcurrentOverride,
   readSunoFileFeedMissingTypeGraceHoursOverride,
+  readWorkQueueMaxConcurrentHeavyOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -52,6 +54,8 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
   switch (key) {
     case 'suno.apiBaseUrl':
       return readSunoApiBaseUrlOverride()
+    case 'suno.appBaseUrl':
+      return readSunoAppBaseUrlOverride()
     case 'suno.pageDelayMs':
       return readSunoApiPageDelayMsOverride()
     case 'suno.maxRetries':
@@ -66,6 +70,8 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
       return readSunoScheduledHarvestMaxConcurrentHeavyOverride()
     case 'suno.fileFeedMissingTypeGraceHours':
       return readSunoFileFeedMissingTypeGraceHoursOverride()
+    case 'workQueue.maxConcurrentHeavy':
+      return readWorkQueueMaxConcurrentHeavyOverride()
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -78,6 +84,7 @@ function payloadToFlat(
 ): Record<PlatformSettingKey, string | number | boolean> {
   return {
     'suno.apiBaseUrl': payload.suno.apiBaseUrl.replace(/\/$/, ''),
+    'suno.appBaseUrl': payload.suno.appBaseUrl.replace(/\/$/, ''),
     'suno.pageDelayMs': payload.suno.pageDelayMs,
     'suno.maxRetries': payload.suno.maxRetries,
     'suno.rateLimitMaxRetries': payload.suno.rateLimitMaxRetries,
@@ -85,6 +92,7 @@ function payloadToFlat(
     'suno.scheduledHarvestMaxConcurrent': payload.suno.scheduledHarvestMaxConcurrent,
     'suno.scheduledHarvestMaxConcurrentHeavy': payload.suno.scheduledHarvestMaxConcurrentHeavy,
     'suno.fileFeedMissingTypeGraceHours': payload.suno.fileFeedMissingTypeGraceHours,
+    'workQueue.maxConcurrentHeavy': payload.workQueue.maxConcurrentHeavy,
   }
 }
 
@@ -94,6 +102,7 @@ function flatToPayload(
   return {
     suno: {
       apiBaseUrl: String(values['suno.apiBaseUrl']),
+      appBaseUrl: String(values['suno.appBaseUrl']),
       pageDelayMs: Number(values['suno.pageDelayMs']),
       maxRetries: Number(values['suno.maxRetries']),
       rateLimitMaxRetries: Number(values['suno.rateLimitMaxRetries']),
@@ -101,6 +110,9 @@ function flatToPayload(
       scheduledHarvestMaxConcurrent: Number(values['suno.scheduledHarvestMaxConcurrent']),
       scheduledHarvestMaxConcurrentHeavy: Number(values['suno.scheduledHarvestMaxConcurrentHeavy']),
       fileFeedMissingTypeGraceHours: Number(values['suno.fileFeedMissingTypeGraceHours']),
+    },
+    workQueue: {
+      maxConcurrentHeavy: Number(values['workQueue.maxConcurrentHeavy']),
     },
   }
 }
@@ -174,6 +186,11 @@ export class PlatformSettingsService {
       maxConcurrent,
     )
     return { maxConcurrent, maxConcurrentHeavy }
+  }
+
+  async getWorkQueueMaxConcurrentHeavy(): Promise<number> {
+    const effective = await this.getEffective()
+    return effective.workQueue.maxConcurrentHeavy
   }
 
   async getFileFeedMissingTypeGraceHours(): Promise<number> {

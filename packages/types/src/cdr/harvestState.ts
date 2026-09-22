@@ -36,11 +36,32 @@ export type IncrementalKindState = z.infer<typeof incrementalKindStateSchema>
 
 export type IncrementalHarvestState = Partial<Record<IncrementalHarvestKind, IncrementalKindState>>
 
+export const POLICY_LIST_SOURCE_PRACTICE_WIDE = 'practice_wide' as const
+
+export const policyListSourceSchema = z.enum([POLICY_LIST_SOURCE_PRACTICE_WIDE])
+
+export type PolicyListSource = z.infer<typeof policyListSourceSchema>
+
+export const POLICY_CATCH_UP_AFTER_CSV_GATE = true as const
+
 /** Passthrough JSON shape; sibling keys (e.g. future `patients`) are preserved on read/write. */
 export type HarvestState = {
   appointments?: AppointmentsHarvestState
   patientMeasures?: PatientMeasuresHarvestState
   incremental?: IncrementalHarvestState
+  /** Canonical insurance-policy harvest is the practice-wide list once this is set. */
+  policyListSource?: PolicyListSource
+  /**
+   * First patient-CSV gate open forced an unscoped policy-list catch-up.
+   * Crash retries while this stamp is missing. A successful finishing write
+   * keeps the stamp and advances `patient_policy.updatedThrough` to run start.
+   */
+  policyCatchUpAfterCsvGate?: typeof POLICY_CATCH_UP_AFTER_CSV_GATE
+  /**
+   * Suno patient EHR ids whose incremental nested `?patient=` fetch failed.
+   * Retried on a later incremental tick; not a public client handle.
+   */
+  pendingNestedPolicyPatientEhrIds?: string[]
 } & Record<string, unknown>
 
 const incrementalHarvestStateSchema = z.record(z.string(), incrementalKindStateSchema).optional()
@@ -50,6 +71,21 @@ const harvestStateSchema = z
     appointments: appointmentsHarvestStateSchema.optional(),
     patientMeasures: patientMeasuresHarvestStateSchema.optional(),
     incremental: incrementalHarvestStateSchema,
+    policyListSource: z.preprocess(
+      (value) => (value === POLICY_LIST_SOURCE_PRACTICE_WIDE ? value : undefined),
+      policyListSourceSchema.optional(),
+    ),
+    policyCatchUpAfterCsvGate: z.preprocess(
+      (value) => (value === POLICY_CATCH_UP_AFTER_CSV_GATE ? value : undefined),
+      z.literal(POLICY_CATCH_UP_AFTER_CSV_GATE).optional(),
+    ),
+    pendingNestedPolicyPatientEhrIds: z.preprocess((value) => {
+      if (!Array.isArray(value)) return undefined
+      const ids = [
+        ...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+      ]
+      return ids.length > 0 ? ids : undefined
+    }, z.array(z.string()).optional()),
   })
   .passthrough()
 

@@ -81,6 +81,7 @@ function makeRecordingVisitQb(allRows: VisitRow[]) {
   function create(state: QbState) {
     const qb: Record<string, unknown> = {}
     qb.where = vi.fn(() => qb)
+    qb.leftJoinAndSelect = vi.fn(() => qb)
     qb.andWhere = vi.fn((...args: unknown[]) => {
       state.wheres.push(args)
       return qb
@@ -308,5 +309,54 @@ describe('CDR patient nested lists', () => {
     )
     expect(status.current).toBe(400)
     expect(deviceQb.getMany).not.toHaveBeenCalled()
+  })
+
+  it('omits serial, model, discardedAt, invoice/line slugs, and flags when canAccessPhi is false', async () => {
+    const deviceQb = makeRecordingVisitQb([
+      {
+        slug: 'dev1',
+        model: 'Starkey',
+        serialNumber: '241757767',
+        ear: 2,
+        typeCode: 'hear',
+        subtypeCode: 'dome',
+        observedAt: new Date('2024-06-01T12:00:00.000Z'),
+        hasSale: true,
+        isInUse: true,
+        isActive: false,
+        discardedAt: new Date('2026-09-01T00:00:00.000Z'),
+        sourceCaptureId: null,
+        invoice: { slug: 'inv1' },
+        lineItem: { slug: 'line1' },
+      } as never,
+    ])
+    const { getRepository } = nestedRepos({ patient, deviceQb })
+    const c = createCdrPatientController(deps(getRepository))
+    const { res, body } = makeRes()
+    await c.listDevices(
+      {
+        principal: testPrincipal({ userId: 1, orgId: 10, canAccessPhi: false }),
+        params: { slug: 'pat1' },
+        query: {},
+        audit: undefined,
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    const item = (body.current as { items: Record<string, unknown>[] }).items[0]
+    expect(item).toMatchObject({
+      slug: 'dev1',
+      ear: 2,
+      typeCode: 'hear',
+      subtypeCode: 'dome',
+    })
+    expect(item).not.toHaveProperty('serialNumber')
+    expect(item).not.toHaveProperty('model')
+    expect(item).not.toHaveProperty('discardedAt')
+    expect(item).not.toHaveProperty('invoiceSlug')
+    expect(item).not.toHaveProperty('lineItemSlug')
+    expect(item).not.toHaveProperty('hasSale')
+    expect(item).not.toHaveProperty('isInUse')
+    expect(item).not.toHaveProperty('isActive')
   })
 })

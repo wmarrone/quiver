@@ -79,7 +79,7 @@ function mergeMonthInputs(
  * Port of the Archimedes prototype `simulate(p, months)` engine.
  * Optional `monthlyDrivers` (index 0 = month 1) recomputes month-local constants
  * from `base ⊕ that month`. Starting database is never taken from a monthly override.
- * Do not change the algorithm without intentional product review. See ADR-0007.
+ * Do not change the algorithm without intentional product review. See ADR-0012.
  */
 export function simulateArchimedes(
   inputs: ArchimedesInputs,

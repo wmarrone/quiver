@@ -7,12 +7,18 @@ export {
   putBearerTokenSchema,
   patchAutoSyncSchema,
   patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   AUTO_SYNC_INTERVAL_MIN_MINUTES,
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
   type PutBearerTokenRequest,
   type PatchAutoSyncRequest,
   type PatchPendingFullResyncRequest,
+  type PatchPendingFileImportRequest,
 } from '../schemas/orgEhrConnections.js'
+import type { OrgEhrPipelineFileWait } from '../schemas/orgEhrInboundFiles.js'
+import type { SunoFeedImportStatus, SunoFeedKind } from '../sunoFeed.js'
+
+export type { OrgEhrPipelineFileWait } from '../schemas/orgEhrInboundFiles.js'
 
 export type OrgEhrObservedPractice = {
   id: string
@@ -86,6 +92,37 @@ export type OrgEhrConnectionAutoSyncResponse = {
   retestRequired: boolean
   /** ISO timestamp when a full resync is queued for the next scheduled harvest. */
   pendingFullResyncAt: string | null
+  /** ISO timestamp when Import pending files now is queued (due-now + CSV drain). */
+  pendingFileImportAt: string | null
+}
+
+export type OrgEhrPipelineFile = {
+  slug: string
+  kind: SunoFeedKind
+  status: string
+  dropStatus: string | null
+  importStatus: SunoFeedImportStatus | null
+  rowCount: number
+  appliedRowCount: number | null
+  deferredRowCount: number | null
+  rowErrorCount: number | null
+  unattachedRowCount: number | null
+  importCursorRow: number | null
+  minSourceUpdatedAt: string | null
+  maxSourceUpdatedAt: string | null
+  importedAt: string | null
+  wait: OrgEhrPipelineFileWait | null
+}
+
+export type {
+  OrgEhrInboundFileRow,
+  OrgEhrInboundFilesResponse,
+} from '../schemas/orgEhrInboundFiles.js'
+
+export type OrgEhrPipelineResponse = {
+  files: OrgEhrPipelineFile[]
+  /** Non-PHI; set when the inbound-file read failed. Empty files with no error is a true empty. */
+  error?: string | null
 }
 
 export type OrgEhrConnectionResponse = {
@@ -113,6 +150,9 @@ export type OrgEhrConnectionResponse = {
   ingestRunning: boolean
   /** ISO timestamp when a metadata harvest last finished its prefix (including partial). */
   metadataHydratedAt: string | null
+  /** ISO timestamp when a feed patient import applied ≥1 patient row. Null = gate closed. */
+  patientCsvImportedAt: string | null
+  pipeline: OrgEhrPipelineResponse
 }
 
 export const syncHarvestSchema = z.object({

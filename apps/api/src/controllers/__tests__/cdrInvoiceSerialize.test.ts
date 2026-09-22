@@ -23,6 +23,7 @@ describe('cdrInvoiceSerialize', () => {
 
     const line = {
       slug: 'line1',
+      ehrId: 'si-9',
       description: 'Service',
       cptCode: '92557',
       quantity: '1',
@@ -33,6 +34,9 @@ describe('cdrInvoiceSerialize', () => {
       lineAmountPaidCents: '10000',
       lineAmountAdjustedCents: '0',
       lineAmountReturnedCents: '0',
+      patientResponsibilityCents: '4000',
+      insurerResponsibilityCents: '6000',
+      billable: true,
       returnedAt: new Date('2026-04-01T00:00:00.000Z'),
       exchangedAt: null,
       deliveredAt: new Date('2026-03-20T00:00:00.000Z'),
@@ -54,9 +58,16 @@ describe('cdrInvoiceSerialize', () => {
     expect(result.clinicName).toBe('Springfield')
     expect(result.location?.slug).toBe('loc1')
     expect(result.staff?.fullName).toBe('Beth Gidman')
-    const serialized = serializeInvoiceLineItem(line)
+    expect(result.lineItems[0]?.ehrId).toBe('si-9')
+    expect(result.lineItems[0]?.description).toBeNull()
+    const serialized = serializeInvoiceLineItem(line, false)
+    expect(serialized.ehrId).toBe('si-9')
+    expect(serialized.description).toBeNull()
     expect(serialized.cptCode).toBe('92557')
     expect(serialized.lineAmountPaidCents).toBe('10000')
+    expect(serialized.patientResponsibilityCents).toBe('4000')
+    expect(serialized.insurerResponsibilityCents).toBe('6000')
+    expect(serialized.billable).toBe(true)
     expect(serialized.returnedAt).toBe('2026-04-01')
     expect(serialized.exchangedAt).toBeNull()
     expect(serialized.deliveredAt).toBe('2026-03-20')
@@ -64,5 +75,38 @@ describe('cdrInvoiceSerialize', () => {
     expect(serialized.tier).toBe('1')
     expect(serialized.referralSource).toBe('Internet')
     expect(serialized.subReferralSource).toBe('Campaign A')
+  })
+
+  it('keeps null payer-split fields as null, not zero or false', () => {
+    const line = {
+      slug: 'line2',
+      ehrId: 'si-10',
+      description: 'Unsplit',
+      cptCode: null,
+      quantity: '1',
+      unitAmountCents: '1000',
+      totalAmountCents: '1000',
+      lineTaxCents: null,
+      costCents: null,
+      lineAmountPaidCents: null,
+      lineAmountAdjustedCents: null,
+      lineAmountReturnedCents: null,
+      patientResponsibilityCents: null,
+      insurerResponsibilityCents: null,
+      billable: null,
+      typeCode: null,
+      subtypeCode: null,
+      returnedAt: null,
+      exchangedAt: null,
+      deliveredAt: null,
+      serialNumber: null,
+      tier: null,
+      referralSource: null,
+      subReferralSource: null,
+    } as CdrLineItem
+    const serialized = serializeInvoiceLineItem(line, true)
+    expect(serialized.patientResponsibilityCents).toBeNull()
+    expect(serialized.insurerResponsibilityCents).toBeNull()
+    expect(serialized.billable).toBeNull()
   })
 })

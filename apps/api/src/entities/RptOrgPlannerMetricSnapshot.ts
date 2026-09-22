@@ -47,6 +47,13 @@ export class RptOrgPlannerMetricSnapshot {
   @Column({ type: 'json' })
   primitives!: PlannerPrimitives
 
+  /**
+   * Metric-definition generation. A row written before the current constant is
+   * a snapshot miss even when the JSON shape still matches.
+   */
+  @Column({ type: 'int', name: 'computation_version', default: 0 })
+  computationVersion!: number
+
   @Column({ type: 'datetime', precision: 3, name: 'computed_at' })
   computedAt!: Date
 

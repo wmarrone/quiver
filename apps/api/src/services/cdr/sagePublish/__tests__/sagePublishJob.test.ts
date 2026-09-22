@@ -32,14 +32,17 @@ import type { SunoSplitObjectStore } from '../../sunoSplit/sunoSplitPorts'
 type TrackedStore = SunoSplitObjectStore & {
   puts: Array<{ key: string; body: string }>
   gets: string[]
+  getClaims: Array<{ key: string; claimedPracticeId: string }>
 }
 
 function csvStore(files: Record<string, string>): TrackedStore {
   const puts: Array<{ key: string; body: string }> = []
   const gets: string[] = []
+  const getClaims: Array<{ key: string; claimedPracticeId: string }> = []
   return {
-    async getObjectStreamByKey(key: string) {
+    async getObjectStreamByKey(key: string, claimedPracticeId: string) {
       gets.push(key)
+      getClaims.push({ key, claimedPracticeId })
       const body = files[key]
       if (body == null) {
         const err = new Error('missing')
@@ -57,6 +60,7 @@ function csvStore(files: Record<string, string>): TrackedStore {
     },
     puts,
     gets,
+    getClaims,
   } as unknown as TrackedStore
 }
 
@@ -73,12 +77,33 @@ describe('sage publish decisions', () => {
     })
     const result = await concatPracticeSlices({
       store,
-      splitKeys: ['cdr/suno/split/1333/sale/a.csv', 'cdr/suno/split/2001/sale/a.csv'],
+      slices: [
+        { splitS3Key: 'cdr/suno/split/1333/sale/a.csv', sunoPracticeId: '1333' },
+        { splitS3Key: 'cdr/suno/split/2001/sale/a.csv', sunoPracticeId: '2001' },
+      ],
     })
     const text = await readFile(result.tempPath, 'utf8')
     expect(text).toBe('practice_id,sale_id\n1333,s1\n2001,s2\n')
     expect(result.rowCount).toBe(2)
     expect(text).not.toContain('cdr/suno/archive')
+    expect(store.getClaims).toEqual([
+      { key: 'cdr/suno/split/1333/sale/a.csv', claimedPracticeId: '1333' },
+      { key: 'cdr/suno/split/2001/sale/a.csv', claimedPracticeId: '2001' },
+    ])
+  })
+
+  it('throws practice mismatch when the claim is not parsed from the key', async () => {
+    const store = csvStore({
+      'cdr/suno/split/1333/sale/a.csv': sale1333,
+    })
+    await expect(
+      concatPracticeSlices({
+        store,
+        slices: [{ splitS3Key: 'cdr/suno/split/1333/sale/a.csv', sunoPracticeId: '2001' }],
+      }),
+    ).rejects.toThrow('practice mismatch')
+    expect(store.gets).toEqual([])
+    expect(store.getClaims).toEqual([])
   })
 
   it('fails loud on header mismatch and does not emit a mixed file', async () => {
@@ -89,14 +114,17 @@ describe('sage publish decisions', () => {
     await expect(
       concatPracticeSlices({
         store,
-        splitKeys: ['cdr/suno/split/1333/sale/a.csv', 'cdr/suno/split/2001/sale/a.csv'],
+        slices: [
+          { splitS3Key: 'cdr/suno/split/1333/sale/a.csv', sunoPracticeId: '1333' },
+          { splitS3Key: 'cdr/suno/split/2001/sale/a.csv', sunoPracticeId: '2001' },
+        ],
       }),
     ).rejects.toBeInstanceOf(SageHeaderMismatchError)
   })
 
   it('refuses to Get archive or inbound keys', () => {
-    expect(() => assertSplitGetKey(`${SUNO_ARCHIVE_PREFIX}sale.csv/v1`)).toThrow('archive')
-    expect(() => assertSplitGetKey('partners/suno/inbound/sale.csv')).toThrow('split-prefix')
+    expect(() => assertSplitGetKey(`${SUNO_ARCHIVE_PREFIX}sale.csv/v1`, '1333')).toThrow('archive')
+    expect(() => assertSplitGetKey('partners/suno/inbound/sale.csv', '1333')).toThrow('split-prefix')
   })
 
   it('Puts sale_report even when line_item has no slices', async () => {
@@ -257,7 +285,7 @@ describe('sage publish decisions', () => {
     await expect(
       concatPracticeSlices({
         store,
-        splitKeys: ['cdr/suno/split/1333/sale/expired.csv'],
+        slices: [{ splitS3Key: 'cdr/suno/split/1333/sale/expired.csv', sunoPracticeId: '1333' }],
       }),
     ).rejects.toBeInstanceOf(SageSplitGoneError)
   })

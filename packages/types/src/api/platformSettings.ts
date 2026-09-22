@@ -4,6 +4,7 @@ import type { PlatformSettingKey } from '../platformSettingsCatalog.js'
 export type PlatformSettingsPayload = {
   suno: {
     apiBaseUrl: string
+    appBaseUrl: string
     pageDelayMs: number
     maxRetries: number
     rateLimitMaxRetries: number
@@ -11,6 +12,9 @@ export type PlatformSettingsPayload = {
     scheduledHarvestMaxConcurrent: number
     scheduledHarvestMaxConcurrentHeavy: number
     fileFeedMissingTypeGraceHours: number
+  }
+  workQueue: {
+    maxConcurrentHeavy: number
   }
 }
 

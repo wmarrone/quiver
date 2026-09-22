@@ -41,12 +41,28 @@ export function projectCdrLineItemFromSunoSaleItemV1(payload: unknown): Partial<
     taxable: typeof payload.taxable === 'boolean' ? payload.taxable : null,
     taxRate: trimString(payload.tax_rate),
     lineTaxCents: decimalStringToCents(payload.tax_amount),
-    returnedAt: parseIsoDateTime(payload.returned_at),
-    exchangedAt: parseIsoDateTime(payload.exchanged_at),
-    deliveredAt: parseIsoDateTime(payload.delivered_at),
-    deactivatedAt: null,
+    patientResponsibilityCents: decimalStringToCents(payload.patient_responsibility),
+    insurerResponsibilityCents: decimalStringToCents(payload.insurer_responsibility),
+    billable: typeof payload.billable === 'boolean' ? payload.billable : null,
   }
+
+  // Same omit-when-absent rule as serial/tier/referral. Partner v1 often lacks
+  // these three SHARED dates; an explicit null would wipe a CSV value.
+  setIfKeyPresent(out, 'returnedAt', payload, 'returned_at', parseIsoDateTime)
+  setIfKeyPresent(out, 'exchangedAt', payload, 'exchanged_at', parseIsoDateTime)
+  setIfKeyPresent(out, 'deliveredAt', payload, 'delivered_at', parseIsoDateTime)
 
   applyEhrTimestamps(payload, out)
   return out
+}
+
+function setIfKeyPresent(
+  out: Partial<CdrLineItem>,
+  field: 'returnedAt' | 'exchangedAt' | 'deliveredAt',
+  payload: Record<string, unknown>,
+  key: string,
+  parse: (v: unknown) => Date | null,
+): void {
+  if (!(key in payload)) return
+  out[field] = parse(payload[key])
 }

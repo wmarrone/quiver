@@ -1,4 +1,5 @@
 import { isFeatureNavVisible } from '@/lib/featureAccess'
+import { sessionCanAccessPhi } from '@/lib/phiAccess'
 import type { NavGroup, NavMainItem, NavSubItem } from '@quiver/core-ui/layouts'
 import type {
   FeatureAccessResponse,
@@ -25,6 +26,7 @@ import {
   OPERATIONAL_OPERATING_UNITS_NAV_LINK,
   OPERATIONAL_PRACTICES_NAV_LINK,
   PRACTICE_PROFILE_NAV_LINK,
+  TRIAGE_WORKLISTS_NAV_LINK,
   CONTACTS_NAV_LINK,
   EXTERNAL_CREDENTIALS_NAV_LINK,
   VENDORS_NAV_LINK,
@@ -32,6 +34,7 @@ import {
   PLATFORM_USERS_NAV_LINK,
   PLATFORM_SETTINGS_NAV_LINK,
   SUNO_INBOUND_NAV_LINK,
+  BACKGROUND_WORK_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   operationalSelfPracticeNavLink,
@@ -146,6 +149,7 @@ function buildSectionLinks(
   if (sectionKey === 'org-admin' && shell === 'operator' && principal.homeIsAdmin) {
     links.push(PLATFORM_SETTINGS_NAV_LINK)
     links.push(SUNO_INBOUND_NAV_LINK)
+    links.push(BACKGROUND_WORK_NAV_LINK)
   }
   if (
     sectionKey === 'org-admin' &&
@@ -184,11 +188,25 @@ function buildSectionLinks(
  * lead, then labeled subheadings for Agreements, Equipment, and Directory.
  * Operator shell keeps the legacy flat facilities links via {@link buildSectionLinks}.
  */
+function shellMatchingDashboardFeature(shell: NavShellKey): FeatureKey | null {
+  if (shell === 'practice') return 'financial.dashboard.practice'
+  if (shell === 'portfolio') return 'financial.dashboard.portfolio'
+  return null
+}
+
+function showTriageWorklistsNav(opts: BuildFeatureNavGroupsOptions): boolean {
+  if (!sessionCanAccessPhi(opts.principal)) return false
+  const key = shellMatchingDashboardFeature(opts.shell)
+  if (key == null) return false
+  return isFeatureNavVisible(opts.features, key)
+}
+
 function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] {
   const ac = opts.features
   const hasFacilities = isFeatureNavVisible(ac, 'operational.facilities.manage')
   const hasEquipment = isFeatureNavVisible(ac, 'operational.equipment.manage')
-  if (!hasFacilities && !hasEquipment) {
+  const showTriage = showTriageWorklistsNav(opts)
+  if (!hasFacilities && !hasEquipment && !showTriage) {
     return []
   }
 
@@ -210,6 +228,9 @@ function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] 
     if (opts.principal.isPracticeGroup === true) {
       primary.push(PRACTICE_PROFILE_NAV_LINK)
     }
+    if (showTriage) {
+      primary.push(TRIAGE_WORKLISTS_NAV_LINK)
+    }
     groups.push({
       label: 'Operational',
       items: primary.map(linkToNavItem),
@@ -222,6 +243,11 @@ function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] 
         items: agreements.map(linkToNavItem),
       })
     }
+  } else if (showTriage) {
+    groups.push({
+      label: 'Operational',
+      items: [TRIAGE_WORKLISTS_NAV_LINK].map(linkToNavItem),
+    })
   }
 
   if (hasEquipment) {

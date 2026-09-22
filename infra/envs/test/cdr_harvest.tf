@@ -1,6 +1,58 @@
 # Scheduled Suno CDR harvest (incremental, or queued full). EventBridge every
 # 30 minutes → one-off Fargate task. Per-org opt-in (auto_sync_enabled); empty
 # list is a no-op.
+#
+# Dedicated task role (not the interactive API role). Policy uses JSON
+# placeholders — this env has no sftp_relay module. Apply this env before
+# infra/security-audit so the harvest role exists when it is named on the
+# app-fields key.
+
+locals {
+  harvest_task_role_policy_json = jsonencode({
+    Version = "2012-10-17"
+    Statement = jsondecode(
+      replace(
+        replace(
+          replace(
+            replace(
+              file("${path.module}/../../../docs/iam/harvest-task-role.policy.json"),
+              "<env>", local.env
+            ),
+            "<hipaa-prod-account-id>", local.hipaa_account_id
+          ),
+          "<app-fields-kms-key-arn>", local.app_fields_kms_key_arn
+        ),
+        "<central-cmk-arn>", local.central_cmk_arn
+      )
+    )
+  })
+}
+
+data "aws_iam_policy_document" "cdr_harvest_task_assume" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "cdr_harvest_task" {
+  name               = "${local.name_prefix}-cdr-harvest-task"
+  assume_role_policy = data.aws_iam_policy_document.cdr_harvest_task_assume.json
+
+  tags = {
+    Name = "${local.name_prefix}-cdr-harvest-task"
+  }
+}
+
+resource "aws_iam_role_policy" "cdr_harvest_task" {
+  name   = "cdr-harvest"
+  role   = aws_iam_role.cdr_harvest_task.id
+  policy = local.harvest_task_role_policy_json
+}
 
 module "cdr_harvest" {
   source = "../../modules/ecs_scheduled_precompute"
@@ -18,7 +70,7 @@ module "cdr_harvest" {
   cluster_arn            = module.ecs_service.cluster_arn
   private_subnet_ids     = module.network.private_subnet_ids
   task_security_group_id = module.ecs_service.task_security_group_id
-  task_role_arn          = module.ecs_service.task_role_arn
+  task_role_arn          = aws_iam_role.cdr_harvest_task.arn
   execution_role_arn     = module.ecs_service.execution_role_arn
 
   image_repo_url = module.ecr.repository_url

@@ -25,14 +25,14 @@ Every user belongs to exactly one **home organization**. That org has a **type**
 
 **Locations** are practice-owned physical locations with two UI lenses:
 
-- **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types.
+- **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types. **Suggest from appointments** opens the same wizard from Provider hours, from Locations (on the hours step), and from Appointment types (on the mapping step).
 - **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — dashboard cards with spend/attention rollups and a single-scroll detail for facilities attributes, contracts, licenses, equipment, and documents.
 
 Both lenses call `/api/locations`, which accepts either feature.
 
 **Practices** (portfolio shell) lead the Operational nav alongside Locations. The Practices list is a mini-dashboard card grid; `/operational/practices/:slug` is a single-scroll facilities dashboard (not tabbed CRUD). Practice orgs and practice-group Networks keep a self **Practice profile** link; regular portfolio Networks no longer use a parent-org profile picker page. Attention/spend signals are computed client-side from existing list payloads.
 
-Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations), Agreements (Contracts, Licenses, Documents), Equipment, Directory (Contacts, Vendors).
+Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations, Operating units, Location tags, and Triage worklists when the matching financial dashboard key is on and the session may see PHI), Agreements (Contracts, Licenses, Documents), Equipment, Directory (Contacts, Vendors). Practice Operational nav uses the same groups, with **Practice** (self dashboard) instead of **Practices**. Triage worklists can appear without IWMS facilities — practice providers and PCCs get an Operational group that contains only that link. The page is gated by the financial dashboard keys, not by `operational.facilities.manage`.
 
 ---
 

@@ -1,5 +1,5 @@
 import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
-import { inboxPresenceForDrop, isDropInInbox } from '@/routes/admin/suno-inbound/index'
+import { inboxPresenceForDrop, isDropInInbox } from '@/routes/admin/suno-inbound/inboxPresence'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
 import type { CdrInboundDropsResponse, CdrInboundInboxResponse } from '@quiver/types'
 import { screen } from '@testing-library/react'
@@ -55,9 +55,16 @@ const nested: CdrInboundDropsResponse = {
     },
   ],
   missingTypeWarnings: [],
+  truncated: false,
+  listedCount: 1,
 }
 
-const empty: CdrInboundDropsResponse = { drops: [], missingTypeWarnings: [] }
+const empty: CdrInboundDropsResponse = {
+  drops: [],
+  missingTypeWarnings: [],
+  truncated: false,
+  listedCount: 0,
+}
 
 const emptyInbox: CdrInboundInboxResponse = {
   configured: true,
@@ -250,6 +257,8 @@ describe('AdminSunoInboundRoute', () => {
         },
       ],
       missingTypeWarnings: [],
+      truncated: false,
+      listedCount: 1,
     }
     renderPage()
     expect(await screen.findByText('hearing aid_report_09_04_2026_04_02_40.csv')).toBeInTheDocument()
@@ -283,6 +292,8 @@ describe('AdminSunoInboundRoute', () => {
         },
       ],
       missingTypeWarnings: [],
+      truncated: false,
+      listedCount: 1,
     }
     renderPage()
     expect(await screen.findByText('hearing_aid_report_09_01_2026_02_00_58.csv')).toBeInTheDocument()
@@ -344,6 +355,8 @@ describe('AdminSunoInboundRoute', () => {
       missingTypeWarnings: [
         { nightKey: '2026-09-02', missingKinds: ['patient', 'sale'], noDrop: true },
       ],
+      truncated: false,
+      listedCount: 0,
     }
     renderPage()
     expect(
@@ -362,10 +375,22 @@ describe('AdminSunoInboundRoute', () => {
           noDrop: false,
         },
       ],
+      truncated: false,
+      listedCount: 0,
     }
     renderPage()
     expect(await screen.findByText(/Night 2026-09-02: missing Refund, Hearing aid/)).toBeInTheDocument()
     expect(screen.queryByText(/Did Suno/)).not.toBeInTheDocument()
+  })
+
+  it('shows a truncated banner when the split log is capped', async () => {
+    payload = {
+      ...nested,
+      truncated: true,
+      listedCount: 405,
+    }
+    renderPage()
+    expect(await screen.findByText('Split log truncated at 1 of 405.')).toBeInTheDocument()
   })
 })
 

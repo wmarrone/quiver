@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
   BEARER_TOKEN_MAX_BYTES,
   BEARER_TOKEN_MAX_LENGTH,
   patchAutoSyncSchema,
@@ -12,6 +13,16 @@ describe('patchAutoSyncSchema', () => {
     expect(patchAutoSyncSchema.safeParse({ enabled: 1 }).success).toBe(false)
     expect(patchAutoSyncSchema.safeParse({ enabled: 0 }).success).toBe(false)
     expect(patchAutoSyncSchema.safeParse({}).success).toBe(false)
+  })
+
+  it('rejects an interval below the 30-minute Scheduler tick floor', () => {
+    expect(AUTO_SYNC_INTERVAL_MIN_MINUTES).toBe(30)
+    expect(
+      patchAutoSyncSchema.safeParse({ enabled: true, intervalMinutes: 15 }).success,
+    ).toBe(false)
+    expect(
+      patchAutoSyncSchema.parse({ enabled: true, intervalMinutes: 30 }).intervalMinutes,
+    ).toBe(30)
   })
 })
 

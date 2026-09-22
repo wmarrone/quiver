@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import { Not } from 'typeorm'
 import type {
   CdrIngestionRunListResponse,
+  OrgEhrInboundFilesResponse,
   OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
@@ -14,6 +15,7 @@ import {
   putBearerTokenSchema,
   patchAutoSyncSchema,
   patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   syncAppointmentsFromSchema,
   syncHarvestSchema,
   CDR_IMPORT_MECHANISM_BY_CODE,
@@ -37,6 +39,7 @@ import {
   extractKindErrors,
   extractNoahKbImport,
   extractPatientMeasurePatients,
+  extractPatientMeasurePatientsOmitted,
   extractRunFatal,
 } from '../services/cdr/ingestionRunSummary'
 import {
@@ -60,6 +63,7 @@ import {
 import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCsvParser'
 import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
+import { isPatientCsvGateOpen } from '../services/cdr/ingestGraph'
 import {
   DECRYPT_TEST_ERROR,
   classifyPracticeBinding,
@@ -70,6 +74,12 @@ import {
   staffPatientWarning,
 } from '../services/cdr/ehrConnectionTest'
 import { toAutoSyncResponse } from '../services/cdr/autoSyncSchedule'
+import { orgHasBillingFacts } from '../services/cdr/billingRemapGate'
+import { loadOrgEhrPipeline } from '../services/cdr/sunoFeed/latestInboundFiles'
+import {
+  loadOrgInboundFiles,
+  parseInboundFilesResponse,
+} from '../services/cdr/sunoFeed/listOrgInboundFiles'
 import {
   parseAppointmentRangeFromMoment,
   validateAppointmentRangeFromMoment,
@@ -266,11 +276,16 @@ function extractIncrementalHarvestState(
   return out
 }
 
-function connectionToResponse(
+async function connectionToResponse(
   connection: OrgEhrConnection | null,
   lastRun: CdrIngestionRun | null,
-  opts: { platformAutoSyncIntervalMinutes: number; ingestRunning: boolean },
-): OrgEhrConnectionResponse {
+  opts: {
+    platformAutoSyncIntervalMinutes: number
+    ingestRunning: boolean
+    org?: { ehrPracticeId: string | null; ehrSystem: number | null }
+    dataSource?: DataSource
+  },
+): Promise<OrgEhrConnectionResponse> {
   if (connection == null) {
     return {
       bearerTokenConfigured: false,
@@ -284,6 +299,8 @@ function connectionToResponse(
       autoSync: null,
       ingestRunning: false,
       metadataHydratedAt: null,
+      patientCsvImportedAt: null,
+      pipeline: { files: [] },
     }
   }
 
@@ -340,6 +357,18 @@ function connectionToResponse(
     ingestRunning: opts.ingestRunning,
     metadataHydratedAt:
       connection.metadataHydratedAt != null ? connection.metadataHydratedAt.toISOString() : null,
+    patientCsvImportedAt:
+      connection.patientCsvImportedAt != null
+        ? connection.patientCsvImportedAt.toISOString()
+        : null,
+    pipeline:
+      opts.dataSource != null
+        ? await loadOrgEhrPipeline(opts.dataSource, opts.org, {
+            patientCsvImportedAt: connection.patientCsvImportedAt,
+            billingIdsRemappedAt: connection.billingIdsRemappedAt,
+            hasBillingFacts: await orgHasBillingFacts(opts.dataSource, connection.orgId),
+          })
+        : { files: [] },
   }
 }
 
@@ -348,6 +377,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   put: RequestHandler
   patchAutoSync: RequestHandler
   patchPendingFullResync: RequestHandler
+  patchPendingFileImport: RequestHandler
   remove: RequestHandler
   test: RequestHandler
   hydrateMetadata: RequestHandler
@@ -358,6 +388,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   importPaymentsCsv: RequestHandler
   importNoahKbXml: RequestHandler
   listRuns: RequestHandler
+  listInboundFiles: RequestHandler
 } {
   const harvestService = new CdrHarvestService(deps)
   const billingImportService = new CdrBillingCsvImportService(deps)
@@ -408,7 +439,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
       const { connection, lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     put: async (req: Request, res: Response) => {
@@ -489,7 +526,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
       }
 
       const { lastRun } = await loadConnection(org.id)
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     patchAutoSync: async (req: Request, res: Response) => {
@@ -562,7 +605,13 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         })
       }
 
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     patchPendingFullResync: async (req: Request, res: Response) => {
@@ -640,7 +689,97 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         })
       }
 
-      res.json(connectionToResponse(connection, lastRun, await responseOpts(org.id)))
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
+    },
+
+    patchPendingFileImport: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const body = parseBody(req.body, patchPendingFileImportSchema)
+      if (!body.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', body.message)
+        return
+      }
+
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+
+      const { connection, lastRun } = await loadConnection(org.id)
+      if (connection == null) {
+        sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+
+      if (body.value.pendingFileImport) {
+        if (!connection.autoSyncEnabled) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync required',
+            'Queue a file import only when scheduled incremental sync is enabled.',
+          )
+          return
+        }
+        if (connection.autoSyncPausedAt != null) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Auto-sync is paused',
+            'Clear the auto-sync pause before queueing a file import.',
+          )
+          return
+        }
+        if (connection.lastTestStatus !== 'success') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Test connection required',
+            'Queue a file import only after a successful Test connection.',
+          )
+          return
+        }
+      }
+
+      const before = connection.pendingFileImportAt?.toISOString() ?? null
+      connection.pendingFileImportAt = body.value.pendingFileImport ? new Date() : null
+      await deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+        pendingFileImportAt: connection.pendingFileImportAt,
+      })
+
+      if (req.audit != null) {
+        await req.audit.log({
+          action: body.value.pendingFileImport
+            ? CDR_AUDIT_ACTIONS.orgEhrConnection.fileImportQueued
+            : CDR_AUDIT_ACTIONS.orgEhrConnection.fileImportCancelled,
+          resourceType: 'org_ehr_connection',
+          resourceId: connection.id,
+          details: {
+            orgSlug: org.slug,
+            before,
+            after: connection.pendingFileImportAt?.toISOString() ?? null,
+          },
+        })
+      }
+
+      res.json(
+        await connectionToResponse(connection, lastRun, {
+          ...(await responseOpts(org.id)),
+          org,
+          dataSource: deps.dataSource,
+        }),
+      )
     },
 
     remove: async (req: Request, res: Response) => {
@@ -864,6 +1003,24 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           return
         }
         const mode = parsed.value.mode ?? 'incremental'
+        if (mode === 'incremental' && !isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+          sendProblem(
+            res,
+            422,
+            PROBLEM_TYPES.validationFailed,
+            'Patient CSV has not been imported yet. Use Import pending files now.',
+          )
+          return
+        }
+        if (mode === 'incremental' && connection.pendingFileImportAt != null) {
+          sendProblem(
+            res,
+            422,
+            PROBLEM_TYPES.validationFailed,
+            'File import is queued. Wait for pending practice files to finish, or cancel the queue.',
+          )
+          return
+        }
         const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
           mode,
         })
@@ -930,6 +1087,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         .findOne({ where: { orgId: org.id } })
       if (connection == null) {
         sendProblem(res, 409, PROBLEM_TYPES.conflict, 'EHR connection not configured')
+        return
+      }
+      if (!isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.validationFailed,
+          'Patient CSV has not been imported',
+        )
         return
       }
 
@@ -1125,11 +1291,72 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           kindErrors: extractKindErrors(run.errorsSummary),
           appointmentWindows: extractAppointmentWindows(run.errorsSummary),
           patientMeasurePatients: extractPatientMeasurePatients(run.errorsSummary),
+          ...(extractPatientMeasurePatientsOmitted(run.errorsSummary) > 0
+            ? {
+                patientMeasurePatientsOmitted: extractPatientMeasurePatientsOmitted(
+                  run.errorsSummary,
+                ),
+              }
+            : {}),
           noahKbImport: extractNoahKbImport(run.errorsSummary),
           fatal: extractRunFatal(run.errorsSummary),
         })),
       }
       res.json(payload)
+    },
+
+    listInboundFiles: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const { connection } = await loadConnection(org.id)
+      const hasBillingFacts =
+        connection != null ? await orgHasBillingFacts(deps.dataSource, connection.orgId) : false
+      const raw: OrgEhrInboundFilesResponse = await loadOrgInboundFiles(deps.dataSource, org, {
+        patientCsvImportedAt: connection?.patientCsvImportedAt ?? null,
+        billingIdsRemappedAt: connection?.billingIdsRemappedAt ?? null,
+        hasBillingFacts,
+      })
+      let parsed: OrgEhrInboundFilesResponse
+      try {
+        parsed = parseInboundFilesResponse(raw)
+      } catch (err) {
+        console.error('[org-ehr-inbound-files] schema drift', {
+          message: err instanceof Error ? err.message : 'parse failed',
+        })
+        sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Inbound file list failed validation')
+        return
+      }
+      if (req.audit != null && req.principal != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.inboundFile.list,
+            resourceType: 'cdr_inbound_file',
+            resourceId: 0,
+            details: {
+              orgSlug: org.slug,
+              practiceId: org.ehrPracticeId,
+              upcomingSlugs: parsed.files
+                .filter((f) => f.importStatus !== 'consumed' && f.importStatus !== 'gap')
+                .map((f) => f.slug),
+              count: parsed.files.length,
+              upcomingCount: parsed.files.filter(
+                (f) => f.importStatus !== 'consumed' && f.importStatus !== 'gap',
+              ).length,
+              consumedCount: parsed.files.filter((f) => f.importStatus === 'consumed').length,
+              gapCount: parsed.files.filter((f) => f.importStatus === 'gap').length,
+              truncated: parsed.truncated,
+              listedCount: parsed.listedCount,
+            },
+          },
+          req.principal,
+        )
+      }
+      res.json(parsed)
     },
   }
 }

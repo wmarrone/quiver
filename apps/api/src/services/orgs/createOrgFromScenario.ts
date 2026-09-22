@@ -22,6 +22,12 @@ import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { replaceOrgFeatureGrants } from '../featureAccess/materializeOrgFeatureGrants'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
+import {
+  EHR_PRACTICE_CLAIM_DETAIL,
+  EHR_PRACTICE_CLAIM_TITLE,
+  findConflictingEhrPracticeClaim,
+  isEhrPracticeClaimDuplicateKey,
+} from './ehrPracticeClaim'
 
 const NETWORK_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 const INVESTOR_CODE = ORG_TYPE_BY_KEY.get('investor')!.code
@@ -367,6 +373,10 @@ async function persistOrg(
       : false
   const isCe = isHipaaCePracticeType(input.type) || isPracticeGroup || (input.isHipaaCe ?? false)
   const repo = em.getRepository(Org)
+  const claimTaken = await findConflictingEhrPracticeClaim(repo, ehrSystem, ehrPracticeId)
+  if (claimTaken != null) {
+    throw new OrgFromScenarioError(409, EHR_PRACTICE_CLAIM_TITLE, EHR_PRACTICE_CLAIM_DETAIL)
+  }
   if (input.slug != null) {
     const taken = await repo.findOne({ where: { slug: input.slug } })
     if (taken != null) {
@@ -386,6 +396,9 @@ async function persistOrg(
   try {
     return await repo.save(o)
   } catch (e) {
+    if (isEhrPracticeClaimDuplicateKey(e)) {
+      throw new OrgFromScenarioError(409, EHR_PRACTICE_CLAIM_TITLE, EHR_PRACTICE_CLAIM_DETAIL)
+    }
     if (isMysqlDuplicateKeyError(e)) {
       throw new OrgFromScenarioError(409, 'Duplicate slug', 'An organization with this slug already exists.')
     }

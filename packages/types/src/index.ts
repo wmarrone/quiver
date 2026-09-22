@@ -303,6 +303,7 @@ export {
   formatEhrBindingLabel,
   formatOrgNameWithEhrBinding,
   isEhrSystemKey,
+  requireSunoEhrSystem,
   truncateOrgNameWithEhrBinding,
   type EhrBindingNameFields,
   type EhrSystemDefinition,
@@ -448,6 +449,9 @@ export {
   harvestStateSchema,
   incrementalKindStateSchema,
   INCREMENTAL_HARVEST_KINDS,
+  POLICY_LIST_SOURCE_PRACTICE_WIDE,
+  POLICY_CATCH_UP_AFTER_CSV_GATE,
+  policyListSourceSchema,
   patientMeasuresHarvestStateSchema,
   type AppointmentsHarvestState,
   type AppointmentWindowResult,
@@ -456,6 +460,7 @@ export {
   type IncrementalHarvestState,
   type IncrementalKindState,
   type PatientMeasuresHarvestState,
+  type PolicyListSource,
 } from './cdr/harvestState.js'
 export {
   FEATURES,
@@ -699,12 +704,61 @@ export {
   CDR_VISIT_LIST_SORT_KEYS,
 } from './api/offsetPage.js'
 export type {
+  CdrInvoiceAdjustmentItem,
   CdrInvoiceDetailResponse,
   CdrInvoiceListItem,
   CdrInvoiceListResponse,
   CdrLineItemListItem,
   CdrLineItemListResponse,
 } from './api/cdrInvoices.js'
+export type {
+  FinancialDailyMoneyRow,
+  FinancialDashboardScopeQuery,
+  FinancialDashboardView,
+  FinancialForecastBillingQueueRow,
+  FinancialForecastResponse,
+  FinancialForecastUpcomingInvoicedRow,
+  FinancialForecastVisitBucket,
+  FinancialOpportunityVisitQuery,
+  FinancialOpportunityVisitResponse,
+  FinancialOpportunityVisitRow,
+  FinancialFreshness,
+  FinancialKpiLedgerKind,
+  FinancialLedgerChild,
+  FinancialLedgerChildKind,
+  FinancialLedgerKind,
+  FinancialLedgerQuery,
+  FinancialLedgerResponse,
+  FinancialLedgerRow,
+  FinancialLocationMoneyRow,
+  FinancialMonthToDateResponse,
+  FinancialMonthToDateTotals,
+  FinancialRollupNode,
+  FinancialRollupNodeKind,
+  FinancialWorklistKind,
+  FinancialWorklistQuery,
+  FinancialWorklistResponse,
+  FinancialWorklistRow,
+} from './api/financialDashboard.js'
+export {
+  FINANCIAL_BILLING_QUEUE_STATUSES,
+  FINANCIAL_DASHBOARD_VIEWS,
+  FINANCIAL_DEVICE_TYPE_CODES,
+  FINANCIAL_KPI_LEDGER_KINDS,
+  FINANCIAL_LEDGER_CHILD_KINDS,
+  FINANCIAL_LEDGER_KINDS,
+  FINANCIAL_ROLLUP_NODE_KINDS,
+  FINANCIAL_SERIAL_TYPE_CODES,
+  FINANCIAL_STUCK_VISIT_STATUSES,
+  FINANCIAL_WORKLIST_KINDS,
+  isFinancialLedgerKind,
+  isFinancialWorklistKind,
+} from './api/financialDashboard.js'
+export type {
+  CdrVisitListItem,
+  CdrVisitListPatientRef,
+  CdrVisitListResponse,
+} from './api/cdrVisits.js'
 export type {
   CdrPaymentDetailResponse,
   CdrPaymentInvoiceRef,
@@ -758,12 +812,36 @@ export type {
   PatchRptProviderAssignmentRequest,
   PutRptLocationMonthlyHoursRequest,
   RecomputeRptLocationMonthlyHoursRequest,
+  RptSuggestionEligibleStatus,
+  RptSuggestionSetupAction,
+  RptSuggestionClockSource,
+  RptSuggestionTimeZoneSource,
+  RptSuggestionWeekdayWindow,
+  RptSuggestionProviderCandidate,
+  RptSuggestionLocationHours,
+  RptSuggestionAppointmentType,
+  RptSuggestionAssignment,
+  RptSetupSuggestionsDiagnostics,
+  RptSetupSuggestionsResponse,
+  RptSetupSuggestionsQuery,
+  ApplyRptSetupSuggestionsRequest,
+  ApplyRptSetupSuggestionsResponse,
 } from './api/rptProviderHours.js'
 export {
+  RPT_SUGGESTION_LOOKBACK_WEEKS,
+  RPT_SUGGESTION_WEEKDAY_WEEK_FLOOR,
+  RPT_SUGGESTION_PROVIDER_WEEK_FLOOR,
+  RPT_SUGGESTION_PAIR_HOUR_FLOOR,
+  RPT_SUGGESTION_WEEKLY_HOURS_STEP,
+  RPT_SUGGESTION_FULL_TIME_WEEKDAY_COUNT,
+  RPT_SUGGESTION_VISIT_ROW_CAP,
+  RPT_SUGGESTION_ELIGIBLE_STATUSES,
   createRptProviderAssignmentRequestSchema,
   patchRptProviderAssignmentRequestSchema,
   putRptLocationMonthlyHoursRequestSchema,
   recomputeRptLocationMonthlyHoursRequestSchema,
+  rptSetupSuggestionsQuerySchema,
+  applyRptSetupSuggestionsRequestSchema,
 } from './api/rptProviderHours.js'
 export type {
   RptPatientCohortMonthStatus,
@@ -791,6 +869,7 @@ export {
   cdrPatientVisitListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
+  cdrVisitListResponseSchema,
   offsetPageMetaSchema,
 } from './schemas/cdrResponses.js'
 export type {
@@ -818,12 +897,18 @@ export {
   SUNO_BULK_FEED_KINDS,
   SUNO_BULK_KEY_PRECEDENCE,
   SUNO_FEED_KIND_REQUIRED_HEADERS,
+  SUNO_FEED_CAPTURE_KINDS,
+  SUNO_CSV_ONLY_FEED_CAPTURE_KINDS,
+  SUNO_HEARING_AID_FEED_CAPTURE_KIND,
+  SUNO_FEED_IMPORT_STATUSES,
   SUNO_FEED_KINDS,
   SUNO_INBOUND_DROP_STATUSES,
   SUNO_INBOUND_FAILURE_REASONS,
   SUNO_INBOUND_FILE_STATUSES,
   SUNO_ARCHIVE_PREFIX,
+  SUNO_INBOUND_DROP_LIST_CAP,
   SUNO_INBOUND_INBOX_LIST_CAP,
+  SUNO_ORG_INBOUND_FILE_LIST_CAP,
   SUNO_INBOUND_LIST_DAYS,
   SUNO_INBOUND_PREFIX,
   SUNO_INBOUND_RETRYABLE_FAILURES,
@@ -841,15 +926,20 @@ export {
   missingRequiredHeaders,
   nightKeyFromDeliveryId,
   normalizeSunoHeaderName,
+  isSunoPracticeIdHeader,
+  isSunoUpdatedAtHeader,
   parseSunoVendorFilename,
   practiceFileS3Key,
   resolveSunoInboundKind,
   sageOutboundS3Key,
-  sunoHeaderLookupKey,
   vendorStampToDeliveryId,
   sunoInboundObjectCreatedPattern,
   type SageBillingKind,
   type SunoBulkFeedKind,
+  type SunoFeedCaptureKind,
+  type SunoCsvOnlyFeedCaptureKind,
+  type SunoHearingAidFeedCaptureKind,
+  type SunoFeedImportStatus,
   type SunoFeedKind,
   type SunoInboundDropKind,
   type SunoInboundDropStatus,
@@ -857,6 +947,14 @@ export {
   type SunoInboundFileStatus,
   type SunoInboundKindResolve,
 } from './sunoFeed.js'
+export {
+  SUNO_FEED_COLUMNS,
+  SUNO_FEED_UNMAPPED_COLUMNS,
+  sunoFeedDeclaredHeaders,
+  sunoFeedRequiredHeaders,
+  type SunoFeedColumnSpec,
+} from './suno/feedColumns.js'
+export { SUNO_FEED_VENDOR_HEADERS } from './suno/vendorHeaders.js'
 export type {
   CdrInboundDropRow,
   CdrInboundDropsResponse,
@@ -865,6 +963,7 @@ export type {
   CdrInboundMissingTypeWarning,
   CdrInboundPracticeFileRow,
 } from './api/cdrInboundDrops.js'
+export { cdrInboundDropsResponseSchema } from './schemas/cdrInboundDrops.js'
 export type {
   PutSageExportAllowlistRequest,
   SageExportAllowlistEntry,
@@ -966,6 +1065,11 @@ export type {
   OrgEhrConnectionResponse,
   OrgEhrConnectionSyncResponse,
   OrgEhrConnectionTestResponse,
+  OrgEhrInboundFileRow,
+  OrgEhrInboundFilesResponse,
+  OrgEhrPipelineFile,
+  OrgEhrPipelineFileWait,
+  OrgEhrPipelineResponse,
   OrgEhrObservedPractice,
   PatientMeasuresHarvestStateResponse,
   SyncAppointmentsFromRequest,
@@ -973,15 +1077,22 @@ export type {
 } from './api/orgEhrConnections.js'
 export { syncAppointmentsFromSchema, syncHarvestSchema } from './api/orgEhrConnections.js'
 export {
+  orgEhrInboundFileRowSchema,
+  orgEhrInboundFilesResponseSchema,
+  orgEhrPipelineFileWaitSchema,
+} from './schemas/orgEhrInboundFiles.js'
+export {
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
   AUTO_SYNC_INTERVAL_MIN_MINUTES,
   BEARER_TOKEN_MAX_BYTES,
   BEARER_TOKEN_MAX_LENGTH,
   patchAutoSyncSchema,
   patchPendingFullResyncSchema,
+  patchPendingFileImportSchema,
   putBearerTokenSchema,
   type PatchAutoSyncRequest,
   type PatchPendingFullResyncRequest,
+  type PatchPendingFileImportRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
 export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
@@ -1062,10 +1173,7 @@ export {
   locationHoursEntrySchema,
   patchLocationRequestSchema,
 } from './schemas/locations.js'
-export {
-  attachLocationEhrLinkSchema,
-  mergeLocationSchema,
-} from './schemas/locationEhrLinks.js'
+export { attachLocationEhrLinkSchema, mergeLocationSchema } from './schemas/locationEhrLinks.js'
 export {
   createOperatingUnitRequestSchema,
   operatingUnitFormSchema,
@@ -1160,6 +1268,24 @@ export {
   platformSettingsMetaPayloadSchema,
   putPlatformSettingsRequestSchema,
 } from './schemas/platformSettings.js'
+export {
+  operatorPlannerSnapshotEnqueueRequestSchema,
+  operatorVisitDateEnqueueRequestSchema,
+  SCHEDULED_WORK_KINDS,
+  SCHEDULED_WORK_STATUSES,
+  type OperatorBackgroundWorkItem,
+  type OperatorBackgroundWorkListResponse,
+  type OperatorPlannerSnapshotEnqueueRequest,
+  type OperatorPracticeLocation,
+  type OperatorPracticeLocationsResponse,
+  type OperatorVisitDateEnqueueRequest,
+  type ScheduledWorkItemResponse,
+  type ScheduledWorkKind,
+  type ScheduledWorkResultCounts,
+  type ScheduledWorkStatus,
+  type ScheduledWorkStatusResponse,
+  type VisitDateRecomputePayload,
+} from './scheduledWork.js'
 export {
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,

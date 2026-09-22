@@ -1,5 +1,6 @@
 import type {
   CdrIngestionRunListResponse,
+  OrgEhrInboundFilesResponse,
   OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
@@ -9,6 +10,7 @@ import type {
   PutBearerTokenRequest,
   PatchAutoSyncRequest,
   PatchPendingFullResyncRequest,
+  PatchPendingFileImportRequest,
   SyncAppointmentsFromRequest,
   SyncHarvestRequest,
 } from '@quiver/types'
@@ -21,6 +23,10 @@ export type OrgEhrConnectionsApi = {
   patchPendingFullResync(
     orgSlug: string,
     body: PatchPendingFullResyncRequest,
+  ): Promise<OrgEhrConnectionResponse>
+  patchPendingFileImport(
+    orgSlug: string,
+    body: PatchPendingFileImportRequest,
   ): Promise<OrgEhrConnectionResponse>
   remove(orgSlug: string): Promise<void>
   test(orgSlug: string): Promise<OrgEhrConnectionTestResponse>
@@ -47,6 +53,7 @@ export type OrgEhrConnectionsApi = {
     fileName?: string,
   ): Promise<OrgEhrConnectionImportNoahKbXmlResponse>
   listRuns(orgSlug: string, limit?: number): Promise<CdrIngestionRunListResponse>
+  listInboundFiles(orgSlug: string): Promise<OrgEhrInboundFilesResponse>
 }
 
 export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnectionsApi {
@@ -67,6 +74,13 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
       return client.request<OrgEhrConnectionResponse>('PATCH', `${base(orgSlug)}/full-resync`, {
         body,
       })
+    },
+    patchPendingFileImport(orgSlug, body) {
+      return client.request<OrgEhrConnectionResponse>(
+        'PATCH',
+        `${base(orgSlug)}/pending-file-import`,
+        { body },
+      )
     },
     remove(orgSlug) {
       return client.request<void>('DELETE', base(orgSlug))
@@ -141,6 +155,9 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
       return client.request<CdrIngestionRunListResponse>('GET', `${base(orgSlug)}/runs`, {
         query: limit != null ? { limit } : undefined,
       })
+    },
+    listInboundFiles(orgSlug) {
+      return client.request<OrgEhrInboundFilesResponse>('GET', `${base(orgSlug)}/inbound-files`)
     },
   }
 }

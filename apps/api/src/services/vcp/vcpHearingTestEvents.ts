@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
+import { utcCalendarDate } from '../time/civilDate'
 import { attributedLocationId } from './vcpAttributedLocation'
 import { ACTIVE_DATABASE_VISIT_STATUSES } from './vcpPlannerActiveDatabaseActuals'
 
@@ -14,6 +15,7 @@ export const SCHEDULED_HEARING_TEST_VISIT_STATUSES = [
   'no_show',
 ] as const
 export const VISIT_ANCHOR_SQL = 'visit.visit_anchor_at'
+export const VISIT_ANCHOR_DATE_SQL = 'visit.visit_anchor_date'
 export const AUDG_TYPE_CODE = 'AUDG'
 
 const HEARING_TEST_STATUS_SQL = HEARING_TEST_VISIT_STATUSES.map((s) => `'${s}'`).join(', ')
@@ -31,6 +33,7 @@ export function sqlHearingTestEventsUnion(): string {
   return `
     SELECT visit.org_id, visit.patient_id, visit.id AS visit_id,
       visit.location_id AS location_id, ${VISIT_ANCHOR_SQL} AS test_at,
+      ${VISIT_ANCHOR_DATE_SQL} AS test_date,
       visit.appointment_type_id AS appointment_type_id
     FROM cdr_visit visit
     INNER JOIN cdr_patient_measure measure ON measure.visit_id = visit.id
@@ -46,6 +49,7 @@ export function sqlHearingTestEventsUnion(): string {
 
     SELECT visit.org_id, visit.patient_id, visit.id AS visit_id,
       visit.location_id AS location_id, ${VISIT_ANCHOR_SQL} AS test_at,
+      ${VISIT_ANCHOR_DATE_SQL} AS test_date,
       visit.appointment_type_id AS appointment_type_id
     FROM cdr_visit visit
     INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
@@ -71,7 +75,7 @@ export function hearingTestEventsUnionParams(
   return [orgIds, hearingTestKeys, orgIds]
 }
 
-/** Earliest hearing-test visit anchor across org history, or null when none exist. */
+/** Earliest hearing-test civil day across org history, as UTC midnight, or null. */
 export async function queryEarliestHearingTestAt(
   dataSource: DataSource,
   orgIds: readonly number[],
@@ -81,9 +85,9 @@ export async function queryEarliestHearingTestAt(
   }
 
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
-  const raw = await dataSource.query<Array<{ testAt: Date | string | null }>>(
+  const raw = await dataSource.query<Array<{ testDate: Date | string | null }>>(
     `
-    SELECT MIN(test_at) AS testAt
+    SELECT MIN(test_date) AS testDate
     FROM (
       ${sqlHearingTestEventsUnion()}
     ) hearing_tests
@@ -91,11 +95,9 @@ export async function queryEarliestHearingTestAt(
     hearingTestEventsUnionParams(orgIds, hearingTestKeys),
   )
 
-  const testAtRaw = raw[0]?.testAt
-  if (testAtRaw == null) {
-    return null
-  }
-  const testAt = testAtRaw instanceof Date ? testAtRaw : new Date(testAtRaw)
+  const testDateRaw = raw[0]?.testDate
+  if (testDateRaw == null) return null
+  const testAt = testDateRaw instanceof Date ? testDateRaw : civilDateInstant(String(testDateRaw))
   return Number.isFinite(testAt.getTime()) ? testAt : null
 }
 
@@ -107,7 +109,10 @@ export type HearingTestEventParams = {
 
 export type HearingTestEventRow = {
   patientId: number
+  /** Instant of the earliest qualifying event. Ordering only. */
   testAt: Date
+  /** Civil appointment date (YYYY-MM-DD) of that event. */
+  testDate: string
   /** Attributed location of the earliest qualifying event (null → 0 / unattributed). */
   locationId: number
 }
@@ -115,6 +120,8 @@ export type HearingTestEventRow = {
 export type ScheduledHearingTestEventRow = {
   patientId: number
   scheduledAt: Date
+  /** Civil appointment date (YYYY-MM-DD). */
+  testDate: string
   /** Attributed location of the earliest qualifying scheduled visit (null → 0 / unattributed). */
   locationId: number
 }
@@ -131,14 +138,20 @@ export async function queryHearingTestEventsForMonth(
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
 
   const raw = await dataSource.query<
-    Array<{ patientId: string | number; testAt: Date | string; locationId: string | number | null }>
+    Array<{
+      patientId: string | number
+      testAt: Date | string
+      testDate: Date | string
+      locationId: string | number | null
+    }>
   >(
     `
-    SELECT patientId, testAt, locationId
+    SELECT patientId, testAt, testDate, locationId
     FROM (
       SELECT
         patient_id AS patientId,
         test_at AS testAt,
+        test_date AS testDate,
         location_id AS locationId,
         ROW_NUMBER() OVER (
           PARTITION BY patient_id
@@ -147,21 +160,22 @@ export async function queryHearingTestEventsForMonth(
       FROM (
         ${sqlHearingTestEventsUnion()}
       ) hearing_tests
-      WHERE test_at >= ?
-        AND test_at < ?
+      WHERE test_date >= ?
+        AND test_date < ?
     ) ranked
     WHERE rn = 1
     `,
     [
       ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
-      params.monthStart,
-      params.monthEndExclusive,
+      utcCalendarDate(params.monthStart),
+      utcCalendarDate(params.monthEndExclusive),
     ],
   )
 
   return raw.map((row) => ({
     patientId: Number(row.patientId),
     testAt: row.testAt instanceof Date ? row.testAt : new Date(row.testAt),
+    testDate: civilDateText(row.testDate),
     locationId: attributedLocationId(row.locationId == null ? null : Number(row.locationId)),
   }))
 }
@@ -181,15 +195,17 @@ export async function queryScheduledCompletedHearingTestEventsForMonth(
     Array<{
       patientId: string | number
       scheduledAt: Date | string
+      testDate: Date | string
       locationId: string | number | null
     }>
   >(
     `
-    SELECT patientId, scheduledAt, locationId
+    SELECT patientId, scheduledAt, testDate, locationId
     FROM (
       SELECT
         visit.patient_id AS patientId,
         visit.scheduled_at AS scheduledAt,
+        ${VISIT_ANCHOR_DATE_SQL} AS testDate,
         visit.location_id AS locationId,
         ROW_NUMBER() OVER (
           PARTITION BY visit.patient_id
@@ -204,8 +220,8 @@ export async function queryScheduledCompletedHearingTestEventsForMonth(
         AND visit.deactivated_at IS NULL
         AND visit.status IN (?)
         AND visit.scheduled_at IS NOT NULL
-        AND visit.scheduled_at >= ?
-        AND visit.scheduled_at < ?
+        AND ${VISIT_ANCHOR_DATE_SQL} >= ?
+        AND ${VISIT_ANCHOR_DATE_SQL} < ?
     ) ranked
     WHERE rn = 1
     `,
@@ -213,14 +229,15 @@ export async function queryScheduledCompletedHearingTestEventsForMonth(
       hearingTestKeys,
       params.orgIds,
       [...HEARING_TEST_VISIT_STATUSES],
-      params.monthStart,
-      params.monthEndExclusive,
+      utcCalendarDate(params.monthStart),
+      utcCalendarDate(params.monthEndExclusive),
     ],
   )
 
   return raw.map((row) => ({
     patientId: Number(row.patientId),
     scheduledAt: row.scheduledAt instanceof Date ? row.scheduledAt : new Date(row.scheduledAt),
+    testDate: civilDateText(row.testDate),
     locationId: attributedLocationId(row.locationId == null ? null : Number(row.locationId)),
   }))
 }
@@ -240,15 +257,17 @@ export async function queryScheduledHearingTestEventsForMonth(
     Array<{
       patientId: string | number
       scheduledAt: Date | string
+      testDate: Date | string
       locationId: string | number | null
     }>
   >(
     `
-    SELECT patientId, scheduledAt, locationId
+    SELECT patientId, scheduledAt, testDate, locationId
     FROM (
       SELECT
         visit.patient_id AS patientId,
         visit.scheduled_at AS scheduledAt,
+        ${VISIT_ANCHOR_DATE_SQL} AS testDate,
         visit.location_id AS locationId,
         ROW_NUMBER() OVER (
           PARTITION BY visit.patient_id
@@ -263,8 +282,8 @@ export async function queryScheduledHearingTestEventsForMonth(
         AND visit.deactivated_at IS NULL
         AND visit.status IN (?)
         AND visit.scheduled_at IS NOT NULL
-        AND visit.scheduled_at >= ?
-        AND visit.scheduled_at < ?
+        AND ${VISIT_ANCHOR_DATE_SQL} >= ?
+        AND ${VISIT_ANCHOR_DATE_SQL} < ?
     ) ranked
     WHERE rn = 1
     `,
@@ -272,14 +291,15 @@ export async function queryScheduledHearingTestEventsForMonth(
       hearingTestKeys,
       params.orgIds,
       [...SCHEDULED_HEARING_TEST_VISIT_STATUSES],
-      params.monthStart,
-      params.monthEndExclusive,
+      utcCalendarDate(params.monthStart),
+      utcCalendarDate(params.monthEndExclusive),
     ],
   )
 
   return raw.map((row) => ({
     patientId: Number(row.patientId),
     scheduledAt: row.scheduledAt instanceof Date ? row.scheduledAt : new Date(row.scheduledAt),
+    testDate: civilDateText(row.testDate),
     locationId: attributedLocationId(row.locationId == null ? null : Number(row.locationId)),
   }))
 }
@@ -300,12 +320,21 @@ export async function patientIdsWithPriorHearingTest(
     FROM (
       ${sqlHearingTestEventsUnion()}
     ) hearing_tests
-    WHERE test_at < ?
+    WHERE test_date < ?
     `,
-    [...hearingTestEventsUnionParams(orgIds, hearingTestKeys), beforeExclusive],
+    [...hearingTestEventsUnionParams(orgIds, hearingTestKeys), utcCalendarDate(beforeExclusive)],
   )
 
   return new Set(raw.map((row) => Number(row.patientId)))
+}
+
+function civilDateText(value: Date | string): string {
+  if (value instanceof Date) return utcCalendarDate(value)
+  return value.slice(0, 10)
+}
+
+function civilDateInstant(isoDate: string): Date {
+  return new Date(`${isoDate.slice(0, 10)}T00:00:00.000Z`)
 }
 
 export function subtractUtcYears(date: Date, years: number): Date {
@@ -319,7 +348,7 @@ export const REPURCHASE_LOOKBACK_YEARS = 4
 export async function patientIdsInRepurchaseCohortForEvents(
   dataSource: DataSource,
   orgIds: readonly number[],
-  events: readonly HearingTestEventRow[],
+  events: readonly { patientId: number; testDate: string }[],
 ): Promise<Set<number>> {
   if (orgIds.length === 0 || events.length === 0) {
     return new Set()
@@ -327,7 +356,7 @@ export async function patientIdsInRepurchaseCohortForEvents(
 
   const repurchasePatientIds = new Set<number>()
   for (const event of events) {
-    const cutoff = subtractUtcYears(event.testAt, REPURCHASE_LOOKBACK_YEARS)
+    const cutoff = subtractUtcYears(civilDateInstant(event.testDate), REPURCHASE_LOOKBACK_YEARS)
     const lastPurchaseAtRows = await dataSource.query<Array<{ issuedAt: Date | string | null }>>(
       `
       SELECT MAX(invoice.issued_at) AS issuedAt
@@ -343,7 +372,7 @@ export async function patientIdsInRepurchaseCohortForEvents(
         AND invoice.issued_at < ?
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       `,
-      [orgIds, event.patientId, event.testAt],
+      [orgIds, event.patientId, event.testDate],
     )
     const issuedAtRaw = lastPurchaseAtRows[0]?.issuedAt
     if (issuedAtRaw == null) {

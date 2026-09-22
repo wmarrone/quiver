@@ -1,4 +1,5 @@
 import type { DataSource, EntityManager } from 'typeorm'
+import { calendarDateInZone, resolveCivilTimeZone } from '../../services/time/civilDate'
 import {
   CDR_IMPORT_MECHANISM_BY_KEY,
   EHR_SYSTEM_BY_KEY,
@@ -871,6 +872,10 @@ async function seedPractice(
         scheduledAt,
         scheduledEndAt: scheduledEnd,
         startedAt: scheduledAt,
+        visitAnchorDate: calendarDateInZone(
+          scheduledAt,
+          resolveCivilTimeZone(locations.find((loc) => loc.id === locId)?.timeZone),
+        ),
         endedAt: scheduledEnd,
         status: 'completed',
         ehrStatusCode: null,

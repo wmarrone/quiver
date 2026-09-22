@@ -37,7 +37,7 @@ export const putBearerTokenSchema = z
 
 export type PutBearerTokenRequest = z.infer<typeof putBearerTokenSchema>
 
-export const AUTO_SYNC_INTERVAL_MIN_MINUTES = 15
+export const AUTO_SYNC_INTERVAL_MIN_MINUTES = 30
 export const AUTO_SYNC_INTERVAL_MAX_MINUTES = 10080
 
 export const patchAutoSyncSchema = z
@@ -62,3 +62,11 @@ export const patchPendingFullResyncSchema = z
   .strict()
 
 export type PatchPendingFullResyncRequest = z.infer<typeof patchPendingFullResyncSchema>
+
+export const patchPendingFileImportSchema = z
+  .object({
+    pendingFileImport: z.boolean(),
+  })
+  .strict()
+
+export type PatchPendingFileImportRequest = z.infer<typeof patchPendingFileImportSchema>

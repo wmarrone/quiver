@@ -167,6 +167,26 @@ describe('SunoClient', () => {
     expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://prod.suno.tech/v1/staff/?limit=5&offset=5')
   })
 
+  it('does not retry a 503 on the same URL', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+      maxRetries: 5,
+      maxRateLimitRetries: 2,
+    })
+    await expect(async () => {
+      for await (const _ of client.listPatients({ pageSize: 1 })) {
+        break
+      }
+    }).rejects.toMatchObject({ name: 'SunoServerError', status: 503 })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it('retries on 429 using Retry-After then succeeds', async () => {
     const fetchImpl = vi
       .fn()
@@ -213,6 +233,24 @@ describe('SunoClient', () => {
     const url = fetchImpl.mock.calls[0]?.[0] as string
     expect(url).toContain('updated_at__gte=2026-03-01T00%3A00%3A00.000Z')
     expect(url).toContain('ordering=updated_at')
+  })
+
+  it('listPatients sends has_noah_data=true when hasNoahData is set', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], next: null }),
+    })
+    const client = new SunoClient({
+      baseUrl: 'https://example.test',
+      token: 'x'.repeat(20),
+      fetchImpl,
+    })
+    for await (const _ of client.listPatients({ hasNoahData: true })) {
+      break
+    }
+    const url = fetchImpl.mock.calls[0]?.[0] as string
+    expect(url).toContain('has_noah_data=true')
   })
 
   it('listPatients threads updated_at__gte and ordering when updatedSince is set', async () => {

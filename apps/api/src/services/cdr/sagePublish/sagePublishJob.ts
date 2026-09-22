@@ -63,7 +63,10 @@ export async function publishNightKind(opts: {
   headerLine?: string | null
   headerNewline?: '\n' | '\r\n' | null
 }): Promise<SagePublishKindOutcome> {
-  const keys = [...new Set(opts.slices.map((s) => s.splitS3Key))].sort()
+  const uniqueSlices = [
+    ...new Map(opts.slices.map((s) => [s.splitS3Key, s])).values(),
+  ].sort((a, b) => a.splitS3Key.localeCompare(b.splitS3Key))
+  const keys = uniqueSlices.map((s) => s.splitS3Key)
   const fingerprint = sagePublishFingerprint({
     splitKeys: keys,
     headerLine: opts.headerLine,
@@ -95,7 +98,13 @@ export async function publishNightKind(opts: {
         rowCount: 0,
       }
     }
-    const concat = await concatPracticeSlices({ store: opts.store, splitKeys: keys })
+    const concat = await concatPracticeSlices({
+      store: opts.store,
+      slices: uniqueSlices.map((s) => ({
+        splitS3Key: s.splitS3Key,
+        sunoPracticeId: s.sunoPracticeId,
+      })),
+    })
     try {
       await putConcatenatedOutbound({
         store: opts.store,

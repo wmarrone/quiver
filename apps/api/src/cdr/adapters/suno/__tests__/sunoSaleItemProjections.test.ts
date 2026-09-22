@@ -17,6 +17,9 @@ describe('projectCdrLineItemFromSunoSaleItemV1', () => {
       tax_rate: '0.00',
       tax_amount: '0.00',
       total: '2500.00',
+      patient_responsibility: '500.00',
+      insurer_responsibility: '2000.00',
+      billable: true,
       created_at: '2025-02-14T10:31:00-05:00',
       updated_at: '2025-02-20T08:00:00-05:00',
     }
@@ -28,6 +31,9 @@ describe('projectCdrLineItemFromSunoSaleItemV1', () => {
     expect(line.unitAmountCents).toBe('250000')
     expect(line.totalAmountCents).toBe('250000')
     expect(line.taxable).toBe(false)
+    expect(line.patientResponsibilityCents).toBe('50000')
+    expect(line.insurerResponsibilityCents).toBe('200000')
+    expect(line.billable).toBe(true)
     expect(line.typeCode).toBeUndefined()
     expect(line.subtypeCode).toBeUndefined()
     expect(line.ehrCreatedAt?.toISOString()).toBe('2025-02-14T15:31:00.000Z')
@@ -68,5 +74,27 @@ describe('projectCdrLineItemFromSunoSaleItemV1', () => {
     expect(line).not.toHaveProperty('tier')
     expect(line).not.toHaveProperty('referralSource')
     expect(line).not.toHaveProperty('subReferralSource')
+  })
+
+  it('omits delivered/returned/exchanged when Partner v1 does not send the field', () => {
+    const line = projectCdrLineItemFromSunoSaleItemV1({
+      id: 1,
+      description: 'Item',
+    })
+    expect(line).not.toHaveProperty('deliveredAt')
+    expect(line).not.toHaveProperty('returnedAt')
+    expect(line).not.toHaveProperty('exchangedAt')
+  })
+
+  it('writes null only when the API explicitly reports the date cleared', () => {
+    const line = projectCdrLineItemFromSunoSaleItemV1({
+      id: 1,
+      delivered_at: null,
+      returned_at: null,
+      exchanged_at: null,
+    })
+    expect(line.deliveredAt).toBeNull()
+    expect(line.returnedAt).toBeNull()
+    expect(line.exchangedAt).toBeNull()
   })
 })

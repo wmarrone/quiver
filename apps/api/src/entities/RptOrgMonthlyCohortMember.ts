@@ -43,7 +43,7 @@ export class RptOrgMonthlyCohortMember {
   @Column({ type: 'smallint' })
   year!: number
 
-  /** Calendar month 1–12 (UTC). */
+  /** Calendar month 1–12 of the visit's civil appointment date. */
   @Column({ type: 'tinyint' })
   month!: number
 
@@ -53,8 +53,9 @@ export class RptOrgMonthlyCohortMember {
   @Column({ type: 'int', name: 'patient_id' })
   patientId!: number
 
-  @Column({ type: 'datetime', precision: 3, name: 'test_at', nullable: true })
-  testAt!: Date | null
+  /** Civil date (YYYY-MM-DD) of the cohort's earliest qualifying hearing test. */
+  @Column({ type: 'date', name: 'test_date', nullable: true })
+  testDate!: string | null
 
   @Column({ type: 'datetime', precision: 3, name: 'computed_at' })
   computedAt!: Date

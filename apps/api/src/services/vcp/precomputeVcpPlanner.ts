@@ -11,10 +11,18 @@ import {
   type CalendarMonth,
   type RptProviderHoursService,
 } from '../rpt/rptProviderHoursService'
+import {
+  acquireOrgIngestLease,
+  LostOrgIngestLeaseError,
+  releaseOrgIngestLease,
+  renewOrgIngestLease,
+} from '../cdr/orgIngestLease'
+import { backfillVisitAnchorDates } from './backfillVisitAnchorDates'
 import { writeOrgPlannerMetricSnapshot } from './vcpPlannerMetricSnapshot'
+import { referenceWallMonth } from './vcpTrailingWindow'
 
 export type PrecomputeVcpPlannerOptions = {
-  /** Inclusive trailing months ending at the current UTC month. Default 13 (T12 + in-progress). */
+  /** Inclusive trailing months ending at the current Chicago wall month. Default 13 (T12 + in-progress). */
   trailingMonths?: number
   /** Restrict to these org ids (after eligibility filter). */
   orgIds?: readonly number[]
@@ -23,6 +31,18 @@ export type PrecomputeVcpPlannerOptions = {
   /** Log planned work without writing. */
   dryRun?: boolean
   asOf?: Date
+  /**
+   * Re-derive visit_anchor_date from stamp provenance (same rule as ingest).
+   */
+  recomputeVisitDates?: boolean
+  /**
+   * When set, each org acquires a `background` lease before it writes and
+   * skips the org when the lease is busy. The work queue holds the lease
+   * itself and leaves this unset.
+   */
+  backgroundLease?: { holder: string; maxConcurrentHeavy: number }
+  /** Queue runner: stop before the next write when this org's lease was lost. */
+  throwIfLostLease?: () => void
 }
 
 export type PrecomputeOrgResult = {
@@ -39,6 +59,8 @@ export type PrecomputeVcpPlannerResult = {
   to: CalendarMonth
   orgIds: number[]
   dryRun: boolean
+  /** Rows whose visit_anchor_date this run wrote. Zero on a dry run. */
+  visitAnchorDatesUpdated: number
   results: PrecomputeOrgResult[]
 }
 
@@ -47,12 +69,13 @@ export function trailingPrecomputeRange(
   asOf = new Date(),
 ): { from: CalendarMonth; to: CalendarMonth } {
   const months = Math.max(1, Math.floor(trailingMonths))
+  const wall = referenceWallMonth(asOf)
   const to: CalendarMonth = {
-    year: asOf.getUTCFullYear(),
-    month: asOf.getUTCMonth() + 1,
+    year: wall.year,
+    month: wall.month,
   }
-  const startIndex = asOf.getUTCMonth() - (months - 1)
-  const startDate = new Date(Date.UTC(asOf.getUTCFullYear(), startIndex, 1))
+  const startIndex = wall.month - 1 - (months - 1)
+  const startDate = new Date(Date.UTC(wall.year, startIndex, 1))
   const from: CalendarMonth = {
     year: startDate.getUTCFullYear(),
     month: startDate.getUTCMonth() + 1,
@@ -91,6 +114,7 @@ async function precomputeOrgHours(
   orgId: number,
   months: readonly CalendarMonth[],
   dryRun: boolean,
+  throwIfLostLease?: () => void,
 ): Promise<number> {
   if (dryRun) {
     const locationIds = await hours.listActiveLocationIds(orgId)
@@ -99,7 +123,7 @@ async function precomputeOrgHours(
   // Deliberately not `sumRollupLocationHoursForMonths`: that one gates writes on
   // VCP_PLANNER_LAZY_MATERIALIZE, which is off in prod precisely because this
   // job is supposed to own the fills.
-  return hours.materializeRollupLocationHoursForMonths([orgId], months)
+  return hours.materializeRollupLocationHoursForMonths([orgId], months, { throwIfLostLease })
 }
 
 async function precomputeOrgCohorts(
@@ -108,12 +132,13 @@ async function precomputeOrgCohorts(
   from: CalendarMonth,
   to: CalendarMonth,
   dryRun: boolean,
+  throwIfLostLease?: () => void,
 ): Promise<number> {
   const months = enumerateCalendarMonths(from, to)
   if (dryRun || months.length === 0) {
     return months.length
   }
-  await cohorts.recomputeOrgMonths(orgId, from, to)
+  await cohorts.recomputeOrgMonths(orgId, from, to, { throwIfLostLease })
   return months.length
 }
 
@@ -136,26 +161,119 @@ export async function precomputeAllOrgs(
     orgSlug: opts.orgSlug,
   })
 
+  let visitAnchorDatesUpdated = 0
+
   const hours = createRptProviderHoursService(dataSource)
   const cohorts = createRptPatientCohortsService(dataSource)
   const results: PrecomputeOrgResult[] = []
 
   for (const org of orgs) {
-    const hoursCells = await precomputeOrgHours(hours, org.id, months, dryRun)
-    const cohortMonths = await precomputeOrgCohorts(cohorts, org.id, from, to, dryRun)
-    let snapshotCells = 0
-    if (!dryRun) {
-      // Snapshot slices are horizon-grained; hours + cohort fills above cover the
-      // full trailing window so every horizon's read window is materialized.
-      snapshotCells = await writeOrgPlannerMetricSnapshot(dataSource, org.id, asOf)
+    const lease = opts.backgroundLease
+    let held = false
+    let lostLease: LostOrgIngestLeaseError | null = null
+    let renewTimer: ReturnType<typeof setInterval> | undefined
+    if (lease != null && !dryRun) {
+      const acquired = await acquireOrgIngestLease(dataSource, {
+        orgId: org.id,
+        holder: lease.holder,
+        class: 'background',
+        countTowardCap: false,
+        caps: { maxConcurrent: 1, maxConcurrentHeavy: 1 },
+        backgroundCap: lease.maxConcurrentHeavy,
+        now: asOf,
+      })
+      if (!acquired.ok) {
+        console.log(`[precompute] org=${org.slug} status=skipped skip=${acquired.reason}`)
+        results.push({
+          orgId: org.id,
+          slug: org.slug,
+          hoursCells: 0,
+          cohortMonths: 0,
+          snapshotCells: 0,
+        })
+        continue
+      }
+      held = true
+      renewTimer = setInterval(() => {
+        void renewOrgIngestLease(dataSource, org.id, lease.holder).catch((err: unknown) => {
+          if (err instanceof LostOrgIngestLeaseError) {
+            lostLease = err
+            return
+          }
+          console.error(`[precompute] org=${org.slug} lease-renew-failed`)
+        })
+      }, 30_000)
+      renewTimer.unref?.()
     }
-    results.push({
-      orgId: org.id,
-      slug: org.slug,
-      hoursCells,
-      cohortMonths,
-      snapshotCells,
-    })
+    const throwIfLost = (): void => {
+      opts.throwIfLostLease?.()
+      if (lostLease != null) throw lostLease
+    }
+    try {
+      throwIfLost()
+      if (!dryRun) {
+        visitAnchorDatesUpdated += await backfillVisitAnchorDates(dataSource, {
+          orgIds: [org.id],
+          force: opts.recomputeVisitDates === true,
+          throwIfLostLease: throwIfLost,
+        })
+      }
+      throwIfLost()
+      const hoursCells = await precomputeOrgHours(hours, org.id, months, dryRun, throwIfLost)
+      throwIfLost()
+      const cohortMonths = await precomputeOrgCohorts(
+        cohorts,
+        org.id,
+        from,
+        to,
+        dryRun,
+        throwIfLost,
+      )
+      throwIfLost()
+      let snapshotCells = 0
+      if (!dryRun) {
+        // Snapshot slices are horizon-grained; hours + cohort fills above cover the
+        // full trailing window so every horizon's read window is materialized.
+        snapshotCells = await writeOrgPlannerMetricSnapshot(
+          dataSource,
+          org.id,
+          asOf,
+          throwIfLost,
+        )
+      }
+      results.push({
+        orgId: org.id,
+        slug: org.slug,
+        hoursCells,
+        cohortMonths,
+        snapshotCells,
+      })
+    } catch (err) {
+      if (lease != null && err instanceof LostOrgIngestLeaseError) {
+        console.error(`[precompute] org=${org.slug} status=skipped outcome=lost_lease`)
+        results.push({
+          orgId: org.id,
+          slug: org.slug,
+          hoursCells: 0,
+          cohortMonths: 0,
+          snapshotCells: 0,
+        })
+        continue
+      }
+      throw err
+    } finally {
+      if (renewTimer != null) clearInterval(renewTimer)
+      if (held && lease != null) {
+        await releaseOrgIngestLease(dataSource, org.id, lease.holder)
+      }
+    }
+  }
+
+  if (!dryRun) {
+    console.log(
+      `[precompute] visitAnchorDatesUpdated=${visitAnchorDatesUpdated}` +
+        ` recomputeVisitDates=${opts.recomputeVisitDates === true}`,
+    )
   }
 
   return {
@@ -163,6 +281,7 @@ export async function precomputeAllOrgs(
     to,
     orgIds: orgs.map((o) => o.id),
     dryRun,
+    visitAnchorDatesUpdated,
     results,
   }
 }

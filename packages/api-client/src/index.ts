@@ -67,15 +67,18 @@ export type {
   CdrPatientsListQuery,
   CdrPatientVisitsListQuery,
   CdrPaymentsListQuery,
+  CdrVisitsListQuery,
 } from './cdr.js'
 export type { BullseyeApi } from './bullseye.js'
 export type { ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 export type { VcpApi } from './vcp.js'
+export type { FinancialDashboardApi } from './financialDashboard.js'
 export type { ArchimedesApi } from './archimedes.js'
 export type { RptApi, RptLocationMonthlyHoursQuery } from './rpt.js'
 export type { WorkflowsApi } from './workflows.js'
 export type { QuestionnairesApi } from './questionnaires.js'
 export type { OperatorDocsApi } from './operatorDocs.js'
+export type { OperatorBackgroundWorkApi } from './operatorBackgroundWork.js'
 export type {
   MeApi,
   ImpersonationCandidate,

@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
 import { archiveInboundS3Key, SUNO_INBOUND_PREFIX, isSunoInboundKey } from '@quiver/types'
 import { assertNotInboundPut } from './refuseInboundPut'
+import { assertArchiveGetKey, assertSplitGetKey } from './assertSplitGetKey'
 import type { SunoInboundInboxMeta, SunoInboundObjectMeta, SunoSplitObjectStore } from './sunoSplitPorts'
 
 export function fsObjectVersionId(mtimeMs: number, size: number): string {
@@ -88,7 +89,18 @@ export function createSunoSplitFsStore(opts: { root: string }): SunoSplitObjectS
       }
     },
 
-    async getObjectStreamByKey(key: string) {
+    async getObjectStreamByKey(key: string, claimedPracticeId: string) {
+      assertSplitGetKey(key, claimedPracticeId)
+      const abs = resolveFileRelayObjectPath(root, key)
+      const st = await stat(abs)
+      return {
+        body: createReadStream(abs),
+        contentLength: st.size,
+      }
+    },
+
+    async getArchiveObjectStreamByKey(key: string) {
+      assertArchiveGetKey(key)
       const abs = resolveFileRelayObjectPath(root, key)
       const st = await stat(abs)
       return {

@@ -17,7 +17,7 @@ variable "management_assume_role_arn" {
 }
 
 variable "api_image_digest" {
-  description = "Immutable image digest (sha256:<hex>) for the API container image. The release-prod workflow injects this on every tag-triggered run (promoted by digest from the test ECR repo — no rebuild). Leave null on first apply — Aurora + ALB + ECR can stand up before any image exists; the ECS service falls back to image_tag for the bootstrap revision."
+  description = "Immutable image digest (sha256:<hex>) for the API container image. The release-prod workflow injects this on every tag-triggered run (promoted by digest from the test ECR repo — no rebuild). Required on every apply after first stand-up; a null value falls back to :bootstrap and will replace live digest-pinned tasks. After release-prod.yml is green, run `pnpm tf:sync-prod-digests`. First stand-up only: -var allow_bootstrap_image=true."
   type        = string
   default     = null
 
@@ -40,7 +40,7 @@ variable "api_version" {
 }
 
 variable "sftp_relay_image_digest" {
-  description = "Immutable digest (sha256:<hex>) for the SFTP relay container. Set after a local ECR build/push (see docs/sftp-relay-operations.md); not deployed via release-prod.yml."
+  description = "Immutable digest (sha256:<hex>) for the SFTP relay container. Image deploys stay local (docs/sftp-relay-operations.md); release-prod.yml still passes the *running* digest so a tagged API release cannot retag the relay to :bootstrap. Required after first stand-up. Leave the pin until you rebuild the relay image, then `pnpm tf:sync-prod-digests`."
   type        = string
   default     = null
 
@@ -48,6 +48,12 @@ variable "sftp_relay_image_digest" {
     condition     = var.sftp_relay_image_digest == null || can(regex("^sha256:[a-f0-9]{64}$", var.sftp_relay_image_digest))
     error_message = "sftp_relay_image_digest, when set, must look like sha256:<64 hex chars>."
   }
+}
+
+variable "allow_bootstrap_image" {
+  description = "First stand-up only. When false (default), api_image_digest and sftp_relay_image_digest are required. Do not set true on a laptop that already has digest-pinned ECS services."
+  type        = bool
+  default     = false
 }
 
 variable "sftp_relay_image_tag" {

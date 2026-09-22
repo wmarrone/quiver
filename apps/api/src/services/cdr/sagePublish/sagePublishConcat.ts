@@ -3,19 +3,13 @@ import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createReadStream } from 'node:fs'
-import { SAGE_OUTBOUND_PREFIX, SUNO_ARCHIVE_PREFIX, SUNO_SPLIT_PREFIX } from '@quiver/types'
+import { SAGE_OUTBOUND_PREFIX } from '@quiver/types'
 import { consumeSunoCsvRecords } from '../sunoSplit/sunoCsvStream'
 import { isGoneS3Error } from '../sunoSplit/sunoSplitS3'
+import { assertSplitGetKey } from '../sunoSplit/assertSplitGetKey'
 import type { SunoSplitObjectStore } from '../sunoSplit/sunoSplitPorts'
 
-export function assertSplitGetKey(key: string): void {
-  if (key.startsWith(SUNO_ARCHIVE_PREFIX)) {
-    throw new Error(`sage-publish: refuse Get of archive key=${key}`)
-  }
-  if (!key.startsWith(SUNO_SPLIT_PREFIX)) {
-    throw new Error(`sage-publish: Get is split-prefix only key=${key}`)
-  }
-}
+export { assertSplitGetKey } from '../sunoSplit/assertSplitGetKey'
 
 export function assertSageOutboundPut(key: string): void {
   if (!key.startsWith(SAGE_OUTBOUND_PREFIX)) {
@@ -56,11 +50,16 @@ export type SageConcatResult = {
  * First file: header once + raw data lines. Later files: skip header after
  * comparing it to the first. Raw-line copies — no re-serialize.
  */
+export type SageConcatSlice = {
+  splitS3Key: string
+  sunoPracticeId: string
+}
+
 export async function concatPracticeSlices(opts: {
   store: Pick<SunoSplitObjectStore, 'getObjectStreamByKey'>
-  splitKeys: readonly string[]
+  slices: readonly SageConcatSlice[]
 }): Promise<SageConcatResult> {
-  if (opts.splitKeys.length === 0) {
+  if (opts.slices.length === 0) {
     throw new Error('sage-publish: concat called with no split keys')
   }
   const tempPath = path.join(
@@ -85,11 +84,12 @@ export async function concatPracticeSlices(opts: {
   }
 
   try {
-    for (const key of opts.splitKeys) {
-      assertSplitGetKey(key)
+    for (const slice of opts.slices) {
+      const key = slice.splitS3Key
+      assertSplitGetKey(key, slice.sunoPracticeId)
       let got
       try {
-        got = await opts.store.getObjectStreamByKey(key)
+        got = await opts.store.getObjectStreamByKey(key, slice.sunoPracticeId)
       } catch (err) {
         if (isGoneSplitObject(err)) {
           throw new SageSplitGoneError(key)

@@ -10,7 +10,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm'
 import { generateSlug } from '@quiver/types'
-import type { SunoFeedKind, SunoInboundFileStatus } from '@quiver/types'
+import type { SunoFeedImportStatus, SunoFeedKind, SunoInboundFileStatus } from '@quiver/types'
 import { CdrInboundDrop } from './CdrInboundDrop'
 
 @Entity('cdr_inbound_file')
@@ -45,6 +45,37 @@ export class CdrInboundFile {
 
   @Column({ type: 'varchar', length: 16 })
   status!: SunoInboundFileStatus
+
+  /** Feed apply state. Splitter leaves null. */
+  @Column({ type: 'varchar', length: 16, nullable: true, name: 'import_status' })
+  importStatus!: SunoFeedImportStatus | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'imported_at' })
+  importedAt!: Date | null
+
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'applied_row_count' })
+  appliedRowCount!: number | null
+
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'deferred_row_count' })
+  deferredRowCount!: number | null
+
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'row_error_count' })
+  rowErrorCount!: number | null
+
+  /** Appointment rows with no patient id — not a row error. Splitter leaves null. */
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'unattached_row_count' })
+  unattachedRowCount!: number | null
+
+  /** Last fully processed data row (0-based). Resume on the next tick. */
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'import_cursor_row' })
+  importCursorRow!: number | null
+
+  /**
+   * Set by the pre-launch billing reprocess job. While set, night-key aging
+   * must not mark the file `gap`. Cleared when the file reaches `consumed`.
+   */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'reprocess_requested_at' })
+  reprocessRequestedAt!: Date | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

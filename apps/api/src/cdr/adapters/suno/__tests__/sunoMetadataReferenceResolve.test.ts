@@ -21,6 +21,7 @@ function emptyCache(overrides: Partial<MetadataReferenceCache> = {}): MetadataRe
     planByName: new Map(),
     referralByName: new Map(),
     insurerByName: new Map(),
+    locationTimeZoneById: new Map(),
     ...overrides,
   }
 }

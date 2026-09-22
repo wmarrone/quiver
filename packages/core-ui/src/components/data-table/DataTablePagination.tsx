@@ -21,12 +21,14 @@ import {
 type DataTablePaginationProps<TData> = {
   table: Table<TData>
   pageSizeOptions?: number[]
+  pageSizeLabels?: Record<number, string>
   isFetching?: boolean
 }
 
 export function DataTablePagination<TData>({
   table,
   pageSizeOptions = [10, 25, 50],
+  pageSizeLabels,
   isFetching = false,
 }: DataTablePaginationProps<TData>) {
   const pageCount = table.getPageCount()
@@ -58,18 +60,20 @@ export function DataTablePagination<TData>({
           <Select
             value={`${pageSize}`}
             onValueChange={(value) => {
-              table.setPageSize(Number(value))
+              const nextSize = Number(value)
+              // setPageSize clamps to ≥1, which would drop a labeled All sentinel.
+              table.setPagination({ pageIndex: 0, pageSize: nextSize })
             }}
             disabled={pagerDisabled}
           >
-            <SelectTrigger size="sm" className="w-20" id="data-table-page-size">
-              <SelectValue placeholder={pageSize} />
+            <SelectTrigger size="sm" className="w-24" id="data-table-page-size">
+              <SelectValue placeholder={pageSizeLabels?.[pageSize] ?? pageSize} />
             </SelectTrigger>
             <SelectContent side="top">
               <SelectGroup>
                 {pageSizeOptions.map((size) => (
                   <SelectItem key={size} value={`${size}`}>
-                    {size}
+                    {pageSizeLabels?.[size] ?? size}
                   </SelectItem>
                 ))}
               </SelectGroup>

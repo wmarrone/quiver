@@ -14,13 +14,24 @@ const rateLimitJsonHandler = (_req: Request, res: Response): void => {
   }
 }
 
+/** High enough that the integration suite cannot share one 127.0.0.1 bucket down to a 200 with redirectUrl null. */
+const INTEGRATION_AUTH_INITIATE_MAX = 1000
+
+/**
+ * Production ceilings stay in force unless integration tests are explicitly on.
+ * Those tests log in from one IP, in parallel, against one MySQL store.
+ */
+export function authInitiateRateLimitMax(productionMax: number): number {
+  return process.env.QUIVER_INTEGRATION_DB === '1' ? INTEGRATION_AUTH_INITIATE_MAX : productionMax
+}
+
 /**
  * Per-IP: 5 attempts / 60s. On limit, still 200 with `{ redirectUrl: null }` (no leak).
  */
 export function createAuthInitiateRateLimitByIp(dataSource: DataSource): RequestHandler {
   return rateLimit({
     windowMs: 60_000,
-    max: 5,
+    max: authInitiateRateLimitMax(5),
     standardHeaders: true,
     legacyHeaders: false,
     store: new TypeOrmRateLimitStore(dataSource),
@@ -35,7 +46,7 @@ export function createAuthInitiateRateLimitByIp(dataSource: DataSource): Request
 export function createAuthInitiateRateLimitByEmail(dataSource: DataSource): RequestHandler {
   return rateLimit({
     windowMs: 60_000,
-    max: 10,
+    max: authInitiateRateLimitMax(10),
     standardHeaders: true,
     legacyHeaders: false,
     store: new TypeOrmRateLimitStore(dataSource),

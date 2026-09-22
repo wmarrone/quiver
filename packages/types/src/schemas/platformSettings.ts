@@ -1,5 +1,12 @@
 import { z } from 'zod'
 import { PLATFORM_SETTING_KEYS } from '../platformSettingsCatalog.js'
+import {
+  AUTO_SYNC_INTERVAL_MAX_MINUTES,
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
+} from './orgEhrConnections.js'
+
+/** GET only — leftover stored values written before the 30-minute Scheduler-tick floor. */
+const AUTO_SYNC_INTERVAL_READ_MIN_MINUTES = 15
 
 const httpsUrlSchema = z
   .string()
@@ -14,27 +21,44 @@ const httpsUrlSchema = z
   }, 'Must be an HTTPS URL')
   .transform((u) => u.replace(/\/$/, ''))
 
-const sunoSettingsSchema = z
+function sunoSettingsSchemaAtIntervalMin(intervalMin: number) {
+  return z
+    .object({
+      apiBaseUrl: httpsUrlSchema,
+      appBaseUrl: httpsUrlSchema,
+      pageDelayMs: z.number().int().min(0),
+      maxRetries: z.number().int().positive(),
+      rateLimitMaxRetries: z.number().int().positive(),
+      autoSyncIntervalMinutes: z
+        .number()
+        .int()
+        .min(intervalMin)
+        .max(AUTO_SYNC_INTERVAL_MAX_MINUTES),
+      scheduledHarvestMaxConcurrent: z.number().int().min(1).max(16),
+      scheduledHarvestMaxConcurrentHeavy: z.number().int().min(1).max(16),
+      fileFeedMissingTypeGraceHours: z.number().int().min(1).max(72),
+    })
+    .strict()
+    .refine((s) => s.scheduledHarvestMaxConcurrentHeavy <= s.scheduledHarvestMaxConcurrent, {
+      message: 'Heavy concurrency must be at most scheduled harvest concurrency',
+      path: ['scheduledHarvestMaxConcurrentHeavy'],
+    })
+}
+
+const workQueueSettingsSchema = z
   .object({
-    apiBaseUrl: httpsUrlSchema,
-    pageDelayMs: z.number().int().min(0),
-    maxRetries: z.number().int().positive(),
-    rateLimitMaxRetries: z.number().int().positive(),
-    autoSyncIntervalMinutes: z.number().int().min(15).max(10080),
-    scheduledHarvestMaxConcurrent: z.number().int().min(1).max(16),
-    scheduledHarvestMaxConcurrentHeavy: z.number().int().min(1).max(16),
-    fileFeedMissingTypeGraceHours: z.number().int().min(1).max(72),
+    maxConcurrentHeavy: z.number().int().min(1).max(16),
   })
   .strict()
-  .refine((s) => s.scheduledHarvestMaxConcurrentHeavy <= s.scheduledHarvestMaxConcurrent, {
-    message: 'Heavy concurrency must be at most scheduled harvest concurrency',
-    path: ['scheduledHarvestMaxConcurrentHeavy'],
-  })
+
+const sunoSettingsWriteSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_MIN_MINUTES)
+const sunoSettingsReadSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_READ_MIN_MINUTES)
 
 /** PUT body — full matrix replace. */
 export const putPlatformSettingsRequestSchema = z
   .object({
-    suno: sunoSettingsSchema,
+    suno: sunoSettingsWriteSchema,
+    workQueue: workQueueSettingsSchema,
   })
   .strict()
 
@@ -47,7 +71,8 @@ const sourcesSchema = z.record(platformSettingKeySchema, z.enum(['env', 'databas
 /** GET response — effective values plus sources. */
 export const platformSettingsMetaPayloadSchema = z
   .object({
-    suno: sunoSettingsSchema,
+    suno: sunoSettingsReadSchema,
+    workQueue: workQueueSettingsSchema,
     sources: sourcesSchema,
   })
   .strict()

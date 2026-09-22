@@ -12,6 +12,8 @@ export const CDR_AUDIT_ACTIONS = {
     autoSyncUpdated: 'org_ehr_connection.auto_sync_updated',
     fullResyncQueued: 'org_ehr_connection.full_resync_queued',
     fullResyncCancelled: 'org_ehr_connection.full_resync_cancelled',
+    fileImportQueued: 'org_ehr_connection.file_import_queued',
+    fileImportCancelled: 'org_ehr_connection.file_import_cancelled',
   },
   /** Phase 1 — tables in 1745645100001-CdrInitialSchema */
   patient: {
@@ -34,6 +36,11 @@ export const CDR_AUDIT_ACTIONS = {
   ingestionRun: {
     start: 'cdr_ingestion_run.start',
     finish: 'cdr_ingestion_run.finish',
+  },
+  /** Unattended EventBridge tick — not an ingestion-run row (skips have none). */
+  scheduledHarvest: {
+    tickStart: 'cdr_scheduled_harvest.tick_start',
+    orgTerminal: 'cdr_scheduled_harvest.org_terminal',
   },
   sourceCapture: {
     archive: 'cdr_source_capture.archive',
@@ -80,6 +87,9 @@ export const CDR_AUDIT_ACTIONS = {
   },
   inboundDrop: {
     list: 'cdr_inbound_drop.list',
+  },
+  inboundFile: {
+    list: 'cdr_inbound_file.list',
   },
   inboundInbox: {
     list: 'cdr_inbound_inbox.list',

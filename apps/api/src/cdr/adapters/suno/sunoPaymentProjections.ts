@@ -17,6 +17,44 @@ function centsOrNull(value: number | null | undefined): string | null {
   return value != null ? String(value) : null
 }
 
+/** Declared UI-report field set. Future feed-owned columns must not be in this list. */
+export const CDR_PAYMENT_UI_REPORT_FIELDS = [
+  'ehrId',
+  'patientId',
+  'invoiceId',
+  'lineItemId',
+  'locationId',
+  'staffEhrUserId',
+  'clinicName',
+  'staffName',
+  'paidAt',
+  'amountCents',
+  'transactionType',
+  'paymentMethod',
+  'payerType',
+  'insurer',
+  'managedCarePlan',
+  'chargeId',
+  'saleTaxableTotalCents',
+  'saleNonTaxableTotalCents',
+  'saleTotalTaxCents',
+  'saleTotalCents',
+  'saleReturnsTotalCents',
+  'saleUnpaidTotalTaxRemainingCents',
+  'deactivatedAt',
+] as const satisfies readonly (keyof CdrPayment)[]
+
+export function applyCdrPaymentUiReportFields(
+  existing: CdrPayment,
+  incoming: Partial<CdrPayment>,
+): void {
+  for (const key of CDR_PAYMENT_UI_REPORT_FIELDS) {
+    if (key in incoming) {
+      ;(existing as unknown as Record<string, unknown>)[key] = incoming[key]
+    }
+  }
+}
+
 export function projectCdrPaymentFromSunoCsv(
   payload: SunoCsvPaymentPayload,
   refs: {

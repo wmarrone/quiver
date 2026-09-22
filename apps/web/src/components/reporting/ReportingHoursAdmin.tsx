@@ -1,5 +1,6 @@
 import { ReportingHoursAssignmentsPanel } from '@/components/reporting/ReportingHoursAssignmentsPanel'
 import { ReportingHoursMonthlyGrid } from '@/components/reporting/ReportingHoursMonthlyGrid'
+import { ReportingHoursSetupWizard } from '@/components/reporting/ReportingHoursSetupWizard'
 import { monthlyHoursQueryRange } from '@/components/reporting/reportingHoursGridUtils'
 import {
   useCreateRptProviderAssignmentMutation,
@@ -107,6 +108,7 @@ export function ReportingHoursAdmin() {
   }, [activeLocationSlug, openingContext])
 
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [wizardOpen, setWizardOpen] = useState(false)
   const [locationSlug, setLocationSlug] = useState<string | undefined>(undefined)
   const [providerSlug, setProviderSlug] = useState<string | undefined>(undefined)
   const [weeklyHours, setWeeklyHours] = useState('40')
@@ -137,6 +139,9 @@ export function ReportingHoursAdmin() {
             round to the nearest hour, and can be overridden for historical corrections.
           </p>
         </div>
+        <Button type="button" variant="outline" onClick={() => setWizardOpen(true)}>
+          Suggest from appointments
+        </Button>
       </div>
 
       <ReportingHoursAssignmentsPanel onAddAssignment={() => setDialogOpen(true)} />
@@ -165,6 +170,8 @@ export function ReportingHoursAdmin() {
           </p>
         ) : null}
       </section>
+
+      <ReportingHoursSetupWizard open={wizardOpen} onOpenChange={setWizardOpen} />
 
       {dialogOpen ? (
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

@@ -14,6 +14,7 @@ function thinDataSource(): DataSource {
     getRepository: () => ({
       find: async () => [],
       findOne: async () => null,
+      count: async () => 0,
     }),
   } as unknown as DataSource
 }
@@ -100,10 +101,79 @@ describe('GET /api/cdr/inbound-drops requireOperator', () => {
       expect.objectContaining({
         drops: [],
         missingTypeWarnings: expect.any(Array),
+        truncated: false,
+        listedCount: 0,
       }),
     )
     expect(Array.isArray(res.body.drops)).toBe(true)
     expect(res.body.files).toBeUndefined()
+  })
+
+  it('returns 500 when mapped drop output fails the response schema', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const badDrop = {
+      slug: 'dropslugxxxxxxxxxxxx',
+      sourceKey: 'partners/suno/inbound/patient_report_09_02_2026_02_00_00.csv',
+      sourceVersionId: 'v1',
+      kind: 'not-a-kind',
+      deliveryId: '2026_09_02_02_00_00',
+      objectBytes: '120',
+      rowCount: 0,
+      rowsUnassigned: 0,
+      rowsMalformed: 0,
+      practiceCount: 0,
+      status: 'ok',
+      failureReason: null,
+      headerLine: 'practice_id,patient_id',
+      headerNewline: '\n',
+      receivedAt: new Date('2026-09-02T02:10:00Z'),
+      splitFinishedAt: new Date('2026-09-02T02:11:00Z'),
+      files: [],
+    }
+    const ds = {
+      getRepository: () => ({
+        find: async () => [badDrop],
+        findOne: async () => null,
+        count: async () => 1,
+      }),
+    } as unknown as DataSource
+    const app = mountCdr()
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 1,
+        orgId: 1,
+        isAdmin: true,
+        orgType: PLATFORM_ORG_TYPE_CODE,
+        homeIsAdmin: true,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+        effectiveOrgId: 1,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+    app.use(
+      '/api/cdr',
+      createCdrRouter({
+        dataSource: ds,
+        encryptedFields: {} as never,
+        platformSettings: platformSettings(),
+        inboundInboxStore: null,
+      }),
+    )
+    const res = await request(app).get('/api/cdr/inbound-drops').timeout(3000)
+    expect(res.status).toBe(500)
+    expect(res.body.title).toBe('Inbound drop list failed validation')
+    expect(JSON.stringify(res.body)).not.toMatch(/headerLine/)
+    expect(JSON.stringify(res.body)).not.toMatch(/practice_id,/)
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[cdr-inbound-drops] schema drift',
+      expect.objectContaining({
+        issueCount: expect.any(Number),
+        paths: expect.any(Array),
+        codes: expect.any(Array),
+      }),
+    )
+    errorSpy.mockRestore()
   })
 })
 

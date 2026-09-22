@@ -75,6 +75,7 @@ module "ecs_service" {
     module.observability.cdr_harvest_log_group_arn,
     module.observability.suno_split_log_group_arn,
     module.observability.sage_publish_log_group_arn,
+    module.observability.work_queue_log_group_arn,
   ]
   kms_key_arn = local.central_cmk_arn
 
@@ -112,7 +113,7 @@ module "ecs_service" {
     DOCUMENTS_BUCKET_NAME = module.documents_bucket.bucket_name
 
     # R0.5: live inbox list beats a 15-minute splitter snapshot. ListBucket only
-    # — no inbound Get. Revisit if API and harvest roles split or operators need download.
+    # — no inbound Get. Harvest has its own role for split/archive Get.
     FILE_RELAY_BUCKET = module.sftp_relay.bucket_name
 
     # App-fields CMK for org-scoped DB field encryption (ADR-0005).
@@ -130,4 +131,6 @@ module "ecs_service" {
     DB_PASSWORD = "${module.secrets.db_credentials_arn}:password::"
     DB_NAME     = "${module.secrets.db_credentials_arn}:dbname::"
   }
+
+  depends_on = [terraform_data.require_prod_image_digests]
 }

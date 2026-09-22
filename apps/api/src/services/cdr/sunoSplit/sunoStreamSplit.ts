@@ -6,10 +6,11 @@ import type { Readable } from 'node:stream'
 import {
   encodeSunoPracticeIdSegment,
   inboundRowCountOk,
+  isSunoPracticeIdHeader,
+  isSunoUpdatedAtHeader,
   normalizeSunoHeaderName,
   parseSunoVendorFilename,
   resolveSunoInboundKind,
-  sunoHeaderLookupKey,
   type SunoFeedKind,
 } from '@quiver/types'
 import { consumeSunoCsvRecords } from './sunoCsvStream'
@@ -307,8 +308,8 @@ export async function streamSplitSunoCsv(opts: {
         }
         headerKind = resolved.kind
         kindResolved = true
-        practiceIdx = names.findIndex((n) => sunoHeaderLookupKey(n) === 'practice_id')
-        updatedIdx = names.findIndex((n) => sunoHeaderLookupKey(n).endsWith('updated_at'))
+        practiceIdx = names.findIndex((n) => isSunoPracticeIdHeader(n))
+        updatedIdx = names.findIndex((n) => isSunoUpdatedAtHeader(n))
         holder.slices = new SliceSet(opts.tempDir, headerRaw, newline, maxOpen, maxPractices)
         return
       }
