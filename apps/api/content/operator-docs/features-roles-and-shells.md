@@ -78,14 +78,16 @@ Clinical provider stays off.
 
 Capabilities are **feature keys** only (examples):
 
-| Area               | Examples (human label)                                  |
-| ------------------ | ------------------------------------------------------- |
-| VCP                | VCP Calculator, VCP Planner                             |
-| Organization admin | Manage users, Manage locations                          |
+| Area               | Examples (human label)         |
+| ------------------ | ------------------------------ |
+| VCP                | VCP Calculator, VCP Planner    |
+| Organization admin | Manage users, Manage locations |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
 Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only **catalog** features that appear in the operator-shell nav (for example **Bullseye Simulator**). **VCP Plans** is not a third standalone feature — it is a companion link next to Calculator when calculator (or planner) is visible. Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav.
+
+**NOAH ES** (`integrations.noah_es`) defaults **off**. It is not `platformStandalone`, so it does not appear in the operator sidebar or in a customer shell. The only link is on a practice org page, and only after a Platform `platform_admin` grant is turned on in Feature Access. Turning that grant on is an operator action. It is not a migration, and it is not done for production as part of shipping the connection flow. See [NOAH ES connection — operations](noah-es-connection-operations.md).
 
 ---
 
@@ -130,10 +132,10 @@ Changes to the template and per-org grants emit audit rows with structured **fea
 
 ## 6. Shells (web)
 
-| Shell         | When                                                               |
-| ------------- | ------------------------------------------------------------------ |
-| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
-| **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
+| Shell         | When                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin).                             |
+| **Practice**  | Effective org type is Audiology Practice or ENT Practice.                                      |
 | **Portfolio** | Other customer org types (network — including practice-group CEs — support service, investor). |
 
 The Operator sidebar uses **night-500** so platform chrome is distinct from the Nightfall Practice and Portfolio sidebars. While an operator is inside a specific organization (`/admin/orgs/:slug`), that org’s nav block uses **night-100** in the same gray family.

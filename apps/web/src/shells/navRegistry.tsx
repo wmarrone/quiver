@@ -16,6 +16,7 @@ import {
   GitBranch,
   Inbox,
   KeyRound,
+  Link2,
   Landmark,
   Layers,
   LayoutDashboard,
@@ -263,6 +264,11 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Guest workflows',
     url: '/workflows',
     icon: <ClipboardList className="size-4" />,
+  },
+  'integrations.noah_es': {
+    title: 'NOAH ES',
+    url: '/admin/orgs',
+    icon: <Link2 className="size-4" />,
   },
 }
 

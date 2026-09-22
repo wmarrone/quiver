@@ -13,6 +13,7 @@ import {
   Fingerprint,
   GitBranch,
   Layers,
+  Link2,
   LayoutDashboard,
   List,
   MapPin,
@@ -60,18 +61,22 @@ export function orgDetailNavHasVcpPlans(groups: NavGroup[]): boolean {
  * platform operator is inside `/admin/orgs/:slug`.
  */
 export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
-  const { orgSlug, orgName, orgType, ehrSystem, ehrPracticeId, isPracticeGroup = false, features } =
-    opts
+  const {
+    orgSlug,
+    orgName,
+    orgType,
+    ehrSystem,
+    ehrPracticeId,
+    isPracticeGroup = false,
+    features,
+  } = opts
   const base = basePath(orgSlug)
   const practice = isPracticeOrg(orgType)
   const ac: FeatureAccessResponse = { features }
   const navOrgName = orgName.trim().length > 0 ? orgName : 'Organization'
 
   const overviewGroup: NavGroup = {
-    label: truncateOrgNameWithEhrBinding(
-      { name: navOrgName, ehrSystem, ehrPracticeId },
-      28,
-    ),
+    label: truncateOrgNameWithEhrBinding({ name: navOrgName, ehrSystem, ehrPracticeId }, 28),
     surface: 'org-context',
     items: [
       {
@@ -158,6 +163,15 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         url: `${base}/ehr`,
         icon: <Database className="size-4" />,
       },
+    ]
+    if (canAccessFeature(ac, 'integrations.noah_es')) {
+      clinicalItems.push({
+        title: 'NOAH ES',
+        url: `${base}/noah-es`,
+        icon: <Link2 className="size-4" />,
+      })
+    }
+    clinicalItems.push(
       {
         title: 'File pipeline',
         url: `${base}/file-pipeline`,
@@ -183,7 +197,7 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         url: `${base}/cohort-cache`,
         icon: <RefreshCw className="size-4" />,
       },
-    ]
+    )
     if (canAccessFeature(ac, 'bullseye.viewer')) {
       clinicalItems.push({
         title: 'Bullseye Viewer',

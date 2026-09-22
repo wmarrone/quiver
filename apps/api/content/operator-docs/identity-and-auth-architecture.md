@@ -120,14 +120,14 @@ Represents an authenticated identity. The local row is **provisioned by an admin
 
 Users may belong to more than one org. Each row is one membership; role flags are **per org**.
 
-| Column           | Type               | Notes                                        |
-| ---------------- | ------------------ | -------------------------------------------- |
-| `user_id`        | int PK (composite) | FK → `user` CASCADE                          |
-| `org_id`         | int PK (composite) | FK → `org` RESTRICT                          |
-| `is_admin`           | bool               | Org admin in this membership                 |
-| `is_provider`        | bool               | Clinical provider in this membership         |
-| `nonclinical_scope`  | tinyint            | `none` (0, default) / `practice` (1) / `units` (2) — see below |
-| `deactivated_at`     | datetime nullable  | Soft-remove membership without deleting user |
+| Column              | Type               | Notes                                                          |
+| ------------------- | ------------------ | -------------------------------------------------------------- |
+| `user_id`           | int PK (composite) | FK → `user` CASCADE                                            |
+| `org_id`            | int PK (composite) | FK → `org` RESTRICT                                            |
+| `is_admin`          | bool               | Org admin in this membership                                   |
+| `is_provider`       | bool               | Clinical provider in this membership                           |
+| `nonclinical_scope` | tinyint            | `none` (0, default) / `practice` (1) / `units` (2) — see below |
+| `deactivated_at`    | datetime nullable  | Soft-remove membership without deleting user                   |
 
 Existing users were backfilled with one row mirroring `user.org_id` / `is_admin` / `is_provider`. JIT and admin invite still create the user row plus a membership in the target org. New memberships stay `nonclinical_scope = none` until an admin grants practice-wide or selected units.
 
@@ -226,13 +226,13 @@ Backing store for `express-session`. Keyed by `sid`, value is the serialized ses
 
 ### 2.8 Soft-delete vs hard-delete summary
 
-| Entity                                  | Delete model                                                                                                                                    |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Org`, `User`, `Location`, `AuthDomain` | Soft (`deactivated_at`) — recoverable, hidden from default queries                                                                              |
-| `OrgRelationship`                       | **Mixed** — `portfolio` edges soft-delete (`deactivated_at`); other contexts hard-delete (`repo.remove`). Audit row holds a snapshot either way |
-| `UserLocation`                          | Hard (cascades when user/location is hard-deleted; otherwise replaced wholesale on user PATCH)                                                  |
-| `AuditLog`                              | Append-only — no delete API                                                                                                                     |
-| `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                 |
+| Entity                                  | Delete model                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Org`, `User`, `Location`, `AuthDomain` | Soft (`deactivated_at`) — recoverable, hidden from default queries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `OrgRelationship`                       | **Mixed** — `portfolio` edges soft-delete (`deactivated_at`); other contexts hard-delete (`repo.remove`). Audit row holds a snapshot either way                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `UserLocation`                          | Hard (cascades when user/location is hard-deleted; otherwise replaced wholesale on user PATCH)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `AuditLog`                              | Append-only — no delete API                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Billing CDR facts and billing captures  | **Named exception (ADR-0009).** Pre-launch only, one org at a time, and that purge has been run for the practices that had billing content — do not run it again. `cdr-billing-reprocess` hard-deletes `cdr_payment`, `cdr_adjustment`, `cdr_line_item`, `cdr_invoice`, and `cdr_source_capture` rows for `invoice_feed`, `line_item_feed`, `payment_feed`, `refund_feed`, `adjustment_feed`, `hearing_aid_feed`, harvest `line_item`, and break-glass `invoice` / `payment`. Device rows stay (`invoice_id` / `line_item_id` null via `ON DELETE SET NULL`). Not patients, visits, devices, measures, or any IWMS table. |
 
 ---
@@ -537,14 +537,16 @@ Authorization is layered: a request must first pass principal middleware (it has
 
 **Feature gates (customer surface)** — [`requireFeature`](../apps/api/src/services/authz/featureGuards.ts) calls [resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) and reads **`granted` only** (never `visible`). Capability is the acting user's own org grant checklist (see §6.5). Denials audit `AUTHZ_FORBIDDEN` with `details.reason` like `feature_gate:feature:<key>` and return `403` `/problems/forbidden`. Operators hold real Platform-org grants; there is no feature-axis operator bypass. Feature catalog as authorization — not org type — is ADR-0004.
 
-| Guard                             | Allows                                                                                                                                    | Mounted on (representative)                                                                                                                                                       |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requireFeature(dataSource, key)` | `decision.granted === true` for that key                                                                                                  | `/api/users`, `/api/locations`, `/api/equipment`, `/api/vcp`, `/api/cdr`, …                                                                                                        |
-| `requireAnyFeature(dataSource, keys)` | Any listed key is granted                                                                                                              | Locations read (locations **or** facilities **or** planner); documents; CDR read                                                                                                  |
-| `requirePhiAccess()`              | `principal.canAccessPhi === true`                                                                                                         | Mounted on CDR patient/clinical routes, Bullseye `/compute`+`/preview`, Arrow Speech `/compute` (invoice/payment financial rollups omit this and redact patient identity instead) |
-| `requireOrgType(codes)`           | Home org type in allowed set                                                                                                              | (available; not currently mounted)                                                                                                                                                |
+| Guard                                 | Allows                                   | Mounted on (representative)                                                                                                                                                       |
+| ------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireFeature(dataSource, key)`     | `decision.granted === true` for that key | `/api/users`, `/api/locations`, `/api/equipment`, `/api/vcp`, `/api/cdr`, …                                                                                                       |
+| `requireAnyFeature(dataSource, keys)` | Any listed key is granted                | Locations read (locations **or** facilities **or** planner); documents; CDR read                                                                                                  |
+| `requirePhiAccess()`                  | `principal.canAccessPhi === true`        | Mounted on CDR patient/clinical routes, Bullseye `/compute`+`/preview`, Arrow Speech `/compute` (invoice/payment financial rollups omit this and redact patient identity instead) |
+| `requireOrgType(codes)`               | Home org type in allowed set             | (available; not currently mounted)                                                                                                                                                |
 
 **Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. Customer APIs use `requireFeature` / `requireAnyFeature`; a non-impersonating operator administers via `X-Org-Context` only when their Platform checklist grants the key.
+
+The NOAH ES approval landing is a third public surface, mounted at `/noah-es` on the API host. It is token-bound. It is not a staff session: `quiver.sid` is not installed on that router. It is not the guest plane: it does not use `quiver.guest.sid` or `/guest`. Handlers do not read the staff principal. An existing staff session in the browser does not authorize the approval. Operator status and grant refresh stay on `/api/orgs/:slug/noah-es-connection` behind the platform-operator guard and, for those PHI responses, `requirePhiAccess()`.
 
 ### 6.2 Two-tier admin model
 
@@ -590,11 +592,11 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 **Per-edge rules** (principal must be the **source** of the edge to traverse forward into the target; backward traversal is denied for all contexts except symmetric legacy data — there is none today):
 
-| Context                                                                | Forward HIPAA BA | Non-admin    | Admin        |
-| ---------------------------------------------------------------------- | ---------------- | ------------ | ------------ |
+| Context                                   | Forward HIPAA BA | Non-admin    | Admin        |
+| ----------------------------------------- | ---------------- | ------------ | ------------ |
 | `portfolio`, `support_service`, `holding` | yes              | `restricted` | `restricted` |
 | `portfolio`, `support_service`, `holding` | no               | `read`       | `full`       |
-| `stakeholder`                                                          | (disallowed)     | `read`       | `read`       |
+| `stakeholder`                             | (disallowed)     | `read`       | `read`       |
 
 `stakeholder` edges **must not** set `isHipaaBa` (enforced in Zod and the controller). `accessAlongEdge` returns `null` if `isHipaaBa` is true on a stakeholder row.
 
@@ -716,10 +718,10 @@ Any other state (`unverified`, `verifying`, `verified`, `provisioning`, `deprovi
 
 ### 8.1 Three insertion paths, one row shape
 
-| Caller                     | API                                                 | When                            |
-| -------------------------- | --------------------------------------------------- | ------------------------------- |
-| Controller in HTTP context | `req.audit.log(event, principal)`                   | Most actions on `/api/*`        |
-| Pre-login / non-HTTP code  | `recordAuditEvent({ dataSource, request? }, event)` | Login failures, callback errors |
+| Caller                     | API                                                 | When                                                              |
+| -------------------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
+| Controller in HTTP context | `req.audit.log(event, principal)`                   | Most actions on `/api/*`                                          |
+| Pre-login / non-HTTP code  | `recordAuditEvent({ dataSource, request? }, event)` | Login failures, callback errors                                   |
 | Standalone (jobs)          | `appendAuditEvent(dataSource, eventWithIp)`         | Maintenance scripts; scheduled CDR harvest (`actor_user_id` null) |
 
 [recordAuditEvent](../apps/api/src/services/audit/recordAuditEvent.ts) is the recommended entry point: it prefers a bound writer, then falls back to `req.audit`, then to building a row directly from the request, then finally to `appendAuditEvent` if there is neither request nor writer (in which case `ipAddress` must be provided explicitly).
@@ -882,7 +884,7 @@ All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env
 | `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                          |
 | `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                               |
 | `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | yes (in production via Secrets Manager) | —                                         | TypeORM connection                                                               |
-| `APP_FIELDS_KMS_KEY_ARN`                                        | yes                                     | —                                         | Per-environment app-fields CMK for org-scoped encrypted columns (ADR-0005)       |
+| `APP_FIELDS_KMS_KEY_ARN`                                      | yes                                     | —                                         | Per-environment app-fields CMK for org-scoped encrypted columns (ADR-0005)       |
 
 ### 10.2 Secrets Manager paths
 
@@ -921,11 +923,11 @@ Reference policy fragment: [../docs/iam/api-task-role.policy.json](iam/api-task-
 
 Non-secret **global operational tunables** live in the `platform_setting` table (`setting_key` PK, plaintext `value_json`). Operators administer them at **Platform admin → Platform settings** via:
 
-| Method | Path | Effect |
-| ------ | ---- | ------ |
-| `GET` | `/api/internal/platform-settings` | Effective values plus per-key `sources` (`env` \| `database` \| `default`) |
-| `PUT` | `/api/internal/platform-settings` | Replace every catalog key in the DB |
-| `DELETE` | `/api/internal/platform-settings` | Clear all rows (revert to env / catalog defaults) |
+| Method   | Path                              | Effect                                                                     |
+| -------- | --------------------------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/api/internal/platform-settings` | Effective values plus per-key `sources` (`env` \| `database` \| `default`) |
+| `PUT`    | `/api/internal/platform-settings` | Replace every catalog key in the DB                                        |
+| `DELETE` | `/api/internal/platform-settings` | Clear all rows (revert to env / catalog defaults)                          |
 
 All three routes require `requireOperator()`. Audit actions: `platform_setting.updated`, `platform_setting.cleared` (`resourceType: platform_setting`, `resourceId: 0`). Audit `details` carry `{ mode, changes, envOverriddenKeys }`. `changes` is the **stored** (DB or catalog-default) before/after per key, so a write that environment is currently shadowing is still recorded. `envOverriddenKeys` lists keys that remain env-sourced after the write.
 

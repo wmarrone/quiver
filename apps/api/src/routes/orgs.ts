@@ -10,6 +10,11 @@ import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
 import { createOrgLocationEhrController } from '../controllers/orgLocationEhrController'
 import { buildAuthDomainControllerDeps, type MountAuthDomainRoutesDeps } from './authDomains'
+import {
+  createNoahEsFlagGate,
+  createNoahEsOperatorController,
+} from '../controllers/noahEsController'
+import { createProductionNoahEsService } from '../services/noahEs/noahEsProduction'
 
 /**
  * @param d — `DataSource` only, or full deps. With Cognito, `/:orgSlug/auth-domains` is registered first.
@@ -74,6 +79,12 @@ export function createOrgsRouter(
     )
     r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
     r.get('/:slug/ehr-connection/inbound-files', operator, ehrC.listInboundFiles)
+    const noah = createProductionNoahEsService(d as MountAuthDomainRoutesDeps)
+    const noahC = createNoahEsOperatorController(noah)
+    const noahFlag = createNoahEsFlagGate(dataSource)
+    r.get('/:slug/noah-es-connection', noahFlag, operator, phi, noahC.get)
+    r.post('/:slug/noah-es-connection/approval-links', noahFlag, operator, noahC.mint)
+    r.post('/:slug/noah-es-connection/grant-refresh', noahFlag, operator, phi, noahC.refresh)
   }
   r.get('/network', operator, netC.getWholeNetwork)
   r.get('/:slug/feature-access/overrides', operator, fac.getOverrides)

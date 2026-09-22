@@ -52,6 +52,8 @@ import { createArchimedesRouter } from './routes/archimedes'
 import { createCdrRouter } from './routes/cdr'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
+import { createNoahEsPublicRouter } from './routes/noahEsPublic'
+import { createProductionNoahEsService } from './services/noahEs/noahEsProduction'
 import { createMeRouter } from './routes/me'
 import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
@@ -211,6 +213,16 @@ export async function createApp(
     }),
   )
   app.use(cookieParser())
+  app.use(
+    '/noah-es',
+    express.json(),
+    express.urlencoded({ extended: false }),
+    createAuditContextMiddleware(dataSource),
+    createNoahEsPublicRouter(
+      createProductionNoahEsService({ dataSource, secrets, encryptedFields }),
+      dataSource,
+    ),
+  )
   const store = createTypeOrmSessionStore(dataSource)
   const sessionName = getSessionCookieName()
   const cookieDomain = getSessionCookieDomain()

@@ -32,6 +32,8 @@ import {
   CdrSourceCapture,
   CdrVisit,
   OrgEhrConnection,
+  NoahEsConnection,
+  NoahEsAuthorizationRequest,
   CdrOrgIngestLease,
   CdrIngestAcquireLatch,
   CdrInboundDrop,
@@ -164,6 +166,7 @@ import { CdrInboundFileReprocessRequestedAt1745645100097 } from '../migrations/1
 import { VcpCivilDateAxis1745645100098 } from '../migrations/1745645100098-VcpCivilDateAxis'
 import { ScheduledWorkItem1745645100099 } from '../migrations/1745645100099-ScheduledWorkItem'
 import { ScheduledWorkItemResultCounts1745645100100 } from '../migrations/1745645100100-ScheduledWorkItemResultCounts'
+import { NoahEsConnection1745645100101 } from '../migrations/1745645100101-NoahEsConnection'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -280,6 +283,8 @@ export const AppDataSource = new DataSource({
     CdrVisit,
     CdrFeeMapping,
     OrgEhrConnection,
+    NoahEsConnection,
+    NoahEsAuthorizationRequest,
     CdrOrgIngestLease,
     CdrIngestAcquireLatch,
     CdrInboundDrop,
@@ -413,6 +418,7 @@ export const AppDataSource = new DataSource({
     VcpCivilDateAxis1745645100098,
     ScheduledWorkItem1745645100099,
     ScheduledWorkItemResultCounts1745645100100,
+    NoahEsConnection1745645100101,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

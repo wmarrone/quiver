@@ -12,6 +12,8 @@ import AdminOrgNetworkPanelRoute from '@/routes/admin/orgs/[slug]/network'
 import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships'
 import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
 import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
+import AdminOrgNoahEsRoute from '@/routes/admin/orgs/[slug]/noah-es'
+import NoahEsApprovePage from '@/routes/noah-es/approve'
 import AdminOrgFilePipelineRoute from '@/routes/admin/orgs/[slug]/file-pipeline'
 import AdminOrgEhrListsRoute from '@/routes/admin/orgs/[slug]/ehr-lists'
 import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
@@ -116,6 +118,7 @@ export default function App() {
         <AppQueryClientProvider>
           <Routes>
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
+            <Route path="/noah-es/approve/:token" element={<NoahEsApprovePage />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>
@@ -166,10 +169,7 @@ export default function App() {
                   <Route
                     element={
                       <RequireAnyFeatureLayout
-                        features={[
-                          'financial.dashboard.practice',
-                          'financial.dashboard.portfolio',
-                        ]}
+                        features={['financial.dashboard.practice', 'financial.dashboard.portfolio']}
                       />
                     }
                   >
@@ -333,6 +333,7 @@ export default function App() {
                     <Route path="relationships" element={<AdminOrgRelationshipsRoute />} />
                     <Route path="auth-domains" element={<AdminOrgAuthDomainsRoute />} />
                     <Route path="ehr" element={<AdminOrgEhrRoute />} />
+                    <Route path="noah-es" element={<AdminOrgNoahEsRoute />} />
                     <Route path="file-pipeline" element={<AdminOrgFilePipelineRoute />} />
                     <Route path="ehr-lists" element={<AdminOrgEhrListsRoute />} />
                     <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />

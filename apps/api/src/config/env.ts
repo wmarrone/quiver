@@ -1,7 +1,4 @@
-import {
-  AUTO_SYNC_INTERVAL_MAX_MINUTES,
-  AUTO_SYNC_INTERVAL_MIN_MINUTES,
-} from '@quiver/types'
+import { AUTO_SYNC_INTERVAL_MAX_MINUTES, AUTO_SYNC_INTERVAL_MIN_MINUTES } from '@quiver/types'
 
 /**
  * Injected at container startup (ECS + Secrets Manager) — never hardcode in image.
@@ -524,4 +521,56 @@ export function isVcpPlannerLazyMaterialize(): boolean {
 export function getVcpPlannerPrecomputeTrailingMonths(): number {
   const n = parseInt(process.env.VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS ?? '13', 10)
   return Number.isFinite(n) && n > 0 ? n : 13
+}
+
+function himsaEnv(name: string): string {
+  return (process.env[name] ?? '').trim()
+}
+
+function himsaHostList(name: string): string[] {
+  const raw = himsaEnv(name)
+  if (raw.length === 0) {
+    return []
+  }
+  return raw
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part.length > 0)
+}
+
+/** Non-secret HIMSA endpoints. Empty values fail closed. Client secret is not config. */
+export function getHimsaNoahEsOidcIssuer(): string {
+  return himsaEnv('HIMSA_NOAH_ES_OIDC_ISSUER')
+}
+
+export function getHimsaNoahEsOidcJwksUrl(): string {
+  return himsaEnv('HIMSA_NOAH_ES_OIDC_JWKS_URL')
+}
+
+export function getHimsaNoahEsOidcAuthorizeUrl(): string {
+  return himsaEnv('HIMSA_NOAH_ES_OIDC_AUTHORIZE_URL')
+}
+
+export function getHimsaNoahEsOidcTokenUrl(): string {
+  return himsaEnv('HIMSA_NOAH_ES_OIDC_TOKEN_URL')
+}
+
+export function getHimsaNoahEsRedirectUri(): string {
+  const explicit = himsaEnv('HIMSA_NOAH_ES_REDIRECT_URI')
+  if (explicit.length > 0) {
+    return explicit
+  }
+  return `${getApiPublicBaseUrl()}/noah-es/oidc/callback`
+}
+
+export function getHimsaNoahEsPortalHostAllowlist(): string[] {
+  return himsaHostList('HIMSA_NOAH_ES_PORTAL_HOST_ALLOWLIST')
+}
+
+export function getHimsaNoahEsIdpHostAllowlist(): string[] {
+  return himsaHostList('HIMSA_NOAH_ES_IDP_HOST_ALLOWLIST')
+}
+
+export function getHimsaNoahEsApiHostAllowlist(): string[] {
+  return himsaHostList('HIMSA_NOAH_ES_API_HOST_ALLOWLIST')
 }
