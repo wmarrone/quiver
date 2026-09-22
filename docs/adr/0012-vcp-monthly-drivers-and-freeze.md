@@ -18,7 +18,7 @@ Money is stored as integer cents elsewhere and exposed as whole USD on VCP metri
 
 ## Decision
 
-Plans are anchored to a required UTC start month (`YYYY-MM-01`). `endDate` is derived as the last day of the month `projectionMonths − 1` after start. `?months=` clamps to the stored horizon and can only shorten the view.
+Plans are anchored to a required Central calendar month (`YYYY-MM-01`), the same completed-month boundary as planner trailing windows (`America/Chicago`). `endDate` is derived as the last day of the month `projectionMonths − 1` after start. `?months=` clamps to the stored horizon and can only shorten the view.
 
 Monthly drivers and committed outputs live on the **named scenario**, not `model.base`. Site Baseline never carries a schedule. Authoring grain is location and Unattributed binds only. The demand pin is **scenario-scoped**: a scenario with any `monthly` map resolves as `'demand'` so `resolveThroughputInputs` does not rescale authored opportunity; `baselineSim` keeps the unit/base source.
 

@@ -1,5 +1,6 @@
-/** Canonical plan calendar month. `month` is 1–12 (January = 1). */
+import { PLANNER_REFERENCE_TIME_ZONE } from '../timeZones.js'
 
+/** Canonical plan calendar month. `month` is 1–12 (January = 1). */
 export type VcpPlanMonth = {
   year: number
   month: number
@@ -34,7 +35,7 @@ export function parseMonthKey(key: string): VcpPlanMonth | null {
   return { year, month }
 }
 
-/** First-of-month UTC ISO date (`YYYY-MM-01`) → plan month. */
+/** First-of-month date (`YYYY-MM-01`) → plan month. The string is a calendar label, not an instant. */
 export function planMonthFromStartDate(startDate: string): VcpPlanMonth | null {
   const match = START_DATE.exec(startDate)
   if (match == null) return null
@@ -80,12 +81,27 @@ export function derivePlanEndDate(
   return `${monthKey(end)}-${String(lastDay).padStart(2, '0')}`
 }
 
-/** Current UTC calendar month (1–12). */
+/**
+ * Current Central calendar month (1–12), the same boundary as planner trailing windows.
+ * `timeZone` is {@link PLANNER_REFERENCE_TIME_ZONE}, not the viewer's zone and not UTC.
+ */
 export function currentPlanMonth(asOf: Date = new Date()): VcpPlanMonth {
-  return { year: asOf.getUTCFullYear(), month: asOf.getUTCMonth() + 1 }
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: PLANNER_REFERENCE_TIME_ZONE,
+      year: 'numeric',
+      month: '2-digit',
+    })
+      .formatToParts(asOf)
+      .map((p) => [p.type, p.value]),
+  )
+  return {
+    year: Number.parseInt(parts.year ?? '0', 10),
+    month: Number.parseInt(parts.month ?? '0', 10),
+  }
 }
 
-/** Inclusive last completed UTC calendar month. */
+/** Inclusive last completed Central calendar month. */
 export function lastCompletedPlanMonth(asOf: Date = new Date()): VcpPlanMonth {
   return addPlanMonths(currentPlanMonth(asOf), -1)
 }

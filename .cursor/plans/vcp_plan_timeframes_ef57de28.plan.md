@@ -44,7 +44,7 @@ The following was the pre-A baseline the slice landed on. Calendar fields, named
 - A unit is `model.base` (Site Baseline) plus named `scenarios` and an `activeScenarioId`. From-actuals seeds a `max-utilization` scenario that is **not** active until chosen. `baselineSim` (the Plan vs Baseline comparison) always simulates `model.base`.
 - **Throughput has two modes.** `project()` uses `model.throughputSource ?? 'hours'`; in `'hours'` mode [resolveThroughput.ts](apps/api/src/services/archimedes/resolveThroughput.ts) **rescales demand** to hit `usedHours`. From-actuals writes `'demand'`. This matters the moment a month carries authored hours.
 - Plan CRUD is gated by `requireAnyFeature(['vcp.calculator','vcp.planner'])`. Only `from-breakout` and `refresh-from-actuals` are planner-only ([routes/vcp.ts](apps/api/src/routes/vcp.ts)).
-- Every planner metric is already **location + calendar month** (UTC completed months). That is the grain actuals will later be compared on.
+- Every planner metric is already **location + calendar month**. Completed months close on the **Central** calendar (`America/Chicago`), the same boundary as planner trailing windows. That is the grain actuals will later be compared on.
 - Multiple plans can already cover the same locations. There is no uniqueness on location + timeframe. **Keep it that way.**
 
 Today the engine holds **one lever vector for the whole horizon**. Capacity, decline, and database still evolve month to month, but close rate, hours, new-patient opportunity, etc. are the goal-state from month 1. That is the behavior this slice changes — and [simulate.ts](apps/api/src/services/archimedes/simulate.ts) says in as many words not to change the algorithm without intentional product review, so this slice owes an ADR.
@@ -77,7 +77,7 @@ Working state lives on the scenario and stays editable. **Activate copies the ac
 
 Three different things in this plan would otherwise all be called "closed." Use these words and only these:
 
-- **Completed month** — a calendar month that has finished (the planner's existing term for the same idea). Never "closed month."
+- **Completed month** — a Central calendar month that has finished (`America/Chicago`, the same boundary as planner trailing windows). Never "closed month."
 - **Closed plan** — the terminal plan status, after `active`.
 - **Retired site** — a location a plan schedules to stop operating partway through the window. "Closure" refers only to this.
 
@@ -115,7 +115,7 @@ Three different things in this plan would otherwise all be called "closed." Use 
 
 **A1. Timeframe**
 
-- Author sets a **start month** (first day of a UTC calendar month). Horizon remains 12 / 24 / 36 / 60 months unless we later allow a free end month.
+- Author sets a **start month** (first day of a Central calendar month, stored as `YYYY-MM-01`). Horizon remains 12 / 24 / 36 / 60 months unless we later allow a free end month.
 - `endDate` is **derived** from start + horizon and is not independently editable. Today `PATCH /plans/:slug` accepts `startDate` and `endDate` separately; that must stop being a way to create a window that disagrees with `projectionMonths`.
 - **Start month is required at create**, for both from-actuals and empty plans. There is no feature flag and no invented backfill: a legacy null-dated or non-first-of-month row is **prompted** to set a real start month (`needsStartMonth`) and cannot be activated until it has one. That prompt is not a second product path — it is the same create-time rule applied to leftover rows.
 - **Backdating is allowed and expected.** A plan may start in a completed month (formalizing a year in progress). The UI shows which months are already complete, and tracking scores them as soon as Slice B ships. No block.

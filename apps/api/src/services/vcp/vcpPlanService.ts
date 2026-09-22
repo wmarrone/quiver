@@ -122,12 +122,12 @@ function emptyModel(): VcpPlanUnitModel {
 function requireStartDate(value: string | null | undefined): string {
   if (value == null || value.length === 0) {
     throw new VcpPlanValidationError(
-      'startDate is required and must be the first day of a UTC calendar month (YYYY-MM-01)',
+      'startDate is required and must be the first day of a calendar month (YYYY-MM-01)',
     )
   }
   if (planMonthFromStartDate(value) == null) {
     throw new VcpPlanValidationError(
-      'startDate must be the first day of a UTC calendar month (YYYY-MM-01)',
+      'startDate must be the first day of a calendar month (YYYY-MM-01)',
     )
   }
   return value

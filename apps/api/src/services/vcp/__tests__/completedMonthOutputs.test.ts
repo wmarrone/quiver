@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { UNATTRIBUTED_LOCATION_ID } from '../vcpAttributedLocation'
-import { resolveUnitLocationIds } from '../completedMonthOutputs'
+import { activeDatabaseLocationMonthKey, resolveUnitLocationIds } from '../completedMonthOutputs'
+
+describe('activeDatabaseLocationMonthKey', () => {
+  it('maps a 0-based January series row onto plan month 1', () => {
+    expect(activeDatabaseLocationMonthKey(11, { year: 2026, month: 0 })).toBe('11:2026-1')
+  })
+})
 
 describe('resolveUnitLocationIds', () => {
   it('uses the unattributed sentinel, not location 0 invented from a null bind', async () => {

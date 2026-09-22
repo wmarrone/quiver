@@ -427,7 +427,7 @@ export async function queryClosersByLocationMonthly(
   const windowCtes = sqlWindowNewPatientsCtes()
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const hearingParams = hearingTestEventsUnionParams(params.orgIds, hearingTestKeys)
-  const windowParams = [params.window.startInclusive, params.window.endExclusive] as const
+  const windowParams = [params.window.startDateInclusive, params.window.endDateExclusive] as const
   const rows = await dataSource.query<
     Array<{
       locationId: string | number
@@ -445,31 +445,31 @@ export async function queryClosersByLocationMonthly(
         wnp.patient_id,
         wnp.booked_channel,
         wnp.location_id,
-        wnp.first_test_at
+        wnp.first_test_date
       FROM window_new_patients wnp
       INNER JOIN cdr_invoice invoice ON invoice.org_id = wnp.org_id
         AND invoice.patient_id = wnp.patient_id
         AND invoice.deactivated_at IS NULL
         AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wnp.first_test_at
-        AND invoice.issued_at < DATE_ADD(wnp.first_test_at, INTERVAL ? DAY)
+        AND invoice.issued_at >= wnp.first_test_date
+        AND invoice.issued_at < DATE_ADD(wnp.first_test_date, INTERVAL ? DAY)
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
         AND line.org_id = invoice.org_id
         AND line.deactivated_at IS NULL
         AND line.type_code = 'HAID'
-      GROUP BY wnp.org_id, wnp.patient_id, wnp.booked_channel, wnp.location_id, wnp.first_test_at
+      GROUP BY wnp.org_id, wnp.patient_id, wnp.booked_channel, wnp.location_id, wnp.first_test_date
     )
     SELECT
       cnp.location_id AS locationId,
-      YEAR(cnp.first_test_at) AS year,
-      MONTH(cnp.first_test_at) AS month,
+      YEAR(cnp.first_test_date) AS year,
+      MONTH(cnp.first_test_date) AS month,
       COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'private' THEN cnp.patient_id END)
         AS privateClosedCount,
       COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id END)
         AS tpaClosedCount
     FROM closed_new_patients cnp
-    GROUP BY cnp.location_id, YEAR(cnp.first_test_at), MONTH(cnp.first_test_at)
+    GROUP BY cnp.location_id, YEAR(cnp.first_test_date), MONTH(cnp.first_test_date)
     `,
     [...hearingParams, ...windowParams, NEW_PATIENT_TIME_ON_DAYS],
   )

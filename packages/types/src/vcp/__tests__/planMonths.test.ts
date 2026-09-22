@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   addPlanMonths,
   clampViewMonths,
+  currentPlanMonth,
   derivePlanEndDate,
   formatPlanMonthLabel,
+  lastCompletedPlanMonth,
   monthKey,
   parseMonthKey,
   planMonthFromStartDate,
@@ -30,6 +32,12 @@ describe('VcpPlanMonth helpers', () => {
     expect(months[11]).toEqual({ year: 2028, month: 2 })
     expect(formatPlanMonthLabel(months[0]!)).toBe('Mar 2027')
     expect(addPlanMonths({ year: 2027, month: 1 }, -1)).toEqual({ year: 2026, month: 12 })
+  })
+
+  it('keeps August open at 7:01pm Chicago on Aug 31', () => {
+    const asOf = new Date('2026-09-01T00:01:00.000Z')
+    expect(currentPlanMonth(asOf)).toEqual({ year: 2026, month: 8 })
+    expect(lastCompletedPlanMonth(asOf)).toEqual({ year: 2026, month: 7 })
   })
 
   it('clamps a view override to the stored horizon', () => {

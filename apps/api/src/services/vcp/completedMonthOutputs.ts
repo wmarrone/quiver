@@ -60,6 +60,18 @@ export function completedMonthKey(unitSlug: string, m: VcpPlanMonth): CompletedM
   return `${unitSlug}:${m.year}-${String(m.month).padStart(2, '0')}`
 }
 
+/**
+ * Active-database series months are 0-based (January = 0). Plan months are 1–12.
+ * The `+1` matches planner primitives (`row.month + 1`).
+ * Both the series write and the plan-month read use this key.
+ */
+export function activeDatabaseLocationMonthKey(
+  locationId: number,
+  row: { year: number; month: number },
+): string {
+  return `${locationId}:${row.year}-${row.month + 1}`
+}
+
 export async function resolveUnitLocationIds(
   dataSource: DataSource,
   unit: UnitLocationBind,
@@ -164,7 +176,7 @@ export async function queryCompletedMonthOutputs(
   }
   const dbByLocMonth = new Map<string, number>()
   for (const row of dbRows) {
-    dbByLocMonth.set(`${row.locationId}:${row.year}-${row.month}`, row.count)
+    dbByLocMonth.set(activeDatabaseLocationMonthKey(row.locationId, row), row.count)
   }
 
   for (const unit of params.units) {
@@ -200,7 +212,10 @@ export async function queryCompletedMonthOutputs(
         if (!unattributed) hours += hoursByLocMonth.get(k) ?? 0
       }
       for (const locId of measuredLocIds) {
-        db += dbByLocMonth.get(`${locId}:${m.year}-${m.month}`) ?? 0
+        db +=
+          dbByLocMonth.get(
+            activeDatabaseLocationMonthKey(locId, { year: m.year, month: m.month - 1 }),
+          ) ?? 0
       }
       const monthKeyForUnit = completedMonthKey(unit.unitSlug, m)
       outputs.set(monthKeyForUnit, {

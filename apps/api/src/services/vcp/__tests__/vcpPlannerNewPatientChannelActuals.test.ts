@@ -262,10 +262,22 @@ describe('queryClosersByLocationMonthly', () => {
     expect(rows).toEqual([
       { locationId: 11, year: 2026, month: 6, privateClosedCount: 2, tpaClosedCount: 1 },
     ])
-    const sql = dataSource.query.mock.calls[0]![0] as string
-    expect(sql).toContain('YEAR(cnp.first_test_at)')
-    expect(sql).toContain('MONTH(cnp.first_test_at)')
+    const [sql, binds] = dataSource.query.mock.calls[0] as [string, unknown[]]
+    expect(sql).toContain('YEAR(cnp.first_test_date)')
+    expect(sql).toContain('MONTH(cnp.first_test_date)')
+    expect(sql).toContain('invoice.issued_at >= wnp.first_test_date')
+    expect(sql).not.toContain('first_test_at')
     expect(sql).toContain('cnp.location_id')
     expect(sql).not.toContain('invoice.location_id')
+    const orgIds = [10]
+    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
+    expect(binds).toEqual([
+      orgIds,
+      keys,
+      orgIds,
+      window.startDateInclusive,
+      window.endDateExclusive,
+      NEW_PATIENT_TIME_ON_DAYS,
+    ])
   })
 })
