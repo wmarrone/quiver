@@ -75,4 +75,26 @@ describe('projectCdrLineItemFromSunoSaleItemV1', () => {
     expect(line).not.toHaveProperty('referralSource')
     expect(line).not.toHaveProperty('subReferralSource')
   })
+
+  it('omits delivered/returned/exchanged when Partner v1 does not send the field', () => {
+    const line = projectCdrLineItemFromSunoSaleItemV1({
+      id: 1,
+      description: 'Item',
+    })
+    expect(line).not.toHaveProperty('deliveredAt')
+    expect(line).not.toHaveProperty('returnedAt')
+    expect(line).not.toHaveProperty('exchangedAt')
+  })
+
+  it('writes null only when the API explicitly reports the date cleared', () => {
+    const line = projectCdrLineItemFromSunoSaleItemV1({
+      id: 1,
+      delivered_at: null,
+      returned_at: null,
+      exchanged_at: null,
+    })
+    expect(line.deliveredAt).toBeNull()
+    expect(line.returnedAt).toBeNull()
+    expect(line.exchangedAt).toBeNull()
+  })
 })

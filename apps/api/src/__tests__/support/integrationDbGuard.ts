@@ -17,6 +17,21 @@ export function isIntegrationDbEnabled(): boolean {
   return process.env.QUIVER_INTEGRATION_DB === '1'
 }
 
+/**
+ * CI must run the integration suite. A missing flag used to become `describe.skip`
+ * and a green job. Local runs without `CI` still skip.
+ */
+export function assertIntegrationEnabledInCi(): void {
+  const ci = process.env.CI
+  const inCi = ci === 'true' || ci === '1'
+  if (!inCi || isIntegrationDbEnabled()) {
+    return
+  }
+  throw new Error(
+    'Integration tests did not run: CI is set but QUIVER_INTEGRATION_DB is not 1.',
+  )
+}
+
 /** A database name is considered a safe, disposable test target if it mentions test/integration. */
 const SAFE_TEST_DB_NAME = /(test|integration)/i
 

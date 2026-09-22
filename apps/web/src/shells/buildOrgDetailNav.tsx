@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Clock,
   Database,
+  Files,
   FileUp,
   Fingerprint,
   GitBranch,
@@ -156,6 +157,11 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         title: 'EHR connection',
         url: `${base}/ehr`,
         icon: <Database className="size-4" />,
+      },
+      {
+        title: 'File pipeline',
+        url: `${base}/file-pipeline`,
+        icon: <Files className="size-4" />,
       },
       {
         title: 'Data imports',

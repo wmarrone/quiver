@@ -99,13 +99,20 @@ describe('sale / line / payment / refund / adjustment projectors', () => {
       'practice_id',
       'sale_item_id',
       'sale_id',
-      'description',
+      'item',
       'item_type',
       'item_subtype',
-      'assigned_tags',
-      'manufacturer_warranty_expiration',
+      'sale_assigned_tags',
+      'patient_product_manufacturer_warranty_expiration_date',
       'amount_adjusted',
       'amount_paid',
+      'item_amount',
+      'item_price',
+      'item_quantity',
+      'item_cpt_code',
+      'item_taxable',
+      'item_tax_amount',
+      'item_delivered_at',
       'item_updated_at',
       'item_discarded_at',
     ]
@@ -120,6 +127,13 @@ describe('sale / line / payment / refund / adjustment projectors', () => {
       '01/01/2028',
       '12.00',
       '10.00',
+      '115.00',
+      '115.00',
+      '1.00',
+      'V5261',
+      'true',
+      '0.00',
+      '09/04/2026',
       '2026-09-04T04:00:00+00:00',
       '',
     ]
@@ -127,10 +141,17 @@ describe('sale / line / payment / refund / adjustment projectors', () => {
     expect('error' in projected).toBe(false)
     if ('error' in projected) return
     expect(projected.ehrId).toBe('555')
+    expect(projected.description).toBe('Receiver')
     expect(projected.itemType).toBe('Hearing Aid')
     expect(projected.itemSubtype).toBe('RIC')
     expect(projected.assignedTags).toBe('promo')
     expect(projected.lineAmountPaidCents).toBe('1000')
+    expect(projected.totalAmountCents).toBe('11500')
+    expect(projected.unitAmountCents).toBe('11500')
+    expect(projected.quantity).toBe('1.00')
+    expect(projected.cptCode).toBe('V5261')
+    expect(projected.taxable).toBe(true)
+    expect(projected.deliveredAt?.toISOString()).toBe('2026-09-04T00:00:00.000Z')
     expect(projected.lineAmountAdjustedCents).toBeUndefined()
     expect(projected).not.toHaveProperty('patientResponsibilityCents')
     expect(projected).not.toHaveProperty('insurerResponsibilityCents')
@@ -162,10 +183,12 @@ describe('sale / line / payment / refund / adjustment projectors', () => {
         'sale_id',
         'amount',
         'refund_reason',
+        'payment_method',
+        'region',
         'refund_updated_at',
         'refund_discarded_at',
       ],
-      ['1663', '9', '9001', '20.00', 'Returned', '2026-09-04T04:00:00+00:00', ''],
+      ['1663', '9', '9001', '20.00', 'Returned', 'Check', 'Midwest', '2026-09-04T04:00:00+00:00', ''],
     )
     expect('error' in refund).toBe(false)
     if ('error' in refund) return
@@ -173,6 +196,8 @@ describe('sale / line / payment / refund / adjustment projectors', () => {
     expect(refund.transactionType).toBe('refund')
     expect(refund.refundReason).toBe('Returned')
     expect(refund.amountCents).toBe('2000')
+    expect(refund.paymentMethod).toBe('Check')
+    expect(refund.region).toBe('Midwest')
 
     const adj = projectCdrAdjustmentFromSunoFeedRow(
       [
@@ -268,6 +293,22 @@ describe('billing window aging and header-only', () => {
       shouldAgeBillingWindowFromNightKey({
         billingIdsRemappedAt: new Date('2026-09-09T00:00:00.000Z'),
         importStatus: 'importing',
+      }),
+    ).toBe(true)
+    expect(
+      shouldAgeBillingWindowFromNightKey({
+        billingIdsRemappedAt: new Date('2026-09-09T00:00:00.000Z'),
+        importStatus: 'importing',
+        reprocessRequestedAt: new Date('2026-09-14T00:00:00.000Z'),
+        importedAt: null,
+      }),
+    ).toBe(false)
+    expect(
+      shouldAgeBillingWindowFromNightKey({
+        billingIdsRemappedAt: new Date('2026-09-09T00:00:00.000Z'),
+        importStatus: 'consumed',
+        reprocessRequestedAt: new Date('2026-09-14T00:00:00.000Z'),
+        importedAt: new Date('2026-09-15T00:00:00.000Z'),
       }),
     ).toBe(true)
 
@@ -373,6 +414,7 @@ describe('walker billing dispatch gate', () => {
       applied: 1,
       deferred: 0,
       rowErrors: 0,
+      unattached: 0,
       skipped: 0,
       lastProcessedRow: 0,
       headerError: null,

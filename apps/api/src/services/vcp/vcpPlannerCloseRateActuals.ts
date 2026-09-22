@@ -65,6 +65,7 @@ function sqlCloseRateWindowCtes(locationIds?: number[]): string {
         org_id,
         patient_id,
         test_at,
+        test_date,
         ${attributedLocationSql('location_id')} AS location_id,
         ROW_NUMBER() OVER (
           PARTITION BY org_id, patient_id
@@ -73,15 +74,15 @@ function sqlCloseRateWindowCtes(locationIds?: number[]): string {
       FROM hearing_test_events
     ),
     first_hearing_test AS (
-      SELECT org_id, patient_id, test_at AS first_test_at, location_id
+      SELECT org_id, patient_id, test_date AS first_test_date, location_id
       FROM ranked_first_tests
       WHERE rn = 1
     ),
     window_new_patients AS (
-      SELECT org_id, patient_id, first_test_at, location_id
+      SELECT org_id, patient_id, first_test_date, location_id
       FROM first_hearing_test
-      WHERE first_test_at >= ?
-        AND first_test_at < ?
+      WHERE first_test_date >= ?
+        AND first_test_date < ?
         ${locationClause}
     ),
     closed_new_patients AS (
@@ -91,8 +92,8 @@ function sqlCloseRateWindowCtes(locationIds?: number[]): string {
         AND invoice.patient_id = wnp.patient_id
         AND invoice.deactivated_at IS NULL
         AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wnp.first_test_at
-        AND invoice.issued_at < DATE_ADD(wnp.first_test_at, INTERVAL ? DAY)
+        AND invoice.issued_at >= wnp.first_test_date
+        AND invoice.issued_at < DATE_ADD(wnp.first_test_date, INTERVAL ? DAY)
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
         AND line.org_id = invoice.org_id
@@ -106,8 +107,8 @@ function closeRateBinds(params: VcpPlannerCloseRateParams): unknown[] {
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const binds: unknown[] = [
     ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
-    params.window.startInclusive,
-    params.window.endExclusive,
+    params.window.startDateInclusive,
+    params.window.endDateExclusive,
   ]
   if (params.locationIds != null) binds.push(params.locationIds)
   binds.push(NEW_PATIENT_TIME_ON_DAYS)
@@ -170,8 +171,8 @@ export async function queryCloseRateCountsByLocation(
     `,
     [
       ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
-      params.window.startInclusive,
-      params.window.endExclusive,
+      params.window.startDateInclusive,
+      params.window.endDateExclusive,
       NEW_PATIENT_TIME_ON_DAYS,
     ],
   )

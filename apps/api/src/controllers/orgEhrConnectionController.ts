@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import { Not } from 'typeorm'
 import type {
   CdrIngestionRunListResponse,
+  OrgEhrInboundFilesResponse,
   OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
@@ -75,6 +76,10 @@ import {
 import { toAutoSyncResponse } from '../services/cdr/autoSyncSchedule'
 import { orgHasBillingFacts } from '../services/cdr/billingRemapGate'
 import { loadOrgEhrPipeline } from '../services/cdr/sunoFeed/latestInboundFiles'
+import {
+  loadOrgInboundFiles,
+  parseInboundFilesResponse,
+} from '../services/cdr/sunoFeed/listOrgInboundFiles'
 import {
   parseAppointmentRangeFromMoment,
   validateAppointmentRangeFromMoment,
@@ -383,6 +388,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
   importPaymentsCsv: RequestHandler
   importNoahKbXml: RequestHandler
   listRuns: RequestHandler
+  listInboundFiles: RequestHandler
 } {
   const harvestService = new CdrHarvestService(deps)
   const billingImportService = new CdrBillingCsvImportService(deps)
@@ -1006,6 +1012,15 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           )
           return
         }
+        if (mode === 'incremental' && connection.pendingFileImportAt != null) {
+          sendProblem(
+            res,
+            422,
+            PROBLEM_TYPES.validationFailed,
+            'File import is queued. Wait for pending practice files to finish, or cancel the queue.',
+          )
+          return
+        }
         const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
           mode,
         })
@@ -1288,6 +1303,60 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         })),
       }
       res.json(payload)
+    },
+
+    listInboundFiles: async (req: Request, res: Response) => {
+      const slug = requireSlugParam(req, res, 'Organization', 'format-or-missing')
+      if (slug == null) return
+      const org = await loadOrgBySlug(slug)
+      if (org == null) {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
+        return
+      }
+      const { connection } = await loadConnection(org.id)
+      const hasBillingFacts =
+        connection != null ? await orgHasBillingFacts(deps.dataSource, connection.orgId) : false
+      const raw: OrgEhrInboundFilesResponse = await loadOrgInboundFiles(deps.dataSource, org, {
+        patientCsvImportedAt: connection?.patientCsvImportedAt ?? null,
+        billingIdsRemappedAt: connection?.billingIdsRemappedAt ?? null,
+        hasBillingFacts,
+      })
+      let parsed: OrgEhrInboundFilesResponse
+      try {
+        parsed = parseInboundFilesResponse(raw)
+      } catch (err) {
+        console.error('[org-ehr-inbound-files] schema drift', {
+          message: err instanceof Error ? err.message : 'parse failed',
+        })
+        sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Inbound file list failed validation')
+        return
+      }
+      if (req.audit != null && req.principal != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.inboundFile.list,
+            resourceType: 'cdr_inbound_file',
+            resourceId: 0,
+            details: {
+              orgSlug: org.slug,
+              practiceId: org.ehrPracticeId,
+              upcomingSlugs: parsed.files
+                .filter((f) => f.importStatus !== 'consumed' && f.importStatus !== 'gap')
+                .map((f) => f.slug),
+              count: parsed.files.length,
+              upcomingCount: parsed.files.filter(
+                (f) => f.importStatus !== 'consumed' && f.importStatus !== 'gap',
+              ).length,
+              consumedCount: parsed.files.filter((f) => f.importStatus === 'consumed').length,
+              gapCount: parsed.files.filter((f) => f.importStatus === 'gap').length,
+              truncated: parsed.truncated,
+              listedCount: parsed.listedCount,
+            },
+          },
+          req.principal,
+        )
+      }
+      res.json(parsed)
     },
   }
 }

@@ -18,7 +18,7 @@ todos:
     content: "Slice A: scenario-scoped closure end month (not retroactive into completed history); baseline runs past close only in the single-site Calculator, excluded from every Plan Details rollup; reserve start month for deferred openings; departed sites keep frozen rows"
     status: completed
   - id: slice-a-adr-docs
-    content: "Slice A: ADR-0007 for per-month engine drivers + freeze; update vcp-planner-data-and-attribution.md and run pnpm updocs; audit activate/close"
+    content: "Slice A: ADR-0012 for per-month engine drivers + freeze; update vcp-planner-data-and-attribution.md and run pnpm updocs; audit activate/close"
     status: completed
   - id: slice-b-draft
     content: "After A: Slice B tracking — completed-month actuals vs that plan's committed outputs; no merge of overlapping plans"
@@ -31,7 +31,7 @@ isProject: false
 
 # VCP plan timeframes, monthly goals, and follow-ons
 
-This is a **product plan**. **Slice A is implemented.** Slice B (tracking) and Slice C (export) remain drafted follow-ons, not built. It is not an implementation design. Existing architecture to honor: [docs/vcp-planner-data-and-attribution.md](docs/vcp-planner-data-and-attribution.md), [docs/adr/0006-vcp-planner-is-create-from-actuals.md](docs/adr/0006-vcp-planner-is-create-from-actuals.md), [docs/adr/0007-vcp-monthly-drivers-and-freeze.md](docs/adr/0007-vcp-monthly-drivers-and-freeze.md), personas in [docs/registry/personas.md](docs/registry/personas.md).
+This is a **product plan**. **Slice A is implemented.** Slice B (tracking) and Slice C (export) remain drafted follow-ons, not built. It is not an implementation design. Existing architecture to honor: [docs/vcp-planner-data-and-attribution.md](docs/vcp-planner-data-and-attribution.md), [docs/adr/0006-vcp-planner-is-create-from-actuals.md](docs/adr/0006-vcp-planner-is-create-from-actuals.md), [docs/adr/0012-vcp-monthly-drivers-and-freeze.md](docs/adr/0012-vcp-monthly-drivers-and-freeze.md), personas in [docs/registry/personas.md](docs/registry/personas.md).
 
 ## What was already true before Slice A
 
@@ -243,7 +243,7 @@ This is why A1 says completed months are **history, not simulation**. Only the c
 Per [AGENTS.md](AGENTS.md), the order is types → route + guard → api-client → UI → docs → audit → denial test. Concretely:
 
 - **Types:** [packages/types/src/api/vcpPlan.ts](packages/types/src/api/vcpPlan.ts) — monthly schedule, committed targets, and the retirement end month on `ArchimedesScenarioInput` / `VcpPlanUnitModel`, plus the frozen-series and revision response shapes. Public handles stay opaque slugs; months are addressed by calendar year + month and revisions by number, never by row id.
-- **Engine:** [apps/api/src/services/archimedes/simulate.ts](apps/api/src/services/archimedes/simulate.ts) grows per-month inputs while keeping DB carry-forward. That file explicitly asks for product review before algorithm changes → **write ADR-0007** (next free number) covering per-month drivers, the demand-led rule, and activate-as-freeze.
+- **Engine:** [apps/api/src/services/archimedes/simulate.ts](apps/api/src/services/archimedes/simulate.ts) grows per-month inputs while keeping DB carry-forward. That file explicitly asks for product review before algorithm changes → **write ADR-0012** (next free number) covering per-month drivers, the demand-led rule, and activate-as-freeze.
 - **Persistence:** [apps/api/src/entities/VcpPlan.ts](apps/api/src/entities/VcpPlan.ts) plus a new migration for the frozen rows and revisions; `startDate` becomes required at create and `endDate` derived.
 - **Service + route:** [vcpPlanService.ts](apps/api/src/services/vcp/vcpPlanService.ts), [routes/vcp.ts](apps/api/src/routes/vcp.ts) — reuse `requireAnyFeature(['vcp.calculator','vcp.planner'])`; do not invent a third guard.
 - **Client + UI:** [packages/api-client/src/vcp.ts](packages/api-client/src/vcp.ts) and [VcpPlanDetailView.tsx](apps/web/src/components/vcp/VcpPlanDetailView.tsx) / [VcpPlansListView.tsx](apps/web/src/components/vcp/VcpPlansListView.tsx), with loading, empty, and error states for the monthly grid.

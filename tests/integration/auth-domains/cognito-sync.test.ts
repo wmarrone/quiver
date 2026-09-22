@@ -85,7 +85,7 @@ describeDb('integration: auth-domains Cognito sync (HTTP + SDK mock)', () => {
         },
         slug: adSlug,
       })
-      .expect(201)
+    expect(createRes.status).toBe(201)
 
     expect(createRes.body.syncStatus).toBe('unverified')
     verifyAuthDomainTxtRecord.mockClear()
@@ -117,7 +117,7 @@ describeDb('integration: auth-domains Cognito sync (HTTP + SDK mock)', () => {
     })
 
     const org = await seedOrg(AppDataSource, { name: 'Drift org', type: 2 })
-    await seedAuthDomain(AppDataSource, {
+    const driftDomain = await seedAuthDomain(AppDataSource, {
       orgId: org.id,
       domain: `${generateSlug()}.drift.test`,
       providerType: 'oidc_generic',
@@ -139,7 +139,8 @@ describeDb('integration: auth-domains Cognito sync (HTTP + SDK mock)', () => {
     })
 
     const rec = await agent.post('/api/internal/auth-domains/reconcile').expect(200)
-    expect(rec.body.drift?.length ?? 0).toBeGreaterThan(0)
-    expect(rec.body.drift[0].issue).toBe('cognito_idp_missing')
+    const drift = rec.body.drift as Array<{ slug: string; issue: string }> | undefined
+    const row = drift?.find((d) => d.slug === driftDomain.slug)
+    expect(row?.issue).toBe('cognito_idp_missing')
   })
 })

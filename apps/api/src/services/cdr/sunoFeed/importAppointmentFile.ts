@@ -18,6 +18,7 @@ import {
   type FeedFilePassResult,
 } from './feedImportResult'
 import { persistFileProgress } from './persistFileProgress'
+import { visitAnchorDateForRow } from '../visitAnchorDate'
 import { projectCdrVisitFromSunoFeedRow } from './projectVisitFeed'
 import { rawRowObject, streamFeedDataRows } from './streamFeedFile'
 import type { FeedCandidate } from './feedCandidates'
@@ -56,6 +57,7 @@ export async function importAppointmentFeedFile(opts: {
         appliedRowCount: committed.applied,
         deferredRowCount: committed.deferred,
         rowErrorCount: committed.rowErrors,
+        unattachedRowCount: committed.unattached,
       })
     })
     await opts.onHeartbeat()
@@ -92,9 +94,9 @@ export async function importAppointmentFeedFile(opts: {
           return 'error'
         }
         if (patientEhrId == null) {
-          counters.deferred += 1
+          counters.unattached += 1
           if (inChunk === 0) committed = cloneFeedPassCounters(counters)
-          return 'deferred'
+          return 'unattached'
         }
         const incoming = projectCdrVisitFromSunoFeedRow(headers, fields)
         if (isFeedProjectError(incoming)) {
@@ -136,6 +138,14 @@ export async function importAppointmentFeedFile(opts: {
               hash,
               rawPayload: rawRowObject(headers, fields),
               incoming,
+              derive: (row) => ({
+                visitAnchorDate: visitAnchorDateForRow(
+                  row,
+                  row.locationId == null
+                    ? null
+                    : (cache.locationTimeZoneById.get(row.locationId) ?? null),
+                ),
+              }),
             })
             return { applied: appliedRow.applied, deferred: false as const }
           })()

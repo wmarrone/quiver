@@ -15,7 +15,10 @@ export {
   type PatchPendingFullResyncRequest,
   type PatchPendingFileImportRequest,
 } from '../schemas/orgEhrConnections.js'
-import type { SunoFeedKind } from '../sunoFeed.js'
+import type { OrgEhrPipelineFileWait } from '../schemas/orgEhrInboundFiles.js'
+import type { SunoFeedImportStatus, SunoFeedKind } from '../sunoFeed.js'
+
+export type { OrgEhrPipelineFileWait } from '../schemas/orgEhrInboundFiles.js'
 
 export type OrgEhrObservedPractice = {
   id: string
@@ -89,30 +92,32 @@ export type OrgEhrConnectionAutoSyncResponse = {
   retestRequired: boolean
   /** ISO timestamp when a full resync is queued for the next scheduled harvest. */
   pendingFullResyncAt: string | null
-  /** ISO timestamp when Import pending files now is queued for the next harvest wake. */
+  /** ISO timestamp when Import pending files now is queued (due-now + CSV drain). */
   pendingFileImportAt: string | null
 }
-
-export type OrgEhrPipelineFileWait =
-  | 'parent_not_consumed'
-  | 'patient_gate_closed'
-  | 'billing_remap_pending'
 
 export type OrgEhrPipelineFile = {
   slug: string
   kind: SunoFeedKind
   status: string
   dropStatus: string | null
-  importStatus: string | null
+  importStatus: SunoFeedImportStatus | null
   rowCount: number
   appliedRowCount: number | null
   deferredRowCount: number | null
   rowErrorCount: number | null
+  unattachedRowCount: number | null
+  importCursorRow: number | null
   minSourceUpdatedAt: string | null
   maxSourceUpdatedAt: string | null
   importedAt: string | null
   wait: OrgEhrPipelineFileWait | null
 }
+
+export type {
+  OrgEhrInboundFileRow,
+  OrgEhrInboundFilesResponse,
+} from '../schemas/orgEhrInboundFiles.js'
 
 export type OrgEhrPipelineResponse = {
   files: OrgEhrPipelineFile[]

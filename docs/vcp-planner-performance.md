@@ -95,7 +95,7 @@ Items 2–5 below are **implemented**. Server-side response cache (#1) remains o
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Service          | [`precomputeVcpPlanner.ts`](../apps/api/src/services/vcp/precomputeVcpPlanner.ts)                                                                                  |
 | CLI              | [`apps/api/src/jobs/precompute/run.ts`](../apps/api/src/jobs/precompute/run.ts)                                                                                    |
-| Local            | `pnpm --filter @quiver/api precompute:run [-- --org <slug\|id> --trailing-months 13 --dry-run]`                                                                    |
+| Local            | `pnpm --filter @quiver/api precompute:run [-- --org <slug\|id> --trailing-months 13 --dry-run --recompute-visit-dates]`                                              |
 | ECS one-off      | [`scripts/cd/run-precompute-task.sh`](../scripts/cd/run-precompute-task.sh) + [`precompute-taskdef.template.json`](../scripts/cd/precompute-taskdef.template.json) |
 | Nightly schedule | EventBridge Scheduler → ECS Fargate (`infra/modules/ecs_scheduled_precompute`, wired in `infra/envs/{test,prod}/vcp_precompute.tf`)                                |
 
@@ -110,13 +110,35 @@ Env `VCP_PLANNER_LAZY_MATERIALIZE` (default **true** outside prod, **false** in 
 
 The flag gates the **request path only**. `precomputeAllOrgs` fills unconditionally — hours via [`materializeRollupLocationHoursForMonths`](../apps/api/src/services/rpt/rptProviderHoursService.ts) and cohorts via `recomputeOrgMonths` — so the job never needs the flag set, and the prod/test precompute task definitions deliberately omit it. Reading the flag inside the job would make the prod backfill a no-op that still exits 0.
 
-### Persisted `visit_anchor_at`
+### Persisted `visit_anchor_at` and `visit_anchor_date`
 
-Migration `1745645100055`: `cdr_visit.visit_anchor_at` = `COALESCE(scheduled_at, started_at)` **VIRTUAL** generated column + indexes `IX_cdr_visit_org_anchor_active` / `IX_cdr_visit_org_anchor_loc`. [`VISIT_ANCHOR_SQL`](../apps/api/src/services/vcp/vcpHearingTestEvents.ts) and active-DB range predicates use the column (single sargable range).
+Migration `1745645100055`: `cdr_visit.visit_anchor_at` = `COALESCE(scheduled_at, started_at)` **VIRTUAL** generated column + indexes `IX_cdr_visit_org_anchor_active` / `IX_cdr_visit_org_anchor_loc`. Ordering (earliest test, last-seen location) still uses `visit_anchor_at`, so those indexes stay.
+
+Migration `1745645100098`: `cdr_visit.visit_anchor_date` is a writable DATE. CSV rows store the UTC calendar day of the composed stamp. HTTP rows store the location-local day (`America/Chicago` when the zone is missing). Filters and invoice follow-up windows use this column (`issued_at >= test_date`, no function on `issued_at`). Indexes: `IX_cdr_visit_org_anchor_date_active (org_id, visit_anchor_date, deactivated_at)` and `IX_cdr_visit_org_anchor_date_loc (org_id, visit_anchor_date, deactivated_at, location_id)`.
+
+`precomputeAllOrgs` fills null dates with the UTC day of the stamp before cohort recompute. `--recompute-visit-dates` re-derives HTTP-shaped rows (file-feed rows keep the UTC day) after a time-zone or location correction. Hash-skip on an unchanged file does not fill existing rows.
+
+A location time-zone change does not rewrite the practice. `backfillVisitAnchorDates` accepts `locationIds`. When that list is set, both the null-fill `UPDATE` and the forced page query add `location_id IN (?)`. An empty list updates nothing. Omitting it keeps the org-wide pass used by the explicit button and by the nightly null fill. Visits with a null `location_id` are outside a location-scoped run.
+
+### Background work queue
+
+Long admin side effects enqueue a `scheduled_work_item` row and return. A separate EventBridge task (`rate(30 minutes)`, America/Chicago, `infra/envs/{test,prod}/work_queue.tf`) claims due rows. It does not run harvest, the nightly precompute walk, the Suno split, or Sage publish, and those tasks do not drain this table. The nightly job still walks every eligible practice. It takes the same per-org `background` lease before it writes, so the 02:00 wake cannot write `rpt_*` beside a queued run. That lease is not one of ADR-0008’s Suno cap classes. The cluster cap is `workQueue.maxConcurrentHeavy`.
+
+`vcp.recompute_visit_dates` carries `{ scope: 'org' }` or `{ scope: 'locations', locationSlugs }`. One pending row per org and kind coalesces on insert: org scope wins, otherwise the slug lists union. The handler resolves slugs inside the org. A missing or unknown `scope` is an empty location list, not org scope, so a corrupt row finishes `skipped_no_locations` and does not rewrite the practice. If a location-scoped payload resolves nothing, the row finishes `skipped_no_locations` and does not fall through to an org-wide update or enqueue precompute. An unknown kind finishes `failed` / `unknown_kind` and does not run precompute. HTTP enqueues are audited on the request (actor home org, IP, and path). Job follow-ons and interrupt successors stay on the system audit path. A successful visit-date run enqueues `vcp.precompute` with `recomputeVisitDates: false`, so the follow-on null-fills dates and does not rewrite dates that are already set. An org that is not an active practice finishes `skipped_ineligible`.
+
+Handlers are interrupt-unaware. On `SIGTERM` the runner records `interrupted` and upserts a successor pending row. After three interruptions the successor is `failed` / `attempt_limit`. For visit dates, that failed row keeps the union of the interrupted payload and any pending location list, so those locations stay on the record. A thrown handler is `failed` / `handler_failed` on that attempt. A busy lease leaves the row `pending`, logs `[work-queue] status=deferred`, and does not increment `attempt`. Stale reclaim keys on `heartbeat_at` (six hours) and releases that holder’s `background` lease. A wake also deletes `work-queue-%` leases older than 60 seconds that have no running row, so a crash between the lease insert and the claim does not block the org until the six-hour lease expires. Nightly precompute holders are left in place.
+
+A lost lease stops further writes. The check runs before the next hours cell, the next cohort month, the next snapshot slice, and the next visit-date row. The statement already in flight still commits, and the successor redoes that partial work. The queue row finishes `failed` / `lost_lease`. Nightly precompute logs `status=skipped outcome=lost_lease` for that practice and continues with the next org. Renew failures log that code. They do not log the driver error.
+
+The operator log returns every open `pending` and `running` row, plus the newest 100 terminal rows. A finished row stores numeric handler counts, including `visitRowsUpdated` for visit dates. The failure alarm matches a failed job. An interruption that wrote a successor stays in the log. A location time-zone change and its visit-date enqueue commit in one transaction.
+
+The completed-month boundary is the America/Chicago wall month, shared by `lastCompletedMonthEnd` and `trailingPrecomputeRange`. `TrailingMonthWindow` carries `startDateInclusive` / `endDateExclusive` (`YYYY-MM-DD`) for visit predicates. Invoice range filters stay on UTC-midnight instants.
+
+EXPLAIN on a one-row test table lists `IX_cdr_visit_org_anchor_date_active` in `possible_keys` for a `visit_anchor_date` range and picks the unique org key at that cardinality. `ORDER BY visit_anchor_at DESC` uses `IX_cdr_visit_org_anchor_active` (backward index scan). The instant indexes stay.
 
 ### Set-based active-DB / decline
 
-[`queryActiveDatabaseLocationMonthSeries`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals.ts) / [`queryDeclineLocationMonthSeries`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseDeclineActuals.ts) compute all snapshot months in one (or few) queries with calendar CTE + `visit_anchor_at`, emitting per `(location_id, month)` rows. Optional `locationId` filter on the live path.
+[`queryActiveDatabaseLocationMonthSeries`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals.ts) / [`queryDeclineLocationMonthSeries`](../apps/api/src/services/vcp/vcpPlannerActiveDatabaseDeclineActuals.ts) compute all snapshot months in one (or few) queries with calendar CTE + `visit_anchor_date`, emitting per `(location_id, month)` rows. Optional `locationId` filter on the live path. `ORDER BY` stays on `visit_anchor_at`.
 
 ### Metric snapshot
 
@@ -131,7 +153,7 @@ Paths (intentionally dual):
 
 - **Live:** `Promise.all` of location-filterable metric queries in [`VcpPlannerActualsService`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts).
 - **Snapshot write:** [`writeOrgPlannerMetricSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`gatherPlannerPrimitives`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts) per horizon. Gather is read-only for **hours** (missing cells contribute 0), so it must run after the hours fill; for **cohorts** it goes through the same `ensureOrgCohortMonths` gate as the request path, which is why `precomputeAllOrgs` recomputes cohorts first. After upserts it **deletes** location rows not in the current gather keep-set so orphans cannot be served within the 36h freshness window.
-- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch / **schema mismatch**) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
+- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch / **schema mismatch** / **computation version mismatch**) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
 
 **Snapshot miss reasons** ([`SnapshotMissReason`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts)):
 
@@ -141,6 +163,7 @@ Paths (intentionally dual):
 | `stale`             | Row older than 36h relative to read time                                                                                                                                                                                                                         |
 | `monthKeysMismatch` | Stored month keys no longer match the trailing window                                                                                                                                                                                                            |
 | `schemaMismatch`    | Row exists but lacks required additive counters added after the first snapshot schema (test-appointment outcomes and opportunistic-testing counts). Coalescing to zero would silently under-report for up to 36h — treat as a miss and re-run precompute instead |
+| `versionMismatch`   | `computation_version` is not the current metric-definition version. The civil-date axis bumped this so a pre-fix slice is not served inside the 36h window. Re-run precompute. |
 
 The required counter keys are listed in [`REQUIRED_PRIMITIVE_COUNTER_KEYS`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts).
 

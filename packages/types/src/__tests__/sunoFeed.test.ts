@@ -16,29 +16,16 @@ import {
   practiceFileS3Key,
   resolveSunoInboundKind,
   sageOutboundS3Key,
-  sunoHeaderLookupKey,
+  isSunoPracticeIdHeader,
+  isSunoUpdatedAtHeader,
   sunoInboundObjectCreatedPattern,
 } from '../sunoFeed.js'
+import { SUNO_FEED_VENDOR_HEADERS } from '../suno/vendorHeaders.js'
 
 /** Real vendor header lines (column names only — no data, no `_sandbox` reads). */
-const REAL_HEADERS: Record<string, string> = {
-  patient:
-    'patient_created_at,patient_id,patient_full_name,patient_first_name,patient_last_name,patient_primary_phone,clinic_name,practice_id,practice_name,patient_updated_at',
-  appointment:
-    'patient_id,patient_full_name,clinic_id,appointment_id,appointment_date,practice_id,practice_name,appointment_updated_at',
-  sale:
-    'sale_id,sale_service_date,patient_id,appointment_id,clinic_id,practice_id,practice_name,sale_updated_at',
-  line_item:
-    'sale_id,sale_item_id,patient_id,clinic_id,practice_id,practice_name,item_updated_at',
-  payment:
-    'payment_id,sale_id,sale_item_id,patient_id,practice_id,practice_name,payment_updated_at',
-  refund:
-    'refund_id,sale_id,sale_item_id,patient_id,practice_id,practice_name,refund_updated_at',
-  adjustment:
-    'adjustment_id,sale_id,sale_item_id,patient_id,practice_id,practice_name,adjustment_updated_at',
-  hearing_aid:
-    'Product Id,Patient Id,Patient Name,Hearing Aid,Hearing Aid Type,Ear,Serial Number,Practice Id,Updated At',
-}
+const REAL_HEADERS: Record<string, string> = Object.fromEntries(
+  Object.entries(SUNO_FEED_VENDOR_HEADERS).map(([kind, headers]) => [kind, headers.join(',')]),
+)
 
 describe('isSunoInboundKey', () => {
   it('accepts the inbound prefix and rejects Sage and split prefixes', () => {
@@ -247,11 +234,13 @@ describe('parseSunoVendorFilename / nightKey', () => {
     expect(nightKeyFromDeliveryId('2026_09_04_04_02_40')).toBe('2026-09-04')
   })
 
-  it('maps Title Case headers to lookup keys without changing kind resolve', () => {
-    expect(sunoHeaderLookupKey('Practice Id')).toBe('practice_id')
-    expect(sunoHeaderLookupKey('Updated At')).toBe('updated_at')
-    expect(sunoHeaderLookupKey('patient_updated_at')).toBe('patient_updated_at')
-    expect(sunoHeaderLookupKey('patient_updated_at').endsWith('updated_at')).toBe(true)
+  it('matches practice-id and updated-at headers exactly, including hearing-aid Title Case', () => {
+    expect(isSunoPracticeIdHeader('Practice Id')).toBe(true)
+    expect(isSunoPracticeIdHeader('practice_id')).toBe(true)
+    expect(isSunoPracticeIdHeader('Practice_Id')).toBe(false)
+    expect(isSunoUpdatedAtHeader('Updated At')).toBe(true)
+    expect(isSunoUpdatedAtHeader('patient_updated_at')).toBe(true)
+    expect(isSunoUpdatedAtHeader('Created At')).toBe(false)
   })
 })
 

@@ -73,6 +73,7 @@ export function createOrgsRouter(
       ehrC.importNoahKbXml,
     )
     r.get('/:slug/ehr-connection/runs', operator, ehrC.listRuns)
+    r.get('/:slug/ehr-connection/inbound-files', operator, ehrC.listInboundFiles)
   }
   r.get('/network', operator, netC.getWholeNetwork)
   r.get('/:slug/feature-access/overrides', operator, fac.getOverrides)

@@ -14,6 +14,9 @@
 #   scripts/cd/sync-prod-image-digests.sh
 #
 # Requires: aws CLI v2, python3, an active HIPAA-Prod SSO session.
+# Always uses `hipaa_aws_profile` from terraform.tfvars (AA-HIPAA-Production).
+# An exported AWS_PROFILE from `terraform init` (usually aa-management) is
+# ignored — Management has no quiver-prod cluster.
 # Fails closed if a listed service is still tag-only (:bootstrap). Recover
 # that service with a targeted apply that passes an explicit digest, then
 # re-run this script. See AWS_ARCHITECTURE.md §5.
@@ -42,8 +45,7 @@ if [ ! -f "${TFVARS}" ]; then
   exit 1
 fi
 
-if [ -z "${AWS_PROFILE:-}" ]; then
-  AWS_PROFILE="$(python3 - "${TFVARS}" <<'PY'
+HIPAA_PROFILE="$(python3 - "${TFVARS}" <<'PY'
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
 m = re.search(r'(?m)^\s*hipaa_aws_profile\s*=\s*"([^"]+)"\s*$', text)
@@ -52,14 +54,25 @@ if not m:
 print(m.group(1))
 PY
 )"
-  export AWS_PROFILE
+
+if [ -n "${AWS_PROFILE:-}" ] && [ "${AWS_PROFILE}" != "${HIPAA_PROFILE}" ]; then
+  echo "${PREFIX} ignoring AWS_PROFILE=${AWS_PROFILE}; ECS lives in HIPAA-Prod (${HIPAA_PROFILE})" >&2
+fi
+export AWS_PROFILE="${HIPAA_PROFILE}"
+
+HIPAA_ACCOUNT="419022575367"
+ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+if [ "${ACCOUNT}" != "${HIPAA_ACCOUNT}" ]; then
+  echo "${PREFIX} profile ${AWS_PROFILE} is account ${ACCOUNT}, not AA-HIPAA-Production (${HIPAA_ACCOUNT})." >&2
+  echo "${PREFIX} Set hipaa_aws_profile in terraform.tfvars to your HIPAA-Prod SSO profile and run aws sso login --profile ${AWS_PROFILE}." >&2
+  exit 1
 fi
 
 CLUSTER="quiver-prod"
 API_SERVICE="quiver-prod-api"
 SFTP_SERVICE="quiver-prod-sftp-relay"
 
-echo "${PREFIX} using AWS_PROFILE=${AWS_PROFILE} AWS_REGION=${AWS_REGION}"
+echo "${PREFIX} using AWS_PROFILE=${AWS_PROFILE} AWS_REGION=${AWS_REGION} account=${ACCOUNT}"
 API_DIGEST="$("${DIGEST_SH}" "${CLUSTER}" "${API_SERVICE}")"
 SFTP_DIGEST="$("${DIGEST_SH}" "${CLUSTER}" "${SFTP_SERVICE}")"
 

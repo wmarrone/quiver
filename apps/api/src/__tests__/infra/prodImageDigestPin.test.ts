@@ -58,4 +58,12 @@ describe('prod ECS image digest pin', () => {
     expect(sh).toContain('=\\s*null')
     expect(read('scripts/cd/ecs-running-image-digest.sh')).toContain('AWS_REGION:-us-east-2')
   })
+
+  it('tf:sync-prod-digests uses hipaa_aws_profile even when AWS_PROFILE is already set', () => {
+    const sh = read('scripts/cd/sync-prod-image-digests.sh')
+    expect(sh).toContain('hipaa_aws_profile')
+    expect(sh).toContain('419022575367')
+    expect(sh).toMatch(/ignoring AWS_PROFILE=/)
+    expect(sh).not.toMatch(/if \[ -z "\$\{AWS_PROFILE:-\}" \]/)
+  })
 })

@@ -25,6 +25,7 @@ function sunoSettingsSchemaAtIntervalMin(intervalMin: number) {
   return z
     .object({
       apiBaseUrl: httpsUrlSchema,
+      appBaseUrl: httpsUrlSchema,
       pageDelayMs: z.number().int().min(0),
       maxRetries: z.number().int().positive(),
       rateLimitMaxRetries: z.number().int().positive(),
@@ -44,6 +45,12 @@ function sunoSettingsSchemaAtIntervalMin(intervalMin: number) {
     })
 }
 
+const workQueueSettingsSchema = z
+  .object({
+    maxConcurrentHeavy: z.number().int().min(1).max(16),
+  })
+  .strict()
+
 const sunoSettingsWriteSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_MIN_MINUTES)
 const sunoSettingsReadSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_READ_MIN_MINUTES)
 
@@ -51,6 +58,7 @@ const sunoSettingsReadSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVA
 export const putPlatformSettingsRequestSchema = z
   .object({
     suno: sunoSettingsWriteSchema,
+    workQueue: workQueueSettingsSchema,
   })
   .strict()
 
@@ -64,6 +72,7 @@ const sourcesSchema = z.record(platformSettingKeySchema, z.enum(['env', 'databas
 export const platformSettingsMetaPayloadSchema = z
   .object({
     suno: sunoSettingsReadSchema,
+    workQueue: workQueueSettingsSchema,
     sources: sourcesSchema,
   })
   .strict()

@@ -12,6 +12,7 @@ import {
   useTestOrgEhrConnectionMutation,
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
+import { latestFilesStatusCopy } from '@/components/admin/orgs/FilePipelinePanel'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { ApiError } from '@quiver/api-client'
 import type {
@@ -20,7 +21,6 @@ import type {
   OrgEhrConnectionCountsByKind,
   CdrIngestionRunPatientMeasurePatient,
   OrgEhrConnectionProbes,
-  OrgEhrPipelineFile,
   OrgResponse,
   PatientMeasuresHarvestStateResponse,
 } from '@quiver/types'
@@ -192,19 +192,6 @@ function staffPatientWarning(probes: OrgEhrConnectionProbes): string | null {
   return parts.length > 0 ? parts.join(' ') : null
 }
 
-function pipelineWaitCopy(file: OrgEhrPipelineFile): string | null {
-  if (file.wait === 'patient_gate_closed') {
-    return 'Patient CSV gate is closed — hearing-aid file not applied yet.'
-  }
-  if (file.wait === 'billing_remap_pending') {
-    return 'Billing identity remap is still running — hearing-aid file not applied yet.'
-  }
-  if (file.wait === 'parent_not_consumed') {
-    return 'Same-night parent file is not consumed yet — not deferred rows in this file.'
-  }
-  return null
-}
-
 function lastTestBadgeVariant(status: string): 'default' | 'destructive' | 'secondary' {
   if (status === 'success') return 'default'
   if (status === 'failed') return 'destructive'
@@ -277,7 +264,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
   const showConnectionLoading = bound && connectionQuery.isLoading
   const syncDisabled = !connection?.bearerTokenConfigured || running
   const patientCsvGateOpen = connection?.patientCsvImportedAt != null
-  const refreshDisabled = syncDisabled || !patientCsvGateOpen
+  const fileImportQueued = connection?.autoSync?.pendingFileImportAt != null
+  const refreshDisabled = syncDisabled || !patientCsvGateOpen || fileImportQueued
 
   useEffect(() => {
     const minutes = connection?.autoSync?.intervalMinutes
@@ -700,9 +688,10 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       <div className="space-y-2">
                         <p className="text-sm">
                           File import queued {formatDateTime(connection.autoSync.pendingFileImportAt)}{' '}
-                          — due-now each harvest wake until pending practice files are consumed or
-                          gapped. The flag does not import until the next harvest wake (up to ~30
-                          minutes). Cancel if you are not waiting on a file.
+                          — due-now each harvest wake (up to ~30 minutes to start). That harvest
+                          applies pending practice files first and can run hours. It holds a harvest
+                          slot (the heavy slot on first-night or remap). Cancel restores the next
+                          wake; it does not abort an in-flight drain.
                         </p>
                         {connection.autoSync.pausedAt != null ? (
                           <p className="text-destructive text-sm">
@@ -791,9 +780,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                 {connection.autoSync?.nextDueAt != null
                   ? ` · Next job we expect ${formatDateTime(connection.autoSync.nextDueAt)}`
                   : ''}
-                . Last file per kind — ids, counts, and timestamps only.{' '}
-                <Link to="/admin/suno-inbound" className="underline underline-offset-2">
-                  Open inbound inbox
+                . Latest file per kind only.{' '}
+                <Link
+                  to={`/admin/orgs/${encodeURIComponent(org.slug)}/file-pipeline`}
+                  className="underline underline-offset-2"
+                >
+                  Open file pipeline
                 </Link>
               </CardDescription>
             </CardHeader>
@@ -807,42 +799,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   No practice files yet — waiting on tonight’s drop.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Kind</TableHead>
-                      <TableHead>Slug</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Rows</TableHead>
-                      <TableHead>Wait</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {connection.pipeline.files.map((file) => (
-                      <TableRow key={file.slug}>
-                        <TableCell>{file.kind}</TableCell>
-                        <TableCell className="font-mono text-xs">{file.slug}</TableCell>
-                        <TableCell>
-                          {file.importStatus ?? file.status}
-                          {file.dropStatus != null ? ` · drop ${file.dropStatus}` : ''}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground text-xs">
-                          {file.rowCount} rows
-                          {file.appliedRowCount != null ? ` · ${file.appliedRowCount} applied` : ''}
-                          {file.deferredRowCount != null && file.deferredRowCount > 0
-                            ? ` · ${file.deferredRowCount} deferred (hard-edge rows, file may stay importing)`
-                            : ''}
-                          {file.rowErrorCount != null && file.rowErrorCount > 0
-                            ? ` · ${file.rowErrorCount} row errors (row fate, not a file state named error)`
-                            : ''}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground text-xs">
-                          {pipelineWaitCopy(file) ?? '—'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <p className="text-sm">{latestFilesStatusCopy(connection.pipeline.files)}</p>
               )}
             </CardContent>
           </Card>
@@ -873,6 +830,11 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       {!patientCsvGateOpen ? (
                         <TooltipContent>
                           Patient CSV has not been imported yet. Use Import pending files now.
+                        </TooltipContent>
+                      ) : fileImportQueued ? (
+                        <TooltipContent>
+                          File import is queued. Wait for pending practice files to finish, or cancel
+                          the queue.
                         </TooltipContent>
                       ) : null}
                     </Tooltip>
@@ -959,7 +921,14 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                   </li>
                   <li>
                     A <strong>partial</strong> run means some API kinds failed after writes. File
-                    consume, defer, and row error live on the pipeline card.
+                    consume, defer, and row error live on{' '}
+                    <Link
+                      to={`/admin/orgs/${encodeURIComponent(org.slug)}/file-pipeline`}
+                      className="underline underline-offset-2"
+                    >
+                      File pipeline
+                    </Link>
+                    .
                   </li>
                   <li>
                     This table refreshes every 2 seconds while a run is in progress, and about every
@@ -1208,10 +1177,11 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Import pending files now?</DialogTitle>
             <DialogDescription>
-              This does not import instantly. The next harvest wake (up to ~30 minutes) applies
-              pending practice files for this org and stays due-now until those files are consumed
-              or gapped. Enable scheduled sync first if it is off. Cancel if you are not waiting on
-              a file.
+              This does not import instantly. The next harvest wake (up to ~30 minutes) starts it.
+              That harvest applies pending practice files first and can run hours. API residual runs
+              on the same wake after a short walker, or on the next wake after a long one. Enabling
+              scheduled sync is not enough — first-night files will not drain without this click.
+              Cancel restores the next wake; it does not abort an in-flight drain.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1234,8 +1204,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Cancel file import queue?</DialogTitle>
             <DialogDescription>
-              Cancel stops the due-now file-import loop. The next scheduled tick follows the
-              ordinary cadence.
+              Cancel restores the next wake to the ordinary cadence. It does not abort a drain that
+              is already running.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

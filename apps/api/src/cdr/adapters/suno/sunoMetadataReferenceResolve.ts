@@ -74,6 +74,7 @@ export type MetadataReferenceCache = {
   planByName: Map<string, number>
   referralByName: Map<string, number>
   insurerByName: Map<string, { carrierName: string; ehrCarrierId: string | null }>
+  locationTimeZoneById: Map<number, string | null>
 }
 
 export async function buildMetadataReferenceCache(
@@ -89,7 +90,7 @@ export async function buildMetadataReferenceCache(
     locationIds.length > 0
       ? await manager.getRepository(Location).find({
           where: locationIds.map((id) => ({ id })),
-          select: ['id', 'name'],
+          select: ['id', 'name', 'timeZone'],
         })
       : []
   const locationById = new Map(locations.map((l) => [l.id, l]))
@@ -201,6 +202,7 @@ export async function buildMetadataReferenceCache(
     planByName,
     referralByName,
     insurerByName,
+    locationTimeZoneById: new Map(locations.map((loc) => [loc.id, loc.timeZone ?? null])),
   }
 }
 

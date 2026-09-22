@@ -2,14 +2,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { POLICY_LIST_SOURCE_PRACTICE_WIDE, type HarvestState } from '@quiver/types'
 import { CdrHarvestService } from '../CdrHarvestService'
+import { shouldClearPendingFileImport } from '../scheduledHarvestJob'
+import { importPendingFeedFiles } from '../sunoFeed/importPendingFeedFiles'
+import {
+  FEED_IMPORT_DRAIN_BUDGET_MS,
+  FEED_IMPORT_TICK_BUDGET_MS,
+} from '../sunoFeed/feedImportConstants'
+import { LostOrgIngestLeaseError } from '../orgIngestLease'
 import type { Org } from '../../../entities/Org'
 import type { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import { getIncrementalUpdatedThrough } from '../harvestState'
 
-const { mockImportAppliedRows, mockImportMaxSourceUpdatedAt } = vi.hoisted(() => ({
+const { mockImportAppliedRows, mockImportMaxSourceUpdatedAt, mockWalker } = vi.hoisted(() => ({
   mockImportAppliedRows: { n: 0 },
   mockImportMaxSourceUpdatedAt: { value: null as Date | null },
+  mockWalker: { remaining: 0, budgetStopped: false, elapsedMs: 0 },
 }))
 
 vi.mock('../sunoFeed/importPendingFeedFiles', () => ({
@@ -21,6 +29,12 @@ vi.mock('../sunoFeed/importPendingFeedFiles', () => ({
       if (opts.connection.patientCsvImportedAt == null && mockImportAppliedRows.n >= 1) {
         opts.connection.patientCsvImportedAt = new Date('2026-09-09T12:00:00.000Z')
         opts.onPatientCsvGateOpened?.(mockImportMaxSourceUpdatedAt.value)
+      }
+      return {
+        budgetStopped: mockWalker.budgetStopped,
+        remainingCandidateCount: mockWalker.remaining,
+        appliedThisPass: mockImportAppliedRows.n,
+        walkerElapsedMs: mockWalker.elapsedMs,
       }
     },
   ),
@@ -79,6 +93,22 @@ function harvestDs(runUpdate = vi.fn()) {
       ),
       findOneBy: vi.fn(),
       count: vi.fn().mockResolvedValue(0),
+      createQueryBuilder: () => ({
+        innerJoinAndSelect: function innerJoinAndSelect() {
+          return this
+        },
+        innerJoin: function innerJoin() {
+          return this
+        },
+        where: function where() {
+          return this
+        },
+        andWhere: function andWhere() {
+          return this
+        },
+        getMany: async () => [],
+        getCount: async () => 0,
+      }),
     }),
   } as unknown as DataSource
 }
@@ -89,7 +119,8 @@ async function executeHarvest(
   mode: 'incremental' | 'full',
   client: unknown,
   profile: 'all' | 'metadata' = 'all',
-  feed?: { importPendingFeedFiles?: boolean; splitGet?: unknown },
+  feed?: { importPendingFeedFiles?: boolean; splitGet?: unknown; drainUntilEmpty?: boolean },
+  appointmentType: 'ok' | 'lost-lease' = 'ok',
 ) {
   vi.spyOn(
     service as unknown as { resolveBearerToken: () => Promise<string> },
@@ -99,10 +130,15 @@ async function executeHarvest(
     service as unknown as { createHarvestClient: () => Promise<unknown> },
     'createHarvestClient',
   ).mockResolvedValue(client)
-  vi.spyOn(
+  const appointmentSpy = vi.spyOn(
     service as unknown as { harvestAppointmentTypeKind: () => Promise<void> },
     'harvestAppointmentTypeKind',
-  ).mockResolvedValue(undefined)
+  )
+  if (appointmentType === 'lost-lease') {
+    appointmentSpy.mockRejectedValue(new LostOrgIngestLeaseError(10, 'holder'))
+  } else {
+    appointmentSpy.mockResolvedValue(undefined)
+  }
 
   await (
     service as unknown as { executeHarvest: (...args: unknown[]) => Promise<void> }
@@ -135,6 +171,9 @@ describe('Phase 7 harvest skip and dual-write watermark init', () => {
     vi.clearAllMocks()
     mockImportAppliedRows.n = 0
     mockImportMaxSourceUpdatedAt.value = null
+    mockWalker.remaining = 0
+    mockWalker.budgetStopped = false
+    mockWalker.elapsedMs = 0
   })
 
   it('incremental + null dual-write watermarks does not call unscoped patient/visit/sale-item lists', async () => {
@@ -349,5 +388,315 @@ describe('Phase 7 harvest skip and dual-write watermark init', () => {
     expect(succeeded).not.toContain('line_item')
     const state = persistedHarvestState(runUpdate)
     expect(getIncrementalUpdatedThrough(state, 'line_item')).toBe('2026-08-01T00:00:00.000Z')
+  })
+})
+
+describe('Import pending drain', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockImportAppliedRows.n = 0
+    mockImportMaxSourceUpdatedAt.value = null
+    mockWalker.remaining = 0
+    mockWalker.budgetStopped = false
+    mockWalker.elapsedMs = 0
+  })
+
+  it('drain-empty still inits file-max watermarks and harvests residual', async () => {
+    mockImportAppliedRows.n = 1
+    mockImportMaxSourceUpdatedAt.value = FILE_MAX
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      { patientCsvImportedAt: null, harvestState: null },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, splitGet: {}, drainUntilEmpty: true },
+    )
+
+    expect(vi.mocked(importPendingFeedFiles)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(importPendingFeedFiles)).toHaveBeenCalledWith(
+      expect.objectContaining({ budgetMs: FEED_IMPORT_DRAIN_BUDGET_MS, drainUntilEmpty: true }),
+    )
+    expect(client.listTags).toHaveBeenCalled()
+    expect(client.listPatients).toHaveBeenCalledWith({ updatedSince: FILE_MAX })
+    expect(kindsSucceededFrom(runUpdate)).toContain('patient')
+    const drain = runUpdate.mock.calls
+      .map((c) => c[1] as { errorsSummary?: { feed_drain?: { skipResidual?: boolean } } })
+      .find((patch) => patch.errorsSummary?.feed_drain != null)?.errorsSummary?.feed_drain
+    expect(drain).toEqual(expect.objectContaining({ drainUntilEmpty: true, skipResidual: false }))
+    expect(getIncrementalUpdatedThrough(persistedHarvestState(runUpdate), 'patient')).toBe(
+      FILE_MAX.toISOString(),
+    )
+    const runPatch = runUpdate.mock.calls
+      .map((c) => c[1] as { status?: string; errorsSummary?: unknown })
+      .find((patch) => patch.errorsSummary != null)
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 0,
+        status: runPatch?.status ?? 'failed',
+        errorsSummary: runPatch?.errorsSummary,
+      }),
+    ).toBe(true)
+  })
+
+  it('drain without splitGet still writes feed_drain skipResidual false and harvests residual', async () => {
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      {
+        patientCsvImportedAt: OPEN_GATE,
+        harvestState: {
+          incremental: {
+            patient: { updatedThrough: FILE_MAX.toISOString() },
+            visit: { updatedThrough: FILE_MAX.toISOString() },
+            line_item: { updatedThrough: FILE_MAX.toISOString() },
+          },
+          policyCatchUpAfterCsvGate: 'v1',
+        },
+      },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, drainUntilEmpty: true },
+    )
+
+    expect(vi.mocked(importPendingFeedFiles)).not.toHaveBeenCalled()
+    expect(client.listTags).toHaveBeenCalled()
+    expect(client.listPatients).toHaveBeenCalled()
+    const drain = runUpdate.mock.calls
+      .map((c) => c[1] as { errorsSummary?: { feed_drain?: { remaining?: number } } })
+      .find((patch) => patch.errorsSummary?.feed_drain != null)?.errorsSummary?.feed_drain
+    expect(drain).toEqual(
+      expect.objectContaining({
+        drainUntilEmpty: true,
+        remaining: 0,
+        budgetStopped: false,
+        skipResidual: false,
+        walkerElapsedMs: 0,
+      }),
+    )
+    const runPatch = runUpdate.mock.calls
+      .map((c) => c[1] as { status?: string; errorsSummary?: unknown })
+      .find((patch) => patch.errorsSummary != null)
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 0,
+        status: runPatch?.status ?? 'failed',
+        errorsSummary: runPatch?.errorsSummary,
+      }),
+    ).toBe(true)
+  })
+
+  it('ordinary tick still harvests residual after a 20-minute walker stop', async () => {
+    mockWalker.budgetStopped = true
+    mockWalker.elapsedMs = FEED_IMPORT_TICK_BUDGET_MS
+    mockImportAppliedRows.n = 1
+    mockImportMaxSourceUpdatedAt.value = FILE_MAX
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      { patientCsvImportedAt: null, harvestState: null },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, splitGet: {} },
+    )
+
+    expect(client.listPatients).toHaveBeenCalled()
+    expect(vi.mocked(importPendingFeedFiles)).toHaveBeenCalledWith(
+      expect.objectContaining({ budgetMs: FEED_IMPORT_TICK_BUDGET_MS }),
+    )
+  })
+
+  it('6a budget-stop skips residual and still runs metadata', async () => {
+    mockWalker.budgetStopped = true
+    mockWalker.remaining = 2
+    mockImportAppliedRows.n = 1
+    mockImportMaxSourceUpdatedAt.value = FILE_MAX
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      { patientCsvImportedAt: null, harvestState: null },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, splitGet: {}, drainUntilEmpty: true },
+    )
+
+    expect(client.listTags).toHaveBeenCalled()
+    expect(client.listPatients).not.toHaveBeenCalled()
+    expect(kindsSucceededFrom(runUpdate)).not.toContain('patient')
+  })
+
+  it('wait-only remaining after a short walker still harvests residual', async () => {
+    mockWalker.remaining = 1
+    mockWalker.elapsedMs = 2_000
+    mockImportAppliedRows.n = 1
+    mockImportMaxSourceUpdatedAt.value = FILE_MAX
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      { patientCsvImportedAt: null, harvestState: null },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, splitGet: {}, drainUntilEmpty: true },
+    )
+
+    expect(client.listPatients).toHaveBeenCalled()
+  })
+
+  it('empty remaining after a long walker skips residual', async () => {
+    mockWalker.remaining = 0
+    mockWalker.elapsedMs = FEED_IMPORT_TICK_BUDGET_MS + 1
+    mockImportAppliedRows.n = 1
+    mockImportMaxSourceUpdatedAt.value = FILE_MAX
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      { patientCsvImportedAt: null, harvestState: null },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, splitGet: {}, drainUntilEmpty: true },
+    )
+
+    expect(client.listTags).toHaveBeenCalled()
+    expect(client.listPatients).not.toHaveBeenCalled()
+  })
+
+  it('wait-only remaining after a long walker skips residual', async () => {
+    mockWalker.remaining = 1
+    mockWalker.elapsedMs = FEED_IMPORT_TICK_BUDGET_MS + 1
+    mockImportAppliedRows.n = 1
+    mockImportMaxSourceUpdatedAt.value = FILE_MAX
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      { patientCsvImportedAt: null, harvestState: null },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, splitGet: {}, drainUntilEmpty: true },
+    )
+
+    expect(client.listTags).toHaveBeenCalled()
+    expect(client.listPatients).not.toHaveBeenCalled()
+  })
+
+  it('persists FILE_MAX harvest_state before metadata; lost-lease does not lose it', async () => {
+    mockWalker.remaining = 1
+    mockWalker.elapsedMs = FEED_IMPORT_TICK_BUDGET_MS + 1
+    mockImportAppliedRows.n = 1
+    mockImportMaxSourceUpdatedAt.value = FILE_MAX
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await expect(
+      executeHarvest(
+        service,
+        { patientCsvImportedAt: null, harvestState: null },
+        'incremental',
+        client,
+        'all',
+        { importPendingFeedFiles: true, splitGet: {}, drainUntilEmpty: true },
+        'lost-lease',
+      ),
+    ).rejects.toBeInstanceOf(LostOrgIngestLeaseError)
+
+    const early = runUpdate.mock.calls
+      .map((c) => c[1] as { harvestState?: HarvestState; finishedAt?: Date })
+      .find((patch) => patch.harvestState != null && patch.finishedAt == null)
+    expect(getIncrementalUpdatedThrough(early?.harvestState, 'patient')).toBe(FILE_MAX.toISOString())
+    expect(client.listPatients).not.toHaveBeenCalled()
+  })
+
+  it('a later empty tick does not overwrite FILE_MAX with run.startedAt', async () => {
+    const runUpdate = vi.fn()
+    const client = spyClient()
+    const service = new CdrHarvestService({
+      dataSource: harvestDs(runUpdate),
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+
+    await executeHarvest(
+      service,
+      {
+        patientCsvImportedAt: OPEN_GATE,
+        harvestState: {
+          incremental: {
+            patient: { updatedThrough: FILE_MAX.toISOString() },
+            visit: { updatedThrough: FILE_MAX.toISOString() },
+            line_item: { updatedThrough: FILE_MAX.toISOString() },
+          },
+          policyCatchUpAfterCsvGate: 'v1',
+        },
+      },
+      'incremental',
+      client,
+      'all',
+      { importPendingFeedFiles: true, splitGet: {}, drainUntilEmpty: true },
+    )
+
+    expect(getIncrementalUpdatedThrough(persistedHarvestState(runUpdate), 'patient')).toBe(
+      FILE_MAX.toISOString(),
+    )
+    expect(client.listPatients).toHaveBeenCalledWith({ updatedSince: FILE_MAX })
   })
 })

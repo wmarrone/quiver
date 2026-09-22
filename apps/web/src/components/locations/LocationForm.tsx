@@ -259,6 +259,7 @@ export function LocationForm({
   const blockCreate = !isEdit && ownerAvail.noAttachableOwner
   const [staged, setStaged] = useState<StagedDocument[]>([])
   const [uploadingDocs, setUploadingDocs] = useState(false)
+  const [queuedVisitDates, setQueuedVisitDates] = useState(false)
 
   const form = useForm<LocationFormInput, unknown, LocationFormOutput>({
     resolver: zodResolver(locationFormSchema) as Resolver<
@@ -377,6 +378,7 @@ export function LocationForm({
         location != null ? fromLocation(location) : emptyDefaults(initialOwnerPracticeSlug ?? ''),
       )
       setStaged([])
+      setQueuedVisitDates(false)
     }
   }, [open, location, form, initialOwnerPracticeSlug])
 
@@ -483,11 +485,16 @@ export function LocationForm({
     }
     try {
       if (isEdit) {
-        await updateMut.mutateAsync({
+        const updated = await updateMut.mutateAsync({
           slug: location!.slug,
           body: bodyBase,
         })
         toast.success('Location updated.')
+        if (updated.backgroundWork != null) {
+          setQueuedVisitDates(true)
+        } else {
+          onOpenChange(false)
+        }
       } else {
         const ownerSlug = values.ownerPracticeSlug!.trim()
         const created = await createMut.mutateAsync({
@@ -511,8 +518,8 @@ export function LocationForm({
         } else {
           toast.success('Location created.')
         }
+        onOpenChange(false)
       }
-      onOpenChange(false)
     } catch {
       toast.error(isEdit ? 'Could not update location.' : 'Could not create location.')
     }
@@ -1178,6 +1185,11 @@ export function LocationForm({
             </>
             )}
           </FieldGroup>
+          {queuedVisitDates ? (
+            <p className="text-sm">
+              Visit dates for this location are queued and will update on the next background pass.
+            </p>
+          ) : null}
           <DialogFooter className="gap-2 sm:gap-0">
             <Button
               type="button"

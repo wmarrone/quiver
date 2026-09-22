@@ -13,7 +13,7 @@ const COMPLETE =
 /** Extra physical newlines inside a quoted cell — one record, not extra rows. */
 const QUOTED_EMBEDDED_NEWLINE =
   `${PATIENT_HEADER},note\n1333,9,2026-09-01 12:00:00,"line1\nline2"\n2001,10,2026-09-01 13:00:00,ok\n`
-const LINE_ITEM_CSV = 'practice_id,sale_item_id\n1333,91\n2001,92\n'
+const LINE_ITEM_CSV = 'practice_id,sale_item_id,item_amount\n1333,91,115.00\n2001,92,25.00\n'
 const HEARING_AID_CSV =
   'Product Id,Patient Id,Hearing Aid,Practice Id,Updated At\n1,2,yes,1333,2026-09-01 12:00:00\n3,4,yes,2001,2026-09-01 13:00:00\n'
 const MISSING_TRAILING_NEWLINE =

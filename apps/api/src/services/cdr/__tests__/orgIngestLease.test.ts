@@ -358,6 +358,66 @@ describe('acquireOrgIngestLease', () => {
     })
     expect(other).toEqual({ ok: true, tookOverStale: false })
   })
+
+  it('treats an attended lease as enough to defer background work on that org', async () => {
+    const { ds } = createLeaseDs({
+      leases: [
+        {
+          orgId: 1,
+          holder: 'api-9',
+          class: 'attended',
+          acquiredAt: now,
+          expiresAt: new Date('2026-08-31T00:00:00.000Z'),
+        },
+      ],
+      running: [],
+    })
+    const result = await acquireOrgIngestLease(ds, {
+      orgId: 1,
+      holder: 'work-queue',
+      class: 'background',
+      countTowardCap: false,
+      caps,
+      backgroundCap: 1,
+      now,
+    })
+    expect(result).toEqual({ ok: false, reason: 'already-running' })
+  })
+
+  it('caps background leases without counting them toward the Suno heavy cap', async () => {
+    const { ds } = createLeaseDs({
+      leases: [
+        {
+          orgId: 1,
+          holder: 'work-1',
+          class: 'background',
+          acquiredAt: now,
+          expiresAt: new Date('2026-08-31T00:00:00.000Z'),
+        },
+      ],
+      running: [],
+    })
+    const blocked = await acquireOrgIngestLease(ds, {
+      orgId: 2,
+      holder: 'work-2',
+      class: 'background',
+      countTowardCap: false,
+      caps,
+      backgroundCap: 1,
+      now,
+    })
+    expect(blocked).toEqual({ ok: false, reason: 'background-cap' })
+
+    const incremental = await acquireOrgIngestLease(ds, {
+      orgId: 3,
+      holder: 'tick-1',
+      class: 'incremental',
+      countTowardCap: true,
+      caps: { maxConcurrent: 1, maxConcurrentHeavy: 1 },
+      now,
+    })
+    expect(incremental).toEqual({ ok: true, tookOverStale: false })
+  })
 })
 
 describe('renewOrgIngestLease', () => {

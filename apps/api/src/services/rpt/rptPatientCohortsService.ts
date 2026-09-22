@@ -94,9 +94,22 @@ export class RptPatientCohortsService {
    * per org across its full data range (off-peak) so historical rows leave the
    * unattributed sentinel and pick up earliest-event locations.
    */
-  async recomputeOrgMonths(orgId: number, from: CalendarMonth, to: CalendarMonth): Promise<void> {
+  async recomputeOrgMonths(
+    orgId: number,
+    from: CalendarMonth,
+    to: CalendarMonth,
+    opts?: { throwIfLostLease?: () => void },
+  ): Promise<void> {
     const months = enumerateCalendarMonths(from, to)
-    await this.ensureOrgMonths(orgId, months)
+    const stop = opts?.throwIfLostLease
+    for (const { year, month } of months) {
+      if (stop != null) {
+        stop()
+        await materializeOrgMonth(this.dataSource, orgId, year, month, stop)
+      } else {
+        await materializeOrgMonth(this.dataSource, orgId, year, month)
+      }
+    }
   }
 
   async listOrgMonthStatus(

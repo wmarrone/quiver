@@ -1,5 +1,6 @@
 import type {
   CdrIngestionRunListResponse,
+  OrgEhrInboundFilesResponse,
   OrgEhrConnectionImportBillingCsvResponse,
   OrgEhrConnectionImportNoahKbXmlResponse,
   OrgEhrConnectionImportPaymentsCsvResponse,
@@ -52,6 +53,7 @@ export type OrgEhrConnectionsApi = {
     fileName?: string,
   ): Promise<OrgEhrConnectionImportNoahKbXmlResponse>
   listRuns(orgSlug: string, limit?: number): Promise<CdrIngestionRunListResponse>
+  listInboundFiles(orgSlug: string): Promise<OrgEhrInboundFilesResponse>
 }
 
 export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnectionsApi {
@@ -153,6 +155,9 @@ export function createOrgEhrConnectionsApi(client: ApiRequester): OrgEhrConnecti
       return client.request<CdrIngestionRunListResponse>('GET', `${base(orgSlug)}/runs`, {
         query: limit != null ? { limit } : undefined,
       })
+    },
+    listInboundFiles(orgSlug) {
+      return client.request<OrgEhrInboundFilesResponse>('GET', `${base(orgSlug)}/inbound-files`)
     },
   }
 }

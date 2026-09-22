@@ -102,6 +102,22 @@ describe('RptPatientCohortsService.recomputeOrgMonths', () => {
     expect(materializeOrgMonth).toHaveBeenNthCalledWith(1, expect.anything(), 42, 2025, 11)
     expect(materializeOrgMonth).toHaveBeenLastCalledWith(expect.anything(), 42, 2026, 2)
   })
+
+  it('stops before the next month when the lease is lost', async () => {
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+    const stop = vi.fn(() => {
+      if (stop.mock.calls.length > 1) throw new Error('lost')
+    })
+
+    await expect(
+      service.recomputeOrgMonths(42, { year: 2025, month: 11 }, { year: 2026, month: 2 }, {
+        throwIfLostLease: stop,
+      }),
+    ).rejects.toThrow('lost')
+
+    expect(materializeOrgMonth).toHaveBeenCalledTimes(1)
+    expect(materializeOrgMonth).toHaveBeenCalledWith(expect.anything(), 42, 2025, 11, stop)
+  })
 })
 
 describe('RptPatientCohortsService.listOrgMonthStatus', () => {

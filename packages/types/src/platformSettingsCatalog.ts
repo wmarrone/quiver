@@ -27,7 +27,7 @@ export type PlatformSettingDefinition = {
 
 /**
  * v1 keys. Defaults must stay in lockstep with `apps/api/src/config/env.ts`
- * (`getSunoApiBaseUrl`, `getSunoApiPageDelayMs`, `getSunoApiMaxRetries`,
+ * (`getSunoApiBaseUrl`, `getSunoAppBaseUrl`, `getSunoApiPageDelayMs`, `getSunoApiMaxRetries`,
  * `getSunoApiRateLimitMaxRetries`).
  */
 export const PLATFORM_SETTING_DEFINITIONS = [
@@ -41,6 +41,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     valueKind: 'string',
     defaultValue: 'https://prod.suno.tech',
     envVar: 'SUNO_API_BASE_URL',
+  },
+  {
+    key: 'suno.appBaseUrl',
+    group: 'suno',
+    field: 'appBaseUrl',
+    label: 'Suno app base URL',
+    helpText:
+      'Web app origin with no trailing slash. Used to build patient and appointment deep links.',
+    valueKind: 'string',
+    defaultValue: 'https://app.suno.tech',
+    envVar: 'SUNO_APP_BASE_URL',
   },
   {
     key: 'suno.pageDelayMs',
@@ -116,10 +127,22 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 6,
     envVar: 'SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS',
   },
+  {
+    key: 'workQueue.maxConcurrentHeavy',
+    group: 'workQueue',
+    field: 'maxConcurrentHeavy',
+    label: 'Background work heavy concurrency',
+    helpText:
+      'Max concurrent heavy background jobs (planner precompute and visit-date recompute). Does not change scheduled harvest caps. A busy practice waits for the next queue wake.',
+    valueKind: 'number',
+    defaultValue: 1,
+    envVar: 'WORK_QUEUE_MAX_CONCURRENT_HEAVY',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
   'suno.apiBaseUrl',
+  'suno.appBaseUrl',
   'suno.pageDelayMs',
   'suno.maxRetries',
   'suno.rateLimitMaxRetries',
@@ -127,6 +150,7 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.scheduledHarvestMaxConcurrent',
   'suno.scheduledHarvestMaxConcurrentHeavy',
   'suno.fileFeedMissingTypeGraceHours',
+  'workQueue.maxConcurrentHeavy',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

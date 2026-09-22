@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { projectCdrLineItemFromSunoSaleItemV1 } from '../../../../cdr/adapters/suno/sunoSaleItemProjections'
+import { projectCdrLineItemFromSunoFeedRow } from '../../sunoFeed/projectBillingFeed'
 import { coerceRecordStamp, mergeEqualTrust } from '../mergeEqualTrust'
 
 const T_OLD = new Date('2026-01-01T00:00:00.000Z')
@@ -270,6 +272,63 @@ describe('mergeEqualTrust', () => {
     if (result.outcome !== 'applied') return
     expect(result.patch.deactivatedAt).toBeUndefined()
     expect(result.patch.sharedFieldsSourceUpdatedAt).toBeUndefined()
+  })
+
+  it('CSV delivery date survives a later harvest that does not send delivered_at', () => {
+    const csvHeaders = [
+      'practice_id',
+      'sale_item_id',
+      'sale_id',
+      'item_amount',
+      'item_delivered_at',
+      'item_updated_at',
+      'item_discarded_at',
+    ]
+    const csv = projectCdrLineItemFromSunoFeedRow(csvHeaders, [
+      '1663',
+      '55',
+      '9',
+      '115.00',
+      '05/01/2026',
+      '2026-05-01T00:00:00+00:00',
+      '',
+    ])
+    expect('error' in csv).toBe(false)
+    if ('error' in csv) return
+    expect(csv.deliveredAt?.toISOString()).toBe('2026-05-01T00:00:00.000Z')
+
+    const first = mergeEqualTrust({
+      entity: 'line_item',
+      existing: null,
+      incoming: csv,
+      channel: 'csv',
+      incomingT: csv.ehrUpdatedAt ?? T_OLD,
+    })
+    expect(first.outcome).toBe('applied')
+    if (first.outcome !== 'applied') return
+    expect(first.patch.deliveredAt).toEqual(csv.deliveredAt)
+
+    const harvest = projectCdrLineItemFromSunoSaleItemV1({
+      id: 55,
+      description: 'Receiver',
+      updated_at: '2026-06-01T00:00:00.000Z',
+    })
+    expect(harvest).not.toHaveProperty('deliveredAt')
+
+    const second = mergeEqualTrust({
+      entity: 'line_item',
+      existing: {
+        ...first.patch,
+        deliveredAt: csv.deliveredAt,
+        sharedFieldsSourceUpdatedAt: csv.ehrUpdatedAt ?? T_OLD,
+      },
+      incoming: harvest,
+      channel: 'api',
+      incomingT: harvest.ehrUpdatedAt ?? T_NEW,
+    })
+    expect(second.outcome).toBe('applied')
+    if (second.outcome !== 'applied') return
+    expect(second.patch.deliveredAt).toBeUndefined()
   })
 
   it('feed does not inherit UI-report undelete when deactivatedAt is omitted', () => {

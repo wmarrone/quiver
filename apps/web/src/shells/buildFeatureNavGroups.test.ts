@@ -70,7 +70,9 @@ describe('buildFeatureNavGroups', () => {
     expect(titles).not.toContain('Clinical Data Review')
     expect(titles).not.toContain('Bullseye Viewer')
     expect(titles).not.toContain('Guest workflows')
+    expect(titles).not.toContain('Triage worklists')
     expect(groups.some((g) => g.label === 'Financial')).toBe(true)
+    expect(groups.some((g) => g.label === 'Operational')).toBe(false)
   })
 
   it('emits primary VCP links for calculator and planner grants', () => {
@@ -366,5 +368,57 @@ describe('buildFeatureNavGroups', () => {
     expect(titles).not.toContain('Vendors')
     expect(titles).not.toContain('External credentials')
     expect(titles).not.toContain('Practice profile')
+  })
+
+  it('shows Triage worklists for a practice provider with dashboard + PHI and no facilities', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme', canAccessPhi: true }),
+      features: { features: ['financial.dashboard.practice'] },
+    })
+    expect(groups.map((g) => g.label)).toEqual(['Operational', 'Financial'])
+    const operational = groups.find((g) => g.label === 'Operational')
+    expect(operational?.items.map((i) => i.title)).toEqual(['Triage worklists'])
+    expect(operational?.items[0]?.url).toBe('/operational/triage-worklists')
+  })
+
+  it('hides Triage worklists when canAccessPhi is false', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme', canAccessPhi: false }),
+      features: { features: ['financial.dashboard.practice'] },
+    })
+    const titles = groups.flatMap((g) => g.items.map((i) => i.title))
+    expect(titles).not.toContain('Triage worklists')
+    expect(groups.some((g) => g.label === 'Operational')).toBe(false)
+  })
+
+  it('hides Triage worklists when the shell-matching dashboard feature is not visible', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ orgType: 2, homeOrgType: 2, orgSlug: 'acme', canAccessPhi: true }),
+      features: { features: ['financial.dashboard.portfolio'] },
+    })
+    const titles = groups.flatMap((g) => g.items.map((i) => i.title))
+    expect(titles).not.toContain('Triage worklists')
+    expect(groups.some((g) => g.label === 'Operational')).toBe(false)
+  })
+
+  it('appends Triage worklists after IWMS items when facilities and dashboard are visible', () => {
+    const groups = buildFeatureNavGroups({
+      shell: 'portfolio',
+      principal: principal({ orgType: 1, homeOrgType: 1, canAccessPhi: true }),
+      features: {
+        features: ['operational.facilities.manage', 'financial.dashboard.portfolio'],
+      },
+    })
+    const operational = groups.find((g) => g.label === 'Operational')
+    expect(operational?.items.map((i) => i.title)).toEqual([
+      'Practices',
+      'Locations',
+      'Operating units',
+      'Location tags',
+      'Triage worklists',
+    ])
   })
 })

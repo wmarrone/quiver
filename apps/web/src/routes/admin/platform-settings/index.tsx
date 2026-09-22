@@ -38,7 +38,7 @@ import {
 } from '@quiver/core-ui/components/ui/field'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Controller, useForm, type Resolver } from 'react-hook-form'
+import { Controller, useForm, type FieldPath, type Resolver } from 'react-hook-form'
 import { toast } from 'sonner'
 import type { z } from 'zod'
 
@@ -52,6 +52,11 @@ const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }
     title: 'Suno integration',
     description:
       'Partner API client used by CDR harvest and Test connection. An in-flight harvest finishes on the values it started with.',
+  },
+  workQueue: {
+    title: 'Background work',
+    description:
+      'Heavy jobs on the background work queue. This cap does not change scheduled harvest concurrency.',
   },
 }
 
@@ -80,6 +85,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
   return {
     suno: {
       apiBaseUrl: data.suno.apiBaseUrl,
+      appBaseUrl: data.suno.appBaseUrl,
       pageDelayMs: data.suno.pageDelayMs,
       maxRetries: data.suno.maxRetries,
       rateLimitMaxRetries: data.suno.rateLimitMaxRetries,
@@ -87,6 +93,9 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       scheduledHarvestMaxConcurrent: data.suno.scheduledHarvestMaxConcurrent,
       scheduledHarvestMaxConcurrentHeavy: data.suno.scheduledHarvestMaxConcurrentHeavy,
       fileFeedMissingTypeGraceHours: data.suno.fileFeedMissingTypeGraceHours,
+    },
+    workQueue: {
+      maxConcurrentHeavy: data.workQueue.maxConcurrentHeavy,
     },
   }
 }
@@ -117,6 +126,7 @@ export default function AdminPlatformSettingsRoute() {
     defaultValues: {
       suno: {
         apiBaseUrl: String(platformSettingCatalogDefault('suno.apiBaseUrl')),
+        appBaseUrl: String(platformSettingCatalogDefault('suno.appBaseUrl')),
         pageDelayMs: Number(platformSettingCatalogDefault('suno.pageDelayMs')),
         maxRetries: Number(platformSettingCatalogDefault('suno.maxRetries')),
         rateLimitMaxRetries: Number(platformSettingCatalogDefault('suno.rateLimitMaxRetries')),
@@ -132,6 +142,9 @@ export default function AdminPlatformSettingsRoute() {
         fileFeedMissingTypeGraceHours: Number(
           platformSettingCatalogDefault('suno.fileFeedMissingTypeGraceHours'),
         ),
+      },
+      workQueue: {
+        maxConcurrentHeavy: Number(platformSettingCatalogDefault('workQueue.maxConcurrentHeavy')),
       },
     },
   })
@@ -215,15 +228,7 @@ export default function AdminPlatformSettingsRoute() {
                       const source = sources != null ? sourceForField(sources, key) : 'default'
                       const envOverridden = source === 'env'
                       const catalog = PLATFORM_SETTING_BY_KEY.get(key)!
-                      const fieldName = `suno.${def.field}` as
-                        | 'suno.apiBaseUrl'
-                        | 'suno.pageDelayMs'
-                        | 'suno.maxRetries'
-                        | 'suno.rateLimitMaxRetries'
-                        | 'suno.autoSyncIntervalMinutes'
-                        | 'suno.scheduledHarvestMaxConcurrent'
-                        | 'suno.scheduledHarvestMaxConcurrentHeavy'
-                        | 'suno.fileFeedMissingTypeGraceHours'
+                      const fieldName = `${def.group}.${def.field}` as FieldPath<FormInput>
                       const wide = catalog.field === 'apiBaseUrl'
 
                       return (

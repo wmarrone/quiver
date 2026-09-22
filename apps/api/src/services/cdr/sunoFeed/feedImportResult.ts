@@ -3,6 +3,7 @@ export type FeedFilePassResult = {
   applied: number
   deferred: number
   rowErrors: number
+  unattached: number
   skipped: number
   lastProcessedRow: number | null
   headerError: string | null
@@ -12,6 +13,7 @@ export type FeedPassCounters = {
   applied: number
   deferred: number
   rowErrors: number
+  unattached: number
   skipped: number
   lastProcessedRow: number | null
 }
@@ -22,6 +24,7 @@ export function emptyFeedFilePassResult(): FeedFilePassResult {
     applied: 0,
     deferred: 0,
     rowErrors: 0,
+    unattached: 0,
     skipped: 0,
     lastProcessedRow: null,
     headerError: null,
@@ -34,19 +37,29 @@ export function seedFeedPassCounters(file: {
   appliedRowCount?: number | null
   deferredRowCount?: number | null
   rowErrorCount?: number | null
+  unattachedRowCount?: number | null
 }): FeedPassCounters {
   if (file.importCursorRow == null) {
-    return { applied: 0, deferred: 0, rowErrors: 0, skipped: 0, lastProcessedRow: null }
+    return {
+      applied: 0,
+      deferred: 0,
+      rowErrors: 0,
+      unattached: 0,
+      skipped: 0,
+      lastProcessedRow: null,
+    }
   }
   const applied = file.appliedRowCount ?? 0
   const deferred = file.deferredRowCount ?? 0
   const rowErrors = file.rowErrorCount ?? 0
+  const unattached = file.unattachedRowCount ?? 0
   const prefixRows = file.importCursorRow + 1
   return {
     applied,
     deferred,
     rowErrors,
-    skipped: Math.max(0, prefixRows - applied - deferred - rowErrors),
+    unattached,
+    skipped: Math.max(0, prefixRows - applied - deferred - rowErrors - unattached),
     lastProcessedRow: file.importCursorRow,
   }
 }
@@ -64,6 +77,7 @@ export function toFeedFilePassResult(
     applied: counters.applied,
     deferred: counters.deferred,
     rowErrors: counters.rowErrors,
+    unattached: counters.unattached,
     skipped: counters.skipped,
     lastProcessedRow: counters.lastProcessedRow,
     headerError: extra.headerError,
@@ -97,7 +111,15 @@ export function eofImportPersist(opts: {
 export function shouldAgeBillingWindowFromNightKey(opts: {
   billingIdsRemappedAt: Date | null | undefined
   importStatus: string | null | undefined
+  reprocessRequestedAt?: Date | null
+  importedAt?: Date | null
 }): boolean {
+  if (
+    opts.reprocessRequestedAt != null &&
+    (opts.importedAt == null || opts.importedAt.getTime() <= opts.reprocessRequestedAt.getTime())
+  ) {
+    return false
+  }
   return opts.billingIdsRemappedAt != null && opts.importStatus != null
 }
 
@@ -125,7 +147,19 @@ export function feedThreeCountOk(opts: {
   applied: number
   deferred: number
   rowErrors: number
+  unattached: number
   skipped: number
 }): boolean {
-  return opts.rowCount === opts.applied + opts.deferred + opts.rowErrors + opts.skipped
+  return (
+    opts.rowCount ===
+    opts.applied + opts.deferred + opts.rowErrors + opts.unattached + opts.skipped
+  )
+}
+
+/** EOF leftovers: walked, cursor cleared, still importing. Not drain work. */
+export function isHeldFeedImport(file: {
+  importStatus?: string | null
+  importCursorRow?: number | null
+}): boolean {
+  return file.importStatus === 'importing' && file.importCursorRow == null
 }

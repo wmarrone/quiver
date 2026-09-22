@@ -371,6 +371,75 @@ describe('applyHearingAidFeedRow', () => {
     expect(saved).toHaveLength(0)
   })
 
+  it('leaves invoice/line FKs null when a surviving hearing_aid_feed capture hash-skips', async () => {
+    const device = {
+      id: 9,
+      orgId: 1,
+      ehrSystem: 1,
+      ehrId: '452560',
+      patientId: 77,
+      invoiceId: null,
+      lineItemId: null,
+    }
+    const { manager, saved } = deviceManager({ device, captureWasNew: false })
+    const incoming = projectHearingAidFeedRow(
+      HA_HEADERS,
+      fields({ 'Has Sale': 'true', 'Sale Id': '9001', 'Sale Item Id': '555' }),
+    )
+    expect(isHearingAidProjectError(incoming)).toBe(false)
+    if (isHearingAidProjectError(incoming)) return
+    const result = await applyHearingAidFeedRow({
+      manager,
+      orgId: 1,
+      ehrSystem: 1,
+      runId: '1',
+      patientId: 77,
+      invoiceId: 'new-inv',
+      lineItemId: 'new-line',
+      hash: { hex: 'same', hashVersion: 1 },
+      rawPayload: {},
+      incoming,
+    })
+    expect(result.applied).toBe(false)
+    expect(saved).toHaveLength(0)
+    expect(device.lineItemId).toBeNull()
+    expect(device.invoiceId).toBeNull()
+  })
+
+  it('relinks invoice/line FKs after the hearing_aid_feed capture is deleted', async () => {
+    const device = {
+      id: 9,
+      orgId: 1,
+      ehrSystem: 1,
+      ehrId: '452560',
+      patientId: 77,
+      invoiceId: null,
+      lineItemId: null,
+    }
+    const { manager, saved } = deviceManager({ device, captureWasNew: true })
+    const incoming = projectHearingAidFeedRow(
+      HA_HEADERS,
+      fields({ 'Has Sale': 'true', 'Sale Id': '9001', 'Sale Item Id': '555' }),
+    )
+    expect(isHearingAidProjectError(incoming)).toBe(false)
+    if (isHearingAidProjectError(incoming)) return
+    const result = await applyHearingAidFeedRow({
+      manager,
+      orgId: 1,
+      ehrSystem: 1,
+      runId: '1',
+      patientId: 77,
+      invoiceId: 'new-inv',
+      lineItemId: 'new-line',
+      hash: { hex: 'same', hashVersion: 1 },
+      rawPayload: {},
+      incoming,
+    })
+    expect(result.applied).toBe(true)
+    expect(saved[0]?.invoiceId).toBe('new-inv')
+    expect(saved[0]?.lineItemId).toBe('new-line')
+  })
+
   it('does not attach a cross-org Sale Id', async () => {
     const { manager } = deviceManager({
       invoice: { id: 'other-inv', orgId: 99, ehrId: '9001' },

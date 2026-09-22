@@ -13,7 +13,13 @@ import {
   rewriteOrMergePayment,
 } from '../remapBillingIds'
 import { isChicagoVcpHour } from '../chicagoVcpHour'
-import { billingTransactionSignedCents } from '../../billingTransactionSignedCents'
+import {
+  billingInboundCents,
+  billingInboundCentsSql,
+  billingRefundOutflowCents,
+  billingRefundOutflowCentsSql,
+  billingTransactionSignedCents,
+} from '../../billingTransactionSignedCents'
 import type { SunoSplitGetStore } from '../../sunoSplit/sunoSplitPorts'
 
 describe('tight residual and payment join', () => {
@@ -92,6 +98,29 @@ describe('billingTransactionSignedCents', () => {
     expect(billingTransactionSignedCents('refund', 40)).toBe(-40)
     expect(billingTransactionSignedCents('refund', -40)).toBe(-40)
     expect(() => billingTransactionSignedCents('unknown', 1)).toThrow(/unknown type/)
+  })
+
+  it('inbound CASE keeps payments and zeros refunds and unknown types', () => {
+    expect(billingInboundCents('payment', 50)).toBe(50)
+    expect(billingInboundCents('credit_payment', 25)).toBe(25)
+    expect(billingInboundCents('refund', 40)).toBe(0)
+    expect(billingInboundCents('unknown', 1)).toBe(0)
+    expect(billingInboundCentsSql('payment')).toContain("IN ('payment', 'credit_payment')")
+    expect(billingInboundCentsSql('payment')).toMatch(/ELSE 0/)
+    expect(billingInboundCentsSql('payment')).not.toContain('refund')
+  })
+
+  it('refund outflow ABS matches signed refund magnitude and zeros inbound', () => {
+    expect(billingRefundOutflowCents('refund', 40)).toBe(40)
+    expect(billingRefundOutflowCents('refund', -40)).toBe(40)
+    expect(billingRefundOutflowCents('refund', 40)).toBe(
+      Math.abs(billingTransactionSignedCents('refund', 40)),
+    )
+    expect(billingRefundOutflowCents('payment', 50)).toBe(0)
+    expect(billingRefundOutflowCents('unknown', 1)).toBe(0)
+    expect(billingRefundOutflowCentsSql('payment')).toContain("= 'refund'")
+    expect(billingRefundOutflowCentsSql('payment')).toContain('ABS(')
+    expect(billingRefundOutflowCentsSql('payment')).toMatch(/ELSE 0/)
   })
 })
 
@@ -439,8 +468,8 @@ describe('remapBillingIdsForOrg stamp rules', () => {
       expect(key).toBe('cdr/suno/split/1663/line_item/a.csv')
       expect(claimedPracticeId).toBe('1663')
       return {
-        body: Readable.from('practice_id,sale_id,sale_item_id\n4204,9,9\n'),
-        contentLength: 40,
+        body: Readable.from('practice_id,sale_id,sale_item_id,item_amount\n4204,9,9,115.00\n'),
+        contentLength: 60,
       }
     })
     const splitGet: SunoSplitGetStore = { getObjectStreamByKey }
@@ -513,8 +542,8 @@ describe('remapBillingIdsForOrg stamp rules', () => {
       expect(key).toMatch(/^cdr\/suno\/archive\//)
       expect(key).not.toMatch(/partners\/suno\/inbound/)
       return {
-        body: Readable.from('practice_id,sale_id,sale_item_id\n4204,9,9\n'),
-        contentLength: 40,
+        body: Readable.from('practice_id,sale_id,sale_item_id,item_amount\n4204,9,9,115.00\n'),
+        contentLength: 60,
       }
     })
     const update = vi.fn()

@@ -62,9 +62,20 @@ export class CdrInboundFile {
   @Column({ type: 'int', unsigned: true, nullable: true, name: 'row_error_count' })
   rowErrorCount!: number | null
 
+  /** Appointment rows with no patient id — not a row error. Splitter leaves null. */
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'unattached_row_count' })
+  unattachedRowCount!: number | null
+
   /** Last fully processed data row (0-based). Resume on the next tick. */
   @Column({ type: 'int', unsigned: true, nullable: true, name: 'import_cursor_row' })
   importCursorRow!: number | null
+
+  /**
+   * Set by the pre-launch billing reprocess job. While set, night-key aging
+   * must not mark the file `gap`. Cleared when the file reaches `consumed`.
+   */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'reprocess_requested_at' })
+  reprocessRequestedAt!: Date | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

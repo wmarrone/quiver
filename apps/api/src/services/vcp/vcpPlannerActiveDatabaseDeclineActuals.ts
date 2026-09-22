@@ -9,6 +9,7 @@ import {
 import {
   activeDatabaseLookbackRange,
   eachMonthInWindow,
+  isoDateUtc,
   utcMonthPeriodDates,
   type TrailingMonthWindow,
   type UtcMonth,
@@ -75,8 +76,9 @@ function buildTransitionsUnionSql(months: readonly UtcMonth[]): {
     const priorRange = activeDatabaseLookbackRange(prior.year, prior.month)
     const currentRange = activeDatabaseLookbackRange(year, month)
     parts.push(
-      'SELECT ? AS year, ? AS month, ? AS prior_lookback_start, ? AS prior_lookback_end_exclusive, ' +
-        '? AS current_lookback_start, ? AS current_lookback_end_exclusive',
+      'SELECT ? AS year, ? AS month, CAST(? AS DATE) AS prior_lookback_start, ' +
+        'CAST(? AS DATE) AS prior_lookback_end_exclusive, ' +
+        'CAST(? AS DATE) AS current_lookback_start, CAST(? AS DATE) AS current_lookback_end_exclusive',
     )
     binds.push(
       year,
@@ -141,9 +143,9 @@ export async function queryDeclineLocationMonthSeries(
         ON visit.org_id IN (?)
         AND visit.deactivated_at IS NULL
         AND visit.status IN (${ACTIVE_DATABASE_VISIT_STATUSES.map((s) => `'${s}'`).join(', ')})
-        AND visit.visit_anchor_at IS NOT NULL
-        AND visit.visit_anchor_at >= t.prior_lookback_start
-        AND visit.visit_anchor_at < t.prior_lookback_end_exclusive
+        AND visit.visit_anchor_date IS NOT NULL
+        AND visit.visit_anchor_date >= t.prior_lookback_start
+        AND visit.visit_anchor_date < t.prior_lookback_end_exclusive
     ),
     prior_active AS (
       SELECT year, month, patient_id, location_id
@@ -163,9 +165,9 @@ export async function queryDeclineLocationMonthSeries(
         AND current_visit.patient_id = pa.patient_id
         AND current_visit.deactivated_at IS NULL
         AND current_visit.status IN (?)
-        AND current_visit.visit_anchor_at IS NOT NULL
-        AND current_visit.visit_anchor_at >= t.current_lookback_start
-        AND current_visit.visit_anchor_at < t.current_lookback_end_exclusive
+        AND current_visit.visit_anchor_date IS NOT NULL
+        AND current_visit.visit_anchor_date >= t.current_lookback_start
+        AND current_visit.visit_anchor_date < t.current_lookback_end_exclusive
     )
       ${locationFilter}
     GROUP BY pa.year, pa.month, pa.location_id
@@ -180,10 +182,14 @@ export async function queryDeclineLocationMonthSeries(
   const priorMonths = months.map(({ year, month }) => priorUtcMonth(year, month))
   const firstPrior = priorMonths[0]!
   const lastPrior = priorMonths[priorMonths.length - 1]!
+  const priorStart = new Date(Date.UTC(firstPrior.year, firstPrior.month, 1, 0, 0, 0, 0))
+  const priorEndExclusive = new Date(Date.UTC(lastPrior.year, lastPrior.month + 1, 1, 0, 0, 0, 0))
   const priorWindow: TrailingMonthWindow = {
-    startInclusive: new Date(Date.UTC(firstPrior.year, firstPrior.month, 1, 0, 0, 0, 0)),
+    startInclusive: priorStart,
     endInclusive: new Date(Date.UTC(lastPrior.year, lastPrior.month + 1, 0, 23, 59, 59, 999)),
-    endExclusive: new Date(Date.UTC(lastPrior.year, lastPrior.month + 1, 1, 0, 0, 0, 0)),
+    endExclusive: priorEndExclusive,
+    startDateInclusive: isoDateUtc(priorStart),
+    endDateExclusive: isoDateUtc(priorEndExclusive),
     periodStart: '',
     periodEnd: '',
   }

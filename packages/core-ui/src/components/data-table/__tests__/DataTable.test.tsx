@@ -185,6 +185,27 @@ describe('DataTable', () => {
     expect(onPaginationChange).toHaveBeenCalled()
   })
 
+  it('labels a page-size option All when pageSizeLabels is set', () => {
+    render(
+      <DataTable
+        data={[{ id: '1', name: 'Alpha Clinic', city: 'Austin' }]}
+        columns={columns}
+        getRowId={(r) => r.id}
+        accessibleName="Clinics"
+        enableColumnVisibility={false}
+        showSearch={false}
+        manualPagination
+        pageCount={1}
+        rowCount={51}
+        pagination={{ pageIndex: 0, pageSize: -1 }}
+        pageSizeOptions={[25, 50, -1]}
+        pageSizeLabels={{ [-1]: 'All' }}
+      />,
+    )
+
+    expect(screen.getByLabelText('Rows per page')).toHaveTextContent('All')
+  })
+
   it('server mode: arriving page data does not reset the parent to page 1', () => {
     const onPaginationChange = vi.fn()
     const { rerender } = render(

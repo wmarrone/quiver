@@ -88,7 +88,7 @@ describe('queryVcpPlannerUsedProviderHoursActuals', () => {
     expect(sql).toContain('MONTH(')
     expect(sql).toContain('provider_ehr_user_id IS NOT NULL')
     expect(sql).toContain('scheduled_at')
-    expect(params).toEqual([[10], window.startInclusive, window.endExclusive])
+    expect(params).toEqual([[10], window.startDateInclusive, window.endDateExclusive])
   })
 
   it('returns null when no qualifying visit minutes', async () => {

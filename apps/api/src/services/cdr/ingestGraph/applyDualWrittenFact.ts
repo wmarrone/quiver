@@ -14,8 +14,15 @@ export async function applyDualWrittenFact<T extends ObjectLiteral>(opts: {
   captureId: string
   channel: MergeChannel
   onMissingT?: MissingTPolicy
+  /**
+   * App-derived columns applied after the channel merge, on both insert and
+   * update. Not called when the merge skips the row.
+   */
+  derive?: (row: T) => Partial<T> | Promise<Partial<T>>
 }): Promise<{ isNew: boolean; id: string | number | null }> {
-  const incomingT = coerceRecordStamp((opts.incoming as { ehrUpdatedAt?: Date | null }).ehrUpdatedAt)
+  const incomingT = coerceRecordStamp(
+    (opts.incoming as { ehrUpdatedAt?: Date | null }).ehrUpdatedAt,
+  )
   const merged = mergeEqualTrust({
     entity: opts.dual,
     existing: opts.existing as Record<string, unknown> | null,
@@ -36,6 +43,9 @@ export async function applyDualWrittenFact<T extends ObjectLiteral>(opts: {
       ehrSystem: opts.ehrSystem,
       sourceCaptureId: opts.captureId,
     })
+    if (opts.derive != null) {
+      Object.assign(opts.existing, await opts.derive(opts.existing))
+    }
     const saved = await repo.save(opts.existing)
     const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
     return { isNew: false, id: row.id }
@@ -46,7 +56,10 @@ export async function applyDualWrittenFact<T extends ObjectLiteral>(opts: {
     ehrSystem: opts.ehrSystem,
     ehrId: opts.incoming.ehrId,
     sourceCaptureId: opts.captureId,
-  } as never)
+  } as never) as unknown as T
+  if (opts.derive != null) {
+    Object.assign(created, await opts.derive(created))
+  }
   const saved = await repo.save(created)
   const row = (Array.isArray(saved) ? saved[0]! : saved) as unknown as { id: string | number }
   return { isNew: true, id: row.id }

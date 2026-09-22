@@ -35,10 +35,18 @@ import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
+import {
+  createFinancialDashboardApi,
+  type FinancialDashboardApi,
+} from './financialDashboard.js'
 import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
+import {
+  createOperatorBackgroundWorkApi,
+  type OperatorBackgroundWorkApi,
+} from './operatorBackgroundWork.js'
 import {
   createOperationalImportApi,
   type OperationalImportApi,
@@ -183,11 +191,13 @@ export class ApiClient implements ApiRequester {
   readonly bullseye: BullseyeApi
   readonly arrowSpeechIndex: ArrowSpeechIndexApi
   readonly vcp: VcpApi
+  readonly financialDashboard: FinancialDashboardApi
   readonly archimedes: ArchimedesApi
   readonly rpt: RptApi
   readonly workflows: WorkflowsApi
   readonly questionnaires: QuestionnairesApi
   readonly operatorDocs: OperatorDocsApi
+  readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
 
   constructor(config: ApiClientConfig) {
@@ -222,11 +232,13 @@ export class ApiClient implements ApiRequester {
     this.bullseye = createBullseyeApi(this)
     this.arrowSpeechIndex = createArrowSpeechIndexApi(this)
     this.vcp = createVcpApi(this)
+    this.financialDashboard = createFinancialDashboardApi(this)
     this.archimedes = createArchimedesApi(this)
     this.rpt = createRptApi(this)
     this.workflows = createWorkflowsApi(this)
     this.questionnaires = createQuestionnairesApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
+    this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)
   }
 

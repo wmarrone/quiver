@@ -4,7 +4,7 @@ import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributed
 import {
   HEARING_TEST_VISIT_STATUSES,
   SCHEDULED_HEARING_TEST_VISIT_STATUSES,
-  VISIT_ANCHOR_SQL,
+  VISIT_ANCHOR_DATE_SQL,
 } from './vcpHearingTestEvents'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
 
@@ -91,9 +91,9 @@ export async function queryTestAppointmentOutcomeCountsByLocation(
     WHERE visit.org_id IN (?)
       AND visit.deactivated_at IS NULL
       AND visit.status IN (?)
-      AND ${VISIT_ANCHOR_SQL} IS NOT NULL
-      AND ${VISIT_ANCHOR_SQL} >= ?
-      AND ${VISIT_ANCHOR_SQL} < ?
+      AND ${VISIT_ANCHOR_DATE_SQL} IS NOT NULL
+      AND ${VISIT_ANCHOR_DATE_SQL} >= ?
+      AND ${VISIT_ANCHOR_DATE_SQL} < ?
     GROUP BY ${attributedLocationSql('visit.location_id')}
     `,
     [
@@ -101,8 +101,8 @@ export async function queryTestAppointmentOutcomeCountsByLocation(
       hearingTestKeys,
       params.orgIds,
       scheduledStatuses,
-      params.window.startInclusive,
-      params.window.endExclusive,
+      params.window.startDateInclusive,
+      params.window.endDateExclusive,
     ],
   )
 

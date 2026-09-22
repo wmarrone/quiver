@@ -2,7 +2,7 @@
 
 Operator runbook for per-practice Suno API credentials, on-demand sync, and reviewing synced patients.
 
-> Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Patient, appointment, and billing practice files **apply on the scheduled harvest tick**. Dual-written kinds timestamp-merge. Live buttons: **Hydrate metadata**, **Import pending files now**, **Refresh API data**, and **Break-glass full harvest**. **Bring current** is gone. Day 0 is configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
+> Nightly Suno CSVs are **split** into per-practice files and logged at platform **Suno inbound** (`/admin/suno-inbound`). Patient, appointment, and billing practice files **apply on the scheduled harvest tick**. Dual-written kinds timestamp-merge. Live buttons: **Hydrate metadata**, **Import pending files now** (File pipeline and EHR connection), **Refresh API data**, and **Break-glass full harvest**. **Bring current** is gone. Practice file history is **File pipeline**. Day 0 is configure → test → hydrate → enable the tick immediately. See [Suno file feed — architecture](./suno-file-feed-architecture.md).
 
 ## Prerequisites
 
@@ -84,17 +84,24 @@ The lists default to **active** rows. Harvest still stores inactive rows so hist
 
 **Refresh API data** starts an **incremental** background harvest and returns immediately; the **Recent sync runs** table polls every 2 seconds while a run is `running`. It is watermarked API residual (minutes). It does **not** import practice files. While the patient CSV gate is closed the button is disabled and the API returns 422. **Break-glass full harvest** is recovery: it re-pulls list data without `updated_at__gte` and, on success, **advances succeeded kinds' watermarks** to the run start time. Use it only when you mean recovery for the named practice. The unwatermarked sale-item service-date sweep is this path after the gate is open, not a refresh.
 
-A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on the **Practice file pipeline** card:
+A run status of **`partial`** means some **API kinds** failed after writes. File consume vs defer vs row error lives on **File pipeline** (`/admin/orgs/{slug}/file-pipeline`). The page is one table (not Upcoming / Imported night cards). UI **phase** is `not started` / `in progress` / **Held** / consumed / gap — not a file state named `error`. Default filter is open rows (not started, in progress, held).
 
+- **Held** — walked to EOF; leftovers or an older same-kind night is still open. Cursor is null. Not mid-file work.
+- **Already imported** — hash no-ops from a re-walk. After a leftover retry this is most of the file; **Applied** is this pass only — do not read `0` applied as “nothing landed.”
+- **No patient** — appointment rows with a blank or non-numeric `patient_id`. Valid vendor data we do not attach. Not a row error. Does not hold consume.
 - `wait: parent_not_consumed` — the same-night parent file is still pending. Not “this file has deferred rows.”
+- `wait: older_window_pending` — an older same-kind night is still importing, so this night cannot consume.
 - `wait: patient_gate_closed` — the patient CSV gate is closed, so tonight’s hearing-aid file is not applied yet.
 - `wait: billing_remap_pending` — billing identity remap is still running, so the hearing-aid file is not applied yet.
-- `deferredRowCount` — rows inside this file left behind a hard edge; the file may stay `importing`.
-- `rowErrorCount` — row fate, not a file state named `error`.
+- `wait: drop_not_ok` — the parent drop is not `ok`; this slice is not an import candidate. Repair the drop on Suno inbound.
+- `deferredRowCount` — rows inside this file left behind a hard edge (patient exists in Suno, not in `cdr_patient` yet); the file may stay held.
+- `rowErrorCount` — broken rows only (missing id, foreign practice, bad discarded-at). Not “no patient.”
+
+Existing nights that stored blank appointment `patient_id` as deferred reclassify on the next ordinary harvest — no manual SQL. After that pass they consume and Import pending can clear.
 
 Hearing-aid unique columns (sale link, in-use, active, discarded) apply from the nightly `hearing_aid` file once the gate is open and remap is not in flight. Serial, model, and ear still come from **Refresh API data** (`/v1/devices/`). The Clinical Review **Devices** card shows those columns; invoice navigation reuses the existing invoice detail page. A consumed hearing-aid file is not “Phase 5b not applied.”
 
-Empty pipeline files with no `pipeline.error` means waiting on tonight’s drop. If `pipeline.error` is set, the inbound read failed — do not treat that as an empty night.
+Empty File pipeline (Suno-bound org, no files) means waiting on tonight’s drop. Unbound orgs and practices bound to another EHR (CounselEAR, Blueprint, Sycle) have distinct empty states — this page is the Suno nightly feed only. If the inbound-files GET returns `error`, the inbound read failed — do not treat that as an empty night. A connection GET failure does not invent a closed gate; wait reasons on the rows still come from the server. EHR connection still shows last-file-per-kind counts and links here. **Import pending files now** is on File pipeline and on EHR connection.
 
 `POST /api/orgs/:slug/ehr-connection/sync` body: `{ "mode": "incremental" }` (default) or `{ "mode": "full" }`.
 
@@ -145,6 +152,8 @@ Use **Sync appointments from date** when you need to pull visit history for a sp
 3. Click **Start sync**.
 
 The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path updates `harvest_state.appointments` backfill cursors only — it does **not** replace incremental visit watermarks used by **Refresh API data**.
+
+After visits are in, open **Provider hours → Suggest from appointments** to confirm who is a provider (Suno does not send that flag), seed location office hours / opened-on / full-time vs part-time, guess appointment-type maps, and create starting provider × location weekly hours. Nightly `appointment.csv` alone is not enough for provider identity — that field is API-owned. Apply writes only what you confirm; it does not overwrite existing hours or maps unless you choose Replace.
 
 ### Sync all clinical measures
 
@@ -222,11 +231,12 @@ Opted-in practices receive unattended incremental harvest without an operator cl
 
 **Import pending files now**
 
-1. Auto-sync must be enabled, unpaused, and last Test connection successful. The panel rejects the queue otherwise (400, not the Refresh 422).
-2. On the org **EHR connection** panel, click **Import pending files now** and confirm. This sets `pending_file_import_at` and makes the org **due immediately** each harvest wake. The flag does not import until that wake (up to ~30 minutes).
-3. Each tick runs `mode: incremental` with file apply. The flag clears when `listFeedImportCandidates` is empty after a harvest that actually ran (honor-once if nothing was pending). Remaining dispatch candidates retain, including billing held while remap is null. Skip / lost-lease retain. The flag does not clear `pending_full_resync_at` by itself.
-4. **Cancel file import queue** if you are not waiting on a file. Cancel stops the due-now loop.
-5. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
+1. Auto-sync must be enabled, unpaused, and last Test connection successful. The panel rejects the queue otherwise (400, not the Refresh 422). Enabling scheduled sync is not enough — first-night files stay on the ordinary 20-minute walker until this is clicked.
+2. On the org **EHR connection** panel, click **Import pending files now** and confirm. This sets `pending_file_import_at` and makes the org **due immediately** each harvest wake. The next wake (up to ~30 minutes) starts a CSV-first drain that can run hours. Cancel restores the **next** wake; it does not abort an in-flight drain.
+3. A drain tick applies practice files first under the drain budget, persists dual-write watermarks as soon as the patient gate opens, then runs metadata. Residual API (patient / visit / policy / device / sale-item) runs unless `skipResidual` (`budgetStopped` or the walker ran longer than 20 minutes). The flag clears only when remaining **drain** candidates are empty **and** `errors_summary.feed_drain.skipResidual` is explicitly false. A drain tick does not import held leftovers (`importing` + null cursor), so a leftover-only remaining list is a short no-op and `skipResidual` stays false. Ordinary ticks still walk held files. Missing `feed_drain`, skip, lost-lease, interrupted, and failed retain. Not-started or mid-file candidates retain, including billing not started while remap is null. If split Get is unavailable the walker does not run, but the tick still writes `feed_drain` with `skipResidual: false` so an empty remaining drain list can clear. The flag does not clear `pending_full_resync_at` by itself.
+4. **Refresh API data** is 422 while the queue is set. Break-glass full harvest, appointment backfill, and clinical measures stay clickable (409 if a drain is in flight).
+5. **Cancel file import queue** restores the ordinary cadence on the next wake.
+6. If auto-sync later **pauses**, the flag stays set but the job will not pick it up. The panel shows **queued, but auto-sync is paused** — clear the pause after fixing the cause.
 
 `PATCH /full-resync` remains as an API escape hatch. It is not on the panel.
 
@@ -333,3 +343,45 @@ pnpm --filter @quiver/api precompute:run -- --org <slug|id> --trailing-months 13
 **Nightly:** EventBridge Scheduler cron `0 2 * * ? *` America/Chicago → ECS Fargate task `node dist/jobs/precompute/run.js`. Toggle via Terraform `module.vcp_precompute` `enabled`.
 
 **Backfill after deploy:** run precompute once for each practice (or all orgs) so the always-on snapshot read path is warm. In prod `VCP_PLANNER_LAZY_MATERIALIZE` defaults to `false` — it only affects the API task, never this job, which always fills hours and cohorts. If a snapshot slice is missing or stale, the API falls back to live CDR, logs `[vcp-planner] snapshot miss`, and the planner UI shows a one-shot warning toast.
+
+## Pre-launch billing reprocess (operators)
+
+This job has been run. The two practices that had billing content were purged and their inbound files were re-driven. Invoiced, delivered, and collected dollars now have consumers, so do not run `cdr-billing-reprocess` in production again (ADR-0009). A later feed defect that needs replay is the `applyCsvOnlyFeedRow` stamp guard, not another purge.
+
+The rest of this section is the record of that one-time job. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
+
+**Dry-run first** (prints per-table counts, writes nothing):
+
+```bash
+# local
+pnpm --filter @quiver/api cdr-billing-reprocess:run -- --org <slug|id> --dry-run
+
+# prod ECS (HIPAA-Prod SSO; same env wiring as the migration runner)
+CDR_BILLING_REPROCESS_ORG=<slug> CDR_BILLING_REPROCESS_DRY_RUN=true \
+  scripts/cd/run-cdr-billing-reprocess-task.sh prod <image-uri>
+```
+
+**Purge and reset** (one org; `--org` is required):
+
+```bash
+CDR_BILLING_REPROCESS_ORG=<slug> \
+  scripts/cd/run-cdr-billing-reprocess-task.sh prod <image-uri>
+```
+
+The job deletes `cdr_payment`, `cdr_adjustment`, `cdr_line_item`, then `cdr_invoice`, then the billing capture kinds (`invoice_feed`, `line_item_feed`, `payment_feed`, `refund_feed`, `adjustment_feed`, `hearing_aid_feed`, harvest `line_item`, break-glass `invoice` / `payment`) **in the same transaction** as the inbound-file reset. Device rows stay; `hearing_aid_feed` must be deleted so the overlay can restore `invoice_id` / `line_item_id` after `ON DELETE SET NULL`. It then clears `import_status` on that practice’s `sale`, `line_item`, `payment`, `refund`, `adjustment`, and `hearing_aid` files and sets `reprocess_requested_at` so a multi-tick replay of the Sep 4 backfill cannot age itself into `gap`. Files are keyed by `suno_practice_id` (= `org.ehr_practice_id`), not `org_id`.
+
+**Re-drive the CSV feed.** That is the rebuild for invoices and cash. Nothing new is needed:
+
+1. On the org **File pipeline** card, click **Import pending files now** (or `PATCH /api/orgs/:slug/ehr-connection/pending-file-import`).
+2. To skip the 30-minute schedule: `CDR_HARVEST_ORG=<slug> scripts/cd/run-cdr-harvest-task.sh prod <image-uri>`.
+3. Watch the same pipeline card. Oldest-first is already enforced.
+
+An HTTP **Refresh API data** after the files reach `consumed` is optional. It hydrates line-item payer-split fields only. It is **not** how invoices or payments return. Do not run it until the `deliveredAt` null-wipe fix is deployed.
+
+**Then rebuild VCP Planner snapshots** so actuals are not $0:
+
+```bash
+scripts/cd/run-precompute-task.sh prod <image-uri>
+```
+
+Verify the org’s May–Jul 2026 invoiced dollars are non-zero and `cdr_line_item.delivered_at` coverage has moved off the pre-fix 57-row floor before treating the dashboard as testable.

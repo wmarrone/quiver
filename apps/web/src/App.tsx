@@ -12,6 +12,7 @@ import AdminOrgNetworkPanelRoute from '@/routes/admin/orgs/[slug]/network'
 import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships'
 import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
 import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
+import AdminOrgFilePipelineRoute from '@/routes/admin/orgs/[slug]/file-pipeline'
 import AdminOrgEhrListsRoute from '@/routes/admin/orgs/[slug]/ehr-lists'
 import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
 import AdminOrgCohortCacheRoute from '@/routes/admin/orgs/[slug]/cohort-cache'
@@ -47,6 +48,7 @@ import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
 import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
+import AdminBackgroundWorkRoute from '@/routes/admin/background-work/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
@@ -76,6 +78,10 @@ import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
+import PracticeFinancialLedgerRoute from '@/routes/financial/practice/[metric]'
+import PracticeOpportunityVisitsRoute from '@/routes/financial/practice/opportunity-visits'
+import PortfolioFinancialLedgerRoute from '@/routes/financial/portfolio/[metric]'
+import PortfolioOpportunityVisitsRoute from '@/routes/financial/portfolio/opportunity-visits'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
 import OperationalLocationsRoute from '@/routes/operational/locations'
@@ -91,6 +97,7 @@ import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import FacilitiesVendorsRoute from '@/routes/operational/vendors'
 import FacilitiesExternalCredentialsRoute from '@/routes/operational/external-credentials'
 import OperationalDocumentsRoute from '@/routes/operational/documents'
+import OperationalTriageWorklistsRoute from '@/routes/operational/triage-worklists'
 import AudiologyEquipmentRoute from '@/routes/operational/audiology'
 import BusinessEquipmentRoute from '@/routes/operational/business'
 import OperationalEquipmentImportRoute from '@/routes/operational/equipment/import'
@@ -128,12 +135,49 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
+                  <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="/financial/practice/opportunity-visits"
+                      element={<PracticeOpportunityVisitsRoute />}
+                    />
+                    <Route
+                      path="/financial/practice/:metric"
+                      element={<PracticeFinancialLedgerRoute />}
+                    />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.portfolio" />}>
                   <Route
                     path="/financial/portfolio"
                     element={<PortfolioFinancialDashboardRoute />}
                   />
+                  <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="/financial/portfolio/opportunity-visits"
+                      element={<PortfolioOpportunityVisitsRoute />}
+                    />
+                    <Route
+                      path="/financial/portfolio/:metric"
+                      element={<PortfolioFinancialLedgerRoute />}
+                    />
+                  </Route>
+                </Route>
+                <Route element={<RequirePhiAccess />}>
+                  <Route
+                    element={
+                      <RequireAnyFeatureLayout
+                        features={[
+                          'financial.dashboard.practice',
+                          'financial.dashboard.portfolio',
+                        ]}
+                      />
+                    }
+                  >
+                    <Route
+                      path="/operational/triage-worklists"
+                      element={<OperationalTriageWorklistsRoute />}
+                    />
+                  </Route>
                 </Route>
                 <Route element={<RequirePhiAccess />}>
                   <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
@@ -289,6 +333,7 @@ export default function App() {
                     <Route path="relationships" element={<AdminOrgRelationshipsRoute />} />
                     <Route path="auth-domains" element={<AdminOrgAuthDomainsRoute />} />
                     <Route path="ehr" element={<AdminOrgEhrRoute />} />
+                    <Route path="file-pipeline" element={<AdminOrgFilePipelineRoute />} />
                     <Route path="ehr-lists" element={<AdminOrgEhrListsRoute />} />
                     <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />
                     <Route path="cohort-cache" element={<AdminOrgCohortCacheRoute />} />
@@ -373,6 +418,7 @@ export default function App() {
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                   <Route path="platform-settings" element={<AdminPlatformSettingsRoute />} />
                   <Route path="suno-inbound" element={<AdminSunoInboundRoute />} />
+                  <Route path="background-work" element={<AdminBackgroundWorkRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
                   <Route element={<RequirePhiAccess />}>

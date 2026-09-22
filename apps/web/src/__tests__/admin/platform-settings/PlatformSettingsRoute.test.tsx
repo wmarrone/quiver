@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 const defaultMeta: PlatformSettingsMetaPayload = {
   suno: {
     apiBaseUrl: 'https://prod.suno.tech',
+    appBaseUrl: 'https://app.suno.tech',
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
@@ -18,8 +19,10 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
   },
+  workQueue: { maxConcurrentHeavy: 1 },
   sources: {
     'suno.apiBaseUrl': 'default',
+    'suno.appBaseUrl': 'default',
     'suno.pageDelayMs': 'default',
     'suno.maxRetries': 'default',
     'suno.rateLimitMaxRetries': 'default',
@@ -27,6 +30,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'suno.scheduledHarvestMaxConcurrent': 'default',
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
     'suno.fileFeedMissingTypeGraceHours': 'default',
+    'workQueue.maxConcurrentHeavy': 'default',
   },
 }
 
@@ -42,6 +46,7 @@ const server = setupServer(
       ...body,
       sources: {
         'suno.apiBaseUrl': 'database',
+        'suno.appBaseUrl': 'database',
         'suno.pageDelayMs': 'database',
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'database',
@@ -49,6 +54,7 @@ const server = setupServer(
         'suno.scheduledHarvestMaxConcurrent': 'database',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'database',
         'suno.fileFeedMissingTypeGraceHours': 'database',
+        'workQueue.maxConcurrentHeavy': 'database',
       },
     }
     return new HttpResponse(null, { status: 204 })
@@ -99,6 +105,7 @@ describe('AdminPlatformSettingsRoute', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
   })

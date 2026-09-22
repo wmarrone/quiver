@@ -24,33 +24,33 @@ export function projectHearingAidFeedRow(
   fields: readonly string[],
 ): HearingAidFeedProjected | HearingAidFeedProjectError {
   const index = headerIndex(headers)
-  const ehrId = numIdCell(fields, index, 'product_id')
-  const patientEhrId = numIdCell(fields, index, 'patient_id')
+  const ehrId = numIdCell(fields, index, 'Product Id')
+  const patientEhrId = numIdCell(fields, index, 'Patient Id')
   if (ehrId == null || patientEhrId == null) {
     return { error: 'identity' }
   }
 
-  const hasSale = booleanCell(fields, index, 'has_sale')
-  const isInUseRaw = cellAt(fields, index, 'is_in_use')
-  const isActiveRaw = cellAt(fields, index, 'is_active')
-  if (isInUseRaw.length > 0 && booleanCell(fields, index, 'is_in_use') == null) {
+  const hasSale = booleanCell(fields, index, 'Has Sale')
+  const isInUseRaw = cellAt(fields, index, 'Is In Use')
+  const isActiveRaw = cellAt(fields, index, 'Is Active')
+  if (isInUseRaw.length > 0 && booleanCell(fields, index, 'Is In Use') == null) {
     return { error: 'boolean' }
   }
-  if (isActiveRaw.length > 0 && booleanCell(fields, index, 'is_active') == null) {
+  if (isActiveRaw.length > 0 && booleanCell(fields, index, 'Is Active') == null) {
     return { error: 'boolean' }
   }
-  const hasSaleRaw = cellAt(fields, index, 'has_sale')
+  const hasSaleRaw = cellAt(fields, index, 'Has Sale')
   if (hasSaleRaw.length > 0 && hasSale == null) {
     return { error: 'boolean' }
   }
 
-  const saleEhrId = numIdCell(fields, index, 'sale_id')
-  const saleItemEhrId = numIdCell(fields, index, 'sale_item_id')
+  const saleEhrId = numIdCell(fields, index, 'Sale Id')
+  const saleItemEhrId = numIdCell(fields, index, 'Sale Item Id')
   if (hasSale === true && saleEhrId == null && saleItemEhrId == null) {
     return { error: 'has_sale_ids' }
   }
 
-  const discarded = projectDiscardedAtCell(cellAt(fields, index, 'discarded_at'))
+  const discarded = projectDiscardedAtCell(cellAt(fields, index, 'Discarded At'))
   if (!discarded.ok) return { error: 'discarded_at' }
 
   const out: HearingAidFeedProjected = {
@@ -59,8 +59,8 @@ export function projectHearingAidFeedRow(
     discardedAt: discarded.value,
   }
   setIfPresent(out, 'hasSale', hasSale)
-  setIfPresent(out, 'isInUse', booleanCell(fields, index, 'is_in_use'))
-  setIfPresent(out, 'isActive', booleanCell(fields, index, 'is_active'))
+  setIfPresent(out, 'isInUse', booleanCell(fields, index, 'Is In Use'))
+  setIfPresent(out, 'isActive', booleanCell(fields, index, 'Is Active'))
   if (saleEhrId != null) out.saleEhrId = saleEhrId
   if (saleItemEhrId != null) out.saleItemEhrId = saleItemEhrId
   return out

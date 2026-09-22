@@ -28,6 +28,13 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_visit_org_appointment_type', ['orgId', 'appointmentTypeId'])
 @Index('IX_cdr_visit_org_anchor_active', ['orgId', 'visitAnchorAt', 'deactivatedAt'])
 @Index('IX_cdr_visit_org_anchor_loc', ['orgId', 'visitAnchorAt', 'deactivatedAt', 'locationId'])
+@Index('IX_cdr_visit_org_anchor_date_active', ['orgId', 'visitAnchorDate', 'deactivatedAt'])
+@Index('IX_cdr_visit_org_anchor_date_loc', [
+  'orgId',
+  'visitAnchorDate',
+  'deactivatedAt',
+  'locationId',
+])
 @Index('UQ_cdr_visit_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
 export class CdrVisit {
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -91,6 +98,14 @@ export class CdrVisit {
     asExpression: 'COALESCE(`scheduled_at`, `started_at`)',
   })
   visitAnchorAt!: Date | null
+
+  /**
+   * Civil appointment day. CSV rows use the UTC calendar date of the composed
+   * stamp (Suno appointment_date). HTTP rows use the location's local date.
+   * App-derived; not channel-owned.
+   */
+  @Column({ type: 'date', nullable: true, name: 'visit_anchor_date' })
+  visitAnchorDate!: string | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'ended_at' })
   endedAt!: Date | null
@@ -167,7 +182,12 @@ export class CdrVisit {
   apiSourceUpdatedAt!: Date | null
 
   /** Stamp of the write that last set shared columns. Not `max()` of the other two. */
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'shared_fields_source_updated_at' })
+  @Column({
+    type: 'datetime',
+    precision: 3,
+    nullable: true,
+    name: 'shared_fields_source_updated_at',
+  })
   sharedFieldsSourceUpdatedAt!: Date | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })

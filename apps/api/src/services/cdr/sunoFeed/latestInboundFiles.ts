@@ -124,6 +124,8 @@ function toPipelineFile(
     appliedRowCount: file.appliedRowCount,
     deferredRowCount: file.deferredRowCount,
     rowErrorCount: file.rowErrorCount,
+    unattachedRowCount: file.unattachedRowCount ?? null,
+    importCursorRow: file.importCursorRow ?? null,
     minSourceUpdatedAt: file.minSourceUpdatedAt?.toISOString() ?? null,
     maxSourceUpdatedAt: file.maxSourceUpdatedAt?.toISOString() ?? null,
     importedAt: file.importedAt?.toISOString() ?? null,

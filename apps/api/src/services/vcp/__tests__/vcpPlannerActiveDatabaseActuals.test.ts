@@ -26,8 +26,8 @@ describe('vcpTrailingWindow month helpers', () => {
 
   it('computes 18-month lookback ending in May 2026', () => {
     const { lookbackStart, lookbackEndExclusive } = activeDatabaseLookbackRange(2026, 4)
-    expect(lookbackStart.toISOString()).toBe('2024-12-01T00:00:00.000Z')
-    expect(lookbackEndExclusive.toISOString()).toBe('2026-06-01T00:00:00.000Z')
+    expect(lookbackStart).toBe('2024-12-01')
+    expect(lookbackEndExclusive).toBe('2026-06-01')
   })
 
   it('returns UTC month period dates', () => {

@@ -8,6 +8,7 @@ import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import { appendAuditEvent } from '../../audit/AuditLogWriter'
 import {
   runScheduledHarvestTick,
+  shouldClearPendingFileImport,
   shouldClearPendingFullResync,
   SCHEDULED_FAILURE_PAUSE_THRESHOLD,
 } from '../scheduledHarvestJob'
@@ -69,6 +70,64 @@ describe('shouldClearPendingFullResync', () => {
     )
     expect(shouldClearPendingFullResync('failed', ['patient'])).toBe(false)
     expect(shouldClearPendingFullResync('interrupted', ['patient'])).toBe(false)
+  })
+})
+
+describe('shouldClearPendingFileImport', () => {
+  const honorOnce = { feed_drain: { skipResidual: false } }
+
+  it('clears only on remaining 0 and explicit skipResidual false', () => {
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 0,
+        status: 'succeeded',
+        errorsSummary: honorOnce,
+      }),
+    ).toBe(true)
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 0,
+        status: 'partial',
+        errorsSummary: honorOnce,
+      }),
+    ).toBe(true)
+  })
+
+  it('retains when remaining > 0, skipResidual is true, feed_drain is missing, or the tick failed', () => {
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 1,
+        status: 'succeeded',
+        errorsSummary: honorOnce,
+      }),
+    ).toBe(false)
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 0,
+        status: 'succeeded',
+        errorsSummary: { feed_drain: { skipResidual: true } },
+      }),
+    ).toBe(false)
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 0,
+        status: 'succeeded',
+        errorsSummary: { kinds_succeeded: ['patient'] },
+      }),
+    ).toBe(false)
+    expect(
+      shouldClearPendingFileImport({ remaining: 0, status: 'succeeded', errorsSummary: undefined }),
+    ).toBe(false)
+    expect(
+      shouldClearPendingFileImport({
+        remaining: 0,
+        status: 'interrupted',
+        errorsSummary: honorOnce,
+      }),
+    ).toBe(false)
+    expect(
+      shouldClearPendingFileImport({ remaining: 0, status: 'failed', errorsSummary: honorOnce }),
+    ).toBe(false)
   })
 })
 
@@ -920,13 +979,157 @@ describe('runScheduledHarvestTick', () => {
           pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
         },
       ],
+      runBySlug: {
+        status: 'succeeded',
+        recordsSeen: 1,
+        recordsWritten: 1,
+        errorsSummary: { feed_drain: { skipResidual: false } },
+      },
     })
     const harvest = {
       runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-files' }),
     } as unknown as CdrHarvestService
 
     await tick(ds, harvest)
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      5,
+      null,
+      expect.objectContaining({ drainUntilEmpty: true }),
+    )
     expect(connUpdate).toHaveBeenCalledWith(10, expect.objectContaining({ pendingFileImportAt: null }))
+  })
+
+  it('clears pendingFileImportAt when splitGet is missing and harvest wrote skipResidual false', async () => {
+    vi.mocked(tryCreateHarvestSplitGet).mockReturnValueOnce(undefined)
+    const { ds, connUpdate } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'no-relay-files' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+      runBySlug: {
+        status: 'succeeded',
+        recordsSeen: 1,
+        recordsWritten: 1,
+        errorsSummary: {
+          feed_drain: {
+            drainUntilEmpty: true,
+            remaining: 0,
+            budgetStopped: false,
+            skipResidual: false,
+            walkerElapsedMs: 0,
+          },
+        },
+      },
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-no-relay' }),
+    } as unknown as CdrHarvestService
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await tick(ds, harvest)
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      5,
+      null,
+      expect.objectContaining({ drainUntilEmpty: true, splitGet: undefined }),
+    )
+    expect(connUpdate).toHaveBeenCalledWith(10, expect.objectContaining({ pendingFileImportAt: null }))
+    err.mockRestore()
+  })
+
+  it('does not pass drainUntilEmpty for --org / first-night without the stamp', async () => {
+    const { ds } = buildTickDs({
+      connections: [{ org: { id: 8, slug: 'first-night' } }],
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-forced' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest, { orgId: 8 })
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      8,
+      null,
+      expect.objectContaining({ drainUntilEmpty: false }),
+    )
+  })
+
+  it('retains pendingFileImportAt when remaining is 0 but feed_drain is missing', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'files-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+      runBySlug: { status: 'succeeded', recordsSeen: 1, recordsWritten: 1 },
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-files' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+  })
+
+  it('retains pendingFileImportAt when skipResidual is true even if remaining is 0', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'files-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+      runBySlug: {
+        status: 'succeeded',
+        recordsSeen: 1,
+        recordsWritten: 1,
+        errorsSummary: { feed_drain: { skipResidual: true } },
+      },
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockResolvedValue({ runSlug: 'run-files' }),
+    } as unknown as CdrHarvestService
+
+    await tick(ds, harvest)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+  })
+
+  it('retains pendingFileImportAt when harvest throws', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'files-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockRejectedValue(new Error('suno down')),
+    } as unknown as CdrHarvestService
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await tick(ds, harvest)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+    err.mockRestore()
+  })
+
+  it('retains pendingFileImportAt on interrupted lost-lease', async () => {
+    const { ds, connUpdate } = buildTickDs({
+      connections: [
+        {
+          org: { id: 5, slug: 'files-org' },
+          pendingFileImportAt: new Date('2026-08-23T17:55:00.000Z'),
+        },
+      ],
+    })
+    const harvest = {
+      runHarvest: vi.fn().mockRejectedValue(new LostOrgIngestLeaseError(5, 'tick-1')),
+    } as unknown as CdrHarvestService
+
+    const result = await tick(ds, harvest)
+    expect(result.results[0]).toMatchObject({ status: 'interrupted', skipReason: 'lost_lease' })
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
   })
 
   it('retains pendingFileImportAt when only billing candidates remain and remap is null', async () => {

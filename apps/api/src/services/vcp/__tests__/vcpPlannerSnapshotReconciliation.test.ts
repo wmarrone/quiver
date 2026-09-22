@@ -3,7 +3,11 @@ import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types
 import { UNATTRIBUTED_LOCATION_ID } from '../vcpAttributedLocation'
 import { VcpPlannerActualsService } from '../vcpPlannerActualsService'
 import type { VcpOrgRollupService } from '../vcpOrgRollupService'
-import { getActualsFromSnapshot, writeOrgPlannerMetricSnapshot } from '../vcpPlannerMetricSnapshot'
+import {
+  PLANNER_SNAPSHOT_COMPUTATION_VERSION,
+  getActualsFromSnapshot,
+  writeOrgPlannerMetricSnapshot,
+} from '../vcpPlannerMetricSnapshot'
 import type { RptOrgPlannerMetricSnapshot } from '../../../entities/RptOrgPlannerMetricSnapshot'
 
 /**
@@ -833,6 +837,16 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     expect(live.revenueCents).toBeGreaterThan(0)
   })
 
+  it('misses with versionMismatch when the snapshot was computed before the civil-date axis', async () => {
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    for (const row of snapshotRows) row.computationVersion = 0
+
+    const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
+      asOf,
+    })
+    expect(snapshot).toEqual({ ok: false, missReason: 'versionMismatch' })
+  })
+
   it('misses with schemaMismatch when primitives lack new counter fields', async () => {
     await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
     const row = snapshotRows.find((r) => r.locationId === -1 && r.horizon === 'T3')
@@ -884,6 +898,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       locationId: orphanLocationId,
       horizon: 'T3',
       primitives: practiceRow!.primitives,
+      computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
       computedAt: asOf,
       createdAt: asOf,
       updatedAt: asOf,

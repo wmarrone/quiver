@@ -4,6 +4,7 @@ import type { LocationType } from '../locationType.js'
 import type { OperatingScheduleKey } from '../operatingSchedules.js'
 import type { OperationalStatusKey } from '../operationalStatuses.js'
 import type { PhoneTypeKey } from '../phoneTypes.js'
+import type { ScheduledWorkItemResponse } from '../scheduledWork.js'
 import type { UsTimeZoneId } from '../timeZones.js'
 
 /** One open/closed window for a day of week (times as `HH:MM`). */
@@ -64,6 +65,12 @@ export type LocationResponse = {
   updatedAt: string
   /** EHR clinic links when the list/get hydrates them. Absent on older payloads. */
   ehrLinks?: LocationEhrLinkResponse[]
+  /**
+   * Set on location update when a time-zone change queued visit-date recompute.
+   * Facilities-only sessions read this from the save response; they cannot call
+   * the reporting status route.
+   */
+  backgroundWork?: ScheduledWorkItemResponse | null
 }
 
 export type LocationEhrLinkResponse = {

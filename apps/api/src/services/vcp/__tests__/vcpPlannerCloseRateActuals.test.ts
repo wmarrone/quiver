@@ -42,8 +42,8 @@ describe('queryVcpPlannerCloseRateActuals', () => {
       orgIds,
       keys,
       orgIds,
-      window.startInclusive,
-      window.endExclusive,
+      window.startDateInclusive,
+      window.endDateExclusive,
       NEW_PATIENT_TIME_ON_DAYS,
     ])
   })

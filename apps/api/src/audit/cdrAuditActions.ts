@@ -88,6 +88,9 @@ export const CDR_AUDIT_ACTIONS = {
   inboundDrop: {
     list: 'cdr_inbound_drop.list',
   },
+  inboundFile: {
+    list: 'cdr_inbound_file.list',
+  },
   inboundInbox: {
     list: 'cdr_inbound_inbox.list',
   },

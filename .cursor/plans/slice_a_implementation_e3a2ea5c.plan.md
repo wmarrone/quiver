@@ -6,7 +6,7 @@ todos:
     content: Types + required start month, derived endDate, named calendar months on project(), create UI month picker, view-window monthsOverride
     status: completed
   - id: adr-engine
-    content: ADR-0007 + simulateArchimedes per-month driver merge, DB carry-forward, demand-led pin when a schedule exists
+    content: ADR-0012 + simulateArchimedes per-month driver merge, DB carry-forward, demand-led pin when a schedule exists
     status: completed
   - id: drivers-modal
     content: Sparse monthly drivers on ArchimedesScenarioInput; Calculator lever modal; ramp wizard; Baseline has no schedule
@@ -30,7 +30,7 @@ isProject: false
 
 This is the **implementation** design for Slice A of [`.cursor/plans/vcp_plan_timeframes_ef57de28.plan.md`](.cursor/plans/vcp_plan_timeframes_ef57de28.plan.md). Product decisions there stay locked. This plan names types, tables, engine seams, routes, UI, tests, and docs.
 
-Honor [AGENTS.md](AGENTS.md): types → route + guard → api-client → UI → docs/`pnpm updocs` → audit → denial test. Identity, session, and audit come from [docs/identity-and-auth-architecture.md](docs/identity-and-auth-architecture.md) §6.1 / §8 — not operations. Code quality: [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) (**R0**, **R3**, **R10**). Write [docs/adr/0007-vcp-monthly-drivers-and-freeze.md](docs/adr/0007-vcp-monthly-drivers-and-freeze.md) before changing [`simulate.ts`](apps/api/src/services/archimedes/simulate.ts).
+Honor [AGENTS.md](AGENTS.md): types → route + guard → api-client → UI → docs/`pnpm updocs` → audit → denial test. Identity, session, and audit come from [docs/identity-and-auth-architecture.md](docs/identity-and-auth-architecture.md) §6.1 / §8 — not operations. Code quality: [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) (**R0**, **R3**, **R10**). Write [docs/adr/0012-vcp-monthly-drivers-and-freeze.md](docs/adr/0012-vcp-monthly-drivers-and-freeze.md) before changing [`simulate.ts`](apps/api/src/services/archimedes/simulate.ts).
 
 No new feature flag. No new guard. Plan CRUD stays `requireAnyFeature(['vcp.calculator','vcp.planner'])`; from-breakout and refresh stay `requireFeature('vcp.planner')`. Unit-scoped callers still cannot persist.
 
@@ -212,7 +212,7 @@ Do **not** re-hydrate a full lever vector per historical month.
 
 **Cost, and why this stays bounded (R0).** These are grouped queries over one bounded plan window, run **once per `project()` call**, not per unit-month. And they only run while the plan is pre-activate: once activated, completed months are read from frozen rows, so an active plan's history costs no actuals query at all. That is the property that keeps a backdated 60-month multi-site plan from reintroducing the latency the T3/T12 precompute exists to avoid.
 
-## Engine seam (ADR-0007)
+## Engine seam (ADR-0012)
 
 Keep `simulateArchimedes(inputs, months)` for the flat case (existing tests stay valid). Add an optional per-month merge used only when a schedule exists:
 
@@ -277,7 +277,7 @@ Callers: `project()` (and Calculator when the workspace is a plan unit with a st
 
 ## Docs
 
-- **ADR-0007** (template: [`docs/adr/0000-template.md`](docs/adr/0000-template.md)): per-month drivers, demand-led rule, history-not-simulation, activate-as-freeze, revision publish, JSON freeze payload, `model.base` stays flat. Register the tradeoff in engineering-standards **R0.5**.
+- **ADR-0012** (template: [`docs/adr/0000-template.md`](docs/adr/0000-template.md)): per-month drivers, demand-led rule, history-not-simulation, activate-as-freeze, revision publish, JSON freeze payload, `model.base` stays flat. Register the tradeoff in engineering-standards **R0.5**.
 - Update [docs/vcp-planner-data-and-attribution.md](docs/vcp-planner-data-and-attribution.md) (operator-docs manifest — run **`pnpm updocs`**). No links to `AGENTS.md` or `planning/*`.
 - Touch [docs/vcp-planner-performance.md](docs/vcp-planner-performance.md) only to state that completed-month reconstruction uses additive location-month queries, not `rpt_org_planner_metric_snapshot`.
 - Calculator limitation (revenue ≠ margin on closure) belongs in the operator-facing VCP page.
@@ -331,7 +331,7 @@ Extend [`vcpPlanService.createList.test.ts`](apps/api/src/services/vcp/__tests__
 Do this in order so each wave is reviewable and later waves have a place to land. Do not call Slice A done until the last wave’s done-bar items are true.
 
 1. **Types + timeframe** — `VcpPlanMonth` and calendar helpers, required start, derived end, named months on `project()`, create UI month picker, and **implement** the `?months=` clamp (a behavior change that rewrites `createList.test.ts:328`, not a documentation note).
-2. **ADR-0007 + engine** — split the baseline/active throughput source in `project()` and persist `scenario.throughputSource` first, then per-month merge, demand-led pin, carry-forward tests.
+2. **ADR-0012 + engine** — split the baseline/active throughput source in `project()` and persist `scenario.throughputSource` first, then per-month merge, demand-led pin, carry-forward tests.
 3. **Sparse drivers + modal + ramp** — persist on scenario; Calculator modal; Baseline has no schedule.
 4. **History stitch** — completed-month additive actuals; forward-only seed; window totals over history + forward; calculator plans skip stitch.
 5. **Outputs + freeze** — committed targets; totals sum committed across the window; freeze tables with denormalized unit identity; activate freezes the **resolved** series; post-active locks; scorecard reads switch to the published revision; mutate-after-activate test.

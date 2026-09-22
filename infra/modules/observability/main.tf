@@ -28,6 +28,53 @@ resource "aws_cloudwatch_log_group" "suno_split" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_group" "work_queue" {
+  name              = "/aws/ecs/${var.name_prefix}/work-queue"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
+}
+
+resource "aws_cloudwatch_log_metric_filter" "work_queue_failed" {
+  name           = "${var.name_prefix}-work-queue-failed"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "?\"[work-queue] Failed\" ?\"[work-queue] Shutdown error\" ?\"status=failed\""
+
+  metric_transformation {
+    name      = "WorkQueueFailureEvents"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "work_queue_failures" {
+  alarm_name          = "${var.name_prefix}-work-queue-failures"
+  alarm_description   = "Background work queue reported a failed job."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "WorkQueueFailureEvents"
+  statistic           = "Sum"
+  period              = 1800
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+resource "aws_cloudwatch_log_metric_filter" "work_queue_deferred" {
+  name           = "${var.name_prefix}-work-queue-deferred"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[work-queue]\" \"status=deferred\""
+
+  metric_transformation {
+    name      = "WorkQueueDeferred"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
 resource "aws_cloudwatch_log_group" "sage_publish" {
   name              = "/aws/ecs/${var.name_prefix}/sage-publish"
   retention_in_days = var.log_retention_days

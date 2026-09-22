@@ -49,6 +49,7 @@ export async function importHearingAidFeedFile(opts: {
         appliedRowCount: committed.applied,
         deferredRowCount: committed.deferred,
         rowErrorCount: committed.rowErrors,
+        unattachedRowCount: committed.unattached,
       })
     })
     await opts.onHeartbeat()
@@ -71,8 +72,8 @@ export async function importHearingAidFeedFile(opts: {
       shouldStop: () => abortUncommitted || nowFn().getTime() >= opts.deadlineMs,
       onRow: async ({ dataRowIndex, headers, fields }) => {
         const index = headerIndex(headers)
-        const ehrId = numIdCell(fields, index, 'product_id')
-        const patientEhrId = numIdCell(fields, index, 'patient_id')
+        const ehrId = numIdCell(fields, index, 'Product Id')
+        const patientEhrId = numIdCell(fields, index, 'Patient Id')
         counters.lastProcessedRow = dataRowIndex
         if (!feedRowPracticeIdEquals(fields, index, file.sunoPracticeId)) {
           counters.rowErrors += 1

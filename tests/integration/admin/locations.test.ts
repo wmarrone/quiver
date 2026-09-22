@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
-import { AppDataSource } from '../../../apps/api/src/db/data-source'
-import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { expectOneAudit } from '../helpers/expectOneAudit'
 import { createLoggedInPlatformAdminClient } from '../helpers/platformAdminClient'
 import { describeDb } from '../setup'
 
@@ -31,40 +30,22 @@ describeDb('integration: admin locations via ApiClient + audit', () => {
       slug: generateSlug(),
     })
 
-    const c0 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'LOCATION_CREATED' as never },
-    })
     const loc = await client.locations.create(
       { name: 'Clinic', type: 'physical', country: 'US' },
       practice.slug,
     )
     expect(loc.orgId).toBe(practice.id)
-    const c1 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'LOCATION_CREATED' as never },
-    })
-    expect(c1 - c0).toBe(1)
+    await expectOneAudit('LOCATION_CREATED', 'location', loc.id)
 
-    const u0 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'LOCATION_UPDATED' as never },
-    })
     const patched = await client.locations.update(
       loc.slug,
       { name: 'Clinic Renamed' },
       practice.slug,
     )
     expect(patched.name).toBe('Clinic Renamed')
-    const u1 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'LOCATION_UPDATED' as never },
-    })
-    expect(u1 - u0).toBe(1)
+    await expectOneAudit('LOCATION_UPDATED', 'location', loc.id)
 
-    const d0 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'LOCATION_DEACTIVATED' as never },
-    })
     await client.locations.remove(loc.slug, practice.slug)
-    const d1 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'LOCATION_DEACTIVATED' as never },
-    })
-    expect(d1 - d0).toBe(1)
+    await expectOneAudit('LOCATION_DEACTIVATED', 'location', loc.id)
   })
 })
