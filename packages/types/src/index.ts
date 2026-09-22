@@ -1244,6 +1244,24 @@ export {
   putPlatformSettingsRequestSchema,
 } from './schemas/platformSettings.js'
 export {
+  operatorPlannerSnapshotEnqueueRequestSchema,
+  operatorVisitDateEnqueueRequestSchema,
+  SCHEDULED_WORK_KINDS,
+  SCHEDULED_WORK_STATUSES,
+  type OperatorBackgroundWorkItem,
+  type OperatorBackgroundWorkListResponse,
+  type OperatorPlannerSnapshotEnqueueRequest,
+  type OperatorPracticeLocation,
+  type OperatorPracticeLocationsResponse,
+  type OperatorVisitDateEnqueueRequest,
+  type ScheduledWorkItemResponse,
+  type ScheduledWorkKind,
+  type ScheduledWorkResultCounts,
+  type ScheduledWorkStatus,
+  type ScheduledWorkStatusResponse,
+  type VisitDateRecomputePayload,
+} from './scheduledWork.js'
+export {
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,
   VCP_FACT_DEFINITIONS,

@@ -88,11 +88,13 @@ export async function writeOrgPlannerMetricSnapshot(
   dataSource: DataSource,
   orgId: number,
   computedAt = new Date(),
+  throwIfLostLease?: () => void,
 ): Promise<number> {
   const repo = dataSource.getRepository(RptOrgPlannerMetricSnapshot)
   let written = 0
 
   for (const horizon of VCP_ACTUALS_HORIZONS) {
+    throwIfLostLease?.()
     const window = trailingMonthWindow(horizon, computedAt)
     const { practice, byLocation } = await gatherPlannerPrimitives(dataSource, {
       orgIds: [orgId],
@@ -108,6 +110,7 @@ export async function writeOrgPlannerMetricSnapshot(
       const existing = await repo.findOne({
         where: { orgId, locationId: slice.locationId, horizon },
       })
+      throwIfLostLease?.()
       if (existing != null) {
         existing.primitives = slice.primitives
         existing.computedAt = computedAt
@@ -129,6 +132,7 @@ export async function writeOrgPlannerMetricSnapshot(
     }
 
     const keepIds = [PRACTICE_SLICE_LOCATION_ID, ...byLocation.keys()]
+    throwIfLostLease?.()
     await repo.delete({
       orgId,
       horizon,

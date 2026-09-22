@@ -20,6 +20,7 @@ import {
   readSunoScheduledHarvestMaxConcurrentHeavyOverride,
   readSunoScheduledHarvestMaxConcurrentOverride,
   readSunoFileFeedMissingTypeGraceHoursOverride,
+  readWorkQueueMaxConcurrentHeavyOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -69,6 +70,8 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
       return readSunoScheduledHarvestMaxConcurrentHeavyOverride()
     case 'suno.fileFeedMissingTypeGraceHours':
       return readSunoFileFeedMissingTypeGraceHoursOverride()
+    case 'workQueue.maxConcurrentHeavy':
+      return readWorkQueueMaxConcurrentHeavyOverride()
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -89,6 +92,7 @@ function payloadToFlat(
     'suno.scheduledHarvestMaxConcurrent': payload.suno.scheduledHarvestMaxConcurrent,
     'suno.scheduledHarvestMaxConcurrentHeavy': payload.suno.scheduledHarvestMaxConcurrentHeavy,
     'suno.fileFeedMissingTypeGraceHours': payload.suno.fileFeedMissingTypeGraceHours,
+    'workQueue.maxConcurrentHeavy': payload.workQueue.maxConcurrentHeavy,
   }
 }
 
@@ -106,6 +110,9 @@ function flatToPayload(
       scheduledHarvestMaxConcurrent: Number(values['suno.scheduledHarvestMaxConcurrent']),
       scheduledHarvestMaxConcurrentHeavy: Number(values['suno.scheduledHarvestMaxConcurrentHeavy']),
       fileFeedMissingTypeGraceHours: Number(values['suno.fileFeedMissingTypeGraceHours']),
+    },
+    workQueue: {
+      maxConcurrentHeavy: Number(values['workQueue.maxConcurrentHeavy']),
     },
   }
 }
@@ -179,6 +186,11 @@ export class PlatformSettingsService {
       maxConcurrent,
     )
     return { maxConcurrent, maxConcurrentHeavy }
+  }
+
+  async getWorkQueueMaxConcurrentHeavy(): Promise<number> {
+    const effective = await this.getEffective()
+    return effective.workQueue.maxConcurrentHeavy
   }
 
   async getFileFeedMissingTypeGraceHours(): Promise<number> {

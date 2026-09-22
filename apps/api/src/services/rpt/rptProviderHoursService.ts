@@ -114,6 +114,7 @@ export class RptProviderHoursService {
     year: number,
     month: number,
     host: RepoHost = this.dataSource,
+    throwIfLostLease?: () => void,
   ): Promise<RptLocationMonthlyHours> {
     const repo = host.getRepository(RptLocationMonthlyHours)
     const existing = await repo.findOne({ where: { orgId, locationId, year, month } })
@@ -122,6 +123,7 @@ export class RptProviderHoursService {
     }
 
     const hours = await this.computeLocationMonthlyHours(orgId, locationId, year, month, host)
+    throwIfLostLease?.()
     if (existing != null) {
       existing.hours = hours.toFixed(2)
       existing.source = 'computed'
@@ -336,6 +338,7 @@ export class RptProviderHoursService {
   async materializeRollupLocationHoursForMonths(
     orgIds: readonly number[],
     months: readonly CalendarMonth[],
+    opts?: { throwIfLostLease?: () => void },
   ): Promise<number> {
     if (orgIds.length === 0 || months.length === 0) {
       return 0
@@ -345,6 +348,22 @@ export class RptProviderHoursService {
     const missing = await this.findMissingHoursCells(orgIds, months, existingByCell)
     if (missing.length === 0) {
       return 0
+    }
+
+    const stop = opts?.throwIfLostLease
+    if (stop != null) {
+      for (const { orgId, locationId, year, month } of missing) {
+        stop()
+        await this.materializeLocationMonthlyHours(
+          orgId,
+          locationId,
+          year,
+          month,
+          this.dataSource,
+          stop,
+        )
+      }
+      return missing.length
     }
 
     await Promise.all(

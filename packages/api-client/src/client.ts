@@ -44,6 +44,10 @@ import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
 import {
+  createOperatorBackgroundWorkApi,
+  type OperatorBackgroundWorkApi,
+} from './operatorBackgroundWork.js'
+import {
   createOperationalImportApi,
   type OperationalImportApi,
 } from './operationalImport.js'
@@ -193,6 +197,7 @@ export class ApiClient implements ApiRequester {
   readonly workflows: WorkflowsApi
   readonly questionnaires: QuestionnairesApi
   readonly operatorDocs: OperatorDocsApi
+  readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
 
   constructor(config: ApiClientConfig) {
@@ -233,6 +238,7 @@ export class ApiClient implements ApiRequester {
     this.workflows = createWorkflowsApi(this)
     this.questionnaires = createQuestionnairesApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
+    this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)
   }
 

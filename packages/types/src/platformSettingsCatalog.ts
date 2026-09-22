@@ -127,6 +127,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 6,
     envVar: 'SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS',
   },
+  {
+    key: 'workQueue.maxConcurrentHeavy',
+    group: 'workQueue',
+    field: 'maxConcurrentHeavy',
+    label: 'Background work heavy concurrency',
+    helpText:
+      'Max concurrent heavy background jobs (planner precompute and visit-date recompute). Does not change scheduled harvest caps. A busy practice waits for the next queue wake.',
+    valueKind: 'number',
+    defaultValue: 1,
+    envVar: 'WORK_QUEUE_MAX_CONCURRENT_HEAVY',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -139,6 +150,7 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.scheduledHarvestMaxConcurrent',
   'suno.scheduledHarvestMaxConcurrentHeavy',
   'suno.fileFeedMissingTypeGraceHours',
+  'workQueue.maxConcurrentHeavy',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

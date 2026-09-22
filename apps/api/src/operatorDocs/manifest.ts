@@ -170,6 +170,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'background-processes',
+    title: 'Background processes',
+    sourceFile: 'background-processes.md',
+    group: 'operations',
+  },
+  {
     slug: 'financial-month-to-date-architecture',
     title: 'Financial month-to-date — architecture',
     sourceFile: 'financial-month-to-date-architecture.md',

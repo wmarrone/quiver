@@ -27,7 +27,9 @@ export default function AdminOrgCohortCacheRoute() {
             orgName={formatOrgNameWithEhrBinding(org)}
             section="Patient cohort cache"
           />
-          <RptPatientCohortRefreshCard />
+          <div className="space-y-4">
+            <RptPatientCohortRefreshCard />
+          </div>
         </>
       )}
     </PracticeOnlyGuard>

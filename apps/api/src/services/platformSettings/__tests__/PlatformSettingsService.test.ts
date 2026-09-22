@@ -104,6 +104,7 @@ describe('PlatformSettingsService', () => {
       scheduledHarvestMaxConcurrentHeavy: 1,
       fileFeedMissingTypeGraceHours: 6,
     })
+    expect(effective.workQueue).toEqual({ maxConcurrentHeavy: 1 })
     expect(effective.sources['suno.apiBaseUrl']).toBe('default')
     expect(effective.sources['suno.appBaseUrl']).toBe('default')
     expect(effective.sources['suno.pageDelayMs']).toBe('default')
@@ -234,6 +235,7 @@ describe('PlatformSettingsService', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
     })
     expect(onDelete).toHaveBeenCalled()
     expect(onInsert).toHaveBeenCalled()
@@ -248,6 +250,7 @@ describe('PlatformSettingsService', () => {
       'suno.rateLimitMaxRetries',
       'suno.scheduledHarvestMaxConcurrent',
       'suno.scheduledHarvestMaxConcurrentHeavy',
+      'workQueue.maxConcurrentHeavy',
     ])
     expect(result.changes['suno.apiBaseUrl']?.after).toBe('https://alt.suno.tech')
     expect(result.changes['suno.pageDelayMs']?.after).toBe(500)
@@ -272,6 +275,7 @@ describe('PlatformSettingsService', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
     expect(result.envOverriddenKeys).toEqual(['suno.pageDelayMs'])

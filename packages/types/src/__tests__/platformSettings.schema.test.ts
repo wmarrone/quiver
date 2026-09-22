@@ -27,6 +27,7 @@ describe('platformSettingsCatalog defaults', () => {
       PLATFORM_SETTING_BY_KEY.get('suno.scheduledHarvestMaxConcurrentHeavy')?.defaultValue,
     ).toBe(1)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.fileFeedMissingTypeGraceHours')?.defaultValue).toBe(6)
+    expect(PLATFORM_SETTING_BY_KEY.get('workQueue.maxConcurrentHeavy')?.defaultValue).toBe(1)
   })
 
   it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
@@ -52,6 +53,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       scheduledHarvestMaxConcurrentHeavy: 1,
       fileFeedMissingTypeGraceHours: 6,
     },
+    workQueue: { maxConcurrentHeavy: 1 },
   }
 
   it('accepts a valid full payload', () => {
@@ -61,6 +63,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('strips trailing slash from apiBaseUrl', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, apiBaseUrl: 'https://prod.suno.tech/' },
     })
     expect(r.success).toBe(true)
@@ -71,6 +74,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects http (non-HTTPS) URLs', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, apiBaseUrl: 'http://prod.suno.tech' },
     })
     expect(r.success).toBe(false)
@@ -78,6 +82,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects pageDelayMs < 0', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, pageDelayMs: -1 },
     })
     expect(r.success).toBe(false)
@@ -85,6 +90,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects maxRetries <= 0', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, maxRetries: 0 },
     })
     expect(r.success).toBe(false)
@@ -100,6 +106,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects unknown suno fields (.strict)', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, extra: 1 },
     })
     expect(r.success).toBe(false)
@@ -107,10 +114,12 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects autoSyncIntervalMinutes below the 30-minute Scheduler tick floor', () => {
     const tooFast = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, autoSyncIntervalMinutes: 15 },
     })
     expect(tooFast.success).toBe(false)
     const atFloor = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, autoSyncIntervalMinutes: 30 },
     })
     expect(atFloor.success).toBe(true)
@@ -118,6 +127,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects heavy concurrency above the steady-state cap', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: {
         ...valid.suno,
         scheduledHarvestMaxConcurrent: 2,
@@ -142,6 +152,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -152,6 +163,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.scheduledHarvestMaxConcurrent': 'default',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
         'suno.fileFeedMissingTypeGraceHours': 'default',
+        'workQueue.maxConcurrentHeavy': 'default',
       },
     })
     expect(r.success).toBe(true)
@@ -170,6 +182,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -180,6 +193,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.scheduledHarvestMaxConcurrent': 'default',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
         'suno.fileFeedMissingTypeGraceHours': 'default',
+        'workQueue.maxConcurrentHeavy': 'default',
       },
     })
     expect(r.success).toBe(true)
@@ -198,6 +212,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
       sources: {
         'suno.apiBaseUrl': 'terraform',
         'suno.pageDelayMs': 'default',

@@ -148,6 +148,26 @@ describe('rollup hours fills', () => {
     expect(savedRows[0]).toMatchObject({ orgId: ORG_ID, locationId: LOC_B, year: 2026, month: 5 })
   })
 
+  it('stops before the next hours cell when the lease is lost', async () => {
+    const { service, savedRows } = makeService()
+    const stop = vi.fn(() => {
+      if (stop.mock.calls.length > 2) throw new Error('lost')
+    })
+
+    await expect(
+      service.materializeRollupLocationHoursForMonths(
+        [ORG_ID],
+        [
+          { year: 2026, month: 5 },
+          { year: 2026, month: 6 },
+        ],
+        { throwIfLostLease: stop },
+      ),
+    ).rejects.toThrow('lost')
+
+    expect(savedRows).toHaveLength(1)
+  })
+
   it('leaves missing cells unwritten on the read path when lazy materialize is off', async () => {
     process.env.VCP_PLANNER_LAZY_MATERIALIZE = 'false'
     const { service, savedRows } = makeService()

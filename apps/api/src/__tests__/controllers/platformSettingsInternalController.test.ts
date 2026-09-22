@@ -19,6 +19,7 @@ const defaultMeta = {
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
   },
+  workQueue: { maxConcurrentHeavy: 1 },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
     'suno.appBaseUrl': 'default' as const,
@@ -29,6 +30,7 @@ const defaultMeta = {
     'suno.scheduledHarvestMaxConcurrent': 'default' as const,
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
     'suno.fileFeedMissingTypeGraceHours': 'default' as const,
+    'workQueue.maxConcurrentHeavy': 'default' as const,
   },
 }
 
@@ -119,6 +121,7 @@ describe('platformSettingsInternalController', () => {
             scheduledHarvestMaxConcurrentHeavy: 1,
             fileFeedMissingTypeGraceHours: 6,
           },
+          workQueue: { maxConcurrentHeavy: 1 },
         },
         audit,
         principal,

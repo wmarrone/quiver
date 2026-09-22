@@ -75,6 +75,7 @@ import {
   VcpPlan,
   VcpPlanGroup,
   VcpPlanUnit,
+  ScheduledWorkItem,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -161,6 +162,8 @@ import { CdrPatientDeviceHearingAidFeed1745645100095 } from '../migrations/17456
 import { CdrInboundFileUnattachedRowCount1745645100096 } from '../migrations/1745645100096-CdrInboundFileUnattachedRowCount'
 import { CdrInboundFileReprocessRequestedAt1745645100097 } from '../migrations/1745645100097-CdrInboundFileReprocessRequestedAt'
 import { VcpCivilDateAxis1745645100098 } from '../migrations/1745645100098-VcpCivilDateAxis'
+import { ScheduledWorkItem1745645100099 } from '../migrations/1745645100099-ScheduledWorkItem'
+import { ScheduledWorkItemResultCounts1745645100100 } from '../migrations/1745645100100-ScheduledWorkItemResultCounts'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -294,6 +297,7 @@ export const AppDataSource = new DataSource({
     VcpPlan,
     VcpPlanGroup,
     VcpPlanUnit,
+    ScheduledWorkItem,
   ],
   migrations: [
     InitialSchema1745644800000,
@@ -407,6 +411,8 @@ export const AppDataSource = new DataSource({
     CdrInboundFileUnattachedRowCount1745645100096,
     CdrInboundFileReprocessRequestedAt1745645100097,
     VcpCivilDateAxis1745645100098,
+    ScheduledWorkItem1745645100099,
+    ScheduledWorkItemResultCounts1745645100100,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

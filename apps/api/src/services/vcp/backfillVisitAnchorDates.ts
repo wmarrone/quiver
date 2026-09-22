@@ -6,6 +6,14 @@ import { visitAnchorDateForRow } from '../cdr/visitAnchorDate'
 export type BackfillVisitAnchorDatesOptions = {
   orgIds?: readonly number[]
   /**
+   * When set, only visits at these locations are updated. An empty list updates
+   * nothing. Visits with a null location_id are not part of a location-scoped run.
+   * Omit to keep the org-wide behavior.
+   */
+  locationIds?: readonly number[]
+  /** Checked before each visit write. A lost background lease stops the next row. */
+  throwIfLostLease?: () => void
+  /**
    * When false, fill only NULL dates with the UTC civil day of the stamp.
    * When true, rewrite active rows from stamp provenance: CSV owns the date
    * only when `csv_source_updated_at` equals `shared_fields_source_updated_at`.
@@ -34,19 +42,32 @@ export async function backfillVisitAnchorDates(
   dataSource: DataSource,
   opts: BackfillVisitAnchorDatesOptions = {},
 ): Promise<number> {
+  if (opts.locationIds != null && opts.locationIds.length === 0) return 0
+  opts.throwIfLostLease?.()
   if (opts.force === true) {
-    return backfillForced(dataSource, opts.orgIds)
+    return backfillForced(dataSource, opts.orgIds, opts.locationIds, opts.throwIfLostLease)
   }
-  return backfillNulls(dataSource, opts.orgIds)
+  return backfillNulls(dataSource, opts.orgIds, opts.locationIds)
+}
+
+function locationClause(locationIds: readonly number[] | undefined): {
+  sql: string
+  binds: unknown[]
+} {
+  if (locationIds == null) return { sql: '', binds: [] }
+  return { sql: 'AND location_id IN (?)', binds: [locationIds] }
 }
 
 async function backfillNulls(
   dataSource: DataSource,
   orgIds: readonly number[] | undefined,
+  locationIds: readonly number[] | undefined,
 ): Promise<number> {
   const orgClause = orgIds != null && orgIds.length > 0 ? 'AND org_id IN (?)' : ''
+  const loc = locationClause(locationIds)
   const binds: unknown[] = []
   if (orgClause.length > 0) binds.push(orgIds)
+  binds.push(...loc.binds)
   const result: { affectedRows?: number } = await dataSource.query(
     `
     UPDATE cdr_visit
@@ -55,6 +76,7 @@ async function backfillNulls(
         AND visit_anchor_date IS NULL
         AND COALESCE(scheduled_at, started_at) IS NOT NULL
         ${orgClause}
+        ${loc.sql}
     `,
     binds,
   )
@@ -64,16 +86,21 @@ async function backfillNulls(
 async function backfillForced(
   dataSource: DataSource,
   orgIds: readonly number[] | undefined,
+  locationIds: readonly number[] | undefined,
+  throwIfLostLease?: () => void,
 ): Promise<number> {
   const orgClause = orgIds != null && orgIds.length > 0 ? 'AND org_id IN (?)' : ''
+  const loc = locationClause(locationIds)
   const baseBinds: unknown[] = []
   if (orgClause.length > 0) baseBinds.push(orgIds)
+  baseBinds.push(...loc.binds)
 
   let updated = 0
   let lastId = '0'
   const tzByLocation = new Map<number, string | null>()
 
   for (;;) {
+    throwIfLostLease?.()
     const rows = await dataSource.query<VisitDateRow[]>(
       `
       SELECT id, location_id AS locationId, scheduled_at AS scheduledAt,
@@ -85,6 +112,7 @@ async function backfillForced(
         AND deactivated_at IS NULL
         AND COALESCE(scheduled_at, started_at) IS NOT NULL
         ${orgClause}
+        ${loc.sql}
       ORDER BY id ASC
       LIMIT ${PAGE}
       `,
@@ -123,6 +151,7 @@ async function backfillForced(
         row.locationId == null ? null : tzByLocation.get(Number(row.locationId)),
       )
       if (next == null || next === civilDateText(row.visitAnchorDate)) continue
+      throwIfLostLease?.()
       await dataSource
         .getRepository(CdrVisit)
         .update({ id: String(row.id) }, { visitAnchorDate: next })

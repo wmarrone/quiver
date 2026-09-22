@@ -13,6 +13,9 @@ export type PlatformSettingsPayload = {
     scheduledHarvestMaxConcurrentHeavy: number
     fileFeedMissingTypeGraceHours: number
   }
+  workQueue: {
+    maxConcurrentHeavy: number
+  }
 }
 
 export type PlatformSettingSource = 'env' | 'database' | 'default'

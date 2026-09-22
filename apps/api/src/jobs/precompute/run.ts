@@ -13,6 +13,7 @@ import 'dotenv/config'
 import 'reflect-metadata'
 import { AppDataSource } from '../../db/data-source'
 import { getEnvName, getVcpPlannerPrecomputeTrailingMonths } from '../../config/env'
+import { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
 import { parseOrgSelector, precomputeAllOrgs } from '../../services/vcp/precomputeVcpPlanner'
 
 function readFlagValue(argv: readonly string[], name: string): string | undefined {
@@ -61,11 +62,15 @@ async function main(): Promise<void> {
       ` recomputeVisitDates=${recomputeVisitDates}`,
   )
 
+  const platformSettings = new PlatformSettingsService(AppDataSource)
+  const holderId = `precompute-${process.pid}-${Date.now()}`
+  const maxConcurrentHeavy = dryRun ? 1 : await platformSettings.getWorkQueueMaxConcurrentHeavy()
   const result = await precomputeAllOrgs(AppDataSource, {
     trailingMonths,
     dryRun,
     recomputeVisitDates,
     ...orgFilter,
+    ...(dryRun ? {} : { backgroundLease: { holder: holderId, maxConcurrentHeavy } }),
   })
 
   console.log(

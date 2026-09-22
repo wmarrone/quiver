@@ -274,6 +274,16 @@ River Hearing’s practice new-patient count still includes Alex once. North’s
 
 ---
 
+## Refreshing the planner after a change
+
+Hours and cohort refresh on the reporting screens update those tables in the request. They do not rewrite the metric snapshot the planner serves, and they do not queue background work.
+
+**Rebuild planner snapshot** and **Recompute visit dates** are on the platform operator screen **Background work**. A snapshot rebuild covers the selected practice and does not recompute visit dates. Visit dates can be queued for selected locations, or for the whole practice including visits with no location. Checking every location does not include visits that have no location. The log keeps open jobs even after newer finished jobs, and a finished visit-date row shows how many visit rows were updated. Work runs on the next background pass.
+
+Saving a location time zone queues a visit-date recompute for that location only. The time zone and that queue row are saved together. If the queue insert fails, the time zone change is not kept. Creating a location, or saving a location whose time zone did not change, does not queue a job. The location form keeps a line from that save saying the visit dates for this location run on the next background pass.
+
+The other scheduled jobs are listed in [Background processes](./background-processes.md).
+
 ## Related docs
 
 - Calculator lever definitions and engine overview live in the help pane next to **Scenario inputs** (and the page title). This page remains attribution and measurement.
