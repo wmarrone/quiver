@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe as vitestDescribe } from 'vitest'
 import { AppDataSource } from '../../apps/api/src/db/data-source'
-import { assertIntegrationDbSafe } from '../../apps/api/src/__tests__/support/integrationDbGuard'
+import {
+  assertIntegrationDbSafe,
+  assertIntegrationEnabledInCi,
+} from '../../apps/api/src/__tests__/support/integrationDbGuard'
+
+assertIntegrationEnabledInCi()
 
 export const integrationEnabled = process.env.QUIVER_INTEGRATION_DB === '1'
 
@@ -11,9 +16,9 @@ beforeAll(async () => {
     return
   }
   assertIntegrationDbSafe()
+  // Schema is migrated once in globalSetup. Parallel runMigrations() on an empty database collide.
   if (!AppDataSource.isInitialized) {
     await AppDataSource.initialize()
-    await AppDataSource.runMigrations()
   }
 })
 

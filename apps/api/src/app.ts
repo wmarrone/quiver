@@ -76,12 +76,18 @@ import { createPrincipalMiddleware } from './middleware/principal'
 import { createDocumentStorageService } from './services/documents/DocumentStorageService'
 import { resolveRefreshTokenEncryptionKey } from './services/auth/refreshTokenCipher'
 
-/** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
+/**
+ * `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev.
+ * `secure` is a getter so a harness can set that env after this module loads and still have
+ * session middleware and clearCookie see it. A plain property would freeze the value at import.
+ */
 export const sessionCookieConfig = {
-  httpOnly: true,
-  secure: getSessionCookieSecure(),
+  httpOnly: true as const,
+  get secure(): boolean {
+    return getSessionCookieSecure()
+  },
   sameSite: 'lax' as const,
-  path: '/',
+  path: '/' as const,
 }
 
 export type CreateAppOptions = {

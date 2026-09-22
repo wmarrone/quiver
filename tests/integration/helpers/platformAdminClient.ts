@@ -48,7 +48,7 @@ export async function createLoggedInPlatformAdminClient(
 
   const client = new ApiClient({
     baseUrl: 'http://integration.quiver.local',
-    fetch: createFetchForApp(integration.app),
+    fetch: createFetchForApp(integration.app, agent),
   })
 
   return { ...integration, client, agent, platformEmail }
