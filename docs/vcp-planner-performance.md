@@ -15,35 +15,30 @@ Plan Details loads projections from saved plan units; **from-breakout** and **re
 ```text
 Plans list (From clinic actuals) / Plan Details (Refresh)
   → POST /api/vcp/plans/from-breakout | refresh-from-actuals
-  → vcpPlannerBreakoutService.getBreakout (same primitives as GET /archimedes/planner/breakout)
-  → prefer rpt_org_planner_metric_snapshot; multi-location scopes merge N slices
-         with mergePrimitives (source=snapshot)
-       → on miss/stale: live Promise.all of metric queries (source=live + toast)
+  → vcpPlannerBreakoutService.getBreakout (same read as GET /archimedes/planner/breakout)
+  → prefer rpt_org_planner_metric_snapshot per-location slices (location_id >= 0)
+         folded with mergePrimitives (source=snapshot)
+       → on miss/stale: gatherPlannerPrimitives per org (source=live, logged)
 ```
 
-**Multi-location default (breakout tree):** when scope spans more than one location, the planner also calls `GET /api/archimedes/planner/breakout?horizon=T3|T12` and **does not** hydrate/simulate the flat workspace until the user drills in or switches to the scenario workspace.
+**Breakout read:** those two POSTs call `getBreakout` in-process. The web app does not call `GET /api/archimedes/planner/breakout`, and `/vcp/planner` redirects to the Plans list. The GET remains, with the same `vcp.planner` guard and nonclinical check as hydrate.
 
 ```text
-ArchimedesPlannerView (multi-location)
-  → useArchimedesPlannerBreakout(horizon)
-  → GET /api/archimedes/planner/breakout?horizon=T3|T12
-  → VcpPlannerBreakoutService.getBreakout(focusOrgId, horizon, grantedLocationIds?)
-       → resolvePracticeOrgs (membership) + resolveOpsContainmentGraph (arrangement)
-       → prune to granted location ids
-       → all-or-nothing per-location snapshot read (location_id >= 0); miss → gatherPlannerPrimitives per org
-       → mergePrimitives bottom-up; hydrateArchimedesFromPlannerActuals per node
-       → POST /api/archimedes/planner/simulate with entries[] (throughput pinned per node; includeMaxUtilization=false on tree)
+VcpPlannerBreakoutService.getBreakout(focusOrgId, horizon, grantedLocationIds?)
+  → resolvePracticeOrgs (membership) + resolveOpsContainmentGraph (arrangement)
+  → prune to granted location ids
+  → all-or-nothing per-location snapshot read (location_id >= 0)
+       miss → gatherPlannerPrimitives per org
+  → mergePrimitives bottom-up; hydrateArchimedesFromPlannerActuals per node
 ```
 
-Parent totals are **folded primitives**, not the sum of independently simulated children — simulation is for display; folding is for reconciliation with the flat rollup.
+From-breakout writes ops-scope location and unattributed leaves and the groups that parent them. It does not call `POST /api/archimedes/planner/simulate`. Ancestor totals on the breakout are **folded primitives**, not the sum of independently simulated children. After save, Plan Details groups **sum child unit projections**. A snapshot miss logs `[vcp-planner] breakout snapshot miss` and serves the whole tree from live CDR. Create and refresh responses do not include `source`, so those actions have no live-fallback toast.
 
-**Scope (API):** [`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts) accepts at most one of `locationId`, `operatingUnitSlug`, or `tagSlug`. Absent → practice rollup. Present → every metric is scoped to the resolved location id set within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). The UI scope picker (Practice / operating unit / location / tag) lives in [`ArchimedesPlannerView`](../apps/web/src/components/vcp/ArchimedesPlannerView.tsx); incomplete secondary selection does not fetch practice totals.
+**Scope (flat actuals API):** [`VcpPlannerActualsQuery`](../packages/types/src/api/vcpPlanner.ts) accepts at most one of `locationId`, `operatingUnitSlug`, or `tagSlug` on the flat actuals and hydrate reads. Absent → practice rollup. Present → every metric is scoped to the resolved location id set within the focus org; response shape unchanged. Rates are **pooled** from attributable numerators/denominators (never average-of-site-rates). The standalone scope picker left with the retired planner page; these query params remain on the flat reads.
 
 `locationId` / resolved sets are validated against the practice rollup and return **404** when out of scope or when an OU/tag resolves to zero locations; `0` (unattributed) is accepted only for explicit location scope because it is a bucket rather than a `location` row. Operating-unit and tag scopes **exclude** unattributed activity; the response `scope` block discloses that (`excludesUnattributed`).
 
-**Dual paths:** snapshot assemble is the happy path (including N-slice merge for unit/tag sets); live `Promise.all` of metric queries is the miss fallback. An empty `locationIds` array short-circuits before live SQL. [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data, including two-location operating-unit rollups.
-
-Client cache: React Query `staleTime` 60s, `placeholderData` keeps prior data only when scope dimensions match (horizon toggles within the same scope), and the alternate horizon is prefetched on mount ([`useArchimedesPlannerActuals.ts`](../apps/web/src/hooks/useArchimedesPlannerActuals.ts)). Live-fallback toasts use [`vcpPlannerLiveFallbackToast.ts`](../apps/web/src/hooks/vcpPlannerLiveFallbackToast.ts).
+**Dual paths:** snapshot assemble is the happy path (including N-slice merge for unit/tag sets on the flat read); live `Promise.all` of metric queries is the miss fallback for that read. The breakout read is all-or-nothing across `location_id >= 0` slices and falls back with `gatherPlannerPrimitives` instead. An empty `locationIds` array short-circuits before live SQL. [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/src/services/vcp/__tests__/vcpPlannerSnapshotReconciliation.test.ts) pins deep equality on identical data, including two-location operating-unit rollups.
 
 ---
 
@@ -184,39 +179,38 @@ Planner actuals **always** prefer the metric snapshot (no env toggle). Live CDR 
 
 1. Seed sample data as usual.
 2. Run `pnpm --filter @quiver/api precompute:run` so hours, cohorts, and snapshot slices exist.
-3. Open the planner — responses should have `source: "snapshot"`. Skipping step 2 correctly shows the live-fallback toast.
-4. After changing planner metric queries, snapshot schema, or attribution logic, **re-run** step 2 (optionally scoped: `pnpm --filter @quiver/api precompute:run -- --org <slug>`) before expecting snapshot hits or reconciling Archimedes hydrate numbers.
+3. Create a plan from clinic actuals, or call `GET /api/archimedes/planner/breakout`. A snapshot hit does not log `[vcp-planner] breakout snapshot miss`. Skipping step 2 falls back to live CDR and logs that warning. Create and refresh do not toast `source`.
+4. After changing planner metric queries, snapshot schema, or attribution logic, **re-run** step 2 (optionally scoped: `pnpm --filter @quiver/api precompute:run -- --org <slug>`) before expecting snapshot hits.
 
-### Archimedes planner request flow
+### Calculator and planner reads
 
-The Archimedes Planner UI ([`ArchimedesPlannerView`](../apps/web/src/components/vcp/ArchimedesPlannerView.tsx)) splits org actuals from CPU-only simulation:
+The Calculator ([`ArchimedesCalculatorView`](../apps/web/src/components/vcp/ArchimedesCalculatorView.tsx)) projects posted inputs only. Clinic actuals enter a plan through from-breakout and refresh-from-actuals, which hydrate each node inside `getBreakout`.
 
 ```text
-ArchimedesPlannerView
-  → GET /archimedes/planner/hydrate?horizon=T12|T3     (useArchimedesPlannerHydrate)
-       → hydrateArchimedesFromPlannerActuals — pulls measured levers + existingSeenRate calibration
-  → POST /archimedes/planner/simulate                  (useArchimedesPlannerSimulate)
+ArchimedesCalculatorView
+  → POST /api/archimedes/simulate                      (useArchimedesSimulate)
        → simulate only — must stay free of getActuals / CDR reads
-  → GET /vcp/planner/actuals?horizon=…                 (useArchimedesPlannerActuals — informational panel only)
 ```
 
-| Request           | Purpose                                                                                                                         | Cache today                                                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Hydrate GET**   | Build locked Current Actuals inputs from planner actuals (including residual `existingSeenRate`)                                | React Query, `staleTime` 60s ([`useArchimedesPlannerHydrate`](../apps/web/src/hooks/useArchimedesPlannerHydrate.ts))                                                   |
-| **Simulate POST** | Run Archimedes projection for `base` + scenario lever deltas; payload omits scenario `name` / `color` (joined from local state) | React Query, `staleTime: Infinity` — deterministic for a given lever payload ([`useArchimedesPlannerSimulate`](../apps/web/src/hooks/useArchimedesPlannerSimulate.ts)) |
-| **Actuals GET**   | Informational planning metrics (show rate, appointment outcomes, opportunistic testing) — not fed into the engine               | React Query, `staleTime` 60s ([`useArchimedesPlannerActuals`](../apps/web/src/hooks/useArchimedesPlannerActuals.ts))                                                   |
+| Request | Purpose | Who calls it |
+| ------- | ------- | ------------ |
+| **Calculator simulate POST** | Archimedes projection for `base` + scenario lever deltas. Payload omits scenario `name` / `color`. | Calculator. React Query `staleTime: Infinity`, debounced 300ms ([`useArchimedesSimulate`](../apps/web/src/hooks/useArchimedesSimulate.ts)). |
+| **Hydrate GET** | Build Archimedes inputs from planner actuals (including residual `existingSeenRate`). | Not called by current screens. The route remains. |
+| **Planner simulate POST** | Planner-only multi-entry simulate (`entries`, optional max utilization). Does not widen the calculator request. | Not called by current screens. The route remains. |
+| **Actuals GET** | Informational planning metrics (show rate, appointment outcomes, opportunistic testing). | Not called by current screens. The route remains. |
+| **Breakout GET** | The same tree from-breakout and refresh build in-process. | Not called by current screens. The route remains. |
 
-Simulate must remain a pure function of the posted inputs. Hydrate owns all measured-lever derivation; renaming or recoloring a scenario must not refetch simulate.
+Simulate must remain a pure function of the posted inputs. Renaming or recoloring a scenario must not refetch simulate.
 
-**Future server-side response cache:** if hydrate latency becomes a hotspot after snapshot-read is live everywhere, the hydrate GET is the natural home — it already returns a stable, horizon-scoped DTO and is safe to cache independently of simulate. No separate cache layer is planned for simulate.
+**Future server-side response cache:** if from-breakout latency is still a hotspot after snapshot-read is live everywhere, the breakout read is the natural home — it already returns a stable, horizon-scoped tree and is independent of simulate. No separate cache layer is planned for simulate.
 
 ### Staged rollout
 
 1. Deploy code + migrations (`visit_anchor_at`, snapshot table) if not already.
 2. One-off backfill: `scripts/cd/run-precompute-task.sh` (or local CLI) for test, then prod. Fills hours and cohorts regardless of any flag.
 3. Confirm nightly EventBridge schedule enabled ([`vcp_precompute.tf`](../infra/envs/prod/vcp_precompute.tf)).
-4. Verify: planner load is fast; no live-fallback toast; CloudWatch `[vcp-planner] snapshot miss` warnings ≈ 0 after backfill.
-5. Watch fallback rate (logs + occasional toast reports) for a few nights; then schedule Phase 2.
+4. Verify: From clinic actuals and refresh are fast; CloudWatch `[vcp-planner] snapshot miss` and `[vcp-planner] breakout snapshot miss` warnings ≈ 0 after backfill.
+5. Watch the fallback log rate for a few nights; then schedule Phase 2.
 
 ### Phase 2 (follow-up — not implemented yet)
 
