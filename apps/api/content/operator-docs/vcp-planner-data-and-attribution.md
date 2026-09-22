@@ -47,6 +47,16 @@ After harvest, **Provider hours** includes **Suggest from appointments**. That w
 
 Planner hours available still come only from `rpt_provider_location_assignment` after apply. Used hours still come from visits.
 
+### Which day a visit belongs to
+
+Planner months and follow-up windows use a **civil date**, not the visit instant.
+
+- When the nightly file last set the appointment time, the visit belongs to the Suno appointment day (the calendar date on the file). The clinic time zone does not move that day.
+- When the appointment time is an HTTP instant, the visit belongs to the clinic-local day. A site with no stored zone uses Central.
+- A later write that does not replace the appointment time leaves that day in place. A file row with no appointment time does not clear it; a visit that has only an HTTP start instant stays on the clinic-local day of that instant.
+- A hearing-aid sale on the **same civil day** as the test counts toward close rate, channel close, repurchase close, opportunistic close, and visit-time helped. It does not count as tested-not-sold. The 90-day window is the test day through day 89.
+- Trailing windows close on the **Central** calendar month. A Pacific site can close about two hours before local midnight. That is intentional so every location in a rollup shares one month boundary.
+
 ---
 
 ## How each metric is attributed to a location
@@ -189,7 +199,7 @@ Network and Support Service hats stay on the effective org (no `X-Org-Context` p
 
 ## Freshness
 
-- Trailing windows (**T3** / **T12**) cover **completed calendar months** in UTC.
+- Trailing windows (**T3** / **T12**) cover **completed calendar months in Central time**. A visit counts in the month of its civil appointment day: the Suno appointment day when the file last set the time, otherwise the clinic-local day of the HTTP instant.
 - The **current in-progress month** is not the focus of those horizons; when it appears elsewhere, treat it as **partial** until the month closes and sync catches up.
 - After a location-attribution change or a historical recompute, numbers for past months can shift once membership is rebuilt with location—practice totals should still reconcile.
 
@@ -229,7 +239,7 @@ The standalone `/vcp/planner` destination is retired; redirects send users to th
 
 ### Scoped access
 
-Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning. The month-to-date financial dashboard uses the same prune on its money surface; see [Financial month-to-date — architecture](./financial-month-to-date-architecture.md). That page will not dollar-tie-out against planner actuals (live location-TZ in-progress month vs UTC completed-month snapshot).
+Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning. The month-to-date financial dashboard uses the same prune on its money surface; see [Financial month-to-date — architecture](./financial-month-to-date-architecture.md). That page will not dollar-tie-out against planner actuals (live location-TZ in-progress month vs Central completed-month snapshot).
 
 ### Simulation on the tree
 

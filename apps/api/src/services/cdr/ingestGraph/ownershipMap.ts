@@ -83,6 +83,7 @@ export const PATIENT_OWNERSHIP = {
 export const VISIT_OWNERSHIP = {
   ...COMMON_EXCLUDE,
   visitAnchorAt: EXCLUDE,
+  visitAnchorDate: EXCLUDE,
   patientId: IDENTITY_REQUIRED,
   locationId: IDENTITY_FILL_NULL,
   appointmentTypeId: IDENTITY_FILL_NULL,

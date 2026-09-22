@@ -162,7 +162,7 @@ export async function materializeOrgMonth(
       month: number
       cohortType: RptOrgMonthlyCohortType
       patientId: number
-      testAt: Date
+      testDate: string
       computedAt: Date
     }> = []
 
@@ -174,7 +174,7 @@ export async function materializeOrgMonth(
         month,
         cohortType: 'new_patient',
         patientId: member.patientId,
-        testAt: member.testAt,
+        testDate: member.testDate,
         computedAt,
       })
     }
@@ -186,7 +186,7 @@ export async function materializeOrgMonth(
         month,
         cohortType: 'repurchase',
         patientId: member.patientId,
-        testAt: member.testAt,
+        testDate: member.testDate,
         computedAt,
       })
     }

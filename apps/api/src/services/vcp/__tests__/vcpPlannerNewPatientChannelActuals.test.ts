@@ -93,15 +93,21 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       orgIds,
       keys,
       orgIds,
-      window.startInclusive,
-      window.endExclusive,
+      window.startDateInclusive,
+      window.endDateExclusive,
       NEW_PATIENT_TIME_ON_DAYS,
     ])
 
     const [monthSql, monthParams] = dataSource.query.mock.calls[1] as [string, unknown[]]
     expect(monthSql).toContain('GROUP BY YEAR')
     expect(monthSql).toContain('privateCount')
-    expect(monthParams).toEqual([orgIds, keys, orgIds, window.startInclusive, window.endExclusive])
+    expect(monthParams).toEqual([
+      orgIds,
+      keys,
+      orgIds,
+      window.startDateInclusive,
+      window.endDateExclusive,
+    ])
   })
 
   it('returns zeros when the window has no new patients', async () => {

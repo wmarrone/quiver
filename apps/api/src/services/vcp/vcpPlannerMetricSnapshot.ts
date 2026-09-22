@@ -21,6 +21,12 @@ import { trailingMonthWindow } from './vcpTrailingWindow'
 const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
 
 /**
+ * Bump when metric definitions change without a primitives-shape change.
+ * Rows written at an older version are a miss for up to {@link SNAPSHOT_MAX_AGE_MS}.
+ */
+export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 1
+
+/**
  * Additive counters introduced after the first snapshot schema. A fresh row that
  * lacks any of these is a schema miss (fall back to live) rather than a silent
  * zero — coalescing would report wrong numbers for up to {@link SNAPSHOT_MAX_AGE_MS}.
@@ -34,7 +40,12 @@ const REQUIRED_PRIMITIVE_COUNTER_KEYS = [
   'opportunisticOppClosedCount',
 ] as const satisfies readonly (keyof PlannerPrimitives)[]
 
-export type SnapshotMissReason = 'missing' | 'stale' | 'monthKeysMismatch' | 'schemaMismatch'
+export type SnapshotMissReason =
+  | 'missing'
+  | 'stale'
+  | 'monthKeysMismatch'
+  | 'schemaMismatch'
+  | 'versionMismatch'
 
 function primitivesSchemaMatches(primitives: PlannerPrimitives): boolean {
   for (const key of REQUIRED_PRIMITIVE_COUNTER_KEYS) {
@@ -100,6 +111,7 @@ export async function writeOrgPlannerMetricSnapshot(
       if (existing != null) {
         existing.primitives = slice.primitives
         existing.computedAt = computedAt
+        existing.computationVersion = PLANNER_SNAPSHOT_COMPUTATION_VERSION
         await repo.save(existing)
       } else {
         await repo.save(
@@ -109,6 +121,7 @@ export async function writeOrgPlannerMetricSnapshot(
             horizon,
             primitives: slice.primitives,
             computedAt,
+            computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
           }),
         )
       }
@@ -156,6 +169,7 @@ function classifyMiss(
   let sawStale = false
   let sawMonthKeysMismatch = false
   let sawSchemaMismatch = false
+  let sawVersionMismatch = false
   const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
   for (const row of rows) {
     byOrg.set(row.orgId, row)
@@ -164,6 +178,10 @@ function classifyMiss(
     const row = byOrg.get(orgId)
     if (row == null) {
       return 'missing'
+    }
+    if (row.computationVersion !== PLANNER_SNAPSHOT_COMPUTATION_VERSION) {
+      sawVersionMismatch = true
+      continue
     }
     if (!isFresh(row)) {
       sawStale = true
@@ -177,6 +195,7 @@ function classifyMiss(
       sawSchemaMismatch = true
     }
   }
+  if (sawVersionMismatch) return 'versionMismatch'
   if (sawStale) return 'stale'
   if (sawMonthKeysMismatch) return 'monthKeysMismatch'
   if (sawSchemaMismatch) return 'schemaMismatch'
@@ -233,6 +252,7 @@ export async function getActualsFromSnapshot(
     const usableByLocation = new Map<number, RptOrgPlannerMetricSnapshot>()
     for (const row of rows) {
       if (
+        row.computationVersion !== PLANNER_SNAPSHOT_COMPUTATION_VERSION ||
         !isFresh(row) ||
         !monthKeysMatch(row.primitives) ||
         !primitivesSchemaMatches(row.primitives)
@@ -282,6 +302,7 @@ export async function getActualsFromSnapshot(
   const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
   for (const row of rows) {
     if (
+      row.computationVersion !== PLANNER_SNAPSHOT_COMPUTATION_VERSION ||
       !isFresh(row) ||
       !monthKeysMatch(row.primitives) ||
       !primitivesSchemaMatches(row.primitives)
@@ -377,7 +398,10 @@ export async function getLocationPrimitiveSlicesFromSnapshot(
   const optionalSet = new Set(optionalKeys)
 
   const validateRow = (row: RptOrgPlannerMetricSnapshot): boolean =>
-    isFresh(row) && monthKeysMatch(row.primitives) && primitivesSchemaMatches(row.primitives)
+    row.computationVersion === PLANNER_SNAPSHOT_COMPUTATION_VERSION &&
+    isFresh(row) &&
+    monthKeysMatch(row.primitives) &&
+    primitivesSchemaMatches(row.primitives)
 
   for (const row of locationRows) {
     const key = locationSliceKey(row.orgId, row.locationId)

@@ -11,10 +11,12 @@ import {
   type CalendarMonth,
   type RptProviderHoursService,
 } from '../rpt/rptProviderHoursService'
+import { backfillVisitAnchorDates } from './backfillVisitAnchorDates'
 import { writeOrgPlannerMetricSnapshot } from './vcpPlannerMetricSnapshot'
+import { referenceWallMonth } from './vcpTrailingWindow'
 
 export type PrecomputeVcpPlannerOptions = {
-  /** Inclusive trailing months ending at the current UTC month. Default 13 (T12 + in-progress). */
+  /** Inclusive trailing months ending at the current Chicago wall month. Default 13 (T12 + in-progress). */
   trailingMonths?: number
   /** Restrict to these org ids (after eligibility filter). */
   orgIds?: readonly number[]
@@ -23,6 +25,10 @@ export type PrecomputeVcpPlannerOptions = {
   /** Log planned work without writing. */
   dryRun?: boolean
   asOf?: Date
+  /**
+   * Re-derive visit_anchor_date from stamp provenance (same rule as ingest).
+   */
+  recomputeVisitDates?: boolean
 }
 
 export type PrecomputeOrgResult = {
@@ -39,6 +45,8 @@ export type PrecomputeVcpPlannerResult = {
   to: CalendarMonth
   orgIds: number[]
   dryRun: boolean
+  /** Rows whose visit_anchor_date this run wrote. Zero on a dry run. */
+  visitAnchorDatesUpdated: number
   results: PrecomputeOrgResult[]
 }
 
@@ -47,12 +55,13 @@ export function trailingPrecomputeRange(
   asOf = new Date(),
 ): { from: CalendarMonth; to: CalendarMonth } {
   const months = Math.max(1, Math.floor(trailingMonths))
+  const wall = referenceWallMonth(asOf)
   const to: CalendarMonth = {
-    year: asOf.getUTCFullYear(),
-    month: asOf.getUTCMonth() + 1,
+    year: wall.year,
+    month: wall.month,
   }
-  const startIndex = asOf.getUTCMonth() - (months - 1)
-  const startDate = new Date(Date.UTC(asOf.getUTCFullYear(), startIndex, 1))
+  const startIndex = wall.month - 1 - (months - 1)
+  const startDate = new Date(Date.UTC(wall.year, startIndex, 1))
   const from: CalendarMonth = {
     year: startDate.getUTCFullYear(),
     month: startDate.getUTCMonth() + 1,
@@ -136,6 +145,18 @@ export async function precomputeAllOrgs(
     orgSlug: opts.orgSlug,
   })
 
+  let visitAnchorDatesUpdated = 0
+  if (!dryRun && orgs.length > 0) {
+    visitAnchorDatesUpdated = await backfillVisitAnchorDates(dataSource, {
+      orgIds: orgs.map((org) => org.id),
+      force: opts.recomputeVisitDates === true,
+    })
+    console.log(
+      `[precompute] visitAnchorDatesUpdated=${visitAnchorDatesUpdated}` +
+        ` recomputeVisitDates=${opts.recomputeVisitDates === true}`,
+    )
+  }
+
   const hours = createRptProviderHoursService(dataSource)
   const cohorts = createRptPatientCohortsService(dataSource)
   const results: PrecomputeOrgResult[] = []
@@ -163,6 +184,7 @@ export async function precomputeAllOrgs(
     to,
     orgIds: orgs.map((o) => o.id),
     dryRun,
+    visitAnchorDatesUpdated,
     results,
   }
 }

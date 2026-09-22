@@ -134,7 +134,7 @@ Each read emits `req.audit.log` with action `financial_dashboard.ledger.read`. D
 
 **Same-month formula, not net-of-those-sales.** Delivered and adjustments are independent month buckets: a September write-off can sit on an August delivery. Net delivered = `deliveredCents + adjustmentCents` (signed as stored; write-offs typically negative). Do not take `abs`. Parent net equals the sum of child nets because both fields already fold. The column is derived in the UI from the existing month-to-date payload; there is no extra KPI query.
 
-This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggregates by UTC calendar month over completed months from a precomputed snapshot. This view aggregates live rows by the location time zone over an in-progress month.
+This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggregates completed months in Central time from a precomputed snapshot, and each visit belongs to its civil appointment day (the Suno appointment day on the nightly file, or the clinic-local day of an HTTP instant). This view aggregates live rows by the location time zone over an in-progress month, including days after the as-of instant. A Pacific site can still close its planner month about two hours before local midnight.
 
 ---
 

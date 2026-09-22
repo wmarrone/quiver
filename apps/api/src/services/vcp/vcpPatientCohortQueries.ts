@@ -14,7 +14,8 @@ import {
 
 export type CohortMember = {
   patientId: number
-  testAt: Date
+  /** Civil date YYYY-MM-DD of the earliest qualifying event. */
+  testDate: string
   /** Location of the earliest qualifying event (null → 0 / unattributed). */
   locationId: number
 }
@@ -46,7 +47,7 @@ export async function queryPatientCohortMembershipForMonth(
     .filter((event) => !priorPatientIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.testAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
 
@@ -60,7 +61,7 @@ export async function queryPatientCohortMembershipForMonth(
     .filter((event) => repurchaseIds.has(event.patientId))
     .map((event) => ({
       patientId: event.patientId,
-      testAt: event.testAt,
+      testDate: event.testDate,
       locationId: event.locationId,
     }))
 
