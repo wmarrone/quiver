@@ -16,7 +16,7 @@ import { queryClosersByLocationMonthly } from './vcpPlannerNewPatientChannelActu
 import { queryRevenueByLocationMonthly } from './vcpPlannerRevenueActuals'
 import { queryUnitActualsByLocationMonthly } from './vcpPlannerUnitActuals'
 import { centsToDollars } from './vcpPlanMoney'
-import { utcMonthPeriodDates, type TrailingMonthWindow } from './vcpTrailingWindow'
+import { isoDateUtc, utcMonthPeriodDates, type TrailingMonthWindow } from './vcpTrailingWindow'
 
 export type CompletedMonthKey = `${string}:${string}`
 
@@ -45,7 +45,15 @@ function monthWindow(start: VcpPlanMonth, lastCompleted: VcpPlanMonth): Trailing
   const endExclusive = new Date(Date.UTC(lastCompleted.year, lastCompleted.month, 1, 0, 0, 0, 0))
   const { periodStart } = utcMonthPeriodDates(start.year, start.month - 1)
   const { periodEnd } = utcMonthPeriodDates(lastCompleted.year, lastCompleted.month - 1)
-  return { startInclusive, endInclusive, endExclusive, periodStart, periodEnd }
+  return {
+    startInclusive,
+    endInclusive,
+    endExclusive,
+    startDateInclusive: isoDateUtc(startInclusive),
+    endDateExclusive: isoDateUtc(endExclusive),
+    periodStart,
+    periodEnd,
+  }
 }
 
 export function completedMonthKey(unitSlug: string, m: VcpPlanMonth): CompletedMonthKey {
