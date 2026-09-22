@@ -12,10 +12,10 @@ todos:
     content: "Slice C — operator mint API. ≥256-bit token, hash+pepper only, URL returned once, 7-day expiry, re-issue kills the prior non-terminal token. Bound to one practice and one request. Audit without the token."
     status: pending
   - id: public-oidc
-    content: "Slice D — public landing GET (no side effects) + POST Continue with nonce, outside /api and /guest session stacks. Authorization Code + PKCE. Persist tenantid and api from id_token. No paste-only path. No Quiver session cookie."
+    content: "Slice D — public landing GET (no side effects) + POST Continue with nonce, outside /api and /guest session stacks. Authorization Code + PKCE. id_token verified (JWKS, iss, aud, exp) before tenantid/api are read (PC1). Referrer-Policy no-referrer on landing, continue 302, and callback 302 (PC3). No paste-only path. No Quiver session cookie."
     status: pending
   - id: app-connection-redirect
-    content: "Slice E — POST AppConnectionRequest with ControlPatientManagement hardcoded DoNotRequest. Idempotent per authorization request. 302 only to an allowlisted HIMSA host. Fail closed. Discard user tokens."
+    content: "Slice E — POST AppConnectionRequest with ControlPatientManagement hardcoded DoNotRequest. Client credentials are the standing path; interactive access token is at most one same-request fallback, then discarded and audited (PC2). Idempotent per authorization request. 302 only to an allowlisted HIMSA host. Fail closed."
     status: pending
   - id: grant-ui
     content: "Slice F — operator-triggered GetCurrentDataAccess refresh (no queue). Status machine including partial and denied. Operator UI on the practice org page with loading, empty, and error. api-client methods the UI imports. Copy-once link. Quiver does not email."
@@ -24,16 +24,16 @@ todos:
     content: "Slice G — Secrets Manager names for platform HIMSA client and the token pepper, loaded through SecretsLoader. Fail closed when absent. No values in repo, docs, or this plan. Per-tenant material stays encrypted DB (ADR-0005), not SM ARNs."
     status: pending
   - id: tests-docs
-    content: "Slice H — tests that fail if C4, C5, C8, DoNotRequest, or flag-off regress, plus denial cases. Operator doc for status meanings. pnpm updocs for manifest pages. Identity note that this landing is not the guest plane."
+    content: "Slice H — tests that fail if C4, C5, C8, DoNotRequest, flag-off, PC1 (forged/wrong-aud/expired id_token), or PC3 (Referrer-Policy) regress, plus denial cases. Operator doc for status meanings. pnpm updocs for manifest pages. Identity note that this landing is not the guest plane."
     status: pending
 isProject: false
 ---
 
 # FEAT-50 Increment-001 — App authorization (implementation plan)
 
-**Status:** plan only. Mark started this slice (2026-09-22). No application code in the plan commit.
+**Status:** plan only. Mark started this slice (2026-09-22). Blackhat PASS WITH CONDITIONS on the plan (2026-09-22); PC1–PC3 are folded in below. No application code in this commit.
 
-**Safety check:** Spec Docs `FEAT-50/FEAT-50 Increment-001.md` (Blackhat C1–C12, tenant IdP lock). Parent: `FEAT-50 Requirements.md`, `FEAT-50 STATUS.md`.
+**Safety check:** Spec Docs `FEAT-50/FEAT-50 Increment-001.md` (Blackhat C1–C12, tenant IdP lock) and the plan pass PC1–PC3. Parent: `FEAT-50 Requirements.md`, `FEAT-50 STATUS.md`.
 
 **Apps:** `api` and `web` (Quiver operator). Not Care. Not Apex.
 
@@ -43,7 +43,7 @@ This plan is the Ford artifact for Blackhat and Bob. It does not change product.
 
 ## Intent
 
-A Quiver platform operator picks a **practice**, mints a **tokenized request-for-approval link**, and copies it. Quiver does not email it. The practice's NOAH location / account admin opens the link **without a Quiver login**. Interactive HIMSA IdP login discovers `tenantid` and `api` from the `id_token`. Quiver POSTs `AppConnectionRequest` with `ControlPatientManagement: DoNotRequest`, then 302s to an allowlisted `AppPortalUrl`. After approve or deny, Quiver caches `GetCurrentDataAccess` **server-side for the operator UI only**. Partial grants are success with a warning.
+A Quiver platform operator picks a **practice**, mints a **tokenized request-for-approval link**, and copies it. Quiver does not email it. The practice's NOAH location / account admin opens the link **without a Quiver login**. Interactive HIMSA IdP login discovers `tenantid` and `api` from a verified `id_token` (JWKS, `iss`, `aud`, `exp`). Quiver POSTs `AppConnectionRequest` with `ControlPatientManagement: DoNotRequest`, then 302s to an allowlisted `AppPortalUrl`. After approve or deny, Quiver caches `GetCurrentDataAccess` **server-side for the operator UI only**. Partial grants are success with a warning.
 
 No clinical data moves. Done is: this practice's NOAH ES account is known, an App Connection exists, and the grant we may read later is cached.
 
@@ -68,8 +68,8 @@ sequenceDiagram
     Admin->>IdP: Interactive login
     IdP-->>Api: GET /noah-es/oidc/callback?code&state
     Api->>IdP: Code exchange
-    Note over Api: Read tenantid + api. Discard user tokens.
-    Api->>Noah: POST AppConnectionRequest (DoNotRequest)
+    Note over Api: Verify id_token (JWKS, iss, aud, exp). Then read tenantid + api.
+    Api->>Noah: POST AppConnectionRequest (client credentials, DoNotRequest)
     Noah-->>Api: AppPortalUrl
     Api-->>Admin: 302 allowlisted portal
 
@@ -118,24 +118,66 @@ Do not build any of these, and do not leave a stub that implies they work:
 | C4 | Consume / replay | States below. Terminal success, deny, or revoke kills the token even if unexpired. Re-issue supersedes any prior non-terminal token for that practice inside a transaction. The same live token may open again while non-terminal. A second `AppConnectionRequest` is not posted if this request already stored an `AppConnectionId`. |
 | C5 | Uniform failure | Invalid, expired, consumed, wrong-binding, malformed, and flag-off share one public response: HTTP 404, one body, no field that distinguishes the reason. Hash the input (or a fixed dummy of the same length) before answering so a short token is not a faster rejection. |
 | C6 | Public page minimization | Unauthenticated UI may show generic Quiver branding, the practice **display name** resolved server-side, and Continue or a generic already-complete / pending line. It must not show patients, the grant snapshot, tenant id, region, `app_connection_id`, other orgs, operator identity, HIMSA client id, or the raw token in HTML after load. |
-| C7 | Referrer and logs | Token is a path segment, never a query parameter. `Referrer-Policy: no-referrer` on the public router and a matching meta tag on the page. Do not log the raw token, the full URL, the OIDC `code`, or the PKCE verifier. Audit mint / open / complete with request id, practice id, and outcome only. |
+| C7 | Referrer and logs | Token is a path segment, never a query parameter. `Referrer-Policy: no-referrer` on every public response that can carry a secret in the URL (PC3): landing GET, continue 302, and the OIDC callback response including the 302 to the portal. SPA document meta matches. The callback must not leak `code` to the portal via `Referer`. Do not log the raw token, the full URL, the OIDC `code`, or the PKCE verifier. Audit mint / open / complete with request id, practice id, and outcome only. |
 | C8 | AppPortalUrl allowlist | Redirect only when the URL's host is on the configured QA allowlist (https, no userinfo, no unexpected port). Client-supplied URLs are ignored. Anything else is fail-closed: no `Location` to that host. |
 | C9 | No GET side effects on the landing | `GET` validates and returns a continue nonce. `POST` continue consumes the nonce and only then redirects to the IdP. The OIDC callback `GET` is the HIMSA-registered redirect, and it runs only when `state` matches a nonce that `POST` continue stored. A landing `GET` must not call HIMSA. |
 | C10 | Rate limits | Public redeem and continue: per IP and per token-hash, shared `TypeOrmRateLimitStore` (same store family as auth and guest). Operator mint: per operator user and per practice. HIMSA calls happen inside those ceilings, and the idempotent App Connection POST is an additional cap. |
 | C11 | Grant snapshot | One encrypted blob on the connection, replaced on refresh, no history table. Operator API only, behind the feature and `requirePhiAccess()`. Never on the public landing. |
 | C12 | Session isolation | Public router is not mounted on `/api` or `/auth` (those run `quiver.sid`) and not on `/guest` (`quiver.guest.sid`). `saveUninitialized` is irrelevant because session middleware is not installed on this router. Handlers do not read `req.principal` or `req.user`. Responses do not `Set-Cookie`. An existing staff session in the browser does not authorize the approval. |
 
+## Blackhat plan pass (2026-09-22) — PC1–PC3
+
+PASS WITH CONDITIONS. PC1–PC3 have the same force as C1–C12. Do not implement around them.
+
+### PC1 — `id_token` verification is explicit
+
+"Verified" means all of the following, before any claim is read:
+
+- Signature checks against the HIMSA JWKS.
+- `iss` equals `HIMSA_NOAH_ES_OIDC_ISSUER`.
+- `aud` equals the platform client id.
+- `exp` is enforced. A small clock skew is allowed.
+
+If verification fails, uniform-fail the public callback. Do not read `tenantid` or `api` from an unverified payload, including a payload that was only base64-decoded. Empty issuer or empty JWKS/discovery URL fails closed: no network fetch of an unconfigured issuer, no claim read, same uniform failure.
+
+Config (non-secret, `env.ts`, default empty):
+
+- `HIMSA_NOAH_ES_OIDC_ISSUER`
+- `HIMSA_NOAH_ES_OIDC_JWKS_URL` — a JWKS URL, or an OIDC discovery URL whose `jwks_uri` is then fetched. One of the two forms is enough. Empty either way fails closed.
+
+Slice D test: a forged signature, a wrong `aud`, and an expired `exp` each leave `tenant_id` and `api_base_url` unset and do not call `AppConnectionRequest`.
+
+### PC2 — client credentials stay the standing path
+
+`AppConnectionRequest` and `GetCurrentDataAccess` use client credentials. That is the path Inc-001 ships.
+
+The interactive access token is not a second product path. It may be tried at most once, inside the same callback request, only after client credentials are rejected for that `AppConnectionRequest`. Then discard it. Never store it (database, process cache, or log). If that attempt runs, audit `noah_es.app_connection.interactive_token_used` with request id, practice id, and outcome only.
+
+Operator grant refresh has no interactive user. `GetCurrentDataAccess` is client credentials only, with no fallback.
+
+If QA cannot complete App Connection with client credentials, stop and bounce B3. Do not ship Inc-001 dependent on the interactive token for every connect.
+
+### PC3 — `Referrer-Policy` on every public response that can carry a URL secret
+
+These responses all send `Referrer-Policy: no-referrer`:
+
+- Landing GET (approval token in the path).
+- Continue 302 (IdP authorize URL).
+- OIDC callback response, including the 302 to the portal, before the browser follows it.
+
+The callback must not leak `code` to the portal via `Referer`. The SPA document sets `<meta name="referrer" content="no-referrer">`. The meta tag does not replace the header on the API 302s.
+
 ## Tenant discovery (locked)
 
 After Continue:
 
 1. Quiver starts Authorization Code + PKCE (S256) for that browser.
-2. Token response `id_token` is verified. Read `tenantid` and `api`. Store both on the connection. `api` is the regional API base URI.
-3. With that tenant and region, POST `AppConnectionRequest`, then 302 to the allowlisted portal URL.
+2. Verify the token-response `id_token` as PC1 requires (JWKS signature, `iss`, `aud`, `exp`). Only then read `tenantid` and `api`. Store both on the connection. `api` is the regional API base URI, and it must still pass the API-host allowlist before it is stored or called.
+3. With that tenant and region, POST `AppConnectionRequest` on the client-credentials path (PC2), then 302 to the allowlisted portal URL with `Referrer-Policy: no-referrer` (PC3).
 
 Do not add a form field for tenant id. Do not accept tenant id on the mint body.
 
-If the QA app registration cannot complete this IdP flow without a second client (interactive vs service under one ModuleId), stop and bounce to LeBron. Do not substitute paste-only onboarding.
+If the QA app registration cannot complete App Connection with client credentials, or cannot complete this IdP flow without a second client, stop and bounce to LeBron (B3). Do not substitute paste-only onboarding. Do not ship a connect path that needs the interactive access token every time.
 
 ## Fit in the current codebase
 
@@ -247,13 +289,15 @@ New router in `createApp`, mounted at `/noah-es`, **before** any session middlew
 - `POST /noah-es/approve/:token/continue` — body `{ nonce }`. On success, 302 to the allowlisted IdP authorize URL (PKCE + state). Form POST from the page so the browser follows the 302. Fetch-from-JS is not required.
 - `GET /noah-es/oidc/callback` — `code` and `state` only. Exchange, persist claims, App Connection POST or idempotent replay, 302 to the stored portal URL.
 
-Rate-limit middleware on the three routes. Helmet referrer policy on this router. A small logger wrapper redacts the path segment and drops `code` / `state` query values before the request is logged.
+Rate-limit middleware on the three routes. A small logger wrapper redacts the path segment and drops `code` / `state` query values before the request is logged.
+
+PC3: set `Referrer-Policy: no-referrer` on the landing response, on the continue 302, and on the callback response (including the 302 to the portal). The portal request must not receive the callback `code` in `Referer`. Do not set the header only on the landing.
 
 `opened` is recorded on the first successful continue POST, not on GET, so GET stays free of approval side effects. Recording `opened` on GET would be a status write; C9 forbids landing GET side effects. The optional `opened` state is therefore entered at continue, which is still before HIMSA.
 
 ### Web
 
-- Public route `/noah-es/approve/:token` in `App.tsx` **outside** `ProtectedRoute`. Minimal page: branding, practice name, Continue button as a cross-origin form to the API, or the generic failure / already-complete copy. Loading and error are the same generic failure after the API returns 404 (do not flash a distinct "couldn't reach the server" that only happens for some token states — a network error may say the page could not be loaded, without hinting that the token was well-formed).
+- Public route `/noah-es/approve/:token` in `App.tsx` **outside** `ProtectedRoute`. The document includes `<meta name="referrer" content="no-referrer">` (PC3). Minimal page: branding, practice name, Continue button as a cross-origin form to the API, or the generic failure / already-complete copy. Loading and error are the same generic failure after the API returns 404 (do not flash a distinct "couldn't reach the server" that only happens for some token states — a network error may say the page could not be loaded, without hinting that the token was well-formed). The page does not navigate to the HIMSA portal itself; the API callback 302 does, and that response carries the same referrer policy.
 - Operator route `/admin/orgs/:slug/noah-es` beside EHR, `PracticeOnlyGuard`, rendered only when the feature is granted. Otherwise the nav item is absent and the route renders the same not-found state as an unknown org section (no mint form).
 - Panel states: loading skeleton, empty (not started + mint), link issued (copy button; URL held in component state from the mint response only), pending, connected full, connected partial (warning plus the denied / pending list), denied, expired (mint again), revoked, and error on refresh failure.
 - Copy uses the in-memory URL. Reloading the page loses it. The UI says the link is shown once and that Quiver does not send it.
@@ -278,6 +322,8 @@ IAM for the API task role needs `secretsmanager:GetSecretValue` on those two sec
 
 OIDC and API endpoints are non-secret config in `env.ts` (R6), named and validated, defaulting **empty**:
 
+- `HIMSA_NOAH_ES_OIDC_ISSUER` (expected `id_token` `iss`; empty fails closed — PC1)
+- `HIMSA_NOAH_ES_OIDC_JWKS_URL` (JWKS URL, or OIDC discovery URL; empty fails closed — PC1)
 - `HIMSA_NOAH_ES_OIDC_AUTHORIZE_URL`
 - `HIMSA_NOAH_ES_OIDC_TOKEN_URL`
 - `HIMSA_NOAH_ES_REDIRECT_URI` (must equal `${apiPublicBase}/noah-es/oidc/callback`)
@@ -312,7 +358,7 @@ Silent in the brief. These are engineering defaults, not new product. Reject any
 | D15 | Rate limits: public 30 requests / IP / 15 min and 10 / token-hash / 15 min; mint 10 / operator / hour / practice. Over-limit is the same public 404 (not 429) on public routes, so the limiter is not an oracle. Operator mint over-limit is 429. | C10 requires ceilings. Numbers are boring and reviewable. |
 | D16 | HMAC-SHA-256 with the pepper is the token hash. Compare with `crypto.timingSafeEqual` on the digest. | C2 allows a keyed hash. The pepper is the key. |
 | D17 | HIMSA `client_id` may appear on the IdP authorize URL after POST continue. It must not appear in the landing HTML or the landing JSON. | OIDC puts `client_id` on the authorize request. C6 constrains the Quiver page. |
-| D18 | Service calls use client credentials against the discovered regional API. The interactive access token is used only if HIMSA rejects the service call for `AppConnectionRequest`, and it is discarded in the same request either way. User refresh tokens are not stored. | Requirements forbid stored user tokens. Which token HIMSA accepts for the connection POST is the dual-client question — see bounce B3. The fallback is one attempt, not a second product path. |
+| D18 | Client credentials are the standing path for `AppConnectionRequest` and for `GetCurrentDataAccess`. The interactive access token may be tried at most once, in the same callback request, only after client credentials are rejected for that `AppConnectionRequest`. Discard it before the response is sent. Never store it. If that attempt runs, audit `noah_es.app_connection.interactive_token_used` (request id, practice id, outcome only). Grant refresh is client credentials only. If QA cannot complete App Connection with client credentials, stop and bounce B3. Do not ship Inc-001 dependent on the interactive token for every connect. | Blackhat PC2. A one-shot fallback is not a second product path, and it is not the path this increment ships on. |
 | D19 | No new ADR unless B3 forces a second client registration. Identity architecture gets a short paragraph that this landing is not the guest plane. | The security shape is already the Blackhat pass. A second client would be an integration decision worth an ADR at that time, not now. |
 
 ## Open questions (bounced — do not answer in code)
@@ -321,7 +367,7 @@ Silent in the brief. These are engineering defaults, not new product. Reject any
 | --- | --- | --- |
 | B1 | Which practice is first? | Mark |
 | B2 | Does an operator who is also the NOAH admin get a convenience "open portal" control? The link must work for someone who is not us. A convenience control is optional and not in this plan. | Mark, if wanted later |
-| B3 | One HIMSA app registration for interactive + service, or two? If the IdP or `AppConnectionRequest` wiring cannot be done with the QA client Mark already holds, stop. | LeBron / HIMSA |
+| B3 | One HIMSA app registration for interactive + service, or two? If QA cannot complete App Connection with client credentials, stop. Do not ship Inc-001 dependent on the interactive access token for every connect. | LeBron / HIMSA |
 | B4 | Exact QA authorize, token, portal, and API hosts to put on the allowlists. Concept examples are not confirmed, and the portal example may not be QA. Until confirmed, allowlists stay empty and redirects fail closed. | Mark |
 | B5 | Is the redirect URI `https://<api-host>/noah-es/oidc/callback` already registered on the QA app? | Mark |
 | B6 | If HIMSA rejects `DoNotRequest` or `Basic` and requires a wider request, stop. Do not quietly send write control. | LeBron |
@@ -357,19 +403,21 @@ Service `mintNoahEsApprovalLink`. Hash, expiry, supersede, audit `noah_es.link.m
 
 ### Slice D — public landing, continue, OIDC
 
-Router, SPA page, nonce, PKCE, state, `id_token` claim extraction. Claim extraction is a pure function tested with a fixture JWT payload (synthetic `tenantid` and `api`, no real tenant).
+Router, SPA page, nonce, PKCE, state. `id_token` verification is its own function (PC1): JWKS signature, `iss`, `aud` (platform client id), and `exp` with a small skew. `tenantid` and `api` are read only from a payload that function has accepted. Synthetic claims in tests are fine. A real tenant is not. Empty `HIMSA_NOAH_ES_OIDC_ISSUER` or `HIMSA_NOAH_ES_OIDC_JWKS_URL` fails closed.
 
-**Verify:** landing GET does not call the HIMSA client (mock call count 0). POST without nonce, with a stale nonce, or with a nonce for a different request is the uniform 404 and does not redirect. Successful continue redirects only to the configured authorize host. Callback with a bad state does not exchange a code. After a successful fixture callback, the connection row has `tenant_id` and `api_base_url`. Response `Set-Cookie` is absent. Handler tests pass `req.user` / a principal and still bind the practice from the token, not from the session. Public JSON does not include tenant id, grant snapshot, client id, or operator identity.
+**Verify:** landing GET does not call the HIMSA client (mock call count 0). POST without nonce, with a stale nonce, or with a nonce for a different request is the uniform 404 and does not redirect. Successful continue redirects only to the configured authorize host. Callback with a bad state does not exchange a code. After a successful verified fixture callback, the connection row has `tenant_id` and `api_base_url`. A forged signature, a wrong `aud`, and an expired `exp` each leave those columns unset and do not call `AppConnectionRequest`. Decoding the payload without verification must not be the function under test. Response `Set-Cookie` is absent. Landing GET, continue 302, and callback 302 include `Referrer-Policy: no-referrer`. The SPA document includes the matching referrer meta. Handler tests pass `req.user` / a principal and still bind the practice from the token, not from the session. Public JSON does not include tenant id, grant snapshot, client id, or operator identity.
 
 ### Slice E — App Connection and allowlisted redirect
 
-Builder + HTTP client. Called from the callback after claims are stored. If `app_connection_id` is already set, skip POST and 302 to the stored portal URL after a fresh allowlist check.
+Builder + HTTP client. Called from the callback after verified claims are stored. Standing call is client credentials (PC2). If that POST is rejected, at most one retry in the same request uses the interactive access token, then that token is discarded. Audit `noah_es.app_connection.interactive_token_used` only when the retry runs, with no token material in `details`. If `app_connection_id` is already set, skip POST and 302 to the stored portal URL after a fresh allowlist check. The 302 includes `Referrer-Policy: no-referrer`.
 
-**Verify:** captured outbound body has `ControlPatientManagement: "DoNotRequest"` and the locked field list. A portal URL on an unlisted host, an http URL, or a URL with userinfo produces no redirect to that host and does not persist it. A continue body that includes `portalUrl` or `tenantId` does not influence the redirect. Two callbacks for the same request produce one POST.
+Do not structure the client so a successful connect requires the interactive token. If QA shows client credentials cannot complete App Connection, stop and bounce B3.
+
+**Verify:** captured outbound body has `ControlPatientManagement: "DoNotRequest"` and the locked field list. When client credentials succeed, the interactive token is not sent. When client credentials fail, the interactive token is sent at most once and is absent from the database, logs, and audit details. A portal URL on an unlisted host, an http URL, or a URL with userinfo produces no redirect to that host and does not persist it. A continue body that includes `portalUrl` or `tenantId` does not influence the redirect. Two callbacks for the same request produce one POST. The portal 302 carries `Referrer-Policy: no-referrer`.
 
 ### Slice F — grant refresh and operator UI
 
-`refreshNoahEsGrant` calls `GetCurrentDataAccess` with a client-credentials token, maps the snapshot to `operator_status` (D7, D8), encrypts the raw JSON, replaces the blob. Operator panel and api-client methods. Copy-once UX.
+`refreshNoahEsGrant` calls `GetCurrentDataAccess` with a client-credentials token only (PC2 — no interactive fallback on this route), maps the snapshot to `operator_status` (D7, D8), encrypts the raw JSON, replaces the blob. Operator panel and api-client methods. Copy-once UX.
 
 **Verify:** UI test (or hook test) shows partial as a warning and lists a denied field from a fixture DTO. 404 from HIMSA on a pending connection stays pending. 404 after a granted snapshot becomes revoked. 5xx leaves the previous status and surfaces an error. Flag off: the nav item is absent. api-client method is what the hook imports (a test that fails if the hook calls `fetch` directly). Loading, empty, and error render. Public landing component fixture does not render a grant fixture even if one is passed.
 
@@ -390,6 +438,8 @@ Minimum tests (these are the Blackhat bar, in addition to the slice checks above
 | C5 uniform body | Invalid, expired, superseded, wrong-length, and flag-off responses differ in status or body. |
 | C8 allowlist | A non-allowlisted `AppPortalUrl` is followed. |
 | DoNotRequest | The outbound body can be built or sent without that exact value. |
+| PC1 unverified `id_token` | A forged signature, wrong `aud`, or expired `exp` persists `tenantid` or `api`, or the claims are read before verification. |
+| PC3 Referrer-Policy | Landing GET, continue 302, or the callback 302 to the portal omits `Referrer-Policy: no-referrer`, or the SPA document omits the matching meta. |
 | Flag off | Operator route is not 404, or the org-detail nav still shows the item, or the public route returns the confirm payload. |
 | Denial | Non-operator with the flag on is denied. `canAccessPhi === false` does not receive tenant id or the grant summary. Non-practice slug is rejected. |
 
@@ -403,7 +453,7 @@ Docs:
 
 Run `pnpm updocs` after the manifest pages change.
 
-PHI audit on mint, on public open (continue) and complete (callback outcome), on connection view, and on grant refresh. `actorUserId` null on public events. `actorOrgId` is the practice. Details: request slug, outcome. No token, no tenant id, no snapshot, no patient fields.
+PHI audit on mint, on public open (continue) and complete (callback outcome), on connection view, and on grant refresh. If the one-shot interactive access-token retry runs, also audit `noah_es.app_connection.interactive_token_used`. `actorUserId` null on public events. `actorOrgId` is the practice. Details: request slug, outcome. No token, no tenant id, no snapshot, no patient fields.
 
 ## Done bar (implementation, not this plan commit)
 
@@ -415,7 +465,7 @@ This plan commit is done when the file is on the branch and the draft PR is open
 4. Operator UI with loading, empty, and error. Public page minimized.
 5. Operator doc updated and `pnpm updocs` run.
 6. PHI audits as above. No PHI in `details`.
-7. The slice H tests exist and fail if the guard, the allowlist, the builder, or the nav gate is removed.
+7. The slice H tests exist and fail if the guard, the allowlist, the builder, the nav gate, `id_token` verification (PC1), or `Referrer-Policy: no-referrer` on the public redirects (PC3) is removed. Client credentials remain the standing App Connection path (PC2).
 
 ## Implementation order reminder
 
