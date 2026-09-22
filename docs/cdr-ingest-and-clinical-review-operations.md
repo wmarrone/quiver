@@ -346,7 +346,9 @@ pnpm --filter @quiver/api precompute:run -- --org <slug|id> --trailing-months 13
 
 ## Pre-launch billing reprocess (operators)
 
-Use this only before anyone depends on invoiced / delivered / collected dollars. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
+This job has been run. The two practices that had billing content were purged and their inbound files were re-driven. Invoiced, delivered, and collected dollars now have consumers, so do not run `cdr-billing-reprocess` in production again (ADR-0009). A later feed defect that needs replay is the `applyCsvOnlyFeedRow` stamp guard, not another purge.
+
+The rest of this section is the record of that one-time job. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
 
 **Dry-run first** (prints per-table counts, writes nothing):
 
