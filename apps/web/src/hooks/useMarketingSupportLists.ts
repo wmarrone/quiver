@@ -9,7 +9,6 @@ import { useOrgContext } from '@/hooks/useOrgContext'
 import {
   marketingSupportListDetailQueryKey,
   marketingSupportListMembershipsQueryKey,
-  marketingSupportListPreviewQueryKey,
   marketingSupportListRunsQueryKey,
   marketingSupportListsQueryKey,
 } from '@/lib/marketing/queryKeys'
@@ -105,14 +104,41 @@ export function useUpdateMarketingSupportList(slug: string) {
   })
 }
 
+function invalidateMarketingList(
+  qc: ReturnType<typeof useQueryClient>,
+  args: { slug: string; orgSlug: string | null; xOrgContext: string | null },
+) {
+  const { slug, orgSlug, xOrgContext } = args
+  void qc.invalidateQueries({
+    queryKey: marketingSupportListsQueryKey({ orgSlug, xOrgContext }),
+  })
+  void qc.invalidateQueries({
+    queryKey: marketingSupportListDetailQueryKey({ slug, orgSlug, xOrgContext }),
+  })
+  void qc.invalidateQueries({
+    queryKey: marketingSupportListMembershipsQueryKey({ slug, orgSlug, xOrgContext }),
+  })
+  void qc.invalidateQueries({
+    queryKey: marketingSupportListRunsQueryKey({ slug, orgSlug, xOrgContext }),
+  })
+  void qc.invalidateQueries({
+    queryKey: ['marketing', 'deliveries', slug, orgSlug, xOrgContext],
+  })
+  void qc.invalidateQueries({
+    queryKey: ['marketing', 'downloads', slug, orgSlug, xOrgContext],
+  })
+}
+
 export function usePreviewMarketingSupportList(slug: string | undefined) {
   const client = useApiClient()
   const { header } = useMarketingScope()
   return useMutation({
-    mutationFn: (body: MarketingSupportListPreviewRequest) =>
-      slug != null
-        ? client.marketingSupportLists.previewSaved(slug, body, header)
-        : client.marketingSupportLists.preview(body, header),
+    mutationFn: (body: MarketingSupportListPreviewRequest & { signal?: AbortSignal }) => {
+      const { signal, ...request } = body
+      return slug != null
+        ? client.marketingSupportLists.previewSaved(slug, request, header, signal)
+        : client.marketingSupportLists.preview(request, header, signal)
+    },
   })
 }
 
@@ -123,18 +149,7 @@ export function useRunMarketingSupportList(slug: string) {
   return useMutation({
     mutationFn: () => client.marketingSupportLists.run(slug, undefined, header),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: marketingSupportListMembershipsQueryKey({ slug, orgSlug, xOrgContext }),
-      })
-      void qc.invalidateQueries({
-        queryKey: marketingSupportListRunsQueryKey({ slug, orgSlug, xOrgContext }),
-      })
-      void qc.invalidateQueries({
-        queryKey: marketingSupportListDetailQueryKey({ slug, orgSlug, xOrgContext }),
-      })
-      void qc.invalidateQueries({
-        queryKey: marketingSupportListPreviewQueryKey({ slug, orgSlug, xOrgContext }),
-      })
+      invalidateMarketingList(qc, { slug, orgSlug, xOrgContext })
     },
   })
 }
@@ -170,26 +185,38 @@ export function usePauseMarketingSupportList() {
 
 export function useRunSavedMarketingSupportList() {
   const client = useApiClient()
-  const { header } = useMarketingScope()
+  const qc = useQueryClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
   return useMutation({
     mutationFn: (slug: string) => client.marketingSupportLists.run(slug, undefined, header),
+    onSuccess: (_data, slug) => {
+      invalidateMarketingList(qc, { slug, orgSlug, xOrgContext })
+    },
   })
 }
 
 export function useSendMarketingWebhook(slug: string) {
   const client = useApiClient()
-  const { header } = useMarketingScope()
+  const qc = useQueryClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
   return useMutation({
     mutationFn: (memberSlugs?: string[]) =>
       client.marketingSupportLists.sendWebhook(slug, { memberSlugs }, header),
+    onSuccess: () => {
+      invalidateMarketingList(qc, { slug, orgSlug, xOrgContext })
+    },
   })
 }
 
 export function useIssueMarketingDownload(slug: string) {
   const client = useApiClient()
-  const { header } = useMarketingScope()
+  const qc = useQueryClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
   return useMutation({
     mutationFn: () => client.marketingSupportLists.issueDownload(slug, header),
+    onSuccess: () => {
+      invalidateMarketingList(qc, { slug, orgSlug, xOrgContext })
+    },
   })
 }
 

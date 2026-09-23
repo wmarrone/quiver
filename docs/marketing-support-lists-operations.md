@@ -8,8 +8,8 @@
 
 1. Open **Marketing → Support lists** (Practice shell).
 2. Create a list. Status **Draft** can preview; only **Active** can run.
-3. Load List A (45-day post-fit, Fitting or Test and Fit, device not returned, no visit in the next 3 months) or List B (completed visit, 5 days, age 18 or older), or add rules. Every rule is combined with AND.
-4. Preview refreshes as the draft changes. The count and sample do not write membership rows. If the practice is over the patient ceiling, preview and run fail instead of returning a short count.
+3. A new list starts with no rules and stream dedupe on. Load List A (45-day post-fit, Fitting or Test and Fit, device not returned, no visit in the next 3 months) or List B (completed visit, 5 days, age 18 or older), or add rules. Every rule is combined with AND. Rules that cannot name a visit or a device match nobody.
+4. Preview refreshes as the draft changes. Confirm run stays off until that preview returns, and a newer draft cancels the preview already in flight. The server stops that patient walk when the connection closes and does not return the partial count. The count and sample do not write membership rows. If the practice is over the patient ceiling, preview and run fail instead of returning a short count.
 5. Order CSV columns. That order is also the webhook token order. Download uses the server file, not the preview table.
 6. Run now on an Active list saves the draft you are looking at, then writes hits. Run now from the list index uses the saved document. Mark rows activated when the handoff happened outside Quiver.
 
@@ -17,7 +17,7 @@ Stream dedupe skips a patient who already has a live membership on **this** list
 
 ## Handing a list to a partner
 
-On **Columns & delivery**, set the partner URL, POST or GET, header names and values, and a template. Header values are stored encrypted and are not shown again. Preview the hydrated payload from one sample row before sending. Send walks unactivated hits, or the rows you selected, in short batches. Stop leaves the rest unactivated. A paused list cannot send.
+On **Columns & delivery**, set the partner URL, POST or GET, header names and values, and a template. Header values are stored encrypted and are not shown again. Leave a saved header's value blank to keep it. Remove a saved header before you save when it should be deleted. Payload preview uses the columns on the list and the first matching patient. Send walks unactivated hits, or the rows you selected, in short batches. Stop leaves the rest unactivated. A paused list cannot send. Run now, send, and issuing a download refresh the list counts on screen.
 
 Issue a one-time CSV link when the partner should fetch the file themselves. Copy the link when it is shown. Revoke it if it has not been redeemed. The link expires after 72 hours. Quiver does not email it. The runs list shows that issue as `issued`. It shows `completed` only after the file is actually redeemed.
 

@@ -63,8 +63,17 @@ describe('membership CSV columns (C2 / C3)', () => {
       ...graph,
       patient: { ...graph.patient, givenName: '=cmd|calc', email: '+1+1' },
     }
-    const csv = buildCsv(['patient.given_name', 'patient.email'], [{ graph: formula }])
+    const padded = {
+      ...graph,
+      patient: { ...graph.patient, givenName: ' =cmd', email: '\t+1+1' },
+    }
+    const csv = buildCsv(
+      ['patient.given_name', 'patient.email'],
+      [{ graph: formula }, { graph: padded }],
+    )
     expect(csv).toContain("'=cmd|calc")
     expect(csv).toContain("'+1+1")
+    expect(csv).toContain("' =cmd")
+    expect(csv).toContain("'\t+1+1")
   })
 })

@@ -34,8 +34,10 @@ import {
 import { buildCsv, patientDisplayName } from './columnValues.js'
 import { collectUnimplementedEvents, evaluateMatch } from './evaluateMatch.js'
 import {
+  assertMarketingScanCeiling,
   forEachCandidatePage,
   loadCandidateGraphsForPatientIds,
+  MarketingPreviewClosedError,
 } from './loadCandidateGraphs.js'
 const PREVIEW_DEFAULT_SAMPLE = 10
 const PREVIEW_MAX_SAMPLE = 25
@@ -219,27 +221,53 @@ export function createMarketingSupportListService(
     })
   }
 
+  function criteriaCanTrigger(criteria: MarketingSupportListCriteria): boolean {
+    return criteria.all.some(
+      (predicate) =>
+        predicate.type === 'appointment_status' ||
+        predicate.type === 'appointment_types' ||
+        predicate.type === 'has_hearing_aid_fit' ||
+        (predicate.type === 'event_delay' &&
+          (predicate.event === 'appointment_completed' ||
+            predicate.event === 'fitting_completed' ||
+            predicate.event === 'ha_fit')),
+    )
+  }
+
   async function evaluateList(
     orgId: number,
     listId: number | null,
     criteria: MarketingSupportListCriteria,
     streamDedupe: boolean,
     evaluationAt: Date,
-  ) {
+    onMatch: (graph: CandidateGraph, trigger: MatchTrigger) => Promise<void | false>,
+    stop?: () => boolean,
+  ): Promise<void> {
     const unimplemented = collectUnimplementedEvents(criteria)
     if (unimplemented.length > 0) {
       throw new CriteriaNotImplementedError(unimplemented[0]!)
     }
-    const matched: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
-    await forEachCandidatePage(dataSource, orgId, listId, async (graphs) => {
-      for (const graph of graphs) {
-        const result = evaluateMatch(graph, criteria, evaluationAt, { streamDedupe })
-        if (result.matched && result.trigger != null) {
-          matched.push({ graph, trigger: result.trigger })
+    if (stop?.() === true) throw new MarketingPreviewClosedError()
+    if (!criteriaCanTrigger(criteria)) {
+      await assertMarketingScanCeiling(dataSource, orgId)
+      return
+    }
+    await forEachCandidatePage(
+      dataSource,
+      orgId,
+      listId,
+      async (graphs) => {
+        for (const graph of graphs) {
+          if (stop?.() === true) throw new MarketingPreviewClosedError()
+          const result = evaluateMatch(graph, criteria, evaluationAt, { streamDedupe })
+          if (result.matched && result.trigger != null) {
+            const keepGoing = await onMatch(graph, result.trigger)
+            if (keepGoing === false) return false
+          }
         }
-      }
-    })
-    return { matched }
+      },
+      stop,
+    )
   }
 
   return {
@@ -353,6 +381,7 @@ export function createMarketingSupportListService(
       streamDedupe: boolean
       sampleSize?: number
       evaluationAt?: Date
+      stop?: () => boolean
     }): Promise<MarketingSupportListPreviewResponse> {
       const evaluationAt = args.evaluationAt ?? new Date()
       let listId: number | null = null
@@ -360,17 +389,24 @@ export function createMarketingSupportListService(
         const list = await requireList(args.orgId, args.listSlug)
         listId = list.id
       }
-      const { matched } = await evaluateList(
+      const size = Math.min(args.sampleSize ?? PREVIEW_DEFAULT_SAMPLE, PREVIEW_MAX_SAMPLE)
+      let count = 0
+      const sample: MarketingSupportListPreviewResponse['sample'] = []
+      await evaluateList(
         args.orgId,
         listId,
         args.criteria,
         args.streamDedupe,
         evaluationAt,
+        async (graph, trigger) => {
+          count += 1
+          if (sample.length < size) sample.push(sampleFromMatch(graph, trigger))
+        },
+        args.stop,
       )
-      const size = Math.min(args.sampleSize ?? PREVIEW_DEFAULT_SAMPLE, PREVIEW_MAX_SAMPLE)
       return {
-        count: matched.length,
-        sample: matched.slice(0, size).map((m) => sampleFromMatch(m.graph, m.trigger)),
+        count,
+        sample,
         evaluationAt: iso(evaluationAt),
       }
     },
@@ -390,84 +426,83 @@ export function createMarketingSupportListService(
       }
       const clock = evaluationAt ?? new Date()
       const criteria = parseStoredCriteria(list.criteriaJson)
-      const { matched } = await evaluateList(
-        orgId,
-        list.id,
-        criteria,
-        list.streamDedupe,
-        clock,
-      )
+      await assertMarketingScanCeiling(dataSource, orgId)
       const started = new Date()
-      const run = runs.create({
-        slug: generateSlug(),
-        orgId,
-        listId: list.id,
-        startedAt: started,
-        actorUserId: userId,
-        evaluationAt: clock,
-        matchCount: 0,
-        newHitCount: 0,
-        status: 'completed',
-      })
-      const savedRun = await runs.save(run)
-
-      let newHitCount = 0
-      for (const item of matched) {
-        const existing = await memberships.findOne({
-          where: {
+      const written = await dataSource.transaction(async (manager) => {
+        const runRepo = manager.getRepository(MarketingSupportListRun)
+        const memberRepo = manager.getRepository(MarketingSupportListMembership)
+        const savedRun = await runRepo.save(
+          runRepo.create({
+            slug: generateSlug(),
             orgId,
             listId: list.id,
-            patientId: item.graph.patient.id,
-            triggerKey: item.trigger.triggerKey,
-          },
-        })
-        if (existing != null) {
-          if (existing.deactivatedAt == null) {
-            existing.lastRunId = savedRun.id
-            await memberships.save(existing)
+            startedAt: started,
+            actorUserId: userId,
+            evaluationAt: clock,
+            matchCount: 0,
+            newHitCount: 0,
+            status: 'completed',
+          }),
+        )
+        let matchCount = 0
+        let newHitCount = 0
+        const sample: MarketingSupportListPreviewResponse['sample'] = []
+        await evaluateList(orgId, list.id, criteria, list.streamDedupe, clock, async (graph, trigger) => {
+          matchCount += 1
+          if (sample.length < PREVIEW_DEFAULT_SAMPLE) sample.push(sampleFromMatch(graph, trigger))
+          const existing = await memberRepo.findOne({
+            where: {
+              orgId,
+              listId: list.id,
+              patientId: graph.patient.id,
+              triggerKey: trigger.triggerKey,
+            },
+          })
+          if (existing != null) {
+            if (existing.deactivatedAt == null) {
+              existing.lastRunId = savedRun.id
+              await memberRepo.save(existing)
+            }
+            return
           }
-          continue
-        }
-        if (item.trigger.arm !== 'visit' && item.trigger.arm !== 'device') {
-          continue
-        }
-        const row = memberships.create({
-          slug: generateSlug(),
-          orgId,
-          listId: list.id,
-          patientId: item.graph.patient.id,
-          triggeringVisitId: item.trigger.arm === 'visit' ? item.trigger.visitId : null,
-          triggeringDeviceId: item.trigger.arm === 'device' ? item.trigger.deviceId : null,
-          triggerKey: item.trigger.triggerKey,
-          hitAt: clock,
-          lastRunId: savedRun.id,
+          if (trigger.arm !== 'visit' && trigger.arm !== 'device') return
+          await memberRepo.save(
+            memberRepo.create({
+              slug: generateSlug(),
+              orgId,
+              listId: list.id,
+              patientId: graph.patient.id,
+              triggeringVisitId: trigger.arm === 'visit' ? trigger.visitId : null,
+              triggeringDeviceId: trigger.arm === 'device' ? trigger.deviceId : null,
+              triggerKey: trigger.triggerKey,
+              hitAt: clock,
+              lastRunId: savedRun.id,
+            }),
+          )
+          newHitCount += 1
         })
-        await memberships.save(row)
-        newHitCount += 1
-      }
-
-      savedRun.matchCount = matched.length
-      savedRun.newHitCount = newHitCount
-      savedRun.finishedAt = new Date()
-      savedRun.status = 'completed'
-      await runs.save(savedRun)
-
-      const sampleSize = PREVIEW_DEFAULT_SAMPLE
+        savedRun.matchCount = matchCount
+        savedRun.newHitCount = newHitCount
+        savedRun.finishedAt = new Date()
+        savedRun.status = 'completed'
+        await runRepo.save(savedRun)
+        return { savedRun, sample, matchCount }
+      })
       return {
         run: {
-          slug: savedRun.slug,
-          startedAt: iso(savedRun.startedAt),
-          finishedAt: savedRun.finishedAt != null ? iso(savedRun.finishedAt) : null,
-          evaluationAt: iso(savedRun.evaluationAt),
-          matchCount: savedRun.matchCount,
-          newHitCount: savedRun.newHitCount,
-          status: savedRun.status,
-          errorCode: savedRun.errorCode,
+          slug: written.savedRun.slug,
+          startedAt: iso(written.savedRun.startedAt),
+          finishedAt: written.savedRun.finishedAt != null ? iso(written.savedRun.finishedAt) : null,
+          evaluationAt: iso(written.savedRun.evaluationAt),
+          matchCount: written.savedRun.matchCount,
+          newHitCount: written.savedRun.newHitCount,
+          status: written.savedRun.status,
+          errorCode: written.savedRun.errorCode,
           actorSlug: null,
         },
         preview: {
-          count: matched.length,
-          sample: matched.slice(0, sampleSize).map((m) => sampleFromMatch(m.graph, m.trigger)),
+          count: written.matchCount,
+          sample: written.sample,
           evaluationAt: iso(clock),
         },
       }
@@ -622,9 +657,29 @@ export function createMarketingSupportListService(
       orgId: number,
       criteria: MarketingSupportListCriteria,
       streamDedupe: boolean,
+      listSlug?: string,
+      stop?: () => boolean,
     ) {
-      const { matched } = await evaluateList(orgId, null, criteria, streamDedupe, new Date())
-      return matched[0] ?? null
+      let listId: number | null = null
+      if (listSlug != null) {
+        listId = (await requireList(orgId, listSlug)).id
+      }
+      const found: { current: { graph: CandidateGraph; trigger: MatchTrigger } | null } = {
+        current: null,
+      }
+      await evaluateList(
+        orgId,
+        listId,
+        criteria,
+        streamDedupe,
+        new Date(),
+        async (graph, trigger) => {
+          found.current = { graph, trigger }
+          return false
+        },
+        stop,
+      )
+      return found.current
     },
 
     async listRuns(orgId: number, slug: string): Promise<MarketingSupportListRunListResponse> {

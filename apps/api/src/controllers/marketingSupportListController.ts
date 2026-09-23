@@ -10,7 +10,7 @@ import {
   marketingSupportListWebhookPreviewRequestSchema,
   marketingSupportListWebhookSendRequestSchema,
   patchMarketingSupportListRequestSchema,
-  MARKETING_SUPPORT_LIST_COLUMNS,
+  isMarketingSupportListColumnKey,
 } from '@quiver/types'
 import { MARKETING_AUDIT_ACTIONS } from '../audit/marketingAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -19,7 +19,10 @@ import { parseOffsetListQuery } from '../util/offsetListQuery'
 import { parseBody } from '../util/zodBody'
 import { CriteriaNotImplementedError } from '../services/marketing/candidateGraph.js'
 import { MarketingHandoffError } from '../services/marketing/marketingHandoff.js'
-import { MarketingScanCeilingError } from '../services/marketing/loadCandidateGraphs.js'
+import {
+  MarketingPreviewClosedError,
+  MarketingScanCeilingError,
+} from '../services/marketing/loadCandidateGraphs.js'
 import { WebhookDestinationError } from '../services/marketing/webhookDestination.js'
 import { UnknownTemplateTokenError } from '../services/marketing/columnValues.js'
 import {
@@ -49,6 +52,45 @@ async function audit(
     },
     p,
   )
+}
+
+/**
+ * True once the preview response connection closes before the handler finishes.
+ * A close after `res.end` is the normal completion and does not count.
+ */
+export function previewClientClosed(res: Response): {
+  stop: () => boolean
+  detach: () => void
+} {
+  let closed = false
+  const onClose = () => {
+    if (!res.writableFinished) closed = true
+  }
+  res.on('close', onClose)
+  return {
+    stop: () => closed || (res.destroyed && !res.writableFinished),
+    detach: () => {
+      res.off('close', onClose)
+    },
+  }
+}
+
+async function finishPreview<T>(
+  res: Response,
+  run: (stop: () => boolean) => Promise<T>,
+  publish: (value: T, stop: () => boolean) => Promise<void>,
+): Promise<void> {
+  const watch = previewClientClosed(res)
+  try {
+    const value = await run(watch.stop)
+    if (watch.stop()) return
+    await publish(value, watch.stop)
+  } catch (err) {
+    if (err instanceof MarketingPreviewClosedError || watch.stop()) return
+    throw err
+  } finally {
+    watch.detach()
+  }
 }
 
 function handleServiceError(res: Response, err: unknown): boolean {
@@ -180,19 +222,29 @@ export function createMarketingSupportListController(
         return
       }
       try {
-        const result = await service.preview({
-          orgId: p.effectiveOrgId,
-          criteria: parsed.value.criteria,
-          streamDedupe: parsed.value.streamDedupe ?? true,
-          sampleSize: parsed.value.sampleSize,
-          evaluationAt:
-            parsed.value.evaluationAt != null ? new Date(parsed.value.evaluationAt) : undefined,
-        })
-        await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, {
-          count: result.count,
-        })
-        res.json(result)
+        await finishPreview(
+          res,
+          (stop) =>
+            service.preview({
+              orgId: p.effectiveOrgId,
+              criteria: parsed.value.criteria,
+              streamDedupe: parsed.value.streamDedupe ?? true,
+              sampleSize: parsed.value.sampleSize,
+              evaluationAt:
+                parsed.value.evaluationAt != null ? new Date(parsed.value.evaluationAt) : undefined,
+              stop,
+            }),
+          async (result, stop) => {
+            if (stop()) return
+            await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, {
+              count: result.count,
+            })
+            if (stop()) return
+            res.json(result)
+          },
+        )
       } catch (err) {
+        if (res.destroyed || res.writableFinished) return
         if (!handleServiceError(res, err)) throw err
       }
     },
@@ -208,21 +260,31 @@ export function createMarketingSupportListController(
         return
       }
       try {
-        const result = await service.preview({
-          orgId: p.effectiveOrgId,
-          listSlug: slug,
-          criteria: parsed.value.criteria,
-          streamDedupe: parsed.value.streamDedupe ?? true,
-          sampleSize: parsed.value.sampleSize,
-          evaluationAt:
-            parsed.value.evaluationAt != null ? new Date(parsed.value.evaluationAt) : undefined,
-        })
-        await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, {
-          listSlug: slug,
-          count: result.count,
-        })
-        res.json(result)
+        await finishPreview(
+          res,
+          (stop) =>
+            service.preview({
+              orgId: p.effectiveOrgId,
+              listSlug: slug,
+              criteria: parsed.value.criteria,
+              streamDedupe: parsed.value.streamDedupe ?? true,
+              sampleSize: parsed.value.sampleSize,
+              evaluationAt:
+                parsed.value.evaluationAt != null ? new Date(parsed.value.evaluationAt) : undefined,
+              stop,
+            }),
+          async (result, stop) => {
+            if (stop()) return
+            await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, {
+              listSlug: slug,
+              count: result.count,
+            })
+            if (stop()) return
+            res.json(result)
+          },
+        )
       } catch (err) {
+        if (res.destroyed || res.writableFinished) return
         if (!handleServiceError(res, err)) throw err
       }
     },
@@ -435,13 +497,14 @@ export function createMarketingSupportListController(
           slug,
           memberSlugs: parsed.value.memberSlugs,
         })
-        await audit(req, p, MARKETING_AUDIT_ACTIONS.webhookSend, 0, {
-          listSlug: slug,
-          sent: result.sent,
-          failed: result.failed,
-          remaining: result.remaining,
-        })
-        res.json(result)
+        for (const outcome of result.outcomes) {
+          await audit(req, p, MARKETING_AUDIT_ACTIONS.webhookSend, 0, {
+            listSlug: slug,
+            memberSlug: outcome.memberSlug,
+            statusCode: outcome.statusCode,
+          })
+        }
+        res.json({ sent: result.sent, failed: result.failed, remaining: result.remaining })
       } catch (err) {
         if (!handleServiceError(res, err)) throw err
       }
@@ -456,25 +519,37 @@ export function createMarketingSupportListController(
         return
       }
       try {
-        const match = await service.firstMatch(
-          p.effectiveOrgId,
-          parsed.value.criteria,
-          parsed.value.streamDedupe ?? true,
+        await finishPreview(
+          res,
+          (stop) =>
+            service.firstMatch(
+              p.effectiveOrgId,
+              parsed.value.criteria,
+              parsed.value.streamDedupe ?? true,
+              parsed.value.listSlug,
+              stop,
+            ),
+          async (match, stop) => {
+            if (stop()) return
+            if (match == null) {
+              res.json({ body: '' })
+              return
+            }
+            const body = await service.handoff.previewPayload({
+              orgId: p.effectiveOrgId,
+              template: parsed.value.template,
+              columnKeys: parsed.value.columnKeys.filter(isMarketingSupportListColumnKey),
+              graph: match.graph,
+              trigger: match.trigger,
+            })
+            if (stop()) return
+            await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, { listSlug: 'webhook-preview' })
+            if (stop()) return
+            res.json({ body })
+          },
         )
-        if (match == null) {
-          res.json({ body: '' })
-          return
-        }
-        const body = await service.handoff.previewPayload({
-          orgId: p.effectiveOrgId,
-          template: parsed.value.template,
-          columnKeys: [...MARKETING_SUPPORT_LIST_COLUMNS].map((c) => c.key),
-          graph: match.graph,
-          trigger: match.trigger,
-        })
-        await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, { listSlug: 'webhook-preview' })
-        res.json({ body })
       } catch (err) {
+        if (res.destroyed || res.writableFinished) return
         if (!handleServiceError(res, err)) throw err
       }
     },

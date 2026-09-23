@@ -84,36 +84,58 @@ function fakeDb(seed: {
       },
     }
   }
-  let transactionTail: Promise<unknown> = Promise.resolve()
+  const rowLocks = new Map<string, Promise<void>>()
   const dataSource = {
     getRepository: repo,
-    transaction: (fn: (manager: unknown) => Promise<unknown>) => {
-      const run = transactionTail.then(() =>
-        fn({
-        findOne: async (entity: unknown, options?: FindManyOptions<ObjectLiteral>) =>
-          repo(entity).findOne(options),
-        find: async (entity: unknown, options?: FindManyOptions<ObjectLiteral>) =>
-          repo(entity).find(options),
-        create: (_entity: unknown, row: Row) => ({ ...row }),
-        save: async (row: Row) => {
-          const bucket =
-            'tokenHash' in row
-              ? tables.get(MarketingSupportListDownloadGrant)!
-              : 'kind' in row
-                ? tables.get(MarketingSupportListDelivery)!
-                : tables.get(MarketingSupportListMembership)!
-          const existing = bucket.find((item) => item.id != null && item.id === row.id)
-          if (existing != null) Object.assign(existing, row)
-          else bucket.push(row)
-          return row
-        },
-      }),
-    )
-      transactionTail = run.then(
-        () => undefined,
-        () => undefined,
-      )
-      return run
+    transaction: async (fn: (manager: unknown) => Promise<unknown>) => {
+      const releases: Array<() => void> = []
+      try {
+        return await fn({
+          findOne: async (
+            entity: { name?: string },
+            options?: FindManyOptions<ObjectLiteral> & { lock?: { mode?: string } },
+          ) => {
+            if (options?.lock?.mode !== 'pessimistic_write') {
+              return repo(entity).findOne(options)
+            }
+            const peek = await repo(entity).findOne(options)
+            const id = peek != null && typeof peek.id === 'number' ? peek.id : null
+            if (id == null) return peek
+            const key = `${entity.name ?? 'row'}:${id}`
+            const previous = rowLocks.get(key) ?? Promise.resolve()
+            let release = () => undefined
+            const gate = new Promise<void>((resolve) => {
+              release = () => {
+                resolve()
+              }
+            })
+            rowLocks.set(
+              key,
+              previous.then(() => gate),
+            )
+            releases.push(release)
+            await previous
+            return repo(entity).findOne(options)
+          },
+          find: async (entity: unknown, options?: FindManyOptions<ObjectLiteral>) =>
+            repo(entity).find(options),
+          create: (_entity: unknown, row: Row) => ({ ...row }),
+          save: async (row: Row) => {
+            const bucket =
+              'tokenHash' in row
+                ? tables.get(MarketingSupportListDownloadGrant)!
+                : 'kind' in row
+                  ? tables.get(MarketingSupportListDelivery)!
+                  : tables.get(MarketingSupportListMembership)!
+            const existing = bucket.find((item) => item.id != null && item.id === row.id)
+            if (existing != null) Object.assign(existing, row)
+            else bucket.push(row)
+            return row
+          },
+        })
+      } finally {
+        for (const release of releases) release()
+      }
     },
   } as unknown as DataSource
   return { dataSource, tables }
@@ -374,7 +396,7 @@ describe('one-time download redeem', () => {
     expect(row.redeemedAt).toBeNull()
   })
 
-  it('returns the file to only one of two concurrent redeems', async () => {
+  it('returns the file to only one of two overlapping redeems holding the row lock', async () => {
     const { dataSource } = harness()
     const handoff = createMarketingHandoff(dataSource, encrypted)
     const results = await Promise.allSettled([

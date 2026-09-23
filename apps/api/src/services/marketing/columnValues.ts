@@ -81,7 +81,8 @@ export function columnCell(
 
 export function escapeCsvCell(value: string): string {
   let cell = value
-  if (/^[=+\-@\t\r]/.test(cell)) cell = `'${cell}`
+  // Excel trims leading space, tab, and line breaks before it decides a cell is a formula.
+  if (/^[\t\r\n ]*[=+\-@]/.test(cell)) cell = `'${cell}`
   if (/[",\n\r]/.test(cell)) {
     return `"${cell.replace(/"/g, '""')}"`
   }

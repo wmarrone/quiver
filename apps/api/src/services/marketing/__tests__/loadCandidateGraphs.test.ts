@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { DataSource, FindManyOptions, ObjectLiteral } from 'typeorm'
+import type { DataSource, EntityTarget, FindManyOptions, ObjectLiteral } from 'typeorm'
 import { FindOperator } from 'typeorm'
 import type { MarketingSupportListCriteria } from '@quiver/types'
 import { CdrLineItem } from '../../../entities/CdrLineItem'
@@ -11,8 +11,11 @@ import { CdrVisit } from '../../../entities/CdrVisit'
 import { MarketingSupportListMembership } from '../../../entities/MarketingSupportListMembership'
 import { evaluateMatch } from '../evaluateMatch.js'
 import {
+  MARKETING_CANDIDATE_PAGE_SIZE,
   MARKETING_CANDIDATE_SCAN_CEILING,
+  MarketingPreviewClosedError,
   MarketingScanCeilingError,
+  forEachCandidatePage,
   loadCandidateGraphs,
 } from '../loadCandidateGraphs.js'
 
@@ -61,6 +64,7 @@ function matchesClause(expected: unknown, actual: unknown): boolean {
   if (expected instanceof FindOperator) {
     const type = operatorType(expected)
     if (type === 'isNull') return actual == null
+    if (type === 'moreThan') return typeof actual === 'number' && actual > Number(expected.value)
     if (type === 'in') {
       const values = operatorValues(expected)
       return values.includes(actual) || values.includes(String(actual))
@@ -435,6 +439,84 @@ describe('loadCandidateGraphs does not apply business predicates (B1)', () => {
         streamDedupe: false,
       }).matched,
     ).toBe(false)
+  })
+
+  it('walks id greater than the last id and can stop after a page', async () => {
+    const count = MARKETING_CANDIDATE_PAGE_SIZE + 2
+    const patients = Array.from({ length: count }, (_, i) =>
+      patientRow({
+        id: i + 1,
+        orgId: HOME_ORG,
+        slug: slug(`p${i}`),
+      }),
+    )
+    const ds = fakeDataSource({
+      patients,
+      visits: [],
+      devices: [],
+      lines: [],
+      memberships: [],
+    })
+    const seen: number[] = []
+    await forEachCandidatePage(ds, HOME_ORG, null, async (graphs) => {
+      seen.push(...graphs.map((g) => g.patient.id))
+      return false
+    })
+    expect(seen).toEqual(Array.from({ length: MARKETING_CANDIDATE_PAGE_SIZE }, (_, i) => i + 1))
+
+    const all: number[] = []
+    await forEachCandidatePage(ds, HOME_ORG, null, async (graphs) => {
+      all.push(...graphs.map((g) => g.patient.id))
+    })
+    expect(all).toEqual(Array.from({ length: count }, (_, i) => i + 1))
+  })
+
+  it('does not load the next page after the preview connection closes', async () => {
+    const count = MARKETING_CANDIDATE_PAGE_SIZE + 2
+    const patients = Array.from({ length: count }, (_, i) =>
+      patientRow({
+        id: i + 1,
+        orgId: HOME_ORG,
+        slug: slug(`p${i}`),
+      }),
+    )
+    const base = fakeDataSource({
+      patients,
+      visits: [],
+      devices: [],
+      lines: [],
+      memberships: [],
+    })
+    let patientFinds = 0
+    const ds = {
+      getRepository(entity: unknown) {
+        const repo = base.getRepository(entity as EntityTarget<ObjectLiteral>)
+        if (entity !== CdrPatient) return repo
+        return {
+          find: async (options?: FindManyOptions<ObjectLiteral>) => {
+            patientFinds += 1
+            return repo.find(options)
+          },
+          count: repo.count.bind(repo),
+        }
+      },
+    } as unknown as DataSource
+    let closed = false
+    const seen: number[] = []
+    await expect(
+      forEachCandidatePage(
+        ds,
+        HOME_ORG,
+        null,
+        async (graphs) => {
+          seen.push(...graphs.map((g) => g.patient.id))
+          closed = true
+        },
+        () => closed,
+      ),
+    ).rejects.toBeInstanceOf(MarketingPreviewClosedError)
+    expect(patientFinds).toBe(1)
+    expect(seen).toEqual(Array.from({ length: MARKETING_CANDIDATE_PAGE_SIZE }, (_, i) => i + 1))
   })
 
   it('loader source has no criteria / predicate vocabulary — those live in evaluateMatch', () => {

@@ -84,8 +84,12 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   const a = document.createElement('a')
   a.href = url
   a.download = filename
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => {
+    a.remove()
+    URL.revokeObjectURL(url)
+  }, 1500)
 }
 
 export default function MarketingSupportListEditorRoute() {
@@ -117,10 +121,8 @@ export default function MarketingSupportListEditorRoute() {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<MarketingSupportListStatus>('draft')
-  const [streamDedupe, setStreamDedupe] = useState(false)
-  const [criteria, setCriteria] = useState<MarketingSupportListCriteria>(
-    MARKETING_SUPPORT_LIST_B_CRITERIA,
-  )
+  const [streamDedupe, setStreamDedupe] = useState(true)
+  const [criteria, setCriteria] = useState<MarketingSupportListCriteria>({ version: 1, all: [] })
   const [columnKeys, setColumnKeys] = useState<MarketingSupportListColumnKey[]>([
     ...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
   ])
@@ -141,6 +143,7 @@ export default function MarketingSupportListEditorRoute() {
   const [sending, setSending] = useState(false)
   const stopSend = useRef(false)
   const previewGen = useRef(0)
+  const previewAbort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (detail.data == null) return
@@ -163,20 +166,27 @@ export default function MarketingSupportListEditorRoute() {
 
   useEffect(() => {
     setPreviewStale(true)
+    previewAbort.current?.abort()
+    const controller = new AbortController()
+    previewAbort.current = controller
     const id = ++previewGen.current
     const timer = setTimeout(() => {
       void preview
-        .mutateAsync({ criteria, streamDedupe })
+        .mutateAsync({ criteria, streamDedupe, signal: controller.signal })
         .then((data) => {
-          if (previewGen.current !== id) return
+          if (previewGen.current !== id || controller.signal.aborted) return
           setPreviewData(data)
           setPreviewStale(false)
         })
-        .catch(() => {
+        .catch((err: unknown) => {
+          if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
           if (previewGen.current === id) setPreviewStale(true)
         })
     }, 400)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
     // preview.mutateAsync identity changes; the draft fields are the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [criteria, streamDedupe, slug])
@@ -291,6 +301,7 @@ export default function MarketingSupportListEditorRoute() {
           <div className="mt-2 flex gap-2">
             <Button
               size="sm"
+              disabled={previewStale || preview.isPending}
               onClick={() =>
                 void save()
                   .then(() => run.mutateAsync())
@@ -384,15 +395,24 @@ export default function MarketingSupportListEditorRoute() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() =>
+              onClick={() => {
+                setPreviewStale(true)
+                previewAbort.current?.abort()
+                const controller = new AbortController()
+                previewAbort.current = controller
+                const id = ++previewGen.current
                 void preview
-                  .mutateAsync({ criteria, streamDedupe })
+                  .mutateAsync({ criteria, streamDedupe, signal: controller.signal })
                   .then((data) => {
+                    if (previewGen.current !== id) return
                     setPreviewData(data)
                     setPreviewStale(false)
                   })
-                  .catch((e: Error) => toast.error(e.message))
-              }
+                  .catch((e: Error) => {
+                    if (controller.signal.aborted || e.name === 'AbortError') return
+                    toast.error(e.message)
+                  })
+              }}
             >
               Refresh
             </Button>
@@ -580,7 +600,25 @@ export default function MarketingSupportListEditorRoute() {
               <option value="GET">GET</option>
             </select>
           </label>
-          <p className="text-muted-foreground text-xs">Saved header names: {headerNames.join(', ') || 'none'}</p>
+          <ul className="flex flex-col gap-1 text-sm">
+            {headerNames.length === 0 ? (
+              <li className="text-muted-foreground text-xs">No saved headers.</li>
+            ) : (
+              headerNames.map((headerName) => (
+                <li key={headerName} className="flex items-center gap-2">
+                  <span>{headerName}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setHeaderNames((cur) => cur.filter((name) => name !== headerName))}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))
+            )}
+          </ul>
           <div className="flex gap-2">
             <Input
               placeholder="Header name"
@@ -620,7 +658,16 @@ export default function MarketingSupportListEditorRoute() {
               variant="outline"
               onClick={() =>
                 void client.marketingSupportLists
-                  .previewWebhook({ template: webhookTemplate, criteria, streamDedupe }, xOrgContext)
+                  .previewWebhook(
+                    {
+                      template: webhookTemplate,
+                      criteria,
+                      streamDedupe,
+                      columnKeys,
+                      ...(isNew || slug == null ? {} : { listSlug: slug }),
+                    },
+                    xOrgContext,
+                  )
                   .then((result) => setHydrated(result.body))
                   .catch((e: Error) => toast.error(e.message))
               }

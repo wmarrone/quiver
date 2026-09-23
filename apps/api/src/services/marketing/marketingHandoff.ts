@@ -192,7 +192,11 @@ export function createMarketingHandoff(
       slug: string
       memberSlugs?: string[]
       partnerFetch?: typeof fetch
-    }): Promise<MarketingSupportListWebhookSendResponse> {
+    }): Promise<
+      MarketingSupportListWebhookSendResponse & {
+        outcomes: Array<{ memberSlug: string; statusCode: number | null }>
+      }
+    > {
       const list = await requireList(dataSource, args.orgId, args.slug)
       if (list.status === 'paused') throw new MarketingHandoffError('paused')
       if (list.webhookUrl == null || list.webhookMethod == null) {
@@ -224,6 +228,7 @@ export function createMarketingHandoff(
 
       let sent = 0
       let failed = 0
+      const outcomes: Array<{ memberSlug: string; statusCode: number | null }> = []
       const started = Date.now()
       let index = 0
       const partnerCall = {
@@ -252,6 +257,7 @@ export function createMarketingHandoff(
           const graph = byPatient.get(member.patientId)
           if (graph == null) {
             failed += 1
+            outcomes.push({ memberSlug: member.slug, statusCode: null })
             continue
           }
           const trigger = triggerFor(member)
@@ -267,6 +273,7 @@ export function createMarketingHandoff(
             }
           } catch (err) {
             failed += 1
+            outcomes.push({ memberSlug: member.slug, statusCode: null })
             if (!(err instanceof UnknownTemplateTokenError)) throw err
             continue
           }
@@ -293,6 +300,7 @@ export function createMarketingHandoff(
           } catch {
             status = 0
           }
+          outcomes.push({ memberSlug: member.slug, statusCode: status > 0 ? status : null })
           if (status >= 200 && status < 300) {
             if (member.activatedAt == null) {
               member.activatedAt = new Date()
@@ -314,7 +322,7 @@ export function createMarketingHandoff(
         sent,
         failed > 0 ? 'partial_or_failed' : null,
       )
-      return { sent, failed, remaining }
+      return { sent, failed, remaining, outcomes }
     },
 
     async previewPayload(args: {
@@ -322,7 +330,7 @@ export function createMarketingHandoff(
       template: string
       columnKeys: MarketingSupportListColumnKey[]
       graph: CandidateGraph
-      trigger: import('./candidateGraph.js').MatchTrigger
+      trigger: MatchTrigger
     }): Promise<string> {
       return hydrateTemplate(args.template, args.columnKeys, args.graph, args.trigger)
     },

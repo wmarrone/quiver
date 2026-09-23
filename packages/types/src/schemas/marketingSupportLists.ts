@@ -302,6 +302,8 @@ export const marketingSupportListWebhookPreviewRequestSchema = z
     template: z.string().max(8000),
     criteria: marketingSupportListCriteriaSchema,
     streamDedupe: z.boolean().optional(),
+    columnKeys: marketingSupportListColumnSelectionSchema,
+    listSlug: slugField.optional(),
   })
   .strict()
 

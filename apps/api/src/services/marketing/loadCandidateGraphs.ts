@@ -1,4 +1,4 @@
-import { In, IsNull } from 'typeorm'
+import { In, IsNull, MoreThan } from 'typeorm'
 import type { DataSource } from 'typeorm'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
@@ -20,6 +20,15 @@ export const MARKETING_CANDIDATE_PAGE_SIZE = 500
  * Above this, the call fails and a run writes no hits.
  */
 export const MARKETING_CANDIDATE_SCAN_CEILING = 50_000
+
+/** The preview request closed before the walk finished. The partial count is not a result. */
+export class MarketingPreviewClosedError extends Error {
+  readonly code = 'preview_closed'
+  constructor() {
+    super('Marketing support list preview closed')
+    this.name = 'MarketingPreviewClosedError'
+  }
+}
 
 export class MarketingScanCeilingError extends Error {
   readonly code = 'scan_ceiling'
@@ -158,31 +167,54 @@ async function graphsForPatients(
   })
 }
 
+export async function assertMarketingScanCeiling(
+  dataSource: DataSource,
+  orgId: number,
+): Promise<void> {
+  const total = await dataSource.getRepository(CdrPatient).count({
+    where: { orgId, deactivatedAt: IsNull() },
+  })
+  if (total > MARKETING_CANDIDATE_SCAN_CEILING) {
+    throw new MarketingScanCeilingError(total, MARKETING_CANDIDATE_SCAN_CEILING)
+  }
+}
+
 /**
- * Walk live patients in id order. Each page is handed to `visit` and not retained.
- * Throws before the first page when the org is over the ceiling.
+ * Walk live patients by `id > lastId`. Each page is handed to `visit` and not retained.
+ * Return `false` from `visit` to stop. Throws before the first page when the org is over the ceiling.
+ * When `stop` is true, the next page is not loaded and the walk throws `MarketingPreviewClosedError`.
  */
 export async function forEachCandidatePage(
   dataSource: DataSource,
   orgId: number,
   listId: number | null,
-  visit: (graphs: CandidateGraph[]) => Promise<void>,
+  visit: (graphs: CandidateGraph[]) => Promise<void | false>,
+  stop?: () => boolean,
 ): Promise<void> {
+  await assertMarketingScanCeiling(dataSource, orgId)
   const patients = dataSource.getRepository(CdrPatient)
-  const total = await patients.count({ where: { orgId, deactivatedAt: IsNull() } })
-  if (total > MARKETING_CANDIDATE_SCAN_CEILING) {
-    throw new MarketingScanCeilingError(total, MARKETING_CANDIDATE_SCAN_CEILING)
-  }
   const memberIds = await liveMemberPatientIds(dataSource, orgId, listId)
-  for (let skip = 0; skip < total; skip += MARKETING_CANDIDATE_PAGE_SIZE) {
+  let lastId = 0
+  let scanned = 0
+  for (;;) {
+    if (stop?.() === true) throw new MarketingPreviewClosedError()
     const page = await patients.find({
-      where: { orgId, deactivatedAt: IsNull() },
+      where: { orgId, deactivatedAt: IsNull(), id: MoreThan(lastId) },
       order: { id: 'ASC' },
-      skip,
       take: MARKETING_CANDIDATE_PAGE_SIZE,
     })
+    if (page.length === 0) break
+    scanned += page.length
+    if (scanned > MARKETING_CANDIDATE_SCAN_CEILING) {
+      throw new MarketingScanCeilingError(scanned, MARKETING_CANDIDATE_SCAN_CEILING)
+    }
+    const tail = page[page.length - 1]
+    if (tail == null) break
+    lastId = tail.id
     const graphs = await graphsForPatients(dataSource, orgId, page, memberIds)
-    await visit(graphs)
+    if (stop?.() === true) throw new MarketingPreviewClosedError()
+    const keepGoing = await visit(graphs)
+    if (keepGoing === false) break
   }
 }
 

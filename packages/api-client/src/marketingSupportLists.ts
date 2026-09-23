@@ -54,11 +54,13 @@ export type MarketingSupportListsApi = {
   preview(
     body: MarketingSupportListPreviewRequest,
     xOrgContext?: string,
+    signal?: AbortSignal,
   ): Promise<MarketingSupportListPreviewResponse>
   previewSaved(
     slug: string,
     body: MarketingSupportListPreviewRequest,
     xOrgContext?: string,
+    signal?: AbortSignal,
   ): Promise<MarketingSupportListPreviewResponse>
   run(
     slug: string,
@@ -154,10 +156,11 @@ export function createMarketingSupportListsApi(client: ApiRequester): MarketingS
         'marketing.supportLists.update',
       )
     },
-    async preview(body, xOrgContext) {
+    async preview(body, xOrgContext, signal) {
       const data = await client.request<unknown>('POST', '/api/marketing/support-lists/preview', {
         ...ctx(xOrgContext),
         body,
+        signal,
       })
       return parseWithSchema(
         marketingSupportListPreviewResponseSchema,
@@ -165,11 +168,11 @@ export function createMarketingSupportListsApi(client: ApiRequester): MarketingS
         'marketing.supportLists.preview',
       )
     },
-    async previewSaved(slug, body, xOrgContext) {
+    async previewSaved(slug, body, xOrgContext, signal) {
       const data = await client.request<unknown>(
         'POST',
         `/api/marketing/support-lists/${encodeURIComponent(slug)}/preview`,
-        { ...ctx(xOrgContext), body },
+        { ...ctx(xOrgContext), body, signal },
       )
       return parseWithSchema(
         marketingSupportListPreviewResponseSchema,

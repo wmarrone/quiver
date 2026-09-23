@@ -1,4 +1,5 @@
 import { lookup } from 'node:dns/promises'
+import type { ClientRequest, IncomingMessage } from 'node:http'
 import https from 'node:https'
 import { BlockList, isIP } from 'node:net'
 import type { LookupFunction } from 'node:net'
@@ -122,10 +123,10 @@ export function pinnedLookup(pinnedAddress: string): LookupFunction {
 
 export type PartnerRequest = (
   options: https.RequestOptions,
-  callback?: (res: import('node:http').IncomingMessage) => void,
-) => import('node:http').ClientRequest
+  callback?: (res: IncomingMessage) => void,
+) => ClientRequest
 
-function discardBody(res: import('node:http').IncomingMessage): void {
+function discardBody(res: IncomingMessage): void {
   res.resume()
 }
 
