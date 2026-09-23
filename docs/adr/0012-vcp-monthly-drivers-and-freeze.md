@@ -1,6 +1,6 @@
 # ADR-0012 — Monthly drivers stay on the scenario; activate freezes the assembler’s resolved series
 
-**Status:** Accepted
+**Status:** Accepted (legacy null starts are filled on open; see Decision)
 **Date:** 2026-08-28
 **Deciders:** Product + platform (Slice A of the VCP plan-timeframes work)
 
@@ -19,6 +19,8 @@ Money is stored as integer cents elsewhere and exposed as whole USD on VCP metri
 ## Decision
 
 Plans are anchored to a required Central calendar month (`YYYY-MM-01`), the same completed-month boundary as planner trailing windows (`America/Chicago`). `endDate` is derived as the last day of the month `projectionMonths − 1` after start. `?months=` clamps to the stored horizon and can only shorten the view.
+
+Create and from-breakout require that start month. A row left from before Slice A is normalized when the plan is opened (`getDetail`). A null start becomes the current Central month. A mid-month day stays in that month and is stored as the first. A last-of-month calendar string is the local formatting of a UTC midnight, so it moves to the next month’s first day. `endDate` is re-derived in the same write. `project()` uses that same canonical month for the series and does not write the row. Activate still requires a stored `YYYY-MM-01`, so a status change that never opened the plan fails. An active or closed plan with no draft is left as stored. Opening one while a draft revision is open applies the same correction. The filled month is the current Central month, never the row’s `createdAt`.
 
 Monthly drivers and committed outputs live on the **named scenario**, not `model.base`. Site Baseline never carries a schedule. Authoring grain is location and Unattributed binds only. The demand pin is **scenario-scoped**: a scenario with any `monthly` map resolves as `'demand'` so `resolveThroughputInputs` does not rescale authored opportunity; `baselineSim` keeps the unit/base source.
 
@@ -50,7 +52,7 @@ These rules sit under **R0**, **R0.4**, **R3**, and **R10**.
 - **Month-aware `ArchimedesInputs`.** Rejected: every sensitivity and Calculator caller would need a dummy schedule, and Site Baseline would pick up monthly shape by accident.
 - **Dense month table for drafts.** Rejected under **R0** — working schedules stay in `vcp_plan_unit.model` JSON until activate freezes them.
 - **Unit-level demand pin.** Rejected: `project()` would drag `baselineSim` with the scheduled scenario.
-- **Created-at backfill for legacy null dates.** Rejected by A1 — inventing a start month is a product decision, not an implementation detail. Refuse activate until patched.
+- **Created-at backfill.** Rejected. A missing start is the current Central month on open, not the row’s `createdAt`. Activate does not invent a month by itself.
 - **Hours-led monthly mode.** Out of scope; authored opportunity must not be rescaled.
 
 ## Revisit triggers
