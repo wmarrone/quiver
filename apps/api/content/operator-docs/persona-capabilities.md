@@ -207,12 +207,12 @@ review stays practice-wide (accepted residual — see [IWMS §2a](iwms-operation
 `org-admin.users.manage`, `org-admin.locations.manage`, `financial.dashboard.practice`, and
 VCP where enabled.
 
-| Capability                         | Status  | Notes                                                                |
-| ---------------------------------- | ------- | -------------------------------------------------------------------- |
-| Everything providers & PCCs can do | Shipped | Clinical review, Bullseye, ASI, invoices/payments                    |
-| Manage users in the organization   | Shipped | Invite, edit, deactivate; set admin/provider flags; assign locations |
-| Manage clinic locations            | Shipped | Create/edit/deactivate sites (Practice shell)                        |
-| Suggest schedule setup from visits | Shipped | Provider hours wizard: confirm providers, door hours, opened-on, type maps, assignments |
+| Capability                         | Status  | Notes                                                                                                        |
+| ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| Everything providers & PCCs can do | Shipped | Clinical review, Bullseye, ASI, invoices/payments                                                            |
+| Manage users in the organization   | Shipped | Invite, edit, deactivate; set admin/provider flags; assign locations                                         |
+| Manage clinic locations            | Shipped | Create/edit/deactivate sites (Practice shell)                                                                |
+| Suggest schedule setup from visits | Shipped | Provider hours wizard: confirm providers, door hours, opened-on, type maps, assignments                      |
 | Practice financial dashboard       | Shipped | Month-to-date invoiced / delivered / collected for granted clinics (unit scope prunes the total); money only |
 | Triage worklists                   | Shipped | Operational → Triage worklists when PHI is allowed                                                           |
 | Portfolio financial dashboard      | Shipped | When operating a Network org (`financial.dashboard.portfolio`)                                               |
@@ -288,15 +288,15 @@ support.
 | ---------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
 | Connect a practice EHR (Suno)                                                      | Shipped        | Set/rotate bearer token (KMS-encrypted DB column), test connection, verify practice id                 |
 | On-demand incremental & full sync                                                  | Shipped        | "Refresh API data" (incremental) and "Break-glass full harvest"; per-kind watermarks and run summaries |
-| Ingest clinics, staff, appt types, patients, policies, visits, devices, line items | Shipped        | Ordered harvest so references resolve                                                  |
-| Backfill appointment history from a date                                           | Shipped        | Up to 10-year lookback, windowed background job                                        |
+| Ingest clinics, staff, appt types, patients, policies, visits, devices, line items | Shipped        | Ordered harvest so references resolve                                                                  |
+| Backfill appointment history from a date                                           | Shipped        | Up to 10-year lookback, windowed background job                                                        |
 | Suggest schedule setup from visits                                                 | Shipped        | After sync: Provider hours → Suggest from appointments (providers, site hours, type maps, assignments) |
-| Bulk clinical-measure sync (org-wide)                                              | Shipped        | "Sync all clinical measures" — NOAH history per patient in batches                     |
-| NOAH KB XML import                                                                 | Shipped        | Bulk-hydrate AUDG/REMS/TYMP/SPCH without API throttling; GUID/name+DOB matching        |
-| Billing & payments backfill                                                        | Shipped        | Nightly feed is bulk; UI-report Line Items / Payments CSV stay break-glass (collapsed) |
-| Model acquired structures                                                          | Shipped        | Multiple EHR instances → practice orgs grouped under Networks; practice-group flag     |
-| Data-fidelity tooling                                                              | Shipped (docs) | Vendor code-set → Quiver vocabulary mapping; NOAH/Suno fidelity references             |
-| Comparable-vendor readiness                                                        | Modeled        | Sycle, CounselEAR, Blueprint, Auditdata, QuickBooks categorized for planning           |
+| Bulk clinical-measure sync (org-wide)                                              | Shipped        | "Sync all clinical measures" — NOAH history per patient in batches                                     |
+| NOAH KB XML import                                                                 | Shipped        | Bulk-hydrate AUDG/REMS/TYMP/SPCH without API throttling; GUID/name+DOB matching                        |
+| Billing & payments backfill                                                        | Shipped        | Nightly feed is bulk; UI-report Line Items / Payments CSV stay break-glass (collapsed)                 |
+| Model acquired structures                                                          | Shipped        | Multiple EHR instances → practice orgs grouped under Networks; practice-group flag                     |
+| Data-fidelity tooling                                                              | Shipped (docs) | Vendor code-set → Quiver vocabulary mapping; NOAH/Suno fidelity references                             |
+| Comparable-vendor readiness                                                        | Modeled        | Sycle, CounselEAR, Blueprint, Auditdata, QuickBooks categorized for planning                           |
 
 ---
 
@@ -348,7 +348,7 @@ are gated as platform-operator in the API (not feature-flagged).
 | Impersonate user                           | Shipped | Session-backed; resolves target's full feature access; start/stop audited                      |
 | Audit trail review                         | Shipped | Structured who/what/when/where + acting-on-behalf-of records                                   |
 | Operate "as" another org (`X-Org-Context`) | Shipped | Any active org for platform admins                                                             |
-| Suggest practice schedule setup            | Shipped | Provider hours → Suggest from appointments, for a practice via `X-Org-Context`                |
+| Suggest practice schedule setup            | Shipped | Provider hours → Suggest from appointments, for a practice via `X-Org-Context`                 |
 
 ---
 
