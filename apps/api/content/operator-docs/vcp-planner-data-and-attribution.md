@@ -274,6 +274,24 @@ River Hearing’s practice new-patient count still includes Alex once. North’s
 
 ---
 
+## Plan months, completed actuals, and freeze
+
+A Value Creation Plan is anchored to a **start calendar month**. The horizon (`12 / 24 / 36 / 60` months) derives the end date as the last day of the last included month. `?months=` on project is a **view window** only — it can shorten the displayed horizon, never lengthen it past the stored one.
+
+**Completed months** close on the Central calendar (`America/Chicago`), the same boundary as trailing windows above. On a bound planner plan they are that month’s additive actuals — revenue, HAID units, **new buyers** (first-test closers split by booked channel, not invoice-month units), and hours — not a T3/T12 snapshot and not a re-hydrated lever vector. Queries run once per `project()` call, and only while the plan is still pre-activate. After activate, completed months are read from the frozen revision.
+
+**Unattributed** has no provider-hours history (`RptLocationMonthlyHours` is a location foreign key). Committed hours for that bucket stay **uncommitted (null), not zero**.
+
+**Authoring grain.** Monthly drivers and committed outputs may be stored on a **location, Unattributed, or unbound (virtual / calculator)** unit, and only on a named scenario — never on Site Baseline, and never on an operating-unit or practice bind. Those parent binds can still **sum** member-location actuals for history and freeze.
+
+**Activate** writes revision 1 from the series the author actually saw: completed months are actuals (including Site Baseline units), forward months are the engine plus any committed edits. That freeze is the scorecard. An amendment is a draft revision; publish cuts a new freeze from the current month forward. Completed months cannot be rewritten after activate.
+
+**Closure.** A scenario `endMonth` is the last month that site operates. Plan Details totals drop months after close. The Calculator still runs a Site Baseline past close so an author can see the comparison — Archimedes projects **revenue, not margin**, so forgone revenue overstates the cost of closing.
+
+**Two active plans** may cover the same clinic and overlapping months. There is no uniqueness rule.
+
+---
+
 ## Refreshing the planner after a change
 
 Hours and cohort refresh on the reporting screens update those tables in the request. They do not rewrite the metric snapshot the planner serves, and they do not queue background work.

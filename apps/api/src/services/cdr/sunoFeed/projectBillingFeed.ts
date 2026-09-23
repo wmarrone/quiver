@@ -4,6 +4,10 @@ import type { CdrLineItem } from '../../../entities/CdrLineItem'
 import type { CdrPayment } from '../../../entities/CdrPayment'
 import { applyFeedEhrTimestamps, parseFeedEhrUpdatedAt } from '../../../cdr/adapters/suno/sunoEhrTimestamps'
 import { sunoCsvInvoiceStatusToKey } from '../../../cdr/adapters/suno/sunoInvoiceProjections'
+import {
+  sunoProductSubtypeLabelToCode,
+  sunoProductTypeLabelToCode,
+} from '../../../cdr/adapters/suno/sunoCodeSets'
 import { applyFeedColumnMap } from './applyFeedColumnMap'
 import {
   ADJUSTMENT_FEED_COLUMN_MAP,
@@ -65,11 +69,24 @@ export function projectCdrLineItemFromSunoFeedRow(
   requireUpdatedAt(stampPayload, 'line_item')
   const out: Partial<CdrLineItem> = {}
   applyFeedColumnMap(out, fields, index, LINE_ITEM_FEED_COLUMN_MAP)
+  assignMappedProductCodes(out)
   const discarded = projectDiscardedAtCell(cellAt(fields, index, 'item_discarded_at'))
   if (!discarded.ok) return { error: 'discarded_at' }
   out.deactivatedAt = discarded.value
   applyFeedEhrTimestamps(stampPayload, out)
   return out
+}
+
+/**
+ * Write Quiver codes only when the vendor label maps. A present null would
+ * wipe a code already stored (`copyKeys` writes a present null). A blank or
+ * unknown label leaves the key off so the previous code survives.
+ */
+function assignMappedProductCodes(out: Partial<CdrLineItem>): void {
+  const typeCode = sunoProductTypeLabelToCode(out.itemType)
+  if (typeCode != null) out.typeCode = typeCode
+  const subtypeCode = sunoProductSubtypeLabelToCode(out.itemSubtype)
+  if (subtypeCode != null) out.subtypeCode = subtypeCode
 }
 
 export function projectCdrPaymentFromSunoPaymentFeedRow(

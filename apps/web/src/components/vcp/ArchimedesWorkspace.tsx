@@ -88,6 +88,7 @@ export type ArchimedesWorkspaceProps = {
   onCreateScenarioFromLever: (key: ArchimedesLeverKey, sourceId: string) => void
   /** Per-source levers already at their bound — improving them would create a no-op scenario. */
   noopLeverKeysBySource?: ReadonlyMap<string, ReadonlySet<ArchimedesLeverKey>>
+  onScheduleLever?: (key: ArchimedesLeverKey) => void
   projectionMonths: 12 | 24 | 36 | 60
   onProjectionMonthsChange: (months: 12 | 24 | 36 | 60) => void
   tornadoPct: 5 | 10 | 20
@@ -130,6 +131,7 @@ export function ArchimedesWorkspace({
   onDeclineIsAnnualChange: _onDeclineIsAnnualChange,
   onCreateScenarioFromLever,
   noopLeverKeysBySource,
+  onScheduleLever,
   projectionMonths,
   onProjectionMonthsChange,
   tornadoPct,
@@ -384,6 +386,7 @@ export function ArchimedesWorkspace({
                   diffLabels={diffLabels}
                   onCreateScenarioFromLever={onCreateScenarioFromLever}
                   noopLeverKeysBySource={noopLeverKeysBySource}
+                  onScheduleLever={onScheduleLever}
                   mode={mode}
                 />
               </div>
@@ -417,6 +420,7 @@ export function ArchimedesWorkspace({
                 onChangeScenarioColor={onChangeScenarioColor}
                 onEditValue={onEditValue}
                 onResetScenarioVal={onResetScenarioVal}
+                onScheduleLever={onScheduleLever}
                 simFetching={simFetching}
                 mode={mode}
                 lockedKeys={lockedKeys}

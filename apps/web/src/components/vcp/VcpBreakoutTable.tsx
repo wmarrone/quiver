@@ -218,6 +218,22 @@ export function BreakoutMetricsCells({
   )
 }
 
+export function BlankBreakoutCells({ showDeltaColumns }: { showDeltaColumns: boolean }) {
+  const columns = visibleColumns(showDeltaColumns)
+  return (
+    <>
+      {columns.map((col, index) => (
+        <TableCell
+          key={col.key}
+          size="compact"
+          align="right"
+          edge={groupEdge(columns, index, (c) => c.group)}
+        />
+      ))}
+    </>
+  )
+}
+
 export function BreakoutNameLabel({
   name,
   subtitle,

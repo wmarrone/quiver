@@ -220,7 +220,7 @@ Suno `GET /v1/sale-items/` requires **`after_service_date`** and **`before_servi
 
 **Line `ehr_id`:** the API's stable numeric `id` (not the CSV synthetic `{invoiceNo}:{occurrence}` scheme). Clinics using both CSV and API paths may have duplicate line rows until CSV is retired. **Payments CSV side effect:** when both CSV and API lines exist on the same invoice, `resolvePaymentLineItemId` may find multiple matches (same type/subtype/description) and leave `cdr_payment.line_item_id` null.
 
-**Projection gaps (API v1):** `type_code`/`subtype_code` (needs products endpoint), `cost_cents`, paid/adjusted/returned amounts, and CSV-only fields (`serial_number`, `tier`, `referral_source`, `sub_referral_source`). `returned_at` / `exchanged_at` / `delivered_at` are projected when the capture is new; unchanged hashes do not re-project existing rows. Full payload remains in `cdr_source_capture.raw_payload`.
+**Projection gaps (API v1):** `type_code`/`subtype_code` (needs products endpoint), `cost_cents`, paid/adjusted/returned amounts, and CSV-only fields (`serial_number`, `tier`, `referral_source`, `sub_referral_source`). Nightly `line_item` files write `type_code` and `subtype_code` from `item_type` and `item_subtype` when the label maps; sale-item HTTP harvest still leaves those codes null until a products endpoint. `returned_at` / `exchanged_at` / `delivered_at` are projected when the capture is new; unchanged hashes do not re-project existing rows. Full payload remains in `cdr_source_capture.raw_payload`.
 
 ## Billing — Line Items CSV (v1)
 
@@ -302,7 +302,7 @@ Even with sale-items API harvest live, the billing API path is **incomplete**. C
 | Gap                            | Impact                                                                                                                  | Workaround (v1)                                                                    |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | **No sales/invoices endpoint** | Cannot create or enrich `cdr_invoice` from API; no patient, clinic, staff, status, payment source on sale-items payload | Import Line Items CSV first; API sale-items attach lines to existing invoices only |
-| **No products endpoint**       | `product` is a bare integer id; `type_code`/`subtype_code` stay null on API-sourced lines                               | CSV import populates type/subtype from Type/Subtype columns                        |
+| **No products endpoint**       | `product` is a bare integer id; `type_code`/`subtype_code` stay null on API-sourced lines                               | Nightly `line_item` files write the codes from `item_type` / `item_subtype`. UI-report CSV still maps Type/Subtype columns. |
 | **No payments endpoint**       | No API harvest for `cdr_payment`; payment→line linking unavailable via API                                              | Payments CSV import (`CdrPaymentsCsvImportService`)                                |
 | **Line-item column gaps**      | API omits cost, paid/adjusted/returned amounts, serial, tier, referral vs CSV; dates are projected on new captures only. Payer split (`patient_responsibility`, `insurer_responsibility`, `billable`) is live and API-owned. | CSV import for CSV-owned columns; payer split fills on the next API sighting |
 

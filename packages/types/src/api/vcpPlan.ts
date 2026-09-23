@@ -3,8 +3,10 @@ import type {
   ArchimedesScenarioInput,
   ArchimedesSimResult,
   ArchimedesThroughputSource,
+  VcpCommittedOutputs,
 } from '../archimedes/types.js'
 import type { VcpActualsHorizon } from '../vcp/metrics.js'
+import { monthKey } from '../vcp/planMonths.js'
 import type { VcpPlanKind, VcpPlanStatus } from '../vcp/planStatuses.js'
 
 export type VcpPlanUnitModel = {
@@ -70,6 +72,8 @@ export type VcpPlanDetailResponse = {
   startDate: string | null
   endDate: string | null
   projectionMonths: 12 | 24 | 36 | 60
+  publishedRevisionNumber: number | null
+  draftRevisionNumber: number | null
   defaultModel: VcpPlanUnitModel | null
   notes: string | null
   groups: VcpPlanGroupResponse[]
@@ -85,8 +89,8 @@ export type VcpPlanListResponse = {
 export type CreateVcpPlanRequest = {
   name: string
   kind?: VcpPlanKind
-  startDate?: string | null
-  endDate?: string | null
+  /** UTC first-of-month ISO date (`YYYY-MM-01`). Required. */
+  startDate: string
   projectionMonths?: 12 | 24 | 36 | 60
   defaultModel?: VcpPlanUnitModel | null
   notes?: string | null
@@ -99,8 +103,8 @@ export type CreateVcpPlanRequest = {
 
 export type PatchVcpPlanRequest = {
   name?: string
-  startDate?: string | null
-  endDate?: string | null
+  /** UTC first-of-month ISO date (`YYYY-MM-01`). */
+  startDate?: string
   projectionMonths?: 12 | 24 | 36 | 60
   defaultModel?: VcpPlanUnitModel | null
   notes?: string | null
@@ -108,6 +112,20 @@ export type PatchVcpPlanRequest = {
 
 export type SetVcpPlanStatusRequest = {
   status: VcpPlanStatus
+}
+
+export type VcpPlanRevisionStatus = 'draft' | 'published' | 'discarded'
+
+export type VcpPlanRevisionListItem = {
+  revisionNumber: number
+  status: VcpPlanRevisionStatus
+  createdAt: string
+  publishedAt: string | null
+}
+
+export type VcpPlanRevisionListResponse = {
+  publishedRevisionNumber: number | null
+  revisions: VcpPlanRevisionListItem[]
 }
 
 export type CreateVcpPlanGroupRequest = {
@@ -151,6 +169,8 @@ export type PatchVcpPlanUnitRequest = {
 export type CreateVcpPlanFromBreakoutRequest = {
   name: string
   actualsHorizon: VcpActualsHorizon
+  /** UTC first-of-month ISO date (`YYYY-MM-01`). Required. */
+  startDate: string
   projectionMonths?: 12 | 24 | 36 | 60
 }
 
@@ -163,14 +183,36 @@ export const VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID = 'max-utilization'
 
 export const VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR = 'var(--forest)'
 
+export type VcpPlanCalendarMonthPoint = ArchimedesSimResult['series'][number] & {
+  year: number
+  monthOfYear: number
+  completed: boolean
+  committed?: VcpCommittedOutputs
+  engine?: {
+    revenue: number
+    revPriv: number
+    revTpa: number
+    haidPriv: number
+    haidTpa: number
+    newBuyers: number
+    buyersPriv: number
+    fitsTpa: number
+    hoursAvailable?: number | null
+  }
+}
+
+export type VcpPlanSimResult = Omit<ArchimedesSimResult, 'series'> & {
+  series: VcpPlanCalendarMonthPoint[]
+}
+
 export type VcpPlanUnitProjection = {
   unitSlug: string
   label: string
   groupSlug: string | null
   /** Active scenario (or base when none selected). */
-  sim: ArchimedesSimResult
+  sim: VcpPlanSimResult
   /** Site Baseline model only — comparison path for plan lift. */
-  baselineSim: ArchimedesSimResult
+  baselineSim: VcpPlanSimResult
   /** Top effort-adjusted levers for active inputs (tornado). */
   topLevers: VcpPlanLeverOpportunity[]
 }
@@ -207,6 +249,12 @@ export type VcpPlanProjectResponse = {
   projectionMonths: 12 | 24 | 36 | 60
   /** Tornado % used for lever sensitivity on this projection. */
   tornadoPct: 5 | 10 | 20
+  publishedRevisionNumber?: number | null
+  draftRevisionNumber?: number | null
+  /** Legacy row has no YYYY-MM-01 start; UI should prompt rather than invent one. */
+  needsStartMonth?: boolean
+  /** Frozen revision does not store tornado; ranking is not part of the scorecard. */
+  leverRankingUnavailable?: boolean
   units: VcpPlanUnitProjection[]
   groupSubtotals: VcpPlanGroupSubtotal[]
   /** Rollup of active (effective) unit sims. */
@@ -256,4 +304,47 @@ export function effectiveUnitInputs(model: VcpPlanUnitModel): ArchimedesInputs {
   const scn = model.scenarios?.find((s) => s.id === activeId)
   if (scn == null) return base
   return { ...base, ...scn.vals } as ArchimedesInputs
+}
+
+/** Goal-state plus that month's authored drivers. Site Baseline never has monthly. */
+export function effectiveUnitInputsForMonth(
+  model: VcpPlanUnitModel,
+  year: number,
+  month: number,
+): ArchimedesInputs {
+  const goal = effectiveUnitInputs(model)
+  const activeId = normalizeVcpPlanActiveScenarioId(model.activeScenarioId)
+  if (activeId == null) return goal
+  const scn = model.scenarios?.find((s) => s.id === activeId)
+  const drivers = scn?.monthly?.[monthKey({ year, month })]?.drivers
+  if (drivers == null) return goal
+  return { ...goal, ...drivers } as ArchimedesInputs
+}
+
+/**
+ * Location, Unattributed, and unbound (virtual / calculator) units may carry a
+ * monthly schedule. Operating-unit and org-only binds may not (A2 / A8).
+ */
+export function vcpPlanUnitCanAuthorMonthly(unit: {
+  locationId?: number | null
+  unattributed?: boolean
+  operatingUnitId?: number | null
+  targetOrgId?: number | null
+}): boolean {
+  if (unit.operatingUnitId != null) return false
+  if (unit.unattributed === true) return true
+  if (unit.locationId != null) return true
+  if (unit.targetOrgId != null) return false
+  return true
+}
+
+/** Scenario-scoped demand pin: any authored monthly schedule forces demand-led. */
+export function scenarioThroughputSource(
+  scenario: ArchimedesScenarioInput | undefined,
+  unitDefault?: ArchimedesThroughputSource,
+): ArchimedesThroughputSource {
+  if (scenario != null && scenario.monthly != null && Object.keys(scenario.monthly).length > 0) {
+    return 'demand'
+  }
+  return scenario?.throughputSource ?? unitDefault ?? 'hours'
 }

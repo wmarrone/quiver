@@ -3,16 +3,16 @@ import {
   buildPlanSuggestedActions,
 } from '@/components/vcp/VcpPlanProjectionDashboard'
 import type {
-  ArchimedesSimResult,
   VcpPlanDetailResponse,
   VcpPlanLeverOpportunity,
   VcpPlanProjectResponse,
+  VcpPlanSimResult,
 } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 
 function sim(
-  partial: Partial<ArchimedesSimResult> & { series?: ArchimedesSimResult['series'] },
-): ArchimedesSimResult {
+  partial: Partial<VcpPlanSimResult> & { series?: VcpPlanSimResult['series'] },
+): VcpPlanSimResult {
   return {
     series: partial.series ?? [],
     cumRev: 0,
@@ -41,8 +41,12 @@ function sim(
 }
 
 function month(month: number, cumRev: number, revenue: number) {
+  const monthOfYear = month >= 1 && month <= 12 ? month : 1
   return {
     month,
+    year: 2027,
+    monthOfYear,
+    completed: false,
     DB: 10,
     revenue,
     cumRev,
@@ -85,6 +89,8 @@ const PLAN: VcpPlanDetailResponse = {
   startDate: null,
   endDate: null,
   projectionMonths: 36,
+  publishedRevisionNumber: null,
+  draftRevisionNumber: null,
   defaultModel: null,
   notes: null,
   groups: [],
@@ -159,25 +165,89 @@ describe('aggregatePlanCompareSeries', () => {
     }
 
     expect(aggregatePlanCompareSeries(projection)).toEqual([
-      {
+      expect.objectContaining({
         month: 1,
+        label: 'Jan 2027',
+        completed: false,
         baselineCum: 100,
         planCum: 120,
         baselineMonthly: 100,
         planMonthly: 120,
         baselineDB: 1000,
         planDB: 1000,
-      },
-      {
+      }),
+      expect.objectContaining({
         month: 2,
+        label: 'Feb 2027',
+        completed: false,
         baselineCum: 200,
         planCum: 250,
         baselineMonthly: 100,
         planMonthly: 130,
         baselineDB: 980,
         planDB: 1050,
-      },
+      }),
     ])
+  })
+
+  it('labels from the plan calendar, not the first unit index, when a site has closed', () => {
+    const projection: VcpPlanProjectResponse = {
+      projectionMonths: 12,
+      tornadoPct: 10,
+      units: [
+        {
+          unitSlug: 'closed',
+          label: 'Closed',
+          groupSlug: null,
+          baselineSim: sim({
+            series: [{ ...month(1, 50, 50), year: 2027, monthOfYear: 1 }],
+          }),
+          sim: sim({
+            series: [{ ...month(1, 60, 60), year: 2027, monthOfYear: 1 }],
+          }),
+          topLevers: [],
+        },
+        {
+          unitSlug: 'open',
+          label: 'Open',
+          groupSlug: null,
+          baselineSim: sim({
+            series: [
+              { ...month(1, 100, 100), year: 2027, monthOfYear: 1 },
+              { ...month(2, 200, 100), year: 2027, monthOfYear: 2 },
+            ],
+          }),
+          sim: sim({
+            series: [
+              { ...month(1, 120, 120), year: 2027, monthOfYear: 1 },
+              { ...month(2, 250, 130), year: 2027, monthOfYear: 2 },
+            ],
+          }),
+          topLevers: [],
+        },
+      ],
+      groupSubtotals: [],
+      planTotal: {
+        cumRev: 310,
+        monthlyNow: 180,
+        annualNow: 2160,
+        finalMonthly: 130,
+        finalAnnual: 1560,
+        unitCount: 2,
+      },
+      planBaseline: {
+        cumRev: 250,
+        monthlyNow: 150,
+        annualNow: 1800,
+        finalMonthly: 100,
+        finalAnnual: 1200,
+      },
+      planTopLevers: [],
+    }
+    const rows = aggregatePlanCompareSeries(projection)
+    expect(rows.map((r) => r.label)).toEqual(['Jan 2027', 'Feb 2027'])
+    expect(rows[1]!.planMonthly).toBe(130)
+    expect(rows.some((r) => r.label.startsWith('M'))).toBe(false)
   })
 })
 

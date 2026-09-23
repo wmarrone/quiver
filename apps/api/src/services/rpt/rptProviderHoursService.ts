@@ -441,6 +441,52 @@ export class RptProviderHoursService {
     return totals
   }
 
+  /**
+   * Same fill/rounding as {@link sumRollupLocationHoursForMonths}, keyed by
+   * location rather than summed across the org.
+   */
+  async listRollupLocationMonthHours(
+    orgIds: readonly number[],
+    months: readonly CalendarMonth[],
+    opts: { locationIds?: number[] } = {},
+  ): Promise<Array<{ locationId: number; year: number; month: number; hours: number }>> {
+    if (orgIds.length === 0 || months.length === 0) return []
+    const { locationIds } = opts
+    const existingByCell = await this.loadHoursCells(orgIds, months, locationIds)
+    const missing = await this.findMissingHoursCells(orgIds, months, existingByCell, locationIds)
+    if (missing.length > 0 && isVcpPlannerLazyMaterialize()) {
+      const materialized = await Promise.all(
+        missing.map(({ orgId, locationId, year, month }) =>
+          this.materializeLocationMonthlyHours(orgId, locationId, year, month),
+        ),
+      )
+      for (const row of materialized) {
+        existingByCell.set(
+          `${row.orgId}:${row.locationId}:${calendarMonthKey(row.year, row.month)}`,
+          row,
+        )
+      }
+    }
+    const buckets = new Map<string, { locationId: number; year: number; month: number; values: number[] }>()
+    for (const row of existingByCell.values()) {
+      const key = `${row.locationId}:${calendarMonthKey(row.year, row.month)}`
+      const bucket = buckets.get(key) ?? {
+        locationId: row.locationId,
+        year: row.year,
+        month: row.month,
+        values: [],
+      }
+      bucket.values.push(parseFloat(row.hours) || 0)
+      buckets.set(key, bucket)
+    }
+    return [...buckets.values()].map((b) => ({
+      locationId: b.locationId,
+      year: b.year,
+      month: b.month,
+      hours: sumHours(b.values),
+    }))
+  }
+
   async listActiveLocationIds(orgId: number): Promise<number[]> {
     const locations = await this.dataSource.getRepository(Location).find({
       where: { orgId, deactivatedAt: IsNull() },

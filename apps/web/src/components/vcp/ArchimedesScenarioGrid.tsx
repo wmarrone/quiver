@@ -1,3 +1,4 @@
+import { ArchimedesLeverScheduleButton } from '@/components/vcp/ArchimedesLeverRow'
 import { ArchimedesScenarioColorPicker } from '@/components/vcp/ArchimedesScenarioColorPicker'
 import { ArchimedesTrendButton } from '@/components/vcp/ArchimedesTrendButton'
 import {
@@ -139,6 +140,7 @@ export type ArchimedesScenarioGridProps = {
   onChangeScenarioColor: (id: string, color: string) => void
   onEditValue: (targetId: string, key: LeverEditKey, value: number | boolean) => void
   onResetScenarioVal: (id: string, key: LeverEditKey) => void
+  onScheduleLever?: (key: ArchimedesLeverKey) => void
   simFetching?: boolean
   mode?: 'calculator' | 'planner'
   /** Planner: measured levers (plus usedHours) locked on Current Actuals. */
@@ -285,6 +287,7 @@ export function ArchimedesScenarioGrid({
   onChangeScenarioColor,
   onEditValue,
   onResetScenarioVal,
+  onScheduleLever,
   simFetching = false,
   mode = 'calculator',
   lockedKeys,
@@ -423,6 +426,12 @@ export function ArchimedesScenarioGrid({
                       <ArchimedesTrendButton
                         onClick={() => onTrendOpen(trendKey)}
                         ariaLabel={trendDef.ariaLabel}
+                      />
+                    ) : null}
+                    {onScheduleLever != null && col.kind === 'lever' && col.key !== 'activeDatabase' ? (
+                      <ArchimedesLeverScheduleButton
+                        label={fullLabel}
+                        onClick={() => onScheduleLever(col.key)}
                       />
                     ) : null}
                   </span>

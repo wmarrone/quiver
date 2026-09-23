@@ -406,3 +406,78 @@ export async function queryChannelPrimitivesByLocation(
 
   return [...byLocation.values()]
 }
+
+export type CloserLocationMonthRow = {
+  locationId: number
+  year: number
+  month: number
+  privateClosedCount: number
+  tpaClosedCount: number
+}
+
+/**
+ * Month-additive HAID closers by booked channel, first-test location and
+ * first-test calendar month. Not invoice-month units.
+ */
+export async function queryClosersByLocationMonthly(
+  dataSource: DataSource,
+  params: { orgIds: number[]; window: TrailingMonthWindow },
+): Promise<CloserLocationMonthRow[]> {
+  if (params.orgIds.length === 0) return []
+  const windowCtes = sqlWindowNewPatientsCtes()
+  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
+  const hearingParams = hearingTestEventsUnionParams(params.orgIds, hearingTestKeys)
+  const windowParams = [params.window.startDateInclusive, params.window.endDateExclusive] as const
+  const rows = await dataSource.query<
+    Array<{
+      locationId: string | number
+      year: string | number
+      month: string | number
+      privateClosedCount: string | number | null
+      tpaClosedCount: string | number | null
+    }>
+  >(
+    `
+    ${windowCtes},
+    closed_new_patients AS (
+      SELECT
+        wnp.org_id,
+        wnp.patient_id,
+        wnp.booked_channel,
+        wnp.location_id,
+        wnp.first_test_date
+      FROM window_new_patients wnp
+      INNER JOIN cdr_invoice invoice ON invoice.org_id = wnp.org_id
+        AND invoice.patient_id = wnp.patient_id
+        AND invoice.deactivated_at IS NULL
+        AND invoice.issued_at IS NOT NULL
+        AND invoice.issued_at >= wnp.first_test_date
+        AND invoice.issued_at < DATE_ADD(wnp.first_test_date, INTERVAL ? DAY)
+        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
+      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
+        AND line.org_id = invoice.org_id
+        AND line.deactivated_at IS NULL
+        AND line.type_code = 'HAID'
+      GROUP BY wnp.org_id, wnp.patient_id, wnp.booked_channel, wnp.location_id, wnp.first_test_date
+    )
+    SELECT
+      cnp.location_id AS locationId,
+      YEAR(cnp.first_test_date) AS year,
+      MONTH(cnp.first_test_date) AS month,
+      COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'private' THEN cnp.patient_id END)
+        AS privateClosedCount,
+      COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id END)
+        AS tpaClosedCount
+    FROM closed_new_patients cnp
+    GROUP BY cnp.location_id, YEAR(cnp.first_test_date), MONTH(cnp.first_test_date)
+    `,
+    [...hearingParams, ...windowParams, NEW_PATIENT_TIME_ON_DAYS],
+  )
+  return rows.map((row) => ({
+    locationId: Number(row.locationId) || 0,
+    year: Number(row.year),
+    month: Number(row.month),
+    privateClosedCount: parseCount(row.privateClosedCount) ?? 0,
+    tpaClosedCount: parseCount(row.tpaClosedCount) ?? 0,
+  }))
+}

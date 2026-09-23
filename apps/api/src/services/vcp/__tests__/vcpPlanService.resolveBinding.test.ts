@@ -314,6 +314,7 @@ describe('VcpPlanService resolveBinding (via createUnit)', () => {
     const detail = await service.create(ORG_ID, {
       name: 'Binding plan',
       kind: 'calculator',
+      startDate: '2027-03-01',
       projectionMonths: 36,
       initialUnit: { label: 'Primary', model: makeModel(3000) },
     })
@@ -478,6 +479,7 @@ describe('VcpPlanService resolveBinding group units', () => {
     const detail = await service.create(NETWORK_ID, {
       name: 'Group bind plan',
       kind: 'calculator',
+      startDate: '2027-03-01',
       projectionMonths: 36,
       initialUnit: { label: 'Primary', model: makeModel(3000) },
     })

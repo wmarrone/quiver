@@ -39,14 +39,22 @@ export class VcpPlan {
   @Column({ type: 'varchar', length: 32 })
   kind!: VcpPlanKind
 
-  @Column({ type: 'date', nullable: true, name: 'start_date' })
+  /**
+   * Civil calendar day (`YYYY-MM-01`). `utc` keeps mysql2's UTC-midnight Date
+   * on that day. Local formatting shifts January 1 to December 31, which then
+   * fails the first-of-month check and the projection returns no sites.
+   */
+  @Column({ type: 'date', nullable: true, name: 'start_date', utc: true })
   startDate!: string | null
 
-  @Column({ type: 'date', nullable: true, name: 'end_date' })
+  @Column({ type: 'date', nullable: true, name: 'end_date', utc: true })
   endDate!: string | null
 
   @Column({ type: 'smallint', unsigned: true, name: 'projection_months', default: 36 })
   projectionMonths!: 12 | 24 | 36 | 60
+
+  @Column({ type: 'int', unsigned: true, nullable: true, name: 'published_revision_number' })
+  publishedRevisionNumber!: number | null
 
   @Column({ type: 'json', nullable: true, name: 'default_model' })
   defaultModel!: VcpPlanUnitModel | null

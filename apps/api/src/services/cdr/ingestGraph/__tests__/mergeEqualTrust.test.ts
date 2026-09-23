@@ -343,4 +343,58 @@ describe('mergeEqualTrust', () => {
     if (result.outcome !== 'applied') return
     expect(result.patch.deactivatedAt).toBeUndefined()
   })
+
+  it('a mapped feed label writes HAID and an unmapped label leaves an existing code', () => {
+    const headers = [
+      'practice_id',
+      'sale_item_id',
+      'sale_id',
+      'item_amount',
+      'item_type',
+      'item_subtype',
+      'item_updated_at',
+      'item_discarded_at',
+    ]
+    const project = (itemType: string, itemSubtype: string) =>
+      projectCdrLineItemFromSunoFeedRow(headers, [
+        '1663',
+        '1',
+        '9',
+        '115.00',
+        itemType,
+        itemSubtype,
+        '2026-06-01T00:00:00+00:00',
+        '',
+      ])
+
+    const mapped = project('Hearing Aid', '')
+    expect('error' in mapped).toBe(false)
+    if ('error' in mapped) return
+    const created = mergeEqualTrust({
+      entity: 'line_item',
+      existing: null,
+      incoming: mapped,
+      channel: 'csv',
+      incomingT: mapped.ehrUpdatedAt ?? T_NEW,
+    })
+    expect(created.outcome).toBe('applied')
+    if (created.outcome !== 'applied') return
+    expect(created.patch.typeCode).toBe('HAID')
+
+    for (const itemType of ['Widget', '']) {
+      const incoming = project(itemType, '')
+      expect('error' in incoming).toBe(false)
+      if ('error' in incoming) return
+      const kept = mergeEqualTrust({
+        entity: 'line_item',
+        existing: { typeCode: 'HAID', csvSourceUpdatedAt: T_OLD },
+        incoming,
+        channel: 'csv',
+        incomingT: incoming.ehrUpdatedAt ?? T_NEW,
+      })
+      expect(kept.outcome).toBe('applied')
+      if (kept.outcome !== 'applied') return
+      expect('typeCode' in kept.patch).toBe(false)
+    }
+  })
 })

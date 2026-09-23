@@ -88,6 +88,7 @@ export {
   type DayOfWeekKey,
 } from './daysOfWeek.js'
 export {
+  PLANNER_REFERENCE_TIME_ZONE,
   US_TIME_ZONES,
   US_TIME_ZONE_BY_ID,
   isUsTimeZoneId,
@@ -996,6 +997,7 @@ export type {
   PatchVcpPlanUnitRequest,
   RefreshVcpPlanFromActualsRequest,
   SetVcpPlanStatusRequest,
+  VcpPlanCalendarMonthPoint,
   VcpPlanDetailResponse,
   VcpPlanGroupResponse,
   VcpPlanGroupSubtotal,
@@ -1004,18 +1006,42 @@ export type {
   VcpPlanLeverOpportunity,
   VcpPlanMoneyTotal,
   VcpPlanProjectResponse,
+  VcpPlanRevisionListItem,
+  VcpPlanRevisionListResponse,
+  VcpPlanRevisionStatus,
+  VcpPlanSimResult,
   VcpPlanUnitModel,
   VcpPlanUnitProjection,
   VcpPlanUnitResponse,
 } from './api/vcpPlan.js'
 export {
   effectiveUnitInputs,
+  effectiveUnitInputsForMonth,
   isVcpPlanUnitUnattributed,
   normalizeVcpPlanActiveScenarioId,
+  scenarioThroughputSource,
   VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
   VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
+  vcpPlanUnitCanAuthorMonthly,
   vcpPlanUnitScopeKey,
 } from './api/vcpPlan.js'
+export {
+  addPlanMonths,
+  clampViewMonths,
+  comparePlanMonths,
+  currentPlanMonth,
+  derivePlanEndDate,
+  formatPlanMonthLabel,
+  isCompletedPlanMonth,
+  isVcpPlanMonth,
+  lastCompletedPlanMonth,
+  monthKey,
+  parseMonthKey,
+  planMonthFromStartDate,
+  planMonthsFromStart,
+  startDateFromPlanMonth,
+  type VcpPlanMonth,
+} from './vcp/planMonths.js'
 export {
   VCP_PLAN_KINDS,
   VCP_PLAN_STATUS_TRANSITIONS,
@@ -1308,6 +1334,9 @@ export {
   type ArchimedesSimulateRequest,
   type ArchimedesSimulateResponse,
   type ArchimedesThroughputSource,
+  type VcpCommittedOutputs,
+  type VcpMonthlyDriverKey,
+  type VcpScenarioMonthOverride,
 } from './archimedes/index.js'
 export {
   QUIVER_APPOINTMENT_TYPES,

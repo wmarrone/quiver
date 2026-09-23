@@ -35,4 +35,7 @@ export type {
   ArchimedesSimulateRequest,
   ArchimedesSimulateResponse,
   ArchimedesThroughputSource,
+  VcpCommittedOutputs,
+  VcpMonthlyDriverKey,
+  VcpScenarioMonthOverride,
 } from './types.js'

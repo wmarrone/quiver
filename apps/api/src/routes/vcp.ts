@@ -28,6 +28,11 @@ export function createVcpRouter(dataSource: DataSource): ReturnType<typeof Route
   r.delete('/plans/:slug/units/:unitSlug', plansGuard, plans.deleteUnit)
   r.post('/plans/:slug/project', plansGuard, plans.project)
   r.post('/plans/:slug/refresh-from-actuals', plannerPlansGuard, plans.refreshFromActuals)
+  r.get('/plans/:slug/revisions', plansGuard, plans.listRevisions)
+  r.post('/plans/:slug/revisions', plansGuard, plans.startRevision)
+  r.delete('/plans/:slug/revisions/draft', plansGuard, plans.discardDraftRevision)
+  r.post('/plans/:slug/revisions/publish', plansGuard, plans.publishRevision)
+  r.get('/plans/:slug/revisions/:n', plansGuard, plans.getRevision)
 
   return r
 }
