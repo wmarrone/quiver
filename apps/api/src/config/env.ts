@@ -266,6 +266,15 @@ export function readSunoScheduledHarvestMaxConcurrentHeavyOverride(): number | u
   return Number.isFinite(n) && n >= 1 && n <= 16 ? n : undefined
 }
 
+export function readWorkQueueMaxConcurrentHeavyOverride(): number | undefined {
+  const raw = process.env.WORK_QUEUE_MAX_CONCURRENT_HEAVY
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= 1 && n <= 16 ? n : undefined
+}
+
 export function readSunoFileFeedMissingTypeGraceHoursOverride(): number | undefined {
   const raw = process.env.SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS
   if (raw == null || raw.length === 0) {

@@ -34,6 +34,29 @@ Source-of-truth and sync detail for operators: [Suno CDR patient sync](./suno-cd
 
 We do **not** invent planner numbers from spreadsheets or manual entry. If a visit or invoice never synced—or synced without a location—the planner can only reflect what is in the repository.
 
+### Seeding hours, providers, and type maps from visits
+
+After harvest, **Provider hours** includes **Suggest from appointments**. That wizard guesses from the last 12 complete local weeks of visits (first appointment of the day to last, not booked minutes). The operator confirms; nothing is written until Apply.
+
+- **Who is a provider.** Suno does not send `is_provider`. Appointment staff in that window are the setup signal. Confirming a name calls the same override path as EHR-user admin (`is_provider_overridden`), so later harvest cannot flip them back. The wizard never un-marks an existing provider.
+- **Location office hours, opened-on, and full-time vs part-time.** Same weekday envelope, rolled up per site. Harvest does not write `location_hours` or `time_zone`. A location with no stored zone is read as Central until the operator confirms one.
+- **Appointment-type maps.** Guessed from the EHR type name only (word-boundary tokens). Unmatched stay unmapped. Planner new-patient / show-rate / TNS cohorts still need those keys after apply; refreshing cohorts is a separate button.
+- **Assignment `effectiveStart`.** The month start of the location’s first observed visit, not the 12-week window start. That is a deliberate reach-back so a 12-month planner window is not mostly zeros. The wizard shows the date; the operator can shorten it.
+
+**How times are read.** The nightly file’s 12-hour clock is the UTC time of the visit, the same clock as the EHR `start_time` string, stored as a UTC instant. Live EHR `start_moment` is that same instant with a zone offset. The wizard converts both through the location time zone. A site with no stored zone uses Central.
+
+Planner hours available still come only from `rpt_provider_location_assignment` after apply. Used hours still come from visits.
+
+### Which day a visit belongs to
+
+Planner months and follow-up windows use a **civil date**, not the visit instant.
+
+- When the nightly file last set the appointment time, the visit belongs to the Suno appointment day (the calendar date on the file). The clinic time zone does not move that day.
+- When the appointment time is an HTTP instant, the visit belongs to the clinic-local day. A site with no stored zone uses Central.
+- A later write that does not replace the appointment time leaves that day in place. A file row with no appointment time does not clear it; a visit that has only an HTTP start instant stays on the clinic-local day of that instant.
+- A hearing-aid sale on the **same civil day** as the test counts toward close rate, channel close, repurchase close, opportunistic close, and visit-time helped. It does not count as tested-not-sold. The 90-day window is the test day through day 89.
+- Trailing windows close on the **Central** calendar month. A Pacific site can close about two hours before local midnight. That is intentional so every location in a rollup shares one month boundary.
+
 ---
 
 ## How each metric is attributed to a location
@@ -44,7 +67,7 @@ We do **not** invent planner numbers from spreadsheets or manual entry. If a vis
 | **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                                |
 | **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                        |
 | **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                     |
-| **Hours available**                             | …the provider was scheduled / assigned for capacity.                                                                                                                                                             |
+| **Hours available**                             | …the provider was scheduled / assigned for capacity. Day-0 setup can **seed** those assignment rows (and location office hours) from a first-to-last visit envelope; the planner still reads only saved assignment rows after apply. |
 | **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                                   |
 | **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.                   |
 | **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                                             |
@@ -176,7 +199,7 @@ Network and Support Service hats stay on the effective org (no `X-Org-Context` p
 
 ## Freshness
 
-- Trailing windows (**T3** / **T12**) cover **completed calendar months** in UTC.
+- Trailing windows (**T3** / **T12**) cover **completed calendar months in Central time**. A visit counts in the month of its civil appointment day: the Suno appointment day when the file last set the time, otherwise the clinic-local day of the HTTP instant.
 - The **current in-progress month** is not the focus of those horizons; when it appears elsewhere, treat it as **partial** until the month closes and sync catches up.
 - After a location-attribution change or a historical recompute, numbers for past months can shift once membership is rebuilt with location—practice totals should still reconcile.
 
@@ -216,7 +239,7 @@ The standalone `/vcp/planner` destination is retired; redirects send users to th
 
 ### Scoped access
 
-Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning. The month-to-date financial dashboard uses the same prune on its money surface; see [Financial month-to-date — architecture](./financial-month-to-date-architecture.md). That page will not dollar-tie-out against planner actuals (live location-TZ in-progress month vs UTC completed-month snapshot).
+Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning. The month-to-date financial dashboard uses the same prune on its money surface; see [Financial month-to-date — architecture](./financial-month-to-date-architecture.md). That page will not dollar-tie-out against planner actuals (live location-TZ in-progress month vs Central completed-month snapshot).
 
 ### Simulation on the tree
 
@@ -250,6 +273,34 @@ For **March**:
 River Hearing’s practice new-patient count still includes Alex once. North’s new-patient total includes Alex; South’s does not. South’s revenue includes the sale; North’s does not.
 
 ---
+
+## Plan months, completed actuals, and freeze
+
+A Value Creation Plan is anchored to a **start calendar month**. The horizon (`12 / 24 / 36 / 60` months) derives the end date as the last day of the last included month. `?months=` on project is a **view window** only — it can shorten the displayed horizon, never lengthen it past the stored one.
+
+**Completed months** close on the Central calendar (`America/Chicago`), the same boundary as trailing windows above. On a bound planner plan they are that month’s additive actuals — revenue, HAID units, **new buyers** (first-test closers split by booked channel, not invoice-month units), and hours — not a T3/T12 snapshot and not a re-hydrated lever vector. Queries run once per `project()` call, and only while the plan is still pre-activate. After activate, completed months are read from the frozen revision.
+
+**Unattributed** has no provider-hours history (`RptLocationMonthlyHours` is a location foreign key). Committed hours for that bucket stay **uncommitted (null), not zero**.
+
+**Authoring grain.** Monthly drivers and committed outputs may be stored on a **location, Unattributed, or unbound (virtual / calculator)** unit, and only on a named scenario — never on Site Baseline, and never on an operating-unit or practice bind. Those parent binds can still **sum** member-location actuals for history and freeze.
+
+**Activate** writes revision 1 from the series the author actually saw: completed months are actuals (including Site Baseline units), forward months are the engine plus any committed edits. That freeze is the scorecard. An amendment is a draft revision; publish cuts a new freeze from the current month forward. Completed months cannot be rewritten after activate.
+
+**Closure.** A scenario `endMonth` is the last month that site operates. Plan Details totals drop months after close. The Calculator still runs a Site Baseline past close so an author can see the comparison — Archimedes projects **revenue, not margin**, so forgone revenue overstates the cost of closing.
+
+**Two active plans** may cover the same clinic and overlapping months. There is no uniqueness rule.
+
+---
+
+## Refreshing the planner after a change
+
+Hours and cohort refresh on the reporting screens update those tables in the request. They do not rewrite the metric snapshot the planner serves, and they do not queue background work.
+
+**Rebuild planner snapshot** and **Recompute visit dates** are on the platform operator screen **Background work**. A snapshot rebuild covers the selected practice and does not recompute visit dates. Visit dates can be queued for selected locations, or for the whole practice including visits with no location. Checking every location does not include visits that have no location. The log keeps open jobs even after newer finished jobs, and a finished visit-date row shows how many visit rows were updated. Work runs on the next background pass.
+
+Saving a location time zone queues a visit-date recompute for that location only. The time zone and that queue row are saved together. If the queue insert fails, the time zone change is not kept. Creating a location, or saving a location whose time zone did not change, does not queue a job. The location form keeps a line from that save saying the visit dates for this location run on the next background pass.
+
+The other scheduled jobs are listed in [Background processes](./background-processes.md).
 
 ## Related docs
 

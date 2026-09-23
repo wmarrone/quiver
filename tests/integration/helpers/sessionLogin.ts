@@ -1,7 +1,7 @@
 import type request from 'supertest'
 import { SignJWT, type KeyLike } from 'jose'
 import type { Express } from 'express'
-import type { Mock } from 'vitest'
+import { expect, type Mock } from 'vitest'
 import { buildCognitoIssuerIdToken } from '../../../apps/api/src/services/cognito/tokenVerifier'
 
 export async function loginWithMockJwtCallback(
@@ -18,7 +18,12 @@ export async function loginWithMockJwtCallback(
   },
 ): Promise<void> {
   const init = await agent.post('/auth/initiate').send({ email: opts.email }).expect(200)
-  const redirectUrl = init.body.redirectUrl as string
+  const redirectUrl = init.body.redirectUrl as string | null
+  if (typeof redirectUrl !== 'string' || redirectUrl.length === 0) {
+    expect.fail(
+      `POST /auth/initiate returned no redirectUrl (a rate-limit trip is 200 with redirectUrl null): ${JSON.stringify(init.body)}`,
+    )
+  }
   const stateMatch = redirectUrl.match(/state=([^&]+)/)
   if (stateMatch == null) {
     throw new Error(`missing state in redirectUrl: ${redirectUrl}`)

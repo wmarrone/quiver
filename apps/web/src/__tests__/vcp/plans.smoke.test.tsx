@@ -5,6 +5,7 @@ import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import type { VcpPlanListResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -136,6 +137,7 @@ describe('vcp plans list smoke', () => {
     expect(screen.getByText('Virtual')).toBeInTheDocument()
     expect(screen.getByText('From actuals')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Start month')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Create from actuals/i })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /From clinic actuals/i })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Empty plan/i })).toBeInTheDocument()
@@ -152,5 +154,20 @@ describe('vcp plans list smoke', () => {
     })
     expect(screen.queryByRole('radio', { name: /From clinic actuals/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Create empty plan/i })).toBeInTheDocument()
+  })
+
+  it('requires a start month before create is enabled', async () => {
+    const user = userEvent.setup()
+    accessMocks.opsCount = 0
+    accessMocks.opsSuccess = true
+    accessMocks.features = ['vcp.calculator']
+    accessMocks.nonclinicalScopeKind = 'unrestricted'
+    renderList()
+    await waitFor(() => {
+      expect(screen.getByLabelText('Start month')).toBeInTheDocument()
+    })
+    await user.type(screen.getByLabelText('Plan name'), 'Needs a month')
+    await user.clear(screen.getByLabelText('Start month'))
+    expect(screen.getByRole('button', { name: /Create empty plan/i })).toBeDisabled()
   })
 })

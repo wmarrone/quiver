@@ -1,11 +1,13 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import {
+  applyRptSetupSuggestionsRequestSchema,
   createRptProviderAssignmentRequestSchema,
   patchRptProviderAssignmentRequestSchema,
   putRptLocationMonthlyHoursRequestSchema,
   recomputeRptLocationMonthlyHoursRequestSchema,
   recomputeRptPatientCohortsRequestSchema,
+  rptSetupSuggestionsQuerySchema,
   type RptLocationMonthlyHoursCell,
   type RptLocationMonthlyHoursGridResponse,
   type RptProviderLocationAssignmentResponse,
@@ -19,6 +21,7 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
+  inScopeLocationIds,
   locationInNonclinicalScope,
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
@@ -33,6 +36,13 @@ import {
   createRptPatientCohortsService,
 } from '../services/rpt/rptPatientCohortsService'
 import { buildLocationOpeningContext } from '../services/locations/locationOpeningDateService'
+import {
+  AssignmentNotProviderError,
+  AssignmentOverlapError,
+  SetupSuggestionNotFoundError,
+  createRptProviderAssignmentSuggestionService,
+} from '../services/rpt/rptProviderAssignmentSuggestionService'
+import { findOverlappingAssignment } from '../services/rpt/rptProviderAssignmentOverlap'
 import type { Principal } from '../types/principal'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
@@ -78,9 +88,12 @@ export function createRptController(dataSource: DataSource): {
   listPatientCohortStatus: RequestHandler
   getPatientCohortRebuildRange: RequestHandler
   recomputePatientCohorts: RequestHandler
+  getAssignmentSuggestions: RequestHandler
+  applyAssignmentSuggestions: RequestHandler
 } {
   const hoursService = createRptProviderHoursService(dataSource)
   const cohortsService = createRptPatientCohortsService(dataSource)
+  const suggestionService = createRptProviderAssignmentSuggestionService(dataSource)
 
   return {
     listProviders: async (req: Request, res: Response) => {
@@ -168,6 +181,25 @@ export function createRptController(dataSource: DataSource): {
       })
       if (provider == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Provider not found', 'Provider not found')
+        return
+      }
+
+      const overlap = await findOverlappingAssignment({
+        dataSource,
+        orgId: p.effectiveOrgId,
+        locationId: location.id,
+        cdrEhrUserId: provider.id,
+        effectiveStart: parsed.value.effectiveStart,
+        effectiveEnd: parsed.value.effectiveEnd ?? null,
+      })
+      if (overlap != null) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Overlapping assignment',
+          'An active assignment already covers this provider and location for the given dates.',
+        )
         return
       }
 
@@ -262,6 +294,39 @@ export function createRptController(dataSource: DataSource): {
       }
       if (parsed.value.effectiveEnd !== undefined) {
         assignment.effectiveEnd = parsed.value.effectiveEnd
+      }
+      if (
+        assignment.effectiveEnd != null &&
+        assignment.effectiveEnd < assignment.effectiveStart
+      ) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid request',
+          'effectiveEnd must be on or after effectiveStart',
+        )
+        return
+      }
+
+      const overlap = await findOverlappingAssignment({
+        dataSource,
+        orgId: p.effectiveOrgId,
+        locationId: assignment.locationId,
+        cdrEhrUserId: assignment.cdrEhrUserId,
+        effectiveStart: assignment.effectiveStart,
+        effectiveEnd: assignment.effectiveEnd,
+        excludeSlug: assignment.slug,
+      })
+      if (overlap != null) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Overlapping assignment',
+          'An active assignment already covers this provider and location for the given dates.',
+        )
+        return
       }
 
       await repo.save(assignment)
@@ -625,6 +690,143 @@ export function createRptController(dataSource: DataSource): {
       }
 
       res.status(204).send()
+    },
+
+    getAssignmentSuggestions: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+
+      let timeZoneByLocationSlug: Record<string, string> | undefined
+      const rawTz = req.query.timeZoneByLocationSlug
+      if (typeof rawTz === 'string' && rawTz.length > 0) {
+        try {
+          const parsedJson: unknown = JSON.parse(rawTz)
+          const parsed = rptSetupSuggestionsQuerySchema.safeParse({
+            timeZoneByLocationSlug: parsedJson,
+          })
+          if (!parsed.success) {
+            sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query', parsed.error.issues[0]?.message)
+            return
+          }
+          timeZoneByLocationSlug = parsed.data.timeZoneByLocationSlug
+        } catch {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid query',
+            'timeZoneByLocationSlug must be JSON',
+          )
+          return
+        }
+      }
+
+      const preview = await suggestionService.preview({
+        orgId: p.effectiveOrgId,
+        locationIds: inScopeLocationIds(p.nonclinicalScope),
+        timeZoneByLocationSlug,
+        unrestrictedNonclinical: p.nonclinicalScope.kind === 'unrestricted',
+      })
+
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RPT_SETUP_SUGGESTIONS_PREVIEWED',
+            resourceType: 'rpt_provider_location_assignment',
+            resourceId: p.effectiveOrgId,
+            details: {
+              windowStart: preview.windowStart,
+              windowEnd: preview.windowEnd,
+              locationCount: preview.locations.length,
+              providerCandidateCount: preview.providerCandidates.length,
+              assignmentCount: preview.assignments.length,
+              eligibleVisitCount: preview.diagnostics.eligibleVisitCount,
+              missingProviderIdCount: preview.diagnostics.missingProviderIdCount,
+              rowCapHit: preview.diagnostics.rowCapHit,
+              zones: preview.locations.map((location) => ({
+                locationSlug: location.locationSlug,
+                timeZone: location.timeZone,
+                timeZoneSource: location.timeZoneSource,
+              })),
+            },
+          },
+          p,
+        )
+      }
+
+      res.json(preview)
+    },
+
+    applyAssignmentSuggestions: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+
+      const parsed = parseBody(req.body, applyRptSetupSuggestionsRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const needsUnrestricted =
+        (parsed.value.confirmProviderSlugs != null && parsed.value.confirmProviderSlugs.length > 0) ||
+        (parsed.value.appointmentTypes != null && parsed.value.appointmentTypes.length > 0)
+      if (needsUnrestricted) {
+        if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+          return
+        }
+      }
+
+      try {
+        const result = await suggestionService.apply(p.effectiveOrgId, parsed.value, {
+          locationIds: inScopeLocationIds(p.nonclinicalScope),
+        })
+
+        const audit = (
+          req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+        ).audit
+        if (audit) {
+          await audit.log(
+            {
+              action: 'RPT_SETUP_SUGGESTIONS_APPLIED',
+              resourceType: 'rpt_provider_location_assignment',
+              resourceId: p.effectiveOrgId,
+              details: {
+                providersConfirmed: result.providersConfirmed,
+                locationsUpdated: result.locationsUpdated,
+                appointmentTypesUpdated: result.appointmentTypesUpdated,
+                assignmentsCreated: result.assignmentsCreated,
+                assignmentsPatched: result.assignmentsPatched,
+              },
+            },
+            p,
+          )
+        }
+
+        res.json(result)
+      } catch (error) {
+        if (error instanceof AssignmentOverlapError) {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Overlapping assignment', error.message)
+          return
+        }
+        if (error instanceof AssignmentNotProviderError) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', error.message)
+          return
+        }
+        if (error instanceof SetupSuggestionNotFoundError) {
+          sendProblem(res, 404, PROBLEM_TYPES.notFound, error.message, error.message)
+          return
+        }
+        throw error
+      }
     },
   }
 }

@@ -10,6 +10,8 @@ export function createRptRouter(dataSource: DataSource): ReturnType<typeof Route
 
   r.use(guard)
   r.get('/providers', c.listProviders)
+  r.get('/provider-assignments/suggestions', c.getAssignmentSuggestions)
+  r.post('/provider-assignments/suggestions/apply', c.applyAssignmentSuggestions)
   r.get('/provider-assignments', c.listAssignments)
   r.post('/provider-assignments', c.createAssignment)
   r.patch('/provider-assignments/:slug', c.patchAssignment)

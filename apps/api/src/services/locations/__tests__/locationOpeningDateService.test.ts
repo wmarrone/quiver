@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Location } from '../../../entities/Location'
 import {
+  buildLocationOpeningContext,
   persistCalculatedOpenedOnIfMissing,
   resolveEffectiveOpenedOn,
   utcMonthStartFromDate,
@@ -96,5 +97,46 @@ describe('persistCalculatedOpenedOnIfMissing', () => {
 
     expect(update).toHaveBeenCalled()
     expect(location.openedOn).toBeNull()
+  })
+})
+
+describe('buildLocationOpeningContext', () => {
+  it('does not persist openedOn unless persistIfMissing is set', async () => {
+    const update = vi.fn()
+    const location = {
+      id: 7,
+      slug: 'north',
+      name: 'North',
+      openedOn: null,
+    } as Location
+    const dataSource = {
+      getRepository: () => ({
+        update,
+        createQueryBuilder: () => ({
+          select: () => ({
+            addSelect: () => ({
+              where: () => ({
+                andWhere: () => ({
+                  andWhere: () => ({
+                    andWhere: () => ({
+                      groupBy: () => ({
+                        getRawMany: async () => [
+                          { locationId: 7, firstScheduledAt: new Date('2025-03-18T10:00:00.000Z') },
+                        ],
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    } as never
+
+    const contexts = await buildLocationOpeningContext(dataSource, 1, [location])
+    expect(update).not.toHaveBeenCalled()
+    expect(location.openedOn).toBeNull()
+    expect(contexts[0]?.effectiveOpenedOn).toBe('2025-03-01')
   })
 })

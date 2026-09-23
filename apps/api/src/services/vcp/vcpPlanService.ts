@@ -1,14 +1,29 @@
 import { In, IsNull, QueryFailedError, type DataSource, type EntityManager } from 'typeorm'
 import {
   canTransitionVcpPlanStatus,
+  clampViewMonths,
+  comparePlanMonths,
+  derivePlanEndDate,
   effectiveUnitInputs,
+  isCompletedPlanMonth,
   isVcpPlanUnitUnattributed,
+  lastCompletedPlanMonth,
+  monthKey,
+  parseMonthKey,
+  normalizeVcpPlanActiveScenarioId,
+  planMonthFromStartDate,
+  planMonthsFromStart,
+  currentPlanMonth,
+  startDateFromPlanMonth,
+  scenarioThroughputSource,
+  vcpPlanUnitCanAuthorMonthly,
   vcpPlanUnitScopeKey,
   VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
   VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
   type ArchimedesInputs,
   type ArchimedesLeverKey,
   type ArchimedesPlannerBreakoutNode,
+  type ArchimedesSimResult,
   type CreateVcpPlanFromBreakoutRequest,
   type CreateVcpPlanGroupRequest,
   type CreateVcpPlanRequest,
@@ -24,7 +39,9 @@ import {
   type VcpPlanLeverOpportunity,
   type VcpPlanListItem,
   type VcpPlanListResponse,
+  type VcpPlanMonth,
   type VcpPlanProjectResponse,
+  type VcpPlanSimResult,
   type VcpPlanStatus,
   type VcpPlanUnitModel,
   type VcpPlanUnitResponse,
@@ -43,6 +60,24 @@ import { simulateArchimedes } from '../archimedes/simulate'
 import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
 import { createVcpPlannerBreakoutService } from './vcpPlannerBreakoutService'
 import { inScopeLocationIds } from '../authz/resolveNonclinicalScope'
+import {
+  completedMonthKey,
+  queryCompletedMonthOutputs,
+  type CompletedMonthActuals,
+} from './completedMonthOutputs'
+import {
+  activeScenarioAuthoredDrivers,
+  activeScenarioAuthoredOutputs,
+  activeScenarioEndMonth,
+  assembleFrozenUnitSeries,
+  placeholderCompletedSeries,
+  rollupAssembledProject,
+  stitchUnitSeries,
+} from './vcpPlanAssemble'
+import { VcpPlanFrozenMonth } from '../../entities/VcpPlanFrozenMonth'
+import { VcpPlanRevision, type VcpPlanWorkingSnapshot } from '../../entities/VcpPlanRevision'
+import type { VcpPlanFrozenMonthPayload } from '../../entities/VcpPlanFrozenMonth'
+import { dollarsToCents } from './vcpPlanMoney'
 
 /** Per-site sensitivity rows kept for plan rollup / suggested actions. */
 const UNIT_TOP_LEVERS = 5
@@ -70,12 +105,177 @@ export class VcpPlanForbiddenError extends Error {
   }
 }
 
+export class VcpPlanConflictError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'VcpPlanConflictError'
+  }
+}
+
 function iso(d: Date): string {
   return d.toISOString()
 }
 
 function emptyModel(): VcpPlanUnitModel {
   return { base: { ...DEFAULT_INPUTS } }
+}
+
+function requireStartDate(value: string | null | undefined): string {
+  if (value == null || value.length === 0) {
+    throw new VcpPlanValidationError(
+      'startDate is required and must be the first day of a calendar month (YYYY-MM-01)',
+    )
+  }
+  if (planMonthFromStartDate(value) == null) {
+    throw new VcpPlanValidationError(
+      'startDate must be the first day of a calendar month (YYYY-MM-01)',
+    )
+  }
+  return value
+}
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T/
+const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/**
+ * A usable `YYYY-MM-01`. A stored first-of-month passes through. A `Date` or
+ * UTC ISO instant uses that instant's UTC calendar month, so a driver midnight
+ * of `2026-01-01T00:00:00.000Z` stays January. A last-of-month calendar string
+ * is the one-day-back local formatting of that midnight, so `2025-12-31`
+ * becomes `2026-01-01`. Any other calendar day keeps its month. Null and blank
+ * use the current Central month.
+ */
+export function canonicalPlanStartDate(value: unknown, asOf: Date = new Date()): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (planMonthFromStartDate(trimmed) != null) return trimmed
+    if (ISO_INSTANT.test(trimmed)) {
+      const instant = new Date(trimmed)
+      if (!Number.isNaN(instant.getTime())) return startFromUtcDate(instant)
+    }
+    const day = CALENDAR_DAY.exec(trimmed)
+    if (day != null) {
+      const year = Number(day[1])
+      const month = Number(day[2])
+      const date = Number(day[3])
+      if (month >= 1 && month <= 12 && date >= 1 && date <= 31) {
+        return startFromCalendarDay(year, month, date)
+      }
+    }
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return startFromUtcDate(value)
+  }
+  return startDateFromPlanMonth(currentPlanMonth(asOf))
+}
+
+function firstOfMonth(year: number, month: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`
+}
+
+function startFromUtcDate(value: Date): string {
+  return firstOfMonth(value.getUTCFullYear(), value.getUTCMonth() + 1)
+}
+
+function startFromCalendarDay(year: number, month: number, day: number): string {
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  if (day === last) {
+    const next = new Date(Date.UTC(year, month - 1, day + 1))
+    return firstOfMonth(next.getUTCFullYear(), next.getUTCMonth() + 1)
+  }
+  return firstOfMonth(year, month)
+}
+
+function modelHasMonthlySchedule(model: VcpPlanUnitModel): boolean {
+  return (model.scenarios ?? []).some(
+    (s) => s.monthly != null && Object.keys(s.monthly).length > 0,
+  )
+}
+
+function completedMonthlySlice(model: VcpPlanUnitModel): string {
+  const out: Record<string, unknown> = {}
+  for (const s of model.scenarios ?? []) {
+    for (const [k, v] of Object.entries(s.monthly ?? {})) {
+      const m = parseMonthKey(k)
+      if (m != null && isCompletedPlanMonth(m)) out[`${s.id}:${k}`] = v
+    }
+  }
+  return JSON.stringify(out)
+}
+
+function assertCompletedMonthsFrozen(
+  planStatus: VcpPlanStatus,
+  prev: VcpPlanUnitModel | null,
+  next: VcpPlanUnitModel,
+): void {
+  if (planStatus !== 'active' && planStatus !== 'closed') return
+  const nextSlice = completedMonthlySlice(next)
+  const prevSlice = prev != null ? completedMonthlySlice(prev) : '{}'
+  if (nextSlice !== prevSlice) {
+    throw new VcpPlanConflictError(
+      'Completed months cannot be changed after a plan is activated',
+    )
+  }
+}
+
+function assertMonthlyAllowed(
+  model: VcpPlanUnitModel,
+  bind: {
+    locationId: number | null
+    unattributed: boolean
+    operatingUnitId: number | null
+    targetOrgId?: number | null
+  },
+): void {
+  if (!modelHasMonthlySchedule(model)) return
+  if (
+    !vcpPlanUnitCanAuthorMonthly({
+      locationId: bind.locationId,
+      unattributed: bind.unattributed,
+      operatingUnitId: bind.operatingUnitId,
+      targetOrgId: bind.targetOrgId,
+    })
+  ) {
+    throw new VcpPlanValidationError(
+      'Monthly schedules are only allowed on location, Unattributed, and unbound units',
+    )
+  }
+}
+
+function unitCanStitchActuals(u: {
+  locationId: number | null
+  unattributed: boolean
+  operatingUnitId: number | null
+  targetOrgId: number | null
+}): boolean {
+  return u.locationId != null || u.unattributed || u.operatingUnitId != null || u.targetOrgId != null
+}
+
+function assertEndMonthNotRetroactive(model: VcpPlanUnitModel, asOf: Date = new Date()): void {
+  const now = currentPlanMonth(asOf)
+  for (const s of model.scenarios ?? []) {
+    if (s.endMonth != null && comparePlanMonths(s.endMonth, now) < 0) {
+      throw new VcpPlanConflictError(
+        'A revision cannot set last operating month earlier than the current month',
+      )
+    }
+  }
+}
+
+function labelSimSeries(sim: ArchimedesSimResult, start: VcpPlanMonth): VcpPlanSimResult {
+  const months = planMonthsFromStart(start, sim.series.length)
+  return {
+    ...sim,
+    series: sim.series.map((pt, i) => {
+      const cal = months[i]!
+      return {
+        ...pt,
+        year: cal.year,
+        monthOfYear: cal.month,
+        completed: isCompletedPlanMonth(cal),
+      }
+    }),
+  }
 }
 
 export { effectiveUnitInputs } from '@quiver/types'
@@ -269,7 +469,21 @@ export class VcpPlanService {
   }
 
   async getDetail(ownerOrgId: number, planSlug: string): Promise<VcpPlanDetailResponse> {
+    return this.loadDetail(ownerOrgId, planSlug, true)
+  }
+
+  private async loadDetail(
+    ownerOrgId: number,
+    planSlug: string,
+    persistStart: boolean,
+  ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
+    if (persistStart) await this.ensureCanonicalStartDate(plan)
+    const startDate = canonicalPlanStartDate(plan.startDate)
+    const endDate =
+      plan.startDate === startDate && plan.endDate != null
+        ? plan.endDate
+        : derivePlanEndDate(startDate, plan.projectionMonths)
     const [groups, units] = await Promise.all([
       this.dataSource.getRepository(VcpPlanGroup).find({
         where: { planId: plan.id, deactivatedAt: IsNull() },
@@ -321,9 +535,11 @@ export class VcpPlanService {
       name: plan.name,
       status: plan.status,
       kind: plan.kind,
-      startDate: plan.startDate,
-      endDate: plan.endDate,
+      startDate,
+      endDate,
       projectionMonths: plan.projectionMonths,
+      publishedRevisionNumber: plan.publishedRevisionNumber ?? null,
+      draftRevisionNumber: await this.draftRevisionNumber(plan.id),
       defaultModel: plan.defaultModel,
       notes: plan.notes,
       groups: groups.map((g): VcpPlanGroupResponse => {
@@ -375,9 +591,27 @@ export class VcpPlanService {
     }
     const kind: VcpPlanKind = body.kind ?? 'calculator'
     const projectionMonths = body.projectionMonths ?? 36
+    const startDate = requireStartDate(body.startDate)
+    const endDate = derivePlanEndDate(startDate, projectionMonths)
     // Seed copy-on-create defaults from explicit defaultModel or the initial unit model.
     const defaultModel =
       body.defaultModel !== undefined ? body.defaultModel : (body.initialUnit?.model ?? null)
+    if (defaultModel != null) {
+      assertMonthlyAllowed(defaultModel, {
+        locationId: null,
+        unattributed: false,
+        operatingUnitId: null,
+        targetOrgId: null,
+      })
+    }
+    if (body.initialUnit?.model != null && body.initialUnit.model !== defaultModel) {
+      assertMonthlyAllowed(body.initialUnit.model, {
+        locationId: null,
+        unattributed: false,
+        operatingUnitId: null,
+        targetOrgId: null,
+      })
+    }
 
     const plan = await this.dataSource.transaction(async (em) => {
       const row = em.create(VcpPlan, {
@@ -385,8 +619,8 @@ export class VcpPlanService {
         name,
         status: 'draft',
         kind,
-        startDate: body.startDate ?? null,
-        endDate: body.endDate ?? null,
+        startDate,
+        endDate,
         projectionMonths,
         defaultModel,
         notes: body.notes ?? null,
@@ -424,14 +658,26 @@ export class VcpPlanService {
     body: PatchVcpPlanRequest,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
+    if (
+      body.startDate !== undefined ||
+      body.projectionMonths !== undefined ||
+      body.defaultModel !== undefined
+    ) {
+      await this.assertWorkingWritable(
+        plan,
+        body.defaultModel !== undefined ? 'model' : 'horizon',
+      )
+    }
     if (body.name != null) {
       const name = body.name.trim()
       if (name.length === 0) throw new VcpPlanValidationError('name cannot be empty')
       plan.name = name
     }
-    if (body.startDate !== undefined) plan.startDate = body.startDate
-    if (body.endDate !== undefined) plan.endDate = body.endDate
+    if (body.startDate !== undefined) plan.startDate = requireStartDate(body.startDate)
     if (body.projectionMonths != null) plan.projectionMonths = body.projectionMonths
+    if (plan.startDate != null) {
+      plan.endDate = derivePlanEndDate(plan.startDate, plan.projectionMonths)
+    }
     if (body.defaultModel !== undefined) plan.defaultModel = body.defaultModel
     if (body.notes !== undefined) plan.notes = body.notes
     await this.dataSource.getRepository(VcpPlan).save(plan)
@@ -445,6 +691,7 @@ export class VcpPlanService {
   ): Promise<{
     planId: number
     fromStatus: VcpPlanStatus
+    revisionNumber: number | null
     detail: VcpPlanDetailResponse
   }> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
@@ -454,11 +701,29 @@ export class VcpPlanService {
         `Cannot transition plan status from ${fromStatus} to ${status}`,
       )
     }
-    plan.status = status
-    await this.dataSource.getRepository(VcpPlan).save(plan)
+    if (status === 'active') {
+      if (plan.startDate == null || planMonthFromStartDate(plan.startDate) == null) {
+        throw new VcpPlanValidationError('A start month is required before activating a plan')
+      }
+    }
+    if (status === 'active' && plan.publishedRevisionNumber == null) {
+      const projected = await this.project(ownerOrgId, plan.slug, undefined, { stitch: 'force' })
+      await this.dataSource.transaction(async (em) => {
+        await this.lockPlanRow(em, plan.id)
+        await this.writeFrozenSeries(em, plan, 1, projected)
+        plan.status = 'active'
+        plan.publishedRevisionNumber = 1
+        plan.updatedAt = new Date()
+        await em.save(plan)
+      })
+    } else {
+      plan.status = status
+      await this.dataSource.getRepository(VcpPlan).save(plan)
+    }
     return {
       planId: plan.id,
       fromStatus,
+      revisionNumber: plan.publishedRevisionNumber,
       detail: await this.getDetail(ownerOrgId, plan.slug),
     }
   }
@@ -494,6 +759,7 @@ export class VcpPlanService {
     body: CreateVcpPlanGroupRequest,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
+    await this.assertWorkingWritable(plan, 'structure')
     const name = body.name.trim()
     if (name.length === 0) throw new VcpPlanValidationError('name is required')
 
@@ -520,6 +786,7 @@ export class VcpPlanService {
     body: PatchVcpPlanGroupRequest,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
+    await this.assertWorkingWritable(plan, 'structure')
     const group = await this.requireGroup(plan.id, groupSlug)
 
     if (body.name != null) {
@@ -552,6 +819,7 @@ export class VcpPlanService {
     groupSlug: string,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
+    await this.assertWorkingWritable(plan, 'structure')
     const group = await this.requireGroup(plan.id, groupSlug)
     const now = new Date()
     const parentId = group.parentGroupId
@@ -588,6 +856,7 @@ export class VcpPlanService {
     body: CreateVcpPlanUnitRequest,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(principal.effectiveOrgId, planSlug)
+    await this.assertWorkingWritable(plan, 'structure')
     const label = body.label.trim()
     if (label.length === 0) throw new VcpPlanValidationError('label is required')
 
@@ -605,6 +874,14 @@ export class VcpPlanService {
     }
 
     const model = body.model ?? plan.defaultModel ?? emptyModel()
+    assertCompletedMonthsFrozen(plan.status, null, model)
+    assertMonthlyAllowed(model, {
+      locationId: binding.locationId,
+      unattributed: isVcpPlanUnitUnattributed(binding.scopeKey),
+      operatingUnitId: binding.operatingUnitId,
+      targetOrgId: binding.targetOrgId,
+    })
+    if (plan.status === 'active') assertEndMonthNotRetroactive(model)
     try {
       await this.dataSource.transaction(async (em) => {
         await this.lockPlanRow(em, plan.id)
@@ -635,6 +912,7 @@ export class VcpPlanService {
     body: PatchVcpPlanUnitRequest,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(principal.effectiveOrgId, planSlug)
+    await this.assertWorkingWritable(plan, body.model != null ? 'model' : 'structure')
     const unit = await this.requireUnit(plan.id, unitSlug)
 
     if (body.label != null) {
@@ -643,7 +921,21 @@ export class VcpPlanService {
       unit.label = label
     }
     if (body.sortOrder != null) unit.sortOrder = body.sortOrder
-    if (body.model != null) unit.model = body.model
+    if (body.model != null) {
+      assertCompletedMonthsFrozen(plan.status, unit.model, body.model)
+      assertMonthlyAllowed(body.model, {
+        locationId: body.locationId !== undefined ? body.locationId : unit.locationId,
+        unattributed:
+          body.unattributed !== undefined
+            ? body.unattributed
+            : isVcpPlanUnitUnattributed(unit.scopeKey),
+        operatingUnitId:
+          body.operatingUnitId !== undefined ? body.operatingUnitId : unit.operatingUnitId,
+        targetOrgId: body.targetOrgId !== undefined ? body.targetOrgId : unit.targetOrgId,
+      })
+      if (plan.status === 'active') assertEndMonthNotRetroactive(body.model)
+      unit.model = body.model
+    }
 
     if (body.groupSlug !== undefined) {
       if (body.groupSlug == null || body.groupSlug === '') {
@@ -709,6 +1001,7 @@ export class VcpPlanService {
     unitSlug: string,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
+    await this.assertWorkingWritable(plan, 'structure')
     const unit = await this.requireUnit(plan.id, unitSlug)
     unit.deactivatedAt = new Date()
     unit.scopeKey = null
@@ -720,23 +1013,123 @@ export class VcpPlanService {
     ownerOrgId: number,
     planSlug: string,
     monthsOverride?: 12 | 24 | 36 | 60,
+    opts?: { stitch?: 'auto' | 'force' | 'off' },
   ): Promise<VcpPlanProjectResponse> {
-    const detail = await this.getDetail(ownerOrgId, planSlug)
-    const months = monthsOverride ?? detail.projectionMonths
+    const detail = await this.loadDetail(ownerOrgId, planSlug, false)
+    const months = clampViewMonths(detail.projectionMonths, monthsOverride)
+    const start = planMonthFromStartDate(detail.startDate ?? '')
+    if (start == null) {
+      throw new VcpPlanValidationError('startDate must be the first day of a calendar month')
+    }
     const tornadoPct = resolvePlanTornadoPct(detail.units.map((u) => u.model.tornadoPct))
+    const calendarMonths = planMonthsFromStart(start, months)
+    const lastCompleted = lastCompletedPlanMonth()
+    const completedMonths = calendarMonths.filter((m) => isCompletedPlanMonth(m))
+    const forwardMonths = calendarMonths.filter((m) => !isCompletedPlanMonth(m))
+    const stitchMode = opts?.stitch ?? 'auto'
+    const preActive =
+      detail.status === 'draft' || detail.status === 'in_review' || detail.status === 'approved'
+    const anyStitchable = detail.units.some((u) => unitCanStitchActuals(u))
+    const shouldStitch =
+      stitchMode === 'force'
+        ? anyStitchable
+        : stitchMode === 'off'
+          ? false
+          : detail.kind === 'planner' && preActive && anyStitchable
+
+    let actuals: CompletedMonthActuals | undefined
+    if (shouldStitch && comparePlanMonths(lastCompleted, start) >= 0) {
+      const orgIds = [
+        ...new Set(detail.units.map((u) => u.targetOrgId).filter((id): id is number => id != null)),
+      ]
+      actuals = await queryCompletedMonthOutputs(this.dataSource, {
+        orgIds,
+        start,
+        lastCompleted,
+        units: detail.units.map((u) => ({
+          unitSlug: u.slug,
+          targetOrgId: u.targetOrgId,
+          locationId: u.locationId,
+          operatingUnitId: u.operatingUnitId,
+          unattributed: u.unattributed,
+          scopeKey: u.scopeKey,
+        })),
+      })
+    }
 
     const units = detail.units.map((u) => {
-      const throughput = u.model.throughputSource ?? 'hours'
-      const baselineResolved = resolveThroughputInputs({ ...u.model.base }, months, throughput)
-      const baselineSim = simulateArchimedes(baselineResolved, months)
+      const baselineThroughput = u.model.throughputSource ?? 'hours'
       const activeInputs = effectiveUnitInputs(u.model)
-      const activeResolved = resolveThroughputInputs(activeInputs, months, throughput)
-      const sim = simulateArchimedes(activeResolved, months)
+      const activeId = normalizeVcpPlanActiveScenarioId(u.model.activeScenarioId)
+      const activeScn =
+        activeId != null ? u.model.scenarios?.find((s) => s.id === activeId) : undefined
+      const activeThroughput = scenarioThroughputSource(activeScn, u.model.throughputSource)
+      const stitchThisUnit = shouldStitch && unitCanStitchActuals(u) && completedMonths.length > 0
+
+      const seedDb = actuals?.dbSeedByUnit.get(u.slug)
+      const hasForward = forwardMonths.length > 0
+      const forwardHorizon = stitchThisUnit ? forwardMonths.length : months
+      const forwardStart = stitchThisUnit ? (forwardMonths[0] ?? start) : start
+      const simHorizon = hasForward && stitchThisUnit ? forwardHorizon : hasForward ? months : 1
+      const simStart = hasForward && stitchThisUnit ? forwardStart : start
+      const forwardDrivers = planMonthsFromStart(simStart, simHorizon).map(
+        (m) => activeScn?.monthly?.[monthKey(m)]?.drivers,
+      )
+
+      const baselineResolved = resolveThroughputInputs(
+        {
+          ...u.model.base,
+          ...(stitchThisUnit && seedDb != null ? { activeDatabase: seedDb } : {}),
+        },
+        Math.max(simHorizon, 1),
+        baselineThroughput,
+      )
+      const baselineForward = simulateArchimedes(baselineResolved, Math.max(simHorizon, 1))
+      const activeResolved = resolveThroughputInputs(
+        {
+          ...activeInputs,
+          ...(stitchThisUnit && seedDb != null ? { activeDatabase: seedDb } : {}),
+        },
+        Math.max(simHorizon, 1),
+        activeThroughput,
+      )
+      const simForward = simulateArchimedes(
+        activeResolved,
+        Math.max(simHorizon, 1),
+        hasForward ? forwardDrivers : undefined,
+      )
+
+      const dbByMonth = new Map<string, number>()
+      if (actuals != null) {
+        for (const m of completedMonths) {
+          const v = actuals.dbByUnitMonth.get(completedMonthKey(u.slug, m))
+          if (v != null) dbByMonth.set(monthKey(m), v)
+        }
+      }
+
+      const labeledSim = stitchThisUnit
+        ? {
+            ...labelSimSeries(simForward, hasForward ? forwardStart : start),
+            series: [
+              ...placeholderCompletedSeries(completedMonths, dbByMonth),
+              ...(hasForward ? labelSimSeries(simForward, forwardStart).series : []),
+            ],
+          }
+        : labelSimSeries(simForward, start)
+      const labeledBase = stitchThisUnit
+        ? {
+            ...labelSimSeries(baselineForward, hasForward ? forwardStart : start),
+            series: [
+              ...placeholderCompletedSeries(completedMonths, dbByMonth),
+              ...(hasForward ? labelSimSeries(baselineForward, forwardStart).series : []),
+            ],
+          }
+        : labelSimSeries(baselineForward, start)
+
       const difficulty: Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5> = {
         ...DEFAULT_DIFFICULTY,
         ...u.model.difficulty,
       }
-      // Freeze demand at the resolved mix (same as Calculator tornado).
       const sensitivity = computeArchimedesSensitivity(
         { ...activeResolved, usedHours: 0 },
         months,
@@ -753,74 +1146,50 @@ export class VcpPlanService {
           adjusted: r.adjusted,
           diff: r.diff,
         }))
+
+      const hoursFallback = u.unattributed ? null : u.model.base.availableHours
+      const stitched = stitchUnitSeries({
+        unitSlug: u.slug,
+        sim: labeledSim,
+        baselineSim: labeledBase,
+        actuals: stitchThisUnit ? actuals : undefined,
+        authoredOutputs: activeScenarioAuthoredOutputs(u.model),
+        endMonth: activeScenarioEndMonth(u.model),
+        hoursFallback,
+        excludeAfterEnd: true,
+      })
+
       return {
         unitSlug: u.slug,
         label: u.label,
         groupSlug: u.groupSlug,
-        sim,
-        baselineSim,
+        sim: stitched.sim,
+        baselineSim: stitched.baselineSim,
         topLevers,
       }
     })
 
-    let planCum = 0
-    let planMonthly = 0
-    let planAnnual = 0
-    let planFinalMonthly = 0
-    let planFinalAnnual = 0
-    let baseCum = 0
-    let baseMonthly = 0
-    let baseAnnual = 0
-    let baseFinalMonthly = 0
-    let baseFinalAnnual = 0
-
-    for (const u of units) {
-      planCum += u.sim.cumRev
-      planMonthly += u.sim.monthlyNow
-      planAnnual += u.sim.annualNow
-      planFinalMonthly += u.sim.finalMonthly
-      planFinalAnnual += u.sim.finalAnnual
-      baseCum += u.baselineSim.cumRev
-      baseMonthly += u.baselineSim.monthlyNow
-      baseAnnual += u.baselineSim.annualNow
-      baseFinalMonthly += u.baselineSim.finalMonthly
-      baseFinalAnnual += u.baselineSim.finalAnnual
-    }
-
-    const groupSubtotals = accumulateGroupSubtotals(
-      units.map((u) => ({
-        groupSlug: u.groupSlug,
-        cumRev: u.sim.cumRev,
-        monthlyNow: u.sim.monthlyNow,
-        annualNow: u.sim.annualNow,
-        finalMonthly: u.sim.finalMonthly,
-        finalAnnual: u.sim.finalAnnual,
-      })),
-      detail.groups,
-    )
-
-    return {
+    return rollupAssembledProject({
       projectionMonths: months,
       tornadoPct,
+      publishedRevisionNumber: detail.publishedRevisionNumber,
+      draftRevisionNumber: detail.draftRevisionNumber,
       units,
-      groupSubtotals,
-      planTotal: {
-        cumRev: planCum,
-        monthlyNow: planMonthly,
-        annualNow: planAnnual,
-        finalMonthly: planFinalMonthly,
-        finalAnnual: planFinalAnnual,
-        unitCount: units.length,
-      },
-      planBaseline: {
-        cumRev: baseCum,
-        monthlyNow: baseMonthly,
-        annualNow: baseAnnual,
-        finalMonthly: baseFinalMonthly,
-        finalAnnual: baseFinalAnnual,
-      },
+      groups: detail.groups,
       planTopLevers: rollupPlanTopLevers(units),
+    })
+  }
+
+  private async ensureCanonicalStartDate(plan: VcpPlan): Promise<void> {
+    const startDate = canonicalPlanStartDate(plan.startDate)
+    if (plan.startDate === startDate) return
+    if (plan.status === 'active' || plan.status === 'closed') {
+      const draft = await this.draftRevisionNumber(plan.id)
+      if (draft == null) return
     }
+    plan.startDate = startDate
+    plan.endDate = derivePlanEndDate(startDate, plan.projectionMonths)
+    await this.dataSource.getRepository(VcpPlan).save(plan)
   }
 
   private async requirePlan(ownerOrgId: number, planSlug: string): Promise<VcpPlan> {
@@ -866,6 +1235,118 @@ export class VcpPlanService {
       cur = parentById.get(cur) ?? null
     }
     return false
+  }
+
+  private async draftRevisionNumber(
+    planId: number,
+    em?: EntityManager,
+  ): Promise<number | null> {
+    const draft = await (em ?? this.dataSource).getRepository(VcpPlanRevision).findOne({
+      where: { planId, status: 'draft', deactivatedAt: IsNull() },
+    })
+    return draft?.revisionNumber ?? null
+  }
+
+  private async assertWorkingWritable(
+    plan: VcpPlan,
+    kind: 'model' | 'structure' | 'refresh' | 'horizon',
+  ): Promise<void> {
+    if (plan.status !== 'active' && plan.status !== 'closed') return
+    if (kind === 'refresh') {
+      throw new VcpPlanConflictError(
+        'refresh-from-actuals is not available after a plan is activated',
+      )
+    }
+    const draft = await this.draftRevisionNumber(plan.id)
+    if (draft == null) {
+      throw new VcpPlanConflictError(
+        'This plan is frozen. Start a draft revision to change the working model or structure.',
+      )
+    }
+  }
+
+  private async captureWorkingSnapshot(
+    planId: number,
+    em: EntityManager,
+  ): Promise<VcpPlanWorkingSnapshot> {
+    const groups = await em.getRepository(VcpPlanGroup).find({ where: { planId } })
+    const units = await em.getRepository(VcpPlanUnit).find({ where: { planId } })
+    const groupById = new Map(groups.map((g) => [g.id, g]))
+    return {
+      groups: groups.map((g) => ({
+        slug: g.slug,
+        name: g.name,
+        parentGroupSlug:
+          g.parentGroupId != null ? (groupById.get(g.parentGroupId)?.slug ?? null) : null,
+        sortOrder: g.sortOrder,
+        deactivatedAt: g.deactivatedAt != null ? g.deactivatedAt.toISOString() : null,
+      })),
+      units: units.map((u) => ({
+        slug: u.slug,
+        label: u.label,
+        groupSlug: u.groupId != null ? (groupById.get(u.groupId)?.slug ?? null) : null,
+        targetOrgId: u.targetOrgId,
+        locationId: u.locationId,
+        operatingUnitId: u.operatingUnitId,
+        scopeKey: u.scopeKey,
+        model: u.model,
+        sortOrder: u.sortOrder,
+        deactivatedAt: u.deactivatedAt != null ? u.deactivatedAt.toISOString() : null,
+      })),
+    }
+  }
+
+  private async restoreWorkingSnapshot(
+    planId: number,
+    snapshot: VcpPlanWorkingSnapshot,
+    em: EntityManager,
+  ): Promise<void> {
+    const groups = await em.getRepository(VcpPlanGroup).find({ where: { planId } })
+    const units = await em.getRepository(VcpPlanUnit).find({ where: { planId } })
+    const snapGroups = new Map(snapshot.groups.map((g) => [g.slug, g]))
+    const snapUnits = new Map(snapshot.units.map((u) => [u.slug, u]))
+    const now = new Date()
+
+    for (const g of groups) {
+      const snap = snapGroups.get(g.slug)
+      if (snap == null) {
+        g.deactivatedAt = now
+        await em.save(g)
+        continue
+      }
+      g.name = snap.name
+      g.sortOrder = snap.sortOrder
+      g.deactivatedAt = snap.deactivatedAt != null ? new Date(snap.deactivatedAt) : null
+      await em.save(g)
+    }
+    const groupBySlug = new Map(groups.map((g) => [g.slug, g]))
+    for (const g of groups) {
+      const snap = snapGroups.get(g.slug)
+      if (snap == null) continue
+      g.parentGroupId =
+        snap.parentGroupSlug != null ? (groupBySlug.get(snap.parentGroupSlug)?.id ?? null) : null
+      await em.save(g)
+    }
+
+    for (const u of units) {
+      const snap = snapUnits.get(u.slug)
+      if (snap == null) {
+        u.deactivatedAt = now
+        u.scopeKey = null
+        await em.save(u)
+        continue
+      }
+      u.label = snap.label
+      u.groupId = snap.groupSlug != null ? (groupBySlug.get(snap.groupSlug)?.id ?? null) : null
+      u.targetOrgId = snap.targetOrgId
+      u.locationId = snap.locationId
+      u.operatingUnitId = snap.operatingUnitId
+      u.scopeKey = snap.scopeKey
+      u.model = snap.model
+      u.sortOrder = snap.sortOrder
+      u.deactivatedAt = snap.deactivatedAt != null ? new Date(snap.deactivatedAt) : null
+      await em.save(u)
+    }
   }
 
   private async lockPlanRow(em: EntityManager, planId: number): Promise<void> {
@@ -1044,6 +1525,8 @@ export class VcpPlanService {
       throw new VcpPlanValidationError('name is required')
     }
     const projectionMonths = body.projectionMonths ?? 36
+    const startDate = requireStartDate(body.startDate)
+    const endDate = derivePlanEndDate(startDate, projectionMonths)
     const grantedLocationIds = inScopeLocationIds(principal.nonclinicalScope)
     const breakout = createVcpPlannerBreakoutService(this.dataSource)
     const breakoutData = await breakout.getBreakout(
@@ -1107,8 +1590,8 @@ export class VcpPlanService {
         name,
         status: 'draft',
         kind: 'planner',
-        startDate: null,
-        endDate: null,
+        startDate,
+        endDate,
         projectionMonths,
         defaultModel: null,
         notes: null,
@@ -1190,6 +1673,7 @@ export class VcpPlanService {
     body: RefreshVcpPlanFromActualsRequest,
   ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(principal.effectiveOrgId, planSlug)
+    await this.assertWorkingWritable(plan, 'refresh')
     if (plan.kind !== 'planner') {
       throw new VcpPlanNotFoundError()
     }
@@ -1223,6 +1707,364 @@ export class VcpPlanService {
     })
 
     return this.getDetail(principal.effectiveOrgId, plan.slug)
+  }
+
+  private async writeFrozenSeries(
+    em: EntityManager,
+    plan: VcpPlan,
+    revisionNumber: number,
+    projected: VcpPlanProjectResponse,
+    opts?: { fromMonth?: VcpPlanMonth; copyCompletedFrom?: number },
+  ): Promise<void> {
+    const units = await em.getRepository(VcpPlanUnit).find({
+      where: { planId: plan.id },
+    })
+    const unitBySlug = new Map(units.map((u) => [u.slug, u]))
+    const groups = await em.getRepository(VcpPlanGroup).find({ where: { planId: plan.id } })
+    const groupBySlug = new Map(groups.map((g) => [g.slug, g]))
+    const groupParentSlug = (slug: string | null): string | null => {
+      if (slug == null) return null
+      const g = groupBySlug.get(slug)
+      if (g?.parentGroupId == null) return null
+      return groups.find((p) => p.id === g.parentGroupId)?.slug ?? null
+    }
+
+    let rev = await em.getRepository(VcpPlanRevision).findOne({
+      where: { planId: plan.id, revisionNumber },
+    })
+    if (rev == null) {
+      rev = em.create(VcpPlanRevision, {
+        planId: plan.id,
+        revisionNumber,
+        status: 'published',
+        publishedAt: new Date(),
+      })
+      await em.save(rev)
+    } else {
+      rev.status = 'published'
+      rev.publishedAt = new Date()
+      await em.save(rev)
+    }
+
+    const priorRows =
+      opts?.copyCompletedFrom != null
+        ? await em.getRepository(VcpPlanFrozenMonth).find({
+            where: {
+              planId: plan.id,
+              revisionNumber: opts.copyCompletedFrom,
+              deactivatedAt: IsNull(),
+            },
+          })
+        : []
+
+    const authoredDrivers = new Map(
+      units.map((row) => [row.slug, activeScenarioAuthoredDrivers(row.model)]),
+    )
+    for (const u of projected.units) {
+      const row = unitBySlug.get(u.unitSlug)
+      if (row == null) continue
+      const endMonth = activeScenarioEndMonth(row.model)
+      const baselineByCal = new Map(
+        u.baselineSim.series.map((p) => [`${p.year}-${p.monthOfYear}`, p]),
+      )
+      const groupName = u.groupSlug != null ? (groupBySlug.get(u.groupSlug)?.name ?? null) : null
+      for (const pt of u.sim.series) {
+        const cal: VcpPlanMonth = { year: pt.year, month: pt.monthOfYear }
+        const afterFrom =
+          opts?.fromMonth == null || comparePlanMonths(cal, opts.fromMonth) >= 0
+        if (
+          endMonth != null &&
+          comparePlanMonths(cal, endMonth) > 0 &&
+          afterFrom
+        ) {
+          continue
+        }
+        if (opts?.fromMonth != null && comparePlanMonths(cal, opts.fromMonth) < 0) {
+          const prior = priorRows.find(
+            (p) => p.unitId === row.id && p.year === cal.year && p.month === cal.month,
+          )
+          if (prior != null) {
+            const copy = em.create(VcpPlanFrozenMonth, {
+              planId: plan.id,
+              revisionNumber,
+              unitId: prior.unitId,
+              year: prior.year,
+              month: prior.month,
+              unitSlug: prior.unitSlug,
+              label: prior.label,
+              scopeKey: prior.scopeKey,
+              locationId: prior.locationId,
+              payload: prior.payload,
+              projectionMonths: prior.projectionMonths,
+            })
+            await em.save(copy)
+            continue
+          }
+          // New unit on this draft: persist assembled actuals rather than drop history.
+        }
+        const committed = pt.committed ?? {
+          revenuePriv: pt.revPriv,
+          revenueTpa: pt.revTpa,
+          unitsPriv: pt.haidPriv,
+          unitsTpa: pt.haidTpa,
+          newBuyersPriv: pt.buyersPriv,
+          newBuyersTpa: pt.fitsTpa,
+          hoursAvailable: isVcpPlanUnitUnattributed(row.scopeKey)
+            ? null
+            : row.model.base.availableHours,
+        }
+        const basePt = baselineByCal.get(`${cal.year}-${cal.month}`)
+        const baseCommitted = basePt?.committed ?? {
+          revenuePriv: basePt?.revPriv ?? 0,
+          revenueTpa: basePt?.revTpa ?? 0,
+          unitsPriv: basePt?.haidPriv ?? 0,
+          unitsTpa: basePt?.haidTpa ?? 0,
+          newBuyersPriv: basePt?.buyersPriv ?? 0,
+          newBuyersTpa: basePt?.fitsTpa ?? 0,
+          hoursAvailable: committed.hoursAvailable,
+        }
+        const engineHours = pt.engine?.hoursAvailable ?? (pt.completed ? null : committed.hoursAvailable)
+        const payload: VcpPlanFrozenMonthPayload = {
+          drivers: { ...(authoredDrivers.get(row.slug)?.[monthKey(cal)] ?? {}) },
+          engine: {
+            revenue: pt.engine?.revenue ?? pt.revenue,
+            revPriv: pt.engine?.revPriv ?? pt.revPriv,
+            revTpa: pt.engine?.revTpa ?? pt.revTpa,
+            haidPriv: pt.engine?.haidPriv ?? pt.haidPriv,
+            haidTpa: pt.engine?.haidTpa ?? pt.haidTpa,
+            newBuyers: pt.engine?.newBuyers ?? pt.newBuyers,
+            buyersPriv: pt.engine?.buyersPriv ?? pt.buyersPriv,
+            fitsTpa: pt.engine?.fitsTpa ?? pt.fitsTpa,
+            hoursAvailable: engineHours,
+          },
+          outputs: {
+            ...committed,
+            revenuePriv: dollarsToCents(committed.revenuePriv),
+            revenueTpa: dollarsToCents(committed.revenueTpa),
+          },
+          baseline: {
+            engine: {
+              revenue: basePt?.engine?.revenue ?? basePt?.revenue ?? 0,
+              revPriv: basePt?.engine?.revPriv ?? basePt?.revPriv ?? 0,
+              revTpa: basePt?.engine?.revTpa ?? basePt?.revTpa ?? 0,
+              haidPriv: basePt?.engine?.haidPriv ?? basePt?.haidPriv ?? 0,
+              haidTpa: basePt?.engine?.haidTpa ?? basePt?.haidTpa ?? 0,
+              newBuyers: basePt?.engine?.newBuyers ?? basePt?.newBuyers ?? 0,
+              buyersPriv: basePt?.engine?.buyersPriv ?? basePt?.buyersPriv ?? 0,
+              fitsTpa: basePt?.engine?.fitsTpa ?? basePt?.fitsTpa ?? 0,
+              hoursAvailable: basePt?.engine?.hoursAvailable ?? (pt.completed ? null : baseCommitted.hoursAvailable),
+            },
+            outputs: {
+              ...baseCommitted,
+              revenuePriv: dollarsToCents(baseCommitted.revenuePriv),
+              revenueTpa: dollarsToCents(baseCommitted.revenueTpa),
+            },
+          },
+          groupSlug: u.groupSlug,
+          groupName,
+          parentGroupSlug: groupParentSlug(u.groupSlug),
+          db: pt.DB,
+        }
+        const frozen = em.create(VcpPlanFrozenMonth, {
+          planId: plan.id,
+          revisionNumber,
+          unitId: row.id,
+          year: cal.year,
+          month: cal.month,
+          unitSlug: row.slug,
+          label: row.label,
+          scopeKey: row.scopeKey,
+          locationId: row.locationId,
+          payload,
+          projectionMonths: plan.projectionMonths,
+        })
+        await em.save(frozen)
+      }
+    }
+  }
+
+  async startDraftRevision(
+    ownerOrgId: number,
+    planSlug: string,
+  ): Promise<VcpPlanDetailResponse> {
+    const plan = await this.requirePlan(ownerOrgId, planSlug)
+    if (plan.status === 'closed') {
+      throw new VcpPlanConflictError('Closed plans cannot start a revision')
+    }
+    if (plan.status !== 'active') {
+      throw new VcpPlanValidationError('Revisions start after a plan is activated')
+    }
+    await this.dataSource.transaction(async (em) => {
+      await this.lockPlanRow(em, plan.id)
+      const existing = await this.draftRevisionNumber(plan.id, em)
+      if (existing != null) {
+        throw new VcpPlanConflictError('A draft revision is already open')
+      }
+      const last = await em
+        .getRepository(VcpPlanRevision)
+        .createQueryBuilder('r')
+        .where('r.plan_id = :planId', { planId: plan.id })
+        .orderBy('r.revision_number', 'DESC')
+        .getOne()
+      const next = (last?.revisionNumber ?? plan.publishedRevisionNumber ?? 1) + 1
+      const row = em.create(VcpPlanRevision, {
+        planId: plan.id,
+        revisionNumber: next,
+        status: 'draft',
+        workingSnapshot: await this.captureWorkingSnapshot(plan.id, em),
+      })
+      await em.save(row)
+      plan.updatedAt = new Date()
+      await em.save(plan)
+    })
+    return this.getDetail(ownerOrgId, plan.slug)
+  }
+
+  async discardDraftRevision(
+    ownerOrgId: number,
+    planSlug: string,
+  ): Promise<VcpPlanDetailResponse> {
+    const plan = await this.requirePlan(ownerOrgId, planSlug)
+    const draftNo = await this.draftRevisionNumber(plan.id)
+    if (draftNo == null) throw new VcpPlanValidationError('No draft revision to discard')
+    await this.dataSource.transaction(async (em) => {
+      await this.lockPlanRow(em, plan.id)
+      const draft = await em.getRepository(VcpPlanRevision).findOne({
+        where: { planId: plan.id, revisionNumber: draftNo },
+      })
+      if (draft != null) {
+        if (draft.workingSnapshot != null) {
+          await this.restoreWorkingSnapshot(plan.id, draft.workingSnapshot, em)
+        }
+        draft.status = 'discarded'
+        await em.save(draft)
+      }
+      plan.updatedAt = new Date()
+      await em.save(plan)
+    })
+    return this.getDetail(ownerOrgId, plan.slug)
+  }
+
+  async publishDraftRevision(
+    ownerOrgId: number,
+    planSlug: string,
+  ): Promise<{ detail: VcpPlanDetailResponse; revisionNumber: number; planId: number }> {
+    const plan = await this.requirePlan(ownerOrgId, planSlug)
+    const draftNo = await this.draftRevisionNumber(plan.id)
+    if (draftNo == null) throw new VcpPlanValidationError('No draft revision to publish')
+    const prior = plan.publishedRevisionNumber
+    if (prior == null) throw new VcpPlanValidationError('No published revision to amend')
+    const detail = await this.getDetail(ownerOrgId, plan.slug)
+    for (const u of detail.units) {
+      assertEndMonthNotRetroactive(u.model)
+    }
+    const projected = await this.project(ownerOrgId, plan.slug, undefined, { stitch: 'force' })
+    await this.dataSource.transaction(async (em) => {
+      await this.lockPlanRow(em, plan.id)
+      await this.writeFrozenSeries(em, plan, draftNo, projected, {
+        fromMonth: currentPlanMonth(),
+        copyCompletedFrom: prior,
+      })
+      plan.publishedRevisionNumber = draftNo
+      plan.updatedAt = new Date()
+      await em.save(plan)
+    })
+    return {
+      detail: await this.getDetail(ownerOrgId, plan.slug),
+      revisionNumber: draftNo,
+      planId: plan.id,
+    }
+  }
+
+  async listRevisions(
+    ownerOrgId: number,
+    planSlug: string,
+  ): Promise<{
+    publishedRevisionNumber: number | null
+    revisions: Array<{
+      revisionNumber: number
+      status: 'draft' | 'published' | 'discarded'
+      createdAt: string
+      publishedAt: string | null
+    }>
+  }> {
+    const plan = await this.requirePlan(ownerOrgId, planSlug)
+    const rows = await this.dataSource.getRepository(VcpPlanRevision).find({
+      where: { planId: plan.id, deactivatedAt: IsNull() },
+      order: { revisionNumber: 'ASC' },
+    })
+    return {
+      publishedRevisionNumber: plan.publishedRevisionNumber ?? null,
+      revisions: rows.map((r) => ({
+        revisionNumber: r.revisionNumber,
+        status: r.status,
+        createdAt: iso(r.createdAt),
+        publishedAt: r.publishedAt != null ? iso(r.publishedAt) : null,
+      })),
+    }
+  }
+
+  async getRevision(
+    ownerOrgId: number,
+    planSlug: string,
+    revisionNumber: number,
+  ): Promise<VcpPlanProjectResponse> {
+    const plan = await this.requirePlan(ownerOrgId, planSlug)
+    const rows = await this.dataSource.getRepository(VcpPlanFrozenMonth).find({
+      where: {
+        planId: plan.id,
+        revisionNumber,
+        deactivatedAt: IsNull(),
+      },
+    })
+    const byUnit = new Map<string, VcpPlanFrozenMonth[]>()
+    const groupsBySlug = new Map<
+      string,
+      { slug: string; name: string; parentGroupSlug: string | null }
+    >()
+    for (const row of rows) {
+      const list = byUnit.get(row.unitSlug) ?? []
+      list.push(row)
+      byUnit.set(row.unitSlug, list)
+      const slug = row.payload.groupSlug
+      if (slug != null && !groupsBySlug.has(slug)) {
+        groupsBySlug.set(slug, {
+          slug,
+          name: row.payload.groupName ?? slug,
+          parentGroupSlug: row.payload.parentGroupSlug ?? null,
+        })
+      }
+    }
+    const units = [...byUnit.entries()].map(([unitSlug, months]) => {
+      const assembled = assembleFrozenUnitSeries(months)
+      return {
+        unitSlug,
+        label: months[0]!.label,
+        groupSlug: months[0]!.payload.groupSlug ?? null,
+        sim: assembled.sim,
+        baselineSim: assembled.baselineSim,
+        topLevers: [],
+      }
+    })
+    const now = new Date()
+    const groups = [...groupsBySlug.values()].map((g) => ({
+      slug: g.slug,
+      name: g.name,
+      parentGroupSlug: g.parentGroupSlug,
+      sortOrder: 0,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    }))
+    return rollupAssembledProject({
+      projectionMonths: plan.projectionMonths,
+      tornadoPct: 10,
+      publishedRevisionNumber: plan.publishedRevisionNumber,
+      draftRevisionNumber: await this.draftRevisionNumber(plan.id),
+      leverRankingUnavailable: true,
+      units,
+      groups,
+      planTopLevers: [],
+    })
   }
 }
 

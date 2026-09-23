@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
-import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { expectOneAudit } from '../helpers/expectOneAudit'
 import { createLoggedInPlatformAdminClient } from '../helpers/platformAdminClient'
 import { seedAuthDomain } from '../seed'
 import { describeDb } from '../setup'
@@ -44,40 +44,22 @@ describeDb('integration: admin users via ApiClient + audit (X-Org-Context)', () 
     )
 
     const email = `member-${generateSlug()}@${domain}`
-    const c0 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'USER_CREATED' as never },
-    })
     const user = await client.users.create(
       { email, isAdmin: false, locationIds: [loc.id] },
       practice.slug,
     )
     expect(user.email).toBe(email)
-    const c1 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'USER_CREATED' as never },
-    })
-    expect(c1 - c0).toBe(1)
+    await expectOneAudit('USER_CREATED', 'user', user.id)
 
-    const u0 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'USER_UPDATED' as never },
-    })
     const updated = await client.users.update(
       user.slug,
       { isAdmin: true, locationIds: [loc.id] },
       practice.slug,
     )
     expect(updated.isAdmin).toBe(true)
-    const u1 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'USER_UPDATED' as never },
-    })
-    expect(u1 - u0).toBe(1)
+    await expectOneAudit('USER_UPDATED', 'user', user.id)
 
-    const d0 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'USER_DEACTIVATED' as never },
-    })
     await client.users.remove(user.slug, practice.slug)
-    const d1 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'USER_DEACTIVATED' as never },
-    })
-    expect(d1 - d0).toBe(1)
+    await expectOneAudit('USER_DEACTIVATED', 'user', user.id)
   })
 })

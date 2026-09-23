@@ -5,7 +5,7 @@ import {
   PutSecretValueCommand,
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager'
-import { KMSClient } from '@aws-sdk/client-kms'
+import { DecryptCommand, EncryptCommand, KMSClient } from '@aws-sdk/client-kms'
 import {
   CognitoIdentityProviderClient,
   CreateIdentityProviderCommand,
@@ -37,6 +37,7 @@ import { applyIntegrationAuthEnv } from './integrationEnv'
 
 const secretsMock = mockClient(SecretsManagerClient)
 const cognitoMock = mockClient(CognitoIdentityProviderClient)
+const kmsMock = mockClient(KMSClient)
 
 export type IntegrationAppResult = {
   app: Express
@@ -72,11 +73,21 @@ function wireDefaultSecretsMocks(): void {
   })
 }
 
+function wireDefaultKmsMocks(): void {
+  // Echo plaintext through Encrypt/Decrypt so OIDC client secrets round-trip without AWS.
+  kmsMock.on(EncryptCommand).callsFake((input: { Plaintext?: Uint8Array }) => ({
+    CiphertextBlob: input.Plaintext ?? new Uint8Array(),
+  }))
+  kmsMock.on(DecryptCommand).callsFake((input: { CiphertextBlob?: Uint8Array }) => ({
+    Plaintext: input.CiphertextBlob ?? new Uint8Array(),
+  }))
+}
+
 function wireDefaultCognitoMocks(): void {
   cognitoMock.on(ListIdentityProvidersCommand).resolves({ Providers: [] })
-  cognitoMock.on(CreateIdentityProviderCommand).callsFake((input) => ({
+  cognitoMock.on(CreateIdentityProviderCommand).callsFake((input: { ProviderName?: string }) => ({
     IdentityProvider: {
-      ProviderName: input.input.ProviderName ?? 'idp-integration',
+      ProviderName: input.ProviderName ?? 'idp-integration',
     },
   }))
   cognitoMock.on(DeleteIdentityProviderCommand).resolves({})
@@ -99,8 +110,10 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
   applyIntegrationAuthEnv()
   secretsMock.reset()
   cognitoMock.reset()
+  kmsMock.reset()
   wireDefaultSecretsMocks()
   wireDefaultCognitoMocks()
+  wireDefaultKmsMocks()
 
   const region = process.env.AWS_REGION ?? 'us-east-2'
   const pool = process.env.COGNITO_USER_POOL_ID!
@@ -135,14 +148,7 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
     env: process.env.QUIVER_ENV ?? 'dev',
   })
   const cognitoSdk = new CognitoIdentityProviderClient({ region })
-  const cognitoProvisioning = createCognitoProvisioningService(
-    region,
-    pool,
-    clientId,
-    secrets,
-    process.env.QUIVER_ENV ?? 'dev',
-    cognitoSdk,
-  )
+  const cognitoProvisioning = createCognitoProvisioningService(region, pool, clientId, cognitoSdk)
 
   const { app } = await createApp({
     dataSource,

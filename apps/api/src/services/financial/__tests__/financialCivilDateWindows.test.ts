@@ -86,6 +86,12 @@ describe('financial civil date windows (requirement)', () => {
     const mtd = readFileSync(join(__dirname, '../financialMonthToDateService.ts'), 'utf8')
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'inv'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'col'[\s\S]*?'civilThroughAsOf'/)
+    expect(mtd).toContain('queryCollectedFamilyCents')
+    expect(mtd).toContain('billingInboundCentsSql')
+    expect(mtd).toContain('billingRefundOutflowCentsSql')
+    expect(mtd).toContain('FAMILY_SCAN_EXCLUDED_STATUSES')
+    expect(mtd).toContain('scanExcludedStatuses')
+    expect(mtd).toContain('invoice.status = :draftStatus')
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'adj'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delDev'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delUnv'[\s\S]*?'civilThroughAsOf'/)
@@ -95,6 +101,12 @@ describe('financial civil date windows (requirement)', () => {
 
     const ledgers = readFileSync(join(__dirname, '../financialLedgers.ts'), 'utf8')
     expect(ledgers).toContain("case 'upcoming-invoiced':")
+    expect(ledgers).toContain("case 'draft-payments':")
+    expect(ledgers).toContain("case 'refunds':")
+    expect(ledgers).toContain("'ledDraft'")
+    expect(ledgers).toContain("'ledRef'")
+    expect(ledgers).toContain("'ledDraftCh'")
+    expect(ledgers).toContain("'ledRefCh'")
     expect(ledgers).toContain("const _exhaustive: never = page.kind")
     expect(ledgers).toMatch(/prefix: 'ledInv'[\s\S]*childKind: 'invoiced'/)
     expect(ledgers).toMatch(/prefix: 'ledUp'[\s\S]*childKind: 'upcoming-invoiced'/)
@@ -172,21 +184,90 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep24, upcomingBounds.window)).toBe(true)
     expect(isInWindow(sep1, upcomingBounds.window)).toBe(false)
   })
+
+  it('collected family KPI query ANDs the civil paid_at window and selects draft/refund CASE sums', async () => {
+    const captured = captureAndWhere()
+    const service = new FinancialMonthToDateService(captured.ds)
+    await (
+      service as unknown as {
+        queryCollectedFamilyCents: (catalog: FinancialCatalog) => Promise<unknown>
+      }
+    ).queryCollectedFamilyCents(catalog)
+    const bounds = civilBounds(captured.params, 'col')
+    expect(captured.sqls.some((sql) => sql.includes(bounds.windowSqlFragment))).toBe(true)
+    expect(
+      captured.sqls.some(
+        (sql) =>
+          sql.includes('invoice.status = :draftStatus') &&
+          sql.includes("IN ('payment', 'credit_payment')") &&
+          !sql.includes("= 'refund'"),
+      ),
+    ).toBe(true)
+    expect(
+      captured.sqls.some(
+        (sql) =>
+          sql.includes('NOT IN (:...excludedStatuses)') &&
+          sql.includes("WHEN payment.transaction_type = 'refund' THEN ABS("),
+      ),
+    ).toBe(true)
+    expect(captured.params.scanExcludedStatuses).toEqual(['canceled'])
+    expect(isInWindow(sep1, bounds.window)).toBe(true)
+    expect(isInWindow(sep16, bounds.window)).toBe(true)
+    expect(isInWindow(sep24, bounds.window)).toBe(false)
+    expect(bounds.start.toISOString()).toBe('2026-09-01T00:00:00.000Z')
+    expect(bounds.end.toISOString()).toBe('2026-09-17T00:00:00.000Z')
+  })
+
+  it('draft-payments and refunds ledgers AND the civil paid_at window', async () => {
+    const draft = captureAndWhere()
+    await listFinancialLedger(
+      draft.ds,
+      catalog,
+      'https://app.suno.tech',
+      { kind: 'draft-payments', page: 1, pageSize: 25, order: 'DESC' },
+      asOf,
+      'practice',
+    )
+    const draftBounds = civilBounds(draft.params, 'ledDraft')
+    expect(draft.sqls.some((sql) => sql.includes('payment.paidAt >= :ledDraftStart0'))).toBe(true)
+    expect(isInWindow(sep1, draftBounds.window)).toBe(true)
+    expect(isInWindow(sep24, draftBounds.window)).toBe(false)
+
+    const refunds = captureAndWhere()
+    await listFinancialLedger(
+      refunds.ds,
+      catalog,
+      'https://app.suno.tech',
+      { kind: 'refunds', page: 1, pageSize: 25, order: 'DESC' },
+      asOf,
+      'practice',
+    )
+    const refundBounds = civilBounds(refunds.params, 'ledRef')
+    expect(refunds.sqls.some((sql) => sql.includes('payment.paidAt >= :ledRefStart0'))).toBe(true)
+    expect(isInWindow(sep1, refundBounds.window)).toBe(true)
+    expect(isInWindow(sep24, refundBounds.window)).toBe(false)
+  })
 })
 
 function captureAndWhere(): {
   ds: DataSource
   sqls: string[]
-  params: Record<string, Date | number>
+  params: Record<string, Date | number | string | readonly string[]>
 } {
   const sqls: string[] = []
-  const params: Record<string, Date | number> = {}
+  const params: Record<string, Date | number | string | readonly string[]> = {}
   const qb: Record<string, unknown> = {}
   const chain = () => qb
   qb.innerJoin = vi.fn(chain)
   qb.leftJoin = vi.fn(chain)
-  qb.select = vi.fn(chain)
-  qb.addSelect = vi.fn(chain)
+  qb.select = vi.fn((sql: string) => {
+    sqls.push(sql)
+    return qb
+  })
+  qb.addSelect = vi.fn((sql: string) => {
+    sqls.push(sql)
+    return qb
+  })
   qb.where = vi.fn((sql: string, extra?: Record<string, Date | number>) => {
     sqls.push(sql)
     Object.assign(params, extra)
@@ -220,7 +301,10 @@ function captureAndWhere(): {
   }
 }
 
-function civilBounds(params: Record<string, Date | number>, prefix: string) {
+function civilBounds(
+  params: Record<string, Date | number | string | readonly string[]>,
+  prefix: string,
+) {
   const start = params[`${prefix}Start0`]
   const end = params[`${prefix}End0`]
   if (!(start instanceof Date) || !(end instanceof Date)) {

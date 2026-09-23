@@ -34,6 +34,7 @@ import {
   PLATFORM_USERS_NAV_LINK,
   PLATFORM_SETTINGS_NAV_LINK,
   SUNO_INBOUND_NAV_LINK,
+  BACKGROUND_WORK_NAV_LINK,
   isOperatorNavSection,
   OPERATOR_NAV_LINKS,
   operationalSelfPracticeNavLink,
@@ -148,6 +149,7 @@ function buildSectionLinks(
   if (sectionKey === 'org-admin' && shell === 'operator' && principal.homeIsAdmin) {
     links.push(PLATFORM_SETTINGS_NAV_LINK)
     links.push(SUNO_INBOUND_NAV_LINK)
+    links.push(BACKGROUND_WORK_NAV_LINK)
   }
   if (
     sectionKey === 'org-admin' &&

@@ -18,7 +18,11 @@ export const ORG_INGEST_LEASE_MS = 6 * 60 * 60 * 1000
 export const ATTENDED_LEASE_RENEW_MS = 30_000
 
 export type OrgIngestLeaseClass = CdrOrgIngestLeaseClass
-export type OrgIngestLeaseSkipReason = 'already-running' | 'concurrency-cap' | 'heavy-cap'
+export type OrgIngestLeaseSkipReason =
+  | 'already-running'
+  | 'concurrency-cap'
+  | 'heavy-cap'
+  | 'background-cap'
 
 export type AcquireOrgIngestLeaseResult =
   | { ok: true; tookOverStale: boolean }
@@ -56,6 +60,7 @@ export function getApiIngestLeaseHolder(): string {
   return apiIngestLeaseHolder
 }
 
+/** Suno harvest caps. `background` is intentionally absent (ADR-0011). */
 const SCHEDULED_LEASE_CLASSES: readonly OrgIngestLeaseClass[] = ['incremental', 'full']
 
 function isUnexpired(row: CdrOrgIngestLease, now: Date): boolean {
@@ -70,6 +75,8 @@ export async function acquireOrgIngestLease(
     class: OrgIngestLeaseClass
     countTowardCap: boolean
     caps: ScheduledHarvestCaps
+    /** Required when class is `background`. Counted inside this latch. */
+    backgroundCap?: number
     now?: Date
     leaseMs?: number
   },
@@ -109,7 +116,16 @@ export async function acquireOrgIngestLease(
       return { ok: false, reason: 'already-running' }
     }
 
-    if (opts.countTowardCap) {
+    if (opts.class === 'background') {
+      const cap = opts.backgroundCap ?? 1
+      const all = await leaseRepo.find()
+      const backgroundCount = all.filter(
+        (row) => isUnexpired(row, now) && row.class === 'background',
+      ).length
+      if (backgroundCount >= cap) {
+        return { ok: false, reason: 'background-cap' }
+      }
+    } else if (opts.countTowardCap) {
       const all = await leaseRepo.find()
       const unexpiredScheduled = all.filter(
         (row) => isUnexpired(row, now) && SCHEDULED_LEASE_CLASSES.includes(row.class),

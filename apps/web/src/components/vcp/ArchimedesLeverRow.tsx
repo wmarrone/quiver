@@ -1,6 +1,8 @@
 import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { LabeledSlider } from '@quiver/core-ui/components/ui/labeled-slider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
+import { CalendarDaysIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 export type ArchimedesDifficulty = 1 | 2 | 3 | 4 | 5
@@ -108,5 +110,30 @@ export function ArchimedesLeverRow({
       badge={<ArchimedesDifficultyBadge difficulty={difficulty} labels={diffLabels} />}
       className={className}
     />
+  )
+}
+
+export function ArchimedesLeverScheduleButton({
+  label,
+  onClick,
+}: {
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Schedule months for ${label}`}
+          onClick={onClick}
+        >
+          <CalendarDaysIcon className="size-3.5" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Monthly schedule for {label}</TooltipContent>
+    </Tooltip>
   )
 }

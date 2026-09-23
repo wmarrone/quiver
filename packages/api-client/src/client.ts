@@ -39,6 +39,10 @@ import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaire
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
 import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
 import {
+  createOperatorBackgroundWorkApi,
+  type OperatorBackgroundWorkApi,
+} from './operatorBackgroundWork.js'
+import {
   createMarketingSupportListsApi,
   type MarketingSupportListsApi,
 } from './marketingSupportLists.js'
@@ -188,6 +192,7 @@ export class ApiClient implements ApiRequester {
   readonly workflows: WorkflowsApi
   readonly questionnaires: QuestionnairesApi
   readonly operatorDocs: OperatorDocsApi
+  readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
   readonly marketingSupportLists: MarketingSupportListsApi
 
@@ -229,6 +234,7 @@ export class ApiClient implements ApiRequester {
     this.workflows = createWorkflowsApi(this)
     this.questionnaires = createQuestionnairesApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
+    this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)
     this.marketingSupportLists = createMarketingSupportListsApi(this)
   }

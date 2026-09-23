@@ -45,6 +45,8 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=24
+    # These names must stay on the test:integration env list in turbo.json.
+    # Strict mode strips anything not listed, and a missing flag skips the suite.
     env:
       QUIVER_INTEGRATION_DB: '1'
       DB_HOST: 127.0.0.1

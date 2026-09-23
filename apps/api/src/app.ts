@@ -45,6 +45,7 @@ import { createExternalCredentialsRouter } from './routes/externalCredentials'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
+import { createOperatorBackgroundWorkRouter } from './routes/operatorBackgroundWork'
 import { createVcpRouter } from './routes/vcp'
 import { createFinancialDashboardRouter } from './routes/financialDashboard'
 import { createArchimedesRouter } from './routes/archimedes'
@@ -77,12 +78,18 @@ import { createPrincipalMiddleware } from './middleware/principal'
 import { createDocumentStorageService } from './services/documents/DocumentStorageService'
 import { resolveRefreshTokenEncryptionKey } from './services/auth/refreshTokenCipher'
 
-/** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
+/**
+ * `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev.
+ * `secure` is a getter so a harness can set that env after this module loads and still have
+ * session middleware and clearCookie see it. A plain property would freeze the value at import.
+ */
 export const sessionCookieConfig = {
-  httpOnly: true,
-  secure: getSessionCookieSecure(),
+  httpOnly: true as const,
+  get secure(): boolean {
+    return getSessionCookieSecure()
+  },
   sameSite: 'lax' as const,
-  path: '/',
+  path: '/' as const,
 }
 
 export type CreateAppOptions = {
@@ -291,6 +298,7 @@ export async function createApp(
   app.use('/api/financial', createFinancialDashboardRouter(dataSource, platformSettings))
   app.use('/api/archimedes', createArchimedesRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
+  app.use('/api/operator/background-work', createOperatorBackgroundWorkRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
   app.use('/api/marketing', createMarketingRouter(dataSource))
   app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))

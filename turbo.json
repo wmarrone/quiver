@@ -23,7 +23,17 @@
     },
     "test:integration": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$"]
+      "inputs": ["$TURBO_DEFAULT$"],
+      "cache": false,
+      "env": [
+        "QUIVER_INTEGRATION_DB",
+        "DB_HOST",
+        "DB_PORT",
+        "DB_USER",
+        "DB_PASSWORD",
+        "DB_NAME",
+        "CI"
+      ]
     },
     "clean": {
       "cache": false

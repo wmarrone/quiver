@@ -144,10 +144,11 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
             </Link>
           </p>
         ) : null}
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-muted-foreground text-sm">
-          {scopedPracticeName ?? orgName} · {monthTitle(data.year, data.month)} month-to-date
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {monthTitle(data.year, data.month)} month-to-date
+        </h1>
+        <p className="text-foreground text-sm font-medium">{title}</p>
+        <p className="text-muted-foreground text-sm">{scopedPracticeName ?? orgName}</p>
         <p className="text-muted-foreground text-xs">{formatFreshness(data)}</p>
       </div>
 
@@ -187,6 +188,20 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
           daily={data.daily}
           canAccessPhi={principal.canAccessPhi}
           practiceSlug={practiceSlug}
+          extras={[
+            {
+              label: 'on Draft',
+              cents: data.totals.draftPaymentsCents,
+              href: withFinancialPracticeSlug(`/financial/${view}/draft-payments`, practiceSlug),
+              viewLabel: 'View draft-sale payments',
+            },
+            {
+              label: 'Refunded',
+              cents: data.totals.refundsCents,
+              href: withFinancialPracticeSlug(`/financial/${view}/refunds`, practiceSlug),
+              viewLabel: 'View refunds',
+            },
+          ]}
         />
       </div>
       <p className="text-muted-foreground text-xs">
@@ -228,6 +243,7 @@ function KpiCard({
   daily,
   canAccessPhi,
   practiceSlug,
+  extras,
 }: {
   view: FinancialDashboardView
   metric: FinancialKpiLedgerKind
@@ -237,6 +253,12 @@ function KpiCard({
   daily: FinancialMonthToDateResponse['daily']
   canAccessPhi: boolean
   practiceSlug?: string
+  extras?: readonly {
+    label: string
+    cents: string
+    href: string
+    viewLabel: string
+  }[]
 }) {
   return (
     <MetricCard variant={variant}>
@@ -244,7 +266,32 @@ function KpiCard({
         {label}
         <FinancialKpiHelp metric={metric} />
       </MetricCardLabel>
-      <MetricCardValue>{formatUsdFromCents(valueCents)}</MetricCardValue>
+      <div className="flex min-h-12 items-start justify-between gap-3 px-3.5">
+        <MetricCardValue className="px-0">{formatUsdFromCents(valueCents)}</MetricCardValue>
+        {extras != null && extras.length > 0 ? (
+          <div className="text-muted-foreground space-y-0.5 pt-0.5 text-right text-xs leading-snug">
+            {extras.map((extra) => {
+              const amount = formatUsdFromCents(extra.cents)
+              return (
+                <p key={extra.label}>
+                  {extra.label}:{' '}
+                  {canAccessPhi ? (
+                    <Link
+                      to={extra.href}
+                      aria-label={extra.viewLabel}
+                      className="tabular-nums underline underline-offset-2"
+                    >
+                      {amount}
+                    </Link>
+                  ) : (
+                    <span className="tabular-nums">{amount}</span>
+                  )}
+                </p>
+              )
+            })}
+          </div>
+        ) : null}
+      </div>
       <FinancialKpiMonthChart daily={daily} metric={metric} />
       {canAccessPhi ? (
         <p className="px-3.5 pt-1">

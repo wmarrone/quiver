@@ -56,23 +56,23 @@ function repurchaseOppsCte(monthsLength: number, locationIds?: number[]): string
   const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH window_repurchase_opps AS (
-      SELECT org_id, patient_id, test_at, location_id
+      SELECT org_id, patient_id, test_date, location_id
       FROM rpt_org_monthly_cohort_member
       WHERE org_id IN (?)
         AND cohort_type = 'repurchase'
-        AND test_at IS NOT NULL
+        AND test_date IS NOT NULL
         AND (${buildMonthFilterClause(monthsLength)})
         ${locationClause}
     ),
     repurchased_opps AS (
-      SELECT DISTINCT wro.org_id, wro.patient_id, wro.test_at
+      SELECT DISTINCT wro.org_id, wro.patient_id, wro.test_date
       FROM window_repurchase_opps wro
       INNER JOIN cdr_invoice invoice ON invoice.org_id = wro.org_id
         AND invoice.patient_id = wro.patient_id
         AND invoice.deactivated_at IS NULL
         AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wro.test_at
-        AND invoice.issued_at < DATE_ADD(wro.test_at, INTERVAL ? DAY)
+        AND invoice.issued_at >= wro.test_date
+        AND invoice.issued_at < DATE_ADD(wro.test_date, INTERVAL ? DAY)
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
         AND line.org_id = invoice.org_id
@@ -119,7 +119,7 @@ export async function queryRepurchaseRateCounts(
     LEFT JOIN repurchased_opps ro
       ON ro.org_id = wro.org_id
       AND ro.patient_id = wro.patient_id
-      AND ro.test_at = wro.test_at
+      AND ro.test_date = wro.test_date
     `,
     repurchaseBinds(params.orgIds, months, params.locationIds),
   )
@@ -153,7 +153,7 @@ export async function queryRepurchaseRateCountsByLocation(
     LEFT JOIN repurchased_opps ro
       ON ro.org_id = wro.org_id
       AND ro.patient_id = wro.patient_id
-      AND ro.test_at = wro.test_at
+      AND ro.test_date = wro.test_date
     GROUP BY wro.location_id
     `,
     [params.orgIds, ...monthParams, NEW_PATIENT_TIME_ON_DAYS],

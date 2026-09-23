@@ -48,6 +48,7 @@ import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
 import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
+import AdminBackgroundWorkRoute from '@/routes/admin/background-work/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
@@ -425,6 +426,7 @@ export default function App() {
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                   <Route path="platform-settings" element={<AdminPlatformSettingsRoute />} />
                   <Route path="suno-inbound" element={<AdminSunoInboundRoute />} />
+                  <Route path="background-work" element={<AdminBackgroundWorkRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
                   <Route element={<RequirePhiAccess />}>

@@ -111,6 +111,7 @@ function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
         org_id,
         patient_id,
         test_at,
+        test_date,
         appointment_type_id,
         ${attributedLocationSql('location_id')} AS location_id,
         ROW_NUMBER() OVER (
@@ -120,7 +121,7 @@ function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
       FROM hearing_test_events
     ),
     first_hearing_test AS (
-      SELECT org_id, patient_id, test_at AS first_test_at, appointment_type_id, location_id
+      SELECT org_id, patient_id, test_date AS first_test_date, appointment_type_id, location_id
       FROM ranked_first_tests
       WHERE rn = 1
     ),
@@ -128,7 +129,7 @@ function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
       SELECT
         fht.org_id,
         fht.patient_id,
-        fht.first_test_at,
+        fht.first_test_date,
         fht.location_id,
         CASE
           WHEN apt.payer_channel = 'tpa' THEN 'tpa'
@@ -139,8 +140,8 @@ function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
         ON apt.id = fht.appointment_type_id
         AND apt.org_id = fht.org_id
         AND apt.deactivated_at IS NULL
-      WHERE fht.first_test_at >= ?
-        AND fht.first_test_at < ?
+      WHERE fht.first_test_date >= ?
+        AND fht.first_test_date < ?
         ${locationClause}
     )
   `
@@ -153,8 +154,8 @@ function channelWindowBinds(
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const binds: unknown[] = [
     ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
-    params.window.startInclusive,
-    params.window.endExclusive,
+    params.window.startDateInclusive,
+    params.window.endDateExclusive,
   ]
   if (params.locationIds != null) binds.push(params.locationIds)
   if (includeCloseDays) binds.push(NEW_PATIENT_TIME_ON_DAYS)
@@ -192,8 +193,8 @@ export async function queryVcpPlannerNewPatientChannelActuals(
           AND invoice.patient_id = wnp.patient_id
           AND invoice.deactivated_at IS NULL
           AND invoice.issued_at IS NOT NULL
-          AND invoice.issued_at >= wnp.first_test_at
-          AND invoice.issued_at < DATE_ADD(wnp.first_test_at, INTERVAL ? DAY)
+          AND invoice.issued_at >= wnp.first_test_date
+          AND invoice.issued_at < DATE_ADD(wnp.first_test_date, INTERVAL ? DAY)
           AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
         INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
           AND line.org_id = invoice.org_id
@@ -226,14 +227,14 @@ export async function queryVcpPlannerNewPatientChannelActuals(
       `
       ${windowCtes}
       SELECT
-        YEAR(wnp.first_test_at) AS year,
-        MONTH(wnp.first_test_at) AS month,
+        YEAR(wnp.first_test_date) AS year,
+        MONTH(wnp.first_test_date) AS month,
         COUNT(DISTINCT CASE WHEN wnp.booked_channel = 'private' THEN wnp.patient_id END)
           AS privateCount,
         COUNT(DISTINCT CASE WHEN wnp.booked_channel = 'tpa' THEN wnp.patient_id END)
           AS tpaCount
       FROM window_new_patients wnp
-      GROUP BY YEAR(wnp.first_test_at), MONTH(wnp.first_test_at)
+      GROUP BY YEAR(wnp.first_test_date), MONTH(wnp.first_test_date)
       ORDER BY year ASC, month ASC
       `,
       channelWindowBinds(params, false),
@@ -299,7 +300,7 @@ export async function queryChannelPrimitivesByLocation(
   const windowCtes = sqlWindowNewPatientsCtes()
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const hearingParams = hearingTestEventsUnionParams(params.orgIds, hearingTestKeys)
-  const windowParams = [params.window.startInclusive, params.window.endExclusive] as const
+  const windowParams = [params.window.startDateInclusive, params.window.endDateExclusive] as const
 
   const [totalsRows, monthRows] = await Promise.all([
     dataSource.query<ChannelLocationTotalsRow[]>(
@@ -317,8 +318,8 @@ export async function queryChannelPrimitivesByLocation(
           AND invoice.patient_id = wnp.patient_id
           AND invoice.deactivated_at IS NULL
           AND invoice.issued_at IS NOT NULL
-          AND invoice.issued_at >= wnp.first_test_at
-          AND invoice.issued_at < DATE_ADD(wnp.first_test_at, INTERVAL ? DAY)
+          AND invoice.issued_at >= wnp.first_test_date
+          AND invoice.issued_at < DATE_ADD(wnp.first_test_date, INTERVAL ? DAY)
           AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
         INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
           AND line.org_id = invoice.org_id
@@ -354,14 +355,14 @@ export async function queryChannelPrimitivesByLocation(
       ${windowCtes}
       SELECT
         wnp.location_id AS locationId,
-        YEAR(wnp.first_test_at) AS year,
-        MONTH(wnp.first_test_at) AS month,
+        YEAR(wnp.first_test_date) AS year,
+        MONTH(wnp.first_test_date) AS month,
         COUNT(DISTINCT CASE WHEN wnp.booked_channel = 'private' THEN wnp.patient_id END)
           AS privateCount,
         COUNT(DISTINCT CASE WHEN wnp.booked_channel = 'tpa' THEN wnp.patient_id END)
           AS tpaCount
       FROM window_new_patients wnp
-      GROUP BY wnp.location_id, YEAR(wnp.first_test_at), MONTH(wnp.first_test_at)
+      GROUP BY wnp.location_id, YEAR(wnp.first_test_date), MONTH(wnp.first_test_date)
       `,
       [...hearingParams, ...windowParams],
     ),
@@ -404,4 +405,79 @@ export async function queryChannelPrimitivesByLocation(
   }
 
   return [...byLocation.values()]
+}
+
+export type CloserLocationMonthRow = {
+  locationId: number
+  year: number
+  month: number
+  privateClosedCount: number
+  tpaClosedCount: number
+}
+
+/**
+ * Month-additive HAID closers by booked channel, first-test location and
+ * first-test calendar month. Not invoice-month units.
+ */
+export async function queryClosersByLocationMonthly(
+  dataSource: DataSource,
+  params: { orgIds: number[]; window: TrailingMonthWindow },
+): Promise<CloserLocationMonthRow[]> {
+  if (params.orgIds.length === 0) return []
+  const windowCtes = sqlWindowNewPatientsCtes()
+  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
+  const hearingParams = hearingTestEventsUnionParams(params.orgIds, hearingTestKeys)
+  const windowParams = [params.window.startDateInclusive, params.window.endDateExclusive] as const
+  const rows = await dataSource.query<
+    Array<{
+      locationId: string | number
+      year: string | number
+      month: string | number
+      privateClosedCount: string | number | null
+      tpaClosedCount: string | number | null
+    }>
+  >(
+    `
+    ${windowCtes},
+    closed_new_patients AS (
+      SELECT
+        wnp.org_id,
+        wnp.patient_id,
+        wnp.booked_channel,
+        wnp.location_id,
+        wnp.first_test_date
+      FROM window_new_patients wnp
+      INNER JOIN cdr_invoice invoice ON invoice.org_id = wnp.org_id
+        AND invoice.patient_id = wnp.patient_id
+        AND invoice.deactivated_at IS NULL
+        AND invoice.issued_at IS NOT NULL
+        AND invoice.issued_at >= wnp.first_test_date
+        AND invoice.issued_at < DATE_ADD(wnp.first_test_date, INTERVAL ? DAY)
+        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
+      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
+        AND line.org_id = invoice.org_id
+        AND line.deactivated_at IS NULL
+        AND line.type_code = 'HAID'
+      GROUP BY wnp.org_id, wnp.patient_id, wnp.booked_channel, wnp.location_id, wnp.first_test_date
+    )
+    SELECT
+      cnp.location_id AS locationId,
+      YEAR(cnp.first_test_date) AS year,
+      MONTH(cnp.first_test_date) AS month,
+      COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'private' THEN cnp.patient_id END)
+        AS privateClosedCount,
+      COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id END)
+        AS tpaClosedCount
+    FROM closed_new_patients cnp
+    GROUP BY cnp.location_id, YEAR(cnp.first_test_date), MONTH(cnp.first_test_date)
+    `,
+    [...hearingParams, ...windowParams, NEW_PATIENT_TIME_ON_DAYS],
+  )
+  return rows.map((row) => ({
+    locationId: Number(row.locationId) || 0,
+    year: Number(row.year),
+    month: Number(row.month),
+    privateClosedCount: parseCount(row.privateClosedCount) ?? 0,
+    tpaClosedCount: parseCount(row.tpaClosedCount) ?? 0,
+  }))
 }

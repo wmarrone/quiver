@@ -16,6 +16,7 @@ export async function applyFeedRow<T extends ObjectLiteral>(opts: {
   hash: { hex: string; hashVersion: number }
   rawPayload: Record<string, string>
   incoming: Partial<T> & { ehrId?: string | null }
+  derive?: (row: T) => Partial<T> | Promise<Partial<T>>
 }): Promise<{ wasNewCapture: boolean; applied: boolean }> {
   if (!(SUNO_FEED_CAPTURE_KINDS as readonly string[]).includes(opts.captureKind)) {
     throw new Error(`suno-feed: unknown capture kind=${opts.captureKind}`)
@@ -47,6 +48,7 @@ export async function applyFeedRow<T extends ObjectLiteral>(opts: {
     incoming: opts.incoming,
     captureId: capture.captureId,
     channel: 'csv',
+    derive: opts.derive,
   })
   return { wasNewCapture: true, applied: true }
 }

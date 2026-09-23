@@ -73,8 +73,11 @@ import {
   VendorContractLocation,
   VendorContractPractice,
   VcpPlan,
+  VcpPlanFrozenMonth,
   VcpPlanGroup,
+  VcpPlanRevision,
   VcpPlanUnit,
+  ScheduledWorkItem,
   MarketingSupportList,
   MarketingSupportListMembership,
   MarketingSupportListRun,
@@ -163,7 +166,12 @@ import { OrgEhrConnectionPendingFileImport1745645100094 } from '../migrations/17
 import { CdrPatientDeviceHearingAidFeed1745645100095 } from '../migrations/1745645100095-CdrPatientDeviceHearingAidFeed'
 import { CdrInboundFileUnattachedRowCount1745645100096 } from '../migrations/1745645100096-CdrInboundFileUnattachedRowCount'
 import { CdrInboundFileReprocessRequestedAt1745645100097 } from '../migrations/1745645100097-CdrInboundFileReprocessRequestedAt'
-import { MarketingSupportLists1745645100098 } from '../migrations/1745645100098-MarketingSupportLists'
+import { VcpCivilDateAxis1745645100098 } from '../migrations/1745645100098-VcpCivilDateAxis'
+import { ScheduledWorkItem1745645100099 } from '../migrations/1745645100099-ScheduledWorkItem'
+import { ScheduledWorkItemResultCounts1745645100100 } from '../migrations/1745645100100-ScheduledWorkItemResultCounts'
+import { VcpPlanFreeze1745645100101 } from '../migrations/1745645100101-VcpPlanFreeze'
+import { CdrLineItemProductCodesFromLabels1745645100102 } from '../migrations/1745645100102-CdrLineItemProductCodesFromLabels'
+import { MarketingSupportLists1745645100103 } from '../migrations/1745645100103-MarketingSupportLists'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -295,8 +303,11 @@ export const AppDataSource = new DataSource({
     RptProviderLocationAssignment,
     RptOrgPlannerMetricSnapshot,
     VcpPlan,
+    VcpPlanFrozenMonth,
     VcpPlanGroup,
+    VcpPlanRevision,
     VcpPlanUnit,
+    ScheduledWorkItem,
     MarketingSupportList,
     MarketingSupportListMembership,
     MarketingSupportListRun,
@@ -412,7 +423,12 @@ export const AppDataSource = new DataSource({
     CdrPatientDeviceHearingAidFeed1745645100095,
     CdrInboundFileUnattachedRowCount1745645100096,
     CdrInboundFileReprocessRequestedAt1745645100097,
-    MarketingSupportLists1745645100098,
+    VcpCivilDateAxis1745645100098,
+    ScheduledWorkItem1745645100099,
+    ScheduledWorkItemResultCounts1745645100100,
+    VcpPlanFreeze1745645100101,
+    CdrLineItemProductCodesFromLabels1745645100102,
+    MarketingSupportLists1745645100103,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

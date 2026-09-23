@@ -132,4 +132,36 @@ describe('featureGuards', () => {
     await m(makeReq(user), res, next)
     expect(next).toHaveBeenCalled()
   })
+
+  it('requireAnyFeature: 403 when neither vcp.calculator nor vcp.planner is granted', async () => {
+    mockResolve.mockResolvedValue({
+      features: [],
+      decisions: {
+        'vcp.calculator': { granted: false, visible: false, reason: 'not-granted' },
+        'vcp.planner': { granted: false, visible: false, reason: 'not-granted' },
+      },
+    })
+    const m = requireAnyFeature(ds, ['vcp.calculator', 'vcp.planner'])
+    const { res, state } = makeRes()
+    const next = vi.fn()
+    await m(makeReq(user), res, next)
+    expect(state.statusCode).toBe(403)
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('requireFeature(vcp.planner): 403 so refresh-from-actuals stays planner-only', async () => {
+    mockResolve.mockResolvedValue({
+      features: ['vcp.calculator'],
+      decisions: {
+        'vcp.calculator': { granted: true, visible: true },
+        'vcp.planner': { granted: false, visible: false, reason: 'not-granted' },
+      },
+    })
+    const m = requireFeature(ds, 'vcp.planner')
+    const { res, state } = makeRes()
+    const next = vi.fn()
+    await m(makeReq(user), res, next)
+    expect(state.statusCode).toBe(403)
+    expect(next).not.toHaveBeenCalled()
+  })
 })

@@ -3,15 +3,16 @@ import type { DataSource } from 'typeorm'
 import { z } from 'zod'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
-  isoDateField,
   isVcpPlanStatus,
   type ArchimedesLeverKey,
   type VcpPlanStatus,
 } from '@quiver/types'
+import { VCP_AUDIT_ACTIONS, VCP_AUDIT_RESOURCE_TYPES } from '../audit/vcpAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
   createVcpPlanService,
+  VcpPlanConflictError,
   VcpPlanForbiddenError,
   VcpPlanNotFoundError,
   VcpPlanValidationError,
@@ -42,12 +43,52 @@ const scenarioValKeys = [...leverKeys, 'tpaEnabled', 'usedHours'] as [
   ...(ArchimedesLeverKey | 'tpaEnabled' | 'usedHours')[],
 ]
 
+const monthlyDriverKeys = leverKeys.filter((k) => k !== 'activeDatabase') as [
+  Exclude<ArchimedesLeverKey, 'activeDatabase'>,
+  ...Exclude<ArchimedesLeverKey, 'activeDatabase'>[],
+]
+
+const vcpPlanMonthSchema = z
+  .object({
+    year: z.number().int(),
+    month: z.number().int().min(1).max(12),
+  })
+  .strict()
+
+const committedOutputsSchema = z
+  .object({
+    revenuePriv: z.number().nonnegative().optional(),
+    revenueTpa: z.number().nonnegative().optional(),
+    unitsPriv: z.number().nonnegative().optional(),
+    unitsTpa: z.number().nonnegative().optional(),
+    newBuyersPriv: z.number().nonnegative().optional(),
+    newBuyersTpa: z.number().nonnegative().optional(),
+    hoursAvailable: z.number().nonnegative().nullable().optional(),
+  })
+  .strict()
+
+const monthOverrideSchema = z
+  .object({
+    drivers: z
+      .partialRecord(z.enum([...monthlyDriverKeys, 'tpaEnabled']), z.union([z.number(), z.boolean()]))
+      .optional(),
+    outputs: committedOutputsSchema.optional(),
+  })
+  .strict()
+
 const scenarioSchema = z
   .object({
     id: z.string().min(1),
     name: z.string().min(1),
     color: z.string().min(1),
     vals: z.partialRecord(z.enum(scenarioValKeys), z.union([z.number(), z.boolean()])),
+    throughputSource: z.enum(['hours', 'demand']).optional(),
+    monthly: z
+      .record(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), monthOverrideSchema)
+      .refine((m) => Object.keys(m).length <= 120, 'monthly map exceeds 120 authored months')
+      .optional(),
+    endMonth: vcpPlanMonthSchema.nullable().optional(),
+    startMonth: vcpPlanMonthSchema.nullable().optional(),
   })
   .strict()
 
@@ -72,12 +113,15 @@ const unitModelSchema = z
 
 const projectionMonthsSchema = z.union([z.literal(12), z.literal(24), z.literal(36), z.literal(60)])
 
+const startMonthDateField = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])-01$/, 'startDate must be YYYY-MM-01')
+
 const createPlanSchema = z
   .object({
     name: z.string().min(1),
     kind: z.enum(['calculator', 'planner']).optional(),
-    startDate: z.union([isoDateField, z.null()]).optional(),
-    endDate: z.union([isoDateField, z.null()]).optional(),
+    startDate: startMonthDateField,
     projectionMonths: projectionMonthsSchema.optional(),
     defaultModel: unitModelSchema.nullable().optional(),
     notes: z.string().nullable().optional(),
@@ -94,8 +138,7 @@ const createPlanSchema = z
 const patchPlanSchema = z
   .object({
     name: z.string().min(1).optional(),
-    startDate: z.union([isoDateField, z.null()]).optional(),
-    endDate: z.union([isoDateField, z.null()]).optional(),
+    startDate: startMonthDateField.optional(),
     projectionMonths: projectionMonthsSchema.optional(),
     defaultModel: unitModelSchema.nullable().optional(),
     notes: z.string().nullable().optional(),
@@ -158,6 +201,7 @@ const fromBreakoutSchema = z
   .object({
     name: z.string().min(1),
     actualsHorizon: actualsHorizonSchema,
+    startDate: startMonthDateField,
     projectionMonths: projectionMonthsSchema.optional(),
   })
   .strict()
@@ -181,6 +225,10 @@ function handleServiceError(res: Response, err: unknown): boolean {
     sendProblem(res, 403, PROBLEM_TYPES.forbidden, err.message)
     return true
   }
+  if (err instanceof VcpPlanConflictError) {
+    sendProblem(res, 409, PROBLEM_TYPES.conflict, err.message)
+    return true
+  }
   return false
 }
 
@@ -200,6 +248,11 @@ export function createVcpPlanController(dataSource: DataSource): {
   project: RequestHandler
   fromBreakout: RequestHandler
   refreshFromActuals: RequestHandler
+  startRevision: RequestHandler
+  discardDraftRevision: RequestHandler
+  publishRevision: RequestHandler
+  listRevisions: RequestHandler
+  getRevision: RequestHandler
 } {
   const service = createVcpPlanService(dataSource)
 
@@ -297,7 +350,7 @@ export function createVcpPlanController(dataSource: DataSource): {
         return
       }
       try {
-        const { planId, fromStatus, detail } = await service.setStatus(
+        const { planId, fromStatus, revisionNumber, detail } = await service.setStatus(
           p.effectiveOrgId,
           slug,
           parsed.data.status,
@@ -308,13 +361,14 @@ export function createVcpPlanController(dataSource: DataSource): {
         if (audit && fromStatus !== detail.status) {
           await audit.log(
             {
-              action: 'VCP_PLAN_STATUS_CHANGED',
-              resourceType: 'vcp_plan',
+              action: VCP_AUDIT_ACTIONS.PLAN_STATUS_CHANGED,
+              resourceType: VCP_AUDIT_RESOURCE_TYPES.plan,
               resourceId: planId,
               details: {
                 planSlug: detail.slug,
                 fromStatus,
                 toStatus: detail.status,
+                revisionNumber: revisionNumber ?? undefined,
               },
             },
             p,
@@ -525,6 +579,107 @@ export function createVcpPlanController(dataSource: DataSource): {
       }
       try {
         res.json(await service.refreshFromActuals(p, slug, parsed.data))
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    startRevision: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
+      try {
+        res.status(201).json(await service.startDraftRevision(p.effectiveOrgId, String(req.params.slug ?? '')))
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    discardDraftRevision: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
+      try {
+        res.json(await service.discardDraftRevision(p.effectiveOrgId, String(req.params.slug ?? '')))
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    publishRevision: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
+      try {
+        const { detail, revisionNumber, planId } = await service.publishDraftRevision(
+          p.effectiveOrgId,
+          String(req.params.slug ?? ''),
+        )
+        const audit = (
+          req as Request & { audit?: { log: (e: object, pr?: typeof p) => Promise<void> } }
+        ).audit
+        if (audit) {
+          await audit.log(
+            {
+              action: VCP_AUDIT_ACTIONS.PLAN_REVISION_PUBLISHED,
+              resourceType: VCP_AUDIT_RESOURCE_TYPES.plan,
+              resourceId: planId,
+              details: {
+                planSlug: detail.slug,
+                revisionNumber,
+              },
+            },
+            p,
+          )
+        }
+        res.json(detail)
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    listRevisions: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
+      try {
+        res.json(await service.listRevisions(p.effectiveOrgId, String(req.params.slug ?? '')))
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    getRevision: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
+        return
+      }
+      const n = Number.parseInt(String(req.params.n ?? ''), 10)
+      if (!Number.isInteger(n) || n < 1) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid revision number')
+        return
+      }
+      try {
+        res.json(await service.getRevision(p.effectiveOrgId, String(req.params.slug ?? ''), n))
       } catch (err) {
         if (!handleServiceError(res, err)) throw err
       }

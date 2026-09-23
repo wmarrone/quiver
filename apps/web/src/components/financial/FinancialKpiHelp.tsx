@@ -79,13 +79,30 @@ const KPI_HELP: Record<
   },
   collected: {
     title: 'What Collected includes',
-    summary: 'Cash in this month: payments minus refunds, on the day the payment posted.',
+    summary: 'Cash in this month: payments minus refunds, on live sales, on the day the payment posted.',
     body: (
       <>
         <p>
           Collected sums payments and credit payments as positive and refunds as negative, using the
           UTC civil payment day (<code>paid_at</code>) through today. Location comes from the
-          payment, or the invoice if the payment has none.
+          payment, or the invoice if the payment has none. Draft and canceled sales are omitted from
+          this headline.
+        </p>
+        <p>
+          <strong className="text-foreground">Draft-sale payments</strong> on this card is cash
+          already taken on sales that are still Draft — not the undelivered-devices worklist. Those
+          dollars are not inside Collected. When the sale is completed, they leave that line and
+          appear in Collected on the original payment day.
+        </p>
+        <p>
+          <strong className="text-foreground">Refunds (already subtracted)</strong> is cash returned
+          this month on live sales. Adding it back does not increase Collected; it is already netted
+          out.
+        </p>
+        <p>
+          Closest comparison to Suno&apos;s Payments report is Collected + Refunds + Draft-sale
+          payments. What is still left is usually cash that has not landed in the nightly billing
+          file yet (see the timestamp under the title). Canceled-sale cash is not listed separately.
         </p>
         <p>
           <strong className="text-foreground">Adjustments</strong> (write-offs and similar) are

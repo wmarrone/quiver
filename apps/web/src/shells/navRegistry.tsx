@@ -195,6 +195,12 @@ export const SUNO_INBOUND_NAV_LINK: NavLinkDefinition = {
   icon: <Inbox className="size-4" />,
 }
 
+export const BACKGROUND_WORK_NAV_LINK: NavLinkDefinition = {
+  title: 'Background work',
+  url: '/admin/background-work',
+  icon: <ListChecks className="size-4" />,
+}
+
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   'org-admin.users.manage': {
     title: 'Users',

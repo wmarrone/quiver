@@ -32,6 +32,7 @@ Requires `DB_*` env vars (see `.env.example`).
   > `quiver_integration` in CI). This prevents accidentally polluting
   > `quiver_dev` when `.env.test` isn't sourced. Teardown is just tearing down
   > the disposable DB: `docker compose -f docker-compose.test.yml down -v`.
+  > In CI, a missing `QUIVER_INTEGRATION_DB=1` fails the integration run.
 
 - **Cleaning up test-org pollution:** if integration tests ever ran against a
   non-test DB and left behind orgs (`OP …`, `Loc …`, `Test`, `X`, …), remove

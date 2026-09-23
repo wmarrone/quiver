@@ -27,6 +27,7 @@ import {
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { runLocationImport } from '../services/operational/locationImportService'
 import { Location } from '../entities/Location'
+import { enqueueLocationTimeZoneChange } from '../services/workQueue/scheduledWorkQueue'
 import { LocationHours } from '../entities/LocationHours'
 import { LocationTag } from '../entities/LocationTag'
 import { LocationTagAssignment } from '../entities/LocationTagAssignment'
@@ -750,6 +751,7 @@ export function createLocationController(dataSource: DataSource): {
       if (nextTagIds === null) return
       let saved: Location
       let changed: string[] = []
+      let queuedWork: LocationResponse['backgroundWork'] = null
       try {
         const result = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(Location)
@@ -758,6 +760,7 @@ export function createLocationController(dataSource: DataSource): {
             return null
           }
           const ch: string[] = []
+          const previousTimeZone = l.timeZone
           if (v.name != null) {
             l.name = v.name
             ch.push('name')
@@ -841,7 +844,15 @@ export function createLocationController(dataSource: DataSource): {
               ch.push('tagSlugs')
             }
           }
-          return { row, ch }
+          const backgroundWork = await enqueueLocationTimeZoneChange(em, {
+            orgId: row.orgId,
+            locationSlug: row.slug,
+            previousTimeZone,
+            nextTimeZone: row.timeZone,
+            requestedByUserId: p.userId,
+            recordJobAudit: false,
+          })
+          return { row, ch, backgroundWork }
         })
         if (result == null) {
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
@@ -849,6 +860,7 @@ export function createLocationController(dataSource: DataSource): {
         }
         saved = result.row
         changed = result.ch
+        queuedWork = result.backgroundWork
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -876,14 +888,29 @@ export function createLocationController(dataSource: DataSource): {
           p,
         )
       }
+      if (queuedWork != null && audit != null) {
+        await audit.log(
+          {
+            action: 'scheduled_work.enqueue',
+            resourceType: 'scheduled_work_item',
+            resourceId: saved.orgId,
+            details: {
+              kind: queuedWork.kind,
+              slug: queuedWork.slug,
+              attempt: queuedWork.attempt,
+            },
+          },
+          p,
+        )
+      }
       const hoursMap = await loadHoursByLocationIds(dataSource, [saved.id])
       const ouSlugMap = await loadOperatingUnitSlugByIds(
         dataSource,
         saved.operatingUnitId != null ? [saved.operatingUnitId] : [],
       )
       const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, [saved.id])
-      res.json(
-        locationToResponse(
+      res.json({
+        ...locationToResponse(
           saved,
           hoursToEntries(hoursMap.get(saved.id) ?? []),
           target.ownerOrgSlug,
@@ -893,7 +920,8 @@ export function createLocationController(dataSource: DataSource): {
           saved.operatingUnitId != null ? (ouSlugMap.get(saved.operatingUnitId) ?? null) : null,
           tagSlugMap.get(saved.id) ?? [],
         ),
-      )
+        backgroundWork: queuedWork,
+      })
     },
 
     remove: async (req: Request, res: Response) => {

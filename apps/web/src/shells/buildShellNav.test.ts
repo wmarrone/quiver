@@ -229,6 +229,7 @@ describe('buildShellNav', () => {
         'Platform Users',
         'Platform settings',
         'Suno inbound',
+        'Background work',
         'Documentation',
       ]),
     )
@@ -246,6 +247,7 @@ describe('buildShellNav', () => {
     expect(t).toContain('Feature access')
     expect(t).toContain('Platform settings')
     expect(t).toContain('Suno inbound')
+    expect(t).toContain('Background work')
     expect(t).toContain('Documentation')
     expect(categoryGroup(groups, 'Clinical')?.items.map((i) => i.title)).toContain(
       'Bullseye Simulator',

@@ -18,6 +18,7 @@ import {
   type FeedFilePassResult,
 } from './feedImportResult'
 import { persistFileProgress } from './persistFileProgress'
+import { visitAnchorDateForRow } from '../visitAnchorDate'
 import { projectCdrVisitFromSunoFeedRow } from './projectVisitFeed'
 import { rawRowObject, streamFeedDataRows } from './streamFeedFile'
 import type { FeedCandidate } from './feedCandidates'
@@ -137,6 +138,14 @@ export async function importAppointmentFeedFile(opts: {
               hash,
               rawPayload: rawRowObject(headers, fields),
               incoming,
+              derive: (row) => ({
+                visitAnchorDate: visitAnchorDateForRow(
+                  row,
+                  row.locationId == null
+                    ? null
+                    : (cache.locationTimeZoneById.get(row.locationId) ?? null),
+                ),
+              }),
             })
             return { applied: appliedRow.applied, deferred: false as const }
           })()

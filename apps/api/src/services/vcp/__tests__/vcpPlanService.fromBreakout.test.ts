@@ -342,6 +342,7 @@ describe('VcpPlanService createFromBreakout', () => {
     const detail = await service.createFromBreakout(principal, {
       name: 'From actuals',
       actualsHorizon: 'T12',
+      startDate: '2027-03-01',
       projectionMonths: 36,
     })
 
@@ -393,6 +394,7 @@ describe('VcpPlanService createFromBreakout', () => {
       service.createFromBreakout(principal, {
         name: 'Empty breakout',
         actualsHorizon: 'T12',
+        startDate: '2027-03-01',
       }),
     ).rejects.toBeInstanceOf(VcpPlanValidationError)
   })
@@ -420,6 +422,7 @@ describe('VcpPlanService createFromBreakout', () => {
     const detail = await service.createFromBreakout(networkPrincipal, {
       name: 'Network from actuals',
       actualsHorizon: 'T12',
+      startDate: '2027-03-01',
     })
 
     expect(detail.kind).toBe('planner')
@@ -456,6 +459,7 @@ describe('VcpPlanService createFromBreakout', () => {
     const detail = await service.createFromBreakout(ssPrincipal, {
       name: 'SS from actuals',
       actualsHorizon: 'T12',
+      startDate: '2027-03-01',
     })
 
     expect(detail.units.some((u) => u.targetOrgId === practiceId && u.locationSlug === 'loc-a')).toBe(
@@ -526,6 +530,7 @@ describe('VcpPlanService createFromBreakout', () => {
     const detail = await service.createFromBreakout(networkPrincipal, {
       name: 'Skip orphans',
       actualsHorizon: 'T12',
+      startDate: '2027-03-01',
     })
 
     expect(detail.units.some((u) => u.locationSlug === 'loc-a')).toBe(true)
@@ -558,6 +563,7 @@ describe('VcpPlanService createFromBreakout', () => {
       service.createFromBreakout(networkPrincipal, {
         name: 'None in scope',
         actualsHorizon: 'T12',
+        startDate: '2027-03-01',
       }),
     ).rejects.toBeInstanceOf(VcpPlanValidationError)
   })
@@ -580,6 +586,7 @@ describe('VcpPlanService refreshFromActuals', () => {
     const created = await service.create(ORG_ID, {
       name: 'Calc',
       kind: 'calculator',
+      startDate: '2027-03-01',
       projectionMonths: 36,
     })
 
@@ -599,6 +606,7 @@ describe('VcpPlanService refreshFromActuals', () => {
     const created = await service.createFromBreakout(principal, {
       name: 'Refresh me',
       actualsHorizon: 'T12',
+      startDate: '2027-03-01',
     })
     const unitCountBefore = created.units.length
 

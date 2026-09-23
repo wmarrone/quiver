@@ -8,6 +8,8 @@ export function emptyFinancialTotals(): FinancialMonthToDateTotals {
     deliveredUnverifiedCents: ZERO_CENTS,
     collectedCents: ZERO_CENTS,
     adjustmentCents: ZERO_CENTS,
+    draftPaymentsCents: ZERO_CENTS,
+    refundsCents: ZERO_CENTS,
   }
 }
 
@@ -24,6 +26,8 @@ export function addFinancialTotals(
     ),
     collectedCents: addCents(left.collectedCents, right.collectedCents),
     adjustmentCents: addCents(left.adjustmentCents, right.adjustmentCents),
+    draftPaymentsCents: addCents(left.draftPaymentsCents, right.draftPaymentsCents),
+    refundsCents: addCents(left.refundsCents, right.refundsCents),
   }
 }
 
@@ -44,6 +48,8 @@ export function sumFinancialLocationTotals(
         deliveredUnverifiedCents: row.deliveredUnverifiedCents,
         collectedCents: row.collectedCents,
         adjustmentCents: row.adjustmentCents,
+        draftPaymentsCents: ZERO_CENTS,
+        refundsCents: ZERO_CENTS,
       }),
     emptyFinancialTotals(),
   )

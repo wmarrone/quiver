@@ -47,10 +47,10 @@ function parseCount(value: string | number | null | undefined): number {
  * Completed patient opportunities whose anchoring hearing-test event was not a
  * mapped testing / test_and_fit appointment type (AUDG on a non-testing visit,
  * including null/unmapped types). Closed = opportunistic opp with HAID sale
- * within 90 days of test_at (close-rate convention).
+ * within 90 days of test_date (close-rate convention).
  *
  * Classifies from {@link sqlHearingTestEventsUnion} (carries appointment_type_id)
- * rather than rejoining cohort `test_at` to `cdr_visit.visit_anchor_at`.
+ * rather than rejoining cohort `test_date` to `cdr_visit.visit_anchor_at`.
  */
 function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[]): string {
   const locationClause = locationIds != null ? 'AND emt.location_id IN (?)' : ''
@@ -63,24 +63,25 @@ function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[
         org_id,
         patient_id,
         test_at,
+        test_date,
         visit_id,
         appointment_type_id,
         ${attributedLocationSql('location_id')} AS location_id,
-        YEAR(test_at) AS year,
-        MONTH(test_at) AS month,
+        YEAR(test_date) AS year,
+        MONTH(test_date) AS month,
         ROW_NUMBER() OVER (
-          PARTITION BY org_id, patient_id, YEAR(test_at), MONTH(test_at)
+          PARTITION BY org_id, patient_id, YEAR(test_date), MONTH(test_date)
           ORDER BY test_at ASC, visit_id ASC
         ) AS rn
       FROM hearing_test_events
-      WHERE test_at >= ?
-        AND test_at < ?
+      WHERE test_date >= ?
+        AND test_date < ?
     ),
     earliest_monthly_tests AS (
       SELECT
         org_id,
         patient_id,
-        test_at,
+        test_date,
         appointment_type_id,
         location_id,
         year,
@@ -92,14 +93,14 @@ function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[
       SELECT DISTINCT org_id, patient_id, year, month
       FROM rpt_org_monthly_cohort_member
       WHERE org_id IN (?)
-        AND test_at IS NOT NULL
+        AND test_date IS NOT NULL
         AND (${buildMonthFilterClause(monthsLength)})
     ),
     window_opps AS (
       SELECT
         emt.org_id,
         emt.patient_id,
-        emt.test_at,
+        emt.test_date,
         emt.location_id
       FROM earliest_monthly_tests emt
       INNER JOIN cohort_opps co
@@ -116,14 +117,14 @@ function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[
         ${locationClause}
     ),
     closed_opps AS (
-      SELECT DISTINCT wo.org_id, wo.patient_id, wo.test_at
+      SELECT DISTINCT wo.org_id, wo.patient_id, wo.test_date
       FROM window_opps wo
       INNER JOIN cdr_invoice invoice ON invoice.org_id = wo.org_id
         AND invoice.patient_id = wo.patient_id
         AND invoice.deactivated_at IS NULL
         AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wo.test_at
-        AND invoice.issued_at < DATE_ADD(wo.test_at, INTERVAL ? DAY)
+        AND invoice.issued_at >= wo.test_date
+        AND invoice.issued_at < DATE_ADD(wo.test_date, INTERVAL ? DAY)
         AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
         AND line.org_id = invoice.org_id
@@ -143,8 +144,8 @@ function opportunisticBinds(
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const binds: unknown[] = [
     ...hearingTestEventsUnionParams(orgIds, hearingTestKeys),
-    window.startInclusive,
-    window.endExclusive,
+    window.startDateInclusive,
+    window.endDateExclusive,
     orgIds,
     ...monthParams,
     hearingTestKeys,
@@ -178,7 +179,7 @@ export async function queryVcpPlannerOpportunisticTestingActuals(
     LEFT JOIN closed_opps co
       ON co.org_id = wo.org_id
       AND co.patient_id = wo.patient_id
-      AND co.test_at = wo.test_at
+      AND co.test_date = wo.test_date
     `,
     opportunisticBinds(params.orgIds, params.window, months, params.locationIds),
   )
@@ -211,7 +212,7 @@ export async function queryOpportunisticTestingCountsByLocation(
     LEFT JOIN closed_opps co
       ON co.org_id = wo.org_id
       AND co.patient_id = wo.patient_id
-      AND co.test_at = wo.test_at
+      AND co.test_date = wo.test_date
     GROUP BY wo.location_id
     `,
     opportunisticBinds(params.orgIds, params.window, months, undefined),

@@ -16,6 +16,7 @@ export default defineConfig({
   test: {
     root: repoRoot,
     environment: 'node',
+    globalSetup: [path.join(repoRoot, 'tests/integration/globalSetup.ts')],
     setupFiles: [path.join(repoRoot, 'tests/integration/setup.ts')],
     include: ['tests/integration/**/*.test.ts'],
     testTimeout: 120_000,

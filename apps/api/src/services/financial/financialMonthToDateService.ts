@@ -20,7 +20,11 @@ import { CdrPayment } from '../../entities/CdrPayment'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
-import { billingTransactionSignedCentsSql } from '../cdr/billingTransactionSignedCents'
+import {
+  billingInboundCentsSql,
+  billingRefundOutflowCentsSql,
+  billingTransactionSignedCentsSql,
+} from '../cdr/billingTransactionSignedCents'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import { EXCLUDED_INVOICE_STATUSES } from '../vcp/vcpPlannerInvoiceWindow'
 import { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
@@ -50,6 +54,7 @@ import {
   assembleFinancialDailySeries,
   foldLocationInstantCents,
   headingTimeZone,
+  type LocationDayFold,
   type LocationInstantCents,
 } from './financialDaily'
 import {
@@ -71,6 +76,8 @@ import {
 import { currentMonthWindow, FINANCIAL_FALLBACK_TIME_ZONE } from './locationMonthWindow'
 
 const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
+/** Outer collected-family scan admits current-draft invoices; other excluded statuses stay out. */
+const FAMILY_SCAN_EXCLUDED_STATUSES = EXCLUDED_STATUSES.filter((status) => status !== 'draft')
 const BILLING_QUEUE_STATUSES = [...FINANCIAL_BILLING_QUEUE_STATUSES]
 const BILLING_FILE_KINDS = ['sale', 'line_item'] as const
 
@@ -119,14 +126,15 @@ export class FinancialMonthToDateService {
     }
 
     const heading = catalogHeadingYearMonth(catalog, fallback)
-    const [invoicedFold, collectedFold, adjustmentFold, deliveredFold, freshness] =
+    const [invoicedFold, collectedFamily, adjustmentFold, deliveredFold, freshness] =
       await Promise.all([
         this.queryLocationDayCents(catalog, 'invoiced'),
-        this.queryLocationDayCents(catalog, 'collected'),
+        this.queryCollectedFamilyCents(catalog),
         this.queryLocationDayCents(catalog, 'adjustment'),
         this.queryDeliveredDayCents(catalog, asOf),
         this.queryFreshness(catalog.orgIds),
       ])
+    const collectedFold = collectedFamily.collected
 
     const locations: FinancialLocationMoneyRow[] = catalog.locations.map((loc) => ({
       locationSlug: loc.slug,
@@ -151,6 +159,8 @@ export class FinancialMonthToDateService {
         deliveredUnverifiedCents: row.deliveredUnverifiedCents,
         collectedCents: row.collectedCents,
         adjustmentCents: row.adjustmentCents,
+        draftPaymentsCents: '0',
+        refundsCents: '0',
       })
     }
     const nodes = await loadFinancialRollupTree(
@@ -177,7 +187,11 @@ export class FinancialMonthToDateService {
       asOf: asOf.toISOString(),
       year: heading.year,
       month: heading.month,
-      totals: sumFinancialLocationTotals(locations),
+      totals: {
+        ...sumFinancialLocationTotals(locations),
+        draftPaymentsCents: centsString(sumFoldByCatalog(collectedFamily.draftPayments, catalog)),
+        refundsCents: centsString(sumFoldByCatalog(collectedFamily.refunds, catalog)),
+      },
       locations,
       nodes,
       daily,
@@ -278,9 +292,96 @@ export class FinancialMonthToDateService {
     return listOpportunityVisits(this.dataSource, catalog, appBaseUrl, page, asOf, view)
   }
 
+  private async queryCollectedFamilyCents(catalog: FinancialCatalog) {
+    const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
+    const instantSql = 'payment.paid_at'
+    const window = locationInstantWindowOr(locSql, instantSql, catalog, 'col', 'civilThroughAsOf')
+    const liveInvoice =
+      '(payment.invoice_id IS NULL OR (invoice.deactivated_at IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))'
+    const signed = billingTransactionSignedCentsSql('payment')
+    const inbound = billingInboundCentsSql('payment')
+    const refundOutflow = billingRefundOutflowCentsSql('payment')
+    const rows = await this.dataSource
+      .getRepository(CdrPayment)
+      .createQueryBuilder('payment')
+      .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
+      .select(locSql, 'locationId')
+      .addSelect(instantSql, 'metricAt')
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN ${liveInvoice} THEN ${signed} ELSE 0 END), 0)`,
+        'collectedCents',
+      )
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN ${liveInvoice} THEN ${refundOutflow} ELSE 0 END), 0)`,
+        'refundsCents',
+      )
+      .addSelect(
+        `COALESCE(SUM(CASE WHEN invoice.deactivated_at IS NULL AND invoice.status = :draftStatus THEN ${inbound} ELSE 0 END), 0)`,
+        'draftPaymentsCents',
+      )
+      .where('payment.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
+      .andWhere('payment.deactivatedAt IS NULL')
+      .andWhere('payment.paid_at IS NOT NULL')
+      .andWhere(window.sql, window.params)
+      .andWhere(
+        '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...scanExcludedStatuses))))',
+        {
+          draftStatus: 'draft',
+          excludedStatuses: EXCLUDED_STATUSES,
+          scanExcludedStatuses: FAMILY_SCAN_EXCLUDED_STATUSES,
+        },
+      )
+      .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
+      .groupBy('payment.location_id')
+      .addGroupBy('invoice.location_id')
+      .addGroupBy(instantSql)
+      .getRawMany<{
+        locationId: string | number | null
+        metricAt: Date | string | null
+        collectedCents: string | number | null
+        refundsCents: string | number | null
+        draftPaymentsCents: string | number | null
+      }>()
+    return {
+      collected: foldLocationInstantCents(
+        toInstantRows(
+          rows.map((row) => ({
+            locationId: row.locationId,
+            metricAt: row.metricAt,
+            cents: row.collectedCents,
+          })),
+          'civil',
+        ),
+        catalog,
+      ),
+      refunds: foldLocationInstantCents(
+        toInstantRows(
+          rows.map((row) => ({
+            locationId: row.locationId,
+            metricAt: row.metricAt,
+            cents: row.refundsCents,
+          })),
+          'civil',
+        ),
+        catalog,
+      ),
+      draftPayments: foldLocationInstantCents(
+        toInstantRows(
+          rows.map((row) => ({
+            locationId: row.locationId,
+            metricAt: row.metricAt,
+            cents: row.draftPaymentsCents,
+          })),
+          'civil',
+        ),
+        catalog,
+      ),
+    }
+  }
+
   private async queryLocationDayCents(
     catalog: FinancialCatalog,
-    kind: 'invoiced' | 'collected' | 'adjustment',
+    kind: 'invoiced' | 'adjustment',
   ) {
     if (kind === 'invoiced') {
       const locSql = attributedLocationSql('invoice.location_id')
@@ -303,38 +404,6 @@ export class FinancialMonthToDateService {
         .andWhere(window.sql, window.params)
         .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
         .groupBy('invoice.location_id')
-        .addGroupBy(instantSql)
-        .getRawMany<{
-          locationId: string | number | null
-          metricAt: Date | string | null
-          cents: string | number | null
-        }>()
-      return foldLocationInstantCents(toInstantRows(rows, 'civil'), catalog)
-    }
-
-    if (kind === 'collected') {
-      const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
-      const instantSql = 'payment.paid_at'
-      const window = locationInstantWindowOr(locSql, instantSql, catalog, 'col', 'civilThroughAsOf')
-      const signed = billingTransactionSignedCentsSql('payment')
-      const rows = await this.dataSource
-        .getRepository(CdrPayment)
-        .createQueryBuilder('payment')
-        .leftJoin(CdrInvoice, 'invoice', 'invoice.id = payment.invoiceId')
-        .select(locSql, 'locationId')
-        .addSelect(instantSql, 'metricAt')
-        .addSelect(`COALESCE(SUM(${signed}), 0)`, 'cents')
-        .where('payment.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-        .andWhere('payment.deactivatedAt IS NULL')
-        .andWhere('payment.paid_at IS NOT NULL')
-        .andWhere(window.sql, window.params)
-        .andWhere(
-          '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))',
-          { excludedStatuses: EXCLUDED_STATUSES },
-        )
-        .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-        .groupBy('payment.location_id')
-        .addGroupBy('invoice.location_id')
         .addGroupBy(instantSql)
         .getRawMany<{
           locationId: string | number | null
@@ -657,6 +726,14 @@ export class FinancialMonthToDateService {
       })
       .sort((a, b) => a.locationName.localeCompare(b.locationName))
   }
+}
+
+function sumFoldByCatalog(fold: LocationDayFold, catalog: FinancialCatalog): number {
+  let total = 0
+  for (const loc of catalog.locations) {
+    total += fold.byLocation.get(loc.id) ?? 0
+  }
+  return total
 }
 
 function toInstantRows(

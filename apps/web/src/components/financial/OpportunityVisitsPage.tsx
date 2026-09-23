@@ -89,7 +89,7 @@ export function OpportunityVisitsPage({ view }: { view: FinancialDashboardView }
             Financial dashboard
           </Link>
         </p>
-        <h1 className="text-2xl font-semibold tracking-tight">Opportunity appointments</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Opportunity appointments this month</h1>
         <p className="text-muted-foreground text-sm">
           {orgName} — remaining visits this month that Suno marked as an opportunity, or whose type
           is Testing or Test and Fit.

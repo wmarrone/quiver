@@ -153,6 +153,8 @@ Use **Sync appointments from date** when you need to pull visit history for a sp
 
 The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path updates `harvest_state.appointments` backfill cursors only — it does **not** replace incremental visit watermarks used by **Refresh API data**.
 
+After visits are in, open **Provider hours → Suggest from appointments** to confirm who is a provider (Suno does not send that flag), seed location office hours / opened-on / full-time vs part-time, guess appointment-type maps, and create starting provider × location weekly hours. Nightly `appointment.csv` alone is not enough for provider identity — that field is API-owned. Apply writes only what you confirm; it does not overwrite existing hours or maps unless you choose Replace.
+
 ### Sync all clinical measures
 
 Use **Sync all clinical measures** when onboarding a new clinic and you need every patient's NOAH history in one job. This runs **clinical measures + NOAH device enrichment only** — it does not re-harvest clinics, staff, patients, visits, or the practice-wide device inventory.
@@ -344,7 +346,9 @@ pnpm --filter @quiver/api precompute:run -- --org <slug|id> --trailing-months 13
 
 ## Pre-launch billing reprocess (operators)
 
-Use this only before anyone depends on invoiced / delivered / collected dollars. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
+This job has been run. The two practices that had billing content were purged and their inbound files were re-driven. Invoiced, delivered, and collected dollars now have consumers, so do not run `cdr-billing-reprocess` in production again (ADR-0009). A later feed defect that needs replay is the `applyCsvOnlyFeedRow` stamp guard, not another purge.
+
+The rest of this section is the record of that one-time job. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
 
 **Dry-run first** (prints per-table counts, writes nothing):
 
