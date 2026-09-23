@@ -603,8 +603,15 @@ export function VcpPlanDetailView() {
             onCreateGroup={(body) => mutations.createGroup.mutateAsync(body)}
             onCreateUnit={(body) => mutations.createUnit.mutateAsync(body)}
             onPatchUnit={(unitSlug, body) => mutations.patchUnit.mutateAsync({ unitSlug, body })}
-            onDeleteGroup={(groupSlug) => void mutations.deleteGroup.mutateAsync(groupSlug)}
+            onDeleteGroup={(groupSlug) => mutations.deleteGroup.mutateAsync(groupSlug)}
             onDeleteUnit={(unitSlug) => void mutations.deleteUnit.mutateAsync(unitSlug)}
+            onRefreshFromActuals={
+              showRefresh
+                ? () =>
+                    mutations.refreshFromActuals.mutateAsync({ actualsHorizon: refreshHorizon })
+                : undefined
+            }
+            refreshPending={mutations.refreshFromActuals.isPending}
             createGroupPending={mutations.createGroup.isPending}
             createUnitPending={mutations.createUnit.isPending}
             patchUnitPending={mutations.patchUnit.isPending}

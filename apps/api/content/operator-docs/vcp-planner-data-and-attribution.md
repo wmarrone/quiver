@@ -215,6 +215,8 @@ When the effective org context spans **more than one location** (including a non
 - **Empty plan** (`kind: 'calculator'`, no units) opens Plan Details with the zero-sites empty state; add structure in Breakout. Calculator **Save as plan** is hidden unless the caller can persist plans (VCP grant + unrestricted nonclinical).
 - The Plans list **Type** column distinguishes origin: **From actuals** (`kind: 'planner'`, sites bound to clinic locations and Unattributed) versus **Virtual** (`kind: 'calculator'`, modeled sites that start unbound). Plan Details uses the same labels.
 - **Refresh from actuals** (Plan Details, planner kind only) uses the same UI gate as From clinic actuals. It re-hydrates bound units’ baselines in place; it does not add or remove sites.
+- **Remove group** (Plan Details breakout) removes that group and every group and site under it, after a confirmation that the whole subtree is leaving the plan.
+- **Add site** on a From actuals plan names the row after the practice or location you bind. Binding a practice adds a group with that name and a site for each of its locations, so the practice total is the sum of those sites. Those sites start at a zero baseline. After they are saved, refresh-from-actuals runs once (the horizon last chosen on the toolbar, otherwise T12) and replaces each baseline that the breakout can hydrate. A location with no activity in that horizon stays at zero.
 
 The standalone `/vcp/planner` destination is retired; redirects send users to the Plans list.
 
