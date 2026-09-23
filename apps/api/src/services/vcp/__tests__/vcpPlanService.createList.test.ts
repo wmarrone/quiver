@@ -1200,4 +1200,130 @@ describe('VcpPlanService create/list', () => {
     expect(proj.units[0]!.sim.availNewResolved).toBeGreaterThan(0)
     expect(proj.units[0]!.sim.usedHoursResolved).toBeGreaterThan(0)
   })
+
+  it('soft-deletes a group and every group and site under it', async () => {
+    const { ds, units, groups, plans } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const principal = {
+      effectiveOrgId: 42,
+      isAdmin: false,
+    } as Parameters<typeof service.createUnit>[0]
+    const detail = await service.create(42, {
+      name: 'Tree',
+      startDate: '2027-03-01',
+      initialUnit: { label: 'Sibling' },
+    })
+    const withParent = await service.createGroup(42, detail.slug, { name: 'Parent' })
+    const parentSlug = withParent.groups.find((g) => g.name === 'Parent')!.slug
+    const withChild = await service.createGroup(42, detail.slug, {
+      name: 'Child',
+      parentGroupSlug: parentSlug,
+    })
+    const childSlug = withChild.groups.find((g) => g.name === 'Child')!.slug
+    await service.createUnit(principal, detail.slug, {
+      label: 'On parent',
+      groupSlug: parentSlug,
+    })
+    await service.createUnit(principal, detail.slug, {
+      label: 'On child',
+      groupSlug: childSlug,
+    })
+    const onParent = units.find((u) => u.label === 'On parent')!
+    const onChild = units.find((u) => u.label === 'On child')!
+    onParent.scopeKey = 'org:42:loc:1'
+    onChild.scopeKey = 'org:42:loc:2'
+    const plan = plans.find((p) => p.slug === detail.slug)!
+    plan.updatedAt = new Date('2020-01-01T00:00:00.000Z')
+
+    const after = await service.deleteGroup(42, detail.slug, parentSlug)
+
+    expect(after.groups.map((g) => g.name)).toEqual([])
+    expect(after.units.map((u) => u.label)).toEqual(['Sibling'])
+    expect(groups.find((g) => g.slug === parentSlug)!.deactivatedAt).not.toBeNull()
+    expect(groups.find((g) => g.slug === childSlug)!.deactivatedAt).not.toBeNull()
+    expect(onParent.deactivatedAt).not.toBeNull()
+    expect(onChild.deactivatedAt).not.toBeNull()
+    expect(onParent.scopeKey).toBeNull()
+    expect(onChild.scopeKey).toBeNull()
+    expect(units.find((u) => u.label === 'Sibling')!.deactivatedAt).toBeNull()
+    expect(new Date(after.updatedAt).getTime()).toBeGreaterThan(
+      new Date('2020-01-01T00:00:00.000Z').getTime(),
+    )
+  })
+
+  it('leaves the ancestor and its other child when a middle group is removed', async () => {
+    const { ds, units } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const principal = {
+      effectiveOrgId: 42,
+      isAdmin: false,
+    } as Parameters<typeof service.createUnit>[0]
+    const detail = await service.create(42, {
+      name: 'Middle',
+      startDate: '2027-03-01',
+    })
+    const withAncestor = await service.createGroup(42, detail.slug, { name: 'Ancestor' })
+    const ancestorSlug = withAncestor.groups.find((g) => g.name === 'Ancestor')!.slug
+    const withMiddle = await service.createGroup(42, detail.slug, {
+      name: 'Middle',
+      parentGroupSlug: ancestorSlug,
+    })
+    const middleSlug = withMiddle.groups.find((g) => g.name === 'Middle')!.slug
+    await service.createGroup(42, detail.slug, {
+      name: 'Other',
+      parentGroupSlug: ancestorSlug,
+    })
+    await service.createUnit(principal, detail.slug, {
+      label: 'Under middle',
+      groupSlug: middleSlug,
+    })
+
+    const after = await service.deleteGroup(42, detail.slug, middleSlug)
+
+    expect(after.groups.map((g) => g.name).sort()).toEqual(['Ancestor', 'Other'])
+    expect(after.units).toEqual([])
+    expect(units.find((u) => u.label === 'Under middle')!.deactivatedAt).not.toBeNull()
+    expect(units.find((u) => u.label === 'Under middle')!.scopeKey).toBeNull()
+  })
+
+  it('seeds a from-actuals site at zero until refresh replaces the baseline', async () => {
+    const { ds } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const principal = {
+      effectiveOrgId: 42,
+      isAdmin: false,
+    } as Parameters<typeof service.createUnit>[0]
+    const detail = await service.create(42, {
+      name: 'Actuals',
+      kind: 'planner',
+      startDate: '2027-03-01',
+    })
+    const after = await service.createUnit(principal, detail.slug, { label: 'Beaverton' })
+    expect(after.units[0]!.model.base.atp).toBe(0)
+    expect(after.units[0]!.model.base.availNew).toBe(0)
+    expect(after.units[0]!.model.base.activeDatabase).toBe(0)
+  })
+
+  it('bumps plan.updatedAt when a site is removed so projections refetch', async () => {
+    const { ds, plans, units } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const detail = await service.create(42, {
+      name: 'Site',
+      startDate: '2027-03-01',
+      initialUnit: { label: 'Primary' },
+    })
+    const plan = plans.find((p) => p.slug === detail.slug)!
+    plan.updatedAt = new Date('2020-01-01T00:00:00.000Z')
+    const unit = units.find((u) => u.label === 'Primary')!
+    unit.scopeKey = 'org:42:loc:9'
+
+    const after = await service.deleteUnit(42, detail.slug, detail.units[0]!.slug)
+
+    expect(after.units).toEqual([])
+    expect(unit.deactivatedAt).not.toBeNull()
+    expect(unit.scopeKey).toBeNull()
+    expect(new Date(after.updatedAt).getTime()).toBeGreaterThan(
+      new Date('2020-01-01T00:00:00.000Z').getTime(),
+    )
+  })
 })

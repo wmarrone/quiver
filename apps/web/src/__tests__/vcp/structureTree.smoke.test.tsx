@@ -1,6 +1,6 @@
 import { VcpPlanStructureTree } from '@/components/vcp/VcpPlanStructureTree'
 import type { VcpPlanDetailResponse, VcpPlanProjectResponse } from '@quiver/types'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -13,6 +13,16 @@ vi.mock('@/hooks/useLocations', () => ({
         orgId: 1,
         name: 'Main Clinic',
         slug: 'main',
+        ownerName: 'Hub Hearing',
+        ownerEhrSystem: null,
+        ownerEhrPracticeId: null,
+        ownerOrgSlug: 'hub',
+      },
+      {
+        id: 12,
+        orgId: 1,
+        name: 'West Clinic',
+        slug: 'west',
         ownerName: 'Hub Hearing',
         ownerEhrSystem: null,
         ownerEhrPracticeId: null,
@@ -416,6 +426,230 @@ describe('VcpPlanStructureTree smoke', () => {
       expect.objectContaining({
         model: expect.objectContaining({ activeScenarioId: 'stretch' }),
       }),
+    )
+  })
+
+  it('confirms before removing a group that has sites under it', async () => {
+    const user = userEvent.setup()
+    const onDeleteGroup = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={PLAN}
+          projection={PROJECTION}
+          onCreateGroup={vi.fn(async () => PLAN)}
+          onCreateUnit={vi.fn(async () => PLAN)}
+          onPatchUnit={vi.fn(async () => PLAN)}
+          onDeleteGroup={onDeleteGroup}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Remove group Practice North' }))
+    expect(onDeleteGroup).not.toHaveBeenCalled()
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).getByRole('heading', { name: 'Remove Practice North?' })).toBeInTheDocument()
+    expect(within(dialog).getByText(/the 1 site under it/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/stop contributing to totals/)).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(onDeleteGroup).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Remove group Practice North' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove group' }),
+    )
+    expect(onDeleteGroup).toHaveBeenCalledTimes(1)
+    expect(onDeleteGroup).toHaveBeenCalledWith('north')
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    })
+  })
+
+  it('keeps the remove dialog open and shows the error when delete fails', async () => {
+    const user = userEvent.setup()
+    const onDeleteGroup = vi.fn(async () => {
+      throw new Error('This plan is frozen.')
+    })
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={PLAN}
+          projection={PROJECTION}
+          onCreateGroup={vi.fn(async () => PLAN)}
+          onCreateUnit={vi.fn(async () => PLAN)}
+          onPatchUnit={vi.fn(async () => PLAN)}
+          onDeleteGroup={onDeleteGroup}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Remove group Practice North' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove group' }),
+    )
+
+    expect(onDeleteGroup).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('This plan is frozen.')
+    })
+    expect(screen.getByRole('alertdialog', { name: 'Remove Practice North?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove group' })).toBeEnabled()
+  })
+
+  it('removes an empty group without a confirmation dialog', async () => {
+    const user = userEvent.setup()
+    const onDeleteGroup = vi.fn()
+    const plan = {
+      ...PLAN,
+      groups: [
+        ...PLAN.groups,
+        {
+          slug: 'south',
+          name: 'South',
+          parentGroupSlug: null,
+          sortOrder: 1,
+          createdAt: PLAN.groups[0]!.createdAt,
+          updatedAt: PLAN.groups[0]!.updatedAt,
+        },
+      ],
+    }
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={plan}
+          projection={PROJECTION}
+          onCreateGroup={vi.fn(async () => plan)}
+          onCreateUnit={vi.fn(async () => plan)}
+          onPatchUnit={vi.fn(async () => plan)}
+          onDeleteGroup={onDeleteGroup}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Remove group South' }))
+    expect(onDeleteGroup).toHaveBeenCalledWith('south')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('names a from-actuals site after the location it binds', async () => {
+    const user = userEvent.setup()
+    const onCreateUnit = vi.fn(async () => PLAN)
+    const onRefreshFromActuals = vi.fn(async () => PLAN)
+    const plannerPlan: VcpPlanDetailResponse = { ...PLAN, kind: 'planner' }
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={plannerPlan}
+          projection={PROJECTION}
+          onCreateGroup={vi.fn(async () => PLAN)}
+          onCreateUnit={onCreateUnit}
+          onRefreshFromActuals={onRefreshFromActuals}
+          onPatchUnit={vi.fn(async () => PLAN)}
+          onDeleteGroup={vi.fn()}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    const north = screen.getByRole('row', { name: /Practice North/i })
+    await user.click(within(north).getByRole('button', { name: 'Add site' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('combobox', { name: 'Bind to' }))
+    await user.click(await screen.findByRole('option', { name: 'Location' }))
+    expect(within(dialog).queryByLabelText('Site label')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('combobox', { name: 'Location' }))
+    await user.click(await screen.findByRole('option', { name: 'Main Clinic' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    expect(onCreateUnit).toHaveBeenCalledWith({
+      label: 'Main Clinic',
+      groupSlug: 'north',
+      targetOrgId: 1,
+      locationId: 11,
+      operatingUnitId: null,
+    })
+    expect(onRefreshFromActuals).toHaveBeenCalledTimes(1)
+    expect(onRefreshFromActuals.mock.invocationCallOrder[0]).toBeGreaterThan(
+      onCreateUnit.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it('adds a practice group and a site for each location on a from-actuals plan', async () => {
+    const user = userEvent.setup()
+    const onCreateUnit = vi.fn(async () => PLAN)
+    const onRefreshFromActuals = vi.fn(async () => PLAN)
+    const plannerPlan: VcpPlanDetailResponse = { ...PLAN, kind: 'planner' }
+    const withPracticeGroup: VcpPlanDetailResponse = {
+      ...plannerPlan,
+      groups: [
+        ...plannerPlan.groups,
+        {
+          slug: 'hub',
+          name: 'Hub Hearing',
+          parentGroupSlug: 'north',
+          sortOrder: 1,
+          createdAt: plannerPlan.groups[0]!.createdAt,
+          updatedAt: plannerPlan.groups[0]!.updatedAt,
+        },
+      ],
+    }
+    const onCreateGroup = vi.fn(async () => withPracticeGroup)
+
+    render(
+      <MemoryRouter>
+        <VcpPlanStructureTree
+          plan={plannerPlan}
+          projection={PROJECTION}
+          onCreateGroup={onCreateGroup}
+          onCreateUnit={onCreateUnit}
+          onRefreshFromActuals={onRefreshFromActuals}
+          onPatchUnit={vi.fn(async () => PLAN)}
+          onDeleteGroup={vi.fn()}
+          onDeleteUnit={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    const north = screen.getByRole('row', { name: /Practice North/i })
+    await user.click(within(north).getByRole('button', { name: 'Add site' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('combobox', { name: 'Bind to' }))
+    await user.click(await screen.findByRole('option', { name: 'Practice' }))
+    expect(within(dialog).getByText('Hub Hearing')).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('Site label')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    expect(onCreateGroup).toHaveBeenCalledWith({
+      name: 'Hub Hearing',
+      parentGroupSlug: 'north',
+    })
+    expect(onCreateUnit).toHaveBeenCalledTimes(2)
+    expect(onCreateUnit).toHaveBeenNthCalledWith(1, {
+      label: 'Main Clinic',
+      groupSlug: 'hub',
+      targetOrgId: 1,
+      locationId: 11,
+      operatingUnitId: null,
+    })
+    expect(onCreateUnit).toHaveBeenNthCalledWith(2, {
+      label: 'West Clinic',
+      groupSlug: 'hub',
+      targetOrgId: 1,
+      locationId: 12,
+      operatingUnitId: null,
+    })
+    expect(onRefreshFromActuals).toHaveBeenCalledTimes(1)
+    expect(onRefreshFromActuals.mock.invocationCallOrder[0]).toBeGreaterThan(
+      onCreateUnit.mock.invocationCallOrder[1]!,
     )
   })
 })

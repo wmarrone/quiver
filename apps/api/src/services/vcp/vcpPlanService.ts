@@ -120,6 +120,29 @@ function emptyModel(): VcpPlanUnitModel {
   return { base: { ...DEFAULT_INPUTS } }
 }
 
+/** No clinic history yet. Refresh-from-actuals replaces this when the location is in the breakout. */
+function zeroClinicModel(): VcpPlanUnitModel {
+  return {
+    base: {
+      ...DEFAULT_INPUTS,
+      availNew: 0,
+      availableHours: 0,
+      usedHours: 0,
+      closeRate: 0,
+      atp: 0,
+      repurchaseRate: 0,
+      declineRate: 0,
+      activeDatabase: 0,
+      tpaEnabled: false,
+      tpaNew: 0,
+      tpaCloseRate: 0,
+      tpaFitFee: 0,
+      tpaAddlRevenue: 0,
+      tpaTimeHelped: 0,
+    },
+  }
+}
+
 function requireStartDate(value: string | null | undefined): string {
   if (value == null || value.length === 0) {
     throw new VcpPlanValidationError(
@@ -399,6 +422,32 @@ export function accumulateGroupSubtotals(
     finalAnnual: acc.finalAnnual,
     unitCount: acc.unitCount,
   }))
+}
+
+/** Active descendant group ids under `rootId`, not including `rootId`. */
+function descendantGroupIds(
+  rootId: number,
+  groups: ReadonlyArray<{ id: number; parentGroupId: number | null }>,
+): number[] {
+  const childrenByParent = new Map<number, number[]>()
+  for (const group of groups) {
+    if (group.parentGroupId == null) continue
+    const list = childrenByParent.get(group.parentGroupId) ?? []
+    list.push(group.id)
+    childrenByParent.set(group.parentGroupId, list)
+  }
+  const out: number[] = []
+  const stack = [...(childrenByParent.get(rootId) ?? [])]
+  const seen = new Set<number>()
+  while (stack.length > 0) {
+    const id = stack.pop()
+    if (id == null || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+    const children = childrenByParent.get(id)
+    if (children != null) stack.push(...children)
+  }
+  return out
 }
 
 export class VcpPlanService {
@@ -822,29 +871,28 @@ export class VcpPlanService {
     await this.assertWorkingWritable(plan, 'structure')
     const group = await this.requireGroup(plan.id, groupSlug)
     const now = new Date()
-    const parentId = group.parentGroupId
 
     await this.dataSource.transaction(async (em) => {
-      group.deactivatedAt = now
-      await em.save(group)
-      await em
-        .getRepository(VcpPlanGroup)
-        .createQueryBuilder()
-        .update()
-        .set({ parentGroupId: parentId })
-        .where('plan_id = :planId', { planId: plan.id })
-        .andWhere('parent_group_id = :groupId', { groupId: group.id })
-        .andWhere('deactivated_at IS NULL')
-        .execute()
-      await em
-        .getRepository(VcpPlanUnit)
-        .createQueryBuilder()
-        .update()
-        .set({ groupId: parentId })
-        .where('plan_id = :planId', { planId: plan.id })
-        .andWhere('group_id = :groupId', { groupId: group.id })
-        .andWhere('deactivated_at IS NULL')
-        .execute()
+      const groups = await em.getRepository(VcpPlanGroup).find({
+        where: { planId: plan.id, deactivatedAt: IsNull() },
+      })
+      const removeIds = new Set<number>([group.id, ...descendantGroupIds(group.id, groups)])
+      for (const row of groups) {
+        if (!removeIds.has(row.id)) continue
+        row.deactivatedAt = now
+        await em.save(row)
+      }
+      const units = await em.getRepository(VcpPlanUnit).find({
+        where: { planId: plan.id, deactivatedAt: IsNull() },
+      })
+      for (const unit of units) {
+        if (unit.groupId == null || !removeIds.has(unit.groupId)) continue
+        unit.deactivatedAt = now
+        unit.scopeKey = null
+        await em.save(unit)
+      }
+      plan.updatedAt = now
+      await em.save(plan)
     })
 
     return this.getDetail(ownerOrgId, plan.slug)
@@ -873,7 +921,10 @@ export class VcpPlanService {
       groupId = group.id
     }
 
-    const model = body.model ?? plan.defaultModel ?? emptyModel()
+    const model =
+      body.model ??
+      plan.defaultModel ??
+      (plan.kind === 'planner' ? zeroClinicModel() : emptyModel())
     assertCompletedMonthsFrozen(plan.status, null, model)
     assertMonthlyAllowed(model, {
       locationId: binding.locationId,
@@ -1003,9 +1054,14 @@ export class VcpPlanService {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
     await this.assertWorkingWritable(plan, 'structure')
     const unit = await this.requireUnit(plan.id, unitSlug)
-    unit.deactivatedAt = new Date()
-    unit.scopeKey = null
-    await this.dataSource.getRepository(VcpPlanUnit).save(unit)
+    const now = new Date()
+    await this.dataSource.transaction(async (em) => {
+      unit.deactivatedAt = now
+      unit.scopeKey = null
+      await em.save(unit)
+      plan.updatedAt = now
+      await em.save(plan)
+    })
     return this.getDetail(ownerOrgId, plan.slug)
   }
 
