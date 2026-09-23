@@ -7,8 +7,9 @@ import { VcpPlanGroup } from '../../../entities/VcpPlanGroup'
 import { VcpPlanRevision } from '../../../entities/VcpPlanRevision'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
 import { centsToDollars } from '../vcpPlanMoney'
-import { createVcpPlanService } from '../vcpPlanService'
+import { canonicalPlanStartDate, createVcpPlanService } from '../vcpPlanService'
 import type { ArchimedesInputs, VcpPlanUnitModel } from '@quiver/types'
+import { currentPlanMonth, startDateFromPlanMonth } from '@quiver/types'
 
 type PlanRow = VcpPlan
 type GroupRow = VcpPlanGroup
@@ -370,6 +371,20 @@ export function makeMemoryDataSource() {
     groups,
   }
 }
+
+describe('canonicalPlanStartDate', () => {
+  it('keeps a UTC midnight on its civil month and only uses Central time for a blank start', () => {
+    expect(canonicalPlanStartDate('2026-01-01')).toBe('2026-01-01')
+    expect(canonicalPlanStartDate('2026-01-01T00:00:00.000Z')).toBe('2026-01-01')
+    expect(canonicalPlanStartDate(new Date('2026-01-01T00:00:00.000Z'))).toBe('2026-01-01')
+    expect(canonicalPlanStartDate('2026-09-01T00:01:00.000Z')).toBe('2026-09-01')
+    expect(canonicalPlanStartDate(new Date('2026-09-01T00:01:00.000Z'))).toBe('2026-09-01')
+    expect(canonicalPlanStartDate('2025-12-31')).toBe('2026-01-01')
+    expect(canonicalPlanStartDate('2027-03-15')).toBe('2027-03-01')
+    expect(canonicalPlanStartDate(null, new Date('2026-09-01T00:01:00.000Z'))).toBe('2026-08-01')
+    expect(startDateFromPlanMonth(currentPlanMonth())).toMatch(/^\d{4}-\d{2}-01$/)
+  })
+})
 
 describe('VcpPlanService create/list', () => {
   it('creates a draft plan, seeds defaultModel from initialUnit, and lists it', async () => {
@@ -969,28 +984,138 @@ describe('VcpPlanService create/list', () => {
     expect(empty.leverRankingUnavailable).toBe(true)
   })
 
-  it('does not invent a start month when startDate is missing or not first-of-month', async () => {
+  it('assumes a start month instead of returning an empty projection', async () => {
     const { ds } = makeMemoryDataSource()
     const service = createVcpPlanService(ds)
     const detail = await service.create(42, {
       name: 'Legacy',
+      startDate: '2026-01-01',
+      projectionMonths: 12,
+      initialUnit: { label: 'Primary', model: makeModel(3000) },
+    })
+    const january = await service.project(42, detail.slug, 12)
+    expect(january.needsStartMonth).not.toBe(true)
+    expect(january.units).toHaveLength(1)
+    expect(january.units[0]?.sim.series[0]).toMatchObject({ year: 2026, monthOfYear: 1 })
+
+    const plan = await ds.getRepository(VcpPlan).findOne({
+      where: { slug: detail.slug, orgId: 42 },
+    })
+    plan!.startDate = null
+    await ds.getRepository(VcpPlan).save(plan!)
+    const beforeProject = plan!.updatedAt
+    const missing = await service.project(42, detail.slug, 12)
+    expect(plan!.startDate).toBeNull()
+    expect(plan!.updatedAt).toBe(beforeProject)
+    expect(missing.needsStartMonth).not.toBe(true)
+    expect(missing.units).toHaveLength(1)
+    const assumed = startDateFromPlanMonth(currentPlanMonth())
+    expect(missing.units[0]?.sim.series[0]).toMatchObject({
+      year: currentPlanMonth().year,
+      monthOfYear: currentPlanMonth().month,
+    })
+
+    const filled = await service.getDetail(42, detail.slug)
+    expect(filled.startDate).toBe(assumed)
+    const persistedAt = plan!.updatedAt
+    expect(persistedAt).not.toBe(beforeProject)
+    await service.getDetail(42, detail.slug)
+    expect(plan!.updatedAt).toBe(persistedAt)
+
+    plan!.startDate = '2027-03-15'
+    await ds.getRepository(VcpPlan).save(plan!)
+    const beforeInvalid = plan!.updatedAt
+    const invalid = await service.project(42, detail.slug, 12)
+    expect(plan!.startDate).toBe('2027-03-15')
+    expect(plan!.updatedAt).toBe(beforeInvalid)
+    expect(invalid.units[0]?.sim.series[0]).toMatchObject({ year: 2027, monthOfYear: 3 })
+    const corrected = await service.getDetail(42, detail.slug)
+    expect(corrected.startDate).toBe('2027-03-01')
+  })
+
+  it('does not rewrite a frozen plan start month on read', async () => {
+    const { ds } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const detail = await service.create(42, {
+      name: 'Frozen',
+      startDate: '2026-01-01',
+      projectionMonths: 12,
+      initialUnit: { label: 'Primary', model: makeModel(3000) },
+    })
+    await service.setStatus(42, detail.slug, 'approved')
+    await service.setStatus(42, detail.slug, 'active')
+    const plan = await ds.getRepository(VcpPlan).findOne({
+      where: { slug: detail.slug, orgId: 42 },
+    })
+    plan!.startDate = null
+    const endDate = plan!.endDate
+    await ds.getRepository(VcpPlan).save(plan!)
+    const stamp = plan!.updatedAt
+    await service.getDetail(42, detail.slug)
+    expect(plan!.startDate).toBeNull()
+    expect(plan!.endDate).toBe(endDate)
+    expect(plan!.updatedAt).toBe(stamp)
+    await service.getDetail(42, detail.slug)
+    expect(plan!.updatedAt).toBe(stamp)
+
+    plan!.startDate = '2027-03-15'
+    await ds.getRepository(VcpPlan).save(plan!)
+    const midMonthStamp = plan!.updatedAt
+    await service.getDetail(42, detail.slug)
+    expect(plan!.startDate).toBe('2027-03-15')
+    expect(plan!.updatedAt).toBe(midMonthStamp)
+  })
+
+  it('persists a hydrated January date as January and leaves a second read unchanged', async () => {
+    const { ds } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const detail = await service.create(42, {
+      name: 'January',
       startDate: '2027-03-01',
+      projectionMonths: 12,
       initialUnit: { label: 'Primary', model: makeModel(3000) },
     })
     const plan = await ds.getRepository(VcpPlan).findOne({
       where: { slug: detail.slug, orgId: 42 },
     })
-    plan!.startDate = null as unknown as string
+    plan!.startDate = new Date('2026-01-01T00:00:00.000Z') as unknown as string
     await ds.getRepository(VcpPlan).save(plan!)
-    const missing = await service.project(42, detail.slug, 12)
-    expect(missing.needsStartMonth).toBe(true)
-    expect(missing.units).toEqual([])
+    const filled = await service.getDetail(42, detail.slug)
+    expect(filled.startDate).toBe('2026-01-01')
+    expect(plan!.startDate).toBe('2026-01-01')
+    const stamp = plan!.updatedAt
+    const again = await service.getDetail(42, detail.slug)
+    expect(again.startDate).toBe('2026-01-01')
+    expect(plan!.startDate).toBe('2026-01-01')
+    expect(plan!.updatedAt).toBe(stamp)
 
+    plan!.startDate = '2025-12-31'
+    await ds.getRepository(VcpPlan).save(plan!)
+    const shifted = await service.getDetail(42, detail.slug)
+    expect(shifted.startDate).toBe('2026-01-01')
+    expect(plan!.startDate).toBe('2026-01-01')
+  })
+
+  it('still corrects a frozen plan start month when a draft revision is open', async () => {
+    const { ds } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const detail = await service.create(42, {
+      name: 'Amended',
+      startDate: '2026-01-01',
+      projectionMonths: 12,
+      initialUnit: { label: 'Primary', model: makeModel(3000) },
+    })
+    await service.setStatus(42, detail.slug, 'approved')
+    await service.setStatus(42, detail.slug, 'active')
+    await service.startDraftRevision(42, detail.slug)
+    const plan = await ds.getRepository(VcpPlan).findOne({
+      where: { slug: detail.slug, orgId: 42 },
+    })
     plan!.startDate = '2027-03-15'
     await ds.getRepository(VcpPlan).save(plan!)
-    const invalid = await service.project(42, detail.slug, 12)
-    expect(invalid.needsStartMonth).toBe(true)
-    expect(invalid.units).toEqual([])
+    const corrected = await service.getDetail(42, detail.slug)
+    expect(corrected.startDate).toBe('2027-03-01')
+    expect(plan!.startDate).toBe('2027-03-01')
   })
 
   it('stores freeze revenue in cents and omits patient-level keys', async () => {

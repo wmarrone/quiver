@@ -14,6 +14,7 @@ import {
   planMonthFromStartDate,
   planMonthsFromStart,
   currentPlanMonth,
+  startDateFromPlanMonth,
   scenarioThroughputSource,
   vcpPlanUnitCanAuthorMonthly,
   vcpPlanUnitScopeKey,
@@ -131,6 +132,58 @@ function requireStartDate(value: string | null | undefined): string {
     )
   }
   return value
+}
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T/
+const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/**
+ * A usable `YYYY-MM-01`. A stored first-of-month passes through. A `Date` or
+ * UTC ISO instant uses that instant's UTC calendar month, so a driver midnight
+ * of `2026-01-01T00:00:00.000Z` stays January. A last-of-month calendar string
+ * is the one-day-back local formatting of that midnight, so `2025-12-31`
+ * becomes `2026-01-01`. Any other calendar day keeps its month. Null and blank
+ * use the current Central month.
+ */
+export function canonicalPlanStartDate(value: unknown, asOf: Date = new Date()): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (planMonthFromStartDate(trimmed) != null) return trimmed
+    if (ISO_INSTANT.test(trimmed)) {
+      const instant = new Date(trimmed)
+      if (!Number.isNaN(instant.getTime())) return startFromUtcDate(instant)
+    }
+    const day = CALENDAR_DAY.exec(trimmed)
+    if (day != null) {
+      const year = Number(day[1])
+      const month = Number(day[2])
+      const date = Number(day[3])
+      if (month >= 1 && month <= 12 && date >= 1 && date <= 31) {
+        return startFromCalendarDay(year, month, date)
+      }
+    }
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return startFromUtcDate(value)
+  }
+  return startDateFromPlanMonth(currentPlanMonth(asOf))
+}
+
+function firstOfMonth(year: number, month: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`
+}
+
+function startFromUtcDate(value: Date): string {
+  return firstOfMonth(value.getUTCFullYear(), value.getUTCMonth() + 1)
+}
+
+function startFromCalendarDay(year: number, month: number, day: number): string {
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  if (day === last) {
+    const next = new Date(Date.UTC(year, month - 1, day + 1))
+    return firstOfMonth(next.getUTCFullYear(), next.getUTCMonth() + 1)
+  }
+  return firstOfMonth(year, month)
 }
 
 function modelHasMonthlySchedule(model: VcpPlanUnitModel): boolean {
@@ -416,7 +469,21 @@ export class VcpPlanService {
   }
 
   async getDetail(ownerOrgId: number, planSlug: string): Promise<VcpPlanDetailResponse> {
+    return this.loadDetail(ownerOrgId, planSlug, true)
+  }
+
+  private async loadDetail(
+    ownerOrgId: number,
+    planSlug: string,
+    persistStart: boolean,
+  ): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
+    if (persistStart) await this.ensureCanonicalStartDate(plan)
+    const startDate = canonicalPlanStartDate(plan.startDate)
+    const endDate =
+      plan.startDate === startDate && plan.endDate != null
+        ? plan.endDate
+        : derivePlanEndDate(startDate, plan.projectionMonths)
     const [groups, units] = await Promise.all([
       this.dataSource.getRepository(VcpPlanGroup).find({
         where: { planId: plan.id, deactivatedAt: IsNull() },
@@ -468,8 +535,8 @@ export class VcpPlanService {
       name: plan.name,
       status: plan.status,
       kind: plan.kind,
-      startDate: plan.startDate,
-      endDate: plan.endDate,
+      startDate,
+      endDate,
       projectionMonths: plan.projectionMonths,
       publishedRevisionNumber: plan.publishedRevisionNumber ?? null,
       draftRevisionNumber: await this.draftRevisionNumber(plan.id),
@@ -948,20 +1015,11 @@ export class VcpPlanService {
     monthsOverride?: 12 | 24 | 36 | 60,
     opts?: { stitch?: 'auto' | 'force' | 'off' },
   ): Promise<VcpPlanProjectResponse> {
-    const detail = await this.getDetail(ownerOrgId, planSlug)
+    const detail = await this.loadDetail(ownerOrgId, planSlug, false)
     const months = clampViewMonths(detail.projectionMonths, monthsOverride)
-    const start = detail.startDate != null ? planMonthFromStartDate(detail.startDate) : null
+    const start = planMonthFromStartDate(detail.startDate ?? '')
     if (start == null) {
-      return rollupAssembledProject({
-        projectionMonths: months,
-        tornadoPct: 10,
-        publishedRevisionNumber: detail.publishedRevisionNumber,
-        draftRevisionNumber: detail.draftRevisionNumber,
-        needsStartMonth: true,
-        units: [],
-        groups: detail.groups,
-        planTopLevers: [],
-      })
+      throw new VcpPlanValidationError('startDate must be the first day of a calendar month')
     }
     const tornadoPct = resolvePlanTornadoPct(detail.units.map((u) => u.model.tornadoPct))
     const calendarMonths = planMonthsFromStart(start, months)
@@ -1120,6 +1178,18 @@ export class VcpPlanService {
       groups: detail.groups,
       planTopLevers: rollupPlanTopLevers(units),
     })
+  }
+
+  private async ensureCanonicalStartDate(plan: VcpPlan): Promise<void> {
+    const startDate = canonicalPlanStartDate(plan.startDate)
+    if (plan.startDate === startDate) return
+    if (plan.status === 'active' || plan.status === 'closed') {
+      const draft = await this.draftRevisionNumber(plan.id)
+      if (draft == null) return
+    }
+    plan.startDate = startDate
+    plan.endDate = derivePlanEndDate(startDate, plan.projectionMonths)
+    await this.dataSource.getRepository(VcpPlan).save(plan)
   }
 
   private async requirePlan(ownerOrgId: number, planSlug: string): Promise<VcpPlan> {

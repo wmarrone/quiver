@@ -42,6 +42,7 @@ import {
   TableHeader,
 } from '@quiver/core-ui/components/ui/table'
 import {
+  BlankBreakoutCells,
   BreakoutMetricsCells,
   BreakoutNameLabel,
   BreakoutTableHeader,
@@ -161,6 +162,8 @@ type EditBindDialogState = {
 export type VcpPlanStructureTreeProps = {
   plan: VcpPlanDetailResponse
   projection?: VcpPlanProjectResponse | null
+  /** Blank metric cells so a partial or in-flight series cannot paint em dashes. */
+  hideMetrics?: boolean
   departedUnitSlugs?: ReadonlySet<string>
   onCreateGroup: (body: CreateVcpPlanGroupRequest) => Promise<unknown>
   onCreateUnit: (body: CreateVcpPlanUnitRequest) => Promise<unknown>
@@ -176,6 +179,7 @@ export type VcpPlanStructureTreeProps = {
 export function VcpPlanStructureTree({
   plan,
   projection = null,
+  hideMetrics = false,
   departedUnitSlugs,
   onCreateGroup,
   onCreateUnit,
@@ -472,6 +476,9 @@ export function VcpPlanStructureTree({
             label={<BreakoutNameLabel name={plan.name} subtitle="Plan" />}
             icon={rootOpen ? <FolderOpen /> : <Folder />}
             cells={
+              hideMetrics ? (
+                <BlankBreakoutCells showDeltaColumns />
+              ) : (
               <BreakoutMetricsCells
                 showDeltaColumns
                 metrics={
@@ -496,6 +503,7 @@ export function VcpPlanStructureTree({
                     : null
                 }
               />
+              )
             }
           >
             <TreeItemActions>
@@ -511,6 +519,7 @@ export function VcpPlanStructureTree({
                 key={u.slug}
                 planSlug={plan.slug}
                 unit={u}
+                hideMetrics={hideMetrics}
                 projection={unitProjBySlug.get(u.slug) ?? null}
                 departed={departedUnitSlugs?.has(u.slug) === true}
                 onPatchUnit={onPatchUnit}
@@ -534,6 +543,7 @@ export function VcpPlanStructureTree({
                 groupRollupBySlug={groupRollupBySlug}
                 groupDriverBySlug={groupDriverBySlug}
                 unitProjBySlug={unitProjBySlug}
+                hideMetrics={hideMetrics}
                 departedUnitSlugs={departedUnitSlugs}
                 onDeleteGroup={onDeleteGroup}
                 onDeleteUnit={onDeleteUnit}
@@ -925,6 +935,7 @@ function GroupTreeItem({
   groupRollupBySlug,
   groupDriverBySlug,
   unitProjBySlug,
+  hideMetrics,
   departedUnitSlugs,
   onDeleteGroup,
   onDeleteUnit,
@@ -943,6 +954,7 @@ function GroupTreeItem({
   groupRollupBySlug: Map<string, GroupBreakoutRollup>
   groupDriverBySlug: Map<string, BreakoutDriverMetrics>
   unitProjBySlug: Map<string, VcpPlanUnitProjection>
+  hideMetrics: boolean
   departedUnitSlugs?: ReadonlySet<string>
   onDeleteGroup: (groupSlug: string) => void
   onDeleteUnit: (unitSlug: string) => void
@@ -964,6 +976,9 @@ function GroupTreeItem({
       label={<BreakoutNameLabel name={node.name} subtitle="Group" />}
       icon={open ? <FolderOpen /> : <Folder />}
       cells={
+        hideMetrics ? (
+          <BlankBreakoutCells showDeltaColumns />
+        ) : (
         <BreakoutMetricsCells
           showDeltaColumns
           metrics={
@@ -984,6 +999,7 @@ function GroupTreeItem({
               : null
           }
         />
+        )
       }
     >
       <TreeItemActions>
@@ -1006,6 +1022,7 @@ function GroupTreeItem({
           key={u.slug}
           planSlug={planSlug}
           unit={u}
+          hideMetrics={hideMetrics}
           projection={unitProjBySlug.get(u.slug) ?? null}
           departed={departedUnitSlugs?.has(u.slug) === true}
           onPatchUnit={onPatchUnit}
@@ -1026,6 +1043,7 @@ function GroupTreeItem({
           groupRollupBySlug={groupRollupBySlug}
           groupDriverBySlug={groupDriverBySlug}
           unitProjBySlug={unitProjBySlug}
+          hideMetrics={hideMetrics}
           departedUnitSlugs={departedUnitSlugs}
           onDeleteGroup={onDeleteGroup}
           onDeleteUnit={onDeleteUnit}
@@ -1044,6 +1062,7 @@ function GroupTreeItem({
 function UnitTreeItem({
   planSlug,
   unit,
+  hideMetrics,
   projection,
   departed,
   onPatchUnit,
@@ -1054,6 +1073,7 @@ function UnitTreeItem({
 }: {
   planSlug: string
   unit: VcpPlanUnitResponse
+  hideMetrics: boolean
   projection: VcpPlanUnitProjection | null
   departed?: boolean
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
@@ -1092,6 +1112,9 @@ function UnitTreeItem({
         />
       }
       cells={
+        hideMetrics ? (
+          <BlankBreakoutCells showDeltaColumns />
+        ) : (
         <BreakoutMetricsCells
           showDeltaColumns
           emphasize
@@ -1116,6 +1139,7 @@ function UnitTreeItem({
               : null
           }
         />
+        )
       }
     >
       <TreeItemActions>

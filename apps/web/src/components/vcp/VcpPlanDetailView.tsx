@@ -26,11 +26,16 @@ import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import { sliceProjectView } from '@/lib/vcp/sliceProjectView'
 import {
+  addPlanMonths,
   currentPlanMonth,
+  formatPlanMonthLabel,
   monthKey,
+  parseMonthKey,
+  planMonthFromStartDate,
   startDateFromPlanMonth,
   VCP_PLAN_STATUS_TRANSITIONS,
   type VcpActualsHorizon,
+  type VcpPlanProjectResponse,
   type VcpPlanStatus,
 } from '@quiver/types'
 import { Pencil, RefreshCw } from 'lucide-react'
@@ -46,8 +51,87 @@ import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 const PLAN_HORIZONS = [12, 24, 36, 60] as const
 type PlanHorizon = (typeof PLAN_HORIZONS)[number]
 
+function monthKeyFromStartDate(startDate: string | null | undefined): string | null {
+  if (startDate == null) return null
+  const month = planMonthFromStartDate(startDate)
+  return month == null ? null : monthKey(month)
+}
+
+function planEndLabel(
+  startDate: string | null | undefined,
+  projectionMonths: 12 | 24 | 36 | 60,
+): string | null {
+  const start = startDate == null ? null : planMonthFromStartDate(startDate)
+  if (start == null) return null
+  return formatPlanMonthLabel(addPlanMonths(start, projectionMonths - 1))
+}
+
+function PlanStartMonthField({
+  value,
+  pending,
+  editable,
+  endLabel,
+  onChange,
+}: {
+  value: string
+  pending: boolean
+  editable: boolean
+  endLabel: string | null
+  onChange: (next: string) => void
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap items-end gap-2">
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="plan-start-month">Start month</Label>
+        <Input
+          id="plan-start-month"
+          type="month"
+          className="w-40"
+          value={value}
+          disabled={!editable || pending}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </div>
+      {endLabel != null ? (
+        <p className="text-muted-foreground pb-2 text-xs">through {endLabel}</p>
+      ) : null}
+    </div>
+  )
+}
+
 function nextStatuses(status: VcpPlanStatus): VcpPlanStatus[] {
   return [...VCP_PLAN_STATUS_TRANSITIONS[status]]
+}
+
+function projectionCoversSites(
+  units: readonly { slug: string }[],
+  projection: VcpPlanProjectResponse | null,
+): boolean {
+  if (units.length === 0) return true
+  if (projection == null) return false
+  const covered = new Set(projection.units.map((unit) => unit.unitSlug))
+  return units.every((unit) => covered.has(unit.slug))
+}
+
+function ProjectionPending() {
+  return (
+    <div className="flex items-center gap-2 py-2">
+      <Spinner className="size-4" />
+      <span className="text-muted-foreground text-sm">Running projection…</span>
+    </div>
+  )
+}
+
+function ProjectionMissing() {
+  return (
+    <Alert>
+      <AlertTitle>Plan could not be calculated</AlertTitle>
+      <AlertDescription>
+        The sites are saved, but this view has no series for them. That is a failed calculation, not
+        a result of zero.
+      </AlertDescription>
+    </Alert>
+  )
 }
 
 function mutationErrorText(err: unknown): string {
@@ -95,7 +179,13 @@ export function VcpPlanDetailView() {
     planKey,
     isFrozenStatus ? (plan?.publishedRevisionNumber ?? null) : null,
   )
-  const [startMonthDraft, setStartMonthDraft] = useState(() => monthKey(currentPlanMonth()))
+  const [startMonthDraft, setStartMonthDraft] = useState(() =>
+    monthKeyFromStartDate(plan?.startDate) ?? monthKey(currentPlanMonth()),
+  )
+  useEffect(() => {
+    const stored = monthKeyFromStartDate(plan?.startDate)
+    if (stored != null) setStartMonthDraft(stored)
+  }, [plan?.startDate])
 
   if (detailQuery.isLoading) {
     return (
@@ -157,6 +247,9 @@ export function VcpPlanDetailView() {
   })()
   const scorecardFetching = scorecardQuery.isFetching
   const projection = scorecardProjection
+  const breakoutQuery = hasDraft ? projectQuery : scorecardQuery
+  const scorecardHasSeries = projectionCoversSites(plan.units, projection)
+  const breakoutHasSeries = projectionCoversSites(plan.units, breakoutProjection)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5">
@@ -188,6 +281,20 @@ export function VcpPlanDetailView() {
               ? ` · ${plan.groups.length} group${plan.groups.length === 1 ? '' : 's'}`
               : null}
           </p>
+          <PlanStartMonthField
+            value={startMonthDraft}
+            pending={mutations.patchPlan.isPending}
+            editable={!isFrozenStatus || hasDraft}
+            endLabel={planEndLabel(plan.startDate, plan.projectionMonths)}
+            onChange={(next) => {
+              setStartMonthDraft(next)
+              const parsed = parseMonthKey(next)
+              if (parsed == null) return
+              const startDate = startDateFromPlanMonth(parsed)
+              if (startDate === plan.startDate) return
+              void mutations.patchPlan.mutateAsync({ startDate })
+            }}
+          />
         </div>
         <div className="flex flex-wrap gap-2">
           {showRefresh ? (
@@ -389,37 +496,8 @@ export function VcpPlanDetailView() {
         <Alert>
           <AlertTitle>Start month required</AlertTitle>
           <AlertDescription>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <p className="flex-1">
-                This plan has no valid start month, so the projection cannot be anchored. Set the
-                first calendar month to continue.
-              </p>
-              <div className="flex items-end gap-2">
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="plan-start-month">Start month</Label>
-                  <Input
-                    id="plan-start-month"
-                    type="month"
-                    value={startMonthDraft}
-                    onChange={(e) => setStartMonthDraft(e.target.value)}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={mutations.patchPlan.isPending || startMonthDraft.length === 0}
-                  onClick={() => {
-                    const [y, m] = startMonthDraft.split('-').map(Number)
-                    if (y == null || m == null || !Number.isFinite(y) || m < 1 || m > 12) return
-                    void mutations.patchPlan.mutateAsync({
-                      startDate: startDateFromPlanMonth({ year: y, month: m }),
-                    })
-                  }}
-                >
-                  Save start month
-                </Button>
-              </div>
-            </div>
+            This plan has no valid start month, so the projection cannot be anchored. Set the start
+            month above to continue.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -433,7 +511,8 @@ export function VcpPlanDetailView() {
       mutations.startRevision.isError ||
       mutations.publishRevision.isError ||
       mutations.discardDraftRevision.isError ||
-      scorecardQuery.isError ? (
+      scorecardQuery.isError ||
+      breakoutQuery.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Action failed</AlertTitle>
           <AlertDescription>
@@ -447,7 +526,8 @@ export function VcpPlanDetailView() {
                 mutations.startRevision.error ??
                 mutations.publishRevision.error ??
                 mutations.discardDraftRevision.error ??
-                scorecardQuery.error,
+                scorecardQuery.error ??
+                breakoutQuery.error,
             )}
           </AlertDescription>
         </Alert>
@@ -482,11 +562,10 @@ export function VcpPlanDetailView() {
             <p className="text-muted-foreground text-sm">
               Add sites in Breakout to see plan and group projections.
             </p>
-          ) : projection == null && scorecardQuery.isLoading ? (
-            <div className="flex items-center gap-2 py-2">
-              <Spinner className="size-4" />
-              <span className="text-muted-foreground text-sm">Running projection…</span>
-            </div>
+          ) : !scorecardHasSeries && scorecardQuery.isFetching ? (
+            <ProjectionPending />
+          ) : !scorecardHasSeries ? (
+            <ProjectionMissing />
           ) : projection != null ? (
             <VcpPlanProjectionDashboard
               plan={plan}
@@ -510,10 +589,16 @@ export function VcpPlanDetailView() {
             </p>
           ) : null}
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-3">
+          {plan.units.length > 0 && !breakoutHasSeries && breakoutQuery.isFetching ? (
+            <ProjectionPending />
+          ) : plan.units.length > 0 && !breakoutHasSeries ? (
+            <ProjectionMissing />
+          ) : null}
           <VcpPlanStructureTree
             plan={plan}
-            projection={breakoutProjection}
+            projection={breakoutHasSeries ? breakoutProjection : null}
+            hideMetrics={!breakoutHasSeries}
             departedUnitSlugs={departedUnitSlugs}
             onCreateGroup={(body) => mutations.createGroup.mutateAsync(body)}
             onCreateUnit={(body) => mutations.createUnit.mutateAsync(body)}

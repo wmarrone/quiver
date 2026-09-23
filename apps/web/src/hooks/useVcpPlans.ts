@@ -12,7 +12,7 @@ import type {
   SetVcpPlanStatusRequest,
   VcpPlanStatus,
 } from '@quiver/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export function vcpPlansQueryKey(xOrgContext: string | undefined, status?: VcpPlanStatus) {
   return ['vcp', 'plans', xOrgContext, status ?? null] as const
@@ -77,6 +77,7 @@ export function useVcpPlanProjectQuery(
     queryFn: () =>
       client.vcp.projectPlan(slug!, months != null ? { months } : undefined, xOrgContext),
     enabled: (opts?.enabled ?? true) && slug != null && slug.length > 0 && unitCount > 0,
+    placeholderData: keepPreviousData,
   })
 }
 
