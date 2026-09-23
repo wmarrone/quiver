@@ -12,11 +12,28 @@ import type {
   CandidateVisit,
 } from './candidateGraph.js'
 
-export const MARKETING_CANDIDATE_SCAN_CAP = 2500
+/** Page size for org scans. Pages are discarded after matching. */
+export const MARKETING_CANDIDATE_PAGE_SIZE = 500
+
+/**
+ * Hard stop so a preview or run cannot quietly evaluate a prefix of the org.
+ * Above this, the call fails and a run writes no hits.
+ */
+export const MARKETING_CANDIDATE_SCAN_CEILING = 50_000
+
+export class MarketingScanCeilingError extends Error {
+  readonly code = 'scan_ceiling'
+  constructor(
+    readonly patientCount: number,
+    readonly ceiling: number,
+  ) {
+    super('Marketing support list scan exceeded the patient ceiling')
+    this.name = 'MarketingScanCeilingError'
+  }
+}
 
 export type LoadCandidateGraphsResult = {
   graphs: CandidateGraph[]
-  partial: boolean
 }
 
 function displayName(p: CdrPatient): string {
@@ -32,23 +49,29 @@ function providerName(
   return n.length > 0 ? n : null
 }
 
-export async function loadCandidateGraphs(
+async function liveMemberPatientIds(
   dataSource: DataSource,
   orgId: number,
   listId: number | null,
-): Promise<LoadCandidateGraphsResult> {
-  const patients = await dataSource.getRepository(CdrPatient).find({
-    where: { orgId, deactivatedAt: IsNull() },
-    take: MARKETING_CANDIDATE_SCAN_CAP + 1,
-    order: { id: 'ASC' },
+): Promise<Set<number>> {
+  const ids = new Set<number>()
+  if (listId == null) return ids
+  const members = await dataSource.getRepository(MarketingSupportListMembership).find({
+    where: { orgId, listId, deactivatedAt: IsNull() },
+    select: { patientId: true },
   })
-  const partial = patients.length > MARKETING_CANDIDATE_SCAN_CAP
-  const slice = patients.slice(0, MARKETING_CANDIDATE_SCAN_CAP)
-  if (slice.length === 0) {
-    return { graphs: [], partial }
-  }
+  for (const m of members) ids.add(m.patientId)
+  return ids
+}
 
-  const patientIds = slice.map((p) => p.id)
+async function graphsForPatients(
+  dataSource: DataSource,
+  orgId: number,
+  patients: CdrPatient[],
+  memberIds: Set<number>,
+): Promise<CandidateGraph[]> {
+  if (patients.length === 0) return []
+  const patientIds = patients.map((p) => p.id)
   const visits = await dataSource.getRepository(CdrVisit).find({
     where: { orgId, patientId: In(patientIds), deactivatedAt: IsNull() },
     relations: { appointmentType: true, location: true, providerEhrUser: true },
@@ -68,15 +91,6 @@ export async function loadCandidateGraphs(
           where: { orgId, id: In(lineIds) },
         })
   const lineById = new Map(lines.map((l) => [String(l.id), l]))
-
-  const liveMemberPatientIds = new Set<number>()
-  if (listId != null) {
-    const members = await dataSource.getRepository(MarketingSupportListMembership).find({
-      where: { orgId, listId, deactivatedAt: IsNull() },
-      select: { patientId: true },
-    })
-    for (const m of members) liveMemberPatientIds.add(m.patientId)
-  }
 
   const visitsByPatient = new Map<number, CandidateVisit[]>()
   for (const v of visits) {
@@ -117,7 +131,7 @@ export async function loadCandidateGraphs(
     devicesByPatient.set(d.patientId, list)
   }
 
-  const graphs: CandidateGraph[] = slice.map((p) => {
+  return patients.map((p) => {
     const candidate: CandidatePatient = {
       id: p.id,
       slug: p.slug,
@@ -139,9 +153,67 @@ export async function loadCandidateGraphs(
       patient: candidate,
       visits: visitsByPatient.get(p.id) ?? [],
       devices: devicesByPatient.get(p.id) ?? [],
-      liveMembershipOnThisList: liveMemberPatientIds.has(p.id),
+      liveMembershipOnThisList: memberIds.has(p.id),
     }
   })
+}
 
-  return { graphs, partial }
+/**
+ * Walk live patients in id order. Each page is handed to `visit` and not retained.
+ * Throws before the first page when the org is over the ceiling.
+ */
+export async function forEachCandidatePage(
+  dataSource: DataSource,
+  orgId: number,
+  listId: number | null,
+  visit: (graphs: CandidateGraph[]) => Promise<void>,
+): Promise<void> {
+  const patients = dataSource.getRepository(CdrPatient)
+  const total = await patients.count({ where: { orgId, deactivatedAt: IsNull() } })
+  if (total > MARKETING_CANDIDATE_SCAN_CEILING) {
+    throw new MarketingScanCeilingError(total, MARKETING_CANDIDATE_SCAN_CEILING)
+  }
+  const memberIds = await liveMemberPatientIds(dataSource, orgId, listId)
+  for (let skip = 0; skip < total; skip += MARKETING_CANDIDATE_PAGE_SIZE) {
+    const page = await patients.find({
+      where: { orgId, deactivatedAt: IsNull() },
+      order: { id: 'ASC' },
+      skip,
+      take: MARKETING_CANDIDATE_PAGE_SIZE,
+    })
+    const graphs = await graphsForPatients(dataSource, orgId, page, memberIds)
+    await visit(graphs)
+  }
+}
+
+export async function loadCandidateGraphs(
+  dataSource: DataSource,
+  orgId: number,
+  listId: number | null,
+): Promise<LoadCandidateGraphsResult> {
+  const graphs: CandidateGraph[] = []
+  await forEachCandidatePage(dataSource, orgId, listId, async (page) => {
+    graphs.push(...page)
+  })
+  return { graphs }
+}
+
+/** Load graphs for a known patient id set (CSV / OTP snapshot). Does not scan the org. */
+export async function loadCandidateGraphsForPatientIds(
+  dataSource: DataSource,
+  orgId: number,
+  listId: number | null,
+  patientIds: number[],
+): Promise<CandidateGraph[]> {
+  if (patientIds.length === 0) return []
+  const memberIds = await liveMemberPatientIds(dataSource, orgId, listId)
+  const graphs: CandidateGraph[] = []
+  for (let i = 0; i < patientIds.length; i += MARKETING_CANDIDATE_PAGE_SIZE) {
+    const slice = patientIds.slice(i, i + MARKETING_CANDIDATE_PAGE_SIZE)
+    const patients = await dataSource.getRepository(CdrPatient).find({
+      where: { orgId, id: In(slice), deactivatedAt: IsNull() },
+    })
+    graphs.push(...(await graphsForPatients(dataSource, orgId, patients, memberIds)))
+  }
+  return graphs
 }

@@ -13,8 +13,6 @@ import {
   type MatchTrigger,
 } from './candidateGraph.js'
 
-type Predicate = MarketingSupportListCriteria['all'][number]
-
 export type EvaluateMatchOptions = {
   streamDedupe: boolean
 }
@@ -36,7 +34,7 @@ function addDays(d: Date, days: number): Date {
   return new Date(startOfUtcDay(d).getTime() + days * MS_PER_DAY)
 }
 
-/** D7 interim: delay is civil UTC days (event date + N <= evaluation date). */
+/** Delay is civil UTC days (event date + N <= evaluation date). */
 function delayElapsed(eventAt: Date, delayDays: number, evaluationAt: Date): boolean {
   return addDays(eventAt, delayDays) <= startOfUtcDay(evaluationAt)
 }
@@ -81,22 +79,13 @@ function liveHaidDevices(graph: CandidateGraph): CandidateDevice[] {
   )
 }
 
-/** D2 interim: not-returned = live HAID (deactivated_at null) and no returned line. */
+/** Interim: not-returned = live HAID and no returned line. Not tied to the visit. */
 function notReturnedDevices(graph: CandidateGraph): CandidateDevice[] {
   return liveHaidDevices(graph).filter((d) => d.lineReturnedAt == null)
 }
 
 function deviceEventAt(device: CandidateDevice): Date | null {
   return asDate(device.observedAt) ?? asDate(device.lineDeliveredAt)
-}
-
-function preferTrigger(
-  a: MatchTrigger | undefined,
-  b: MatchTrigger | undefined,
-): MatchTrigger | undefined {
-  if (a?.arm === 'visit') return a
-  if (b?.arm === 'visit') return b
-  return a ?? b
 }
 
 function latestVisitTrigger(visits: CandidateVisit[]): MatchTrigger | undefined {
@@ -144,90 +133,77 @@ function assertEventImplemented(event: string): void {
   }
 }
 
-type PredicateEval = { ok: boolean; trigger?: MatchTrigger }
+function isVisitDelayEvent(event: string): boolean {
+  return event === 'fitting_completed' || event === 'appointment_completed'
+}
 
-function evaluatePredicate(
-  graph: CandidateGraph,
-  predicate: Predicate,
+function visitMatchesDelay(
+  visit: CandidateVisit,
+  event: 'fitting_completed' | 'appointment_completed',
+  delayDays: number,
   evaluationAt: Date,
-): PredicateEval {
-  switch (predicate.type) {
-    case 'event_delay': {
-      assertEventImplemented(predicate.event)
-      switch (predicate.event) {
-        case 'fitting_completed': {
-          const hits = liveVisits(graph).filter((v) => {
-            if (!isCompleted(v) || !isFittingVisit(v)) return false
-            const e = visitEventAt(v)
-            return e != null && delayElapsed(e, predicate.delayDays, evaluationAt)
-          })
-          return { ok: hits.length > 0, trigger: latestVisitTrigger(hits) }
-        }
-        case 'appointment_completed': {
-          const hits = liveVisits(graph).filter((v) => {
-            if (!isCompleted(v)) return false
-            const e = visitEventAt(v)
-            return e != null && delayElapsed(e, predicate.delayDays, evaluationAt)
-          })
-          return { ok: hits.length > 0, trigger: latestVisitTrigger(hits) }
-        }
-        case 'ha_fit': {
-          const hits = liveHaidDevices(graph).filter((d) => {
-            const e = deviceEventAt(d)
-            return e != null && delayElapsed(e, predicate.delayDays, evaluationAt)
-          })
-          return { ok: hits.length > 0, trigger: latestDeviceTrigger(hits) }
-        }
-        case 'haf_completed': {
-          throw new CriteriaNotImplementedError('haf_completed')
-        }
-        default: {
-          const _never: never = predicate.event
-          throw new Error(`Unexpected event: ${String(_never)}`)
-        }
-      }
-    }
-    case 'appointment_status': {
-      const hits = liveVisits(graph).filter((v) => v.status === predicate.status)
-      return { ok: hits.length > 0, trigger: latestVisitTrigger(hits) }
-    }
-    case 'appointment_types': {
-      const hits = visitsMatchingTypes(liveVisits(graph), predicate.mode, predicate.quiverKeys)
-      return {
-        ok: predicate.mode === 'all' ? true : hits.length > 0,
-        trigger: latestVisitTrigger(hits),
-      }
-    }
-    case 'age_min': {
+): boolean {
+  if (event === 'fitting_completed') {
+    if (!isCompleted(visit) || !isFittingVisit(visit)) return false
+  } else if (!isCompleted(visit)) {
+    return false
+  }
+  const at = visitEventAt(visit)
+  return at != null && delayElapsed(at, delayDays, evaluationAt)
+}
+
+function patientLevelOk(
+  graph: CandidateGraph,
+  criteria: MarketingSupportListCriteria,
+  evaluationAt: Date,
+): boolean {
+  for (const predicate of criteria.all) {
+    if (predicate.type === 'age_min') {
       const age = ageYearsAt(graph.patient.dateOfBirth, evaluationAt)
-      return { ok: age != null && age >= predicate.years }
-    }
-    case 'has_hearing_aid_fit': {
-      const hits = liveHaidDevices(graph)
-      return { ok: hits.length > 0, trigger: latestDeviceTrigger(hits) }
-    }
-    case 'not_returned': {
-      const hits = notReturnedDevices(graph)
-      return { ok: hits.length > 0, trigger: latestDeviceTrigger(hits) }
-    }
-    case 'no_future_appointment_within': {
+      if (age == null || age < predicate.years) return false
+    } else if (predicate.type === 'not_returned') {
+      if (notReturnedDevices(graph).length === 0) return false
+    } else if (predicate.type === 'no_future_appointment_within') {
       const windowEnd = addMonths(evaluationAt, predicate.months)
       const future = liveVisits(graph).some((v) => {
         if (v.status === 'canceled') return false
         const scheduled = asDate(v.scheduledAt)
         return scheduled != null && scheduled > evaluationAt && scheduled < windowEnd
       })
-      return { ok: !future }
-    }
-    default: {
-      const _never: never = predicate
-      throw new Error(`Unexpected predicate: ${String(_never)}`)
+      if (future) return false
+    } else if (predicate.type === 'has_hearing_aid_fit') {
+      if (liveHaidDevices(graph).length === 0) return false
     }
   }
+  return true
+}
+
+function deviceArmOk(
+  graph: CandidateGraph,
+  criteria: MarketingSupportListCriteria,
+  evaluationAt: Date,
+): { ok: boolean; trigger?: MatchTrigger } {
+  let devices = liveHaidDevices(graph)
+  let sawDeviceRule = false
+  for (const predicate of criteria.all) {
+    if (predicate.type === 'event_delay' && predicate.event === 'ha_fit') {
+      sawDeviceRule = true
+      devices = devices.filter((d) => {
+        const at = deviceEventAt(d)
+        return at != null && delayElapsed(at, predicate.delayDays, evaluationAt)
+      })
+    }
+  }
+  const wantsFit = criteria.all.some((p) => p.type === 'has_hearing_aid_fit')
+  if (!sawDeviceRule && !wantsFit) return { ok: true }
+  if (devices.length === 0) return { ok: false }
+  return { ok: true, trigger: latestDeviceTrigger(devices) }
 }
 
 /**
- * Pure matcher. No TypeORM, no wall clock. Preview and run both call this (invariant 16).
+ * Pure matcher. Delay, status, and appointment type constrain one visit.
+ * Age, not-returned, and no-future-visit are patient-level. A device rule
+ * does not replace a visit trigger.
  */
 export function evaluateMatch(
   graph: CandidateGraph,
@@ -242,41 +218,60 @@ export function evaluateMatch(
     return { matched: false }
   }
 
-  let trigger: MatchTrigger | undefined
   for (const predicate of criteria.all) {
-    const result = evaluatePredicate(graph, predicate, evaluationAt)
-    if (!result.ok) return { matched: false }
-    trigger = preferTrigger(trigger, result.trigger)
+    if (predicate.type === 'event_delay') assertEventImplemented(predicate.event)
   }
 
-  if (criteria.fitSignalAny != null && criteria.fitSignalAny.length > 0) {
-    let anyOk = false
-    let fitTrigger: MatchTrigger | undefined
-    for (const signal of criteria.fitSignalAny) {
-      const result = evaluatePredicate(graph, signal, evaluationAt)
-      if (result.ok) {
-        anyOk = true
-        fitTrigger = preferTrigger(fitTrigger, result.trigger)
-      }
-    }
-    if (!anyOk) return { matched: false }
-    trigger = preferTrigger(fitTrigger, trigger)
-  }
-
-  if (trigger == null) {
+  if (!patientLevelOk(graph, criteria, evaluationAt)) {
     return { matched: false }
   }
-  return { matched: true, trigger }
+
+  const visitScoped = criteria.all.filter(
+    (p) =>
+      p.type === 'appointment_status' ||
+      p.type === 'appointment_types' ||
+      (p.type === 'event_delay' && isVisitDelayEvent(p.event)),
+  )
+
+  let visitTrigger: MatchTrigger | undefined
+  if (visitScoped.length > 0) {
+    let candidates = liveVisits(graph)
+    for (const predicate of visitScoped) {
+      if (predicate.type === 'event_delay' && isVisitDelayEvent(predicate.event)) {
+        const event = predicate.event
+        if (event === 'fitting_completed' || event === 'appointment_completed') {
+          candidates = candidates.filter((v) =>
+            visitMatchesDelay(v, event, predicate.delayDays, evaluationAt),
+          )
+        }
+      } else if (predicate.type === 'appointment_status') {
+        candidates = candidates.filter((v) => v.status === predicate.status)
+      } else if (predicate.type === 'appointment_types') {
+        candidates = visitsMatchingTypes(candidates, predicate.mode, predicate.quiverKeys)
+      }
+    }
+    if (candidates.length === 0) return { matched: false }
+    visitTrigger = latestVisitTrigger(candidates)
+  }
+
+  const device = deviceArmOk(graph, criteria, evaluationAt)
+  if (!device.ok) return { matched: false }
+
+  if (visitTrigger != null) {
+    return { matched: true, trigger: visitTrigger }
+  }
+  if (device.trigger != null) {
+    return { matched: true, trigger: device.trigger }
+  }
+  return { matched: false }
 }
 
 export function collectUnimplementedEvents(criteria: MarketingSupportListCriteria): string[] {
   const events: string[] = []
-  const walk = (p: { type: string; event?: string }) => {
+  for (const p of criteria.all) {
     if (p.type === 'event_delay' && p.event === 'haf_completed') {
       events.push('haf_completed')
     }
   }
-  for (const p of criteria.all) walk(p)
-  for (const p of criteria.fitSignalAny ?? []) walk(p)
   return events
 }

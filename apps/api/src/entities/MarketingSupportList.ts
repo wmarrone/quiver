@@ -46,6 +46,19 @@ export class MarketingSupportList {
   @Column({ type: 'varchar', length: 1000, nullable: true, name: 'plain_english_cache' })
   plainEnglishCache!: string | null
 
+  @Column({ type: 'varchar', length: 2048, nullable: true, name: 'webhook_url' })
+  webhookUrl!: string | null
+
+  @Column({ type: 'varchar', length: 8, nullable: true, name: 'webhook_method' })
+  webhookMethod!: 'GET' | 'POST' | null
+
+  @Column({ type: 'text', nullable: true, name: 'webhook_template' })
+  webhookTemplate!: string | null
+
+  /** JSON array of `{ name, ciphertext }`. Header values never leave as plaintext. */
+  @Column({ type: 'text', nullable: true, name: 'webhook_headers_json' })
+  webhookHeadersJson!: string | null
+
   @Column({ type: 'int', nullable: true, name: 'created_by_user_id' })
   createdByUserId!: number | null
 

@@ -40,13 +40,24 @@ export function useMarketingSupportList(slug: string | undefined) {
   })
 }
 
-export function useMarketingSupportListMemberships(slug: string | undefined) {
+export function useMarketingSupportListMemberships(
+  slug: string | undefined,
+  query: { page?: number; q?: string } = {},
+) {
   const client = useApiClient()
   const { orgSlug, xOrgContext, header } = useMarketingScope()
   return useQuery({
-    queryKey: marketingSupportListMembershipsQueryKey({ slug: slug ?? '', orgSlug, xOrgContext }),
+    queryKey: [
+      ...marketingSupportListMembershipsQueryKey({ slug: slug ?? '', orgSlug, xOrgContext }),
+      query.page ?? 1,
+      query.q ?? '',
+    ],
     queryFn: () =>
-      client.marketingSupportLists.listMemberships(slug!, { page: 1, limit: 50 }, header),
+      client.marketingSupportLists.listMemberships(
+        slug!,
+        { page: query.page ?? 1, limit: 50, q: query.q },
+        header,
+      ),
     enabled: slug != null && slug.length > 0,
   })
 }
@@ -123,6 +134,114 @@ export function useRunMarketingSupportList(slug: string) {
       })
       void qc.invalidateQueries({
         queryKey: marketingSupportListPreviewQueryKey({ slug, orgSlug, xOrgContext }),
+      })
+    },
+  })
+}
+
+export function useDuplicateMarketingSupportList() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
+  return useMutation({
+    mutationFn: (slug: string) => client.marketingSupportLists.duplicate(slug, header),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: marketingSupportListsQueryKey({ orgSlug, xOrgContext }),
+      })
+    },
+  })
+}
+
+export function usePauseMarketingSupportList() {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
+  return useMutation({
+    mutationFn: (slug: string) =>
+      client.marketingSupportLists.update(slug, { status: 'paused' }, header),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: marketingSupportListsQueryKey({ orgSlug, xOrgContext }),
+      })
+    },
+  })
+}
+
+export function useRunSavedMarketingSupportList() {
+  const client = useApiClient()
+  const { header } = useMarketingScope()
+  return useMutation({
+    mutationFn: (slug: string) => client.marketingSupportLists.run(slug, undefined, header),
+  })
+}
+
+export function useSendMarketingWebhook(slug: string) {
+  const client = useApiClient()
+  const { header } = useMarketingScope()
+  return useMutation({
+    mutationFn: (memberSlugs?: string[]) =>
+      client.marketingSupportLists.sendWebhook(slug, { memberSlugs }, header),
+  })
+}
+
+export function useIssueMarketingDownload(slug: string) {
+  const client = useApiClient()
+  const { header } = useMarketingScope()
+  return useMutation({
+    mutationFn: () => client.marketingSupportLists.issueDownload(slug, header),
+  })
+}
+
+export function useMarketingDeliveries(slug: string | undefined) {
+  const client = useApiClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
+  return useQuery({
+    queryKey: ['marketing', 'deliveries', slug ?? '', orgSlug, xOrgContext],
+    queryFn: () => client.marketingSupportLists.listDeliveries(slug!, header),
+    enabled: slug != null && slug.length > 0 && slug !== 'new',
+  })
+}
+
+export function useBulkActivateMarketingMemberships(listSlug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
+  return useMutation({
+    mutationFn: (memberSlugs: string[]) =>
+      client.marketingSupportLists.bulkActivate(
+        listSlug,
+        { memberSlugs, channel: 'manual' },
+        header,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: marketingSupportListMembershipsQueryKey({ slug: listSlug, orgSlug, xOrgContext }),
+      })
+    },
+  })
+}
+
+export function useMarketingDownloads(slug: string | undefined) {
+  const client = useApiClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
+  return useQuery({
+    queryKey: ['marketing', 'downloads', slug ?? '', orgSlug, xOrgContext],
+    queryFn: () => client.marketingSupportLists.listDownloads(slug!, header),
+    enabled: slug != null && slug.length > 0 && slug !== 'new',
+  })
+}
+
+export function useRevokeMarketingDownload(slug: string) {
+  const client = useApiClient()
+  const qc = useQueryClient()
+  const { orgSlug, xOrgContext, header } = useMarketingScope()
+  return useMutation({
+    mutationFn: (grantSlug: string) =>
+      client.marketingSupportLists.revokeDownload(slug, grantSlug, header),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: ['marketing', 'downloads', slug, orgSlug, xOrgContext],
       })
     },
   })

@@ -5,8 +5,20 @@ import {
   marketingSupportListMembershipListResponseSchema,
   marketingSupportListPreviewResponseSchema,
   marketingSupportListRunListResponseSchema,
+  marketingSupportListDeliveryListResponseSchema,
+  marketingSupportListDownloadIssueResponseSchema,
+  marketingSupportListDownloadListResponseSchema,
   marketingSupportListRunResponseSchema,
+  marketingSupportListWebhookPreviewResponseSchema,
+  marketingSupportListWebhookSendResponseSchema,
   type CreateMarketingSupportListRequest,
+  type MarketingSupportListBulkActivateRequest,
+  type MarketingSupportListDeliveryListResponse,
+  type MarketingSupportListDownloadIssueResponse,
+  type MarketingSupportListDownloadListResponse,
+  type MarketingSupportListWebhookPreviewRequest,
+  type MarketingSupportListWebhookSendRequest,
+  type MarketingSupportListWebhookSendResponse,
   type MarketingSupportListActivateRequest,
   type MarketingSupportListColumnsResponse,
   type MarketingSupportListCriteria,
@@ -55,9 +67,37 @@ export type MarketingSupportListsApi = {
   ): Promise<MarketingSupportListRunResponse>
   listMemberships(
     slug: string,
-    query: { page?: number; limit?: number },
+    query: { page?: number; limit?: number; q?: string },
     xOrgContext?: string,
   ): Promise<MarketingSupportListMembershipListResponse>
+  duplicate(slug: string, xOrgContext?: string): Promise<MarketingSupportListDetail>
+  bulkActivate(
+    slug: string,
+    body: MarketingSupportListBulkActivateRequest,
+    xOrgContext?: string,
+  ): Promise<{ updated: number }>
+  sendWebhook(
+    slug: string,
+    body: MarketingSupportListWebhookSendRequest,
+    xOrgContext?: string,
+  ): Promise<MarketingSupportListWebhookSendResponse>
+  previewWebhook(
+    body: MarketingSupportListWebhookPreviewRequest,
+    xOrgContext?: string,
+  ): Promise<{ body: string }>
+  listDeliveries(
+    slug: string,
+    xOrgContext?: string,
+  ): Promise<MarketingSupportListDeliveryListResponse>
+  issueDownload(
+    slug: string,
+    xOrgContext?: string,
+  ): Promise<MarketingSupportListDownloadIssueResponse>
+  listDownloads(
+    slug: string,
+    xOrgContext?: string,
+  ): Promise<MarketingSupportListDownloadListResponse>
+  revokeDownload(slug: string, grantSlug: string, xOrgContext?: string): Promise<void>
   downloadMembershipCsv(slug: string, xOrgContext?: string): Promise<BinaryDownload>
   activate(
     slug: string,
@@ -158,6 +198,7 @@ export function createMarketingSupportListsApi(client: ApiRequester): MarketingS
           query: {
             ...(query.page != null ? { page: query.page } : {}),
             ...(query.limit != null ? { limit: query.limit } : {}),
+            ...(query.q != null && query.q.length > 0 ? { q: query.q } : {}),
           },
         },
       )
@@ -192,6 +233,92 @@ export function createMarketingSupportListsApi(client: ApiRequester): MarketingS
         marketingSupportListRunListResponseSchema,
         data,
         'marketing.supportLists.runs',
+      )
+    },
+    async duplicate(slug, xOrgContext) {
+      const data = await client.request<unknown>(
+        'POST',
+        `/api/marketing/support-lists/${encodeURIComponent(slug)}/duplicate`,
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(
+        marketingSupportListDetailSchema,
+        data,
+        'marketing.supportLists.duplicate',
+      )
+    },
+    async bulkActivate(slug, body, xOrgContext) {
+      return client.request(
+        'POST',
+        `/api/marketing/support-lists/${encodeURIComponent(slug)}/memberships/activate`,
+        { ...ctx(xOrgContext), body },
+      )
+    },
+    async sendWebhook(slug, body, xOrgContext) {
+      const data = await client.request<unknown>(
+        'POST',
+        `/api/marketing/support-lists/${encodeURIComponent(slug)}/webhook/send`,
+        { ...ctx(xOrgContext), body },
+      )
+      return parseWithSchema(
+        marketingSupportListWebhookSendResponseSchema,
+        data,
+        'marketing.supportLists.sendWebhook',
+      )
+    },
+    async previewWebhook(body, xOrgContext) {
+      const data = await client.request<unknown>(
+        'POST',
+        '/api/marketing/support-lists/webhook-preview',
+        { ...ctx(xOrgContext), body },
+      )
+      return parseWithSchema(
+        marketingSupportListWebhookPreviewResponseSchema,
+        data,
+        'marketing.supportLists.previewWebhook',
+      )
+    },
+    async listDeliveries(slug, xOrgContext) {
+      const data = await client.request<unknown>(
+        'GET',
+        `/api/marketing/support-lists/${encodeURIComponent(slug)}/deliveries`,
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(
+        marketingSupportListDeliveryListResponseSchema,
+        data,
+        'marketing.supportLists.deliveries',
+      )
+    },
+    async issueDownload(slug, xOrgContext) {
+      const data = await client.request<unknown>(
+        'POST',
+        `/api/marketing/support-lists/${encodeURIComponent(slug)}/downloads`,
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(
+        marketingSupportListDownloadIssueResponseSchema,
+        data,
+        'marketing.supportLists.issueDownload',
+      )
+    },
+    async listDownloads(slug, xOrgContext) {
+      const data = await client.request<unknown>(
+        'GET',
+        `/api/marketing/support-lists/${encodeURIComponent(slug)}/downloads`,
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(
+        marketingSupportListDownloadListResponseSchema,
+        data,
+        'marketing.supportLists.downloads',
+      )
+    },
+    async revokeDownload(slug, grantSlug, xOrgContext) {
+      await client.request(
+        'POST',
+        `/api/marketing/support-lists/${encodeURIComponent(slug)}/downloads/${encodeURIComponent(grantSlug)}/revoke`,
+        ctx(xOrgContext),
       )
     },
     async columns(xOrgContext) {

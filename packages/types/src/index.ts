@@ -1567,12 +1567,20 @@ export {
   type MarketingSupportListStatus,
 } from './marketingSupportLists.js'
 export {
+  MARKETING_SUPPORT_LIST_A_CRITERIA,
+  MARKETING_SUPPORT_LIST_B_CRITERIA,
+  summarizeCriteria,
+} from './marketingSupportListSummary.js'
+export {
   createMarketingSupportListRequestSchema,
   marketingSupportListActivateRequestSchema,
+  marketingSupportListBulkActivateRequestSchema,
   marketingSupportListColumnsResponseSchema,
   marketingSupportListCriteriaSchema,
+  marketingSupportListDeliveryListResponseSchema,
+  marketingSupportListDownloadIssueResponseSchema,
+  marketingSupportListDownloadListResponseSchema,
   marketingSupportListDetailSchema,
-  marketingSupportListFitSignalSchema,
   marketingSupportListListResponseSchema,
   marketingSupportListMembershipItemSchema,
   marketingSupportListMembershipListResponseSchema,
@@ -1583,6 +1591,11 @@ export {
   marketingSupportListRunListResponseSchema,
   marketingSupportListRunRequestSchema,
   marketingSupportListRunResponseSchema,
+  marketingSupportListWebhookPreviewRequestSchema,
+  marketingSupportListWebhookPreviewResponseSchema,
+  marketingSupportListWebhookSendRequestSchema,
+  marketingSupportListWebhookSendResponseSchema,
+  marketingSupportListWebhookWriteSchema,
   marketingSupportListColumnSelectionSchema,
   patchMarketingSupportListRequestSchema,
 } from './schemas/marketingSupportLists.js'
@@ -1603,4 +1616,13 @@ export type {
   PatchMarketingSupportListRequest,
   MarketingSupportListActivateRequest,
   MarketingSupportListColumnsResponse,
+  MarketingSupportListWebhookWrite,
+  MarketingSupportListWebhookSendRequest,
+  MarketingSupportListWebhookSendResponse,
+  MarketingSupportListWebhookPreviewRequest,
+  MarketingSupportListWebhookPreviewResponse,
+  MarketingSupportListBulkActivateRequest,
+  MarketingSupportListDownloadIssueResponse,
+  MarketingSupportListDownloadListResponse,
+  MarketingSupportListDeliveryListResponse,
 } from './api/marketingSupportLists.js'

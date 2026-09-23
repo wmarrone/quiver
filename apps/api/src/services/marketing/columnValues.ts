@@ -1,4 +1,4 @@
-import type { MarketingSupportListColumnKey } from '@quiver/types'
+import { isMarketingSupportListColumnKey, type MarketingSupportListColumnKey } from '@quiver/types'
 import type { CandidateGraph, MatchTrigger } from './candidateGraph.js'
 
 function iso(value: Date | string | null | undefined): string {
@@ -80,10 +80,39 @@ export function columnCell(
 }
 
 export function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`
+  let cell = value
+  if (/^[=+\-@\t\r]/.test(cell)) cell = `'${cell}`
+  if (/[",\n\r]/.test(cell)) {
+    return `"${cell.replace(/"/g, '""')}"`
   }
-  return value
+  return cell
+}
+
+export class UnknownTemplateTokenError extends Error {
+  readonly code = 'unknown_token'
+  constructor(readonly token: string) {
+    super('Webhook template token is not in the column allowlist')
+    this.name = 'UnknownTemplateTokenError'
+  }
+}
+
+const TOKEN = /\{\{\s*([A-Za-z0-9_.]+)\s*\}\}/g
+
+/** Replace `{{column.key}}` tokens. Unknown tokens throw and do not emit a partial body. */
+export function hydrateTemplate(
+  template: string,
+  columnKeys: readonly MarketingSupportListColumnKey[],
+  graph: CandidateGraph,
+  trigger?: MatchTrigger,
+  mapValue: (value: string) => string = (value) => value,
+): string {
+  const allowed = new Set<string>(columnKeys)
+  return template.replace(TOKEN, (_full, key: string) => {
+    if (!allowed.has(key) || !isMarketingSupportListColumnKey(key)) {
+      throw new UnknownTemplateTokenError(key)
+    }
+    return mapValue(columnCell(key, graph, trigger))
+  })
 }
 
 export function buildCsv(

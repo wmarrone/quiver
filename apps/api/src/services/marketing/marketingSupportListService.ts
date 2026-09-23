@@ -1,4 +1,4 @@
-import { IsNull } from 'typeorm'
+import { Brackets, IsNull, MoreThan } from 'typeorm'
 import type { DataSource } from 'typeorm'
 import {
   MARKETING_SUPPORT_LIST_COLUMNS,
@@ -18,8 +18,12 @@ import {
   type MarketingSupportListRunListResponse,
   type MarketingSupportListSummary,
   type PatchMarketingSupportListRequest,
+  summarizeCriteria,
 } from '@quiver/types'
+import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
+import { createMarketingHandoff } from './marketingHandoff.js'
 import { MarketingSupportList } from '../../entities/MarketingSupportList'
+import { MarketingSupportListDownloadGrant } from '../../entities/MarketingSupportListDownloadGrant'
 import { MarketingSupportListMembership } from '../../entities/MarketingSupportListMembership'
 import { MarketingSupportListRun } from '../../entities/MarketingSupportListRun'
 import {
@@ -29,9 +33,10 @@ import {
 } from './candidateGraph.js'
 import { buildCsv, patientDisplayName } from './columnValues.js'
 import { collectUnimplementedEvents, evaluateMatch } from './evaluateMatch.js'
-import { loadCandidateGraphs } from './loadCandidateGraphs.js'
-import { summarizeCriteria } from './plainEnglish.js'
-
+import {
+  forEachCandidatePage,
+  loadCandidateGraphsForPatientIds,
+} from './loadCandidateGraphs.js'
 const PREVIEW_DEFAULT_SAMPLE = 10
 const PREVIEW_MAX_SAMPLE = 25
 
@@ -60,7 +65,11 @@ export class MembershipNotFoundError extends Error {
 }
 
 function parseStoredCriteria(raw: unknown): MarketingSupportListCriteria {
-  const parsed = marketingSupportListCriteriaSchema.safeParse(raw)
+  const stripped =
+    raw != null && typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'fitSignalAny'))
+      : raw
+  const parsed = marketingSupportListCriteriaSchema.safeParse(stripped)
   if (!parsed.success) {
     throw new Error('Stored criteria_json failed Zod parse')
   }
@@ -80,10 +89,26 @@ function iso(d: Date): string {
   return d.toISOString()
 }
 
+function headerNames(raw: string | null): string[] {
+  if (raw == null || raw.length === 0) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .map((row) =>
+        row != null && typeof row === 'object' && 'name' in row ? (row as { name: unknown }).name : null,
+      )
+      .filter((name): name is string => typeof name === 'string')
+  } catch {
+    return []
+  }
+}
+
 function toSummary(
   list: MarketingSupportList,
   counts: { memberCount: number; hitCount: number; activatedCount: number },
   lastRun: MarketingSupportListRun | null,
+  openDownloadGrantCount: number,
 ): MarketingSupportListSummary {
   return {
     slug: list.slug,
@@ -101,6 +126,8 @@ function toSummary(
           ? iso(lastRun.startedAt)
           : null,
     lastRunSlug: lastRun?.slug ?? null,
+    webhookConfigured: list.webhookUrl != null && list.webhookUrl.length > 0,
+    openDownloadGrantCount,
     updatedAt: iso(list.updatedAt),
   }
 }
@@ -109,13 +136,18 @@ function toDetail(
   list: MarketingSupportList,
   counts: { memberCount: number; hitCount: number; activatedCount: number },
   lastRun: MarketingSupportListRun | null,
+  openDownloadGrantCount: number,
 ): MarketingSupportListDetail {
   const criteria = parseStoredCriteria(list.criteriaJson)
   return {
-    ...toSummary(list, counts, lastRun),
+    ...toSummary(list, counts, lastRun, openDownloadGrantCount),
     criteria,
     columnKeys: parseColumnKeys(list.columnSelectionJson),
     plainEnglish: list.plainEnglishCache ?? summarizeCriteria(criteria, list.streamDedupe),
+    webhookUrl: list.webhookUrl,
+    webhookMethod: list.webhookMethod,
+    webhookTemplate: list.webhookTemplate,
+    webhookHeaderNames: headerNames(list.webhookHeadersJson),
     createdAt: iso(list.createdAt),
   }
 }
@@ -140,10 +172,27 @@ function sampleFromMatch(
   }
 }
 
-export function createMarketingSupportListService(dataSource: DataSource) {
+export function createMarketingSupportListService(
+  dataSource: DataSource,
+  encryptedFields: EncryptedFieldService,
+) {
+  const handoff = createMarketingHandoff(dataSource, encryptedFields)
   const lists = dataSource.getRepository(MarketingSupportList)
   const memberships = dataSource.getRepository(MarketingSupportListMembership)
   const runs = dataSource.getRepository(MarketingSupportListRun)
+  const grants = dataSource.getRepository(MarketingSupportListDownloadGrant)
+
+  async function openGrantCount(orgId: number, listId: number): Promise<number> {
+    return grants.count({
+      where: {
+        orgId,
+        listId,
+        redeemedAt: IsNull(),
+        revokedAt: IsNull(),
+        expiresAt: MoreThan(new Date()),
+      },
+    })
+  }
 
   async function requireList(orgId: number, slug: string): Promise<MarketingSupportList> {
     const list = await lists.findOne({ where: { orgId, slug, deactivatedAt: IsNull() } })
@@ -181,15 +230,16 @@ export function createMarketingSupportListService(dataSource: DataSource) {
     if (unimplemented.length > 0) {
       throw new CriteriaNotImplementedError(unimplemented[0]!)
     }
-    const loaded = await loadCandidateGraphs(dataSource, orgId, listId)
     const matched: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
-    for (const graph of loaded.graphs) {
-      const result = evaluateMatch(graph, criteria, evaluationAt, { streamDedupe })
-      if (result.matched && result.trigger != null) {
-        matched.push({ graph, trigger: result.trigger })
+    await forEachCandidatePage(dataSource, orgId, listId, async (graphs) => {
+      for (const graph of graphs) {
+        const result = evaluateMatch(graph, criteria, evaluationAt, { streamDedupe })
+        if (result.matched && result.trigger != null) {
+          matched.push({ graph, trigger: result.trigger })
+        }
       }
-    }
-    return { matched, partial: loaded.partial }
+    })
+    return { matched }
   }
 
   return {
@@ -200,14 +250,26 @@ export function createMarketingSupportListService(dataSource: DataSource) {
       })
       const items: MarketingSupportListSummary[] = []
       for (const row of rows) {
-        items.push(toSummary(row, await countsFor(orgId, row.id), await lastRunFor(orgId, row.id)))
+        items.push(
+          toSummary(
+            row,
+            await countsFor(orgId, row.id),
+            await lastRunFor(orgId, row.id),
+            await openGrantCount(orgId, row.id),
+          ),
+        )
       }
       return { items }
     },
 
     async get(orgId: number, slug: string): Promise<MarketingSupportListDetail> {
       const list = await requireList(orgId, slug)
-      return toDetail(list, await countsFor(orgId, list.id), await lastRunFor(orgId, list.id))
+      return toDetail(
+        list,
+        await countsFor(orgId, list.id),
+        await lastRunFor(orgId, list.id),
+        await openGrantCount(orgId, list.id),
+      )
     },
 
     async create(
@@ -229,8 +291,11 @@ export function createMarketingSupportListService(dataSource: DataSource) {
         plainEnglishCache: summarizeCriteria(body.criteria, streamDedupe),
         createdByUserId: userId,
       })
+      if (body.webhook !== undefined) {
+        await handoff.saveWebhook(row, body.webhook)
+      }
       const saved = await lists.save(row)
-      return toDetail(saved, { memberCount: 0, hitCount: 0, activatedCount: 0 }, null)
+      return toDetail(saved, { memberCount: 0, hitCount: 0, activatedCount: 0 }, null, 0)
     },
 
     async update(
@@ -245,10 +310,40 @@ export function createMarketingSupportListService(dataSource: DataSource) {
       if (body.streamDedupe != null) list.streamDedupe = body.streamDedupe
       if (body.criteria != null) list.criteriaJson = body.criteria
       if (body.columnKeys != null) list.columnSelectionJson = body.columnKeys
+      if (body.webhook !== undefined) await handoff.saveWebhook(list, body.webhook)
       const criteria = parseStoredCriteria(list.criteriaJson)
       list.plainEnglishCache = summarizeCriteria(criteria, list.streamDedupe)
       const saved = await lists.save(list)
-      return toDetail(saved, await countsFor(orgId, saved.id), await lastRunFor(orgId, saved.id))
+      return toDetail(
+        saved,
+        await countsFor(orgId, saved.id),
+        await lastRunFor(orgId, saved.id),
+        await openGrantCount(orgId, saved.id),
+      )
+    },
+
+    async duplicate(orgId: number, slug: string, userId: number): Promise<MarketingSupportListDetail> {
+      const list = await requireList(orgId, slug)
+      const nextSlug = generateSlug()
+      const headers = await handoff.reencryptHeaders(list, nextSlug)
+      const row = lists.create({
+        slug: nextSlug,
+        orgId,
+        name: `Copy of ${list.name}`.slice(0, 120),
+        description: list.description,
+        status: 'draft',
+        streamDedupe: list.streamDedupe,
+        criteriaJson: list.criteriaJson,
+        columnSelectionJson: list.columnSelectionJson,
+        plainEnglishCache: list.plainEnglishCache,
+        webhookUrl: list.webhookUrl,
+        webhookMethod: list.webhookMethod,
+        webhookTemplate: list.webhookTemplate,
+        webhookHeadersJson: headers,
+        createdByUserId: userId,
+      })
+      const saved = await lists.save(row)
+      return toDetail(saved, { memberCount: 0, hitCount: 0, activatedCount: 0 }, null, 0)
     },
 
     async preview(args: {
@@ -265,7 +360,7 @@ export function createMarketingSupportListService(dataSource: DataSource) {
         const list = await requireList(args.orgId, args.listSlug)
         listId = list.id
       }
-      const { matched, partial } = await evaluateList(
+      const { matched } = await evaluateList(
         args.orgId,
         listId,
         args.criteria,
@@ -277,7 +372,6 @@ export function createMarketingSupportListService(dataSource: DataSource) {
         count: matched.length,
         sample: matched.slice(0, size).map((m) => sampleFromMatch(m.graph, m.trigger)),
         evaluationAt: iso(evaluationAt),
-        countStatus: partial ? 'partial' : 'complete',
       }
     },
 
@@ -296,6 +390,13 @@ export function createMarketingSupportListService(dataSource: DataSource) {
       }
       const clock = evaluationAt ?? new Date()
       const criteria = parseStoredCriteria(list.criteriaJson)
+      const { matched } = await evaluateList(
+        orgId,
+        list.id,
+        criteria,
+        list.streamDedupe,
+        clock,
+      )
       const started = new Date()
       const run = runs.create({
         slug: generateSlug(),
@@ -310,14 +411,6 @@ export function createMarketingSupportListService(dataSource: DataSource) {
       })
       const savedRun = await runs.save(run)
 
-      const { matched, partial } = await evaluateList(
-        orgId,
-        list.id,
-        criteria,
-        list.streamDedupe,
-        clock,
-      )
-
       let newHitCount = 0
       for (const item of matched) {
         const existing = await memberships.findOne({
@@ -329,9 +422,10 @@ export function createMarketingSupportListService(dataSource: DataSource) {
           },
         })
         if (existing != null) {
-          existing.hitAt = clock
-          existing.lastRunId = savedRun.id
-          await memberships.save(existing)
+          if (existing.deactivatedAt == null) {
+            existing.lastRunId = savedRun.id
+            await memberships.save(existing)
+          }
           continue
         }
         if (item.trigger.arm !== 'visit' && item.trigger.arm !== 'device') {
@@ -369,12 +463,12 @@ export function createMarketingSupportListService(dataSource: DataSource) {
           newHitCount: savedRun.newHitCount,
           status: savedRun.status,
           errorCode: savedRun.errorCode,
+          actorSlug: null,
         },
         preview: {
           count: matched.length,
           sample: matched.slice(0, sampleSize).map((m) => sampleFromMatch(m.graph, m.trigger)),
           evaluationAt: iso(clock),
-          countStatus: partial ? 'partial' : 'complete',
         },
       }
     },
@@ -384,15 +478,33 @@ export function createMarketingSupportListService(dataSource: DataSource) {
       slug: string,
       page: number,
       pageSize: number,
+      q?: string,
     ): Promise<MarketingSupportListMembershipListResponse> {
       const list = await requireList(orgId, slug)
-      const [rows, total] = await memberships.findAndCount({
-        where: { orgId, listId: list.id, deactivatedAt: IsNull() },
-        relations: { patient: true, triggeringVisit: { appointmentType: true } },
-        order: { hitAt: 'DESC' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      })
+      const qb = memberships
+        .createQueryBuilder('m')
+        .leftJoinAndSelect('m.patient', 'patient')
+        .leftJoinAndSelect('m.triggeringVisit', 'visit')
+        .leftJoinAndSelect('visit.appointmentType', 'appointmentType')
+        .where('m.org_id = :orgId', { orgId })
+        .andWhere('m.list_id = :listId', { listId: list.id })
+        .andWhere('m.deactivated_at IS NULL')
+      if (q != null && q.length >= 2) {
+        const escaped = q.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+        qb.andWhere(
+          new Brackets((where) => {
+            where
+              .where('patient.displayFullName LIKE :q', { q: `%${escaped}%` })
+              .orWhere('patient.givenName LIKE :q', { q: `%${escaped}%` })
+              .orWhere('patient.familyName LIKE :q', { q: `%${escaped}%` })
+              .orWhere('patient.slug = :exact', { exact: q })
+          }),
+        )
+      }
+      qb.orderBy('m.hit_at', 'DESC')
+        .skip((page - 1) * pageSize)
+        .take(pageSize)
+      const [rows, total] = await qb.getManyAndCount()
       return {
         page,
         pageSize,
@@ -431,8 +543,13 @@ export function createMarketingSupportListService(dataSource: DataSource) {
       const live = await memberships.find({
         where: { orgId, listId: list.id, deactivatedAt: IsNull() },
       })
-      const loaded = await loadCandidateGraphs(dataSource, orgId, list.id)
-      const byPatient = new Map(loaded.graphs.map((g) => [g.patient.id, g]))
+      const loaded = await loadCandidateGraphsForPatientIds(
+        dataSource,
+        orgId,
+        list.id,
+        live.map((m) => m.patientId),
+      )
+      const byPatient = new Map(loaded.map((g) => [g.patient.id, g]))
       const csvRows: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
       for (const m of live) {
         const graph = byPatient.get(m.patientId)
@@ -478,10 +595,43 @@ export function createMarketingSupportListService(dataSource: DataSource) {
       }
     },
 
+    async bulkActivate(
+      orgId: number,
+      listSlug: string,
+      memberSlugs: string[],
+      channel: 'manual' | 'csv_manual',
+    ): Promise<{ updated: number }> {
+      const list = await requireList(orgId, listSlug)
+      let updated = 0
+      for (const memberSlug of memberSlugs) {
+        const row = await memberships.findOne({
+          where: { orgId, listId: list.id, slug: memberSlug, deactivatedAt: IsNull() },
+        })
+        if (row == null || row.activatedAt != null) continue
+        row.activatedAt = new Date()
+        row.activationChannel = channel
+        await memberships.save(row)
+        updated += 1
+      }
+      return { updated }
+    },
+
+    handoff,
+
+    async firstMatch(
+      orgId: number,
+      criteria: MarketingSupportListCriteria,
+      streamDedupe: boolean,
+    ) {
+      const { matched } = await evaluateList(orgId, null, criteria, streamDedupe, new Date())
+      return matched[0] ?? null
+    },
+
     async listRuns(orgId: number, slug: string): Promise<MarketingSupportListRunListResponse> {
       const list = await requireList(orgId, slug)
       const rows = await runs.find({
         where: { orgId, listId: list.id },
+        relations: { actorUser: true },
         order: { startedAt: 'DESC' },
         take: 50,
       })
@@ -495,6 +645,7 @@ export function createMarketingSupportListService(dataSource: DataSource) {
           newHitCount: r.newHitCount,
           status: r.status,
           errorCode: r.errorCode,
+          actorSlug: r.actorUser?.slug ?? null,
         })),
       }
     },

@@ -16,6 +16,15 @@ import type {
   marketingSupportListRunRequestSchema,
   marketingSupportListRunResponseSchema,
   marketingSupportListSummarySchema,
+  marketingSupportListWebhookPreviewRequestSchema,
+  marketingSupportListWebhookPreviewResponseSchema,
+  marketingSupportListWebhookSendRequestSchema,
+  marketingSupportListWebhookSendResponseSchema,
+  marketingSupportListWebhookWriteSchema,
+  marketingSupportListBulkActivateRequestSchema,
+  marketingSupportListDeliveryListResponseSchema,
+  marketingSupportListDownloadIssueResponseSchema,
+  marketingSupportListDownloadListResponseSchema,
   patchMarketingSupportListRequestSchema,
 } from '../schemas/marketingSupportLists.js'
 
@@ -57,4 +66,31 @@ export type MarketingSupportListRunListResponse = z.output<
 export type MarketingSupportListRunResponse = z.output<typeof marketingSupportListRunResponseSchema>
 export type MarketingSupportListColumnsResponse = z.output<
   typeof marketingSupportListColumnsResponseSchema
+>
+export type MarketingSupportListWebhookWrite = z.output<
+  typeof marketingSupportListWebhookWriteSchema
+>
+export type MarketingSupportListWebhookSendRequest = z.output<
+  typeof marketingSupportListWebhookSendRequestSchema
+>
+export type MarketingSupportListWebhookSendResponse = z.output<
+  typeof marketingSupportListWebhookSendResponseSchema
+>
+export type MarketingSupportListWebhookPreviewRequest = z.output<
+  typeof marketingSupportListWebhookPreviewRequestSchema
+>
+export type MarketingSupportListWebhookPreviewResponse = z.output<
+  typeof marketingSupportListWebhookPreviewResponseSchema
+>
+export type MarketingSupportListBulkActivateRequest = z.output<
+  typeof marketingSupportListBulkActivateRequestSchema
+>
+export type MarketingSupportListDownloadIssueResponse = z.output<
+  typeof marketingSupportListDownloadIssueResponseSchema
+>
+export type MarketingSupportListDownloadListResponse = z.output<
+  typeof marketingSupportListDownloadListResponseSchema
+>
+export type MarketingSupportListDeliveryListResponse = z.output<
+  typeof marketingSupportListDeliveryListResponseSchema
 >

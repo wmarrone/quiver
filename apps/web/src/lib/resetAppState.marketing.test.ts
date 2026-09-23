@@ -25,13 +25,19 @@ describe('marketing query reset (B7)', () => {
   })
 })
 
-describe('marketing UI holds slice 4 (B5)', () => {
-  it('does not import webhook send or destination UI', () => {
+describe('marketing handoff UI', () => {
+  it('sends webhooks from the staff client and keeps the download page outside the login shell', () => {
     const editor = readFileSync(join(here, '../routes/marketing/lists/editor.tsx'), 'utf8')
-    const index = readFileSync(join(here, '../routes/marketing/lists/index.tsx'), 'utf8')
-    const hooks = readFileSync(join(here, '../hooks/useMarketingSupportLists.ts'), 'utf8')
-    const blob = `${editor}\n${index}\n${hooks}`
-    expect(blob).not.toMatch(/webhook\/send|destination|template hydrate|hmac/i)
-    expect(blob).not.toContain('sendWebhook')
+    const app = readFileSync(join(here, '../App.tsx'), 'utf8')
+    expect(editor).toContain('sendWebhook')
+    expect(editor).not.toMatch(/hmac/i)
+    const downloadAt = app.indexOf('path="/marketing/download"')
+    const protectedAt = app.indexOf('<Route element={<ProtectedRoute />}>')
+    expect(downloadAt).toBeGreaterThan(-1)
+    expect(downloadAt).toBeLessThan(protectedAt)
+    const page = readFileSync(join(here, '../routes/marketing/download.tsx'), 'utf8')
+    expect(page).toContain('JSON.stringify({ token })')
+    expect(page).toContain('/marketing-downloads/redeem')
+    expect(page).not.toContain('/redeem/')
   })
 })

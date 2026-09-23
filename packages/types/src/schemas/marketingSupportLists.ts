@@ -77,16 +77,10 @@ export const marketingSupportListPredicateSchema = z.discriminatedUnion('type', 
   noFutureAppointmentPredicateSchema,
 ])
 
-export const marketingSupportListFitSignalSchema = z.discriminatedUnion('type', [
-  hasHearingAidFitPredicateSchema,
-  eventDelayPredicateSchema,
-])
-
 export const marketingSupportListCriteriaSchema = z
   .object({
     version: z.literal(1),
     all: z.array(marketingSupportListPredicateSchema).max(32),
-    fitSignalAny: z.array(marketingSupportListFitSignalSchema).max(8).optional(),
   })
   .strict()
 
@@ -97,6 +91,27 @@ export const marketingSupportListColumnSelectionSchema = z
 
 export const marketingSupportListStatusSchema = z.enum(MARKETING_SUPPORT_LIST_STATUSES)
 
+const webhookHeaderWriteSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/),
+    value: z.string().max(2000).optional(),
+  })
+  .strict()
+
+export const marketingSupportListWebhookWriteSchema = z
+  .object({
+    url: z.string().trim().min(1).max(2048),
+    method: z.enum(['GET', 'POST']),
+    template: z.string().max(8000),
+    headers: z.array(webhookHeaderWriteSchema).max(20),
+  })
+  .strict()
+
 export const createMarketingSupportListRequestSchema = z
   .object({
     name: nameField(120, 'name is required'),
@@ -105,6 +120,7 @@ export const createMarketingSupportListRequestSchema = z
     streamDedupe: z.boolean().optional(),
     criteria: marketingSupportListCriteriaSchema,
     columnKeys: marketingSupportListColumnSelectionSchema.optional(),
+    webhook: marketingSupportListWebhookWriteSchema.nullable().optional(),
   })
   .strict()
 
@@ -116,6 +132,7 @@ export const patchMarketingSupportListRequestSchema = z
     streamDedupe: z.boolean().optional(),
     criteria: marketingSupportListCriteriaSchema.optional(),
     columnKeys: marketingSupportListColumnSelectionSchema.optional(),
+    webhook: marketingSupportListWebhookWriteSchema.nullable().optional(),
   })
   .strict()
 
@@ -158,7 +175,6 @@ export const marketingSupportListPreviewResponseSchema = z
     count: z.number().int().min(0),
     sample: z.array(marketingSupportListPreviewSampleSchema),
     evaluationAt: z.string(),
-    countStatus: z.enum(['complete', 'partial']),
   })
   .strict()
 
@@ -174,6 +190,8 @@ export const marketingSupportListSummarySchema = z
     activatedCount: z.number().int().min(0),
     lastRunAt: z.string().nullable(),
     lastRunSlug: z.string().nullable(),
+    webhookConfigured: z.boolean(),
+    openDownloadGrantCount: z.number().int().min(0),
     updatedAt: z.string(),
   })
   .strict()
@@ -188,6 +206,10 @@ export const marketingSupportListDetailSchema = marketingSupportListSummarySchem
   criteria: marketingSupportListCriteriaSchema,
   columnKeys: marketingSupportListColumnSelectionSchema,
   plainEnglish: z.string(),
+  webhookUrl: z.string().nullable(),
+  webhookMethod: z.enum(['GET', 'POST']).nullable(),
+  webhookTemplate: z.string().nullable(),
+  webhookHeaderNames: z.array(z.string()),
   createdAt: z.string(),
 })
 
@@ -225,6 +247,7 @@ export const marketingSupportListRunItemSchema = z
     newHitCount: z.number().int().min(0),
     status: z.enum(MARKETING_SUPPORT_LIST_RUN_STATUSES),
     errorCode: z.string().nullable(),
+    actorSlug: z.string().nullable(),
   })
   .strict()
 
@@ -259,3 +282,79 @@ export const marketingSupportListColumnsResponseSchema = z
   .strict()
 
 export const defaultMarketingSupportListColumnKeys = [...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS]
+
+export const marketingSupportListWebhookSendRequestSchema = z
+  .object({
+    memberSlugs: z.array(slugField).max(500).optional(),
+  })
+  .strict()
+
+export const marketingSupportListWebhookSendResponseSchema = z
+  .object({
+    sent: z.number().int().min(0),
+    failed: z.number().int().min(0),
+    remaining: z.number().int().min(0),
+  })
+  .strict()
+
+export const marketingSupportListWebhookPreviewRequestSchema = z
+  .object({
+    template: z.string().max(8000),
+    criteria: marketingSupportListCriteriaSchema,
+    streamDedupe: z.boolean().optional(),
+  })
+  .strict()
+
+export const marketingSupportListWebhookPreviewResponseSchema = z
+  .object({
+    body: z.string(),
+  })
+  .strict()
+
+export const marketingSupportListBulkActivateRequestSchema = z
+  .object({
+    memberSlugs: z.array(slugField).min(1).max(200),
+    channel: z.enum(['manual', 'csv_manual']),
+  })
+  .strict()
+
+export const marketingSupportListDownloadIssueResponseSchema = z
+  .object({
+    slug: slugField,
+    expiresAt: z.string(),
+    token: z.string(),
+  })
+  .strict()
+
+export const marketingSupportListDownloadItemSchema = z
+  .object({
+    slug: slugField,
+    expiresAt: z.string(),
+    redeemedAt: z.string().nullable(),
+    revokedAt: z.string().nullable(),
+    memberCount: z.number().int().min(0),
+  })
+  .strict()
+
+export const marketingSupportListDownloadListResponseSchema = z
+  .object({
+    items: z.array(marketingSupportListDownloadItemSchema),
+  })
+  .strict()
+
+export const marketingSupportListDeliveryItemSchema = z
+  .object({
+    slug: slugField,
+    kind: z.enum(['csv', 'webhook', 'otp']),
+    status: z.enum(['completed', 'failed', 'issued']),
+    rowCount: z.number().int().min(0),
+    errorCode: z.string().nullable(),
+    createdAt: z.string(),
+  })
+  .strict()
+
+export const marketingSupportListDeliveryListResponseSchema = z
+  .object({
+    items: z.array(marketingSupportListDeliveryItemSchema),
+  })
+  .strict()

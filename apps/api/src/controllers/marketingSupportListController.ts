@@ -1,11 +1,16 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
 import {
   createMarketingSupportListRequestSchema,
   marketingSupportListActivateRequestSchema,
   marketingSupportListPreviewRequestSchema,
+  marketingSupportListBulkActivateRequestSchema,
   marketingSupportListRunRequestSchema,
+  marketingSupportListWebhookPreviewRequestSchema,
+  marketingSupportListWebhookSendRequestSchema,
   patchMarketingSupportListRequestSchema,
+  MARKETING_SUPPORT_LIST_COLUMNS,
 } from '@quiver/types'
 import { MARKETING_AUDIT_ACTIONS } from '../audit/marketingAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -13,6 +18,10 @@ import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseOffsetListQuery } from '../util/offsetListQuery'
 import { parseBody } from '../util/zodBody'
 import { CriteriaNotImplementedError } from '../services/marketing/candidateGraph.js'
+import { MarketingHandoffError } from '../services/marketing/marketingHandoff.js'
+import { MarketingScanCeilingError } from '../services/marketing/loadCandidateGraphs.js'
+import { WebhookDestinationError } from '../services/marketing/webhookDestination.js'
+import { UnknownTemplateTokenError } from '../services/marketing/columnValues.js'
 import {
   MarketingListNotFoundError,
   MarketingListNotRunnableError,
@@ -51,6 +60,21 @@ function handleServiceError(res: Response, err: unknown): boolean {
     sendProblem(res, 400, PROBLEM_TYPES.badRequest, err.message)
     return true
   }
+  if (err instanceof MarketingHandoffError || err instanceof WebhookDestinationError) {
+    const status = err.code === 'not_found' ? 404 : 422
+    sendProblem(res, status, status === 404 ? PROBLEM_TYPES.notFound : PROBLEM_TYPES.validationFailed, err.code)
+    return true
+  }
+  if (err instanceof UnknownTemplateTokenError) {
+    sendProblem(res, 422, PROBLEM_TYPES.validationFailed, 'Unknown template token', err.token)
+    return true
+  }
+  if (err instanceof MarketingScanCeilingError) {
+    sendProblem(res, 422, PROBLEM_TYPES.validationFailed, 'Patient scan ceiling exceeded', err.message, {
+      code: err.code,
+    })
+    return true
+  }
   if (err instanceof CriteriaNotImplementedError) {
     sendProblem(res, 422, PROBLEM_TYPES.validationFailed, 'Criteria not implemented', err.message, {
       code: err.code,
@@ -61,7 +85,10 @@ function handleServiceError(res: Response, err: unknown): boolean {
   return false
 }
 
-export function createMarketingSupportListController(dataSource: DataSource): {
+export function createMarketingSupportListController(
+  dataSource: DataSource,
+  encryptedFields: EncryptedFieldService,
+): {
   list: RequestHandler
   create: RequestHandler
   get: RequestHandler
@@ -74,8 +101,16 @@ export function createMarketingSupportListController(dataSource: DataSource): {
   activate: RequestHandler
   listRuns: RequestHandler
   columns: RequestHandler
+  duplicate: RequestHandler
+  bulkActivate: RequestHandler
+  sendWebhook: RequestHandler
+  previewWebhook: RequestHandler
+  listDeliveries: RequestHandler
+  issueDownload: RequestHandler
+  listDownloads: RequestHandler
+  revokeDownload: RequestHandler
 } {
-  const service = createMarketingSupportListService(dataSource)
+  const service = createMarketingSupportListService(dataSource, encryptedFields)
 
   return {
     list: async (req, res) => {
@@ -94,9 +129,13 @@ export function createMarketingSupportListController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const created = await service.create(p.effectiveOrgId, p.userId, parsed.value)
-      await audit(req, p, MARKETING_AUDIT_ACTIONS.create, 0, { listSlug: created.slug })
-      res.status(201).json(created)
+      try {
+        const created = await service.create(p.effectiveOrgId, p.userId, parsed.value)
+        await audit(req, p, MARKETING_AUDIT_ACTIONS.create, 0, { listSlug: created.slug })
+        res.status(201).json(created)
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
     },
 
     get: async (req, res) => {
@@ -151,7 +190,6 @@ export function createMarketingSupportListController(dataSource: DataSource): {
         })
         await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, {
           count: result.count,
-          countStatus: result.countStatus,
         })
         res.json(result)
       } catch (err) {
@@ -182,7 +220,6 @@ export function createMarketingSupportListController(dataSource: DataSource): {
         await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, {
           listSlug: slug,
           count: result.count,
-          countStatus: result.countStatus,
         })
         res.json(result)
       } catch (err) {
@@ -238,6 +275,7 @@ export function createMarketingSupportListController(dataSource: DataSource): {
           slug,
           paging.value.page,
           paging.value.pageSize,
+          typeof req.query['q'] === 'string' ? req.query['q'] : undefined,
         )
         await audit(req, p, MARKETING_AUDIT_ACTIONS.membershipList, 0, {
           listSlug: slug,
@@ -257,6 +295,7 @@ export function createMarketingSupportListController(dataSource: DataSource): {
       if (slug == null) return
       try {
         const file = await service.buildMembershipCsv(p.effectiveOrgId, slug)
+        await service.handoff.recordCsvDownload(p.effectiveOrgId, slug, file.rowCount)
         await audit(req, p, MARKETING_AUDIT_ACTIONS.csvDownload, 0, {
           listSlug: slug,
           rowCount: file.rowCount,
@@ -333,6 +372,179 @@ export function createMarketingSupportListController(dataSource: DataSource): {
       const p = req.principal
       if (p == null) return
       res.json(service.columns())
+    },
+
+    duplicate: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
+      if (slug == null) return
+      try {
+        const created = await service.duplicate(p.effectiveOrgId, slug, p.userId)
+        await audit(req, p, MARKETING_AUDIT_ACTIONS.duplicate, 0, {
+          listSlug: slug,
+          copySlug: created.slug,
+        })
+        res.status(201).json(created)
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    bulkActivate: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
+      if (slug == null) return
+      const parsed = parseBody(req.body, marketingSupportListBulkActivateRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      try {
+        const result = await service.bulkActivate(
+          p.effectiveOrgId,
+          slug,
+          parsed.value.memberSlugs,
+          parsed.value.channel,
+        )
+        await audit(req, p, MARKETING_AUDIT_ACTIONS.activate, 0, {
+          listSlug: slug,
+          count: result.updated,
+          channel: parsed.value.channel,
+        })
+        res.json(result)
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    sendWebhook: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
+      if (slug == null) return
+      const parsed = parseBody(req.body ?? {}, marketingSupportListWebhookSendRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      try {
+        const result = await service.handoff.sendWebhook({
+          orgId: p.effectiveOrgId,
+          slug,
+          memberSlugs: parsed.value.memberSlugs,
+        })
+        await audit(req, p, MARKETING_AUDIT_ACTIONS.webhookSend, 0, {
+          listSlug: slug,
+          sent: result.sent,
+          failed: result.failed,
+          remaining: result.remaining,
+        })
+        res.json(result)
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    previewWebhook: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const parsed = parseBody(req.body, marketingSupportListWebhookPreviewRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      try {
+        const match = await service.firstMatch(
+          p.effectiveOrgId,
+          parsed.value.criteria,
+          parsed.value.streamDedupe ?? true,
+        )
+        if (match == null) {
+          res.json({ body: '' })
+          return
+        }
+        const body = await service.handoff.previewPayload({
+          orgId: p.effectiveOrgId,
+          template: parsed.value.template,
+          columnKeys: [...MARKETING_SUPPORT_LIST_COLUMNS].map((c) => c.key),
+          graph: match.graph,
+          trigger: match.trigger,
+        })
+        await audit(req, p, MARKETING_AUDIT_ACTIONS.preview, 0, { listSlug: 'webhook-preview' })
+        res.json({ body })
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    listDeliveries: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
+      if (slug == null) return
+      try {
+        const result = await service.handoff.listDeliveries(p.effectiveOrgId, slug)
+        res.json(result)
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    issueDownload: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
+      if (slug == null) return
+      try {
+        const issued = await service.handoff.issueDownload({
+          orgId: p.effectiveOrgId,
+          slug,
+          userId: p.userId,
+        })
+        await audit(req, p, MARKETING_AUDIT_ACTIONS.downloadIssue, 0, {
+          listSlug: slug,
+          grantSlug: issued.slug,
+        })
+        res.status(201).json(issued)
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    listDownloads: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
+      if (slug == null) return
+      try {
+        res.json(await service.handoff.listDownloads(p.effectiveOrgId, slug))
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
+    },
+
+    revokeDownload: async (req, res) => {
+      const p = req.principal
+      if (p == null) return
+      const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
+      if (slug == null) return
+      const grantParsed = parseResourceSlugParam(req.params['grantSlug'])
+      if (grantParsed == null || grantParsed === 'invalid') {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid slug')
+        return
+      }
+      try {
+        await service.handoff.revokeDownload(p.effectiveOrgId, slug, grantParsed)
+        await audit(req, p, MARKETING_AUDIT_ACTIONS.downloadRevoke, 0, {
+          listSlug: slug,
+          grantSlug: grantParsed,
+        })
+        res.status(204).end()
+      } catch (err) {
+        if (!handleServiceError(res, err)) throw err
+      }
     },
   }
 }

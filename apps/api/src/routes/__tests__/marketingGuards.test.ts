@@ -15,9 +15,19 @@ describe('marketing support list route guards', () => {
     expect(src).toMatch(/r\.use\(feature,\s*phi\)/)
   })
 
-  it('does not mount webhook send or destination routes while slice 4 is held', () => {
-    expect(src).not.toMatch(/webhook|destination/i)
-    expect(controller).not.toMatch(/webhook\/send|support-list-destinations/)
+  it('mounts webhook send on the staff router and not a public redeem', () => {
+    expect(src).toContain("'/support-lists/:slug/webhook/send'")
+    expect(src).not.toContain('/marketing-downloads')
+  })
+
+  it('redeems a download from a POST body, never a path or query token', () => {
+    const downloads = readFileSync(join(__dirname, '../marketingDownloads.ts'), 'utf8')
+    const app = readFileSync(join(__dirname, '../../app.ts'), 'utf8')
+    expect(downloads).toContain("r.post('/redeem'")
+    expect(downloads).toContain('token: z.string()')
+    expect(downloads).not.toMatch(/req\.(params|query)/)
+    expect(app).toContain("app.use('/marketing-downloads'")
+    expect(app).not.toContain("'/api/marketing-downloads'")
   })
 
   it('sets Cache-Control: no-store on CSV download', () => {

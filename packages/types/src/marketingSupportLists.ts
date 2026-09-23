@@ -13,6 +13,7 @@ export const MARKETING_SUPPORT_LIST_ACTIVATION_CHANNELS = [
   'csv_manual',
   'webhook',
   'manual',
+  'otp',
 ] as const
 export type MarketingSupportListActivationChannel =
   (typeof MARKETING_SUPPORT_LIST_ACTIVATION_CHANNELS)[number]

@@ -57,4 +57,14 @@ describe('membership CSV columns (C2 / C3)', () => {
     }
     expect(MARKETING_SUPPORT_LIST_COLUMN_KEYS.some((k) => k.includes('ehr_id'))).toBe(false)
   })
+
+  it('prefixes spreadsheet formula characters so a cell is not executed', () => {
+    const formula = {
+      ...graph,
+      patient: { ...graph.patient, givenName: '=cmd|calc', email: '+1+1' },
+    }
+    const csv = buildCsv(['patient.given_name', 'patient.email'], [{ graph: formula }])
+    expect(csv).toContain("'=cmd|calc")
+    expect(csv).toContain("'+1+1")
+  })
 })

@@ -79,6 +79,8 @@ import {
   VcpPlanUnit,
   ScheduledWorkItem,
   MarketingSupportList,
+  MarketingSupportListDelivery,
+  MarketingSupportListDownloadGrant,
   MarketingSupportListMembership,
   MarketingSupportListRun,
 } from '../entities'
@@ -172,6 +174,7 @@ import { ScheduledWorkItemResultCounts1745645100100 } from '../migrations/174564
 import { VcpPlanFreeze1745645100101 } from '../migrations/1745645100101-VcpPlanFreeze'
 import { CdrLineItemProductCodesFromLabels1745645100102 } from '../migrations/1745645100102-CdrLineItemProductCodesFromLabels'
 import { MarketingSupportLists1745645100103 } from '../migrations/1745645100103-MarketingSupportLists'
+import { MarketingSupportListDelivery1745645100104 } from '../migrations/1745645100104-MarketingSupportListDelivery'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -309,6 +312,8 @@ export const AppDataSource = new DataSource({
     VcpPlanUnit,
     ScheduledWorkItem,
     MarketingSupportList,
+    MarketingSupportListDelivery,
+    MarketingSupportListDownloadGrant,
     MarketingSupportListMembership,
     MarketingSupportListRun,
   ],
@@ -429,6 +434,7 @@ export const AppDataSource = new DataSource({
     VcpPlanFreeze1745645100101,
     CdrLineItemProductCodesFromLabels1745645100102,
     MarketingSupportLists1745645100103,
+    MarketingSupportListDelivery1745645100104,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

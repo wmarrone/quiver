@@ -83,11 +83,14 @@ describe('marketing support list criteria Zod (B3)', () => {
         { type: 'not_returned' },
         { type: 'no_future_appointment_within', months: 3 },
       ],
-      fitSignalAny: [
-        { type: 'has_hearing_aid_fit' },
-        { type: 'event_delay', event: 'fitting_completed', delayDays: 45 },
-      ],
     })
+    expect(
+      marketingSupportListCriteriaSchema.safeParse({
+        version: 1,
+        all: [{ type: 'not_returned' }],
+        fitSignalAny: [{ type: 'has_hearing_aid_fit' }],
+      }).success,
+    ).toBe(false)
     const listB = marketingSupportListCriteriaSchema.safeParse({
       version: 1,
       all: [

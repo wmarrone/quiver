@@ -78,23 +78,10 @@ function graph(overrides: Partial<CandidateGraph> = {}): CandidateGraph {
 
 const listA: MarketingSupportListCriteria = {
   version: 1,
-  all: [{ type: 'not_returned' }, { type: 'no_future_appointment_within', months: 3 }],
-  fitSignalAny: [
-    { type: 'has_hearing_aid_fit' },
-    { type: 'event_delay', event: 'fitting_completed', delayDays: 45 },
-  ],
-}
-
-const listAWithFittingDelay: MarketingSupportListCriteria = {
-  version: 1,
   all: [
     { type: 'event_delay', event: 'fitting_completed', delayDays: 45 },
     { type: 'not_returned' },
     { type: 'no_future_appointment_within', months: 3 },
-  ],
-  fitSignalAny: [
-    { type: 'has_hearing_aid_fit' },
-    { type: 'event_delay', event: 'fitting_completed', delayDays: 45 },
   ],
 }
 
@@ -110,7 +97,7 @@ const listB: MarketingSupportListCriteria = {
 
 describe('evaluateMatch List A (45-day post-fit)', () => {
   it('matches a fitting completed 45 days ago, HA not returned, no upcoming visit; trigger is the visit', () => {
-    const result = evaluateMatch(graph(), listAWithFittingDelay, T, { streamDedupe: false })
+    const result = evaluateMatch(graph(), listA, T, { streamDedupe: false })
     expect(result.matched).toBe(true)
     expect(result.trigger).toEqual({
       arm: 'visit',
@@ -125,7 +112,7 @@ describe('evaluateMatch List A (45-day post-fit)', () => {
       endedAt: new Date('2026-09-17T16:00:00.000Z'),
       visitAnchorAt: new Date('2026-09-17T15:00:00.000Z'),
     })
-    const result = evaluateMatch(graph({ visits: [yesterday] }), listAWithFittingDelay, T, {
+    const result = evaluateMatch(graph({ visits: [yesterday] }), listA, T, {
       streamDedupe: false,
     })
     expect(result.matched).toBe(false)
@@ -133,7 +120,7 @@ describe('evaluateMatch List A (45-day post-fit)', () => {
 
   it('does not match a returned device (D2 interim: deactivated_at or line returned_at)', () => {
     const returned = device({ deactivatedAt: new Date('2026-09-01T00:00:00.000Z') })
-    const result = evaluateMatch(graph({ devices: [returned] }), listAWithFittingDelay, T, {
+    const result = evaluateMatch(graph({ devices: [returned] }), listA, T, {
       streamDedupe: false,
     })
     expect(result.matched).toBe(false)
@@ -150,7 +137,7 @@ describe('evaluateMatch List A (45-day post-fit)', () => {
       quiverAppointmentTypeKey: 'testing',
       typeName: 'Testing',
     })
-    const result = evaluateMatch(graph({ visits: [visit(), upcoming] }), listAWithFittingDelay, T, {
+    const result = evaluateMatch(graph({ visits: [visit(), upcoming] }), listA, T, {
       streamDedupe: false,
     })
     expect(result.matched).toBe(false)
@@ -167,15 +154,36 @@ describe('evaluateMatch List A (45-day post-fit)', () => {
       quiverAppointmentTypeKey: 'testing',
       typeName: 'Testing',
     })
-    const result = evaluateMatch(graph({ visits: [visit(), later] }), listAWithFittingDelay, T, {
+    const result = evaluateMatch(graph({ visits: [visit(), later] }), listA, T, {
       streamDedupe: false,
     })
     expect(result.matched).toBe(true)
   })
 
-  it('still matches when private-pay / warranty fields would be populated (dropped filters unused)', () => {
-    const result = evaluateMatch(graph(), listA, T, { streamDedupe: false })
+  it('does not match a hearing-aid fit that has no fitting visit', () => {
+    const result = evaluateMatch(
+      graph({
+        visits: [],
+        devices: [device()],
+      }),
+      listA,
+      T,
+      { streamDedupe: false },
+    )
+    expect(result.matched).toBe(false)
+  })
+
+  it('matches Test and Fit the same way as Fitting', () => {
+    const result = evaluateMatch(
+      graph({
+        visits: [visit({ quiverAppointmentTypeKey: 'test_and_fit', typeName: 'Test and Fit' })],
+      }),
+      listA,
+      T,
+      { streamDedupe: false },
+    )
     expect(result.matched).toBe(true)
+    expect(result.trigger?.arm).toBe('visit')
   })
 })
 
@@ -213,6 +221,36 @@ describe('evaluateMatch List B (completed appointment review)', () => {
       { streamDedupe: true },
     )
     expect(result.matched).toBe(false)
+  })
+
+  it('triggers the visit that waited 5 days, not a newer completed visit', () => {
+    const waited = visit({
+      id: '10',
+      slug: 'waitedvisitaaaaaaaaaaa',
+      quiverAppointmentTypeKey: 'testing',
+      typeName: 'Consult',
+      scheduledAt: new Date('2026-09-01T15:00:00.000Z'),
+      endedAt: new Date('2026-09-01T16:00:00.000Z'),
+      visitAnchorAt: new Date('2026-09-01T15:00:00.000Z'),
+    })
+    const recent = visit({
+      id: '11',
+      slug: 'recentvisitaaaaaaaaaaa',
+      quiverAppointmentTypeKey: 'fitting',
+      typeName: 'Fitting',
+      scheduledAt: new Date('2026-09-16T15:00:00.000Z'),
+      endedAt: new Date('2026-09-16T16:00:00.000Z'),
+      visitAnchorAt: new Date('2026-09-16T15:00:00.000Z'),
+    })
+    const result = evaluateMatch(graph({ visits: [waited, recent], devices: [] }), listB, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(true)
+    expect(result.trigger).toEqual({
+      arm: 'visit',
+      visitId: '10',
+      triggerKey: 'visit:10',
+    })
   })
 
   it('stream-dedupes a second completed visit when a live membership exists', () => {

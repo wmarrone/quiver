@@ -105,6 +105,7 @@ import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import MarketingSupportListsRoute from '@/routes/marketing/lists/index'
 import MarketingSupportListEditorRoute from '@/routes/marketing/lists/editor'
+import MarketingDownloadRoute from '@/routes/marketing/download'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
 import { Toaster } from '@quiver/core-ui/components/ui/sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
@@ -118,6 +119,7 @@ export default function App() {
         <AppQueryClientProvider>
           <Routes>
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
+            <Route path="/marketing/download" element={<MarketingDownloadRoute />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>

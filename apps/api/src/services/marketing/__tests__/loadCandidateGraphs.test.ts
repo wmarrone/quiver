@@ -10,7 +10,11 @@ import { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
 import { CdrVisit } from '../../../entities/CdrVisit'
 import { MarketingSupportListMembership } from '../../../entities/MarketingSupportListMembership'
 import { evaluateMatch } from '../evaluateMatch.js'
-import { MARKETING_CANDIDATE_SCAN_CAP, loadCandidateGraphs } from '../loadCandidateGraphs.js'
+import {
+  MARKETING_CANDIDATE_SCAN_CEILING,
+  MarketingScanCeilingError,
+  loadCandidateGraphs,
+} from '../loadCandidateGraphs.js'
 
 const HOME_ORG = 7
 const OTHER_ORG = 9
@@ -95,6 +99,9 @@ function applyFind(rows: Row[], options: FindManyOptions<ObjectLiteral> | undefi
       return 0
     })
   }
+  if (options?.skip != null) {
+    out = out.slice(options.skip)
+  }
   if (options?.take != null) {
     out = out.slice(0, options.take)
   }
@@ -126,6 +133,8 @@ function fakeDataSource(tables: {
     }
     return {
       find: async (options?: FindManyOptions<ObjectLiteral>) => applyFind(rows, options),
+      count: async (options?: FindManyOptions<ObjectLiteral>) =>
+        applyFind(rows, { where: options?.where }).length,
     }
   }
   return { getRepository } as unknown as DataSource
@@ -265,7 +274,6 @@ describe('loadCandidateGraphs org scope (R3.3 / R10.5)', () => {
     expect(loaded.graphs[0]?.visits.map((v) => v.slug)).toEqual([slug('home-visit')])
     expect(loaded.graphs[0]?.devices.map((d) => d.slug)).toEqual([slug('home-device')])
     expect(loaded.graphs[0]?.liveMembershipOnThisList).toBe(true)
-    expect(loaded.partial).toBe(false)
   })
 
   it('does not mark live membership from another org’s list row', async () => {
@@ -281,10 +289,9 @@ describe('loadCandidateGraphs org scope (R3.3 / R10.5)', () => {
   })
 })
 
-describe('loadCandidateGraphs scan cap (R0.4)', () => {
-  it('returns partial loudly when the org has more patients than the cap — not a quiet full count', async () => {
-    const overflow = 3
-    const patients = Array.from({ length: MARKETING_CANDIDATE_SCAN_CAP + overflow }, (_, i) =>
+describe('loadCandidateGraphs scan ceiling (R0.4)', () => {
+  it('throws when the org has more patients than the ceiling — no quiet short count', async () => {
+    const patients = Array.from({ length: MARKETING_CANDIDATE_SCAN_CEILING + 1 }, (_, i) =>
       patientRow({
         id: i + 1,
         orgId: HOME_ORG,
@@ -300,15 +307,12 @@ describe('loadCandidateGraphs scan cap (R0.4)', () => {
       memberships: [],
     })
 
-    const loaded = await loadCandidateGraphs(ds, HOME_ORG, null)
-    expect(loaded.partial).toBe(true)
-    expect(loaded.graphs).toHaveLength(MARKETING_CANDIDATE_SCAN_CAP)
-    expect(loaded.graphs.length).not.toBe(patients.length)
-    const loadedIds = new Set(loaded.graphs.map((g) => g.patient.id))
-    expect(loadedIds.has(MARKETING_CANDIDATE_SCAN_CAP + overflow)).toBe(false)
+    await expect(loadCandidateGraphs(ds, HOME_ORG, null)).rejects.toBeInstanceOf(
+      MarketingScanCeilingError,
+    )
   })
 
-  it('returns complete when the org is at or under the cap', async () => {
+  it('returns every patient when the org is under the ceiling', async () => {
     const ds = fakeDataSource({
       patients: [
         patientRow({ id: 1, orgId: HOME_ORG, slug: slug('one') }),
@@ -320,7 +324,6 @@ describe('loadCandidateGraphs scan cap (R0.4)', () => {
       memberships: [],
     })
     const loaded = await loadCandidateGraphs(ds, HOME_ORG, null)
-    expect(loaded.partial).toBe(false)
     expect(loaded.graphs).toHaveLength(2)
   })
 })
@@ -414,8 +417,6 @@ describe('loadCandidateGraphs does not apply business predicates (B1)', () => {
       slug('returned-ha'),
       slug('consult-only'),
     ])
-    expect(loaded.partial).toBe(false)
-
     const bySlug = new Map(loaded.graphs.map((g) => [g.patient.slug, g]))
     expect(
       evaluateMatch(bySlug.get(slug('teen'))!, ageCriteria, T, { streamDedupe: false }).matched,
