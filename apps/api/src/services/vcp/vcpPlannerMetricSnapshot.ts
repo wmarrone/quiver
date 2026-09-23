@@ -23,8 +23,11 @@ const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
 /**
  * Bump when metric definitions change without a primitives-shape change.
  * Rows written at an older version are a miss for up to {@link SNAPSHOT_MAX_AGE_MS}.
+ * Version 2: nightly line items now carry type_code / subtype_code. Version 1
+ * slices counted HAID and FEE as zero. Run migration 1745645100102 before
+ * precompute on this version, or the zero slice is stored at version 2.
  */
-export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 1
+export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 2
 
 /**
  * Additive counters introduced after the first snapshot schema. A fresh row that

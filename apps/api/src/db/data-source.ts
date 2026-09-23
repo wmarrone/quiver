@@ -167,6 +167,7 @@ import { VcpCivilDateAxis1745645100098 } from '../migrations/1745645100098-VcpCi
 import { ScheduledWorkItem1745645100099 } from '../migrations/1745645100099-ScheduledWorkItem'
 import { ScheduledWorkItemResultCounts1745645100100 } from '../migrations/1745645100100-ScheduledWorkItemResultCounts'
 import { VcpPlanFreeze1745645100101 } from '../migrations/1745645100101-VcpPlanFreeze'
+import { CdrLineItemProductCodesFromLabels1745645100102 } from '../migrations/1745645100102-CdrLineItemProductCodesFromLabels'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -419,6 +420,7 @@ export const AppDataSource = new DataSource({
     ScheduledWorkItem1745645100099,
     ScheduledWorkItemResultCounts1745645100100,
     VcpPlanFreeze1745645100101,
+    CdrLineItemProductCodesFromLabels1745645100102,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
