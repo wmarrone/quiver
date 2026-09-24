@@ -43,6 +43,7 @@
 
 - **Staff (`apps/web` `/workflows`):** create assignments with definition + verification policy pickers; issue / re-issue / remind / kiosk; revoke active grants; add/remove draft items.
 - **Care / Apex:** claim magic link → optional email OTP / knowledge verify (`GuestVerifyForm`) → complete gated PHI items; **End session** calls `POST /guest/logout`.
+- **Marketing CSV:** a separate purpose on the same guest cookie. The Apex shell page `/m` starts a session for one support-list invite, sends an email code only when the recipient asks, and downloads a server-built CSV. That session cannot open a visit packet or a Care chart. Visit routes reject the purpose even if visit fields are also on the cookie. `audit_log.actor_grant_id` stays empty because that column points at a workflow grant. Verify and download record the list org, the marketing grant slug, the action, and the time, with a masked email and a row count only. Staff invite and revoke are staff audits.
 
 ## Audit
 

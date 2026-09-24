@@ -14,6 +14,7 @@ import {
   type CreateMarketingSupportListRequest,
   type MarketingSupportListBulkActivateRequest,
   type MarketingSupportListDeliveryListResponse,
+  type MarketingSupportListDownloadInviteRequest,
   type MarketingSupportListDownloadIssueResponse,
   type MarketingSupportListDownloadListResponse,
   type MarketingSupportListWebhookPreviewRequest,
@@ -93,6 +94,7 @@ export type MarketingSupportListsApi = {
   ): Promise<MarketingSupportListDeliveryListResponse>
   issueDownload(
     slug: string,
+    body: MarketingSupportListDownloadInviteRequest,
     xOrgContext?: string,
   ): Promise<MarketingSupportListDownloadIssueResponse>
   listDownloads(
@@ -293,11 +295,11 @@ export function createMarketingSupportListsApi(client: ApiRequester): MarketingS
         'marketing.supportLists.deliveries',
       )
     },
-    async issueDownload(slug, xOrgContext) {
+    async issueDownload(slug, body, xOrgContext) {
       const data = await client.request<unknown>(
         'POST',
         `/api/marketing/support-lists/${encodeURIComponent(slug)}/downloads`,
-        ctx(xOrgContext),
+        { ...ctx(xOrgContext), body },
       )
       return parseWithSchema(
         marketingSupportListDownloadIssueResponseSchema,

@@ -14,7 +14,6 @@ import { MarketingSupportList } from './MarketingSupportList'
 import { User } from './User'
 
 @Entity('marketing_support_list_download_grant')
-@Index('IX_msldg_token_hash', ['tokenHash'])
 @Index('IX_msldg_org_list', ['orgId', 'listId'])
 export class MarketingSupportListDownloadGrant {
   @PrimaryGeneratedColumn()
@@ -29,14 +28,18 @@ export class MarketingSupportListDownloadGrant {
   @Column({ type: 'int', name: 'list_id' })
   listId!: number
 
-  @Column({ type: 'char', length: 64, name: 'token_hash' })
-  tokenHash!: string
+  /** Normalized recipient. Null on rows revoked by the magic-link migration. */
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'recipient_email' })
+  recipientEmail!: string | null
 
   @Column({ type: 'datetime', precision: 3, name: 'expires_at' })
   expiresAt!: Date
 
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'redeemed_at' })
-  redeemedAt!: Date | null
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'verified_at' })
+  verifiedAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'downloaded_at' })
+  downloadedAt!: Date | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'revoked_at' })
   revokedAt!: Date | null

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   CreateMarketingSupportListRequest,
+  MarketingSupportListMembershipItem,
   MarketingSupportListPreviewRequest,
   PatchMarketingSupportListRequest,
 } from '@quiver/types'
@@ -39,24 +40,27 @@ export function useMarketingSupportList(slug: string | undefined) {
   })
 }
 
-export function useMarketingSupportListMemberships(
-  slug: string | undefined,
-  query: { page?: number; q?: string } = {},
-) {
+export function useMarketingSupportListMemberships(slug: string | undefined) {
   const client = useApiClient()
   const { orgSlug, xOrgContext, header } = useMarketingScope()
   return useQuery({
-    queryKey: [
-      ...marketingSupportListMembershipsQueryKey({ slug: slug ?? '', orgSlug, xOrgContext }),
-      query.page ?? 1,
-      query.q ?? '',
-    ],
-    queryFn: () =>
-      client.marketingSupportLists.listMemberships(
-        slug!,
-        { page: query.page ?? 1, limit: 50, q: query.q },
-        header,
-      ),
+    queryKey: marketingSupportListMembershipsQueryKey({ slug: slug ?? '', orgSlug, xOrgContext }),
+    queryFn: async () => {
+      const items: MarketingSupportListMembershipItem[] = []
+      let page = 1
+      let total = 0
+      do {
+        const response = await client.marketingSupportLists.listMemberships(
+          slug!,
+          { page, limit: 100 },
+          header,
+        )
+        items.push(...response.items)
+        total = response.total
+        page += 1
+      } while (items.length < total && page <= 500)
+      return { items, total, page: 1, pageSize: items.length }
+    },
     enabled: slug != null && slug.length > 0,
   })
 }
@@ -213,7 +217,8 @@ export function useIssueMarketingDownload(slug: string) {
   const qc = useQueryClient()
   const { orgSlug, xOrgContext, header } = useMarketingScope()
   return useMutation({
-    mutationFn: () => client.marketingSupportLists.issueDownload(slug, header),
+    mutationFn: (emails: string[]) =>
+      client.marketingSupportLists.issueDownload(slug, { emails }, header),
     onSuccess: () => {
       invalidateMarketingList(qc, { slug, orgSlug, xOrgContext })
     },

@@ -63,7 +63,7 @@ export default function MarketingSupportListsRoute() {
                   {row.status} · {row.memberCount} members · {row.hitCount} hits · {row.activatedCount} activated
                   {row.lastRunAt != null ? ` · last run ${formatDate(row.lastRunAt)}` : ''}
                   {row.webhookConfigured ? ' · webhook' : ''}
-                  {row.openDownloadGrantCount > 0 ? ` · ${row.openDownloadGrantCount} open links` : ''}
+                  {row.openDownloadGrantCount > 0 ? ` · ${row.openDownloadGrantCount} open invites` : ''}
                 </p>
               </div>
               <div className="flex gap-2">

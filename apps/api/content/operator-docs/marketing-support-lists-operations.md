@@ -17,13 +17,13 @@ Stream dedupe skips a patient who already has a live membership on **this** list
 
 ## Handing a list to a partner
 
-On **Columns & delivery**, set the partner URL, POST or GET, header names and values, and a template. Header values are stored encrypted and are not shown again. Leave a saved header's value blank to keep it. Remove a saved header before you save when it should be deleted. Payload preview uses the columns on the list and the first matching patient. Send walks unactivated hits, or the rows you selected, in short batches. Stop leaves the rest unactivated. A paused list cannot send. Run now, send, and issuing a download refresh the list counts on screen.
+On **Delivery → Webhook**, set the partner URL, POST or GET, header names and values, and a template. Header values are stored encrypted and are not shown again. Leave a saved header's value blank to keep it. Remove a saved header before you save when it should be deleted. Payload preview uses the columns on the list and the first matching patient. Send walks unactivated hits, or the rows you selected, in short batches. Stop leaves the rest unactivated. A paused list cannot send. Run now, send, and inviting a recipient refresh the list counts on screen.
 
-Issue a one-time CSV link when the partner should fetch the file themselves. Copy the link when it is shown. Revoke it if it has not been redeemed. The link expires after 72 hours. Quiver does not email it. The runs list shows that issue as `issued`. It shows `completed` only after the file is actually redeemed.
+Invite the people who should download the CSV. Enter their emails on **Delivery → CSV invite**. Quiver emails each person a page link. There is no copy-link control. At most one active invite exists for a list and email. If one address in a batch cannot be mailed after another message has already gone out, the sent invites stay active and the form keeps the addresses that were not mailed. Those failed grants are revoked so they can be sent again. If every address fails, nothing stays active. Revoke an invite that should stop working. An invite lasts 14 days, and the recipient can download again until it expires or is revoked. The runs list shows the invite as `issued` and each successful download as `completed`.
 
 ## What operators should not expect yet
 
-- Timed auto-watch, or Care/Apex surfaces.
+- Timed auto-watch. The Apex guest shell is only the CSV retrieve page for an invited email. It does not open a visit packet.
 - HAF as a first-class appointment type, a Pediatric quiver key, or private-pay / warranty filters (dropped).
 - A device “not returned” check that is tied to the same visit as the trigger. The check is the live hearing-aid device until that visit link exists in CDR.
 

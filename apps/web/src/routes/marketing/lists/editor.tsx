@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
@@ -11,8 +11,14 @@ import {
   type MarketingSupportListColumnKey,
   type MarketingSupportListCriteria,
   type MarketingSupportListPreviewResponse,
+  type MarketingSupportListMembershipItem,
+  type MarketingSupportListPreviewSample,
+  type MarketingSupportListDownloadListResponse,
+  type MarketingSupportListRunItem,
   type MarketingSupportListStatus,
 } from '@quiver/types'
+import type { ColumnDef } from '@tanstack/react-table'
+import { DataTable, DataTableColumnHeader } from '@quiver/core-ui/components/data-table'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { Input } from '@quiver/core-ui/components/ui/input'
@@ -23,7 +29,6 @@ import {
   useBulkActivateMarketingMemberships,
   useCreateMarketingSupportList,
   useIssueMarketingDownload,
-  useMarketingDeliveries,
   useMarketingDownloads,
   useMarketingSupportList,
   useMarketingSupportListMemberships,
@@ -37,8 +42,244 @@ import {
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { allowlistedColumnKeys } from './allowlistedColumnKeys'
+import { formatDateTime } from '@/lib/format'
 
 type Predicate = MarketingSupportListCriteria['all'][number]
+
+const WHEN: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }
+
+type CsvInviteRow = MarketingSupportListDownloadListResponse['items'][number]
+
+function InviteTable({ rows, onRevoke }: { rows: CsvInviteRow[]; onRevoke: (slug: string) => void }) {
+  const columns = useMemo<ColumnDef<CsvInviteRow, unknown>[]>(
+    () => [
+      {
+        id: 'maskedEmail',
+        accessorFn: (row) => row.maskedEmail ?? '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Email" />,
+        cell: ({ row }) => row.original.maskedEmail ?? 'Revoked invite',
+      },
+      {
+        id: 'status',
+        accessorFn: (row) => row.status,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+      },
+      {
+        id: 'expiresAt',
+        accessorFn: (row) => row.expiresAt,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Expires" />,
+        cell: ({ row }) => formatDateTime(row.original.expiresAt, WHEN),
+      },
+      {
+        id: 'revoke',
+        enableSorting: false,
+        header: () => null,
+        cell: ({ row }) =>
+          row.original.status !== 'revoked' && row.original.status !== 'expired' ? (
+            <Button size="sm" variant="outline" onClick={() => onRevoke(row.original.slug)}>
+              Revoke
+            </Button>
+          ) : (
+            '—'
+          ),
+      },
+    ],
+    [onRevoke],
+  )
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      getRowId={(row) => row.slug}
+      accessibleName="CSV invites"
+      searchPlaceholder="Filter invites…"
+      pageSize={10}
+      pageSizeOptions={[10, 25]}
+      initialSorting={[{ id: 'expiresAt', desc: true }]}
+    />
+  )
+}
+
+function RunsTable({ rows }: { rows: MarketingSupportListRunItem[] }) {
+  const columns = useMemo<ColumnDef<MarketingSupportListRunItem, unknown>[]>(
+    () => [
+      {
+        id: 'startedAt',
+        accessorFn: (row) => row.startedAt,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Started" />,
+        cell: ({ row }) => formatDateTime(row.original.startedAt, WHEN),
+      },
+      {
+        id: 'finishedAt',
+        accessorFn: (row) => row.finishedAt ?? '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Finished" />,
+        cell: ({ row }) => formatDateTime(row.original.finishedAt, WHEN),
+      },
+      {
+        id: 'matchCount',
+        accessorFn: (row) => row.matchCount,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Matches" />,
+      },
+      {
+        id: 'newHitCount',
+        accessorFn: (row) => row.newHitCount,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="New hits" />,
+      },
+      {
+        id: 'status',
+        accessorFn: (row) => row.status,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+      },
+    ],
+    [],
+  )
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      getRowId={(row) => row.slug}
+      accessibleName="List runs"
+      searchPlaceholder="Filter runs…"
+      pageSize={10}
+      pageSizeOptions={[10, 25]}
+      initialSorting={[{ id: 'startedAt', desc: true }]}
+    />
+  )
+}
+
+function MembershipTable({
+  rows,
+  selected,
+  onSelectedChange,
+  onActivate,
+  toolbar,
+  isLoading = false,
+}: {
+  rows: MarketingSupportListMembershipItem[]
+  selected: string[]
+  onSelectedChange: (slugs: string[]) => void
+  onActivate: (slug: string) => void
+  toolbar: ReactNode
+  isLoading?: boolean
+}) {
+  const columns = useMemo<ColumnDef<MarketingSupportListMembershipItem, unknown>[]>(
+    () => [
+      {
+        id: 'select',
+        enableSorting: false,
+        header: () => null,
+        cell: ({ row }) => (
+          <Checkbox
+            checked={selected.includes(row.original.slug)}
+            onCheckedChange={(checked) =>
+              onSelectedChange(
+                checked === true
+                  ? [...selected, row.original.slug]
+                  : selected.filter((id) => id !== row.original.slug),
+              )
+            }
+            aria-label={`Select ${row.original.displayName}`}
+          />
+        ),
+      },
+      {
+        id: 'displayName',
+        accessorFn: (row) => row.displayName,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
+      },
+      {
+        id: 'visitTypeName',
+        accessorFn: (row) => row.visitTypeName ?? '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Visit type" />,
+        cell: ({ row }) => row.original.visitTypeName ?? '—',
+      },
+      {
+        id: 'visitScheduledAt',
+        accessorFn: (row) => row.visitScheduledAt ?? '',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Visit date" />,
+        cell: ({ row }) => formatDateTime(row.original.visitScheduledAt, WHEN),
+      },
+      {
+        id: 'hitAt',
+        accessorFn: (row) => row.hitAt,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Hit" />,
+        cell: ({ row }) => formatDateTime(row.original.hitAt, WHEN),
+      },
+      {
+        id: 'status',
+        accessorFn: (row) => (row.activatedAt != null ? 'Activated' : 'Hit'),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+      },
+      {
+        id: 'activate',
+        enableSorting: false,
+        header: () => null,
+        cell: ({ row }) =>
+          row.original.activatedAt == null ? (
+            <Button size="sm" variant="outline" onClick={() => onActivate(row.original.slug)}>
+              Mark activated
+            </Button>
+          ) : (
+            '—'
+          ),
+      },
+    ],
+    [onActivate, onSelectedChange, selected],
+  )
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      getRowId={(row) => row.slug}
+      accessibleName="List membership"
+      searchPlaceholder="Filter name, visit, status…"
+      toolbar={toolbar}
+      isLoading={isLoading}
+      pageSize={25}
+      pageSizeOptions={[10, 25, 50, 100]}
+      initialSorting={[{ id: 'hitAt', desc: true }]}
+    />
+  )
+}
+
+function MatchSampleTable({
+  rows,
+  columnKeys,
+}: {
+  rows: MarketingSupportListPreviewSample[]
+  columnKeys: MarketingSupportListColumnKey[]
+}) {
+  const columns = useMemo<ColumnDef<MarketingSupportListPreviewSample, unknown>[]>(
+    () =>
+      columnKeys.map((key) => {
+        const header = MARKETING_SUPPORT_LIST_COLUMNS.find((column) => column.key === key)?.header ?? key
+        return {
+          id: key,
+          accessorFn: (row) => row.cells[key] ?? '',
+          header: ({ column }) => <DataTableColumnHeader column={column} title={header} />,
+          cell: ({ getValue }) => {
+            const value = String(getValue() ?? '')
+            return value.length > 0 ? value : '—'
+          },
+        }
+      }),
+    [columnKeys],
+  )
+  if (rows.length === 0) {
+    return <p className="text-muted-foreground text-sm">No matches in this sample.</p>
+  }
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      getRowId={(row) => `${row.patientSlug}-${row.triggerKey}`}
+      accessibleName="Match sample"
+      searchPlaceholder="Filter this sample…"
+      pageSize={25}
+      pageSizeOptions={[10, 25, 50, 100]}
+    />
+  )
+}
 
 const FAMILIES: Predicate['type'][] = [
   'event_delay',
@@ -97,14 +338,8 @@ export default function MarketingSupportListEditorRoute() {
   const isNew = slug === 'new' || slug == null
   const navigate = useNavigate()
   const detail = useMarketingSupportList(isNew ? undefined : slug)
-  const [memberQuery, setMemberQuery] = useState('')
-  const [memberPage, setMemberPage] = useState(1)
-  const memberships = useMarketingSupportListMemberships(isNew ? undefined : slug, {
-    page: memberPage,
-    q: memberQuery.trim().length >= 2 ? memberQuery.trim() : undefined,
-  })
+  const memberships = useMarketingSupportListMemberships(isNew ? undefined : slug)
   const runs = useMarketingSupportListRuns(isNew ? undefined : slug)
-  const deliveries = useMarketingDeliveries(isNew ? undefined : slug)
   const create = useCreateMarketingSupportList()
   const update = useUpdateMarketingSupportList(slug ?? '')
   const preview = usePreviewMarketingSupportList(isNew ? undefined : slug)
@@ -137,7 +372,7 @@ export default function MarketingSupportListEditorRoute() {
   const [previewData, setPreviewData] = useState<MarketingSupportListPreviewResponse | null>(null)
   const [previewStale, setPreviewStale] = useState(true)
   const [confirmRun, setConfirmRun] = useState(false)
-  const [issuedLink, setIssuedLink] = useState<string | null>(null)
+  const [inviteEmails, setInviteEmails] = useState('')
   const [hydrated, setHydrated] = useState<string | null>(null)
   const [selectedMembers, setSelectedMembers] = useState<string[]>([])
   const [sending, setSending] = useState(false)
@@ -172,7 +407,7 @@ export default function MarketingSupportListEditorRoute() {
     const id = ++previewGen.current
     const timer = setTimeout(() => {
       void preview
-        .mutateAsync({ criteria, streamDedupe, signal: controller.signal })
+        .mutateAsync({ criteria, streamDedupe, columnKeys, signal: controller.signal })
         .then((data) => {
           if (previewGen.current !== id || controller.signal.aborted) return
           setPreviewData(data)
@@ -189,7 +424,7 @@ export default function MarketingSupportListEditorRoute() {
     }
     // preview.mutateAsync identity changes; the draft fields are the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [criteria, streamDedupe, slug])
+  }, [criteria, streamDedupe, columnKeys, slug])
 
   if (!isNew && detail.isError) {
     return <QueryError message="Could not load list." onRetry={() => void detail.refetch()} />
@@ -293,7 +528,7 @@ export default function MarketingSupportListEditorRoute() {
           </p>
           {previewData != null && previewData.sample.length > 0 && (
             <ul className="mt-2 text-sm">
-              {previewData.sample.map((row) => (
+              {previewData.sample.slice(0, 8).map((row) => (
                 <li key={`${row.patientSlug}-${row.triggerKey}`}>{row.displayName}</li>
               ))}
             </ul>
@@ -305,7 +540,7 @@ export default function MarketingSupportListEditorRoute() {
               onClick={() =>
                 void save()
                   .then(() => run.mutateAsync())
-                  .then(() => {
+                  .then(async () => {
                     setConfirmRun(false)
                     toast.success('Run finished')
                   })
@@ -325,7 +560,8 @@ export default function MarketingSupportListEditorRoute() {
         <TabsList>
           <TabsTrigger value="basics">Basics</TabsTrigger>
           <TabsTrigger value="criteria">Criteria</TabsTrigger>
-          <TabsTrigger value="columns">Columns &amp; delivery</TabsTrigger>
+          <TabsTrigger value="columns">Columns</TabsTrigger>
+          <TabsTrigger value="delivery">Delivery</TabsTrigger>
           <TabsTrigger value="membership">Membership</TabsTrigger>
           <TabsTrigger value="runs">Runs</TabsTrigger>
         </TabsList>
@@ -402,7 +638,7 @@ export default function MarketingSupportListEditorRoute() {
                 previewAbort.current = controller
                 const id = ++previewGen.current
                 void preview
-                  .mutateAsync({ criteria, streamDedupe, signal: controller.signal })
+                  .mutateAsync({ criteria, streamDedupe, columnKeys, signal: controller.signal })
                   .then((data) => {
                     if (previewGen.current !== id) return
                     setPreviewData(data)
@@ -530,19 +766,11 @@ export default function MarketingSupportListEditorRoute() {
             <p className="text-sm">Count is stale until the refresh finishes.</p>
           )}
           {previewData != null && (
-            <div>
+            <div className="flex flex-col gap-2">
               <p className="text-sm">
                 {previewData.count} match{previewData.count === 1 ? '' : 'es'}
               </p>
-              <ul className="mt-2 divide-y rounded-md border text-sm">
-                {previewData.sample.map((row) => (
-                  <li key={`${row.patientSlug}-${row.triggerKey}`} className="px-3 py-2">
-                    {row.displayName}
-                    {row.visitTypeName != null ? ` · ${row.visitTypeName}` : ''}
-                    {row.visitScheduledAt != null ? ` · ${row.visitScheduledAt}` : ''}
-                  </li>
-                ))}
-              </ul>
+              <MatchSampleTable rows={previewData.sample} columnKeys={columnKeys} />
             </div>
           )}
         </TabsContent>
@@ -585,6 +813,15 @@ export default function MarketingSupportListEditorRoute() {
           <Button type="button" variant="outline" onClick={() => void downloadCsv().catch((e: Error) => toast.error(e.message))} disabled={isNew}>
             Download membership CSV
           </Button>
+        </TabsContent>
+
+        <TabsContent value="delivery" className="flex flex-col gap-3">
+          <Tabs defaultValue="webhook">
+            <TabsList>
+              <TabsTrigger value="webhook">Webhook</TabsTrigger>
+              <TabsTrigger value="csv">CSV invite</TabsTrigger>
+            </TabsList>
+            <TabsContent value="webhook" className="flex flex-col gap-3">
           <label className="text-sm font-medium">
             Partner URL
             <Input className="mt-1" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://partner.example/hook" />
@@ -694,166 +931,128 @@ export default function MarketingSupportListEditorRoute() {
                 Stop send
               </Button>
             )}
+          </div>
+          {hydrated != null && <pre className="bg-muted overflow-auto rounded-md p-3 text-xs">{hydrated}</pre>}
+            </TabsContent>
+            <TabsContent value="csv" className="flex flex-col gap-3">
+          <div className="flex max-w-xl flex-col gap-2">
+            <label className="text-sm font-medium">
+              Invite CSV recipients
+              <textarea
+                className="border-input mt-1 min-h-20 w-full rounded-md border p-2 text-sm"
+                placeholder="One email per line"
+                value={inviteEmails}
+                onChange={(e) => setInviteEmails(e.target.value)}
+              />
+            </label>
             <Button
               type="button"
               variant="outline"
-              disabled={isNew || status === 'paused'}
-              onClick={() =>
+              disabled={isNew || status === 'paused' || issueDownload.isPending}
+              onClick={() => {
+                const emails = inviteEmails
+                  .split(/[\s,;]+/)
+                  .map((email) => email.trim())
+                  .filter((email) => email.length > 0)
+                if (emails.length === 0) {
+                  toast.error('Enter at least one email')
+                  return
+                }
                 void issueDownload
-                  .mutateAsync()
-                  .then((issued) => {
-                    setIssuedLink(`${window.location.origin}/marketing/download#${issued.token}`)
+                  .mutateAsync(emails)
+                  .then((result) => {
+                    if (result.unsent.length > 0) {
+                      setInviteEmails(result.unsent.join('\n'))
+                      toast.error(
+                        `Sent ${result.items.length}. ${result.unsent.length} could not be mailed. Those addresses stayed in the box and can be sent again.`,
+                      )
+                      return
+                    }
+                    setInviteEmails('')
+                    toast.success('Invites sent')
                   })
                   .catch((e: Error) => toast.error(e.message))
-              }
+              }}
             >
-              Issue one-time CSV link
+              Send invites
             </Button>
           </div>
-          {hydrated != null && <pre className="bg-muted overflow-auto rounded-md p-3 text-xs">{hydrated}</pre>}
-          {issuedLink != null && (
-            <p className="text-sm break-all">
-              Copy this link once. It is not shown again. {issuedLink}
-            </p>
+          {downloads.isLoading ? (
+            <p className="text-muted-foreground text-sm">Loading invites…</p>
+          ) : downloads.isError ? (
+            <QueryError message="Could not load invites." onRetry={() => void downloads.refetch()} />
+          ) : (downloads.data?.items.length ?? 0) === 0 ? (
+            <p className="text-muted-foreground text-sm">No CSV invites yet.</p>
+          ) : (
+            <InviteTable
+              rows={downloads.data?.items ?? []}
+              onRevoke={(grantSlug) =>
+                void revokeDownload
+                  .mutateAsync(grantSlug)
+                  .then(() => toast.success('Invite revoked'))
+                  .catch((e: Error) => toast.error(e.message))
+              }
+            />
           )}
-          <ul className="divide-y rounded-md border text-sm">
-            {downloads.data?.items.map((grant) => (
-              <li key={grant.slug} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span>
-                  {grant.memberCount} rows · expires {grant.expiresAt}
-                  {grant.redeemedAt != null ? ' · redeemed' : ''}
-                  {grant.revokedAt != null ? ' · revoked' : ''}
-                </span>
-                {grant.redeemedAt == null && grant.revokedAt == null && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      void revokeDownload
-                        .mutateAsync(grant.slug)
-                        .then(() => toast.success('Link revoked'))
-                        .catch((e: Error) => toast.error(e.message))
-                    }
-                  >
-                    Revoke
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         <TabsContent value="membership" className="flex flex-col gap-3">
-          <div className="flex flex-wrap gap-2">
-            <Input
-              className="max-w-sm"
-              placeholder="Search name (2+ characters)"
-              value={memberQuery}
-              onChange={(e) => {
-                setMemberQuery(e.target.value)
-                setMemberPage(1)
-              }}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={isNew}
-              onClick={() => void downloadCsv().catch((e: Error) => toast.error(e.message))}
-            >
-              Download CSV
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={selectedMembers.length === 0 || bulkActivate.isPending}
-              onClick={() =>
-                void bulkActivate
-                  .mutateAsync(selectedMembers)
-                  .then(() => {
-                    setSelectedMembers([])
-                    toast.success('Marked activated')
-                  })
-                  .catch((e: Error) => toast.error(e.message))
-              }
-            >
-              Mark selected activated
-            </Button>
-          </div>
           {memberships.isError ? (
             <QueryError message="Could not load membership." onRetry={() => void memberships.refetch()} />
-          ) : (memberships.data?.items.length ?? 0) === 0 ? (
+          ) : (memberships.data?.items.length ?? 0) === 0 && !memberships.isLoading ? (
             <p className="text-muted-foreground text-sm">No hits yet.</p>
           ) : (
-            <ul className="divide-y rounded-md border text-sm">
-              {memberships.data?.items.map((m) => (
-                <li key={m.slug} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <label className="flex items-center gap-2">
-                    <Checkbox
-                      checked={selectedMembers.includes(m.slug)}
-                      onCheckedChange={(checked) =>
-                        setSelectedMembers((cur) =>
-                          checked === true ? [...cur, m.slug] : cur.filter((id) => id !== m.slug),
-                        )
-                      }
-                    />
-                    <span>
-                      {m.displayName} · {m.triggerKey}
-                      {m.activatedAt != null ? ' · activated' : ' · hit'}
-                    </span>
-                  </label>
-                  {m.activatedAt == null && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        void activate
-                          .mutateAsync(m.slug)
-                          .then(() => toast.success('Marked activated'))
-                          .catch((e: Error) => toast.error(e.message))
-                      }
-                    >
-                      Mark activated
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <MembershipTable
+              rows={memberships.data?.items ?? []}
+              selected={selectedMembers}
+              onSelectedChange={setSelectedMembers}
+              onActivate={(memberSlug) =>
+                void activate
+                  .mutateAsync(memberSlug)
+                  .then(() => toast.success('Marked activated'))
+                  .catch((e: Error) => toast.error(e.message))
+              }
+              isLoading={memberships.isLoading}
+              toolbar={
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isNew}
+                    onClick={() => void downloadCsv().catch((e: Error) => toast.error(e.message))}
+                  >
+                    Download CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={selectedMembers.length === 0 || bulkActivate.isPending}
+                    onClick={() =>
+                      void bulkActivate
+                        .mutateAsync(selectedMembers)
+                        .then(() => {
+                          setSelectedMembers([])
+                          toast.success('Marked activated')
+                        })
+                        .catch((e: Error) => toast.error(e.message))
+                    }
+                  >
+                    Mark selected activated
+                  </Button>
+                </>
+              }
+            />
           )}
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={memberPage <= 1} onClick={() => setMemberPage((p) => p - 1)}>
-              Previous
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={(memberships.data?.items.length ?? 0) < 50}
-              onClick={() => setMemberPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
         </TabsContent>
 
         <TabsContent value="runs" className="flex flex-col gap-3">
           {(runs.data?.items.length ?? 0) === 0 ? (
             <p className="text-muted-foreground text-sm">No runs yet.</p>
           ) : (
-            <ul className="divide-y rounded-md border text-sm">
-              {runs.data?.items.map((r) => (
-                <li key={r.slug} className="px-3 py-2">
-                  {r.startedAt} · {r.actorSlug ?? 'unknown actor'} · {r.matchCount} matches · {r.newHitCount} new hits · {r.status}
-                </li>
-              ))}
-            </ul>
+            <RunsTable rows={runs.data?.items ?? []} />
           )}
-          <ul className="divide-y rounded-md border text-sm">
-            {deliveries.data?.items.map((row) => (
-              <li key={row.slug} className="px-3 py-2">
-                {row.createdAt} · {row.kind} · {row.status} · {row.rowCount}
-                {row.errorCode != null ? ` · ${row.errorCode}` : ''}
-              </li>
-            ))}
-          </ul>
         </TabsContent>
       </Tabs>
     </div>

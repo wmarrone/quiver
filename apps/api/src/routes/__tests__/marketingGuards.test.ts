@@ -20,14 +20,17 @@ describe('marketing support list route guards', () => {
     expect(src).not.toContain('/marketing-downloads')
   })
 
-  it('redeems a download from a POST body, never a path or query token', () => {
-    const downloads = readFileSync(join(__dirname, '../marketingDownloads.ts'), 'utf8')
+  it('does not mount a public magic-link redeem', () => {
     const app = readFileSync(join(__dirname, '../../app.ts'), 'utf8')
-    expect(downloads).toContain("r.post('/redeem'")
-    expect(downloads).toContain('token: z.string()')
-    expect(downloads).not.toMatch(/req\.(params|query)/)
-    expect(app).toContain("app.use('/marketing-downloads'")
+    const guest = readFileSync(join(__dirname, '../guest.ts'), 'utf8')
+    const principal = readFileSync(join(__dirname, '../../middleware/guestPrincipal.ts'), 'utf8')
+    expect(app).not.toContain("app.use('/marketing-downloads'")
     expect(app).not.toContain("'/api/marketing-downloads'")
+    expect(guest).toContain("r.post('/marketing/start'")
+    expect(guest).toContain("'/marketing/start', withMinDuration(), guestClaimRateLimitByIp")
+    expect(guest).toContain("r.post('/marketing/verify/email/start', guestVerifyRateLimitByIp")
+    expect(guest).toContain("r.post('/marketing/verify', guestVerifyRateLimitByIp")
+    expect(principal).toContain("guestPurpose === 'marketing_support_list'")
   })
 
   it('sets Cache-Control: no-store on CSV download', () => {

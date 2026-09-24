@@ -88,8 +88,10 @@ export type {
 } from './me.js'
 export {
   createGuestApi,
+  createMarketingGuestApi,
   GuestApiError,
   type GuestApi,
   type GuestApiClientConfig,
   type GuestFieldError,
+  type MarketingGuestApi,
 } from './guest.js'

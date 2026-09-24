@@ -23,7 +23,9 @@ import type {
   marketingSupportListWebhookWriteSchema,
   marketingSupportListBulkActivateRequestSchema,
   marketingSupportListDeliveryListResponseSchema,
+  marketingSupportListDownloadInviteRequestSchema,
   marketingSupportListDownloadIssueResponseSchema,
+  marketingSupportListDownloadStatusSchema,
   marketingSupportListDownloadListResponseSchema,
   patchMarketingSupportListRequestSchema,
 } from '../schemas/marketingSupportLists.js'
@@ -84,6 +86,12 @@ export type MarketingSupportListWebhookPreviewResponse = z.output<
 >
 export type MarketingSupportListBulkActivateRequest = z.output<
   typeof marketingSupportListBulkActivateRequestSchema
+>
+export type MarketingSupportListDownloadStatus = z.output<
+  typeof marketingSupportListDownloadStatusSchema
+>
+export type MarketingSupportListDownloadInviteRequest = z.output<
+  typeof marketingSupportListDownloadInviteRequestSchema
 >
 export type MarketingSupportListDownloadIssueResponse = z.output<
   typeof marketingSupportListDownloadIssueResponseSchema

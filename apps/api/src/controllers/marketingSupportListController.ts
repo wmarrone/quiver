@@ -8,6 +8,7 @@ import {
   marketingSupportListBulkActivateRequestSchema,
   marketingSupportListRunRequestSchema,
   marketingSupportListWebhookPreviewRequestSchema,
+  marketingSupportListDownloadInviteRequestSchema,
   marketingSupportListWebhookSendRequestSchema,
   patchMarketingSupportListRequestSchema,
   isMarketingSupportListColumnKey,
@@ -229,6 +230,7 @@ export function createMarketingSupportListController(
               orgId: p.effectiveOrgId,
               criteria: parsed.value.criteria,
               streamDedupe: parsed.value.streamDedupe ?? true,
+              columnKeys: parsed.value.columnKeys,
               sampleSize: parsed.value.sampleSize,
               evaluationAt:
                 parsed.value.evaluationAt != null ? new Date(parsed.value.evaluationAt) : undefined,
@@ -268,6 +270,7 @@ export function createMarketingSupportListController(
               listSlug: slug,
               criteria: parsed.value.criteria,
               streamDedupe: parsed.value.streamDedupe ?? true,
+              columnKeys: parsed.value.columnKeys,
               sampleSize: parsed.value.sampleSize,
               evaluationAt:
                 parsed.value.evaluationAt != null ? new Date(parsed.value.evaluationAt) : undefined,
@@ -572,15 +575,23 @@ export function createMarketingSupportListController(
       if (p == null) return
       const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
       if (slug == null) return
+      const parsed = parseBody(req.body, marketingSupportListDownloadInviteRequestSchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
       try {
         const issued = await service.handoff.issueDownload({
           orgId: p.effectiveOrgId,
           slug,
           userId: p.userId,
-        })
-        await audit(req, p, MARKETING_AUDIT_ACTIONS.downloadIssue, 0, {
-          listSlug: slug,
-          grantSlug: issued.slug,
+          emails: parsed.value.emails,
+          onIssued: async (item) => {
+            await audit(req, p, MARKETING_AUDIT_ACTIONS.downloadIssue, 0, {
+              grantSlug: item.slug,
+              maskedEmail: item.maskedEmail,
+            })
+          },
         })
         res.status(201).json(issued)
       } catch (err) {
@@ -611,10 +622,10 @@ export function createMarketingSupportListController(
         return
       }
       try {
-        await service.handoff.revokeDownload(p.effectiveOrgId, slug, grantParsed)
+        const revoked = await service.handoff.revokeDownload(p.effectiveOrgId, slug, grantParsed)
         await audit(req, p, MARKETING_AUDIT_ACTIONS.downloadRevoke, 0, {
-          listSlug: slug,
           grantSlug: grantParsed,
+          maskedEmail: revoked.maskedEmail,
         })
         res.status(204).end()
       } catch (err) {

@@ -3,11 +3,11 @@ import type { DataSource } from 'typeorm'
 import {
   MARKETING_SUPPORT_LIST_COLUMNS,
   MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
+  type MarketingSupportListColumnKey,
   generateSlug,
   marketingSupportListCriteriaSchema,
   type CreateMarketingSupportListRequest,
   type MarketingSupportListActivationChannel,
-  type MarketingSupportListColumnKey,
   type MarketingSupportListCriteria,
   type MarketingSupportListDetail,
   type MarketingSupportListListResponse,
@@ -31,7 +31,7 @@ import {
   type CandidateGraph,
   type MatchTrigger,
 } from './candidateGraph.js'
-import { buildCsv, patientDisplayName } from './columnValues.js'
+import { buildCsv, columnCell, patientDisplayName } from './columnValues.js'
 import { collectUnimplementedEvents, evaluateMatch } from './evaluateMatch.js'
 import {
   assertMarketingScanCeiling,
@@ -157,6 +157,7 @@ function toDetail(
 function sampleFromMatch(
   graph: CandidateGraph,
   trigger: MatchTrigger,
+  columnKeys: readonly MarketingSupportListColumnKey[],
 ): MarketingSupportListPreviewSample {
   const visit =
     trigger.arm === 'visit' ? graph.visits.find((v) => v.id === trigger.visitId) : undefined
@@ -171,6 +172,9 @@ function sampleFromMatch(
     visitTypeName: visit?.typeName ?? null,
     visitScheduledAt: visit?.scheduledAt != null ? iso(visit.scheduledAt) : null,
     deviceTypeCode: device?.typeCode ?? null,
+    cells: Object.fromEntries(
+      columnKeys.map((key) => [key, columnCell(key, graph, trigger)]),
+    ),
   }
 }
 
@@ -189,7 +193,6 @@ export function createMarketingSupportListService(
       where: {
         orgId,
         listId,
-        redeemedAt: IsNull(),
         revokedAt: IsNull(),
         expiresAt: MoreThan(new Date()),
       },
@@ -380,16 +383,22 @@ export function createMarketingSupportListService(
       criteria: MarketingSupportListCriteria
       streamDedupe: boolean
       sampleSize?: number
+      columnKeys?: MarketingSupportListColumnKey[]
       evaluationAt?: Date
       stop?: () => boolean
     }): Promise<MarketingSupportListPreviewResponse> {
       const evaluationAt = args.evaluationAt ?? new Date()
       let listId: number | null = null
+      let columnKeys = args.columnKeys ?? [...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS]
       if (args.listSlug != null) {
         const list = await requireList(args.orgId, args.listSlug)
         listId = list.id
+        if (args.columnKeys == null) columnKeys = parseColumnKeys(list.columnSelectionJson)
       }
-      const size = Math.min(args.sampleSize ?? PREVIEW_DEFAULT_SAMPLE, PREVIEW_MAX_SAMPLE)
+      const size =
+        args.sampleSize != null
+          ? Math.min(args.sampleSize, PREVIEW_MAX_SAMPLE)
+          : PREVIEW_DEFAULT_SAMPLE
       let count = 0
       const sample: MarketingSupportListPreviewResponse['sample'] = []
       await evaluateList(
@@ -400,7 +409,7 @@ export function createMarketingSupportListService(
         evaluationAt,
         async (graph, trigger) => {
           count += 1
-          if (sample.length < size) sample.push(sampleFromMatch(graph, trigger))
+          if (sample.length < size) sample.push(sampleFromMatch(graph, trigger, columnKeys))
         },
         args.stop,
       )
@@ -449,7 +458,9 @@ export function createMarketingSupportListService(
         const sample: MarketingSupportListPreviewResponse['sample'] = []
         await evaluateList(orgId, list.id, criteria, list.streamDedupe, clock, async (graph, trigger) => {
           matchCount += 1
-          if (sample.length < PREVIEW_DEFAULT_SAMPLE) sample.push(sampleFromMatch(graph, trigger))
+          if (sample.length < PREVIEW_DEFAULT_SAMPLE) {
+            sample.push(sampleFromMatch(graph, trigger, parseColumnKeys(list.columnSelectionJson)))
+          }
           const existing = await memberRepo.findOne({
             where: {
               orgId,
@@ -536,7 +547,7 @@ export function createMarketingSupportListService(
           }),
         )
       }
-      qb.orderBy('m.hit_at', 'DESC')
+      qb.orderBy('m.hitAt', 'DESC')
         .skip((page - 1) * pageSize)
         .take(pageSize)
       const [rows, total] = await qb.getManyAndCount()

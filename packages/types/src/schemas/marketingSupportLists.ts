@@ -7,8 +7,9 @@ import {
   MARKETING_SUPPORT_LIST_EVENT_KEYS,
   MARKETING_SUPPORT_LIST_RUN_STATUSES,
   MARKETING_SUPPORT_LIST_STATUSES,
+  type MarketingSupportListColumnKey,
 } from '../marketingSupportLists.js'
-import { nameField, slugField } from './_fields.js'
+import { emailField, nameField, slugField } from './_fields.js'
 
 const quiverTypeKeySchema = z.enum(
   QUIVER_APPOINTMENT_TYPES.map((t) => t.key) as [string, ...string[]],
@@ -16,7 +17,12 @@ const quiverTypeKeySchema = z.enum(
 
 const eventKeySchema = z.enum(MARKETING_SUPPORT_LIST_EVENT_KEYS)
 
-const columnKeySchema = z.enum(MARKETING_SUPPORT_LIST_COLUMN_KEYS as [string, ...string[]])
+const columnKeySchema = z.enum(
+  MARKETING_SUPPORT_LIST_COLUMN_KEYS as [
+    MarketingSupportListColumnKey,
+    ...MarketingSupportListColumnKey[],
+  ],
+)
 
 const eventDelayPredicateSchema = z
   .object({
@@ -140,6 +146,7 @@ export const marketingSupportListPreviewRequestSchema = z
   .object({
     criteria: marketingSupportListCriteriaSchema,
     streamDedupe: z.boolean().optional(),
+    columnKeys: marketingSupportListColumnSelectionSchema.optional(),
     sampleSize: z.number().int().min(1).max(25).optional(),
     evaluationAt: z.string().datetime().optional(),
   })
@@ -167,6 +174,7 @@ export const marketingSupportListPreviewSampleSchema = z
     visitTypeName: z.string().nullable(),
     visitScheduledAt: z.string().nullable(),
     deviceTypeCode: z.string().nullable(),
+    cells: z.record(z.string(), z.string()),
   })
   .strict()
 
@@ -320,21 +328,45 @@ export const marketingSupportListBulkActivateRequestSchema = z
   })
   .strict()
 
-export const marketingSupportListDownloadIssueResponseSchema = z
+export const marketingSupportListDownloadStatusSchema = z.enum([
+  'pending',
+  'verified',
+  'downloaded',
+  'revoked',
+  'expired',
+])
+
+export const marketingSupportListDownloadInviteRequestSchema = z
+  .object({
+    emails: z.array(emailField).min(1),
+  })
+  .strict()
+
+export const marketingSupportListDownloadIssueItemSchema = z
   .object({
     slug: slugField,
+    maskedEmail: z.string(),
+    issuedAt: z.string(),
     expiresAt: z.string(),
-    token: z.string(),
+    status: marketingSupportListDownloadStatusSchema,
+  })
+  .strict()
+
+export const marketingSupportListDownloadIssueResponseSchema = z
+  .object({
+    items: z.array(marketingSupportListDownloadIssueItemSchema),
+    /** Normalized addresses whose mail threw. Those grants are revoked so they can be sent again. */
+    unsent: z.array(emailField),
   })
   .strict()
 
 export const marketingSupportListDownloadItemSchema = z
   .object({
     slug: slugField,
+    maskedEmail: z.string().nullable(),
+    issuedAt: z.string(),
     expiresAt: z.string(),
-    redeemedAt: z.string().nullable(),
-    revokedAt: z.string().nullable(),
-    memberCount: z.number().int().min(0),
+    status: marketingSupportListDownloadStatusSchema,
   })
   .strict()
 

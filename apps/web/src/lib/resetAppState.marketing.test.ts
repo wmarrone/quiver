@@ -26,18 +26,13 @@ describe('marketing query reset (B7)', () => {
 })
 
 describe('marketing handoff UI', () => {
-  it('sends webhooks from the staff client and keeps the download page outside the login shell', () => {
+  it('sends webhooks from the staff client and does not offer a magic CSV link', () => {
     const editor = readFileSync(join(here, '../routes/marketing/lists/editor.tsx'), 'utf8')
     const app = readFileSync(join(here, '../App.tsx'), 'utf8')
     expect(editor).toContain('sendWebhook')
+    expect(editor).toContain('Send invites')
     expect(editor).not.toMatch(/hmac/i)
-    const downloadAt = app.indexOf('path="/marketing/download"')
-    const protectedAt = app.indexOf('<Route element={<ProtectedRoute />}>')
-    expect(downloadAt).toBeGreaterThan(-1)
-    expect(downloadAt).toBeLessThan(protectedAt)
-    const page = readFileSync(join(here, '../routes/marketing/download.tsx'), 'utf8')
-    expect(page).toContain('JSON.stringify({ token })')
-    expect(page).toContain('/marketing-downloads/redeem')
-    expect(page).not.toContain('/redeem/')
+    expect(editor).not.toContain('Copy CSV link')
+    expect(app).not.toContain('path="/marketing/download"')
   })
 })

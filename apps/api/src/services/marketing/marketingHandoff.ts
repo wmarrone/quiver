@@ -1,15 +1,18 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { IsNull } from 'typeorm'
+import { IsNull, MoreThan } from 'typeorm'
 import type { DataSource, EntityManager } from 'typeorm'
 import {
+  emailField,
   generateSlug,
   isMarketingSupportListColumnKey,
   type MarketingSupportListColumnKey,
   type MarketingSupportListDeliveryListResponse,
   type MarketingSupportListDownloadIssueResponse,
   type MarketingSupportListDownloadListResponse,
+  type MarketingSupportListDownloadStatus,
   type MarketingSupportListWebhookSendResponse,
 } from '@quiver/types'
+import { getGuestApexBaseUrl } from '../../config/env'
+import { workflowEmailService } from '../email/WorkflowEmailService'
 import { MarketingSupportList } from '../../entities/MarketingSupportList'
 import { MarketingSupportListDelivery } from '../../entities/MarketingSupportListDelivery'
 import { MarketingSupportListDownloadGrant } from '../../entities/MarketingSupportListDownloadGrant'
@@ -29,8 +32,8 @@ import {
 } from './webhookDestination.js'
 
 const HEADER_PURPOSE = 'marketing_support_list.webhook_header' as const
-const OTP_TTL_MS = 72 * 60 * 60 * 1000
-const OTP_MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000
+/** Product lock: marketing CSV guest grant, measured from issue. */
+export const MARKETING_GUEST_GRANT_TTL_MS = 14 * 24 * 60 * 60 * 1000
 
 export class MarketingHandoffError extends Error {
   readonly code: string
@@ -56,15 +59,56 @@ function parseHeaders(raw: string | null): StoredHeader[] {
   )
 }
 
-function hashToken(token: string): string {
-  return createHash('sha256').update(token, 'utf8').digest('hex')
+export function maskMarketingEmail(email: string): string {
+  const at = email.indexOf('@')
+  if (at <= 0) return '***'
+  return `${email.slice(0, 1)}***${email.slice(at)}`
 }
 
-function tokensEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a, 'utf8')
-  const right = Buffer.from(b, 'utf8')
-  if (left.length !== right.length) return false
-  return timingSafeEqual(left, right)
+export function marketingGrantStatus(
+  row: {
+    revokedAt: Date | null
+    expiresAt: Date
+    downloadedAt: Date | null
+    verifiedAt: Date | null
+  },
+  now = new Date(),
+): MarketingSupportListDownloadStatus {
+  if (row.revokedAt != null) return 'revoked'
+  if (row.expiresAt.getTime() <= now.getTime()) return 'expired'
+  if (row.downloadedAt != null) return 'downloaded'
+  if (row.verifiedAt != null) return 'verified'
+  return 'pending'
+}
+
+export type MarketingInviteMailer = {
+  sendInvite(params: { to: string; linkUrl: string }): Promise<void>
+}
+
+export async function assertMarketingGrantRetrievable(
+  dataSource: DataSource,
+  grant: MarketingSupportListDownloadGrant,
+): Promise<void> {
+  const enabled = await isFeatureEnabledForOrg(
+    dataSource,
+    grant.orgId,
+    'marketing.support_lists',
+  )
+  if (!enabled) throw new MarketingHandoffError('flag_off')
+  if (grant.revokedAt != null) throw new MarketingHandoffError('revoked')
+  if (grant.expiresAt.getTime() <= Date.now()) throw new MarketingHandoffError('expired')
+  const list = await dataSource.getRepository(MarketingSupportList).findOne({
+    where: { id: grant.listId, orgId: grant.orgId, deactivatedAt: IsNull() },
+  })
+  if (list == null || list.status === 'paused') throw new MarketingHandoffError('paused')
+}
+
+function defaultInviteMailer(): MarketingInviteMailer {
+  return {
+    async sendInvite(params) {
+      await workflowEmailService.sendMarketingCsvInvite(params)
+    },
+  }
 }
 
 async function requireList(
@@ -97,6 +141,7 @@ function triggerFor(membership: MarketingSupportListMembership): MatchTrigger {
 export function createMarketingHandoff(
   dataSource: DataSource,
   encryptedFields: EncryptedFieldService,
+  mailer: MarketingInviteMailer = defaultInviteMailer(),
 ) {
   const lists = dataSource.getRepository(MarketingSupportList)
   const memberships = dataSource.getRepository(MarketingSupportListMembership)
@@ -366,38 +411,97 @@ export function createMarketingHandoff(
       orgId: number
       slug: string
       userId: number
+      emails: string[]
+      onIssued?: (item: MarketingSupportListDownloadIssueResponse['items'][number]) => Promise<void>
     }): Promise<MarketingSupportListDownloadIssueResponse> {
       const list = await requireList(dataSource, args.orgId, args.slug)
       if (list.status === 'paused') throw new MarketingHandoffError('paused')
+      const emails: string[] = []
+      const seen = new Set<string>()
+      for (const raw of args.emails) {
+        const parsed = emailField.safeParse(raw)
+        if (!parsed.success) throw new MarketingHandoffError('invalid_email')
+        if (seen.has(parsed.data)) continue
+        seen.add(parsed.data)
+        emails.push(parsed.data)
+      }
+      if (emails.length === 0) throw new MarketingHandoffError('invalid_email')
       const live = await memberships.find({
-        where: {
-          orgId: args.orgId,
-          listId: list.id,
-          deactivatedAt: IsNull(),
-          activatedAt: IsNull(),
-        },
+        where: { orgId: args.orgId, listId: list.id, deactivatedAt: IsNull() },
       })
       if (live.length === 0) throw new MarketingHandoffError('nothing_to_issue')
-      const token = randomBytes(32).toString('base64url')
-      const expiresAt = new Date(Date.now() + Math.min(OTP_TTL_MS, OTP_MAX_TTL_MS))
       const columnKeys = (Array.isArray(list.columnSelectionJson) ? list.columnSelectionJson : [])
         .filter((key): key is string => typeof key === 'string')
-      const saved = await grants.save(
-        grants.create({
-          slug: generateSlug(),
-          orgId: args.orgId,
-          listId: list.id,
-          tokenHash: hashToken(token),
-          expiresAt,
-          redeemedAt: null,
-          revokedAt: null,
-          memberSlugsJson: live.map((row) => row.slug),
-          columnKeysJson: columnKeys,
-          createdByUserId: args.userId,
-        }),
-      )
-      await recordDelivery(args.orgId, list.id, 'otp', 'issued', live.length, null)
-      return { slug: saved.slug, expiresAt: expiresAt.toISOString(), token }
+      const memberSlugs = live.map((row) => row.slug)
+      const issuedAt = new Date()
+      const expiresAt = new Date(issuedAt.getTime() + MARKETING_GUEST_GRANT_TTL_MS)
+      const created = await dataSource.transaction(async (manager) => {
+        const locked = await manager.findOne(MarketingSupportList, {
+          where: { id: list.id, orgId: args.orgId },
+          lock: { mode: 'pessimistic_write' },
+        })
+        if (locked == null || locked.status === 'paused') throw new MarketingHandoffError('paused')
+        const active = await manager.find(MarketingSupportListDownloadGrant, {
+          where: {
+            orgId: args.orgId,
+            listId: list.id,
+            revokedAt: IsNull(),
+            expiresAt: MoreThan(issuedAt),
+          },
+        })
+        const activeEmails = new Set(
+          active
+            .map((row) => row.recipientEmail)
+            .filter((email): email is string => email != null),
+        )
+        for (const email of emails) {
+          if (activeEmails.has(email)) throw new MarketingHandoffError('active_grant')
+        }
+        const rows = []
+        for (const email of emails) {
+          const row = manager.create(MarketingSupportListDownloadGrant, {
+            slug: generateSlug(),
+            orgId: args.orgId,
+            listId: list.id,
+            recipientEmail: email,
+            expiresAt,
+            verifiedAt: null,
+            downloadedAt: null,
+            revokedAt: null,
+            memberSlugsJson: memberSlugs,
+            columnKeysJson: columnKeys,
+            createdByUserId: args.userId,
+            createdAt: issuedAt,
+          })
+          rows.push(await manager.save(row))
+        }
+        return rows
+      })
+      const items: MarketingSupportListDownloadIssueResponse['items'] = []
+      const unsent: string[] = []
+      for (const row of created) {
+        const linkUrl = `${getGuestApexBaseUrl()}/m#${row.slug}`
+        try {
+          await mailer.sendInvite({ to: row.recipientEmail ?? '', linkUrl })
+        } catch {
+          row.revokedAt = new Date()
+          await grants.save(row)
+          if (row.recipientEmail != null) unsent.push(row.recipientEmail)
+          continue
+        }
+        await recordDelivery(args.orgId, list.id, 'otp', 'issued', memberSlugs.length, null)
+        const item = {
+          slug: row.slug,
+          maskedEmail: maskMarketingEmail(row.recipientEmail ?? ''),
+          expiresAt: row.expiresAt.toISOString(),
+          issuedAt: row.createdAt.toISOString(),
+          status: 'pending' as const,
+        }
+        items.push(item)
+        if (args.onIssued != null) await args.onIssued(item)
+      }
+      if (items.length === 0) throw new MarketingHandoffError('mail_failed')
+      return { items, unsent }
     },
 
     async listDownloads(
@@ -408,77 +512,72 @@ export function createMarketingHandoff(
       const rows = await grants.find({
         where: { orgId, listId: list.id },
         order: { createdAt: 'DESC' },
-        take: 20,
+        take: 50,
       })
       return {
         items: rows.map((row) => ({
           slug: row.slug,
+          maskedEmail: row.recipientEmail != null ? maskMarketingEmail(row.recipientEmail) : null,
+          issuedAt: row.createdAt.toISOString(),
           expiresAt: row.expiresAt.toISOString(),
-          redeemedAt: row.redeemedAt != null ? row.redeemedAt.toISOString() : null,
-          revokedAt: row.revokedAt != null ? row.revokedAt.toISOString() : null,
-          memberCount: row.memberSlugsJson.length,
+          status: marketingGrantStatus(row),
         })),
       }
     },
 
-    async revokeDownload(orgId: number, listSlug: string, grantSlug: string): Promise<void> {
+    async revokeDownload(orgId: number, listSlug: string, grantSlug: string): Promise<{
+      maskedEmail: string | null
+    }> {
       const list = await requireList(dataSource, orgId, listSlug)
       const grant = await grants.findOne({ where: { orgId, listId: list.id, slug: grantSlug } })
       if (grant == null) throw new MarketingHandoffError('not_found')
-      if (grant.redeemedAt == null && grant.revokedAt == null) {
+      if (grant.revokedAt == null && grant.expiresAt.getTime() > Date.now()) {
         grant.revokedAt = new Date()
         await grants.save(grant)
       }
+      return {
+        maskedEmail: grant.recipientEmail != null ? maskMarketingEmail(grant.recipientEmail) : null,
+      }
     },
 
-    async redeemDownload(token: string): Promise<{
+    /**
+     * Server-built CSV from the invite snapshot. Caller must already have a
+     * verified marketing session for this grant. Missing slugs and null graphs
+     * are omitted. Already-activated rows keep their channel and timestamp.
+     */
+    async downloadGrantCsv(grantId: number): Promise<{
       csv: string
       filename: string
       orgId: number
       grantId: number
       grantSlug: string
+      maskedEmail: string | null
       rowCount: number
     }> {
-      const tokenHash = hashToken(token)
-      const grant = await grants.findOne({ where: { tokenHash } })
-      if (grant == null || !tokensEqual(grant.tokenHash, tokenHash)) {
-        throw new MarketingHandoffError('not_found')
-      }
-      const enabled = await isFeatureEnabledForOrg(
-        dataSource,
-        grant.orgId,
-        'marketing.support_lists',
-      )
-      if (!enabled) throw new MarketingHandoffError('flag_off')
+      const grant = await grants.findOne({ where: { id: grantId } })
+      if (grant == null) throw new MarketingHandoffError('not_found')
+      await assertMarketingGrantRetrievable(dataSource, grant)
       const list = await lists.findOne({
         where: { id: grant.listId, orgId: grant.orgId, deactivatedAt: IsNull() },
       })
       if (list == null || list.status === 'paused') throw new MarketingHandoffError('paused')
-      if (grant.revokedAt != null) throw new MarketingHandoffError('revoked')
-      if (grant.redeemedAt != null) throw new MarketingHandoffError('replay')
-      if (grant.expiresAt.getTime() <= Date.now()) throw new MarketingHandoffError('expired')
 
       return dataSource.transaction(async (manager: EntityManager) => {
         const locked = await manager.findOne(MarketingSupportListDownloadGrant, {
           where: { id: grant.id },
           lock: { mode: 'pessimistic_write' },
         })
-        if (
-          locked == null ||
-          locked.redeemedAt != null ||
-          locked.revokedAt != null ||
-          locked.expiresAt.getTime() <= Date.now()
-        ) {
-          throw new MarketingHandoffError('replay')
-        }
+        if (locked == null) throw new MarketingHandoffError('not_found')
+        await assertMarketingGrantRetrievable(dataSource, locked)
+        const paused = await manager.findOne(MarketingSupportList, {
+          where: { id: locked.listId, orgId: locked.orgId, deactivatedAt: IsNull() },
+        })
+        if (paused == null || paused.status === 'paused') throw new MarketingHandoffError('paused')
         const rows = await manager.find(MarketingSupportListMembership, {
           where: { orgId: locked.orgId, listId: locked.listId, deactivatedAt: IsNull() },
         })
         const wanted = new Set(locked.memberSlugsJson)
-        const members = rows.filter((row) => wanted.has(row.slug))
-        if (members.length !== wanted.size) {
-          throw new MarketingHandoffError('incomplete')
-        }
+        const members = rows.filter((row) => wanted.has(row.slug) && row.orgId === locked.orgId)
         const graphs = await loadCandidateGraphsForPatientIds(
           dataSource,
           locked.orgId,
@@ -490,21 +589,26 @@ export function createMarketingHandoff(
           isMarketingSupportListColumnKey(key),
         )
         const csvRows: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
+        const included = new Set<number>()
         for (const member of members) {
           const graph = byPatient.get(member.patientId)
-          if (graph == null) throw new MarketingHandoffError('incomplete')
+          if (graph == null) continue
           csvRows.push({ graph, trigger: triggerFor(member) })
+          included.add(member.id)
         }
         const now = new Date()
         for (const member of members) {
+          if (!included.has(member.id)) continue
           if (member.activatedAt == null) {
             member.activatedAt = now
             member.activationChannel = 'otp'
             await manager.save(member)
           }
         }
-        locked.redeemedAt = now
-        await manager.save(locked)
+        if (locked.downloadedAt == null) {
+          locked.downloadedAt = now
+          await manager.save(locked)
+        }
         await manager.save(
           manager.create(MarketingSupportListDelivery, {
             slug: generateSlug(),
@@ -518,10 +622,12 @@ export function createMarketingHandoff(
         )
         return {
           csv: buildCsv(columnKeys, csvRows),
-          filename: `${list.slug}.download.csv`,
+          filename: `${paused.slug}.download.csv`,
           orgId: locked.orgId,
           grantId: locked.id,
           grantSlug: locked.slug,
+          maskedEmail:
+            locked.recipientEmail != null ? maskMarketingEmail(locked.recipientEmail) : null,
           rowCount: csvRows.length,
         }
       })
