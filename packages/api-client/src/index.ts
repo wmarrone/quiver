@@ -79,6 +79,7 @@ export type { WorkflowsApi } from './workflows.js'
 export type { QuestionnairesApi } from './questionnaires.js'
 export type { OperatorDocsApi } from './operatorDocs.js'
 export type { OperatorBackgroundWorkApi } from './operatorBackgroundWork.js'
+export type { MarketingSupportListsApi } from './marketingSupportLists.js'
 export type {
   MeApi,
   ImpersonationCandidate,
@@ -87,8 +88,10 @@ export type {
 } from './me.js'
 export {
   createGuestApi,
+  createMarketingGuestApi,
   GuestApiError,
   type GuestApi,
   type GuestApiClientConfig,
   type GuestFieldError,
+  type MarketingGuestApi,
 } from './guest.js'

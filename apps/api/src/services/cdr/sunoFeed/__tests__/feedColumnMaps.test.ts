@@ -121,6 +121,60 @@ describe('line_item hash and invoice totals', () => {
   })
 })
 
+describe('line_item product codes from vendor labels', () => {
+  const headers = [
+    'practice_id',
+    'sale_item_id',
+    'sale_id',
+    'item_amount',
+    'item_type',
+    'item_subtype',
+    'item_updated_at',
+    'item_discarded_at',
+  ]
+
+  function project(itemType: string, itemSubtype: string) {
+    return projectCdrLineItemFromSunoFeedRow(headers, [
+      '1663',
+      '1',
+      '9',
+      '115.00',
+      itemType,
+      itemSubtype,
+      '2026-09-04T00:00:00+00:00',
+      '',
+    ])
+  }
+
+  it('maps Hearing Aid and Receiver to HAID and RCVR', () => {
+    const projected = project('Hearing Aid', 'Receiver')
+    expect('error' in projected).toBe(false)
+    if ('error' in projected) return
+    expect(projected.typeCode).toBe('HAID')
+    expect(projected.subtypeCode).toBe('RCVR')
+    expect(projected.totalAmountCents).toBe('11500')
+  })
+
+  it('omits typeCode when the type label is blank and still projects the row', () => {
+    const projected = project('', 'Receiver')
+    expect('error' in projected).toBe(false)
+    if ('error' in projected) return
+    expect(projected).not.toHaveProperty('typeCode')
+    expect(projected.subtypeCode).toBe('RCVR')
+    expect(projected.totalAmountCents).toBe('11500')
+  })
+
+  it('omits typeCode when the type label is unknown and still projects the row', () => {
+    const projected = project('Widget', '')
+    expect('error' in projected).toBe(false)
+    if ('error' in projected) return
+    expect(projected).not.toHaveProperty('typeCode')
+    expect(projected).not.toHaveProperty('subtypeCode')
+    expect(projected.itemType).toBe('Widget')
+    expect(projected.totalAmountCents).toBe('11500')
+  })
+})
+
 describe('invoice totals and header drift', () => {
   it('two feed line items project cents that sum to the invoice total', () => {
     const headers = [

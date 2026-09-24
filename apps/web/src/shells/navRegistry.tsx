@@ -270,6 +270,11 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     url: '/admin/orgs',
     icon: <Link2 className="size-4" />,
   },
+  'marketing.support_lists': {
+    title: 'Support lists',
+    url: '/marketing/lists',
+    icon: <ListChecks className="size-4" />,
+  },
 }
 
 export type OperatorNavSectionKey =

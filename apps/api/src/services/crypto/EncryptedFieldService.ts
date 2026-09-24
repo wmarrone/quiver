@@ -6,6 +6,7 @@ export type FieldPurpose =
   | 'auth_domain.oidc_client_secret'
   | 'noah_es_connection.grant_snapshot'
   | 'noah_es_authorization_request.pkce_verifier'
+  | 'marketing_support_list.webhook_header'
 
 export type FieldRef = { purpose: FieldPurpose; subject: string }
 

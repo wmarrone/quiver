@@ -30,7 +30,17 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { VCP_PLAN_STATUSES, type VcpActualsHorizon, type VcpPlanStatus } from '@quiver/types'
+import {
+  addPlanMonths,
+  currentPlanMonth,
+  formatPlanMonthLabel,
+  monthKey,
+  parseMonthKey,
+  startDateFromPlanMonth,
+  VCP_PLAN_STATUSES,
+  type VcpActualsHorizon,
+  type VcpPlanStatus,
+} from '@quiver/types'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
@@ -53,6 +63,7 @@ export function VcpPlansListView() {
   const [createMode, setCreateMode] = useState<CreateMode>('actuals')
   const [actualsHorizon, setActualsHorizon] = useState<VcpActualsHorizon>('T12')
   const [projectionMonths, setProjectionMonths] = useState<12 | 24 | 36 | 60>(36)
+  const [startMonth, setStartMonth] = useState(() => monthKey(currentPlanMonth()))
   const featureAccess = useFeatureAccessQuery()
   const session = useSessionQuery()
   const opsScope = useOpsScopePracticesQuery()
@@ -68,25 +79,28 @@ export function VcpPlansListView() {
   const { pathname } = useLocation()
   const { detailPath } = vcpPlansPaths(pathname)
 
-  const effectiveMode: CreateMode =
-    canFromActuals ? createMode : 'empty'
+  const effectiveMode: CreateMode = canFromActuals ? createMode : 'empty'
 
   const createPending = createPlan.isPending || createPlanFromBreakout.isPending
   const createError = createPlan.error ?? createPlanFromBreakout.error
 
   const onCreate = async () => {
     const name = newName.trim()
-    if (name.length === 0) return
+    const start = parseMonthKey(startMonth)
+    if (name.length === 0 || start == null) return
+    const startDate = startDateFromPlanMonth(start)
     const detail =
       effectiveMode === 'actuals'
         ? await createPlanFromBreakout.mutateAsync({
             name,
             actualsHorizon,
+            startDate,
             projectionMonths,
           })
         : await createPlan.mutateAsync({
             name,
             kind: 'calculator',
+            startDate,
             projectionMonths,
           })
     setNewName('')
@@ -159,6 +173,24 @@ export function VcpPlansListView() {
             ) : null}
 
             <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="plan-start-month">Start month</Label>
+              <Input
+                id="plan-start-month"
+                type="month"
+                value={startMonth}
+                onChange={(e) => setStartMonth(e.target.value)}
+              />
+              {(() => {
+                const start = parseMonthKey(startMonth)
+                if (start == null) return null
+                const end = addPlanMonths(start, projectionMonths - 1)
+                return (
+                  <p className="text-muted-foreground text-xs">Ends {formatPlanMonthLabel(end)}</p>
+                )
+              })()}
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-1.5">
               <Label>Projection horizon</Label>
               <ToggleGroup
                 type="single"
@@ -181,7 +213,9 @@ export function VcpPlansListView() {
             <Button
               type="button"
               onClick={() => void onCreate()}
-              disabled={newName.trim().length === 0 || createPending}
+              disabled={
+                newName.trim().length === 0 || parseMonthKey(startMonth) == null || createPending
+              }
             >
               {createPending ? (
                 <Spinner className="size-4" />

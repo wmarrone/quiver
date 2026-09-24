@@ -30,10 +30,11 @@ import { SignatureCard } from '@quiver/core-ui/components/ui/metric-card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
-import type {
-  VcpPlanDetailResponse,
-  VcpPlanLeverOpportunity,
-  VcpPlanProjectResponse,
+import {
+  formatPlanMonthLabel,
+  type VcpPlanDetailResponse,
+  type VcpPlanLeverOpportunity,
+  type VcpPlanProjectResponse,
 } from '@quiver/types'
 import {
   AlertTriangle,
@@ -60,58 +61,100 @@ export type PlanSuggestedAction = {
 /** Month-by-month plan rollup: Baseline model vs active Plan path. */
 export function aggregatePlanCompareSeries(projection: VcpPlanProjectResponse): Array<{
   month: number
+  label: string
+  completed: boolean
   baselineCum: number
   planCum: number
   baselineMonthly: number
   planMonthly: number
   baselineDB: number
   planDB: number
+  engineMonthly?: number
+  committedMonthly?: number
 }> {
   const units = projection.units.filter(
     (u) => u.sim.series.length > 0 || u.baselineSim.series.length > 0,
   )
   if (units.length === 0) return []
 
-  const len = Math.max(
-    ...units.map((u) => Math.max(u.sim.series.length, u.baselineSim.series.length)),
-  )
-  const rows: Array<{
-    month: number
-    baselineCum: number
-    planCum: number
-    baselineMonthly: number
-    planMonthly: number
-    baselineDB: number
-    planDB: number
-  }> = []
-  for (let i = 0; i < len; i++) {
-    let baselineCum = 0
-    let planCum = 0
-    let baselineMonthly = 0
-    let planMonthly = 0
-    let baselineDB = 0
-    let planDB = 0
-    for (const u of units) {
-      const basePt = u.baselineSim.series[i]
-      const planPt = u.sim.series[i]
-      baselineCum += basePt?.cumRev ?? 0
-      planCum += planPt?.cumRev ?? 0
-      baselineMonthly += basePt?.revenue ?? 0
-      planMonthly += planPt?.revenue ?? 0
-      baselineDB += basePt?.DB ?? 0
-      planDB += planPt?.DB ?? 0
+  const byKey = new Map<
+    string,
+    {
+      year: number
+      monthOfYear: number
+      completed: boolean
+      baselineCum: number
+      planCum: number
+      baselineMonthly: number
+      planMonthly: number
+      baselineDB: number
+      planDB: number
+      engineMonthly: number
+      committedMonthly: number
+      hasEngine: boolean
     }
-    rows.push({
-      month: i + 1,
-      baselineCum,
-      planCum,
-      baselineMonthly,
-      planMonthly,
-      baselineDB,
-      planDB,
-    })
+  >()
+
+  const take = (
+    pt: VcpPlanProjectResponse['units'][number]['sim']['series'][number] | undefined,
+    side: 'baseline' | 'plan',
+  ) => {
+    if (pt?.year == null || pt.monthOfYear == null) return
+    const key = `${pt.year}-${String(pt.monthOfYear).padStart(2, '0')}`
+    const row = byKey.get(key) ?? {
+      year: pt.year,
+      monthOfYear: pt.monthOfYear,
+      completed: pt.completed,
+      baselineCum: 0,
+      planCum: 0,
+      baselineMonthly: 0,
+      planMonthly: 0,
+      baselineDB: 0,
+      planDB: 0,
+      engineMonthly: 0,
+      committedMonthly: 0,
+      hasEngine: false,
+    }
+    if (side === 'baseline') {
+      row.baselineCum += pt.cumRev
+      row.baselineMonthly += pt.revenue
+      row.baselineDB += pt.DB
+    } else {
+      row.planCum += pt.cumRev
+      row.planMonthly += pt.revenue
+      row.planDB += pt.DB
+      if (pt.engine != null) {
+        row.hasEngine = true
+        row.engineMonthly += pt.engine.revenue
+        const committed = pt.committed
+        row.committedMonthly +=
+          committed != null ? committed.revenuePriv + committed.revenueTpa : pt.revenue
+      }
+    }
+    if (pt.completed) row.completed = true
+    byKey.set(key, row)
   }
-  return rows
+
+  for (const u of units) {
+    for (const pt of u.baselineSim.series) take(pt, 'baseline')
+    for (const pt of u.sim.series) take(pt, 'plan')
+  }
+
+  return [...byKey.values()]
+    .sort((a, b) => a.year - b.year || a.monthOfYear - b.monthOfYear)
+    .map((row, i) => ({
+      month: i + 1,
+      label: formatPlanMonthLabel({ year: row.year, month: row.monthOfYear }),
+      completed: row.completed,
+      baselineCum: row.baselineCum,
+      planCum: row.planCum,
+      baselineMonthly: row.baselineMonthly,
+      planMonthly: row.planMonthly,
+      baselineDB: row.baselineDB,
+      planDB: row.planDB,
+      engineMonthly: row.hasEngine ? row.engineMonthly : undefined,
+      committedMonthly: row.hasEngine ? row.committedMonthly : undefined,
+    }))
 }
 
 export function buildPlanSuggestedActions(
@@ -201,9 +244,14 @@ const compareConfig = {
 export type VcpPlanProjectionDashboardProps = {
   plan: VcpPlanDetailResponse
   projection: VcpPlanProjectResponse
+  departedUnitSlugs?: ReadonlySet<string>
 }
 
-export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjectionDashboardProps) {
+export function VcpPlanProjectionDashboard({
+  plan,
+  projection,
+  departedUnitSlugs,
+}: VcpPlanProjectionDashboardProps) {
   const total = projection.planTotal
   const baseline = projection.planBaseline
   const [chartMode, setChartMode] = useState<PlanCompareChartMode>('cumRev')
@@ -284,8 +332,12 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
         />
 
         <div className="flex min-w-0 flex-col gap-3">
-          <TopLeversPanel levers={topLevers} tornadoPct={projection.tornadoPct} />
-          <SiteContributionList sites={siteBars} />
+          <TopLeversPanel
+            levers={topLevers}
+            tornadoPct={projection.tornadoPct}
+            unavailable={projection.leverRankingUnavailable === true}
+          />
+          <SiteContributionList sites={siteBars} departedUnitSlugs={departedUnitSlugs} />
         </div>
 
         <Callout className="min-w-0">
@@ -293,7 +345,11 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
             <Lightbulb aria-hidden />
             <CalloutTitle>Suggested actions</CalloutTitle>
           </CalloutHeader>
-          {actions.length === 0 ? (
+          {projection.leverRankingUnavailable === true ? (
+            <p className="text-muted-foreground text-sm">
+              Suggested actions need lever ranking, which is not stored on a frozen revision.
+            </p>
+          ) : actions.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               Looking solid — no automatic suggestions for this breakout.
             </p>
@@ -413,13 +469,29 @@ function PlanCompareChart({
 }) {
   const data = useMemo(() => {
     return series.map((r) => {
+      const engine = {
+        engineMonthly: r.engineMonthly,
+        committedMonthly: r.committedMonthly,
+      }
       if (chartMode === 'cumRev') {
-        return { month: r.month, baseline: r.baselineCum, plan: r.planCum }
+        return {
+          month: r.month,
+          label: r.label,
+          baseline: r.baselineCum,
+          plan: r.planCum,
+          ...engine,
+        }
       }
       if (chartMode === 'revenue') {
-        return { month: r.month, baseline: r.baselineMonthly, plan: r.planMonthly }
+        return {
+          month: r.month,
+          label: r.label,
+          baseline: r.baselineMonthly,
+          plan: r.planMonthly,
+          ...engine,
+        }
       }
-      return { month: r.month, baseline: r.baselineDB, plan: r.planDB }
+      return { month: r.month, label: r.label, baseline: r.baselineDB, plan: r.planDB, ...engine }
     })
   }, [series, chartMode])
 
@@ -428,9 +500,12 @@ function PlanCompareChart({
   const chartData = canStack
     ? data.map((d) => ({
         month: d.month,
+        label: d.label,
         baseline: d.baseline,
         lift: d.plan - d.baseline,
         plan: d.plan,
+        engineMonthly: d.engineMonthly,
+        committedMonthly: d.committedMonthly,
       }))
     : data
   const config = canStack ? stackConfig : compareConfig
@@ -467,11 +542,10 @@ function PlanCompareChart({
           <AreaChart data={chartData} margin={{ left: 4, right: 8, top: 8, bottom: 0 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
             <XAxis
-              dataKey="month"
+              dataKey="label"
               tickLine={false}
               axisLine={false}
               tickMargin={6}
-              tickFormatter={(m) => `M${m}`}
               interval="preserveStartEnd"
             />
             <YAxis
@@ -486,8 +560,19 @@ function PlanCompareChart({
               content={
                 <ChartTooltipContent
                   labelFormatter={(_, payload) => {
-                    const m = payload?.[0]?.payload?.month
-                    return m != null ? `Month ${m}` : ''
+                    const row = payload?.[0]?.payload as
+                      | {
+                          label?: string
+                          month?: number
+                          engineMonthly?: number
+                          committedMonthly?: number
+                        }
+                      | undefined
+                    const base = row?.label ?? (row?.month != null ? `Month ${row.month}` : '')
+                    if (row?.engineMonthly != null && row.committedMonthly != null) {
+                      return `${base} · engine ${fmt$(row.engineMonthly)} · committed ${fmt$(row.committedMonthly)}`
+                    }
+                    return base
                   }}
                   formatter={(value) => {
                     const n = Number(value)
@@ -867,8 +952,10 @@ function UtilizationCard({
 
 function SiteContributionList({
   sites,
+  departedUnitSlugs,
 }: {
   sites: Array<{ name: string; cumRev: number; slug: string }>
+  departedUnitSlugs?: ReadonlySet<string>
 }) {
   const max = Math.max(...sites.map((s) => s.cumRev), 1)
 
@@ -885,7 +972,12 @@ function SiteContributionList({
           {sites.map((s) => (
             <li key={s.slug} className="min-w-0">
               <div className="mb-0.5 flex items-baseline justify-between gap-2 text-xs">
-                <span className="truncate font-medium">{s.name}</span>
+                <span className="truncate font-medium">
+                  {s.name}
+                  {departedUnitSlugs?.has(s.slug) === true ? (
+                    <span className="text-muted-foreground ml-1 font-normal">Departed</span>
+                  ) : null}
+                </span>
                 <span className="text-muted-foreground shrink-0 tabular-nums">
                   {fmt$k(s.cumRev)}
                 </span>
@@ -1139,9 +1231,11 @@ function clampDifficulty(diff: number): 1 | 2 | 3 | 4 | 5 {
 function TopLeversPanel({
   levers,
   tornadoPct,
+  unavailable,
 }: {
   levers: VcpPlanLeverOpportunity[]
   tornadoPct: number
+  unavailable?: boolean
 }) {
   return (
     <TooltipProvider>
@@ -1150,7 +1244,11 @@ function TopLeversPanel({
           <h3 className="text-sm font-semibold tracking-tight">Top levers</h3>
           <span className="text-muted-foreground text-xs">+{tornadoPct}% · effort-adj.</span>
         </div>
-        {levers.length === 0 ? (
+        {unavailable ? (
+          <p className="text-muted-foreground text-sm">
+            Lever ranking is not stored on a frozen revision.
+          </p>
+        ) : levers.length === 0 ? (
           <p className="text-muted-foreground text-sm">No lever opportunities yet.</p>
         ) : (
           <ul className="flex flex-col gap-1.5">

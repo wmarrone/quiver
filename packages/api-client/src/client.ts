@@ -38,11 +38,15 @@ import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
+import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
 import {
   createOperatorBackgroundWorkApi,
   type OperatorBackgroundWorkApi,
 } from './operatorBackgroundWork.js'
-import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
+import {
+  createMarketingSupportListsApi,
+  type MarketingSupportListsApi,
+} from './marketingSupportLists.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -192,6 +196,7 @@ export class ApiClient implements ApiRequester {
   readonly operatorDocs: OperatorDocsApi
   readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
+  readonly marketingSupportLists: MarketingSupportListsApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -234,6 +239,7 @@ export class ApiClient implements ApiRequester {
     this.operatorDocs = createOperatorDocsApi(this)
     this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)
+    this.marketingSupportLists = createMarketingSupportListsApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */

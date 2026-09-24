@@ -1,12 +1,12 @@
-import type { VcpActualsHorizon } from '@quiver/types'
-import { wallPartsInZone } from '../time/civilDate'
+import { currentPlanMonth, type VcpActualsHorizon } from '@quiver/types'
 
 /**
  * Completed-month boundary shared by snapshot write and live read.
- * Independent of {@link CIVIL_FALLBACK_TIME_ZONE} so a null-location fallback
- * change cannot move planner month keys.
+ * Month identity comes from `currentPlanMonth`, which uses
+ * `PLANNER_REFERENCE_TIME_ZONE` in `@quiver/types`. That zone stays
+ * independent of the null-location fallback, so changing the fallback
+ * cannot move planner month keys.
  */
-export const PLANNER_REFERENCE_TIME_ZONE = 'America/Chicago'
 
 export type TrailingMonthWindow = {
   startInclusive: Date
@@ -38,8 +38,7 @@ export function isoDateUtc(d: Date): string {
  * Snapshot write and live read must share this so month keys cannot drift.
  */
 export function referenceWallMonth(asOf: Date = new Date()): { year: number; month: number } {
-  const wall = wallPartsInZone(asOf, PLANNER_REFERENCE_TIME_ZONE)
-  return { year: wall.year, month: wall.month }
+  return currentPlanMonth(asOf)
 }
 
 /** Last calendar day of the month before `asOf` in America/Chicago. */

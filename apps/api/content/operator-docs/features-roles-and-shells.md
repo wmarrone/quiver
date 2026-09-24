@@ -78,10 +78,12 @@ Clinical provider stays off.
 
 Capabilities are **feature keys** only (examples):
 
-| Area               | Examples (human label)         |
-| ------------------ | ------------------------------ |
-| VCP                | VCP Calculator, VCP Planner    |
-| Organization admin | Manage users, Manage locations |
+| Area               | Examples (human label)                                                               |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| VCP                | VCP Calculator, VCP Planner                                                          |
+| Organization admin | Manage users, Manage locations                                                       |
+| Integrations       | NOAH ES connection (`integrations.noah_es`, default off)                             |
+| Marketing          | Support lists (`marketing.support_lists`, default off; no platform_admin auto-grant) |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 

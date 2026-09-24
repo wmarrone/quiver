@@ -4,8 +4,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * NOAH ES app-authorization connection and approval-link tables (FEAT-50 Increment-001).
  * Separate from `org_ehr_connection`. No enabled feature-grant backfill.
  */
-export class NoahEsConnection1745645100101 implements MigrationInterface {
-  name = 'NoahEsConnection1745645100101'
+export class NoahEsConnection1745645100106 implements MigrationInterface {
+  name = 'NoahEsConnection1745645100106'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

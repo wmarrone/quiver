@@ -25,6 +25,13 @@ export class GuestApiError extends Error {
 }
 
 /** Guest API client interface — implemented by delivery apps (FEAT-41/42). */
+export type MarketingGuestApi = {
+  start(grantSlug: string): Promise<{ grantSlug: string }>
+  startEmailOtp(): Promise<{ attemptId: string; devCode?: string }>
+  verify(body: { attemptId: string; code: string }): Promise<{ verified: boolean }>
+  downloadCsv(): Promise<{ filename: string; csv: string }>
+}
+
 export type GuestApi = {
   claim(body: GuestClaimRequest): Promise<GuestClaimResponse>
   startEmailOtp(): Promise<GuestStartEmailOtpResponse>
@@ -95,5 +102,53 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
     saveResponse: (itemId, body) => request('PUT', `/guest/items/${itemId}/response`, body),
     submitItem: (itemId, body) => request('POST', `/guest/items/${itemId}/submit`, body),
     logout: () => request('POST', '/guest/logout'),
+  }
+}
+
+export function createMarketingGuestApi(config: GuestApiClientConfig): MarketingGuestApi {
+  const baseUrl = config.baseUrl.replace(/\/+$/, '')
+  const fetchImpl = config.fetch ?? globalThis.fetch.bind(globalThis)
+
+  async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await fetchImpl(`${baseUrl}${path}`, {
+      method,
+      credentials: 'include',
+      headers: body != null ? { 'Content-Type': 'application/json' } : undefined,
+      body: body != null ? JSON.stringify(body) : undefined,
+    })
+    const text = await res.text()
+    if (!res.ok) {
+      let parsed: unknown = null
+      try {
+        parsed = text.length > 0 ? JSON.parse(text) : null
+      } catch {
+        parsed = null
+      }
+      const problem = parseProblemBody(parsed)
+      if (problem != null) {
+        throw new GuestApiError(problem.detail ?? problem.title, problem.status)
+      }
+      throw new GuestApiError(text.slice(0, 200) || res.statusText, res.status)
+    }
+    return text.length > 0 ? (JSON.parse(text) as T) : (undefined as T)
+  }
+
+  return {
+    start: (grantSlug) => requestJson('POST', '/guest/marketing/start', { grantSlug }),
+    startEmailOtp: () => requestJson('POST', '/guest/marketing/verify/email/start'),
+    verify: (body) => requestJson('POST', '/guest/marketing/verify', body),
+    async downloadCsv() {
+      const res = await fetchImpl(`${baseUrl}/guest/marketing/csv`, {
+        method: 'GET',
+        credentials: 'include',
+      })
+      if (!res.ok) {
+        throw new GuestApiError('Download unavailable', res.status)
+      }
+      const disposition = res.headers.get('Content-Disposition') ?? ''
+      const match = /filename="([^"]+)"/.exec(disposition)
+      const csv = await res.text()
+      return { filename: match?.[1] ?? 'download.csv', csv }
+    },
   }
 }

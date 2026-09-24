@@ -18,6 +18,7 @@ export const FEATURE_KEYS = [
   'operational.equipment.manage',
   'guest-workflow-access',
   'integrations.noah_es',
+  'marketing.support_lists',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
@@ -30,6 +31,7 @@ export type FeatureSetKey =
   | 'operational'
   | 'workflows'
   | 'integrations'
+  | 'marketing'
 
 /** Web shell keys — used to limit which nav sections appear per shell. */
 export type NavShellKey = 'operator' | 'practice' | 'portfolio'
@@ -64,6 +66,7 @@ export type NavSectionKey =
   | 'bullseye'
   | 'workflows'
   | 'docs'
+  | 'marketing'
 
 export type NavSectionDefinition = {
   readonly key: NavSectionKey
@@ -96,6 +99,7 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
   { key: 'dashboard', category: 'financial', label: 'Dashboard', sortOrder: 30 },
   { key: 'facilities', category: 'operational', label: 'Facilities', sortOrder: 10 },
   { key: 'equipment', category: 'operational', label: 'Equipment', sortOrder: 20 },
+  { key: 'marketing', category: 'operational', label: 'Marketing', sortOrder: 30 },
   { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
   { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
   { key: 'workflows', category: 'clinical', label: 'Workflows', sortOrder: 30 },
@@ -165,6 +169,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     description:
       'Operator connections to external systems. Default off until a Platform grant is turned on.',
     features: ['integrations.noah_es'],
+  },
+  {
+    key: 'marketing',
+    label: 'Marketing',
+    description: 'Patient support lists for outreach campaigns.',
+    features: ['marketing.support_lists'],
   },
 ]
 
@@ -265,6 +275,12 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Operator NOAH ES app authorization for one practice. Defaults off. No customer shell and no clinical read.',
     navSection: 'organizations',
+  },
+  {
+    key: 'marketing.support_lists',
+    label: 'Support lists',
+    description: 'Build, preview, and export marketing support lists from harvested CDR data.',
+    navSection: 'marketing',
   },
 ]
 

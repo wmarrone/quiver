@@ -16,5 +16,9 @@ declare module 'express-session' {
     ownerOrgId?: number
     verifiedAt?: string
     kiosk?: boolean
+    /** Marketing CSV guest grant. Visit routes reject this purpose. */
+    guestPurpose?: 'workflow' | 'marketing_support_list'
+    marketingGrantId?: number
+    marketingGrantSlug?: string
   }
 }

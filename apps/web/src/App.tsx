@@ -105,6 +105,8 @@ import BusinessEquipmentRoute from '@/routes/operational/business'
 import OperationalEquipmentImportRoute from '@/routes/operational/equipment/import'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
+import MarketingSupportListsRoute from '@/routes/marketing/lists/index'
+import MarketingSupportListEditorRoute from '@/routes/marketing/lists/editor'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
 import { Toaster } from '@quiver/core-ui/components/ui/sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
@@ -321,6 +323,15 @@ export default function App() {
                   <Route element={<RequireFeatureLayout feature="guest-workflow-access" />}>
                     <Route path="/workflows" element={<WorkflowsAssignmentsRoute />} />
                     <Route path="/workflows/:slug" element={<WorkflowAssignmentDetailRoute />} />
+                  </Route>
+                </Route>
+                <Route element={<RequirePhiAccess />}>
+                  <Route element={<RequireFeatureLayout feature="marketing.support_lists" />}>
+                    <Route path="/marketing/lists" element={<MarketingSupportListsRoute />} />
+                    <Route
+                      path="/marketing/lists/:slug"
+                      element={<MarketingSupportListEditorRoute />}
+                    />
                   </Route>
                 </Route>
                 <Route path="/admin" element={<AdminGate />}>

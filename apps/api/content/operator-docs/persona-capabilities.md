@@ -50,19 +50,19 @@
 
 ## The personas at a glance
 
-| Persona                                                 | Who they are                        | Headline capabilities                                                                        |
-| ------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- |
-| **Patient** (`p:Patient`)                               | Receives hearing care               | Guest intake & questionnaires (Arrow Care), verified access to their own forms               |
-| **Hearing Care Provider** (`p:HCP` → `p:AUD` / `p:HIS`) | Clinical staff at the point of care | Clinical Data Review, Bullseye REM fit scoring, Arrow Speech Index, unified patient chart    |
-| **Patient Care Coordinator** (`p:PCC`)                  | Front office                        | Clinical Data Review, patient/visit/invoice search, guest workflow packets                   |
-| **Regional Manager** (`p:Manager`)                      | Oversees multiple clinics           | Everything a provider/PCC sees plus user & location management (can be unit-scoped) |
-| **Back-office Finance** (`p:Finance`)                   | Billing & reconciliation            | Billing/payments ingest & review, fee mappings, financial dashboards, Sage export            |
-| **Executive / Owner** (`p:Exec`)                        | Cross-clinic strategy & M&A         | Portfolio dashboards, Value Creation Plans                                                   |
-| **Investor** (`p:Investor`)                             | View-only stakeholder               | Read-only portfolio & financial rollups — **no PHI/clinical access**                         |
-| **Acquisition / Integration** (`p:Integrator`)          | Onboards acquired practices         | EHR/NOAH ingest, org graph modeling, billing backfill, data-fidelity tooling                 |
-| **Operations Support** (`p:OpsSupport`)                 | Facilities & assets                 | Facilities (lease/ownership/maintenance) and equipment/calibration management                |
-| **Human Resources** (`p:HR`)                            | People operations                   | User/membership management across orgs (via org-admin tooling)                               |
-| **System Administrator** (`p:SysAdmin`)                 | Platform operator (Tech Core)       | Org graph, identity/auth, feature access, EHR connections, impersonation, audit              |
+| Persona                                                 | Who they are                        | Headline capabilities                                                                     |
+| ------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Patient** (`p:Patient`)                               | Receives hearing care               | Guest intake & questionnaires (Arrow Care), verified access to their own forms            |
+| **Hearing Care Provider** (`p:HCP` → `p:AUD` / `p:HIS`) | Clinical staff at the point of care | Clinical Data Review, Bullseye REM fit scoring, Arrow Speech Index, unified patient chart |
+| **Patient Care Coordinator** (`p:PCC`)                  | Front office                        | Clinical Data Review, patient/visit/invoice search, guest workflow packets                |
+| **Regional Manager** (`p:Manager`)                      | Oversees multiple clinics           | Everything a provider/PCC sees plus user & location management (can be unit-scoped)       |
+| **Back-office Finance** (`p:Finance`)                   | Billing & reconciliation            | Billing/payments ingest & review, fee mappings, financial dashboards, Sage export         |
+| **Executive / Owner** (`p:Exec`)                        | Cross-clinic strategy & M&A         | Portfolio dashboards, Value Creation Plans                                                |
+| **Investor** (`p:Investor`)                             | View-only stakeholder               | Read-only portfolio & financial rollups — **no PHI/clinical access**                      |
+| **Acquisition / Integration** (`p:Integrator`)          | Onboards acquired practices         | EHR/NOAH ingest, org graph modeling, billing backfill, data-fidelity tooling              |
+| **Operations Support** (`p:OpsSupport`)                 | Facilities & assets                 | Facilities (lease/ownership/maintenance) and equipment/calibration management             |
+| **Human Resources** (`p:HR`)                            | People operations                   | User/membership management across orgs (via org-admin tooling)                            |
+| **System Administrator** (`p:SysAdmin`)                 | Platform operator (Tech Core)       | Org graph, identity/auth, feature access, EHR connections, impersonation, audit           |
 
 Legend used below: **Shipped** = available in the product today · **(planned)** = designed/roadmapped,
 not in v1 · **Standard / Proprietary (Arrow)** on clinical items indicates industry-standard vs.
@@ -156,10 +156,10 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 
 ### Practice financial dashboard
 
-| Capability                                      | Status  | Notes                                                                                          |
-| ----------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
-| Month-to-date invoiced / delivered / collected  | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows. |
-| Triage worklists                                | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true. |
+| Capability                                     | Status  | Notes                                                                                                                                                                                                                       |
+| ---------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Month-to-date invoiced / delivered / collected | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows. |
+| Triage worklists                               | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true.                                          |
 
 ### Arrow Speech Index (ASI)
 
@@ -183,15 +183,16 @@ Same clinical residual as `p:HCP`: CDR stays practice-wide; unit grants only nar
 **Feature keys (default-on):** `cdr.clinical-review.read`, `bullseye.viewer`,
 `financial.dashboard.practice`; guest workflows via `guest-workflow-access` (override/pilot).
 
-| Capability                                | Status          | Notes                                                                                                   |
-| ----------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------- |
-| Patient / visit search & review           | Shipped         | Same Clinical Data Review surface as providers                                                          |
-| Invoice & line-item browse                | Shipped         | Org-wide invoice browse; filter by patient, location, or staff; line-item detail (CPT, tax, cost, paid) |
-| Payments view                             | Shipped         | Payments tab and per-patient payments card                                                              |
-| Send guest intake / questionnaire packets | Shipped (pilot) | Create assignments, issue magic links, manage packets (`guest-workflow-access`)                         |
-| Appointment-type reference                | Shipped         | Appointment types synced per clinic from the EHR                                                        |
-| Practice financial dashboard              | Shipped         | Month-to-date invoiced, delivered, and collected by location (money only) |
-| Triage worklists                          | Shipped         | Operational → Triage worklists when PHI is allowed (`financial.dashboard.practice`) |
+| Capability                                | Status          | Notes                                                                                                       |
+| ----------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
+| Patient / visit search & review           | Shipped         | Same Clinical Data Review surface as providers                                                              |
+| Invoice & line-item browse                | Shipped         | Org-wide invoice browse; filter by patient, location, or staff; line-item detail (CPT, tax, cost, paid)     |
+| Payments view                             | Shipped         | Payments tab and per-patient payments card                                                                  |
+| Send guest intake / questionnaire packets | Shipped (pilot) | Create assignments, issue magic links, manage packets (`guest-workflow-access`)                             |
+| Build marketing support lists from CDR    | (planned)       | Preview, run, and CSV export (`marketing.support_lists`; disabled by default; no platform_admin auto-grant) |
+| Appointment-type reference                | Shipped         | Appointment types synced per clinic from the EHR                                                            |
+| Practice financial dashboard              | Shipped         | Month-to-date invoiced, delivered, and collected by location (money only)                                   |
+| Triage worklists                          | Shipped         | Operational → Triage worklists when PHI is allowed (`financial.dashboard.practice`)                         |
 
 ---
 
@@ -206,17 +207,17 @@ review stays practice-wide (accepted residual — see [IWMS §2a](iwms-operation
 `org-admin.users.manage`, `org-admin.locations.manage`, `financial.dashboard.practice`, and
 VCP where enabled.
 
-| Capability                         | Status  | Notes                                                                |
-| ---------------------------------- | ------- | -------------------------------------------------------------------- |
-| Everything providers & PCCs can do | Shipped | Clinical review, Bullseye, ASI, invoices/payments                    |
-| Manage users in the organization   | Shipped | Invite, edit, deactivate; set admin/provider flags; assign locations |
-| Manage clinic locations            | Shipped | Create/edit/deactivate sites (Practice shell)                        |
-| Suggest schedule setup from visits | Shipped | Provider hours wizard: confirm providers, door hours, opened-on, type maps, assignments |
+| Capability                         | Status  | Notes                                                                                                        |
+| ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| Everything providers & PCCs can do | Shipped | Clinical review, Bullseye, ASI, invoices/payments                                                            |
+| Manage users in the organization   | Shipped | Invite, edit, deactivate; set admin/provider flags; assign locations                                         |
+| Manage clinic locations            | Shipped | Create/edit/deactivate sites (Practice shell)                                                                |
+| Suggest schedule setup from visits | Shipped | Provider hours wizard: confirm providers, door hours, opened-on, type maps, assignments                      |
 | Practice financial dashboard       | Shipped | Month-to-date invoiced / delivered / collected for granted clinics (unit scope prunes the total); money only |
-| Triage worklists                   | Shipped | Operational → Triage worklists when PHI is allowed |
-| Portfolio financial dashboard      | Shipped | When operating a Network org (`financial.dashboard.portfolio`)       |
-| Value Creation Plan (VCP)          | Shipped | Calculator + org-scoped planner hydrated from billing actuals        |
-| Spot clinics needing attention     | Shipped | Dashboard roll-ups across locations                                  |
+| Triage worklists                   | Shipped | Operational → Triage worklists when PHI is allowed                                                           |
+| Portfolio financial dashboard      | Shipped | When operating a Network org (`financial.dashboard.portfolio`)                                               |
+| Value Creation Plan (VCP)          | Shipped | Calculator + org-scoped planner hydrated from billing actuals                                                |
+| Spot clinics needing attention     | Shipped | Dashboard roll-ups across locations                                                                          |
 
 ---
 
@@ -227,18 +228,18 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 **Feature keys:** `financial.dashboard.practice` / `financial.dashboard.portfolio`;
 `cdr.clinical-review.read` for billing detail; VCP where enabled.
 
-| Capability                                | Status                        | Notes                                                                                      |
-| ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
+| Capability                                | Status                        | Notes                                                                                                       |
+| ----------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Import billing (Line Items CSV)           | Shipped                       | Break-glass under Data file imports; nightly `sale` / `line_item` is the bulk path; update-only after remap |
-| Import payments (CSV)                     | Shipped                       | Break-glass under Data file imports; nightly `payment` / `refund` is the bulk path         |
-| API line-item sync                        | Shipped                       | Attach/update line items on existing invoices via Suno harvest                             |
-| Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                 |
-| Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                  |
-| Reporting hours configuration             | Shipped                       | Per-clinic reporting hours feeding VCP capacity, not month-to-date dollars                 |
-| Practice & portfolio financial dashboards | Shipped                       | Month-to-date invoiced, delivered, and collected (money only) |
-| Triage worklists                          | Shipped                       | Operational → Triage worklists when PHI is allowed (`financial.dashboard.*`) |
-| Reconciliation to source                  | Shipped                       | Provenance on every capture; re-runnable imports; overlapping ranges dedupe                |
-| Sage / GL export                          | Export-first (planned import) | Quiver → Sage export first; read/import later                                              |
+| Import payments (CSV)                     | Shipped                       | Break-glass under Data file imports; nightly `payment` / `refund` is the bulk path                          |
+| API line-item sync                        | Shipped                       | Attach/update line items on existing invoices via Suno harvest                                              |
+| Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                                  |
+| Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                                   |
+| Reporting hours configuration             | Shipped                       | Per-clinic reporting hours feeding VCP capacity, not month-to-date dollars                                  |
+| Practice & portfolio financial dashboards | Shipped                       | Month-to-date invoiced, delivered, and collected (money only)                                               |
+| Triage worklists                          | Shipped                       | Operational → Triage worklists when PHI is allowed (`financial.dashboard.*`)                                |
+| Reconciliation to source                  | Shipped                       | Provenance on every capture; re-runnable imports; overlapping ranges dedupe                                 |
+| Sage / GL export                          | Export-first (planned import) | Quiver → Sage export first; read/import later                                                               |
 
 ---
 
@@ -248,13 +249,13 @@ Cross-clinic strategy, growth, and M&A — operates _in_ the system. Portfolio s
 
 **Feature keys:** `financial.dashboard.portfolio`, `vcp.calculator`, `vcp.planner`.
 
-| Capability                             | Status                    | Notes                                                                                    |
-| -------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
-| Portfolio financial dashboard          | Shipped                   | Cross-clinic month-to-date invoiced / delivered / collected                              |
-| Value Creation Plan (VCP) calculator   | Shipped                   | Modeling tool (platform-standalone capable)                                              |
-| VCP planner                            | Shipped                   | Org-scoped plan hydrated with actuals from billing data                                  |
+| Capability                             | Status                    | Notes                                                                          |
+| -------------------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
+| Portfolio financial dashboard          | Shipped                   | Cross-clinic month-to-date invoiced / delivered / collected                    |
+| Value Creation Plan (VCP) calculator   | Shipped                   | Modeling tool (platform-standalone capable)                                    |
+| VCP planner                            | Shipped                   | Org-scoped plan hydrated with actuals from billing data                        |
 | Model the org graph for M&A            | Shipped                   | Networks, holdings, portfolio/support edges, overlay collections (edges-first) |
-| Read-only investor packs / collections | Shipped/(planned overlay) | Overlay grouping for reporting is a last-resort primitive                                |
+| Read-only investor packs / collections | Shipped/(planned overlay) | Overlay grouping for reporting is a last-resort primitive                      |
 
 ---
 
@@ -269,12 +270,12 @@ wizard locks Investor access families to financial-only (no clinical, no operati
 Network users (not this persona) can receive clinical features when their Network’s access families
 include Clinical and they open an owned practice (`X-Org-Context`); Investor paths never do.
 
-| Capability                       | Status            | Notes                                                               |
-| -------------------------------- | ----------------- | ------------------------------------------------------------------- |
+| Capability                       | Status            | Notes                                                                                       |
+| -------------------------------- | ----------------- | ------------------------------------------------------------------------------------------- |
 | Portfolio financial dashboard    | Shipped           | Money KPIs only; Triage worklists stay out of Operational nav while `canAccessPhi` is false |
-| VCP read                         | Shipped           | `vcp.*` available to investor roles by default                      |
-| Self-serve results & performance | Shipped           | No dependence on others for updates                                 |
-| Clinical / PHI screens           | Blocked by design | Stakeholder-only paths force PHI off; clinical features default-off |
+| VCP read                         | Shipped           | `vcp.*` available to investor roles by default                                              |
+| Self-serve results & performance | Shipped           | No dependence on others for updates                                                         |
+| Clinical / PHI screens           | Blocked by design | Stakeholder-only paths force PHI off; clinical features default-off                         |
 
 ---
 
@@ -283,19 +284,19 @@ include Clinical and they open an owned practice (`X-Org-Context`); Investor pat
 Onboards acquired practices; smooth data + ops integration. Typically operates with platform-operator
 support.
 
-| Capability                                                                         | Status         | Notes                                                                                  |
-| ---------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------- |
-| Connect a practice EHR (Suno)                                                      | Shipped        | Set/rotate bearer token (KMS-encrypted DB column), test connection, verify practice id |
+| Capability                                                                         | Status         | Notes                                                                                                  |
+| ---------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+| Connect a practice EHR (Suno)                                                      | Shipped        | Set/rotate bearer token (KMS-encrypted DB column), test connection, verify practice id                 |
 | On-demand incremental & full sync                                                  | Shipped        | "Refresh API data" (incremental) and "Break-glass full harvest"; per-kind watermarks and run summaries |
-| Ingest clinics, staff, appt types, patients, policies, visits, devices, line items | Shipped        | Ordered harvest so references resolve                                                  |
-| Backfill appointment history from a date                                           | Shipped        | Up to 10-year lookback, windowed background job                                        |
+| Ingest clinics, staff, appt types, patients, policies, visits, devices, line items | Shipped        | Ordered harvest so references resolve                                                                  |
+| Backfill appointment history from a date                                           | Shipped        | Up to 10-year lookback, windowed background job                                                        |
 | Suggest schedule setup from visits                                                 | Shipped        | After sync: Provider hours → Suggest from appointments (providers, site hours, type maps, assignments) |
-| Bulk clinical-measure sync (org-wide)                                              | Shipped        | "Sync all clinical measures" — NOAH history per patient in batches                     |
-| NOAH KB XML import                                                                 | Shipped        | Bulk-hydrate AUDG/REMS/TYMP/SPCH without API throttling; GUID/name+DOB matching        |
-| Billing & payments backfill                                                        | Shipped        | Nightly feed is bulk; UI-report Line Items / Payments CSV stay break-glass (collapsed) |
-| Model acquired structures                                                          | Shipped        | Multiple EHR instances → practice orgs grouped under Networks; practice-group flag     |
-| Data-fidelity tooling                                                              | Shipped (docs) | Vendor code-set → Quiver vocabulary mapping; NOAH/Suno fidelity references             |
-| Comparable-vendor readiness                                                        | Modeled        | Sycle, CounselEAR, Blueprint, Auditdata, QuickBooks categorized for planning           |
+| Bulk clinical-measure sync (org-wide)                                              | Shipped        | "Sync all clinical measures" — NOAH history per patient in batches                                     |
+| NOAH KB XML import                                                                 | Shipped        | Bulk-hydrate AUDG/REMS/TYMP/SPCH without API throttling; GUID/name+DOB matching                        |
+| Billing & payments backfill                                                        | Shipped        | Nightly feed is bulk; UI-report Line Items / Payments CSV stay break-glass (collapsed)                 |
+| Model acquired structures                                                          | Shipped        | Multiple EHR instances → practice orgs grouped under Networks; practice-group flag                     |
+| Data-fidelity tooling                                                              | Shipped (docs) | Vendor code-set → Quiver vocabulary mapping; NOAH/Suno fidelity references                             |
+| Comparable-vendor readiness                                                        | Modeled        | Sycle, CounselEAR, Blueprint, Auditdata, QuickBooks categorized for planning                           |
 
 ---
 
@@ -305,12 +306,12 @@ Manages clinic facilities — real estate/leases, utilities, equipment & assets.
 
 **Feature keys:** `operational.facilities.manage`, `operational.equipment.manage`.
 
-| Capability                    | Status  | Notes                                                                            |
-| ----------------------------- | ------- | -------------------------------------------------------------------------------- |
-| Facilities management         | Shipped | Track ownership, lease, and maintenance for practice locations                   |
-| Equipment / asset management  | Shipped | Audiology & related equipment with financial history, calibration, certification |
-| Central facilities/asset view | Shipped | Replaces scattered per-clinic tracking                                           |
-| Utilities / lease tracking    | Shipped | Part of IWMS facilities scope                                                    |
+| Capability                    | Status  | Notes                                                                                                         |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
+| Facilities management         | Shipped | Track ownership, lease, and maintenance for practice locations                                                |
+| Equipment / asset management  | Shipped | Audiology & related equipment with financial history, calibration, certification                              |
+| Central facilities/asset view | Shipped | Replaces scattered per-clinic tracking                                                                        |
+| Utilities / lease tracking    | Shipped | Part of IWMS facilities scope                                                                                 |
 | External credentials          | Shipped | Secure portal username/password on vendors, contracts, locations, etc. (`facilities.manage` / equipment host) |
 
 ---
@@ -347,7 +348,7 @@ are gated as platform-operator in the API (not feature-flagged).
 | Impersonate user                           | Shipped | Session-backed; resolves target's full feature access; start/stop audited                      |
 | Audit trail review                         | Shipped | Structured who/what/when/where + acting-on-behalf-of records                                   |
 | Operate "as" another org (`X-Org-Context`) | Shipped | Any active org for platform admins                                                             |
-| Suggest practice schedule setup            | Shipped | Provider hours → Suggest from appointments, for a practice via `X-Org-Context`                |
+| Suggest practice schedule setup            | Shipped | Provider hours → Suggest from appointments, for a practice via `X-Org-Context`                 |
 
 ---
 
@@ -368,20 +369,21 @@ are gated as platform-operator in the API (not feature-flagged).
 The stable capability keys behind the tables above (from `@quiver/types` `featureCatalog.ts`).
 Defaults are enabled per org-type and role; every cell can be overridden per organization.
 
-| Feature key                     | Label                 | Family / nav         | Default-on for                                     |
-| ------------------------------- | --------------------- | -------------------- | -------------------------------------------------- |
-| `cdr.clinical-review.read`      | Clinical Data Review  | Clinical             | practice manager / provider / PCC                  |
-| `bullseye.viewer`               | Bullseye Viewer       | Clinical             | practice manager / provider / PCC                  |
-| `bullseye.simulator`            | Bullseye Simulator    | Clinical             | platform (standalone)                              |
-| `financial.dashboard.practice`  | Practice dashboard    | Financial            | practice manager / provider / PCC — also unlocks Operational → Triage worklists (PHI) |
-| `financial.dashboard.portfolio` | Portfolio dashboard   | Financial            | org admin / user (incl. investor, support service) — also unlocks Operational → Triage worklists (PHI) |
-| `vcp.calculator`                | VCP Calculator        | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
-| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page |
-| `org-admin.users.manage`        | Manage users          | Admin                | org admin / practice manager                       |
-| `org-admin.locations.manage`    | Manage locations      | Admin                | practice manager                                   |
-| `operational.facilities.manage` | Facilities management | Operational          | practice manager / org admin / user                |
-| `operational.equipment.manage`  | Equipment management  | Operational          | practice manager / org admin / user                |
-| `guest-workflow-access`         | Guest workflow access | Clinical (Workflows) | pilot orgs via override (disabled by default)      |
+| Feature key                     | Label                             | Family / nav         | Default-on for                                                                                                    |
+| ------------------------------- | --------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `cdr.clinical-review.read`      | Clinical Data Review              | Clinical             | practice manager / provider / PCC                                                                                 |
+| `bullseye.viewer`               | Bullseye Viewer                   | Clinical             | practice manager / provider / PCC                                                                                 |
+| `bullseye.simulator`            | Bullseye Simulator                | Clinical             | platform (standalone)                                                                                             |
+| `financial.dashboard.practice`  | Practice dashboard                | Financial            | practice manager / provider / PCC — also unlocks Operational → Triage worklists (PHI)                             |
+| `financial.dashboard.portfolio` | Portfolio dashboard               | Financial            | org admin / user (incl. investor, support service) — also unlocks Operational → Triage worklists (PHI)            |
+| `vcp.calculator`                | VCP Calculator                    | Financial            | customer roles; platform standalone — Plans list is a companion destination (empty plans when ops scope is empty) |
+| `vcp.planner`                   | VCP Planner (from clinic actuals) | Financial            | customer roles — Plans → From clinic actuals; no standalone planner page                                          |
+| `org-admin.users.manage`        | Manage users                      | Admin                | org admin / practice manager                                                                                      |
+| `org-admin.locations.manage`    | Manage locations                  | Admin                | practice manager                                                                                                  |
+| `operational.facilities.manage` | Facilities management             | Operational          | practice manager / org admin / user                                                                               |
+| `operational.equipment.manage`  | Equipment management              | Operational          | practice manager / org admin / user                                                                               |
+| `guest-workflow-access`         | Guest workflow access             | Clinical (Workflows) | pilot orgs via override (disabled by default)                                                                     |
+| `marketing.support_lists`       | Support lists                     | Business (Marketing) | pilot orgs via Feature Access (disabled by default; no platform_admin auto-grant)                                 |
 
 _Operator tools (org/relationship/auth-domain/feature-access administration, EHR connections,
 questionnaire catalog, impersonation) are **not** feature-flagged — they are gated as platform

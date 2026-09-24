@@ -174,7 +174,7 @@ describe('NOAH ES Increment-001', () => {
       .join('\n')
     expect(combined).not.toContain('care_signup')
     const migration = readFileSync(
-      path.resolve(__dirname, '../../migrations/1745645100101-NoahEsConnection.ts'),
+      path.resolve(__dirname, '../../migrations/1745645100106-NoahEsConnection.ts'),
       'utf8',
     )
     expect(migration).toContain('UQ_noah_es_connection_org')

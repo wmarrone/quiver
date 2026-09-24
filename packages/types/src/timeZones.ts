@@ -26,3 +26,10 @@ export const US_TIME_ZONE_BY_ID: ReadonlyMap<string, UsTimeZoneDefinition> = new
 export function isUsTimeZoneId(value: string): value is UsTimeZoneId {
   return US_TIME_ZONE_BY_ID.has(value)
 }
+
+/**
+ * Planner trailing windows and plan completed months share this zone.
+ * Independent of a location's stored zone and of the null-location fallback,
+ * so changing that fallback cannot move planner month keys.
+ */
+export const PLANNER_REFERENCE_TIME_ZONE: UsTimeZoneId = 'America/Chicago'
