@@ -24,10 +24,7 @@ import { createVendorContractsApi, type VendorContractsApi } from './vendorContr
 import { createOpsLicensesApi, type OpsLicensesApi } from './opsLicenses.js'
 import { createOpsScopeApi, type OpsScopeApi } from './opsScope.js'
 import { createDocumentsApi, type DocumentsApi } from './documents.js'
-import {
-  createExternalCredentialsApi,
-  type ExternalCredentialsApi,
-} from './externalCredentials.js'
+import { createExternalCredentialsApi, type ExternalCredentialsApi } from './externalCredentials.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
 import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
@@ -35,22 +32,20 @@ import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
-import {
-  createFinancialDashboardApi,
-  type FinancialDashboardApi,
-} from './financialDashboard.js'
+import { createFinancialDashboardApi, type FinancialDashboardApi } from './financialDashboard.js'
 import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
+import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
 import {
   createOperatorBackgroundWorkApi,
   type OperatorBackgroundWorkApi,
 } from './operatorBackgroundWork.js'
 import {
-  createOperationalImportApi,
-  type OperationalImportApi,
-} from './operationalImport.js'
+  createMarketingSupportListsApi,
+  type MarketingSupportListsApi,
+} from './marketingSupportLists.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -199,6 +194,7 @@ export class ApiClient implements ApiRequester {
   readonly operatorDocs: OperatorDocsApi
   readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
+  readonly marketingSupportLists: MarketingSupportListsApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -240,6 +236,7 @@ export class ApiClient implements ApiRequester {
     this.operatorDocs = createOperatorDocsApi(this)
     this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)
+    this.marketingSupportLists = createMarketingSupportListsApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */

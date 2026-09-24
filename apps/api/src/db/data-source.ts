@@ -78,6 +78,12 @@ import {
   VcpPlanRevision,
   VcpPlanUnit,
   ScheduledWorkItem,
+  MarketingSupportList,
+  MarketingSupportListDelivery,
+  MarketingSupportListDownloadGrant,
+  MarketingGuestOtpAttempt,
+  MarketingSupportListMembership,
+  MarketingSupportListRun,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -168,6 +174,9 @@ import { ScheduledWorkItem1745645100099 } from '../migrations/1745645100099-Sche
 import { ScheduledWorkItemResultCounts1745645100100 } from '../migrations/1745645100100-ScheduledWorkItemResultCounts'
 import { VcpPlanFreeze1745645100101 } from '../migrations/1745645100101-VcpPlanFreeze'
 import { CdrLineItemProductCodesFromLabels1745645100102 } from '../migrations/1745645100102-CdrLineItemProductCodesFromLabels'
+import { MarketingSupportLists1745645100103 } from '../migrations/1745645100103-MarketingSupportLists'
+import { MarketingSupportListDelivery1745645100104 } from '../migrations/1745645100104-MarketingSupportListDelivery'
+import { MarketingGuestOtpGrant1745645100105 } from '../migrations/1745645100105-MarketingGuestOtpGrant'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -304,6 +313,12 @@ export const AppDataSource = new DataSource({
     VcpPlanRevision,
     VcpPlanUnit,
     ScheduledWorkItem,
+    MarketingSupportList,
+    MarketingSupportListDelivery,
+    MarketingSupportListDownloadGrant,
+    MarketingGuestOtpAttempt,
+    MarketingSupportListMembership,
+    MarketingSupportListRun,
   ],
   migrations: [
     InitialSchema1745644800000,
@@ -421,6 +436,9 @@ export const AppDataSource = new DataSource({
     ScheduledWorkItemResultCounts1745645100100,
     VcpPlanFreeze1745645100101,
     CdrLineItemProductCodesFromLabels1745645100102,
+    MarketingSupportLists1745645100103,
+    MarketingSupportListDelivery1745645100104,
+    MarketingGuestOtpGrant1745645100105,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

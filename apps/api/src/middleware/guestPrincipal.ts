@@ -6,6 +6,11 @@ import { guestPrincipalFromSession } from '../services/guest/guestSession'
 
 export function createGuestPrincipalMiddleware(dataSource: DataSource) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (req.session.guestPurpose === 'marketing_support_list') {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+
     const sessionPrincipal = guestPrincipalFromSession(req.session)
     if (sessionPrincipal == null) {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')

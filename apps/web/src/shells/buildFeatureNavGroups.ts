@@ -206,7 +206,8 @@ function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] 
   const hasFacilities = isFeatureNavVisible(ac, 'operational.facilities.manage')
   const hasEquipment = isFeatureNavVisible(ac, 'operational.equipment.manage')
   const showTriage = showTriageWorklistsNav(opts)
-  if (!hasFacilities && !hasEquipment && !showTriage) {
+  const showMarketing = isFeatureNavVisible(ac, 'marketing.support_lists')
+  if (!hasFacilities && !hasEquipment && !showTriage && !showMarketing) {
     return []
   }
 
@@ -269,6 +270,13 @@ function buildOperationalGroups(opts: BuildFeatureNavGroupsOptions): NavGroup[] 
     })
   }
 
+  if (showMarketing) {
+    groups.push({
+      label: 'Marketing',
+      items: [FEATURE_NAV_LINKS['marketing.support_lists']].map(linkToNavItem),
+    })
+  }
+
   return groups
 }
 
@@ -286,10 +294,7 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
 
     for (const section of navSectionsInCategory(category.key, shell)) {
       const links = buildSectionLinks(opts, section.key)
-      if (
-        FLAT_SECTIONS.has(section.key) ||
-        (shell === 'operator' && section.key === 'org-admin')
-      ) {
+      if (FLAT_SECTIONS.has(section.key) || (shell === 'operator' && section.key === 'org-admin')) {
         categoryItems.push(...links.map(linkToNavItem))
       } else {
         categoryItems.push(...sectionToNavItems(links, section.label))

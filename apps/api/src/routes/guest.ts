@@ -18,7 +18,12 @@ import {
   saveItemDraft,
   submitItem,
 } from '../services/guest/guestPacketService'
-import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
+import {
+  clearGuestSession,
+  marketingGuestFromSession,
+  writeGuestSession,
+  writeMarketingGuestSession,
+} from '../services/guest/guestSession'
 import {
   findGrantByRawToken,
   tryIncrementGrantUse,
@@ -39,6 +44,19 @@ import {
 } from '../services/guest/guestVerificationService'
 import { isFeatureEnabledForOrg } from '../services/featureAccess/isFeatureEnabledForOrg'
 import { workflowEmailService } from '../services/email/WorkflowEmailService'
+import {
+  createMarketingHandoff,
+  MarketingHandoffError,
+  maskMarketingEmail,
+} from '../services/marketing/marketingHandoff'
+import {
+  loadMarketingGrantForSlug,
+  sendMarketingEmailOtp,
+  startMarketingEmailOtp,
+  verifyMarketingEmailOtp,
+} from '../services/marketing/marketingGuestOtp'
+import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
+import { insertAppendOnlyAuditLogRow, buildAuditLogRowFromHttpRequest } from '../services/audit/AuditLogWriter'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
 import { regenerateSession } from '../http/regenerateSession'
@@ -477,6 +495,169 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       packetComplete: complete,
       scores: result.scores ?? [],
     })
+  }) as RequestHandler)
+
+  const marketingHandoff = createMarketingHandoff(
+    dataSource,
+    null as unknown as EncryptedFieldService,
+  )
+
+  async function auditMarketingGuest(
+    req: Parameters<RequestHandler>[0],
+    ownerOrgId: number,
+    action: string,
+    resourceId: number,
+    details: Record<string, unknown>,
+  ): Promise<void> {
+    const row = buildAuditLogRowFromHttpRequest(req, {
+      action,
+      actorUserId: null,
+      actorOrgId: ownerOrgId,
+      actorGrantId: null,
+      resourceType: 'marketing_support_list_download',
+      resourceId,
+      details,
+    })
+    row.actorGrantId = null
+    row.effectiveOrgId = ownerOrgId
+    await insertAppendOnlyAuditLogRow(dataSource, row)
+  }
+
+  function requireMarketingSession(req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) {
+    const session = marketingGuestFromSession(req.session)
+    if (session == null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return null
+    }
+    return session
+  }
+
+  r.post('/marketing/start', withMinDuration(), guestClaimRateLimitByIp, (async (req, res) => {
+    const body = req.body as { grantSlug?: unknown }
+    const grantSlug = typeof body.grantSlug === 'string' ? body.grantSlug.trim() : ''
+    if (grantSlug.length === 0) {
+      sendGuestLinkInvalid(res)
+      return
+    }
+    try {
+      const grant = await loadMarketingGrantForSlug(dataSource, grantSlug)
+      await regenerateSession(req)
+      writeMarketingGuestSession(req.session, {
+        grantId: grant.id,
+        grantSlug: grant.slug,
+        ownerOrgId: grant.orgId,
+        verifiedAt: null,
+      })
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err) => (err != null ? reject(err) : resolve()))
+      })
+      res.status(200).json({ grantSlug: grant.slug })
+    } catch (err) {
+      if (err instanceof MarketingHandoffError) {
+        sendGuestLinkInvalid(res)
+        return
+      }
+      throw err
+    }
+  }) as RequestHandler)
+
+  r.post('/marketing/verify/email/start', guestVerifyRateLimitByIp, (async (req, res) => {
+    const session = requireMarketingSession(req, res)
+    if (session == null) return
+    try {
+      const grant = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
+      if (grant.id !== session.grantId) {
+        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+        return
+      }
+      const { attemptId, code } = await startMarketingEmailOtp(dataSource, grant.id)
+      try {
+        await sendMarketingEmailOtp(grant.recipientEmail ?? '', code)
+      } catch {
+        if (process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test') {
+          res.status(200).json({ attemptId, devCode: code })
+          return
+        }
+        sendProblem(res, 503, PROBLEM_TYPES.upstreamError, 'Unable to send verification email')
+        return
+      }
+      res.status(200).json({ attemptId })
+    } catch (err) {
+      if (err instanceof MarketingHandoffError) {
+        sendGuestLinkInvalid(res)
+        return
+      }
+      throw err
+    }
+  }) as RequestHandler)
+
+  r.post('/marketing/verify', guestVerifyRateLimitByIp, (async (req, res) => {
+    const session = requireMarketingSession(req, res)
+    if (session == null) return
+    const body = req.body as { attemptId?: unknown; code?: unknown }
+    const attemptId = typeof body.attemptId === 'string' ? body.attemptId : ''
+    const code = typeof body.code === 'string' ? body.code : ''
+    try {
+      const ok = await verifyMarketingEmailOtp(dataSource, session.grantId, attemptId, code)
+      if (!ok) {
+        sendGuestLinkInvalid(res)
+        return
+      }
+      writeMarketingGuestSession(req.session, {
+        grantId: session.grantId,
+        grantSlug: session.grantSlug,
+        ownerOrgId: session.ownerOrgId,
+        verifiedAt: new Date(),
+      })
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err) => (err != null ? reject(err) : resolve()))
+      })
+      const grant = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
+      await auditMarketingGuest(req, grant.orgId, 'marketing_support_list.otp_verified', grant.id, {
+        grantSlug: grant.slug,
+        maskedEmail: grant.recipientEmail != null ? maskMarketingEmail(grant.recipientEmail) : null,
+      })
+      res.status(200).json({ verified: true })
+    } catch (err) {
+      if (err instanceof MarketingHandoffError) {
+        sendGuestLinkInvalid(res)
+        return
+      }
+      throw err
+    }
+  }) as RequestHandler)
+
+  r.get('/marketing/csv', (async (req, res) => {
+    const session = requireMarketingSession(req, res)
+    if (session == null) return
+    if (session.verifiedAt == null) {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+    try {
+      const file = await marketingHandoff.downloadGrantCsv(session.grantId)
+      if (file.grantSlug !== session.grantSlug) {
+        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+        return
+      }
+      await auditMarketingGuest(req, file.orgId, 'marketing_support_list.download', file.grantId, {
+        grantSlug: file.grantSlug,
+        maskedEmail: file.maskedEmail,
+        rowCount: file.rowCount,
+      })
+      res.status(200)
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+      res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`)
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.send(file.csv)
+    } catch (err) {
+      if (err instanceof MarketingHandoffError) {
+        sendGuestLinkInvalid(res)
+        return
+      }
+      throw err
+    }
   }) as RequestHandler)
 
   r.post('/logout', requireGuest, (async (req, res) => {

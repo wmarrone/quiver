@@ -56,9 +56,18 @@ export function buildOrgGrantRows(
   return out
 }
 
-/** Platform operators hold every catalog key as a real grant. */
+/**
+ * Keys platform_admin does **not** inherit automatically (C4).
+ * Pilots are granted only via Feature Access.
+ */
+export const PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS = [
+  'marketing.support_lists',
+] as const satisfies readonly FeatureKey[]
+
+/** Platform operators hold every catalog key as a real grant, except the C4 carve-out. */
 export function buildPlatformAdminGrantRows(): readonly OrgFeatureGrantRow[] {
-  return FEATURE_KEYS.map((featureKey) => ({
+  const excluded = new Set<string>(PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS)
+  return FEATURE_KEYS.filter((featureKey) => !excluded.has(featureKey)).map((featureKey) => ({
     roleKey: 'platform_admin' as const,
     featureKey,
     enabled: true,

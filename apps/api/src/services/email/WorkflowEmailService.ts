@@ -83,6 +83,33 @@ export class WorkflowEmailService {
     )
   }
 
+  async sendMarketingCsvInvite(params: { to: string; linkUrl: string }): Promise<void> {
+    const from = getSesFromAddress()
+    const subject = 'Your support list download'
+    const bodyText = [
+      'A marketing support list is ready for you to download.',
+      '',
+      'Open this page and request a verification code:',
+      params.linkUrl,
+      '',
+      'The code is not in this message. This invitation expires in 14 days.',
+    ].join('\n')
+    const identityArn = getSesIdentityArn()
+    await getSesClient().send(
+      new SendEmailCommand({
+        Source: from,
+        Destination: { ToAddresses: [params.to] },
+        Message: {
+          Subject: { Data: subject, Charset: 'UTF-8' },
+          Body: { Text: { Data: bodyText, Charset: 'UTF-8' } },
+        },
+        ...(identityArn != null && identityArn.length > 0
+          ? { SourceArn: identityArn, FromArn: identityArn }
+          : {}),
+      }),
+    )
+  }
+
   async sendMagicLink(params: MagicLinkEmailParams): Promise<void> {
     const from = getSesFromAddress()
     const subject = params.isReminder

@@ -87,7 +87,7 @@ These apply to every value stored encrypted in the database through `EncryptedFi
 
 - Ciphertext columns are **`TEXT`**, nullable until the write path always populates them.
 - Do not size ciphertext from Secrets Manager ARN widths (`varchar(2048)`).
-- Purpose strings look like `external_credential.password`, `org_ehr_connection.bearer_token`, `auth_domain.oidc_client_secret`. Adding a purpose does not require a key-policy change.
+- Purpose strings look like `external_credential.password`, `org_ehr_connection.bearer_token`, `auth_domain.oidc_client_secret`, `marketing_support_list.webhook_header`. Adding a purpose does not require a key-policy change. The webhook-header subject is the support-list slug.
 
 ### Org-scoped values (completed migration)
 

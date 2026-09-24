@@ -1,0 +1,32 @@
+# Marketing support lists — operations
+
+## Turning the flag on
+
+`marketing.support_lists` is off for every role, including new Platform orgs. There is no `platform_admin` auto-grant. Enable a pilot on Feature Access for the practice that owns the patients.
+
+## Building a list
+
+1. Open **Marketing → Support lists** (Practice shell).
+2. Create a list. Status **Draft** can preview; only **Active** can run.
+3. A new list starts with no rules and stream dedupe on. Load List A (45-day post-fit, Fitting or Test and Fit, device not returned, no visit in the next 3 months) or List B (completed visit, 5 days, age 18 or older), or add rules. Every rule is combined with AND. Rules that cannot name a visit or a device match nobody.
+4. Preview refreshes as the draft changes. Confirm run stays off until that preview returns, and a newer draft cancels the preview already in flight. The server stops that patient walk when the connection closes and does not return the partial count. The count and sample do not write membership rows. If the practice is over the patient ceiling, preview and run fail instead of returning a short count.
+5. Order CSV columns. That order is also the webhook token order. Download uses the server file, not the preview table.
+6. Run now on an Active list saves the draft you are looking at, then writes hits. Run now from the list index uses the saved document. Mark rows activated when the handoff happened outside Quiver.
+
+Stream dedupe skips a patient who already has a live membership on **this** list. List A’s preset leaves stream dedupe off. List B’s preset turns it on. List A does not suppress List B.
+
+## Handing a list to a partner
+
+On **Delivery → Webhook**, set the partner URL, POST or GET, header names and values, and a template. Header values are stored encrypted and are not shown again. Leave a saved header's value blank to keep it. Remove a saved header before you save when it should be deleted. Payload preview uses the columns on the list and the first matching patient. Send walks unactivated hits, or the rows you selected, in short batches. Stop leaves the rest unactivated. A paused list cannot send. Run now, send, and inviting a recipient refresh the list counts on screen.
+
+Invite the people who should download the CSV. Enter their emails on **Delivery → CSV invite**. Quiver emails each person a page link. There is no copy-link control. At most one active invite exists for a list and email. If one address in a batch cannot be mailed after another message has already gone out, the sent invites stay active and the form keeps the addresses that were not mailed. Those failed grants are revoked so they can be sent again. If every address fails, nothing stays active. Revoke an invite that should stop working. An invite lasts 14 days, and the recipient can download again until it expires or is revoked. The runs list shows the invite as `issued` and each successful download as `completed`.
+
+## What operators should not expect yet
+
+- Timed auto-watch. The Apex guest shell is only the CSV retrieve page for an invited email. It does not open a visit packet.
+- HAF as a first-class appointment type, a Pediatric quiver key, or private-pay / warranty filters (dropped).
+- A device “not returned” check that is tied to the same visit as the trigger. The check is the live hearing-aid device until that visit link exists in CDR.
+
+## PHI
+
+Preview samples, membership rows, and CSV files are PHI. Org switch and logout clear the React Query cache. Do not paste CSV cells into tickets or audit notes.

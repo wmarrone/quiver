@@ -40,7 +40,7 @@ Wiring is in [`apps/api/src/app.ts`](../../apps/api/src/app.ts): staff session o
 
 2. **Guest is not mounted under `/api`.** A future convenience refactor that nests `/guest` inside the staff session stack would collapse the plane. **Status: met** — `app.ts` line 299.
 
-3. **Guest audit names the grant, not a staff user.** `audit_log.actor_grant_id` → `workflow_access_grant.id`; owner org is `actor_org_id` / `effective_org_id` ([`docs/guest-workflow-platform.md`](../guest-workflow-platform.md) Audit). **Status: met.**
+3. **Guest audit names the grant, not a staff user.** `audit_log.actor_grant_id` → `workflow_access_grant.id`; owner org is `actor_org_id` / `effective_org_id` ([`docs/guest-workflow-platform.md`](../guest-workflow-platform.md) Audit). A marketing CSV session is a different purpose on `quiver.guest.sid`. Visit routes reject it. Its verify and download rows leave `actor_grant_id` null, because that foreign key is the workflow grant, and record the marketing grant slug instead. **Status: met.**
 
 4. **CORS is limited to the Care and Apex origins** (`GUEST_APP_ORIGINS`). Test: `care.arwaud.com`, `apex.arwaud.com`. Prod: `care.arrowaud.io`, `apex.arrowaud.io`. **Status: met** when those env values are the only entries.
 

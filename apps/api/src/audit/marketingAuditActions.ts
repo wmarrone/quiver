@@ -1,0 +1,17 @@
+export const MARKETING_AUDIT_ACTIONS = {
+  list: 'marketing_support_list.list',
+  create: 'marketing_support_list.create',
+  read: 'marketing_support_list.read',
+  update: 'marketing_support_list.update',
+  preview: 'marketing_support_list.preview',
+  run: 'marketing_support_list.run',
+  membershipList: 'marketing_support_list.membership_list',
+  csvDownload: 'marketing_support_list.csv_download',
+  activate: 'marketing_support_list.activate',
+  runList: 'marketing_support_list.run_list',
+  duplicate: 'marketing_support_list.duplicate',
+  webhookSend: 'marketing_support_list.webhook_send',
+  downloadIssue: 'marketing_support_list.download_issue',
+  downloadRevoke: 'marketing_support_list.download_revoke',
+  downloadRedeem: 'marketing_support_list.download_redeem',
+} as const

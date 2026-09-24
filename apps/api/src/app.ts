@@ -56,6 +56,7 @@ import { createMeRouter } from './routes/me'
 import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import { createOperatorDocsRouter } from './routes/operatorDocs'
+import { createMarketingRouter } from './routes/marketing'
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
 import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
@@ -299,6 +300,7 @@ export async function createApp(
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/operator/background-work', createOperatorBackgroundWorkRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
+  app.use('/api/marketing', createMarketingRouter(dataSource, encryptedFields))
   app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
   app.use('/api/operator-docs', createOperatorDocsRouter())
 

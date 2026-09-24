@@ -17,6 +17,7 @@ export const FEATURE_KEYS = [
   'operational.facilities.manage',
   'operational.equipment.manage',
   'guest-workflow-access',
+  'marketing.support_lists',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
 
@@ -28,6 +29,7 @@ export type FeatureSetKey =
   | 'financial-dashboard'
   | 'operational'
   | 'workflows'
+  | 'marketing'
 
 /** Web shell keys — used to limit which nav sections appear per shell. */
 export type NavShellKey = 'operator' | 'practice' | 'portfolio'
@@ -62,6 +64,7 @@ export type NavSectionKey =
   | 'bullseye'
   | 'workflows'
   | 'docs'
+  | 'marketing'
 
 export type NavSectionDefinition = {
   readonly key: NavSectionKey
@@ -94,6 +97,7 @@ export const NAV_SECTIONS: readonly NavSectionDefinition[] = [
   { key: 'dashboard', category: 'financial', label: 'Dashboard', sortOrder: 30 },
   { key: 'facilities', category: 'operational', label: 'Facilities', sortOrder: 10 },
   { key: 'equipment', category: 'operational', label: 'Equipment', sortOrder: 20 },
+  { key: 'marketing', category: 'operational', label: 'Marketing', sortOrder: 30 },
   { key: 'bullseye', category: 'clinical', label: 'Bullseye', sortOrder: 10 },
   { key: 'clinical-data', category: 'clinical', label: 'Clinical data', sortOrder: 20 },
   { key: 'workflows', category: 'clinical', label: 'Workflows', sortOrder: 30 },
@@ -156,6 +160,12 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     label: 'Guest workflows',
     description: 'Assign and manage guest questionnaire / intake packets.',
     features: ['guest-workflow-access'],
+  },
+  {
+    key: 'marketing',
+    label: 'Marketing',
+    description: 'Patient support lists for outreach campaigns.',
+    features: ['marketing.support_lists'],
   },
 ]
 
@@ -249,6 +259,12 @@ export const FEATURES: readonly FeatureDefinition[] = [
     label: 'Guest workflow access',
     description: 'Create assignments, issue magic links, and manage guest questionnaire packets.',
     navSection: 'workflows',
+  },
+  {
+    key: 'marketing.support_lists',
+    label: 'Support lists',
+    description: 'Build, preview, and export marketing support lists from harvested CDR data.',
+    navSection: 'marketing',
   },
 ]
 
