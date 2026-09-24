@@ -1,4 +1,5 @@
 import { jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { digestsEqual, hmacSha256, tokenMaterial } from './tokenCrypto'
 
 export class NoahEsIdTokenError extends Error {
   readonly code = 'NOAH_ES_ID_TOKEN'
@@ -21,6 +22,8 @@ export async function verifyNoahEsIdToken(
     audience: string
     jwks: JWTVerifyGetKey | null
     clockToleranceSeconds?: number
+    /** When set, the id_token nonce claim must HMAC to this digest. */
+    nonce?: { pepper: string; expectedHash: Buffer }
   },
 ): Promise<{ tenantId: string; apiBaseUrl: string }> {
   if (opts.issuer.length === 0 || opts.jwks == null || opts.audience.length === 0) {
@@ -36,6 +39,13 @@ export async function verifyNoahEsIdToken(
     payload = verified.payload as Record<string, unknown>
   } catch {
     throw new NoahEsIdTokenError('rejected')
+  }
+  if (opts.nonce != null) {
+    const claim = typeof payload.nonce === 'string' ? payload.nonce : ''
+    const digest = hmacSha256(opts.nonce.pepper, tokenMaterial(claim))
+    if (!digestsEqual(digest, opts.nonce.expectedHash)) {
+      throw new NoahEsIdTokenError('claims')
+    }
   }
   const tenantId = payload.tenantid
   const api = payload.api

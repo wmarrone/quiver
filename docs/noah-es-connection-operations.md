@@ -33,6 +33,8 @@ Refresh grant asks NOAH ES again. A transport error does not change the saved st
 
 Minting again is allowed from not started, link issued, pending, and expired. The previous unused link stops working. Minting is refused when the status is connected, denied, or revoked.
 
+If HIMSA rejects the platform app credentials, the status stays link issued and the page says the app credentials were rejected. That is not a denied practice. The approval link can be opened again after the registration question is resolved. The public page does not explain the rejection.
+
 ## Flag off
 
 With no Platform grant, the org page does not show NOAH ES, the operator API responds as not found, and a public link fails the same way as a bad link. Do not turn the grant on in production as part of this release. QA uses a QA HIMSA account only.

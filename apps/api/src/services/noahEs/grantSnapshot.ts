@@ -1,4 +1,5 @@
 import type { NoahEsGrantItemStatus } from '@quiver/types'
+import { noahEsRequestedGrantNames } from './buildNoahEsAppConnectionRequestBody'
 
 export type NoahEsGrantItem = {
   name: string
@@ -12,42 +13,59 @@ function isStatus(value: unknown): value is NoahEsGrantItemStatus {
 }
 
 /**
- * Walk a GetCurrentDataAccess payload for Granted / Denied / PendingApproval items.
- * Does not invent a HIMSA schema. An empty walk means "do not mark connected".
+ * Read GetCurrentDataAccess the way HIMSA publishes it.
+ * Only PatientFields, DataTypes, and UserAccountAccessLevels, and only rows this increment requested.
+ * An empty result means "do not mark connected".
  */
 export function collectGrantItems(body: unknown): NoahEsGrantItem[] {
-  const items: NoahEsGrantItem[] = []
-  walk(body, items, 0)
-  return items
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) {
+    return []
+  }
+  const record = body as Record<string, unknown>
+  const requested = noahEsRequestedGrantNames()
+  const byName = new Map<string, NoahEsGrantItemStatus>()
+  for (const key of [
+    'PatientFields',
+    'patientFields',
+    'DataTypes',
+    'dataTypes',
+    'UserAccountAccessLevels',
+    'userAccountAccessLevels',
+  ]) {
+    readAccessArray(record[key], requested, byName)
+  }
+  return [...byName.entries()].map(([name, status]) => ({ name, status }))
 }
 
 export function grantItemsHadGranted(items: readonly NoahEsGrantItem[]): boolean {
   return items.some((item) => item.status === 'Granted')
 }
 
-function walk(node: unknown, items: NoahEsGrantItem[], depth: number): void {
-  if (depth > 12 || node == null) {
+function readAccessArray(
+  node: unknown,
+  requested: ReadonlySet<string>,
+  byName: Map<string, NoahEsGrantItemStatus>,
+): void {
+  if (!Array.isArray(node)) {
     return
   }
-  if (Array.isArray(node)) {
-    for (const entry of node) {
-      walk(entry, items, depth + 1)
+  for (const entry of node) {
+    if (entry == null || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue
     }
-    return
-  }
-  if (typeof node !== 'object') {
-    return
-  }
-  const record = node as Record<string, unknown>
-  const status = record.status ?? record.Status ?? record.accessStatus
-  const name =
-    record.name ?? record.Name ?? record.field ?? record.Field ?? record.dataType ?? record.DataType
-  if (isStatus(status) && (typeof name === 'string' || typeof name === 'number')) {
-    items.push({ name: String(name), status })
-  }
-  for (const value of Object.values(record)) {
-    if (value != null && typeof value === 'object') {
-      walk(value, items, depth + 1)
+    const record = entry as Record<string, unknown>
+    const access = record.Access ?? record.access
+    const field = record.Field ?? record.field
+    if (!isStatus(access)) {
+      continue
     }
+    if (typeof field !== 'string' && typeof field !== 'number') {
+      continue
+    }
+    const name = String(field)
+    if (!requested.has(name) || byName.has(name)) {
+      continue
+    }
+    byName.set(name, access)
   }
 }

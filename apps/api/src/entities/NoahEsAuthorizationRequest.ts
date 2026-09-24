@@ -57,6 +57,14 @@ export class NoahEsAuthorizationRequest {
   @Column({ type: 'varbinary', length: 32, nullable: true, name: 'oidc_state_hash' })
   oidcStateHash!: Buffer | null
 
+  /** HMAC of the OIDC nonce sent on the authorize URL. Cleared after a successful check. */
+  @Column({ type: 'varbinary', length: 32, nullable: true, name: 'oidc_nonce_hash' })
+  oidcNonceHash!: Buffer | null
+
+  /** Reused as X-Idempotent-ID for this request's AppConnectionRequest. */
+  @Column({ type: 'varchar', length: 36, nullable: true, name: 'idempotency_key' })
+  idempotencyKey!: string | null
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'oidc_state_expires_at' })
   oidcStateExpiresAt!: Date | null
 

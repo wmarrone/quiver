@@ -504,6 +504,7 @@ export {
 } from './featureCatalog.js'
 export {
   NOAH_ES_GRANT_ITEM_STATUSES,
+  NOAH_ES_LAST_FAILURES,
   NOAH_ES_OPERATOR_STATUSES,
   NOAH_ES_SOURCES,
   NOAH_ES_TOKEN_STATES,
@@ -511,6 +512,7 @@ export {
   type NoahEsConnectionResponse,
   type NoahEsGrantItemStatus,
   type NoahEsGrantSummary,
+  type NoahEsLastFailure,
   type NoahEsMintResponse,
   type NoahEsOperatorStatus,
   type NoahEsPublicLandingResponse,

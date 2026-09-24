@@ -52,6 +52,7 @@ export function createProductionNoahEsService(deps: {
       secrets: deps.secrets,
       envName,
       tokenUrl: getHimsaNoahEsOidcTokenUrl(),
+      idpHosts: getHimsaNoahEsIdpHostAllowlist(),
     }),
     pepper: () => loadNoahEsPepper(deps.secrets, envName),
     config: {

@@ -12,15 +12,24 @@ import { PlaintextTooLargeError } from '../../services/crypto/EncryptedFieldServ
 import {
   applyNoahEsTransition,
   createNoahEsConnectionShell,
+  createNoahEsRequestShell,
   NOAH_ES_TOKEN_TTL_MS,
 } from '../../services/noahEs/applyNoahEsTransition'
 import { allowlistedHttpsUrl } from '../../services/noahEs/allowlist'
-import { buildNoahEsAppConnectionRequestBody } from '../../services/noahEs/buildNoahEsAppConnectionRequestBody'
+import {
+  buildNoahEsAppConnectionRequestBody,
+  noahEsRequestedGrantNames,
+} from '../../services/noahEs/buildNoahEsAppConnectionRequestBody'
+import { collectGrantItems } from '../../services/noahEs/grantSnapshot'
 import { lookupApprovalToken } from '../../services/noahEs/lookupApprovalToken'
 import {
+  NoahEsApiClient,
   NoahEsClientCredentialsRejected,
+  NoahEsUpstreamError,
+  readNoahEsAppConnectionResponse,
   type NoahEsApiClientPort,
 } from '../../services/noahEs/NoahEsApiClient'
+import { resolveNoahEsJwksUri } from '../../services/noahEs/NoahEsOidcClient'
 import type { NoahEsOidcClientPort } from '../../services/noahEs/NoahEsOidcClient'
 import {
   NoahEsConflictError,
@@ -28,7 +37,13 @@ import {
   type NoahEsAuditEvent,
   type NoahEsFieldCipher,
 } from '../../services/noahEs/noahEsConnectionService'
-import { NOAH_ES_TOKEN_DUMMY, hmacSha256, tokenMaterial } from '../../services/noahEs/tokenCrypto'
+import {
+  NOAH_ES_TOKEN_DUMMY,
+  digestsEqual,
+  hmacSha256,
+  mintUrlSafeToken,
+  tokenMaterial,
+} from '../../services/noahEs/tokenCrypto'
 import { verifyNoahEsIdToken } from '../../services/noahEs/verifyNoahEsIdToken'
 import { createNoahEsPublicRouter } from '../../routes/noahEsPublic'
 import { MemoryNoahEsStore } from './memoryNoahEsStore'
@@ -59,11 +74,15 @@ function cipher(): NoahEsFieldCipher & { values: Map<string, string> } {
   }
 }
 
-function harness(opts?: { failClientCredentials?: boolean; portalUrl?: string }) {
+function harness(opts?: {
+  failClientCredentials?: boolean
+  portalUrl?: string
+  cannotApprove?: boolean
+}) {
   const store = new MemoryNoahEsStore()
   store.orgs.push({ id: 2, slug: 'acme', name: 'Acme Hearing', type: AUD })
   const oidcCalls = { authorize: 0, exchange: 0, verify: 0 }
-  const posts: Array<{ body: unknown; authorization: { kind: string; accessToken?: string } }> = []
+  const posts: Array<{ body: unknown; idempotencyKey: string }> = []
   const audits: NoahEsAuditEvent[] = []
   const oidc: NoahEsOidcClientPort = {
     async buildAuthorizeUrl(input) {
@@ -72,23 +91,36 @@ function harness(opts?: { failClientCredentials?: boolean; portalUrl?: string })
     },
     async exchangeCode() {
       oidcCalls.exchange += 1
-      return { idToken: 'id-token', accessToken: 'interactive-secret' }
+      return { idToken: 'id-token' }
     },
-    async verifyIdToken() {
+    async verifyIdToken(_token, nonce) {
       oidcCalls.verify += 1
+      const expected = store.requests.find((row) => row.oidcNonceHash != null)?.oidcNonceHash
+      if (
+        nonce?.expectedHash == null ||
+        expected == null ||
+        !digestsEqual(nonce.expectedHash, expected)
+      ) {
+        throw new Error('nonce')
+      }
       return { tenantId: 'ten-1', apiBaseUrl: 'https://api.example.test/base' }
     },
   }
   const api: NoahEsApiClientPort = {
     async appConnectionRequest(input) {
-      posts.push({ body: input.body, authorization: input.authorization })
-      if (opts?.failClientCredentials && input.authorization.kind === 'client_credentials') {
+      posts.push({ body: input.body, idempotencyKey: input.idempotencyKey })
+      if (opts?.failClientCredentials) {
         throw new NoahEsClientCredentialsRejected()
       }
-      return {
+      const parsed = readNoahEsAppConnectionResponse({
         appConnectionId: 'app-1',
         appPortalUrl: opts?.portalUrl ?? 'https://portal.example.test/approve',
+        currentUserCanApproveRequests: opts?.cannotApprove === true ? false : true,
+      })
+      if (parsed == null) {
+        throw new Error('portal')
       }
+      return parsed
     },
     async getCurrentDataAccess() {
       return { status: 200, body: { items: [] } }
@@ -111,7 +143,7 @@ function harness(opts?: { failClientCredentials?: boolean; portalUrl?: string })
   const audit = async (event: NoahEsAuditEvent) => {
     audits.push(event)
   }
-  return { store, service, oidcCalls, posts, audits, audit, api }
+  return { store, service, oidc, oidcCalls, posts, audits, audit, api }
 }
 
 async function openContinue(h: ReturnType<typeof harness>) {
@@ -137,13 +169,13 @@ async function openContinue(h: ReturnType<typeof harness>) {
 describe('NOAH ES Increment-001', () => {
   it('builds DoNotRequest with the locked field list and ingested data types', () => {
     const body = buildNoahEsAppConnectionRequestBody()
-    expect(body.ControlPatientManagement).toBe('DoNotRequest')
-    expect(body.UserAccountAccessLevel).toBe('Basic')
-    expect(body.PatientFields).toEqual(['FirstName', 'LastName', 'BirthDate'])
-    for (const code of body.DataTypes) {
+    expect(body.controlPatientManagement).toBe('DoNotRequest')
+    expect(body.userAccountAccessLevel).toBe('Basic')
+    expect(body.patientFields).toEqual(['FirstName', 'LastName', 'BirthDate'])
+    for (const code of body.dataTypes) {
       expect(['measure', 'device']).toContain(routeSunoNoahDataType(code).target)
     }
-    expect(body.DataTypes).not.toEqual(expect.arrayContaining([256, 257, 259]))
+    expect(body.dataTypes).not.toEqual(expect.arrayContaining([256, 257, 259]))
   })
 
   it('fails closed on an empty allowlist and rejects http, userinfo, and unexpected ports', () => {
@@ -201,7 +233,10 @@ describe('NOAH ES Increment-001', () => {
     const latest = h.store.requests.find((item) => item.tokenHash != null)!
     applyNoahEsTransition(connection, latest, {
       kind: 'grant',
-      items: [{ name: 'FirstName', status: 'Granted' }],
+      items: [...noahEsRequestedGrantNames()].map((name) => ({
+        name,
+        status: 'Granted' as const,
+      })),
       priorHadGranted: false,
       now: new Date(),
     })
@@ -286,8 +321,8 @@ describe('NOAH ES Increment-001', () => {
       expect(new URL(done.redirectUrl).hostname).toBe('portal.example.test')
     }
     expect(h.posts).toHaveLength(1)
-    expect(h.posts[0]?.body).toMatchObject({ ControlPatientManagement: 'DoNotRequest' })
-    expect(h.posts[0]?.authorization.kind).toBe('client_credentials')
+    expect(h.posts[0]?.body).toMatchObject({ controlPatientManagement: 'DoNotRequest' })
+    expect(h.posts[0]?.idempotencyKey).toBe(h.store.requests[0]?.idempotencyKey)
     expect(h.store.connections[0]?.tenantId).toBe('ten-1')
     expect(h.store.connections[0]?.apiBaseUrl).toBe('https://api.example.test/base')
     const replay = await h.service.oidcCallback('code-2', opened.state, h.audit)
@@ -323,7 +358,7 @@ describe('NOAH ES Increment-001', () => {
           return `https://idp.example.test/authorize?state=${encodeURIComponent(input.state)}`
         },
         async exchangeCode() {
-          return { idToken, accessToken: 'interactive-secret' }
+          return { idToken }
         },
         verifyIdToken: (token) => verifyNoahEsIdToken(token, { issuer, audience, jwks }),
       }
@@ -384,24 +419,34 @@ describe('NOAH ES Increment-001', () => {
     expect(createHash('sha256').update('x').digest('base64url').length).toBeGreaterThan(0)
   })
 
-  it('tries the interactive token at most once and does not store it', async () => {
+  it('does not retry a rejected system token with the login access token', async () => {
     const h = harness({ failClientCredentials: true })
     const opened = await openContinue(h)
     const done = await h.service.oidcCallback('code', opened.state, h.audit)
-    expect(done.ok).toBe(true)
-    expect(h.posts.map((post) => post.authorization.kind)).toEqual([
-      'client_credentials',
-      'interactive',
-    ])
-    expect(h.posts[1]?.authorization.accessToken).toBe('interactive-secret')
-    expect(JSON.stringify(h.store.requests)).not.toContain('interactive-secret')
-    expect(JSON.stringify(h.store.connections)).not.toContain('interactive-secret')
-    const interactiveAudits = h.audits.filter(
-      (event) => event.action === 'noah_es.app_connection.interactive_token_used',
+    expect(done.ok).toBe(false)
+    expect(h.posts).toHaveLength(1)
+    expect(h.store.connections[0]?.tenantId ?? null).toBeNull()
+    expect(h.store.connections[0]?.apiBaseUrl ?? null).toBeNull()
+    expect(h.store.connections[0]?.appConnectionId ?? null).toBeNull()
+    expect(h.store.connections[0]?.operatorStatus).toBe('link_issued')
+    expect(h.store.connections[0]?.lastFailureCode).toBe('client_credentials_rejected')
+    expect(h.store.requests[0]?.tokenState).not.toBe('pending_himsa')
+    const status = await h.service.getOperatorStatus('acme', h.audit)
+    expect(status.lastFailure).toBe('client_credentials_rejected')
+    expect(JSON.stringify(status)).not.toContain('interactive')
+    const again = await h.service.landing(opened.token, '203.0.113.9')
+    if (!again.ok) throw new Error('landing')
+    const continued = await h.service.continueApproval(
+      opened.token,
+      again.body.continueNonce,
+      '203.0.113.9',
+      h.audit,
     )
-    expect(interactiveAudits.length).toBeGreaterThan(0)
-    expect(JSON.stringify(interactiveAudits)).not.toContain('interactive-secret')
-    expect(JSON.stringify(h.store.requests)).not.toContain('preference')
+    if (!continued.ok) throw new Error('continue')
+    const state = new URL(continued.redirectUrl).searchParams.get('state') ?? ''
+    await h.service.oidcCallback('code-2', state, h.audit)
+    expect(h.posts).toHaveLength(2)
+    expect(h.posts[1]?.idempotencyKey).toBe(h.posts[0]?.idempotencyKey)
   })
 
   it('does not follow a non-allowlisted AppPortalUrl (C8)', async () => {
@@ -411,6 +456,8 @@ describe('NOAH ES Increment-001', () => {
     expect(done.ok).toBe(false)
     expect(h.store.requests[0]?.appPortalUrl ?? null).toBeNull()
     expect(h.store.connections[0]?.appConnectionId ?? null).toBeNull()
+    expect(h.store.connections[0]?.tenantId ?? null).toBeNull()
+    expect(h.store.connections[0]?.apiBaseUrl ?? null).toBeNull()
   })
 
   it('assigns operator status only inside applyNoahEsTransition and keeps fetch out of the state machine', () => {
@@ -520,7 +567,7 @@ describe('NOAH ES Increment-001', () => {
           return 'https://idp.example.test/authorize'
         },
         async exchangeCode() {
-          return { idToken: 'id', accessToken: 'nope' }
+          return { idToken: 'id' }
         },
         async verifyIdToken() {
           return { tenantId: 'ten-1', apiBaseUrl: 'https://api.example.test/base' }
@@ -542,7 +589,9 @@ describe('NOAH ES Increment-001', () => {
     })
     const box = cipher()
     connection.grantSnapshotCiphertext = await box.encrypt(
-      JSON.stringify([{ name: 'FirstName', status: 'Granted' }]),
+      JSON.stringify({
+        PatientFields: [{ Field: 'FirstName', Access: 'Granted' }],
+      }),
       'noah_es_connection.grant_snapshot',
       connection.slug,
     )
@@ -554,7 +603,7 @@ describe('NOAH ES Increment-001', () => {
           return 'https://idp.example.test/authorize'
         },
         async exchangeCode() {
-          return { idToken: 'id', accessToken: 'nope' }
+          return { idToken: 'id' }
         },
         async verifyIdToken() {
           return { tenantId: 'ten-1', apiBaseUrl: 'https://api.example.test/base' }
@@ -566,6 +615,184 @@ describe('NOAH ES Increment-001', () => {
     })
     const revoked = await revokeService.refresh('acme', h.audit)
     expect(revoked.operatorStatus).toBe('revoked')
+  })
+
+  it('rejects an id_token whose nonce does not match and does not call App Connection', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('RS256')
+    const jwk = await exportJWK(publicKey)
+    const jwks = createLocalJWKSet({ keys: [{ ...jwk, alg: 'RS256', kid: 'k' }] })
+    const minted = mintUrlSafeToken()
+    const token = await new SignJWT({
+      tenantid: 'ten-1',
+      api: 'https://api.example.test/base',
+      nonce: minted.raw,
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k' })
+      .setIssuer('https://idp.example.test')
+      .setAudience('client-1')
+      .setExpirationTime('5m')
+      .sign(privateKey)
+    const accepted = await verifyNoahEsIdToken(token, {
+      issuer: 'https://idp.example.test',
+      audience: 'client-1',
+      jwks,
+      nonce: { pepper: PEPPER, expectedHash: hmacSha256(PEPPER, minted.bytes) },
+    })
+    expect(accepted.tenantId).toBe('ten-1')
+    const other = mintUrlSafeToken()
+    await expect(
+      verifyNoahEsIdToken(token, {
+        issuer: 'https://idp.example.test',
+        audience: 'client-1',
+        jwks,
+        nonce: { pepper: PEPPER, expectedHash: hmacSha256(PEPPER, other.bytes) },
+      }),
+    ).rejects.toThrow()
+    const h = harness()
+    const opened = await openContinue(h)
+    const request = h.store.requests[0]
+    const original = request?.oidcNonceHash
+    if (request == null || original == null) {
+      throw new Error('missing nonce hash')
+    }
+    request.oidcNonceHash = hmacSha256(PEPPER, other.bytes)
+    let verified = false
+    h.oidc.verifyIdToken = async (_token, nonce) => {
+      verified = true
+      if (nonce?.expectedHash == null || !digestsEqual(nonce.expectedHash, original)) {
+        throw new Error('nonce')
+      }
+      return { tenantId: 'ten-1', apiBaseUrl: 'https://api.example.test/base' }
+    }
+    const postsBefore = h.posts.length
+    const result = await h.service.oidcCallback('code', opened.state, h.audit)
+    expect(verified).toBe(true)
+    expect(result.ok).toBe(false)
+    expect(h.posts.length).toBe(postsBefore)
+  })
+
+  it('scores only requested HIMSA grant rows', () => {
+    const full = collectGrantItems({
+      PatientFields: [
+        { Field: 'FirstName', Access: 'Granted' },
+        { Field: 'LastName', Access: 'Granted' },
+        { Field: 'BirthDate', Access: 'Granted' },
+      ],
+      DataTypes: buildNoahEsAppConnectionRequestBody().dataTypes.map((code) => ({
+        Field: code,
+        Access: 'Granted',
+      })),
+      UserAccountAccessLevels: [
+        { Field: 'Basic', Access: 'Granted' },
+        { Field: 'Advanced', Access: 'Denied' },
+        { Field: 'Limited', Access: 'PendingApproval' },
+      ],
+      ControlPatientManagement: 'NotRequested',
+    })
+    const connection = createNoahEsConnectionShell(2)
+    const request = createNoahEsRequestShell({
+      connectionId: 1,
+      orgId: 2,
+      tokenHash: Buffer.alloc(32, 1),
+      tokenExpiresAt: new Date(Date.now() + 1000),
+    })
+    applyNoahEsTransition(connection, request, {
+      kind: 'grant',
+      items: full,
+      priorHadGranted: false,
+      now: new Date(),
+    })
+    expect(connection.operatorStatus).toBe('connected_full')
+    const onlyFirst = collectGrantItems({
+      PatientFields: [{ Field: 'FirstName', Access: 'Granted' }],
+      patientFields: [{ field: 'FirstName', access: 'Denied' }],
+    })
+    expect(onlyFirst).toEqual([{ name: 'FirstName', status: 'Granted' }])
+    applyNoahEsTransition(connection, request, {
+      kind: 'grant',
+      items: onlyFirst,
+      priorHadGranted: false,
+      now: new Date(),
+    })
+    expect(connection.operatorStatus).toBe('connected_partial')
+    const deniedAndMissing = collectGrantItems({
+      PatientFields: [{ Field: 'FirstName', Access: 'Denied' }],
+    })
+    applyNoahEsTransition(connection, request, {
+      kind: 'grant',
+      items: deniedAndMissing,
+      priorHadGranted: false,
+      now: new Date(),
+    })
+    expect(connection.operatorStatus).toBe('denied')
+    expect(request.tokenState).toBe('denied')
+    applyNoahEsTransition(connection, request, {
+      kind: 'grant',
+      items: deniedAndMissing,
+      priorHadGranted: true,
+      now: new Date(),
+    })
+    expect(connection.operatorStatus).toBe('revoked')
+    expect(request.tokenState).toBe('revoked')
+    const partial = collectGrantItems({
+      patientFields: [
+        { field: 'FirstName', access: 'Granted' },
+        { field: 'LastName', access: 'Denied' },
+        { field: 'BirthDate', access: 'PendingApproval' },
+      ],
+    })
+    expect(partial.map((item) => item.status)).toEqual(['Granted', 'Denied', 'PendingApproval'])
+    expect(collectGrantItems({ items: [{ status: 'Granted', name: 'FirstName' }] })).toEqual([])
+  })
+
+  it('redirects when the service token cannot approve, and refuses a non-allowlisted token URL', async () => {
+    const h = harness({ cannotApprove: true })
+    const opened = await openContinue(h)
+    const done = await h.service.oidcCallback('code', opened.state, h.audit)
+    expect(done.ok).toBe(true)
+    if (done.ok) {
+      expect(new URL(done.redirectUrl).hostname).toBe('portal.example.test')
+    }
+    expect(h.store.connections[0]?.operatorStatus).toBe('pending_approval')
+    const minted = await h.service.mint('acme', 7, h.audit)
+    const live = h.store.requests[h.store.requests.length - 1]
+    if (live == null) {
+      throw new Error('missing request')
+    }
+    live.idempotencyKey = null
+    const token = minted.url.slice(minted.url.lastIndexOf('/') + 1)
+    const landing = await h.service.landing(token, '203.0.113.9')
+    expect(landing.ok).toBe(true)
+    if (!landing.ok) {
+      return
+    }
+    const continued = await h.service.continueApproval(
+      token,
+      landing.body.continueNonce,
+      '203.0.113.9',
+      h.audit,
+    )
+    expect(continued.ok).toBe(true)
+    expect(live.idempotencyKey).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    )
+    const client = new NoahEsApiClient({
+      secrets: {} as never,
+      envName: 'test',
+      tokenUrl: 'https://evil.example/connect/token',
+      idpHosts: ['idp.example.test'],
+    })
+    await expect(
+      client.getCurrentDataAccess({ apiBaseUrl: 'https://api.example.test', tenantId: 'ten' }),
+    ).rejects.toBeInstanceOf(NoahEsUpstreamError)
+    await expect(
+      resolveNoahEsJwksUri('https://evil.example/.well-known/openid-configuration', [
+        'idp.example.test',
+      ]),
+    ).rejects.toThrow(/allowlisted/)
+    await expect(
+      resolveNoahEsJwksUri('https://evil.example/jwks', ['idp.example.test']),
+    ).rejects.toThrow(/allowlisted/)
   })
 })
 

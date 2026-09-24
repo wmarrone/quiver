@@ -37,6 +37,9 @@ export type NoahEsSource = (typeof NOAH_ES_SOURCES)[number]
 export const NOAH_ES_GRANT_ITEM_STATUSES = ['Granted', 'Denied', 'PendingApproval'] as const
 export type NoahEsGrantItemStatus = (typeof NOAH_ES_GRANT_ITEM_STATUSES)[number]
 
+export const NOAH_ES_LAST_FAILURES = ['client_credentials_rejected'] as const
+export type NoahEsLastFailure = (typeof NOAH_ES_LAST_FAILURES)[number]
+
 export type NoahEsGrantSummary = {
   granted: string[]
   denied: string[]
@@ -54,6 +57,8 @@ export type NoahEsConnectionResponse = {
   apiBaseUrl: string | null
   appConnectionId: string | null
   grantSummary: NoahEsGrantSummary
+  /** Set when the system token was rejected. Cleared once approval is pending. Not an operator status. */
+  lastFailure: NoahEsLastFailure | null
 }
 
 /** Returned once from mint. Later GETs do not include `url`. */

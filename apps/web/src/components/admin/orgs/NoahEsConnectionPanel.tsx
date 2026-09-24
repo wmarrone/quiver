@@ -102,6 +102,12 @@ export function NoahEsConnectionPanel({
       {status === 'pending_approval' ? (
         <p>The portal was opened. Refresh after the NOAH admin approves or denies.</p>
       ) : null}
+      {connection.lastFailure === 'client_credentials_rejected' ? (
+        <p>
+          HIMSA rejected the app credentials. The link is still issued. This is the question of one
+          HIMSA registration versus two, not a denied practice.
+        </p>
+      ) : null}
       {mintedUrl != null ? (
         <div>
           <p>

@@ -96,6 +96,36 @@ describe('NOAH ES web', () => {
     expect(hook).not.toMatch(/\bfetch\s*\(/)
   })
 
+  it('tells the operator when HIMSA rejects the system credentials', () => {
+    render(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          practiceSlug: 'acme',
+          operatorStatus: 'link_issued',
+          source: 'quiver_operator',
+          linkIssuedAt: null,
+          linkExpiresAt: null,
+          tenantId: null,
+          apiBaseUrl: null,
+          appConnectionId: null,
+          grantSummary: { granted: [], denied: [], pending: [] },
+          lastFailure: 'client_credentials_rejected',
+        }}
+        mintedUrl={null}
+        mintError={null}
+        refreshError={null}
+        minting={false}
+        refreshing={false}
+        onMint={() => {}}
+        onRefresh={() => {}}
+      />,
+    )
+    expect(screen.getByText(/rejected the app credentials/)).toBeInTheDocument()
+    expect(screen.getByText(/one HIMSA registration versus two/)).toBeInTheDocument()
+  })
+
   it('shows a partial grant as a warning and does not render a public grant fixture', async () => {
     const connection: NoahEsConnectionResponse = {
       practiceSlug: 'acme',
@@ -107,6 +137,7 @@ describe('NOAH ES web', () => {
       apiBaseUrl: 'https://api.example.test',
       appConnectionId: 'app',
       grantSummary: { granted: ['FirstName'], denied: ['BirthDate'], pending: [] },
+      lastFailure: null,
     }
     render(
       <NoahEsConnectionPanel

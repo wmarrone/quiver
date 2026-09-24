@@ -1,4 +1,5 @@
 import type { SecretsLoader } from '../secrets/SecretsLoader'
+import { allowlistedHttpsUrl } from './allowlist'
 import type { NoahEsAppConnectionRequestBody } from './buildNoahEsAppConnectionRequestBody'
 import { loadNoahEsClientMaterial } from './NoahEsPlatformSecret'
 
@@ -18,10 +19,6 @@ export class NoahEsUpstreamError extends Error {
   }
 }
 
-export type NoahEsAppConnectionAuthorization =
-  | { kind: 'client_credentials' }
-  | { kind: 'interactive'; accessToken: string }
-
 export type NoahEsAppConnectionResult = {
   appConnectionId: string
   appPortalUrl: string
@@ -35,7 +32,7 @@ export interface NoahEsApiClientPort {
     apiBaseUrl: string
     tenantId: string
     body: NoahEsAppConnectionRequestBody
-    authorization: NoahEsAppConnectionAuthorization
+    idempotencyKey: string
   }): Promise<NoahEsAppConnectionResult>
   getCurrentDataAccess(input: {
     apiBaseUrl: string
@@ -57,6 +54,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       secrets: SecretsLoader
       envName: string
       tokenUrl: string
+      idpHosts: readonly string[]
     },
   ) {}
 
@@ -64,9 +62,9 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     apiBaseUrl: string
     tenantId: string
     body: NoahEsAppConnectionRequestBody
-    authorization: NoahEsAppConnectionAuthorization
+    idempotencyKey: string
   }): Promise<NoahEsAppConnectionResult> {
-    const accessToken = await this.bearer(input.authorization)
+    const accessToken = await this.bearer()
     const response = await fetch(
       appConnectionUrl(input.apiBaseUrl, input.tenantId, 'AppConnectionRequest'),
       {
@@ -75,33 +73,31 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
           authorization: `Bearer ${accessToken}`,
           'content-type': 'application/json',
           accept: 'application/json',
+          'X-Api-Version': '1.0',
+          'X-Idempotent-ID': input.idempotencyKey,
         },
         body: JSON.stringify(input.body),
       },
     )
     if (response.status === 401 || response.status === 403) {
-      if (input.authorization.kind === 'client_credentials') {
-        this.clientCredentials = null
-      }
+      this.clientCredentials = null
       throw new NoahEsClientCredentialsRejected()
     }
     if (!response.ok) {
       throw new NoahEsUpstreamError()
     }
-    const json = (await response.json()) as Record<string, unknown>
-    const appConnectionId = stringField(json, 'appConnectionId', 'AppConnectionId')
-    const appPortalUrl = stringField(json, 'appPortalUrl', 'AppPortalUrl')
-    if (appConnectionId == null || appPortalUrl == null) {
+    const parsed = readNoahEsAppConnectionResponse(await response.json())
+    if (parsed == null) {
       throw new NoahEsUpstreamError()
     }
-    return { appConnectionId, appPortalUrl }
+    return parsed
   }
 
   async getCurrentDataAccess(input: {
     apiBaseUrl: string
     tenantId: string
   }): Promise<NoahEsCurrentAccessResult> {
-    const accessToken = await this.bearer({ kind: 'client_credentials' })
+    const accessToken = await this.bearer()
     const response = await fetch(
       appConnectionUrl(input.apiBaseUrl, input.tenantId, 'GetCurrentDataAccess'),
       {
@@ -109,6 +105,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
         headers: {
           authorization: `Bearer ${accessToken}`,
           accept: 'application/json',
+          'X-Api-Version': '1.0',
         },
       },
     )
@@ -125,9 +122,10 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     return { status: 200, body: await response.json() }
   }
 
-  private async bearer(authorization: NoahEsAppConnectionAuthorization): Promise<string> {
-    if (authorization.kind === 'interactive') {
-      return authorization.accessToken
+  private async bearer(): Promise<string> {
+    const tokenUrl = allowlistedHttpsUrl(this.options.tokenUrl, this.options.idpHosts)
+    if (tokenUrl == null) {
+      throw new NoahEsUpstreamError()
     }
     const now = Date.now()
     if (this.clientCredentials != null && this.clientCredentials.expiresAtMs > now + 30_000) {
@@ -140,7 +138,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       client_id: material.clientId,
       client_secret: material.clientSecret,
     })
-    const response = await fetch(this.options.tokenUrl, {
+    const response = await fetch(tokenUrl.toString(), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body,
@@ -167,6 +165,20 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
 function appConnectionUrl(apiBaseUrl: string, tenantId: string, method: string): string {
   const base = apiBaseUrl.replace(/\/$/, '')
   return `${base}/${encodeURIComponent(tenantId)}/api/AppConnection/${method}`
+}
+
+/** Portal redirect uses appPortalUrl only. currentUserCanApproveRequests is not a failure. */
+export function readNoahEsAppConnectionResponse(json: unknown): NoahEsAppConnectionResult | null {
+  if (json == null || typeof json !== 'object') {
+    return null
+  }
+  const record = json as Record<string, unknown>
+  const appConnectionId = stringField(record, 'appConnectionId', 'AppConnectionId')
+  const appPortalUrl = stringField(record, 'appPortalUrl', 'AppPortalUrl')
+  if (appConnectionId == null || appPortalUrl == null) {
+    return null
+  }
+  return { appConnectionId, appPortalUrl }
 }
 
 function stringField(json: Record<string, unknown>, ...keys: string[]): string | null {

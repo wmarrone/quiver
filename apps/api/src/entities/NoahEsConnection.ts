@@ -8,7 +8,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm'
-import { generateSlug, type NoahEsOperatorStatus } from '@quiver/types'
+import { generateSlug, type NoahEsLastFailure, type NoahEsOperatorStatus } from '@quiver/types'
 import { Org } from './Org'
 
 /**
@@ -47,6 +47,10 @@ export class NoahEsConnection {
 
   @Column({ type: 'varchar', length: 32, name: 'operator_status' })
   operatorStatus!: NoahEsOperatorStatus
+
+  /** `client_credentials_rejected` or null. Not an operator status. */
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'last_failure_code' })
+  lastFailureCode!: NoahEsLastFailure | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

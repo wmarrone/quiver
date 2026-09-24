@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import type { NoahEsOperatorStatus, NoahEsTokenState } from '@quiver/types'
 import { NoahEsAuthorizationRequest } from '../../entities/NoahEsAuthorizationRequest'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
+import { noahEsRequestedGrantNames } from './buildNoahEsAppConnectionRequestBody'
 import type { NoahEsGrantItem } from './grantSnapshot'
 
 export const NOAH_ES_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -32,6 +34,7 @@ export function createNoahEsConnectionShell(orgId: number): NoahEsConnection {
   row.grantSnapshotFetchedAt = null
   row.deactivatedAt = null
   row.operatorStatus = 'not_started'
+  row.lastFailureCode = null
   return row
 }
 
@@ -51,6 +54,8 @@ export function createNoahEsRequestShell(input: {
   row.continueNonceExpiresAt = null
   row.oidcStateHash = null
   row.oidcStateExpiresAt = null
+  row.oidcNonceHash = null
+  row.idempotencyKey = randomUUID()
   row.pkceVerifierCiphertext = null
   row.appPortalUrl = null
   row.supersededAt = null
@@ -155,15 +160,30 @@ function applyGrant(
   if (items.length === 0) {
     return
   }
-  const granted = items.filter((item) => item.status === 'Granted').length
-  const denied = items.filter((item) => item.status === 'Denied').length
+  const byName = new Map<string, NoahEsGrantItem['status']>()
+  for (const item of items) {
+    if (!byName.has(item.name)) {
+      byName.set(item.name, item.status)
+    }
+  }
+  const requested = noahEsRequestedGrantNames()
+  let granted = 0
+  let denied = 0
+  for (const name of requested) {
+    const status = byName.get(name)
+    if (status === 'Granted') {
+      granted += 1
+    } else if (status === 'Denied') {
+      denied += 1
+    }
+  }
   let next: NoahEsOperatorStatus
-  if (granted === 0 && priorHadGranted) {
-    next = 'revoked'
-  } else if (granted === items.length) {
+  if (granted === requested.size) {
     next = 'connected_full'
   } else if (granted > 0) {
     next = 'connected_partial'
+  } else if (priorHadGranted) {
+    next = 'revoked'
   } else if (denied > 0) {
     next = 'denied'
   } else {
