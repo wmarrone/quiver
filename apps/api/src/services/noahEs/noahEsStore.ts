@@ -1,14 +1,11 @@
 import { IsNull, type DataSource, type EntityManager, type FindOptionsWhere } from 'typeorm'
-import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { NoahEsAuthorizationRequest } from '../../entities/NoahEsAuthorizationRequest'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { Org } from '../../entities/Org'
-import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { TypeOrmRateLimitStore } from '../rateLimit/TypeOrmRateLimitStore'
 import { isSupersedableTokenState } from './applyNoahEsTransition'
 import type { Options } from 'express-rate-limit'
 
-export const NOAH_ES_FEATURE_KEY = 'integrations.noah_es'
 export const NOAH_ES_PUBLIC_WINDOW_MS = 15 * 60 * 1000
 export const NOAH_ES_PUBLIC_IP_MAX = 30
 export const NOAH_ES_PUBLIC_TOKEN_MAX = 10
@@ -23,7 +20,6 @@ export type NoahEsOrgRow = {
 }
 
 export interface NoahEsStore {
-  isEnabled(): Promise<boolean>
   consumeRate(key: string, max: number, windowMs: number): Promise<boolean>
   findOrgBySlug(slug: string): Promise<NoahEsOrgRow | null>
   findOrgById(id: number): Promise<NoahEsOrgRow | null>
@@ -42,10 +38,6 @@ type Db = DataSource | EntityManager
 
 export class TypeOrmNoahEsStore implements NoahEsStore {
   constructor(private readonly db: Db) {}
-
-  async isEnabled(): Promise<boolean> {
-    return platformNoahEsGrantEnabled(this.db)
-  }
 
   async consumeRate(key: string, max: number, windowMs: number): Promise<boolean> {
     const store = new TypeOrmRateLimitStore(this.db as DataSource)
@@ -129,24 +121,6 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
     }
     return this.db.transaction(async (manager) => fn(new TypeOrmNoahEsStore(manager)))
   }
-}
-
-export async function platformNoahEsGrantEnabled(db: Db): Promise<boolean> {
-  const platform = await db.getRepository(Org).findOne({
-    where: { type: PLATFORM_ORG_TYPE_CODE, deactivatedAt: IsNull() },
-  })
-  if (platform == null || platform.type !== PLATFORM_ORG_TYPE_CODE) {
-    return false
-  }
-  const grant = await db.getRepository(OrgFeatureGrant).findOne({
-    where: {
-      orgId: platform.id,
-      roleKey: 'platform_admin',
-      featureKey: NOAH_ES_FEATURE_KEY,
-      enabled: true,
-    },
-  })
-  return grant != null && grant.enabled === true
 }
 
 function toOrgRow(org: Org): NoahEsOrgRow {

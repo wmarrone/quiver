@@ -4,39 +4,24 @@ import { QueryClient } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ORG_TYPES } from '@quiver/types'
-import type {
-  FeatureAccessResponse,
-  NoahEsConnectionResponse,
-  SessionPrincipal,
-} from '@quiver/types'
+import type { NoahEsConnectionResponse, SessionPrincipal } from '@quiver/types'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { resetAllQueries } from '@/lib/resetAppState'
 import { buildOrgDetailNav } from '@/shells/buildOrgDetailNav'
 import { buildFeatureNavGroups } from '@/shells/buildFeatureNavGroups'
-import {
-  NoahEsConnectionPanel,
-  NoahEsFeatureGate,
-} from '@/components/admin/orgs/NoahEsConnectionPanel'
+import { NoahEsConnectionPanel } from '@/components/admin/orgs/NoahEsConnectionPanel'
 import NoahEsApprovePage from '@/routes/noah-es/approve'
 
 const AUD = ORG_TYPES.find((t) => t.key === 'aud_practice')!.code
 const NETWORK = ORG_TYPES.find((t) => t.key === 'network')!.code
 
 describe('NOAH ES web', () => {
-  it('omits the org-detail link unless the feature is on for a practice', () => {
-    const hidden = buildOrgDetailNav({
-      orgSlug: 'acme',
-      orgName: 'Acme',
-      orgType: AUD,
-      features: [],
-    })
-    const titles = hidden.flatMap((group) => group.items.map((item) => item.title))
-    expect(titles).not.toContain('NOAH ES')
+  it('shows NOAH ES on a practice org page and not on a network', () => {
     const shown = buildOrgDetailNav({
       orgSlug: 'acme',
       orgName: 'Acme',
       orgType: AUD,
-      features: ['integrations.noah_es'],
+      features: [],
     })
     const link = shown.flatMap((group) => group.items).find((item) => item.title === 'NOAH ES')
     expect(link?.url).toBe('/admin/orgs/acme/noah-es')
@@ -44,7 +29,7 @@ describe('NOAH ES web', () => {
       orgSlug: 'net',
       orgName: 'Net',
       orgType: NETWORK,
-      features: ['integrations.noah_es'],
+      features: [],
     })
     expect(network.flatMap((group) => group.items.map((item) => item.title))).not.toContain(
       'NOAH ES',
@@ -74,11 +59,8 @@ describe('NOAH ES web', () => {
       shell: 'practice',
       principal,
       features: {
-        features: ['integrations.noah_es'],
-        decisions: {
-          'integrations.noah_es': { granted: true, visible: true },
-        },
-      } as FeatureAccessResponse,
+        features: [],
+      },
     })
     const blob = JSON.stringify(groups)
     expect(blob).not.toContain('NOAH ES')
@@ -155,9 +137,6 @@ describe('NOAH ES web', () => {
     )
     expect(screen.getByRole('status')).toHaveTextContent('Connected — partial')
     expect(screen.getByText('Denied: BirthDate')).toBeInTheDocument()
-    render(<NoahEsFeatureGate enabled={false}>mint</NoahEsFeatureGate>)
-    expect(screen.getByText('Not found')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Mint approval link' })).not.toBeInTheDocument()
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({

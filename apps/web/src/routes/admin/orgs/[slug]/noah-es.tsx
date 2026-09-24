@@ -2,20 +2,17 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { noahEsConnectionQueryKey, useNoahEsConnection } from '@/hooks/useNoahEsConnection'
-import {
-  NoahEsConnectionPanel,
-  NoahEsFeatureGate,
-} from '@/components/admin/orgs/NoahEsConnectionPanel'
+import { NoahEsConnectionPanel } from '@/components/admin/orgs/NoahEsConnectionPanel'
 import { OrgDetailSectionHeader } from './OrgDetailSectionHeader'
 import { PracticeOnlyGuard, useOrgDetailSlug } from './orgDetailUtils'
+import { useOrg } from '@/hooks/useOrg'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 
 export default function AdminOrgNoahEsRoute() {
   const slug = useOrgDetailSlug()
-  const features = useFeatureAccessQuery()
-  if (slug == null || features.isLoading) {
+  const orgQuery = useOrg(slug)
+  if (orgQuery.isLoading || slug == null) {
     return (
       <div className="w-full space-y-4">
         <Skeleton className="h-10 w-64" />
@@ -23,22 +20,19 @@ export default function AdminOrgNoahEsRoute() {
       </div>
     )
   }
-  const enabled = features.data?.features.includes('integrations.noah_es') === true
   return (
-    <NoahEsFeatureGate enabled={enabled}>
-      <PracticeOnlyGuard>
-        {(org) => (
-          <>
-            <OrgDetailSectionHeader
-              orgSlug={org.slug}
-              orgName={formatOrgNameWithEhrBinding(org)}
-              section="NOAH ES"
-            />
-            <NoahEsConnectionRouteBody orgSlug={org.slug} />
-          </>
-        )}
-      </PracticeOnlyGuard>
-    </NoahEsFeatureGate>
+    <PracticeOnlyGuard>
+      {(org) => (
+        <>
+          <OrgDetailSectionHeader
+            orgSlug={org.slug}
+            orgName={formatOrgNameWithEhrBinding(org)}
+            section="NOAH ES"
+          />
+          <NoahEsConnectionRouteBody orgSlug={org.slug} />
+        </>
+      )}
+    </PracticeOnlyGuard>
   )
 }
 

@@ -1,4 +1,4 @@
-import type { Request, RequestHandler, Response } from 'express'
+import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { noahEsContinueBodySchema } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -15,22 +15,10 @@ import {
 } from '../services/noahEs/noahEsConnectionService'
 import { NoahEsUpstreamError } from '../services/noahEs/NoahEsApiClient'
 import { PlaintextTooLargeError } from '../services/crypto/EncryptedFieldService'
-import { platformNoahEsGrantEnabled } from '../services/noahEs/noahEsStore'
 
 export function sendNoahEsUniformNotFound(res: Response): void {
   res.setHeader('Referrer-Policy', 'no-referrer')
   sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
-}
-
-export function createNoahEsFlagGate(dataSource: DataSource): RequestHandler {
-  return async (_req, res, next) => {
-    const enabled = await platformNoahEsGrantEnabled(dataSource)
-    if (!enabled) {
-      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
-      return
-    }
-    next()
-  }
 }
 
 function operatorAudit(req: Request): NoahEsAuditFn {

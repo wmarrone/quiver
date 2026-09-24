@@ -378,11 +378,9 @@ export class NoahEsConnectionService {
   ): Promise<{ ok: true; redirectUrl: string } | { ok: false }> {
     const pepper = await this.deps.pepper()
     const stateDigest = hmacSha256(pepper, tokenMaterial(state ?? ''))
-    const enabled = await this.deps.store.isEnabled()
     const request = await this.deps.store.findRequestByOidcStateHash(stateDigest)
     const stored = request?.oidcStateHash ?? Buffer.alloc(32, 3)
     if (
-      !enabled ||
       request == null ||
       !digestsEqual(stateDigest, stored) ||
       request.oidcStateHash == null

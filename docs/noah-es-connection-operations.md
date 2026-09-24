@@ -1,6 +1,6 @@
 # NOAH ES connection — operations
 
-A platform operator can ask one practice's NOAH account admin to approve an app connection. Quiver does not email the link. The feature `integrations.noah_es` stays off until someone turns on the Platform organization grant for the `platform_admin` role in Feature Access. That switch is not a migration, and shipping this flow does not turn the feature on in production.
+A platform operator can ask one practice's NOAH account admin to approve an app connection. Quiver does not email the link. The page is on the practice org, next to EHR connection. It is not a Feature Access switch, and it does not appear for a network.
 
 This page is the operator runbook. Clinical reads, webhooks, and Care signup are not part of this step.
 
@@ -33,8 +33,4 @@ Refresh grant asks NOAH ES again. A transport error does not change the saved st
 
 Minting again is allowed from not started, link issued, pending, and expired. The previous unused link stops working. Minting is refused when the status is connected, denied, or revoked.
 
-If HIMSA rejects the platform app credentials, the status stays link issued and the page says the app credentials were rejected. That is not a denied practice. The approval link can be opened again after the registration question is resolved. The public page does not explain the rejection.
-
-## Flag off
-
-With no Platform grant, the org page does not show NOAH ES, the operator API responds as not found, and a public link fails the same way as a bad link. Do not turn the grant on in production as part of this release. QA uses a QA HIMSA account only.
+If HIMSA rejects the platform app credentials, the status stays link issued and the page says the app credentials were rejected. That is not a denied practice. The approval link can be opened again after the registration question is resolved. The public page does not explain the rejection. QA uses a QA HIMSA account only.

@@ -9,16 +9,11 @@ import { digestsEqual } from '../../services/noahEs/tokenCrypto'
  * In-memory NOAH ES store for unit tests. Rejects a second live connection for the same org.
  */
 export class MemoryNoahEsStore implements NoahEsStore {
-  enabled = true
   readonly orgs: NoahEsOrgRow[] = []
   readonly connections: NoahEsConnection[] = []
   readonly requests: NoahEsAuthorizationRequest[] = []
   private seq = 1
   private readonly buckets = new Map<string, { hits: number; resetAt: number }>()
-
-  async isEnabled(): Promise<boolean> {
-    return this.enabled
-  }
 
   async consumeRate(key: string, max: number, windowMs: number): Promise<boolean> {
     const now = Date.now()

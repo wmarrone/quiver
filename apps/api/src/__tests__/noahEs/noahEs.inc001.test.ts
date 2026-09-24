@@ -282,15 +282,13 @@ describe('NOAH ES Increment-001', () => {
     )
     expect(short).toEqual({ ok: false })
     expect(seen[0]?.equals(hmacSha256(PEPPER, NOAH_ES_TOKEN_DUMMY))).toBe(true)
-    h.store.enabled = false
     const minted = await h.service.mint('acme', 7, h.audit)
     const token = minted.url.slice(minted.url.lastIndexOf('/') + 1)
-    h.store.enabled = false
-    const flagged = await lookupApprovalToken(
+    const live = await lookupApprovalToken(
       { pepper: PEPPER, store: h.store, now: new Date(), ip: '198.51.100.3' },
       token,
     )
-    expect(flagged).toEqual({ ok: false })
+    expect(live.ok).toBe(true)
     const app = express()
     app.use(express.json())
     app.use(
@@ -298,10 +296,11 @@ describe('NOAH ES Increment-001', () => {
       createNoahEsPublicRouter(h.service, {} as DataSource, async () => {}),
     )
     const bad = await request(app).get('/noah-es/approve/nope')
-    const off = await request(app).get(`/noah-es/approve/${token}`)
+    const livePage = await request(app).get(`/noah-es/approve/${token}`)
     expect(bad.status).toBe(404)
-    expect(off.status).toBe(404)
-    expect(bad.body).toEqual(off.body)
+    expect(livePage.status).toBe(200)
+    expect(livePage.body.practiceName).toBe('Acme Hearing')
+    expect(JSON.stringify(livePage.body)).not.toMatch(/tenant|grantSummary/)
     expect(JSON.stringify(bad.body).toLowerCase()).not.toMatch(/feature|noah|expired/)
     expect(bad.headers['set-cookie']).toBeUndefined()
     expect(bad.headers['referrer-policy']).toBe('no-referrer')

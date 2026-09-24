@@ -164,14 +164,12 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         icon: <Database className="size-4" />,
       },
     ]
-    if (canAccessFeature(ac, 'integrations.noah_es')) {
-      clinicalItems.push({
+    clinicalItems.push(
+      {
         title: 'NOAH ES',
         url: `${base}/noah-es`,
         icon: <Link2 className="size-4" />,
-      })
-    }
-    clinicalItems.push(
+      },
       {
         title: 'File pipeline',
         url: `${base}/file-pipeline`,

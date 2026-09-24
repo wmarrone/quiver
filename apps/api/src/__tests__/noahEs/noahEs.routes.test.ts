@@ -13,7 +13,7 @@ import { testPrincipal } from '../testPrincipal'
 const AUD = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
 
-function dataSource(opts: { grant: boolean; orgType: number }): DataSource {
+function dataSource(opts: { orgType: number }): DataSource {
   const repo = (name: string) => ({
     findOne: async (query?: { where?: Record<string, unknown> }) => {
       const where = query?.where ?? {}
@@ -23,12 +23,6 @@ function dataSource(opts: { grant: boolean; orgType: number }): DataSource {
         }
         if (typeof where.slug === 'string') {
           return { id: 2, type: opts.orgType, slug: where.slug, name: 'Acme Hearing' }
-        }
-        return null
-      }
-      if (name === 'OrgFeatureGrant') {
-        if (opts.grant && where.featureKey === 'integrations.noah_es' && where.enabled === true) {
-          return { id: 1, enabled: true, orgId: 9 }
         }
         return null
       }
@@ -73,8 +67,8 @@ function appFor(ds: DataSource, principal?: ReturnType<typeof testPrincipal>) {
 }
 
 describe('NOAH ES operator routes', () => {
-  it('is 404 for an operator and for an anonymous client when the flag is off', async () => {
-    const ds = dataSource({ grant: false, orgType: AUD })
+  it('lets an operator open the connection with no feature grant', async () => {
+    const ds = dataSource({ orgType: AUD })
     const operator = await request(
       appFor(
         ds,
@@ -90,14 +84,13 @@ describe('NOAH ES operator routes', () => {
       ),
     ).get('/api/orgs/acme/noah-es-connection')
     const anonymous = await request(appFor(ds)).get('/api/orgs/acme/noah-es-connection')
-    expect(operator.status).toBe(404)
-    expect(anonymous.status).toBe(404)
-    expect(operator.body).toEqual(anonymous.body)
-    expect(JSON.stringify(operator.body).toLowerCase()).not.toMatch(/feature|noah/)
+    expect(operator.status).toBe(200)
+    expect(operator.body.operatorStatus).toBe('not_started')
+    expect(anonymous.status).not.toBe(200)
   })
 
   it('denies a non-operator, rejects a non-practice, and hides PHI when canAccessPhi is false', async () => {
-    const ds = dataSource({ grant: true, orgType: AUD })
+    const ds = dataSource({ orgType: AUD })
     const nonOperator = await request(
       appFor(
         ds,
@@ -129,7 +122,7 @@ describe('NOAH ES operator routes', () => {
     expect(noPhi.status).toBe(403)
     expect(noPhi.body.tenantId).toBeUndefined()
     expect(JSON.stringify(noPhi.body)).not.toMatch(/tenantId|grantSummary/)
-    const network = dataSource({ grant: true, orgType: NETWORK })
+    const network = dataSource({ orgType: NETWORK })
     const wrongOrg = await request(
       appFor(
         network,

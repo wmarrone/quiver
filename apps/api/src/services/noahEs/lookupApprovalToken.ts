@@ -47,14 +47,12 @@ export async function lookupApprovalToken(
     NOAH_ES_PUBLIC_TOKEN_MAX,
     NOAH_ES_PUBLIC_WINDOW_MS,
   )
-  const enabled = await deps.store.isEnabled()
   const request = await deps.store.findRequestByTokenHash(digest)
   const stored = request?.tokenHash ?? Buffer.alloc(32, 1)
   const equal = digestsEqual(digest, stored)
   if (
     !ipAllowed ||
     !hashAllowed ||
-    !enabled ||
     !equal ||
     request == null ||
     request.tokenHash == null

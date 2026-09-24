@@ -82,14 +82,11 @@ Capabilities are **feature keys** only (examples):
 | ------------------ | ------------------------------------------------------------------------------------ |
 | VCP                | VCP Calculator, VCP Planner                                                          |
 | Organization admin | Manage users, Manage locations                                                       |
-| Integrations       | NOAH ES connection (`integrations.noah_es`, default off)                             |
 | Marketing          | Support lists (`marketing.support_lists`, default off; no platform_admin auto-grant) |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
-Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only **catalog** features that appear in the operator-shell nav (for example **Bullseye Simulator**). **VCP Plans** is not a third standalone feature — it is a companion link next to Calculator when calculator (or planner) is visible. Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav.
-
-**NOAH ES** (`integrations.noah_es`) defaults **off**. It is not `platformStandalone`, so it does not appear in the operator sidebar or in a customer shell. The only link is on a practice org page, and only after a Platform `platform_admin` grant is turned on in Feature Access. Turning that grant on is an operator action. It is not a migration, and it is not done for production as part of shipping the connection flow. See [NOAH ES connection — operations](noah-es-connection-operations.md).
+Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only **catalog** features that appear in the operator-shell nav (for example **Bullseye Simulator**). **VCP Plans** is not a third standalone feature — it is a companion link next to Calculator when calculator (or planner) is visible. Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav. **NOAH ES** is an operator practice page next to EHR connection, not a catalog feature. See [NOAH ES connection — operations](noah-es-connection-operations.md).
 
 ---
 

@@ -21,19 +21,6 @@ const MINT_STATUSES: ReadonlySet<NoahEsOperatorStatus> = new Set([
   'expired',
 ])
 
-export function NoahEsFeatureGate({
-  enabled,
-  children,
-}: {
-  enabled: boolean
-  children: ReactNode
-}): ReactNode {
-  if (!enabled) {
-    return <p>Not found</p>
-  }
-  return children
-}
-
 export function NoahEsConnectionPanel({
   loading,
   error,

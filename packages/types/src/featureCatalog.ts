@@ -17,7 +17,6 @@ export const FEATURE_KEYS = [
   'operational.facilities.manage',
   'operational.equipment.manage',
   'guest-workflow-access',
-  'integrations.noah_es',
   'marketing.support_lists',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -30,7 +29,6 @@ export type FeatureSetKey =
   | 'financial-dashboard'
   | 'operational'
   | 'workflows'
-  | 'integrations'
   | 'marketing'
 
 /** Web shell keys — used to limit which nav sections appear per shell. */
@@ -164,13 +162,6 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     features: ['guest-workflow-access'],
   },
   {
-    key: 'integrations',
-    label: 'Integrations',
-    description:
-      'Operator connections to external systems. Default off until a Platform grant is turned on.',
-    features: ['integrations.noah_es'],
-  },
-  {
     key: 'marketing',
     label: 'Marketing',
     description: 'Patient support lists for outreach campaigns.',
@@ -268,13 +259,6 @@ export const FEATURES: readonly FeatureDefinition[] = [
     label: 'Guest workflow access',
     description: 'Create assignments, issue magic links, and manage guest questionnaire packets.',
     navSection: 'workflows',
-  },
-  {
-    key: 'integrations.noah_es',
-    label: 'NOAH ES connection',
-    description:
-      'Operator NOAH ES app authorization for one practice. Defaults off. No customer shell and no clinical read.',
-    navSection: 'organizations',
   },
   {
     key: 'marketing.support_lists',
