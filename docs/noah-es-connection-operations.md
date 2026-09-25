@@ -12,9 +12,7 @@ The person who opens the link does not sign in to Quiver. The page shows the pra
 
 ## What the NOAH admin does
 
-Continue sends the browser to the HIMSA sign-in configured for QA. After a successful sign-in, Quiver asks NOAH ES for an app connection that does not request control of patient management, then sends the browser to the NOAH portal page HIMSA returned, when that host is on the allowlist. If the host is not allowlisted, Quiver does not redirect there.
-
-Until the QA hosts are confirmed, the allowlists are empty and those redirects fail closed. Do not type production HIMSA hosts into the environment to try this.
+Continue sends the browser to the HIMSA sign-in for the selected target. QA uses `idp-qa-eu.himsa-sso.com`. US production uses `idp-us.himsa-sso.com`. An empty target does not call HIMSA. After a successful sign-in, Quiver asks NOAH ES for an app connection that does not request control of patient management, then sends the browser to the NOAH portal page HIMSA returned, when that host is on the allowlist for the selected target. If the host is not allowlisted, Quiver does not redirect there. QA holds no real patient data.
 
 ## Status meanings
 

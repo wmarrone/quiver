@@ -58,7 +58,7 @@ The single most important design point: NOAH ES splits "authorization" into laye
 
 | Layer                    | What it is                                                                                                                           | Who acts                       | Lifetime               |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ---------------------- |
-| **1. Authentication**    | An OAuth2/OIDC **access token** proving _who the app is_, required on every API call. Issued by the HIMSA IdP (`idp.himsa-sso.com`). | The app (backend)              | Short-lived; re-minted |
+| **1. Authentication**    | An OAuth2/OIDC **access token** proving _who the app is_, required on every API call. Issued by the regional HIMSA IdP (`idp-qa-eu.himsa-sso.com` for QA, `idp-us.himsa-sso.com` for US). Quiver selects `qa` or `us` from the code catalog. The global `idp.himsa-sso.com` host has its own issuer and is not used. | The app (backend)              | Short-lived; re-minted |
 | **2. App Connection**    | A **per-tenant, user-approved grant** of which patient fields, action data types, and user-account fields the app may access.        | A practice user approves once  | Durable until changed  |
 | **3. Event integration** | **Webhook** subscriptions that notify the app when data changes (events carry ids only, not data).                                   | The app registers; NOAH pushes | Until unsubscribed     |
 
@@ -92,11 +92,13 @@ NOAH's own documentation states refresh tokens are never issued for service/mach
 Client-credentials token request against the regional IdP, e.g.:
 
 ```
-POST https://idp.qa.eu.noah-es.com/connect/token
+POST https://idp-qa-eu.himsa-sso.com/connect/token
 grant_type=client_credentials
 scope=noah.cloud.app.api
 client_id / client_secret   (Basic auth header or request body)
 ```
+
+The legacy alias `idp.qa.eu.noah-es.com` issues a different `iss`. Do not request `offline_access`. Service apps receive no refresh tokens.
 
 (from [Postman — Creating an Access Token](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3574988838/Postman+-+Authorization+-+Creating+an+Access+Token)). Tokens are short-lived and re-minted on expiry; nothing long-lived per user is persisted.
 
@@ -104,7 +106,7 @@ client_id / client_secret   (Basic auth header or request body)
 
 A browser session is still needed once, for two things a service app cannot do headlessly:
 
-1. **Tenant discovery** — resolve the practice's tenant/account id and its regional API base URL. Increment-001 locks this to the interactive HIMSA IdP. After the code exchange, Quiver verifies the `id_token` (JWKS signature, issuer, audience, and expiry) and only then reads `tenantid` and `api`. There is no operator paste-only path. An auth code can be exchanged at the global `idp.himsa-sso.com` endpoint, which routes to the correct regional IdP ([Security and Authentication](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/568819753/Security+and+Authentication)).
+1. **Tenant discovery** — resolve the practice's tenant/account id and its regional API base URL. Increment-001 locks this to the interactive HIMSA IdP. After the code exchange, Quiver verifies the `id_token` (JWKS signature, issuer, audience, and expiry) and only then reads `tenantid` and `api`. There is no operator paste-only path. QA sign-in uses `idp-qa-eu.himsa-sso.com`. US production uses `idp-us.himsa-sso.com`. The global `idp.himsa-sso.com` host issues tokens with its own issuer and is not the exchange endpoint for this app ([Security and Authentication](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/568819753/Security+and+Authentication)).
 2. **App Connection approval** — the practice user approves the data-access request via the returned `AppPortalUrl` (see [§5](#5-data-access--app-connection)).
 
 After onboarding, the user token (if any) is discarded; all further access uses client credentials. Note NOAH is multi-tenant and the **tenant is identified in the resource URL path** (webhook `Href` values look like `https://.../{tenantId}/api/patients/{patientId}`), so a single app token operates across every tenant that has approved the app; each request is scoped by tenant id.
@@ -155,17 +157,17 @@ Before the app can read anything, it requests access and a practice user approve
 - `UserAccountAccessLevel` — `Basic` / `Advanced` / `Limited`.
 - `ControlPatientManagement` — **proposed: `DoNotRequest`.** Quiver's use case is read/analytics; we do not want to become the "main patient management system" or request exclusive write control.
 
-**Response (`AppConnection`)** returns an `AppConnectionId` and an `AppPortalUrl` (e.g. `https://portal.eu.noah-es.com/ManageAppConnections/Approve?id=...`) to redirect the user to.
+**Response (`AppConnection`)** returns an `AppConnectionId` and an `AppPortalUrl` (QA example: `https://portal.qa.eu.noah-es.com/ManageAppConnections/Approve?id=...`) to redirect the user to. `portal.eu.noah-es.com` is EU production, not QA.
 
 **After approval:**
 
 - NOAH fires an `AppPermissionsUpdated` event.
 - The app calls `GET AppConnection/GetCurrentDataAccess` and caches the result.
 - Grants may be **partial** — each field/data type is `Granted`, `Denied`, or `PendingApproval`. Quiver must degrade gracefully and only rely on granted fields.
-- `404 Not Found` from `GetCurrentDataAccess` means the app has never been connected for that tenant.
+- `404 Not Found` from `GetCurrentDataAccess` can mean the app has never been connected for that tenant, or that the tenant id is unknown. A 404 is not by itself proof that the tenant id is good.
 - Requesting new data types later replaces any pending request and re-triggers approval, so include already-granted permissions when widening scope.
 
-**Regional API base URLs** (QA examples): IdP `https://idp.qa.eu.noah-es.com`, API `https://api.qa.eu.noah-es.com`, portal `https://portal.eu.noah-es.com`. Production has EU/US/AU regional endpoints; the correct region comes from the `api` claim / tenant discovery and must be stored per tenant.
+**Regional API base URLs.** Quiver selects `qa` or `us` from the code catalog (`HIMSA_NOAH_ES_TARGET`). Those documented examples are not configuration. QA: IdP `https://idp-qa-eu.himsa-sso.com/` (trailing slash is part of `iss`), API `https://api.qa.eu.noah-es.com`, portal `https://portal.qa.eu.noah-es.com`. US: IdP `https://idp-us.himsa-sso.com/`, API `https://api.us.noah-es.com`, portal `https://portal.us.noah-es.com`. HIMSA publishes the US portal on [NoahES Portal Links](https://himsanoah.atlassian.net/wiki/spaces/NESP/pages/4245684278/NoahES+Portal+Links). The US API host is still pending HIMSA's written confirmation. The legacy IdP alias `idp.qa.eu.noah-es.com` issues a different `iss`. The per-practice API base comes from the `api` claim and is stored per tenant. EU and AU are not in the catalog.
 
 ---
 

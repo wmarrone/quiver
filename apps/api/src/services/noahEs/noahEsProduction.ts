@@ -1,16 +1,5 @@
 import type { DataSource } from 'typeorm'
-import {
-  getEnvName,
-  getHimsaNoahEsApiHostAllowlist,
-  getHimsaNoahEsIdpHostAllowlist,
-  getHimsaNoahEsOidcAuthorizeUrl,
-  getHimsaNoahEsOidcIssuer,
-  getHimsaNoahEsOidcJwksUrl,
-  getHimsaNoahEsOidcTokenUrl,
-  getHimsaNoahEsPortalHostAllowlist,
-  getHimsaNoahEsRedirectUri,
-  getSpaBaseUrl,
-} from '../../config/env'
+import { getEnvName, getNoahEsHimsaTarget, getNoahEsOidcRedirectUri, getSpaBaseUrl } from '../../config/env'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import type { SecretsLoader } from '../secrets/SecretsLoader'
 import { NoahEsApiClient } from './NoahEsApiClient'
@@ -36,30 +25,31 @@ export function createProductionNoahEsService(deps: {
   encryptedFields: EncryptedFieldService
 }): NoahEsConnectionService {
   const envName = getEnvName()
+  const target = getNoahEsHimsaTarget()
   return new NoahEsConnectionService({
     store: new TypeOrmNoahEsStore(deps.dataSource),
     cipher: noahEsFieldCipher(deps.encryptedFields),
     oidc: new NoahEsOidcClient({
       secrets: deps.secrets,
       envName,
-      issuer: getHimsaNoahEsOidcIssuer(),
-      jwksUrl: getHimsaNoahEsOidcJwksUrl(),
-      authorizeUrl: getHimsaNoahEsOidcAuthorizeUrl(),
-      tokenUrl: getHimsaNoahEsOidcTokenUrl(),
-      idpHosts: getHimsaNoahEsIdpHostAllowlist(),
+      issuer: target.issuer,
+      jwksUrl: target.jwksUrl,
+      authorizeUrl: target.authorizeUrl,
+      tokenUrl: target.tokenUrl,
+      idpHosts: target.idpHosts,
     }),
     api: new NoahEsApiClient({
       secrets: deps.secrets,
       envName,
-      tokenUrl: getHimsaNoahEsOidcTokenUrl(),
-      idpHosts: getHimsaNoahEsIdpHostAllowlist(),
+      tokenUrl: target.tokenUrl,
+      idpHosts: target.idpHosts,
     }),
     pepper: () => loadNoahEsPepper(deps.secrets, envName),
     config: {
-      idpHosts: getHimsaNoahEsIdpHostAllowlist(),
-      apiHosts: getHimsaNoahEsApiHostAllowlist(),
-      portalHosts: getHimsaNoahEsPortalHostAllowlist(),
-      redirectUri: getHimsaNoahEsRedirectUri(),
+      idpHosts: target.idpHosts,
+      apiHosts: target.apiHosts,
+      portalHosts: target.portalHosts,
+      redirectUri: getNoahEsOidcRedirectUri(),
       spaBaseUrl: getSpaBaseUrl(),
     },
   })
