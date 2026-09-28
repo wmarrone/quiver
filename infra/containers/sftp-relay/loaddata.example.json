@@ -22,7 +22,7 @@
     {
       "username": "sage",
       "status": 1,
-      "description": "Sage nightly pull (read-only)",
+      "description": "Sage nightly pickup (read-write under its home)",
       "password": "REPLACE_WITH_SAGE_PASSWORD",
       "home_dir": "/var/lib/sftpgo/home/sage",
       "filesystem": {
@@ -35,7 +35,7 @@
         }
       },
       "permissions": {
-        "/": ["list", "download"]
+        "/": ["list", "download", "upload", "overwrite", "rename", "delete", "create_dirs"]
       }
     }
   ]

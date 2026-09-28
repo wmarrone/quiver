@@ -33,6 +33,9 @@ describe('createCdrInboundInboxService', () => {
         'partners/suno/inbound/notes.txt',
         'cdr/suno/archive/sale_report_09_02_2026_02_00_00.csv/v1',
         'partners/sage/outbound/sale_report_09_02_2026_02_00_00.csv',
+        'partners/sage/outbound/input/sale_report_09_02_2026_02_00_00.csv',
+        'partners/sage/outbound/output/sale_report_09_02_2026_02_00_00.csv',
+        'partners/sage/outbound/error/sale_report_09_02_2026_02_00_00.csv',
       ]),
     ).listInbox()
     expect(response.configured).toBe(true)

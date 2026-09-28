@@ -70,13 +70,15 @@ export function SageExportSection() {
       <h2 className="text-lg font-semibold tracking-tight">Sage export</h2>
       <p className="text-muted-foreground text-sm">
         Only listed org slugs are concatenated into{' '}
-        <span className="font-mono">partners/sage/outbound/</span>. An empty list publishes nothing.
-        Membership is this list, not the org graph. Pickup is a set per night — Sage may see{' '}
-        <span className="font-mono">sale_report</span> before <span className="font-mono">line_item_report</span>{' '}
-        lands.
+        <span className="font-mono">partners/sage/outbound/input/</span>. An empty list publishes
+        nothing. Membership is this list, not the org graph. Pickup is a set per night — Sage may
+        see <span className="font-mono">sale_report</span> before{' '}
+        <span className="font-mono">line_item_report</span> lands.
       </p>
 
-      {allowlist.isLoading && <p className="text-muted-foreground text-sm">Loading Sage allowlist…</p>}
+      {allowlist.isLoading && (
+        <p className="text-muted-foreground text-sm">Loading Sage allowlist…</p>
+      )}
       {allowlist.error != null && (
         <p className="text-destructive text-sm">
           {allowlist.error instanceof ApiError && allowlist.error.status === 403
@@ -107,7 +109,9 @@ export function SageExportSection() {
                 onClick={() => {
                   const exact = (orgsQuery.data ?? []).find((o) => o.slug === draft.trim())
                   if (exact == null) {
-                    setHint('No org matches that slug. Pick from the list — do not guess from the graph.')
+                    setHint(
+                      'No org matches that slug. Pick from the list — do not guess from the graph.',
+                    )
                     return
                   }
                   void addSlug(exact)
@@ -155,7 +159,9 @@ export function SageExportSection() {
                   <TableRow key={entry.orgSlug}>
                     <TableCell className="font-mono text-xs">{entry.orgSlug}</TableCell>
                     <TableCell>{entry.orgName}</TableCell>
-                    <TableCell className="font-mono text-xs">{entry.ehrPracticeId ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {entry.ehrPracticeId ?? '—'}
+                    </TableCell>
                     <TableCell>
                       {entry.publishable ? (
                         <Badge variant="outline">yes</Badge>
@@ -190,7 +196,9 @@ export function SageExportSection() {
 
       <div className="space-y-2">
         <h3 className="text-base font-semibold tracking-tight">Last publishes</h3>
-        {publishes.isLoading && <p className="text-muted-foreground text-sm">Loading publish log…</p>}
+        {publishes.isLoading && (
+          <p className="text-muted-foreground text-sm">Loading publish log…</p>
+        )}
         {publishes.error != null && (
           <p className="text-destructive text-sm">Unable to load the Sage publish log.</p>
         )}

@@ -56,12 +56,12 @@ Caps still apply; a skipped org waits until the next wake. Harvest stays on over
 
 Four prefixes, so the EventBridge rule cannot fire on the accountant folder, on our split writes, or on archive:
 
-| Role | Prefix | Rule |
-| --- | --- | --- |
-| Drop | `partners/suno/inbound/` | The only rule source. Inbox: work not yet `ok` |
-| Split | `cdr/suno/split/` | Locked. Must not sit under the drop or under Sage outbound |
-| Archive | `cdr/suno/archive/` | Our write after an `ok` drop. **Not** a rule source |
-| Outbound | `partners/sage/outbound/` | Sage/Wipfli SFTP pickup. Splitter never writes here. The Sage publisher is the only application writer. Not a rule source |
+| Role     | Prefix                          | Rule                                                                                                                                                                                                                                                             |
+| -------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Drop     | `partners/suno/inbound/`        | The only rule source. Inbox: work not yet `ok`                                                                                                                                                                                                                   |
+| Split    | `cdr/suno/split/`               | Locked. Must not sit under the drop or under Sage outbound                                                                                                                                                                                                       |
+| Archive  | `cdr/suno/archive/`             | Our write after an `ok` drop. **Not** a rule source                                                                                                                                                                                                              |
+| Outbound | `partners/sage/outbound/input/` | Sage/Wipfli SFTP pickup. The publisher is the only application writer, and it Puts only here. After the drop, Sage owns `/input/`, `/processing/`, `/error/`, and `/output/` under `partners/sage/outbound/`. Splitter never writes this home. Not a rule source |
 
 Writing split or archive outputs back under the drop would re-enter the splitter on every write, forever. Idempotency on key plus version id does not break that loop. Archive must not sit under inbound or under Sage outbound. **Archive is not the Sage feed** — it is the original vendor object, all practices including BA clients.
 
@@ -100,7 +100,7 @@ The mermaid’s steady-state order is metadata → CSV → residual. **Import pe
 
 **Idempotency** is on source key **plus** version id. The Suno SFTP user holds overwrite on a versioned bucket, so a corrected re-upload fires Object Created for a key already in the manifest. Nested keys are allowed (that user may create directories); do not parse meaning out of intermediate path segments.
 
-**Kind detection.** The vendor filename declares the kind (`<report>_report_MM_DD_YYYY_HH_MM_SS.csv`). Spaces in the report token (`line item`, `hearing aid`) normalize to underscores before lookup; encoded `%20` is decoded first. Headers verify that kind’s required-column subset (extra columns are ignored) and, for bulk kinds, that the most-specific entity key present (`adjustment_id` > `refund_id` > `payment_id` > `sale_item_id` > `sale_id` > `appointment_id` > `patient_id`) matches the declared kind. Real vendor files carry foreign keys of other kinds, so “exactly one subset match” is the wrong test. If Suno later adds a *key* column to a file (for example `payment_id` on `line_item`), the result is a loud `kind_disagreement`, not a silent mislabel. Hearing-aid skips the bulk-key cross-check and matches its Title Case subset. Strip a trailing carriage return from every field unconditionally (the samples are CRLF; which column is last varies by file). Streaming is a correctness requirement at the harvest task size (1024 CPU / 2048 MB); buffering a 200k-row file will kill the task. Practice slices are written under `/tmp` with at most 512 files open (LRU reopen with append) and a hard ceiling of 4096 practices; those temp files contain PHI and live on Fargate ephemeral storage (AWS-managed key, not the central CMK).
+**Kind detection.** The vendor filename declares the kind (`<report>_report_MM_DD_YYYY_HH_MM_SS.csv`). Spaces in the report token (`line item`, `hearing aid`) normalize to underscores before lookup; encoded `%20` is decoded first. Headers verify that kind’s required-column subset (extra columns are ignored) and, for bulk kinds, that the most-specific entity key present (`adjustment_id` > `refund_id` > `payment_id` > `sale_item_id` > `sale_id` > `appointment_id` > `patient_id`) matches the declared kind. Real vendor files carry foreign keys of other kinds, so “exactly one subset match” is the wrong test. If Suno later adds a _key_ column to a file (for example `payment_id` on `line_item`), the result is a loud `kind_disagreement`, not a silent mislabel. Hearing-aid skips the bulk-key cross-check and matches its Title Case subset. Strip a trailing carriage return from every field unconditionally (the samples are CRLF; which column is last varies by file). Streaming is a correctness requirement at the harvest task size (1024 CPU / 2048 MB); buffering a 200k-row file will kill the task. Practice slices are written under `/tmp` with at most 512 files open (LRU reopen with append) and a hard ceiling of 4096 practices; those temp files contain PHI and live on Fargate ephemeral storage (AWS-managed key, not the central CMK).
 
 **Local development.** The splitter can read a filesystem bucket root instead of S3: set `FILE_RELAY_BACKEND=fs`, an absolute `FILE_RELAY_ROOT` (the bucket root — `partners/` and `cdr/` sit beside each other), and `FILE_RELAY_BUCKET` as the **local fingerprint name** (not the terraform relay bucket). Split writes under `cdr/suno/split/` and archive writes under `cdr/suno/archive/`, beside `partners/`. Prod and test stay on `FILE_RELAY_BACKEND=s3` and the terraform bucket.
 
@@ -110,7 +110,7 @@ The mermaid’s steady-state order is metadata → CSV → residual. **Import pe
 
 **Unclaimed practices** are onboarding lag, not unauthorized PHI. Suno sends only practices Arrow owns or that participate in a BAA with Arrow as service provider. Claiming is unique on `(ehr_system, ehr_practice_id)` — the walker joins `org.ehr_practice_id`. Who may list the split log: platform as the effective org and `requireOperator`. The screen is filenames, practice ids, counts, paths, status, and optional Quiver org name — not CSV cells or patient names — so it does not mount `requirePhiAccess`. Audit carries the practice id rather than names. An unclaimed practice id must never surface in another org’s UI. Hearing-aid split objects carry Patient Name and serial numbers — the same unclaimed-practice listing applies; operators will see those practice files (often Unbound) on `/admin/suno-inbound`. Retain-versus-drop for practices that will never be onboarded is a [known limitation](#16-known-limitations).
 
-**Sage republish.** Sage/Wipfli collect a nightly **merged** set from `partners/sage/outbound/`. That is not the splitter and not a copy of archive. A dedicated publisher reads `ok` slices under `cdr/suno/split/`, keeps practice ids whose org slug is on the **Sage-export allowlist**, concatenates per kind (one header, raw row text), and Puts vendor-shaped files Sage already knows how to pick up. EventBridge stays inbound-only, so an outbound Put does not re-enter the splitter. The splitter task must not gain outbound Put. The Sage SFTP user must not read split or archive. The SFTPGo task role is prefix-scoped to those same partner homes and must not Get split or archive.
+**Sage republish.** Sage/Wipfli collect a nightly **merged** set from `partners/sage/outbound/input/`. That is not the splitter and not a copy of archive. A dedicated publisher reads `ok` slices under `cdr/suno/split/`, keeps practice ids whose org slug is on the **Sage-export allowlist**, concatenates per kind (one header, raw row text), and Puts vendor-shaped files Sage already knows how to pick up. EventBridge stays inbound-only, so an outbound Put does not re-enter the splitter. The splitter task must not gain outbound Put. The Sage SFTP user must not read split or archive. The SFTPGo task role is prefix-scoped to those same partner homes and must not Get split or archive.
 
 Sage inclusion is the **allowlist**, fail closed — not a walk of Arrow’s portfolio tree. An Arrow-owned practice does **not** go to Sage unless it is on the list. BA clients in the dump do not go unless they are on the list (they should not be, by default). Include a `practice_id` only when it is bound on `org.ehr_practice_id` (Suno) to exactly one org whose opaque slug is listed. Org type is not this discriminator ([features, roles, and shells](features-roles-and-shells.md)). `is_hipaa_ce` is not this discriminator. **Claimed is ingest tenancy, not Sage inclusion.** Exclude: not on the list, unclaimed ids, orgs with no Suno practice id, duplicate `ehr_practice_id` claims. Empty list publishes nothing — do not fall back to “all Arrow.” The public handle on the list is the org slug, never the numeric Suno id. Unique `(ehr_system, ehr_practice_id)` holds. Duplicates fail closed. Typeahead is `GET /api/orgs`. The graph must not hint membership and must not decide.
 
@@ -118,7 +118,7 @@ Default kinds are the billing five (`sale`, `line_item`, `payment`, `refund`, `a
 
 **Accepted residual.** Sage may see `sale_report` in outbound before `line_item_report` exists that night. Pickup is a set per night, not the first file. A header-only outbound object is a **delivered empty night**, not a defect. Silence still means no `ok` drop. Revisit if Sage’s client consumes on first appearance and never re-lists.
 
-**Outbound naming.** Canonical per night+kind so a late file overwrites rather than piling up: `partners/sage/outbound/<report>_report_<MM_DD_YYYY>_02_00_00.csv`. `<report>` uses the live vendor token (`sale`, `line item`, `payment`, `refund`, `adjustment`). Date is the nightKey. Stamp is the expected job hour, not min/max row timestamps.
+**Outbound naming.** Canonical per night+kind so a late file overwrites rather than piling up: `partners/sage/outbound/input/<report>_report_<MM_DD_YYYY>_02_00_00.csv`. `<report>` uses the live vendor token (`sale`, `line item`, `payment`, `refund`, `adjustment`). Date is the nightKey. Stamp is the expected job hour, not min/max row timestamps.
 
 ## 4. Manifest and state machine
 
@@ -196,28 +196,28 @@ Which **file** owns which **entity**. Not a column map.
 
 **Dual-written (CSV and API both carry the entity) — only three:**
 
-| Entity | Feed file | API |
-| --- | --- | --- |
-| Patient | `patient.csv` | Patients list |
-| Visit | `appointment.csv` | Appointments list |
-| Line item | `line_item.csv` | Sale-items list |
+| Entity    | Feed file         | API               |
+| --------- | ----------------- | ----------------- |
+| Patient   | `patient.csv`     | Patients list     |
+| Visit     | `appointment.csv` | Appointments list |
+| Line item | `line_item.csv`   | Sale-items list   |
 
 **CSV-only (no API endpoint exists):**
 
-| Entity | Feed file |
-| --- | --- |
-| Invoice | `sale.csv` |
+| Entity                      | Feed file                    |
+| --------------------------- | ---------------------------- |
+| Invoice                     | `sale.csv`                   |
 | Payment (including refunds) | `payment.csv` / `refund.csv` |
-| Adjustment (new table) | `adjustment.csv` |
+| Adjustment (new table)      | `adjustment.csv`             |
 
 **API-only:** insurance policies, clinical measures (three ranked sources — no CSV channel), reference data (clinics, staff, appointment types, tags, managed-care plans, referral sources). Chart notes are unimplemented and parked.
 
 **Third bucket — devices (not API-only, not on the equal-trust triplet):**
 
-| Owner | Fields |
-| --- | --- |
-| API (`GET /v1/devices/`) | Identity and display: `ehr_id` (`Product Id` / v1 `id`), `patientId` (last-writer-wins; CSV does not re-parent), serial, model, ear, type, subtype, warranties, name, `deactivated_at` only from parseable `returned_at`. Harvest may set `source_capture_id`. |
-| CSV (`hearing_aid.csv`) | Unique columns: `has_sale`, `is_in_use`, `is_active`, `discarded_at` (patient-feed parser), `invoice_id` / `line_item_id` (same-org `ehr_id` only). Overlay existing rows; thin-insert when the API never listed that `Product Id`. Overlay must not replace `source_capture_id`. |
+| Owner                    | Fields                                                                                                                                                                                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API (`GET /v1/devices/`) | Identity and display: `ehr_id` (`Product Id` / v1 `id`), `patientId` (last-writer-wins; CSV does not re-parent), serial, model, ear, type, subtype, warranties, name, `deactivated_at` only from parseable `returned_at`. Harvest may set `source_capture_id`.                    |
+| CSV (`hearing_aid.csv`)  | Unique columns: `has_sale`, `is_in_use`, `is_active`, `discarded_at` (patient-feed parser), `invoice_id` / `line_item_id` (same-org `ehr_id` only). Overlay existing rows; thin-insert when the API never listed that `Product Id`. Overlay must not replace `source_capture_id`. |
 
 `hearing aid_report` is hearing-aid device inventory with `Practice Id` / `Clinic Id` (Title Case). `Is Active` is a CSV-owned boolean — it is **not** mapped onto `deactivated_at`. Absence from tonight’s file is not a tombstone. There is no `sale → hearing_aid` graph edge.
 
@@ -278,7 +278,7 @@ Do not reuse the triplet for measures.
 
 ## 8. Dependency graph
 
-Order and dependencies are declared in one module and derived. The hand-maintained harvest kind list is replaced by a topological sort of that graph. The patient gate is an **edge**, not a special case: “sale-item depends on patient” reads the same on day one and day one thousand. Hard edges carry a wait discriminator so the gate is **`patient_csv_imported_at`**, not roster nonempty: `patient → policy` / `device` / `noah_clinical` / `sale_item` / `hearing_aid` wait on that stamp (file-level). Other hard edges wait on the parent **row**. Same-night parent *file* wait is a separate predicate — a missing synthetic window (header-only inbound, zero practice slices) proceeds.
+Order and dependencies are declared in one module and derived. The hand-maintained harvest kind list is replaced by a topological sort of that graph. The patient gate is an **edge**, not a special case: “sale-item depends on patient” reads the same on day one and day one thousand. Hard edges carry a wait discriminator so the gate is **`patient_csv_imported_at`**, not roster nonempty: `patient → policy` / `device` / `noah_clinical` / `sale_item` / `hearing_aid` wait on that stamp (file-level). Other hard edges wait on the parent **row**. Same-night parent _file_ wait is a separate predicate — a missing synthetic window (header-only inbound, zero practice slices) proceeds.
 
 **Hard edges defer the row, not the file.** Soft edges write null and backfill. Clinic → patient is soft (an unresolved clinic leaves location null; making it hard would defer the entire roster and starve the gate). Appointment → sale is soft (walk-in accessories, warranty replacements, and phone orders legitimately have no visit). Line item → sale is hard.
 
@@ -540,19 +540,19 @@ Regression assertions the code must keep.
 
 Historical labels only. This is not a work queue. Mechanics live in §§1–14.
 
-| Slice | What shipped |
-| --- | --- |
-| 1 | Per-practice parallel harvest (Shape B, leases, caps) |
-| 1b | NOAH source rank — lower rank cannot clear a populated field |
-| 2 | Landing zone, splitter, split log, gap warning (`v2026.09.10.1`) |
-| 2c | Sage nightly allowlist republish (billing five) |
-| 3 / 3b / 3c | Metadata harvest, Hydrate metadata, location attach/merge, EHR lists |
-| 4 | Graph, gate column, timestamp merge helper on API and UI-report line items |
-| 5 | Patient and appointment feed importers; unique claim; gate setter |
-| 5b | Hearing-aid unique columns on `cdr_patient_device` |
-| 6 / 6a | Billing chain importers and identity remap |
-| 7 | Full-walk hygiene, watermark-init-on-gate-open, payer split, 503 bisect |
-| 8 | Operator surface: Import pending, Refresh API data, pipeline card; **Bring current** removed |
+| Slice       | What shipped                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| 1           | Per-practice parallel harvest (Shape B, leases, caps)                                        |
+| 1b          | NOAH source rank — lower rank cannot clear a populated field                                 |
+| 2           | Landing zone, splitter, split log, gap warning (`v2026.09.10.1`)                             |
+| 2c          | Sage nightly allowlist republish (billing five)                                              |
+| 3 / 3b / 3c | Metadata harvest, Hydrate metadata, location attach/merge, EHR lists                         |
+| 4           | Graph, gate column, timestamp merge helper on API and UI-report line items                   |
+| 5           | Patient and appointment feed importers; unique claim; gate setter                            |
+| 5b          | Hearing-aid unique columns on `cdr_patient_device`                                           |
+| 6 / 6a      | Billing chain importers and identity remap                                                   |
+| 7           | Full-walk hygiene, watermark-init-on-gate-open, payer split, 503 bisect                      |
+| 8           | Operator surface: Import pending, Refresh API data, pipeline card; **Bring current** removed |
 
 ## 16. Known limitations
 
