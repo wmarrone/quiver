@@ -1,6 +1,6 @@
 /**
  * Sage allowlist republish. Concatenates billing-five split slices into
- * partners/sage/outbound/. Does not write CDR facts.
+ * partners/sage/outbound/input/. Does not write CDR facts.
  *
  * Local:
  *   pnpm --filter @quiver/api sage-publish:run

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { DataSource } from 'typeorm'
 import {
   EHR_SYSTEM_BY_KEY,
+  SAGE_OUTBOUND_INPUT_PREFIX,
   SAGE_OUTBOUND_PREFIX,
   SUNO_ARCHIVE_PREFIX,
   sageOutboundS3Key,
@@ -13,6 +14,7 @@ import { Org } from '../../../../entities/Org'
 import { SageExportAllowlistEntry } from '../../../../entities/SageExportAllowlistEntry'
 import { SageExportPublish } from '../../../../entities/SageExportPublish'
 import {
+  assertSageOutboundPut,
   assertSplitGetKey,
   concatPracticeSlices,
   SageHeaderMismatchError,
@@ -124,7 +126,23 @@ describe('sage publish decisions', () => {
 
   it('refuses to Get archive or inbound keys', () => {
     expect(() => assertSplitGetKey(`${SUNO_ARCHIVE_PREFIX}sale.csv/v1`, '1333')).toThrow('archive')
-    expect(() => assertSplitGetKey('partners/suno/inbound/sale.csv', '1333')).toThrow('split-prefix')
+    expect(() => assertSplitGetKey('partners/suno/inbound/sale.csv', '1333')).toThrow(
+      'split-prefix',
+    )
+  })
+
+  it('accepts a Put under input/ and rejects the Sage root, sibling folders, and other prefixes', () => {
+    const file = 'sale_report_09_02_2026_02_00_00.csv'
+    expect(() => assertSageOutboundPut(`${SAGE_OUTBOUND_INPUT_PREFIX}${file}`)).not.toThrow()
+    for (const key of [
+      `${SAGE_OUTBOUND_PREFIX}${file}`,
+      `${SAGE_OUTBOUND_PREFIX}processing/${file}`,
+      `${SAGE_OUTBOUND_PREFIX}error/${file}`,
+      `${SAGE_OUTBOUND_PREFIX}output/${file}`,
+      `partners/suno/inbound/${file}`,
+    ]) {
+      expect(() => assertSageOutboundPut(key)).toThrow(/input-prefix only/)
+    }
   })
 
   it('Puts sale_report even when line_item has no slices', async () => {
@@ -154,9 +172,37 @@ describe('sage publish decisions', () => {
     })
     expect(sale.action).toBe('put')
     expect(sale.outboundKey).toBe(sageOutboundS3Key({ kind: 'sale', nightKey: '2026-09-02' }))
-    expect(sale.outboundKey).toContain(`${SAGE_OUTBOUND_PREFIX}sale_report_09_02_2026_02_00_00.csv`)
+    expect(sale.outboundKey).toContain(
+      `${SAGE_OUTBOUND_INPUT_PREFIX}sale_report_09_02_2026_02_00_00.csv`,
+    )
+    expect(sale.outboundKey).not.toBe(`${SAGE_OUTBOUND_PREFIX}sale_report_09_02_2026_02_00_00.csv`)
     expect(line.action).toBe('skipped_empty')
     expect(store.puts).toHaveLength(1)
+  })
+
+  it('Puts under input/ when the store has no input marker and does not read Sage outbound', async () => {
+    const store = csvStore({
+      'cdr/suno/split/1333/sale/a.csv': sale1333,
+    })
+    const outcome = await publishNightKind({
+      store,
+      slices: [
+        {
+          sunoPracticeId: '1333',
+          splitS3Key: 'cdr/suno/split/1333/sale/a.csv',
+          nightKey: '2026-09-02',
+          kind: 'sale',
+        },
+      ],
+      nightKey: '2026-09-02',
+      kind: 'sale',
+      previousFingerprint: null,
+    })
+    expect(outcome.action).toBe('put')
+    expect(store.puts.map((p) => p.key)).toEqual([
+      `${SAGE_OUTBOUND_INPUT_PREFIX}sale_report_09_02_2026_02_00_00.csv`,
+    ])
+    expect(store.gets.filter((key) => key.startsWith(SAGE_OUTBOUND_PREFIX))).toEqual([])
   })
 
   it('skips Put when the source-set fingerprint matches the last success', async () => {
@@ -167,9 +213,7 @@ describe('sage publish decisions', () => {
     const fp = sourceSetFingerprint([key])
     const outcome = await publishNightKind({
       store,
-      slices: [
-        { sunoPracticeId: '1333', splitS3Key: key, nightKey: '2026-09-02', kind: 'sale' },
-      ],
+      slices: [{ sunoPracticeId: '1333', splitS3Key: key, nightKey: '2026-09-02', kind: 'sale' }],
       nightKey: '2026-09-02',
       kind: 'sale',
       previousFingerprint: fp,
@@ -254,7 +298,9 @@ describe('sage publish decisions', () => {
   })
 
   it('fails a gone split key loud and does not Put outbound', async () => {
-    const store = csvStore({}) as SunoSplitObjectStore & { puts: Array<{ key: string; body: string }> }
+    const store = csvStore({}) as SunoSplitObjectStore & {
+      puts: Array<{ key: string; body: string }>
+    }
     const outcome = await publishNightKind({
       store,
       slices: [

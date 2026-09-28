@@ -201,13 +201,15 @@ function operatorApp(inboxStore?: Parameters<typeof createCdrRouter>[0]['inbound
       inboundInboxStore: inboxStore,
     }),
   )
-  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (res.headersSent) {
-      next(err)
-      return
-    }
-    res.status(500).json({ title: 'Broken', status: 500 })
-  })
+  app.use(
+    (err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (res.headersSent) {
+        next(err)
+        return
+      }
+      res.status(500).json({ title: 'Broken', status: 500 })
+    },
+  )
   return app
 }
 
@@ -287,6 +289,24 @@ describe('GET /api/cdr/inbound-inbox requireOperator', () => {
           size: 12,
           versionId: 'v1',
         },
+        {
+          key: 'partners/sage/outbound/input/sale_report_09_02_2026_02_00_00.csv',
+          lastModified: new Date('2026-09-02T02:08:00Z'),
+          size: 12,
+          versionId: 'v1',
+        },
+        {
+          key: 'partners/sage/outbound/output/sale_report_09_02_2026_02_00_00.csv',
+          lastModified: new Date('2026-09-02T02:09:00Z'),
+          size: 12,
+          versionId: 'v1',
+        },
+        {
+          key: 'partners/sage/outbound/error/sale_report_09_02_2026_02_00_00.csv',
+          lastModified: new Date('2026-09-02T02:10:00Z'),
+          size: 12,
+          versionId: 'v1',
+        },
       ],
     } as never
     const res = await request(operatorApp(store)).get('/api/cdr/inbound-inbox').timeout(3000)
@@ -318,4 +338,3 @@ describe('GET /api/cdr/inbound-inbox requireOperator', () => {
     expect(inbox.status).toBe(500)
   })
 })
-

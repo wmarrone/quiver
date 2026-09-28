@@ -35,7 +35,8 @@ describe('file-relay task policies', () => {
     for (const s of statements) {
       const resources = Array.isArray(s.Resource) ? s.Resource : [s.Resource]
       const touchesInbound = resources.some(
-        (r) => r.includes('partners/suno/inbound') || r.endsWith('file-relay-<hipaa-prod-account-id>'),
+        (r) =>
+          r.includes('partners/suno/inbound') || r.endsWith('file-relay-<hipaa-prod-account-id>'),
       )
       if (!touchesInbound) continue
       expect(actionsOf(s).some((a) => a === 's3:GetObject' || a === 's3:GetObjectVersion')).toBe(
@@ -91,14 +92,53 @@ describe('file-relay task policies', () => {
     expect(raw).toMatch(/partners\/suno\/inbound/)
   })
 
-  it('publisher terraform Gets split and Puts outbound, with no inbound Get', () => {
+  it('publisher terraform Gets split and Puts input only, with no List, Get, or Delete on Sage outbound', () => {
     const raw = readFileSync(path.join(repoRoot, 'infra/envs/prod/sage_publish.tf'), 'utf8')
     expect(raw).toMatch(/cdr\/suno\/split\/\*/)
-    expect(raw).toMatch(/partners\/sage\/outbound\/\*/)
+    expect(raw).not.toMatch(/partners\/sage\/outbound\/\*/)
     expect(raw).not.toMatch(/partners\/suno\/inbound/)
     expect(raw).not.toMatch(/cdr\/suno\/archive/)
     expect(raw).toMatch(/kms:ViaService/)
     expect(raw).not.toMatch(/APP_FIELDS/)
+    const policyStart = raw.indexOf('data "aws_iam_policy_document" "sage_publish_task"')
+    const policyEnd = raw.indexOf('resource "aws_iam_role_policy" "sage_publish_task"')
+    expect(policyStart).toBeGreaterThanOrEqual(0)
+    expect(policyEnd).toBeGreaterThan(policyStart)
+    const statements = raw
+      .slice(policyStart, policyEnd)
+      .split(/statement \{/)
+      .slice(1)
+    const sage = statements.filter((s) => s.includes('partners/sage/'))
+    expect(sage).toHaveLength(1)
+    expect(sage[0]).toContain('s3:PutObject')
+    expect(sage[0]).toContain('partners/sage/outbound/input/*')
+    expect(sage[0]).not.toMatch(/s3:List|s3:GetObject|s3:DeleteObject/)
+  })
+
+  it('sage loaddata permissions are the explicit seven and not a wildcard', () => {
+    const raw = readFileSync(
+      path.join(repoRoot, 'infra/containers/sftp-relay/loaddata.example.json'),
+      'utf8',
+    )
+    const doc = JSON.parse(raw) as {
+      users: Array<{
+        username: string
+        permissions: Record<string, string[]>
+        filesystem: { s3config: { key_prefix: string } }
+      }>
+    }
+    const sage = doc.users.find((u) => u.username === 'sage')
+    expect(sage?.filesystem.s3config.key_prefix).toBe('partners/sage/outbound/')
+    expect(sage?.permissions['/']).toEqual([
+      'list',
+      'download',
+      'upload',
+      'overwrite',
+      'rename',
+      'delete',
+      'create_dirs',
+    ])
+    expect(sage?.permissions['/']).not.toContain('*')
   })
 
   it('SFTPGo task role is prefix-scoped to partner homes and cannot Get split or archive', () => {
@@ -121,7 +161,10 @@ describe('file-relay task policies', () => {
     expect(task).not.toContain('cdr/suno/archive')
     expect(task).not.toContain('sid    = "ObjectAccessRelayBuckets"')
     expect(task).not.toContain('sid    = "ListRelayBuckets"')
-    const moduleReadme = readFileSync(path.join(repoRoot, 'infra/modules/sftp_relay/README.md'), 'utf8')
+    const moduleReadme = readFileSync(
+      path.join(repoRoot, 'infra/modules/sftp_relay/README.md'),
+      'utf8',
+    )
     expect(moduleReadme).not.toMatch(/task role can access the whole relay bucket/)
     expect(moduleReadme).toContain('partners/suno/inbound/')
     expect(moduleReadme).toContain('partners/sage/outbound/')
