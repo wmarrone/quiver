@@ -1,9 +1,7 @@
 import { generateSlug } from '@quiver/types'
 import type { NoahEsAuthorizationRequest } from '../../entities/NoahEsAuthorizationRequest'
 import type { NoahEsConnection } from '../../entities/NoahEsConnection'
-import { isSupersedableTokenState } from '../../services/noahEs/applyNoahEsTransition'
 import type { NoahEsOrgRow, NoahEsStore } from '../../services/noahEs/noahEsStore'
-import { digestsEqual } from '../../services/noahEs/tokenCrypto'
 
 /**
  * In-memory NOAH ES store for unit tests. Rejects a second live connection for the same org.
@@ -97,25 +95,9 @@ export class MemoryNoahEsStore implements NoahEsStore {
     return row
   }
 
-  async findRequestByTokenHash(hash: Buffer): Promise<NoahEsAuthorizationRequest | null> {
-    return (
-      this.requests.find((row) => row.tokenHash != null && digestsEqual(row.tokenHash, hash)) ??
-      null
-    )
-  }
-
   async findLatestRequest(connectionId: number): Promise<NoahEsAuthorizationRequest | null> {
     const rows = this.requests.filter((row) => row.connectionId === connectionId)
     return rows.sort((a, b) => b.id - a.id)[0] ?? null
-  }
-
-  async listSupersedableRequests(connectionId: number): Promise<NoahEsAuthorizationRequest[]> {
-    return this.requests.filter(
-      (row) =>
-        row.connectionId === connectionId &&
-        isSupersedableTokenState(row.tokenState) &&
-        row.tokenHash != null,
-    )
   }
 
   async saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest> {

@@ -18,10 +18,9 @@ export class NoahEsClientSecretInvalid extends Error {
 }
 
 /**
- * Platform HIMSA client and the approval-token pepper.
- * Names only. Missing or malformed secrets fail the call. No env plaintext fallback.
- * HIMSA scopes a client id to one environment, so the secret names its target
- * and is refused unless that matches the selected target.
+ * Platform HIMSA client. Names only. Missing or malformed secrets fail the call.
+ * No env plaintext fallback. HIMSA scopes a client id to one environment, so the
+ * secret names its target and is refused unless that matches the selected target.
  */
 export async function loadNoahEsClientMaterial(
   secrets: SecretsLoader,
@@ -52,14 +51,4 @@ export async function loadNoahEsClientMaterial(
     throw new NoahEsClientSecretInvalid('HIMSA NOAH ES client secret is missing clientSecret')
   }
   return { clientId: json.clientId, clientSecret: json.clientSecret }
-}
-
-export async function loadNoahEsPepper(secrets: SecretsLoader, envName: string): Promise<string> {
-  const raw = await secrets.getSecretString(
-    SecretsLoader.secretNameNoahEsApprovalTokenPepper(envName),
-  )
-  if (Buffer.byteLength(raw, 'utf8') < 32) {
-    throw new Error('NOAH ES approval token pepper is too short')
-  }
-  return raw
 }

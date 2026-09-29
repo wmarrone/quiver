@@ -1,8 +1,9 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * NOAH ES app-authorization connection and approval-link tables (FEAT-50 Increment-001).
+ * NOAH ES app-authorization connection and request tables (FEAT-50 Increment-001).
  * Separate from `org_ehr_connection`. No enabled feature-grant backfill.
+ * There is no approval-link token. `token_state` is the request state.
  */
 export class NoahEsConnection1745645100106 implements MigrationInterface {
   name = 'NoahEsConnection1745645100106'
@@ -36,24 +37,15 @@ export class NoahEsConnection1745645100106 implements MigrationInterface {
         \`org_id\` int NOT NULL,
         \`source\` varchar(32) NOT NULL,
         \`token_state\` varchar(32) NOT NULL,
-        \`token_hash\` varbinary(32) NULL,
-        \`token_expires_at\` datetime(3) NOT NULL,
-        \`continue_nonce_hash\` varbinary(32) NULL,
-        \`continue_nonce_expires_at\` datetime(3) NULL,
-        \`oidc_state_hash\` varbinary(32) NULL,
-        \`oidc_state_expires_at\` datetime(3) NULL,
-        \`pkce_verifier_ciphertext\` text NULL,
+        \`idempotency_key\` varchar(128) NULL,
         \`app_portal_url\` varchar(2048) NULL,
         \`superseded_at\` datetime(3) NULL,
-        \`opened_at\` datetime(3) NULL,
         \`pending_himsa_at\` datetime(3) NULL,
         \`completed_at\` datetime(3) NULL,
         \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`id\`),
         UNIQUE KEY \`UQ_noah_es_auth_req_slug\` (\`slug\`),
-        KEY \`IX_noah_es_auth_req_token_hash\` (\`token_hash\`),
-        KEY \`IX_noah_es_auth_req_state_hash\` (\`oidc_state_hash\`),
         KEY \`IX_noah_es_auth_req_connection\` (\`connection_id\`),
         CONSTRAINT \`FK_noah_es_auth_req_connection\` FOREIGN KEY (\`connection_id\`) REFERENCES \`noah_es_connection\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
         CONSTRAINT \`FK_noah_es_auth_req_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE

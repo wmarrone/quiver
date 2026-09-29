@@ -18,8 +18,6 @@ const baseConnection: NoahEsConnectionResponse = {
   practiceSlug: 'acme',
   operatorStatus: 'not_started',
   source: null,
-  linkIssuedAt: null,
-  linkExpiresAt: null,
   tenantId: null,
   claimedTenantId: null,
   apiBaseUrl: null,

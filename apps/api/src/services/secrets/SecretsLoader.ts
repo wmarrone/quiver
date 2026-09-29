@@ -37,10 +37,6 @@ export class SecretsLoader {
     return `quiver/${env}/himsa-noah-es-client`
   }
 
-  static secretNameNoahEsApprovalTokenPepper(env: string): string {
-    return `quiver/${env}/noah-es-approval-token-pepper`
-  }
-
   async getSecretString(
     secretId: string,
     options?: { forceRefresh?: boolean; ttlMs?: number },

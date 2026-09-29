@@ -54,15 +54,12 @@ describe('SecretsLoader', () => {
     expect(SecretsLoader.secretNameHimsaNoahEsClient('prod')).toBe(
       'quiver/prod/himsa-noah-es-client',
     )
-    expect(SecretsLoader.secretNameNoahEsApprovalTokenPepper('prod')).toBe(
-      'quiver/prod/noah-es-approval-token-pepper',
-    )
   })
 
   it('has no naming helpers for org-scoped secrets', () => {
     // Org-scoped values live in encrypted columns (ADR-0005). A helper here
     // would be the first step back toward per-org Secrets Manager entries.
-    // Platform HIMSA client and the approval-token pepper are system-wide.
+    // The platform HIMSA client is system-wide.
     const statics = Object.getOwnPropertyNames(SecretsLoader).filter((n) =>
       n.startsWith('secretName'),
     )
@@ -70,7 +67,6 @@ describe('SecretsLoader', () => {
       'secretNameCognitoAppClient',
       'secretNameDbCredentials',
       'secretNameHimsaNoahEsClient',
-      'secretNameNoahEsApprovalTokenPepper',
       'secretNameSessionSecret',
     ])
   })

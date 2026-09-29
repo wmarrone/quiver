@@ -5,7 +5,6 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { NOAH_ES_SOURCES, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { createNoahEsOperatorController } from '../../controllers/noahEsController'
-import { createNoahEsPublicRouter } from '../../routes/noahEsPublic'
 import {
   MAX_PLAINTEXT_BYTES,
   PlaintextTooLargeError,
@@ -52,7 +51,6 @@ import {
   NOAH_ES_SUBMIT_WINDOW_MS,
 } from '../../services/noahEs/noahEsStore'
 import { resolveNoahEsTarget } from '../../services/noahEs/noahEsTargets'
-import { NOAH_ES_TOKEN_DUMMY, tokenMaterial } from '../../services/noahEs/tokenCrypto'
 import { MemoryNoahEsStore } from './memoryNoahEsStore'
 
 const AUD = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -802,21 +800,17 @@ describe('NOAH ES Increment-001', () => {
     expect(res.body.grantSummary.granted).toEqual(['FirstName'])
   })
 
-  it('returns 404 for the old callback and does not call HIMSA from the public router', async () => {
+  it('returns 404 for the old callback and does not mount a public NOAH ES router', async () => {
     const h = harness()
     const app = express()
-    app.use('/noah-es', createNoahEsPublicRouter())
     const callback = await request(app)
       .get('/noah-es/oidc/callback')
       .query({ code: 'c', state: 's' })
-    const approve = await request(app)
-      .post('/noah-es/approve/token/continue')
-      .send({ tenantId: GUID_A })
     expect(callback.status).toBe(404)
-    expect(approve.status).toBe(404)
     expect(h.posts).toHaveLength(0)
-    const source = readFileSync(path.resolve(__dirname, '../../routes/noahEsPublic.ts'), 'utf8')
-    expect(source).not.toContain('appConnection')
+    const source = readFileSync(path.resolve(__dirname, '../../app.ts'), 'utf8')
+    expect(source).not.toContain("'/noah-es'")
+    expect(source).not.toContain('createNoahEsPublicRouter')
     expect(source).not.toContain('NoahEsApiClient')
   })
 
@@ -939,8 +933,6 @@ describe('NOAH ES Increment-001', () => {
     const requestRow = createNoahEsRequestShell({
       connectionId: 1,
       orgId: 2,
-      tokenHash: Buffer.alloc(32, 1),
-      tokenExpiresAt: new Date(Date.now() + 1000),
     })
     applyNoahEsTransition(connection, requestRow, {
       kind: 'grant',
@@ -1055,11 +1047,5 @@ describe('NOAH ES Increment-001', () => {
     expect(approved.grantSummary.granted).toEqual(
       expect.arrayContaining(['LastName', 'controlPatientManagement']),
     )
-  })
-})
-
-describe('token material', () => {
-  it('uses the dummy for a value that is not 32 bytes', () => {
-    expect(tokenMaterial('abc')).toBe(NOAH_ES_TOKEN_DUMMY)
   })
 })

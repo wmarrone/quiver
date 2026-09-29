@@ -18,11 +18,6 @@ import {
   type NoahEsConnectionService,
 } from '../services/noahEs/noahEsConnectionService'
 
-export function sendNoahEsUniformNotFound(res: Response): void {
-  res.setHeader('Referrer-Policy', 'no-referrer')
-  sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
-}
-
 function operatorAudit(req: Request): NoahEsAuditFn {
   return async (event) => {
     const audit = req.audit

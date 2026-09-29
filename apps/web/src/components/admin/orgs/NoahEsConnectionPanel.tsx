@@ -111,18 +111,16 @@ function statusBadgeVariant(
 ): 'success' | 'warning' | 'destructive' | 'secondary' {
   if (status === 'connected_full') return 'success'
   if (status === 'connected_partial' || status === 'pending_approval') return 'warning'
-  if (status === 'denied' || status === 'revoked' || status === 'expired') return 'destructive'
+  if (status === 'denied' || status === 'revoked') return 'destructive'
   return 'secondary'
 }
 
 const STATUS_LABEL: Record<NoahEsOperatorStatus, string> = {
   not_started: 'Not started',
-  link_issued: 'Link issued',
   pending_approval: 'Pending approval',
   connected_full: 'Connected — full',
   connected_partial: 'Connected — partial',
   denied: 'Denied',
-  expired: 'Expired',
   revoked: 'Revoked',
 }
 

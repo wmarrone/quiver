@@ -1,9 +1,8 @@
-import { IsNull, type DataSource, type EntityManager, type FindOptionsWhere } from 'typeorm'
+import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { NoahEsAuthorizationRequest } from '../../entities/NoahEsAuthorizationRequest'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { Org } from '../../entities/Org'
 import { TypeOrmRateLimitStore } from '../rateLimit/TypeOrmRateLimitStore'
-import { isSupersedableTokenState } from './applyNoahEsTransition'
 import type { Options } from 'express-rate-limit'
 
 export const NOAH_ES_SUBMIT_WINDOW_MS = 60 * 60 * 1000
@@ -25,7 +24,6 @@ export interface NoahEsStore {
   findConnectionByOrgId(orgId: number, forUpdate?: boolean): Promise<NoahEsConnection | null>
   findConnectionById(id: number, forUpdate?: boolean): Promise<NoahEsConnection | null>
   saveConnection(row: NoahEsConnection): Promise<NoahEsConnection>
-  findRequestByTokenHash(hash: Buffer): Promise<NoahEsAuthorizationRequest | null>
   findLatestRequest(connectionId: number): Promise<NoahEsAuthorizationRequest | null>
   /**
    * Sets claimed_tenant_id when it is null or already this tenant.
@@ -39,7 +37,6 @@ export interface NoahEsStore {
    * claimed and HIMSA has not accepted a tenant. Does not write status or tenant_id.
    */
   recordUnconnectedFailure(connectionId: number, tenantId: string): Promise<void>
-  listSupersedableRequests(connectionId: number): Promise<NoahEsAuthorizationRequest[]>
   saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest>
   transaction<T>(fn: (store: NoahEsStore) => Promise<T>): Promise<T>
 }
@@ -104,12 +101,6 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
     return this.db.getRepository(NoahEsConnection).save(row)
   }
 
-  async findRequestByTokenHash(hash: Buffer): Promise<NoahEsAuthorizationRequest | null> {
-    return this.db.getRepository(NoahEsAuthorizationRequest).findOne({
-      where: { tokenHash: hash } as FindOptionsWhere<NoahEsAuthorizationRequest>,
-    })
-  }
-
   async claimTenant(connectionId: number, tenantId: string): Promise<boolean> {
     return this.transaction(async (tx) => {
       const row = await tx.findConnectionById(connectionId, true)
@@ -148,13 +139,6 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
       where: { connectionId },
       order: { id: 'DESC' },
     })
-  }
-
-  async listSupersedableRequests(connectionId: number): Promise<NoahEsAuthorizationRequest[]> {
-    const rows = await this.db.getRepository(NoahEsAuthorizationRequest).find({
-      where: { connectionId },
-    })
-    return rows.filter((row) => isSupersedableTokenState(row.tokenState) && row.tokenHash != null)
   }
 
   async saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest> {

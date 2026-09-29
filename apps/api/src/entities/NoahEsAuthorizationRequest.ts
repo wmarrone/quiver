@@ -14,12 +14,11 @@ import { Org } from './Org'
 import { NoahEsConnection } from './NoahEsConnection'
 
 /**
- * One approval link. At most one non-terminal row per connection, enforced in the mint transaction.
- * `tokenState` is written only by `applyNoahEsTransition`.
+ * One App Connection post for a practice. Update request supersedes the previous row.
+ * `tokenState` is the request state. There is no approval-link token.
  * Source `care_signup` is a legal column value; this increment inserts `quiver_operator` only.
  */
 @Entity('noah_es_authorization_request')
-@Index('IX_noah_es_auth_req_token_hash', ['tokenHash'])
 @Index('IX_noah_es_auth_req_connection', ['connectionId'])
 export class NoahEsAuthorizationRequest {
   @PrimaryGeneratedColumn()
@@ -40,19 +39,6 @@ export class NoahEsAuthorizationRequest {
   @Column({ type: 'varchar', length: 32, name: 'token_state' })
   tokenState!: NoahEsTokenState
 
-  /** HMAC-SHA-256(pepper, token). Nulled when the token is dead. */
-  @Column({ type: 'varbinary', length: 32, nullable: true, name: 'token_hash' })
-  tokenHash!: Buffer | null
-
-  @Column({ type: 'datetime', precision: 3, name: 'token_expires_at' })
-  tokenExpiresAt!: Date
-
-  @Column({ type: 'varbinary', length: 32, nullable: true, name: 'continue_nonce_hash' })
-  continueNonceHash!: Buffer | null
-
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'continue_nonce_expires_at' })
-  continueNonceExpiresAt!: Date | null
-
   /** Reused as X-Idempotent-ID. Connection slug, tenant, and a hash of the catalog. At least 30 characters. */
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'idempotency_key' })
   idempotencyKey!: string | null
@@ -63,9 +49,6 @@ export class NoahEsAuthorizationRequest {
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'superseded_at' })
   supersededAt!: Date | null
-
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'opened_at' })
-  openedAt!: Date | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'pending_himsa_at' })
   pendingHimsaAt!: Date | null

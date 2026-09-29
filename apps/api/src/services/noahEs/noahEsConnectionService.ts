@@ -17,7 +17,6 @@ import {
   createNoahEsConnectionShell,
   createNoahEsRequestShell,
   emptyNoahEsOperatorStatus,
-  NOAH_ES_TOKEN_TTL_MS,
 } from './applyNoahEsTransition'
 import {
   buildNoahEsAppConnectionRequestBody,
@@ -219,6 +218,8 @@ export class NoahEsConnectionService {
   /**
    * Operator submit. The caller is already a platform operator with PHI access.
    * One AppConnection post per claimed tenant. A posted connection is not connected.
+   * Approval happens in the Noah portal, not here. Quiver cannot tell from HIMSA's
+   * response whether the tenant belongs to this practice (ADR-0014).
    */
   async start(
     orgSlug: string,
@@ -545,8 +546,6 @@ export class NoahEsConnectionService {
     const request = createNoahEsRequestShell({
       connectionId: connection.id,
       orgId: connection.orgId,
-      tokenHash: null,
-      tokenExpiresAt: new Date(now.getTime() + NOAH_ES_TOKEN_TTL_MS),
     })
     request.idempotencyKey = idempotencyKey
     request.appPortalUrl = portal.toString()
@@ -722,8 +721,6 @@ export class NoahEsConnectionService {
     const request = createNoahEsRequestShell({
       connectionId: connection.id,
       orgId: connection.orgId,
-      tokenHash: null,
-      tokenExpiresAt: new Date(this.now().getTime() + NOAH_ES_TOKEN_TTL_MS),
     })
     return this.deps.store.saveRequest(request)
   }
@@ -869,8 +866,6 @@ function emptyDto(practiceSlug: string): NoahEsConnectionResponse {
     practiceSlug,
     operatorStatus: emptyNoahEsOperatorStatus(),
     source: null,
-    linkIssuedAt: null,
-    linkExpiresAt: null,
     tenantId: null,
     claimedTenantId: null,
     apiBaseUrl: null,
@@ -897,8 +892,6 @@ function toDto(
   },
   request: {
     source: NoahEsSource
-    createdAt: Date
-    tokenExpiresAt: Date
     tokenState: NoahEsTokenState
   } | null,
   grantSummary: NoahEsGrantSummary,
@@ -908,8 +901,6 @@ function toDto(
     practiceSlug,
     operatorStatus: connection.operatorStatus,
     source: request?.source ?? null,
-    linkIssuedAt: request?.createdAt.toISOString() ?? null,
-    linkExpiresAt: request?.tokenExpiresAt.toISOString() ?? null,
     tenantId: connection.tenantId,
     claimedTenantId: connection.claimedTenantId,
     apiBaseUrl: connection.apiBaseUrl,

@@ -3,25 +3,25 @@ import { z } from 'zod'
 /** Operator-facing connection status. Written only by `applyNoahEsTransition`. */
 export const NOAH_ES_OPERATOR_STATUSES = [
   'not_started',
-  'link_issued',
   'pending_approval',
   'connected_full',
   'connected_partial',
   'denied',
-  'expired',
   'revoked',
 ] as const
 export type NoahEsOperatorStatus = (typeof NOAH_ES_OPERATOR_STATUSES)[number]
 
-/** Authorization-request token state. Written only by `applyNoahEsTransition`. */
+/**
+ * Authorization-request state. Written only by `applyNoahEsTransition`,
+ * except `issued`, which is the row before HIMSA has accepted the post.
+ * There is no approval-link token.
+ */
 export const NOAH_ES_TOKEN_STATES = [
   'issued',
-  'opened',
   'pending_himsa',
   'connected_full',
   'connected_partial',
   'denied',
-  'expired',
   'revoked',
   'superseded',
 ] as const
@@ -66,8 +66,6 @@ export type NoahEsConnectionResponse = {
   practiceSlug: string
   operatorStatus: NoahEsOperatorStatus
   source: NoahEsSource | null
-  linkIssuedAt: string | null
-  linkExpiresAt: string | null
   tenantId: string | null
   /**
    * In-flight claim when HIMSA has not accepted a tenant yet.
