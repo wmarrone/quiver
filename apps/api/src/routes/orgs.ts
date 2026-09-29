@@ -79,7 +79,7 @@ export function createOrgsRouter(
     const noah = createProductionNoahEsService(d as MountAuthDomainRoutesDeps)
     const noahC = createNoahEsOperatorController(noah)
     r.get('/:slug/noah-es-connection', operator, phi, noahC.get)
-    r.post('/:slug/noah-es-connection/approval-links', operator, noahC.mint)
+    r.post('/:slug/noah-es-connection/app-connection', operator, phi, noahC.start)
     r.post('/:slug/noah-es-connection/grant-refresh', operator, phi, noahC.refresh)
   }
   r.get('/network', operator, netC.getWholeNetwork)

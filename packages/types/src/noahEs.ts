@@ -54,29 +54,26 @@ export type NoahEsConnectionResponse = {
   linkIssuedAt: string | null
   linkExpiresAt: string | null
   tenantId: string | null
+  /**
+   * In-flight claim when HIMSA has not accepted a tenant yet.
+   * The page shows this so the operator can submit the same ID again.
+   */
+  claimedTenantId: string | null
   apiBaseUrl: string | null
   appConnectionId: string | null
+  /** Allowlisted Noah portal URL after a successful post. Null until then. */
+  portalUrl: string | null
   grantSummary: NoahEsGrantSummary
   /** Set when the system token was rejected. Cleared once approval is pending. Not an operator status. */
   lastFailure: NoahEsLastFailure | null
 }
 
-/** Returned once from mint. Later GETs do not include `url`. */
-export type NoahEsMintResponse = {
-  url: string
-  expiresAt: string
-}
-
-/** Minimized public landing. No tenant, grant, client id, or operator identity. */
-export type NoahEsPublicLandingResponse = {
-  practiceName: string
-  continueNonce: string
-  alreadyInProgress: boolean
-}
-
-/** Continue body. Extra fields such as portalUrl or tenantId are ignored. */
-export const noahEsContinueBodySchema = z
+/**
+ * Operator submit body. Format is enforced in the service.
+ * Extra fields such as portalUrl are ignored.
+ */
+export const noahEsStartBodySchema = z
   .object({
-    nonce: z.string().min(1).max(128),
+    tenantId: z.string().max(200),
   })
   .strip()

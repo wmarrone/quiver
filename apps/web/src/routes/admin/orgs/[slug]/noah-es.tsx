@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '@quiver/api-client'
 import { formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { noahEsConnectionQueryKey, useNoahEsConnection } from '@/hooks/useNoahEsConnection'
@@ -40,11 +40,9 @@ function NoahEsConnectionRouteBody({ orgSlug }: { orgSlug: string }) {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const query = useNoahEsConnection(orgSlug)
-  const [mintedUrl, setMintedUrl] = useState<string | null>(null)
-  const mint = useMutation({
-    mutationFn: () => client.noahEs.mintApprovalLink(orgSlug),
-    onSuccess: async (data) => {
-      setMintedUrl(data.url)
+  const start = useMutation({
+    mutationFn: (tenantId: string) => client.noahEs.startConnection(orgSlug, tenantId),
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: noahEsConnectionQueryKey(orgSlug) })
     },
   })
@@ -59,21 +57,38 @@ function NoahEsConnectionRouteBody({ orgSlug }: { orgSlug: string }) {
       loading={query.isLoading}
       error={query.isError}
       connection={query.data}
-      mintedUrl={mintedUrl}
-      mintError={mint.isError ? 'The approval link could not be minted.' : null}
+      startError={start.isError ? startErrorMessage(start.error) : null}
       refreshError={
         refresh.isError
           ? 'Grant status could not be refreshed. The saved status is unchanged.'
           : null
       }
-      minting={mint.isPending}
+      starting={start.isPending}
       refreshing={refresh.isPending}
-      onMint={() => {
-        mint.mutate()
+      onStart={(tenantId) => {
+        start.mutate(tenantId)
       }}
       onRefresh={() => {
         refresh.mutate()
       }}
     />
   )
+}
+
+function startErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 400) {
+      return 'Enter the tenant ID from Noah ES. It looks like a GUID.'
+    }
+    if (error.status === 409) {
+      return 'Use the tenant ID shown on this page.'
+    }
+    if (error.status === 429) {
+      return 'Too many connection attempts. Try again later.'
+    }
+    if (error.detail != null && error.detail.length > 0) {
+      return error.detail
+    }
+  }
+  return "We couldn't start the connection. Check the tenant ID and try again."
 }

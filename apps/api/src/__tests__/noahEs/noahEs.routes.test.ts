@@ -154,5 +154,56 @@ describe('NOAH ES operator routes', () => {
     ).get('/api/orgs/acme/noah-es-connection')
     expect(ok.status).toBe(200)
     expect(ok.body.operatorStatus).toBe('not_started')
+    const postDenied = await request(
+      appFor(
+        ds,
+        testPrincipal({
+          userId: 2,
+          orgId: 2,
+          isAdmin: false,
+          orgType: AUD,
+          homeIsAdmin: false,
+          homeOrgType: AUD,
+        }),
+      ),
+    )
+      .post('/api/orgs/acme/noah-es-connection/app-connection')
+      .send({ tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })
+    expect(postDenied.status).toBe(403)
+    const postNoPhi = await request(
+      appFor(
+        ds,
+        testPrincipal({
+          userId: 1,
+          orgId: 9,
+          isAdmin: true,
+          orgType: PLATFORM_ORG_TYPE_CODE,
+          homeIsAdmin: true,
+          homeOrgType: PLATFORM_ORG_TYPE_CODE,
+          canAccessPhi: false,
+        }),
+      ),
+    )
+      .post('/api/orgs/acme/noah-es-connection/app-connection')
+      .send({ tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })
+    expect(postNoPhi.status).toBe(403)
+    expect(JSON.stringify(postNoPhi.body)).not.toMatch(/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/)
+    const postNetwork = await request(
+      appFor(
+        network,
+        testPrincipal({
+          userId: 1,
+          orgId: 9,
+          isAdmin: true,
+          orgType: PLATFORM_ORG_TYPE_CODE,
+          homeIsAdmin: true,
+          homeOrgType: PLATFORM_ORG_TYPE_CODE,
+          canAccessPhi: true,
+        }),
+      ),
+    )
+      .post('/api/orgs/acme/noah-es-connection/app-connection')
+      .send({ tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })
+    expect(postNetwork.status).toBe(422)
   })
 })

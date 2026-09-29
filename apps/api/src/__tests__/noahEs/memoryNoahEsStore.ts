@@ -42,6 +42,42 @@ export class MemoryNoahEsStore implements NoahEsStore {
     return this.connections.find((row) => row.id === id && row.deactivatedAt == null) ?? null
   }
 
+  claimTenant(connectionId: number, tenantId: string): Promise<boolean> {
+    const row = this.connections.find(
+      (item) => item.id === connectionId && item.deactivatedAt == null,
+    )
+    if (row == null) {
+      return Promise.resolve(false)
+    }
+    if (row.claimedTenantId != null && row.claimedTenantId !== tenantId) {
+      return Promise.resolve(false)
+    }
+    row.claimedTenantId = tenantId
+    return Promise.resolve(true)
+  }
+
+  clearClaim(connectionId: number, tenantId: string): Promise<void> {
+    const row = this.connections.find(
+      (item) => item.id === connectionId && item.deactivatedAt == null,
+    )
+    if (row != null && row.claimedTenantId === tenantId) {
+      row.claimedTenantId = null
+    }
+    return Promise.resolve()
+  }
+
+  recordUnconnectedFailure(connectionId: number, tenantId: string): Promise<void> {
+    const row = this.connections.find(
+      (item) => item.id === connectionId && item.deactivatedAt == null,
+    )
+    if (row == null || row.tenantId != null || row.claimedTenantId !== tenantId) {
+      return Promise.resolve()
+    }
+    row.lastFailureCode = 'client_credentials_rejected'
+    row.claimedTenantId = null
+    return Promise.resolve()
+  }
+
   async saveConnection(row: NoahEsConnection): Promise<NoahEsConnection> {
     if (row.id == null) {
       const duplicate = this.connections.some(
@@ -65,14 +101,6 @@ export class MemoryNoahEsStore implements NoahEsStore {
     return (
       this.requests.find((row) => row.tokenHash != null && digestsEqual(row.tokenHash, hash)) ??
       null
-    )
-  }
-
-  async findRequestByOidcStateHash(hash: Buffer): Promise<NoahEsAuthorizationRequest | null> {
-    return (
-      this.requests.find(
-        (row) => row.oidcStateHash != null && digestsEqual(row.oidcStateHash, hash),
-      ) ?? null
     )
   }
 

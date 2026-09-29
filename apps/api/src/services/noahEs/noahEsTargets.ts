@@ -2,36 +2,29 @@
  * HIMSA hosts for the two targets Quiver calls. Selected by HIMSA_NOAH_ES_TARGET
  * in config/env.ts. This module does not read the environment.
  *
- * Issuers keep the trailing slash. jose compares `iss` exactly.
  * The US portal is published: portal.us.noah-es.com.
  * The US API host was reached on the same infrastructure as idp-us and is still
  * pending HIMSA's written confirmation.
+ * IdP hosts are not a browser redirect allowlist. tokenUrl is server-side only.
  */
 
 export type NoahEsTargetBundle = {
-  issuer: string
-  jwksUrl: string
-  authorizeUrl: string
   tokenUrl: string
-  idpHosts: readonly string[]
+  tokenHosts: readonly string[]
+  apiBaseUrl: string
   apiHosts: readonly string[]
   portalHosts: readonly string[]
 }
 
 const DISABLED: NoahEsTargetBundle = {
-  issuer: '',
-  jwksUrl: '',
-  authorizeUrl: '',
   tokenUrl: '',
-  idpHosts: [],
+  tokenHosts: [],
+  apiBaseUrl: '',
   apiHosts: [],
   portalHosts: [],
 }
 
 type NoahEsTargetRow = {
-  issuer: string
-  jwksUrl: string
-  authorizeUrl: string
   tokenUrl: string
   apiHosts: readonly string[]
   portalHosts: readonly string[]
@@ -39,17 +32,11 @@ type NoahEsTargetRow = {
 
 const ROWS: Record<'qa' | 'us', NoahEsTargetRow> = {
   qa: {
-    issuer: 'https://idp-qa-eu.himsa-sso.com/',
-    jwksUrl: 'https://idp-qa-eu.himsa-sso.com/.well-known/jwks',
-    authorizeUrl: 'https://idp-qa-eu.himsa-sso.com/connect/authorize',
     tokenUrl: 'https://idp-qa-eu.himsa-sso.com/connect/token',
     apiHosts: ['api.qa.eu.noah-es.com'],
     portalHosts: ['portal.qa.eu.noah-es.com'],
   },
   us: {
-    issuer: 'https://idp-us.himsa-sso.com/',
-    jwksUrl: 'https://idp-us.himsa-sso.com/.well-known/jwks',
-    authorizeUrl: 'https://idp-us.himsa-sso.com/connect/authorize',
     tokenUrl: 'https://idp-us.himsa-sso.com/connect/token',
     apiHosts: ['api.us.noah-es.com'],
     portalHosts: ['portal.us.noah-es.com'],
@@ -76,23 +63,20 @@ export function resolveNoahEsTarget(name: string): NoahEsTargetBundle {
     return DISABLED
   }
   const row = ROWS[key]
-  const idpHosts = [row.issuer, row.jwksUrl, row.authorizeUrl, row.tokenUrl].flatMap((raw) => {
-    const host = httpsHost(raw)
-    return host == null ? [] : [host]
-  })
+  const tokenHost = httpsHost(row.tokenUrl)
+  const apiHost = row.apiHosts[0]
   if (
-    idpHosts.length !== 4 ||
+    tokenHost == null ||
+    apiHost == null ||
     row.apiHosts.length === 0 ||
     row.portalHosts.length === 0
   ) {
     return DISABLED
   }
   return {
-    issuer: row.issuer,
-    jwksUrl: row.jwksUrl,
-    authorizeUrl: row.authorizeUrl,
     tokenUrl: row.tokenUrl,
-    idpHosts: [...new Set(idpHosts)],
+    tokenHosts: [tokenHost],
+    apiBaseUrl: `https://${apiHost}`,
     apiHosts: row.apiHosts,
     portalHosts: row.portalHosts,
   }

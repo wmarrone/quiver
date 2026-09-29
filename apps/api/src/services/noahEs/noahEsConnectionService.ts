@@ -1,43 +1,43 @@
-import { createHash, randomUUID } from 'node:crypto'
-import type {
-  NoahEsConnectionResponse,
-  NoahEsGrantSummary,
-  NoahEsMintResponse,
-  NoahEsPublicLandingResponse,
-  NoahEsSource,
-} from '@quiver/types'
+import type { NoahEsConnectionResponse, NoahEsGrantSummary, NoahEsSource } from '@quiver/types'
 import { isPracticeOrgTypeCode } from '@quiver/types'
+import type { NoahEsAuthorizationRequest } from '../../entities/NoahEsAuthorizationRequest'
+import type { NoahEsConnection } from '../../entities/NoahEsConnection'
 import type { FieldPurpose } from '../crypto/EncryptedFieldService'
 import { PlaintextTooLargeError } from '../crypto/EncryptedFieldService'
-import { allowlistedHttpsUrl } from './allowlist'
+import { allowlistedHttpsUrl, allowlistedPortalUrl } from './allowlist'
 import {
   applyNoahEsTransition,
   createNoahEsConnectionShell,
   createNoahEsRequestShell,
   emptyNoahEsOperatorStatus,
-  mintBlocked,
-  NOAH_ES_NONCE_TTL_MS,
   NOAH_ES_TOKEN_TTL_MS,
 } from './applyNoahEsTransition'
 import { buildNoahEsAppConnectionRequestBody } from './buildNoahEsAppConnectionRequestBody'
 import { collectGrantItems, grantItemsHadGranted, type NoahEsGrantItem } from './grantSnapshot'
-import { lookupApprovalToken } from './lookupApprovalToken'
 import { NoahEsClientCredentialsRejected, NoahEsUpstreamError } from './NoahEsApiClient'
 import type { NoahEsApiClientPort } from './NoahEsApiClient'
-import type { NoahEsOidcClientPort } from './NoahEsOidcClient'
 import {
-  NOAH_ES_MINT_MAX as MINT_MAX,
-  NOAH_ES_MINT_WINDOW_MS as MINT_WINDOW,
+  NOAH_ES_APP_CONNECTION_MAX,
+  NOAH_ES_APP_CONNECTION_WINDOW_MS,
+  NOAH_ES_SUBMIT_MAX,
+  NOAH_ES_SUBMIT_WINDOW_MS,
   type NoahEsStore,
 } from './noahEsStore'
-import { digestsEqual, hmacSha256, mintUrlSafeToken, tokenMaterial } from './tokenCrypto'
 
-export class NoahEsConflictError extends Error {
-  readonly code = 'NOAH_ES_CONFLICT'
-  constructor() {
-    super('NOAH ES approval link cannot be minted in this status')
-    this.name = 'NoahEsConflictError'
+const TENANT_ID_PATTERN = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/
+
+/** Trim, require a canonical GUID, store lowercase. Anything else is rejected before HIMSA. */
+export function normalizeNoahEsTenantId(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!TENANT_ID_PATTERN.test(trimmed)) {
+    return null
   }
+  return trimmed.toLowerCase()
+}
+
+/** Stable X-Idempotent-ID. HIMSA requires at least 30 characters. */
+export function noahEsIdempotencyKey(connectionSlug: string, tenantId: string): string {
+  return `noah-es-${connectionSlug}-${tenantId}`
 }
 
 export class NoahEsNotPracticeError extends Error {
@@ -56,11 +56,52 @@ export class NoahEsOrgNotFoundError extends Error {
   }
 }
 
-export class NoahEsMintRateLimitedError extends Error {
-  readonly code = 'NOAH_ES_MINT_RATE_LIMIT'
+export class NoahEsInvalidTenantError extends Error {
+  readonly code = 'NOAH_ES_INVALID_TENANT'
   constructor() {
-    super('Too many NOAH ES approval links')
-    this.name = 'NoahEsMintRateLimitedError'
+    super('Tenant ID is not a GUID')
+    this.name = 'NoahEsInvalidTenantError'
+  }
+}
+
+export class NoahEsTenantConflictError extends Error {
+  readonly code = 'NOAH_ES_TENANT_CONFLICT'
+  constructor(readonly connection: NoahEsConnectionResponse) {
+    super('This practice is already bound to a tenant')
+    this.name = 'NoahEsTenantConflictError'
+  }
+}
+
+export class NoahEsSubmitRateLimitedError extends Error {
+  readonly code = 'NOAH_ES_SUBMIT_RATE_LIMIT'
+  constructor() {
+    super('Too many NOAH ES connection attempts')
+    this.name = 'NoahEsSubmitRateLimitedError'
+  }
+}
+
+export class NoahEsHimsaRejectedError extends Error {
+  readonly code = 'NOAH_ES_HIMSA_REJECTED'
+  constructor() {
+    super("We couldn't start the connection. Check the tenant ID and try again.")
+    this.name = 'NoahEsHimsaRejectedError'
+  }
+}
+
+export class NoahEsSystemTokenRejectedError extends Error {
+  readonly code = 'NOAH_ES_SYSTEM_TOKEN_REJECTED'
+  constructor() {
+    super('HIMSA rejected the app credentials')
+    this.name = 'NoahEsSystemTokenRejectedError'
+  }
+}
+
+/** The post did not finish. The claim stays so the same tenant ID can be submitted again. */
+export class NoahEsSubmitIncompleteError extends Error {
+  readonly code = 'NOAH_ES_SUBMIT_INCOMPLETE'
+  constructor(readonly tenantId: string) {
+    super('NOAH ES did not finish the request')
+    this.name = 'NoahEsSubmitIncompleteError'
   }
 }
 
@@ -77,24 +118,22 @@ export type NoahEsAuditEvent = {
   actorOrgId: number
   requestSlug: string
   outcome: string
+  /** Normalized tenant ID. Omitted when the submitted value was not a valid GUID. */
+  tenantId?: string
 }
 
 export type NoahEsAuditFn = (event: NoahEsAuditEvent) => Promise<void>
 
 export type NoahEsRuntimeConfig = {
-  idpHosts: readonly string[]
+  apiBaseUrl: string
   apiHosts: readonly string[]
   portalHosts: readonly string[]
-  redirectUri: string
-  spaBaseUrl: string
 }
 
 export type NoahEsServiceDeps = {
   store: NoahEsStore
   cipher: NoahEsFieldCipher
-  oidc: NoahEsOidcClientPort
   api: NoahEsApiClientPort
-  pepper: () => Promise<string>
   config: NoahEsRuntimeConfig
   now?: () => Date
 }
@@ -125,7 +164,7 @@ export class NoahEsConnectionService {
     }
     const request = await this.deps.store.findLatestRequest(connection.id)
     const summary = await this.summaryFor(connection)
-    const dto = toDto(org.slug, connection, request, summary)
+    const dto = toDto(org.slug, connection, request, summary, this.portalFor(request))
     await audit({
       action: 'noah_es.connection.view',
       resourceType: 'noah_es_connection',
@@ -138,64 +177,182 @@ export class NoahEsConnectionService {
     return dto
   }
 
-  async mint(
+  /**
+   * Operator submit. The caller is already a platform operator with PHI access.
+   * One AppConnection post per claimed tenant. A posted connection is not connected.
+   */
+  async start(
     orgSlug: string,
     actorUserId: number,
+    rawTenantId: string,
     audit: NoahEsAuditFn = noopAudit,
-  ): Promise<NoahEsMintResponse> {
+  ): Promise<NoahEsConnectionResponse> {
     const org = await this.requirePractice(orgSlug)
-    const allowed = await this.deps.store.consumeRate(
-      `noah-es-mint:${actorUserId}:${org.id}`,
-      MINT_MAX,
-      MINT_WINDOW,
-    )
-    if (!allowed) {
-      throw new NoahEsMintRateLimitedError()
-    }
-    const pepper = await this.deps.pepper()
-    const now = this.now()
-    const minted = mintUrlSafeToken()
-    const expiresAt = new Date(now.getTime() + NOAH_ES_TOKEN_TTL_MS)
-    const tokenHash = hmacSha256(pepper, minted.bytes)
-    const saved = await this.deps.store.transaction(async (tx) => {
-      let connection = await tx.findConnectionByOrgId(org.id, true)
-      if (connection == null) {
-        connection = createNoahEsConnectionShell(org.id)
-        connection = await tx.saveConnection(connection)
-      }
-      if (mintBlocked(connection.operatorStatus)) {
-        throw new NoahEsConflictError()
-      }
-      const live = await tx.listSupersedableRequests(connection.id)
-      for (const previous of live) {
-        applyNoahEsTransition(connection, previous, { kind: 'supersede', now })
-        await tx.saveRequest(previous)
-      }
-      const request = createNoahEsRequestShell({
-        connectionId: connection.id,
+    const tenantId = normalizeNoahEsTenantId(rawTenantId)
+    if (tenantId == null) {
+      await this.auditSubmit(audit, {
         orgId: org.id,
-        tokenHash,
-        tokenExpiresAt: expiresAt,
+        actorUserId,
+        resourceId: org.id,
+        requestSlug: org.slug,
+        outcome: 'invalid_format',
       })
-      applyNoahEsTransition(connection, request, { kind: 'mint' })
-      const storedRequest = await tx.saveRequest(request)
-      await tx.saveConnection(connection)
-      return storedRequest
-    })
-    await audit({
-      action: 'noah_es.link.mint',
-      resourceType: 'noah_es_authorization_request',
-      resourceId: saved.id,
-      actorUserId,
-      actorOrgId: org.id,
-      requestSlug: saved.slug,
-      outcome: 'minted',
-    })
-    const base = this.deps.config.spaBaseUrl.replace(/\/$/, '')
-    return {
-      url: `${base}/noah-es/approve/${minted.raw}`,
-      expiresAt: expiresAt.toISOString(),
+      throw new NoahEsInvalidTenantError()
     }
+    const submitAllowed = await this.deps.store.consumeRate(
+      `noah-es-submit:${actorUserId}:${org.id}`,
+      NOAH_ES_SUBMIT_MAX,
+      NOAH_ES_SUBMIT_WINDOW_MS,
+    )
+    if (!submitAllowed) {
+      await this.auditSubmit(audit, {
+        orgId: org.id,
+        actorUserId,
+        resourceId: org.id,
+        requestSlug: org.slug,
+        outcome: 'rate_limited',
+        tenantId,
+      })
+      throw new NoahEsSubmitRateLimitedError()
+    }
+    const connection = await this.ensureConnection(org.id)
+    const claimed = await this.deps.store.claimTenant(connection.id, tenantId)
+    if (!claimed) {
+      const fresh = (await this.deps.store.findConnectionById(connection.id)) ?? connection
+      const request = await this.deps.store.findLatestRequest(fresh.id)
+      const dto = await this.dtoFor(org.slug, fresh, request)
+      await this.auditSubmit(audit, {
+        orgId: org.id,
+        actorUserId,
+        resourceId: fresh.id,
+        requestSlug: request?.slug ?? fresh.slug,
+        outcome: 'refused_other_tenant',
+        tenantId,
+      })
+      throw new NoahEsTenantConflictError(dto)
+    }
+    connection.claimedTenantId = tenantId
+    const request = await this.ensureRequest(connection)
+    const storedPortal = this.portalFor(request)
+    if (connection.tenantId === tenantId && storedPortal != null) {
+      await this.auditSubmit(audit, {
+        orgId: org.id,
+        actorUserId,
+        resourceId: connection.id,
+        requestSlug: request.slug,
+        outcome: 'reused',
+        tenantId,
+      })
+      return this.dtoFor(org.slug, connection, request)
+    }
+    if (this.deps.config.apiBaseUrl.length === 0) {
+      await this.releaseClaim(connection, tenantId)
+      await this.auditSubmit(audit, {
+        orgId: org.id,
+        actorUserId,
+        resourceId: connection.id,
+        requestSlug: request.slug,
+        outcome: 'upstream_failed',
+        tenantId,
+      })
+      throw new NoahEsSubmitIncompleteError(tenantId)
+    }
+    const idempotencyKey = await this.ensureIdempotencyKey(request, connection.slug, tenantId)
+    const postAllowed = await this.deps.store.consumeRate(
+      'noah-es-app-connection',
+      NOAH_ES_APP_CONNECTION_MAX,
+      NOAH_ES_APP_CONNECTION_WINDOW_MS,
+    )
+    if (!postAllowed) {
+      console.error('[noah-es] app-connection ceiling')
+      await this.releaseClaim(connection, tenantId)
+      await this.auditSubmit(audit, {
+        orgId: org.id,
+        actorUserId,
+        resourceId: connection.id,
+        requestSlug: request.slug,
+        outcome: 'rate_limited',
+        tenantId,
+      })
+      throw new NoahEsSubmitRateLimitedError()
+    }
+    const body = buildNoahEsAppConnectionRequestBody()
+    let posted: { appConnectionId: string; appPortalUrl: string }
+    try {
+      posted = await this.deps.api.appConnectionRequest({
+        apiBaseUrl: this.deps.config.apiBaseUrl,
+        tenantId,
+        body,
+        idempotencyKey,
+      })
+    } catch (err) {
+      if (err instanceof NoahEsClientCredentialsRejected) {
+        await this.deps.store.recordUnconnectedFailure(connection.id, tenantId)
+        await this.auditSubmit(audit, {
+          orgId: org.id,
+          actorUserId,
+          resourceId: connection.id,
+          requestSlug: request.slug,
+          outcome: 'system_token_rejected',
+          tenantId,
+        })
+        throw new NoahEsSystemTokenRejectedError()
+      }
+      if (err instanceof NoahEsUpstreamError && (err.status === 400 || err.status === 404)) {
+        await this.releaseClaim(connection, tenantId)
+        await this.auditSubmit(audit, {
+          orgId: org.id,
+          actorUserId,
+          resourceId: connection.id,
+          requestSlug: request.slug,
+          outcome: 'himsa_rejected',
+          tenantId,
+        })
+        throw new NoahEsHimsaRejectedError()
+      }
+      if (err instanceof NoahEsUpstreamError) {
+        await this.auditSubmit(audit, {
+          orgId: org.id,
+          actorUserId,
+          resourceId: connection.id,
+          requestSlug: request.slug,
+          outcome: 'upstream_failed',
+          tenantId,
+        })
+        throw new NoahEsSubmitIncompleteError(tenantId)
+      }
+      throw err
+    }
+    const portal = allowlistedPortalUrl(posted.appPortalUrl, this.deps.config.portalHosts)
+    if (portal == null) {
+      await this.releaseClaim(connection, tenantId)
+      await this.auditSubmit(audit, {
+        orgId: org.id,
+        actorUserId,
+        resourceId: connection.id,
+        requestSlug: request.slug,
+        outcome: 'himsa_rejected',
+        tenantId,
+      })
+      throw new NoahEsHimsaRejectedError()
+    }
+    connection.tenantId = tenantId
+    connection.apiBaseUrl = this.deps.config.apiBaseUrl
+    connection.appConnectionId = posted.appConnectionId
+    connection.lastFailureCode = null
+    request.appPortalUrl = portal.toString()
+    applyNoahEsTransition(connection, request, { kind: 'pending_himsa', now: this.now() })
+    await this.deps.store.saveConnection(connection)
+    await this.deps.store.saveRequest(request)
+    await this.auditSubmit(audit, {
+      orgId: org.id,
+      actorUserId,
+      resourceId: connection.id,
+      requestSlug: request.slug,
+      outcome: 'posted',
+      tenantId,
+    })
+    return this.dtoFor(org.slug, connection, request)
   }
 
   async refresh(
@@ -265,239 +422,100 @@ export class NoahEsConnectionService {
       requestSlug: latest?.slug ?? connection.slug,
       outcome: connection.operatorStatus,
     })
-    return toDto(org.slug, connection, latest, summary)
+    return toDto(org.slug, connection, latest, summary, this.portalFor(latest))
   }
 
-  async landing(
-    rawToken: string,
-    ip: string,
-  ): Promise<{ ok: true; body: NoahEsPublicLandingResponse } | { ok: false }> {
-    const pepper = await this.deps.pepper()
-    const found = await lookupApprovalToken(
-      { pepper, store: this.deps.store, now: this.now(), ip },
-      rawToken,
-    )
-    if (!found.ok) {
-      return { ok: false }
+  private async ensureConnection(orgId: number): Promise<NoahEsConnection> {
+    const existing = await this.deps.store.findConnectionByOrgId(orgId)
+    if (existing != null) {
+      return existing
     }
-    const nonce = mintUrlSafeToken()
-    found.request.continueNonceHash = hmacSha256(pepper, nonce.bytes)
-    found.request.continueNonceExpiresAt = new Date(this.now().getTime() + NOAH_ES_NONCE_TTL_MS)
-    await this.deps.store.saveRequest(found.request)
-    return {
-      ok: true,
-      body: {
-        practiceName: found.practice.name,
-        continueNonce: nonce.raw,
-        alreadyInProgress: found.request.tokenState === 'pending_himsa',
-      },
-    }
-  }
-
-  async continueApproval(
-    rawToken: string,
-    nonce: string | undefined,
-    ip: string,
-    audit: NoahEsAuditFn = noopAudit,
-  ): Promise<{ ok: true; redirectUrl: string } | { ok: false }> {
-    const pepper = await this.deps.pepper()
-    const found = await lookupApprovalToken(
-      { pepper, store: this.deps.store, now: this.now(), ip, nonce: nonce ?? '' },
-      rawToken,
-    )
-    if (!found.ok) {
-      return { ok: false }
-    }
-    if (found.request.idempotencyKey == null) {
-      found.request.idempotencyKey = randomUUID()
-    }
-    found.request.continueNonceHash = null
-    found.request.continueNonceExpiresAt = null
-    const now = this.now()
-    if (
-      found.request.tokenState === 'pending_himsa' &&
-      found.connection.appConnectionId != null &&
-      found.request.appPortalUrl != null
-    ) {
-      const portal = allowlistedHttpsUrl(found.request.appPortalUrl, this.deps.config.portalHosts)
-      await this.deps.store.saveRequest(found.request)
-      if (portal == null) {
-        return { ok: false }
-      }
-      return { ok: true, redirectUrl: portal.toString() }
-    }
-    applyNoahEsTransition(found.connection, found.request, { kind: 'opened', now })
-    const state = mintUrlSafeToken()
-    const oidcNonce = mintUrlSafeToken()
-    found.request.oidcNonceHash = hmacSha256(pepper, oidcNonce.bytes)
-    const verifier = mintUrlSafeToken().raw
-    const challenge = createHash('sha256').update(verifier).digest('base64url')
-    found.request.oidcStateHash = hmacSha256(pepper, state.bytes)
-    found.request.oidcStateExpiresAt = new Date(now.getTime() + NOAH_ES_NONCE_TTL_MS)
-    if (!found.request.slug) {
-      await this.deps.store.saveRequest(found.request)
-    }
-    found.request.pkceVerifierCiphertext = await this.deps.cipher.encrypt(
-      verifier,
-      'noah_es_authorization_request.pkce_verifier',
-      found.request.slug,
-    )
-    await this.deps.store.saveRequest(found.request)
-    await this.deps.store.saveConnection(found.connection)
-    let authorizeUrl: string
     try {
-      authorizeUrl = await this.deps.oidc.buildAuthorizeUrl({
-        state: state.raw,
-        nonce: oidcNonce.raw,
-        codeChallenge: challenge,
-        redirectUri: this.deps.config.redirectUri,
-      })
+      return await this.deps.store.saveConnection(createNoahEsConnectionShell(orgId))
     } catch {
-      return { ok: false }
+      const again = await this.deps.store.findConnectionByOrgId(orgId)
+      if (again != null) {
+        return again
+      }
+      throw new NoahEsUpstreamError()
     }
-    const allowed = allowlistedHttpsUrl(authorizeUrl, this.deps.config.idpHosts)
-    if (allowed == null) {
-      return { ok: false }
+  }
+
+  private async ensureRequest(connection: NoahEsConnection): Promise<NoahEsAuthorizationRequest> {
+    const latest = await this.deps.store.findLatestRequest(connection.id)
+    if (
+      latest != null &&
+      (latest.tokenState === 'issued' || latest.tokenState === 'pending_himsa')
+    ) {
+      return latest
     }
-    await audit({
-      action: 'noah_es.link.open',
-      resourceType: 'noah_es_authorization_request',
-      resourceId: found.request.id,
-      actorUserId: null,
-      actorOrgId: found.practice.id,
-      requestSlug: found.request.slug,
-      outcome: 'opened',
+    const request = createNoahEsRequestShell({
+      connectionId: connection.id,
+      orgId: connection.orgId,
+      tokenHash: null,
+      tokenExpiresAt: new Date(this.now().getTime() + NOAH_ES_TOKEN_TTL_MS),
     })
-    return { ok: true, redirectUrl: allowed.toString() }
+    return this.deps.store.saveRequest(request)
   }
 
-  async oidcCallback(
-    code: string | undefined,
-    state: string | undefined,
-    audit: NoahEsAuditFn = noopAudit,
-  ): Promise<{ ok: true; redirectUrl: string } | { ok: false }> {
-    const pepper = await this.deps.pepper()
-    const stateDigest = hmacSha256(pepper, tokenMaterial(state ?? ''))
-    const request = await this.deps.store.findRequestByOidcStateHash(stateDigest)
-    const stored = request?.oidcStateHash ?? Buffer.alloc(32, 3)
-    if (
-      request == null ||
-      !digestsEqual(stateDigest, stored) ||
-      request.oidcStateHash == null
-    ) {
-      return { ok: false }
-    }
-    if (
-      request.oidcStateExpiresAt == null ||
-      request.oidcStateExpiresAt.getTime() <= this.now().getTime()
-    ) {
-      return { ok: false }
-    }
-    const connection = await this.deps.store.findConnectionById(request.connectionId)
-    if (connection == null || connection.orgId !== request.orgId) {
-      return { ok: false }
-    }
-    if (connection.appConnectionId != null && request.appPortalUrl != null) {
-      const portal = allowlistedHttpsUrl(request.appPortalUrl, this.deps.config.portalHosts)
-      if (portal == null) {
-        return { ok: false }
-      }
-      await this.auditComplete(audit, request, connection.orgId, 'replayed')
-      return { ok: true, redirectUrl: portal.toString() }
-    }
-    if (code == null || code.length === 0 || request.pkceVerifierCiphertext == null) {
-      return { ok: false }
-    }
-    let verifier: string
-    try {
-      verifier = await this.deps.cipher.decrypt(
-        request.pkceVerifierCiphertext,
-        'noah_es_authorization_request.pkce_verifier',
-        request.slug,
-      )
-    } catch {
-      return { ok: false }
-    }
-    let idToken: string
-    try {
-      const exchanged = await this.deps.oidc.exchangeCode({
-        code,
-        codeVerifier: verifier,
-        redirectUri: this.deps.config.redirectUri,
-      })
-      idToken = exchanged.idToken
-    } catch {
-      return { ok: false }
-    } finally {
-      request.pkceVerifierCiphertext = null
+  private async ensureIdempotencyKey(
+    request: NoahEsAuthorizationRequest,
+    connectionSlug: string,
+    tenantId: string,
+  ): Promise<string> {
+    const derived = noahEsIdempotencyKey(connectionSlug, tenantId)
+    if (request.idempotencyKey !== derived) {
+      request.idempotencyKey = derived
       await this.deps.store.saveRequest(request)
     }
-    if (request.oidcNonceHash == null || request.idempotencyKey == null) {
-      return { ok: false }
-    }
-    let verified: { tenantId: string; apiBaseUrl: string }
-    try {
-      verified = await this.deps.oidc.verifyIdToken(idToken, {
-        pepper,
-        expectedHash: request.oidcNonceHash,
-      })
-    } catch {
-      return { ok: false }
-    }
-    request.oidcNonceHash = null
-    await this.deps.store.saveRequest(request)
-    const apiUrl = allowlistedHttpsUrl(verified.apiBaseUrl, this.deps.config.apiHosts)
-    if (apiUrl == null) {
-      return { ok: false }
-    }
-    const apiBaseUrl = apiUrl.toString().replace(/\/$/, '')
-    const body = buildNoahEsAppConnectionRequestBody()
-    let posted: { appConnectionId: string; appPortalUrl: string }
-    try {
-      posted = await this.deps.api.appConnectionRequest({
-        apiBaseUrl,
-        tenantId: verified.tenantId,
-        body,
-        idempotencyKey: request.idempotencyKey,
-      })
-    } catch (err) {
-      if (err instanceof NoahEsClientCredentialsRejected) {
-        connection.lastFailureCode = 'client_credentials_rejected'
-        await this.deps.store.saveConnection(connection)
-        await this.auditComplete(audit, request, connection.orgId, 'client_credentials_rejected')
-      }
-      return { ok: false }
-    }
-    const portal = allowlistedHttpsUrl(posted.appPortalUrl, this.deps.config.portalHosts)
-    if (portal == null) {
-      return { ok: false }
-    }
-    connection.tenantId = verified.tenantId
-    connection.apiBaseUrl = apiBaseUrl
-    connection.appConnectionId = posted.appConnectionId
-    connection.lastFailureCode = null
-    request.appPortalUrl = portal.toString()
-    applyNoahEsTransition(connection, request, { kind: 'pending_himsa', now: this.now() })
-    await this.deps.store.saveConnection(connection)
-    await this.deps.store.saveRequest(request)
-    await this.auditComplete(audit, request, connection.orgId, 'pending_himsa')
-    return { ok: true, redirectUrl: portal.toString() }
+    return derived
   }
 
-  private async auditComplete(
+  private async releaseClaim(connection: NoahEsConnection, tenantId: string): Promise<void> {
+    await this.deps.store.clearClaim(connection.id, tenantId)
+    if (connection.claimedTenantId === tenantId) {
+      connection.claimedTenantId = null
+    }
+  }
+
+  private portalFor(request: { appPortalUrl: string | null } | null): string | null {
+    if (request?.appPortalUrl == null) {
+      return null
+    }
+    return (
+      allowlistedPortalUrl(request.appPortalUrl, this.deps.config.portalHosts)?.toString() ?? null
+    )
+  }
+
+  private async dtoFor(
+    practiceSlug: string,
+    connection: NoahEsConnection,
+    request: NoahEsAuthorizationRequest | null,
+  ): Promise<NoahEsConnectionResponse> {
+    const summary = await this.summaryFor(connection)
+    return toDto(practiceSlug, connection, request, summary, this.portalFor(request))
+  }
+
+  private async auditSubmit(
     audit: NoahEsAuditFn,
-    request: { id: number; slug: string },
-    orgId: number,
-    outcome: string,
+    input: {
+      orgId: number
+      actorUserId: number
+      resourceId: number
+      requestSlug: string
+      outcome: string
+      tenantId?: string
+    },
   ): Promise<void> {
     await audit({
-      action: 'noah_es.link.complete',
-      resourceType: 'noah_es_authorization_request',
-      resourceId: request.id,
-      actorUserId: null,
-      actorOrgId: orgId,
-      requestSlug: request.slug,
-      outcome,
+      action: 'noah_es.connection.submit',
+      resourceType: 'noah_es_connection',
+      resourceId: input.resourceId,
+      actorUserId: input.actorUserId,
+      actorOrgId: input.orgId,
+      requestSlug: input.requestSlug,
+      outcome: input.outcome,
+      ...(input.tenantId != null ? { tenantId: input.tenantId } : {}),
     })
   }
 
@@ -582,8 +600,10 @@ function emptyDto(practiceSlug: string): NoahEsConnectionResponse {
     linkIssuedAt: null,
     linkExpiresAt: null,
     tenantId: null,
+    claimedTenantId: null,
     apiBaseUrl: null,
     appConnectionId: null,
+    portalUrl: null,
     grantSummary: { granted: [], denied: [], pending: [] },
     lastFailure: null,
   }
@@ -594,12 +614,14 @@ function toDto(
   connection: {
     operatorStatus: NoahEsConnectionResponse['operatorStatus']
     tenantId: string | null
+    claimedTenantId: string | null
     apiBaseUrl: string | null
     appConnectionId: string | null
     lastFailureCode: NoahEsConnectionResponse['lastFailure']
   },
   request: { source: NoahEsSource; createdAt: Date; tokenExpiresAt: Date } | null,
   grantSummary: NoahEsGrantSummary,
+  portalUrl: string | null,
 ): NoahEsConnectionResponse {
   return {
     practiceSlug,
@@ -608,8 +630,10 @@ function toDto(
     linkIssuedAt: request?.createdAt.toISOString() ?? null,
     linkExpiresAt: request?.tokenExpiresAt.toISOString() ?? null,
     tenantId: connection.tenantId,
+    claimedTenantId: connection.claimedTenantId,
     apiBaseUrl: connection.apiBaseUrl,
     appConnectionId: connection.appConnectionId,
+    portalUrl,
     grantSummary,
     lastFailure: connection.lastFailureCode,
   }

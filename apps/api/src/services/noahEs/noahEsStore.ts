@@ -6,11 +6,10 @@ import { TypeOrmRateLimitStore } from '../rateLimit/TypeOrmRateLimitStore'
 import { isSupersedableTokenState } from './applyNoahEsTransition'
 import type { Options } from 'express-rate-limit'
 
-export const NOAH_ES_PUBLIC_WINDOW_MS = 15 * 60 * 1000
-export const NOAH_ES_PUBLIC_IP_MAX = 30
-export const NOAH_ES_PUBLIC_TOKEN_MAX = 10
-export const NOAH_ES_MINT_WINDOW_MS = 60 * 60 * 1000
-export const NOAH_ES_MINT_MAX = 10
+export const NOAH_ES_SUBMIT_WINDOW_MS = 60 * 60 * 1000
+export const NOAH_ES_SUBMIT_MAX = 10
+export const NOAH_ES_APP_CONNECTION_WINDOW_MS = 60 * 60 * 1000
+export const NOAH_ES_APP_CONNECTION_MAX = 50
 
 export type NoahEsOrgRow = {
   id: number
@@ -24,11 +23,22 @@ export interface NoahEsStore {
   findOrgBySlug(slug: string): Promise<NoahEsOrgRow | null>
   findOrgById(id: number): Promise<NoahEsOrgRow | null>
   findConnectionByOrgId(orgId: number, forUpdate?: boolean): Promise<NoahEsConnection | null>
-  findConnectionById(id: number): Promise<NoahEsConnection | null>
+  findConnectionById(id: number, forUpdate?: boolean): Promise<NoahEsConnection | null>
   saveConnection(row: NoahEsConnection): Promise<NoahEsConnection>
   findRequestByTokenHash(hash: Buffer): Promise<NoahEsAuthorizationRequest | null>
-  findRequestByOidcStateHash(hash: Buffer): Promise<NoahEsAuthorizationRequest | null>
   findLatestRequest(connectionId: number): Promise<NoahEsAuthorizationRequest | null>
+  /**
+   * Sets claimed_tenant_id when it is null or already this tenant.
+   * Returns false when a different tenant is already claimed.
+   */
+  claimTenant(connectionId: number, tenantId: string): Promise<boolean>
+  /** Clears the claim only when it is still this tenant. */
+  clearClaim(connectionId: number, tenantId: string): Promise<void>
+  /**
+   * Sets the credentials failure and clears the claim only while this tenant is still
+   * claimed and HIMSA has not accepted a tenant. Does not write status or tenant_id.
+   */
+  recordUnconnectedFailure(connectionId: number, tenantId: string): Promise<void>
   listSupersedableRequests(connectionId: number): Promise<NoahEsAuthorizationRequest[]>
   saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest>
   transaction<T>(fn: (store: NoahEsStore) => Promise<T>): Promise<T>
@@ -75,7 +85,16 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
     })
   }
 
-  async findConnectionById(id: number): Promise<NoahEsConnection | null> {
+  async findConnectionById(id: number, forUpdate = false): Promise<NoahEsConnection | null> {
+    if (forUpdate) {
+      return this.db
+        .getRepository(NoahEsConnection)
+        .createQueryBuilder('c')
+        .setLock('pessimistic_write')
+        .where('c.id = :id', { id })
+        .andWhere('c.deactivated_at IS NULL')
+        .getOne()
+    }
     return this.db.getRepository(NoahEsConnection).findOne({
       where: { id, deactivatedAt: IsNull() },
     })
@@ -91,10 +110,37 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
     })
   }
 
-  async findRequestByOidcStateHash(hash: Buffer): Promise<NoahEsAuthorizationRequest | null> {
-    return this.db.getRepository(NoahEsAuthorizationRequest).findOne({
-      where: { oidcStateHash: hash } as FindOptionsWhere<NoahEsAuthorizationRequest>,
+  async claimTenant(connectionId: number, tenantId: string): Promise<boolean> {
+    return this.transaction(async (tx) => {
+      const row = await tx.findConnectionById(connectionId, true)
+      if (row == null) {
+        return false
+      }
+      if (row.claimedTenantId != null && row.claimedTenantId !== tenantId) {
+        return false
+      }
+      row.claimedTenantId = tenantId
+      await tx.saveConnection(row)
+      return true
     })
+  }
+
+  async clearClaim(connectionId: number, tenantId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE \`noah_es_connection\`
+       SET \`claimed_tenant_id\` = NULL
+       WHERE \`id\` = ? AND \`claimed_tenant_id\` = ?`,
+      [connectionId, tenantId],
+    )
+  }
+
+  async recordUnconnectedFailure(connectionId: number, tenantId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE \`noah_es_connection\`
+       SET \`last_failure_code\` = ?, \`claimed_tenant_id\` = NULL
+       WHERE \`id\` = ? AND \`claimed_tenant_id\` = ? AND \`tenant_id\` IS NULL`,
+      ['client_credentials_rejected', connectionId, tenantId],
+    )
   }
 
   async findLatestRequest(connectionId: number): Promise<NoahEsAuthorizationRequest | null> {

@@ -13,9 +13,15 @@ export class NoahEsClientCredentialsRejected extends Error {
 
 export class NoahEsUpstreamError extends Error {
   readonly code = 'NOAH_ES_UPSTREAM'
-  constructor() {
-    super('NOAH ES upstream call failed')
+  /** HTTP status when HIMSA answered. Null for a transport failure. */
+  readonly status: number | null
+  constructor(status: number | null = null, options?: { cause?: unknown }) {
+    super(
+      'NOAH ES upstream call failed',
+      options?.cause !== undefined ? { cause: options.cause } : undefined,
+    )
     this.name = 'NoahEsUpstreamError'
+    this.status = status
   }
 }
 
@@ -54,7 +60,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       secrets: SecretsLoader
       envName: string
       tokenUrl: string
-      idpHosts: readonly string[]
+      tokenHosts: readonly string[]
     },
   ) {}
 
@@ -65,28 +71,25 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     idempotencyKey: string
   }): Promise<NoahEsAppConnectionResult> {
     const accessToken = await this.bearer()
-    const response = await fetch(
-      appConnectionUrl(input.apiBaseUrl, input.tenantId, 'AppConnectionRequest'),
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          'content-type': 'application/json',
-          accept: 'application/json',
-          'X-Api-Version': '1.0',
-          'X-Idempotent-ID': input.idempotencyKey,
-        },
-        body: JSON.stringify(input.body),
+    const response = await himsaFetch(noahEsAppConnectionUrl(input.apiBaseUrl, input.tenantId), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'X-Api-Version': '1.0',
+        'X-Idempotent-ID': input.idempotencyKey,
       },
-    )
+      body: JSON.stringify(input.body),
+    })
     if (response.status === 401 || response.status === 403) {
       this.clientCredentials = null
       throw new NoahEsClientCredentialsRejected()
     }
     if (!response.ok) {
-      throw new NoahEsUpstreamError()
+      throw new NoahEsUpstreamError(response.status)
     }
-    const parsed = readNoahEsAppConnectionResponse(await response.json())
+    const parsed = readNoahEsAppConnectionResponse(await himsaJson(response))
     if (parsed == null) {
       throw new NoahEsUpstreamError()
     }
@@ -98,17 +101,14 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     tenantId: string
   }): Promise<NoahEsCurrentAccessResult> {
     const accessToken = await this.bearer()
-    const response = await fetch(
-      appConnectionUrl(input.apiBaseUrl, input.tenantId, 'GetCurrentDataAccess'),
-      {
-        method: 'GET',
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          accept: 'application/json',
-          'X-Api-Version': '1.0',
-        },
+    const response = await himsaFetch(noahEsAppConnectionUrl(input.apiBaseUrl, input.tenantId), {
+      method: 'GET',
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: 'application/json',
+        'X-Api-Version': '1.0',
       },
-    )
+    })
     if (response.status === 404) {
       return { status: 404, body: null }
     }
@@ -117,13 +117,13 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       throw new NoahEsClientCredentialsRejected()
     }
     if (!response.ok) {
-      throw new NoahEsUpstreamError()
+      throw new NoahEsUpstreamError(response.status)
     }
-    return { status: 200, body: await response.json() }
+    return { status: 200, body: await himsaJson(response) }
   }
 
   private async bearer(): Promise<string> {
-    const tokenUrl = allowlistedHttpsUrl(this.options.tokenUrl, this.options.idpHosts)
+    const tokenUrl = allowlistedHttpsUrl(this.options.tokenUrl, this.options.tokenHosts)
     if (tokenUrl == null) {
       throw new NoahEsUpstreamError()
     }
@@ -138,7 +138,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       client_id: material.clientId,
       client_secret: material.clientSecret,
     })
-    const response = await fetch(tokenUrl.toString(), {
+    const response = await himsaFetch(tokenUrl.toString(), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body,
@@ -149,7 +149,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     if (!response.ok) {
       throw new NoahEsUpstreamError()
     }
-    const json = (await response.json()) as { access_token?: unknown; expires_in?: unknown }
+    const json = (await himsaJson(response)) as { access_token?: unknown; expires_in?: unknown }
     if (typeof json.access_token !== 'string' || json.access_token.length === 0) {
       throw new NoahEsUpstreamError()
     }
@@ -162,9 +162,27 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
   }
 }
 
-function appConnectionUrl(apiBaseUrl: string, tenantId: string, method: string): string {
+/** A dropped connection or a body that is not JSON is an upstream failure with no HTTP status. */
+async function himsaFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch (err) {
+    throw new NoahEsUpstreamError(null, { cause: err })
+  }
+}
+
+async function himsaJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch (err) {
+    throw new NoahEsUpstreamError(null, { cause: err })
+  }
+}
+
+/** HIMSA App Connection collection. GET is GetCurrentDataAccess. POST is CreateOrUpdate. */
+export function noahEsAppConnectionUrl(apiBaseUrl: string, tenantId: string): string {
   const base = apiBaseUrl.replace(/\/$/, '')
-  return `${base}/${encodeURIComponent(tenantId)}/api/AppConnection/${method}`
+  return `${base}/${tenantId}/api/AppConnection`
 }
 
 /** Portal redirect uses appPortalUrl only. currentUserCanApproveRequests is not a failure. */

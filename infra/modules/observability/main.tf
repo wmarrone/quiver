@@ -4,6 +4,35 @@ resource "aws_cloudwatch_log_group" "api" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_metric_filter" "noah_es_app_connection_ceiling" {
+  name           = "${var.name_prefix}-noah-es-app-connection-ceiling"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] app-connection ceiling\""
+
+  metric_transformation {
+    name      = "NoahEsAppConnectionCeiling"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_app_connection_ceiling" {
+  alarm_name          = "${var.name_prefix}-noah-es-app-connection-ceiling"
+  alarm_description   = "NOAH ES AppConnection posts hit the platform hourly ceiling."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsAppConnectionCeiling"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 resource "aws_cloudwatch_log_group" "migrations" {
   name              = "/aws/ecs/${var.name_prefix}/migrations"
   retention_in_days = var.log_retention_days

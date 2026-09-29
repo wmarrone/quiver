@@ -13,7 +13,6 @@ import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships
 import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
 import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
 import AdminOrgNoahEsRoute from '@/routes/admin/orgs/[slug]/noah-es'
-import NoahEsApprovePage from '@/routes/noah-es/approve'
 import AdminOrgFilePipelineRoute from '@/routes/admin/orgs/[slug]/file-pipeline'
 import AdminOrgEhrListsRoute from '@/routes/admin/orgs/[slug]/ehr-lists'
 import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
@@ -120,7 +119,6 @@ export default function App() {
         <AppQueryClientProvider>
           <Routes>
             <Route path="/auth/initiate" element={<AuthInitiatePage />} />
-            <Route path="/noah-es/approve/:token" element={<NoahEsApprovePage />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/auth/select-org" element={<SelectOrgPage />} />
               <Route element={<ShellSelector />}>

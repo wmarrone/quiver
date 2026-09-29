@@ -14,7 +14,7 @@ Where sensitive values live in Quiver, what operators see, and the rules enginee
 | EHR connection bearer tokens                                                 | Database column, KMS-encrypted                  | Org's own EHR credential; write-only                                                                  |
 | Auth-domain OIDC client secrets                                              | Database column, KMS-encrypted                  | Belongs to a customer org's IdP; write-only                                                           |
 | HIMSA NOAH ES platform client (`quiver/{env}/himsa-noah-es-client`)          | AWS Secrets Manager                             | System-wide client id and client secret. JSON `{ clientId, clientSecret }`. Not a per-practice value. |
-| NOAH ES approval-token pepper (`quiver/{env}/noah-es-approval-token-pepper`) | AWS Secrets Manager                             | HMAC pepper for approval tokens, continue nonces, and OIDC state. At least 32 bytes.                  |
+| NOAH ES approval-token pepper (`quiver/{env}/noah-es-approval-token-pepper`) | AWS Secrets Manager                             | HMAC pepper reserved for a later approval link. At least 32 bytes.                                    |
 
 **Rule of thumb:** if the application needs the value to operate, or it is system-wide, it belongs in Secrets Manager. If it is data belonging to a user, an org, or their content, it belongs in the database under the encryption rules below. If it is a **non-secret global tunable** that operators should change without a redeploy, it belongs in `platform_setting` (Platform admin → Platform settings) — never put a secret there.
 
@@ -89,7 +89,7 @@ These apply to every value stored encrypted in the database through `EncryptedFi
 
 - Ciphertext columns are **`TEXT`**, nullable until the write path always populates them.
 - Do not size ciphertext from Secrets Manager ARN widths (`varchar(2048)`).
-- Purpose strings look like `external_credential.password`, `org_ehr_connection.bearer_token`, `auth_domain.oidc_client_secret`, `noah_es_connection.grant_snapshot`, `noah_es_authorization_request.pkce_verifier`, and `marketing_support_list.webhook_header`. Adding a purpose does not require a key-policy change. The webhook-header subject is the support-list slug.
+- Purpose strings look like `external_credential.password`, `org_ehr_connection.bearer_token`, `auth_domain.oidc_client_secret`, `noah_es_connection.grant_snapshot`, and `marketing_support_list.webhook_header`. Adding a purpose does not require a key-policy change. The webhook-header subject is the support-list slug.
 
 ### Org-scoped values (completed migration)
 
@@ -103,7 +103,7 @@ The three org-scoped values above used to live in Secrets Manager, one entry per
 
 Platform secrets listed in the table at the top. SFTP relay and Aurora master-user secrets stay on their own roles and are out of scope for the API task role.
 
-The NOAH ES platform client and the approval-token pepper are two more Secrets Manager names, loaded on the first live HIMSA call. Per-practice material (the grant snapshot and the PKCE code verifier) stays in the encrypted columns above, not in Secrets Manager. The API task role needs `secretsmanager:GetSecretValue` on those two secret ARNs only, in the test account when a live call is wired. That grant is not part of turning the feature on in production. A missing secret fails the call. The application does not read the client secret from environment variables.
+The NOAH ES platform client and the approval-token pepper are two more Secrets Manager names. The client is loaded on the first live HIMSA call. The pepper is reserved for a later approval link. Per-practice material (the grant snapshot) stays in the encrypted column above, not in Secrets Manager. The API task role needs `secretsmanager:GetSecretValue` on those two secret ARNs only, in the test account when a live call is wired. That grant is not part of turning the feature on in production. A missing secret fails the call. The application does not read the client secret from environment variables.
 
 ### Local development
 

@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { NoahEsConnectionResponse, NoahEsOperatorStatus } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { Input } from '@quiver/core-ui/components/ui/input'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 
 const STATUS_LABEL: Record<NoahEsOperatorStatus, string> = {
@@ -14,36 +15,34 @@ const STATUS_LABEL: Record<NoahEsOperatorStatus, string> = {
   revoked: 'Revoked',
 }
 
-const MINT_STATUSES: ReadonlySet<NoahEsOperatorStatus> = new Set([
-  'not_started',
-  'link_issued',
-  'pending_approval',
-  'expired',
-])
-
 export function NoahEsConnectionPanel({
   loading,
   error,
   connection,
-  mintedUrl,
-  mintError,
+  startError,
   refreshError,
-  minting,
+  starting,
   refreshing,
-  onMint,
+  onStart,
   onRefresh,
 }: {
   loading: boolean
   error: boolean
   connection: NoahEsConnectionResponse | undefined
-  mintedUrl: string | null
-  mintError: string | null
+  startError: string | null
   refreshError: string | null
-  minting: boolean
+  starting: boolean
   refreshing: boolean
-  onMint: () => void
+  onStart: (tenantId: string) => void
   onRefresh: () => void
 }): ReactNode {
+  const [tenantDraft, setTenantDraft] = useState(connection?.claimedTenantId ?? '')
+  const retryTenantId = connection?.tenantId == null ? (connection?.claimedTenantId ?? null) : null
+  useEffect(() => {
+    if (retryTenantId != null) {
+      setTenantDraft(retryTenantId)
+    }
+  }, [retryTenantId])
   if (loading) {
     return (
       <div className="w-full space-y-4" aria-busy="true">
@@ -57,12 +56,30 @@ export function NoahEsConnectionPanel({
     return <p>NOAH ES status could not be loaded.</p>
   }
   const status = connection.operatorStatus
+  const showForm = connection.tenantId == null
   return (
     <div className="w-full space-y-4">
       <p>
         Status: <strong>{STATUS_LABEL[status]}</strong>
       </p>
       {connection.source != null ? <p>Source: {connection.source}</p> : null}
+      {connection.tenantId != null ? (
+        <p>
+          Tenant ID: <span data-testid="noah-es-tenant-id">{connection.tenantId}</span>
+        </p>
+      ) : null}
+      {connection.portalUrl != null ? (
+        <p>
+          <a
+            href={connection.portalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="noah-es-portal-url"
+          >
+            Open Noah portal
+          </a>
+        </p>
+      ) : null}
       {status === 'connected_partial' ? (
         <div role="status">
           <p>Connected — partial. Some requested fields were denied or are still pending.</p>
@@ -85,45 +102,47 @@ export function NoahEsConnectionPanel({
       {status === 'connected_full' ? <p>Every requested field and data type is granted.</p> : null}
       {status === 'denied' ? <p>The NOAH account admin denied the request.</p> : null}
       {status === 'revoked' ? <p>A previous grant is no longer available.</p> : null}
-      {status === 'expired' ? <p>The approval link expired unused. Mint another link.</p> : null}
       {status === 'pending_approval' ? (
-        <p>The portal was opened. Refresh after the NOAH admin approves or denies.</p>
+        <p>Approve the connection in the Noah portal, then refresh the grant.</p>
       ) : null}
       {connection.lastFailure === 'client_credentials_rejected' ? (
+        <p>HIMSA rejected the app credentials.</p>
+      ) : null}
+      {retryTenantId != null ? (
         <p>
-          HIMSA rejected the app credentials. The link is still issued. This is the question of one
-          HIMSA registration versus two, not a denied practice.
+          The last attempt did not finish. Submit this tenant ID again:{' '}
+          <span data-testid="noah-es-retry-tenant-id">{retryTenantId}</span>
         </p>
       ) : null}
-      {mintedUrl != null ? (
-        <div>
-          <p>
-            This link is shown once. Quiver does not send it. Copy it now. Reloading this page
-            clears it.
-          </p>
-          <p data-testid="noah-es-minted-url">{mintedUrl}</p>
-          <Button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(mintedUrl)
-            }}
-          >
-            Copy link
+      {showForm ? (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            onStart(tenantDraft)
+          }}
+        >
+          <label htmlFor="noah-es-tenant-id-input">
+            Tenant ID
+            <Input
+              id="noah-es-tenant-id-input"
+              name="tenantId"
+              value={tenantDraft}
+              autoComplete="off"
+              onChange={(event) => {
+                setTenantDraft(event.target.value)
+              }}
+            />
+          </label>
+          <p>Find this in the Noah ES portal under My Account.</p>
+          <Button type="submit" disabled={starting || tenantDraft.trim().length === 0}>
+            Start connection
           </Button>
-        </div>
-      ) : status === 'link_issued' ? (
-        <p>
-          A link was issued. It is not shown again. Mint a new link if the previous one was lost.
-        </p>
+        </form>
       ) : null}
-      {mintError != null ? <p>{mintError}</p> : null}
+      {startError != null ? <p>{startError}</p> : null}
       {refreshError != null ? <p>{refreshError}</p> : null}
       <div className="flex gap-2">
-        {MINT_STATUSES.has(status) ? (
-          <Button type="button" onClick={onMint} disabled={minting}>
-            Mint approval link
-          </Button>
-        ) : null}
         {status !== 'not_started' ? (
           <Button type="button" onClick={onRefresh} disabled={refreshing}>
             Refresh grant

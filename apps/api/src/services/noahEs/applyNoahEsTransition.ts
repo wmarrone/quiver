@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import type { NoahEsOperatorStatus, NoahEsTokenState } from '@quiver/types'
 import { NoahEsAuthorizationRequest } from '../../entities/NoahEsAuthorizationRequest'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
@@ -28,6 +27,7 @@ export function createNoahEsConnectionShell(orgId: number): NoahEsConnection {
   const row = new NoahEsConnection()
   row.orgId = orgId
   row.tenantId = null
+  row.claimedTenantId = null
   row.apiBaseUrl = null
   row.appConnectionId = null
   row.grantSnapshotCiphertext = null
@@ -41,7 +41,7 @@ export function createNoahEsConnectionShell(orgId: number): NoahEsConnection {
 export function createNoahEsRequestShell(input: {
   connectionId: number
   orgId: number
-  tokenHash: Buffer
+  tokenHash: Buffer | null
   tokenExpiresAt: Date
 }): NoahEsAuthorizationRequest {
   const row = new NoahEsAuthorizationRequest()
@@ -52,11 +52,7 @@ export function createNoahEsRequestShell(input: {
   row.tokenExpiresAt = input.tokenExpiresAt
   row.continueNonceHash = null
   row.continueNonceExpiresAt = null
-  row.oidcStateHash = null
-  row.oidcStateExpiresAt = null
-  row.oidcNonceHash = null
-  row.idempotencyKey = randomUUID()
-  row.pkceVerifierCiphertext = null
+  row.idempotencyKey = null
   row.appPortalUrl = null
   row.supersededAt = null
   row.openedAt = null

@@ -20,7 +20,6 @@ import { NoahEsConnection } from './NoahEsConnection'
  */
 @Entity('noah_es_authorization_request')
 @Index('IX_noah_es_auth_req_token_hash', ['tokenHash'])
-@Index('IX_noah_es_auth_req_state_hash', ['oidcStateHash'])
 @Index('IX_noah_es_auth_req_connection', ['connectionId'])
 export class NoahEsAuthorizationRequest {
   @PrimaryGeneratedColumn()
@@ -54,28 +53,11 @@ export class NoahEsAuthorizationRequest {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'continue_nonce_expires_at' })
   continueNonceExpiresAt!: Date | null
 
-  @Column({ type: 'varbinary', length: 32, nullable: true, name: 'oidc_state_hash' })
-  oidcStateHash!: Buffer | null
-
-  /** HMAC of the OIDC nonce sent on the authorize URL. Cleared after a successful check. */
-  @Column({ type: 'varbinary', length: 32, nullable: true, name: 'oidc_nonce_hash' })
-  oidcNonceHash!: Buffer | null
-
-  /** Reused as X-Idempotent-ID for this request's AppConnectionRequest. */
-  @Column({ type: 'varchar', length: 36, nullable: true, name: 'idempotency_key' })
+  /** Reused as X-Idempotent-ID. Derived from the connection slug and tenant. At least 30 characters. */
+  @Column({ type: 'varchar', length: 128, nullable: true, name: 'idempotency_key' })
   idempotencyKey!: string | null
 
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'oidc_state_expires_at' })
-  oidcStateExpiresAt!: Date | null
-
-  /**
-   * `v1:` KMS ciphertext of the PKCE verifier.
-   * Purpose `noah_es_authorization_request.pkce_verifier`. Cleared after code exchange.
-   */
-  @Column({ type: 'text', nullable: true, name: 'pkce_verifier_ciphertext' })
-  pkceVerifierCiphertext!: string | null
-
-  /** Stored only after an AppPortalUrl allowlist pass. Re-checked on every redirect. */
+  /** Stored only after an AppPortalUrl allowlist pass. Re-checked before it is returned. */
   @Column({ type: 'varchar', length: 2048, nullable: true, name: 'app_portal_url' })
   appPortalUrl!: string | null
 

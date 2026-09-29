@@ -25,3 +25,17 @@ export function allowlistedHttpsUrl(raw: string, hosts: readonly string[]): URL 
   }
   return url
 }
+
+const PORTAL_APPROVE_PATH = '/ManageAppConnections/Approve'
+
+/** Portal redirect: exact https host, and the path HIMSA uses for app approval. */
+export function allowlistedPortalUrl(raw: string, hosts: readonly string[]): URL | null {
+  const url = allowlistedHttpsUrl(raw, hosts)
+  if (url == null) {
+    return null
+  }
+  if (!url.pathname.startsWith(PORTAL_APPROVE_PATH)) {
+    return null
+  }
+  return url
+}

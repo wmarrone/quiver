@@ -1,20 +1,20 @@
 import type { Request, Response } from 'express'
-import type { DataSource } from 'typeorm'
-import { noahEsContinueBodySchema } from '@quiver/types'
+import { noahEsStartBodySchema } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { appendAuditEvent } from '../services/audit/AuditLogWriter'
-import { clientIpFromRequest } from '../util/request'
+import { PlaintextTooLargeError } from '../services/crypto/EncryptedFieldService'
+import { NoahEsUpstreamError } from '../services/noahEs/NoahEsApiClient'
 import {
-  NoahEsConflictError,
-  NoahEsMintRateLimitedError,
+  NoahEsHimsaRejectedError,
+  NoahEsInvalidTenantError,
   NoahEsNotPracticeError,
   NoahEsOrgNotFoundError,
-  type NoahEsAuditEvent,
+  NoahEsSubmitIncompleteError,
+  NoahEsSubmitRateLimitedError,
+  NoahEsSystemTokenRejectedError,
+  NoahEsTenantConflictError,
   type NoahEsAuditFn,
   type NoahEsConnectionService,
 } from '../services/noahEs/noahEsConnectionService'
-import { NoahEsUpstreamError } from '../services/noahEs/NoahEsApiClient'
-import { PlaintextTooLargeError } from '../services/crypto/EncryptedFieldService'
 
 export function sendNoahEsUniformNotFound(res: Response): void {
   res.setHeader('Referrer-Policy', 'no-referrer')
@@ -34,7 +34,11 @@ function operatorAudit(req: Request): NoahEsAuditFn {
         resourceId: event.resourceId,
         actorUserId: req.principal?.homeUserId ?? null,
         actorOrgId: event.actorOrgId,
-        details: { requestSlug: event.requestSlug, outcome: event.outcome },
+        details: {
+          requestSlug: event.requestSlug,
+          outcome: event.outcome,
+          ...(event.tenantId != null ? { tenantId: event.tenantId } : {}),
+        },
       },
       req.principal,
     )
@@ -51,15 +55,17 @@ export function createNoahEsOperatorController(service: NoahEsConnectionService)
         sendOperatorError(res, err)
       }
     },
-    mint: async (req: Request, res: Response): Promise<void> => {
+    start: async (req: Request, res: Response): Promise<void> => {
       try {
         const actorUserId = req.principal?.homeUserId
         if (actorUserId == null) {
           sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
           return
         }
-        const minted = await service.mint(paramSlug(req), actorUserId, operatorAudit(req))
-        res.status(201).json(minted)
+        const parsed = noahEsStartBodySchema.safeParse(req.body ?? {})
+        const tenantId = parsed.success ? parsed.data.tenantId : ''
+        const dto = await service.start(paramSlug(req), actorUserId, tenantId, operatorAudit(req))
+        res.status(200).json(dto)
       } catch (err) {
         sendOperatorError(res, err)
       }
@@ -89,12 +95,44 @@ function sendOperatorError(res: Response, err: unknown): void {
     sendProblem(res, 422, PROBLEM_TYPES.badRequest, 'Organization is not a practice')
     return
   }
-  if (err instanceof NoahEsConflictError) {
-    sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Approval link cannot be minted')
+  if (err instanceof NoahEsInvalidTenantError) {
+    sendProblem(
+      res,
+      400,
+      PROBLEM_TYPES.badRequest,
+      'Enter the tenant ID from Noah ES. It looks like a GUID.',
+    )
     return
   }
-  if (err instanceof NoahEsMintRateLimitedError) {
+  if (err instanceof NoahEsTenantConflictError) {
+    res.status(409).json(err.connection)
+    return
+  }
+  if (err instanceof NoahEsSubmitRateLimitedError) {
     sendProblem(res, 429, PROBLEM_TYPES.badRequest, 'Too many requests')
+    return
+  }
+  if (err instanceof NoahEsHimsaRejectedError) {
+    sendProblem(
+      res,
+      502,
+      PROBLEM_TYPES.upstreamError,
+      "We couldn't start the connection. Check the tenant ID and try again.",
+    )
+    return
+  }
+  if (err instanceof NoahEsSystemTokenRejectedError) {
+    sendProblem(res, 502, PROBLEM_TYPES.upstreamError, 'HIMSA rejected the app credentials.')
+    return
+  }
+  if (err instanceof NoahEsSubmitIncompleteError) {
+    sendProblem(
+      res,
+      502,
+      PROBLEM_TYPES.upstreamError,
+      'NOAH ES did not finish the request',
+      `Submit ${err.tenantId} again.`,
+    )
     return
   }
   if (err instanceof NoahEsUpstreamError || err instanceof PlaintextTooLargeError) {
@@ -102,88 +140,4 @@ function sendOperatorError(res: Response, err: unknown): void {
     return
   }
   sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Request failed')
-}
-
-export function createNoahEsPublicRouterHandlers(
-  service: NoahEsConnectionService,
-  writeAudit: (req: Request, event: NoahEsAuditEvent) => Promise<void>,
-) {
-  const audit =
-    (req: Request): NoahEsAuditFn =>
-    async (event) => {
-      await writeAudit(req, event)
-    }
-  return {
-    landing: async (req: Request, res: Response): Promise<void> => {
-      try {
-        const token = typeof req.params.token === 'string' ? req.params.token : ''
-        const result = await service.landing(token, req.ip ?? '0.0.0.0')
-        if (!result.ok) {
-          sendNoahEsUniformNotFound(res)
-          return
-        }
-        res.setHeader('Referrer-Policy', 'no-referrer')
-        res.json(result.body)
-      } catch {
-        sendNoahEsUniformNotFound(res)
-      }
-    },
-    continue: async (req: Request, res: Response): Promise<void> => {
-      try {
-        const token = typeof req.params.token === 'string' ? req.params.token : ''
-        const parsed = noahEsContinueBodySchema.safeParse(req.body ?? {})
-        const nonce = parsed.success ? parsed.data.nonce : undefined
-        const result = await service.continueApproval(token, nonce, req.ip ?? '0.0.0.0', audit(req))
-        if (!result.ok) {
-          sendNoahEsUniformNotFound(res)
-          return
-        }
-        res.setHeader('Referrer-Policy', 'no-referrer')
-        res.redirect(302, result.redirectUrl)
-      } catch {
-        sendNoahEsUniformNotFound(res)
-      }
-    },
-    callback: async (req: Request, res: Response): Promise<void> => {
-      try {
-        const captured = (req as Request & { noahEsOidc?: { code?: string; state?: string } })
-          .noahEsOidc
-        const result = await service.oidcCallback(captured?.code, captured?.state, audit(req))
-        if (!result.ok) {
-          sendNoahEsUniformNotFound(res)
-          return
-        }
-        res.setHeader('Referrer-Policy', 'no-referrer')
-        res.redirect(302, result.redirectUrl)
-      } catch {
-        sendNoahEsUniformNotFound(res)
-      }
-    },
-  }
-}
-
-export async function writeNoahEsPublicAudit(
-  dataSource: DataSource,
-  req: Request,
-  event: NoahEsAuditEvent,
-): Promise<void> {
-  const path = req.path.includes('callback')
-    ? '/noah-es/oidc/callback'
-    : '/noah-es/approve/[redacted]'
-  await appendAuditEvent(dataSource, {
-    action: event.action,
-    actorUserId: null,
-    actorOrgId: event.actorOrgId,
-    effectiveOrgId: event.actorOrgId,
-    resourceType: event.resourceType,
-    resourceId: event.resourceId,
-    details: { requestSlug: event.requestSlug, outcome: event.outcome },
-    ipAddress: clientIpFromRequest(req),
-    requestPath: path,
-    requestMethod: req.method,
-    userAgent:
-      typeof req.headers['user-agent'] === 'string'
-        ? req.headers['user-agent'].slice(0, 512)
-        : null,
-  })
 }

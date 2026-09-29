@@ -1,8 +1,5 @@
 import { AUTO_SYNC_INTERVAL_MAX_MINUTES, AUTO_SYNC_INTERVAL_MIN_MINUTES } from '@quiver/types'
-import {
-  resolveNoahEsTarget,
-  type NoahEsTargetBundle,
-} from '../services/noahEs/noahEsTargets'
+import { resolveNoahEsTarget, type NoahEsTargetBundle } from '../services/noahEs/noahEsTargets'
 
 /**
  * Injected at container startup (ECS + Secrets Manager) — never hardcode in image.
@@ -533,9 +530,4 @@ export function getVcpPlannerPrecomputeTrailingMonths(): number {
  */
 export function getNoahEsHimsaTarget(): NoahEsTargetBundle {
   return resolveNoahEsTarget(process.env.HIMSA_NOAH_ES_TARGET ?? '')
-}
-
-/** HIMSA must register this exact callback. There is no per-target override. */
-export function getNoahEsOidcRedirectUri(): string {
-  return `${getApiPublicBaseUrl()}/noah-es/oidc/callback`
 }

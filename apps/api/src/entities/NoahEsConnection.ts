@@ -29,6 +29,13 @@ export class NoahEsConnection {
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'tenant_id' })
   tenantId!: string | null
 
+  /**
+   * Tenant GUID claimed for the in-flight or accepted AppConnection.
+   * Cleared when HIMSA rejects the tenant so the operator can correct it.
+   */
+  @Column({ type: 'varchar', length: 36, nullable: true, name: 'claimed_tenant_id' })
+  claimedTenantId!: string | null
+
   @Column({ type: 'varchar', length: 2048, nullable: true, name: 'api_base_url' })
   apiBaseUrl!: string | null
 

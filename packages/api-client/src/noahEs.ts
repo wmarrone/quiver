@@ -1,9 +1,9 @@
-import type { NoahEsConnectionResponse, NoahEsMintResponse } from '@quiver/types'
+import type { NoahEsConnectionResponse } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 export type NoahEsApi = {
   getConnection(orgSlug: string): Promise<NoahEsConnectionResponse>
-  mintApprovalLink(orgSlug: string): Promise<NoahEsMintResponse>
+  startConnection(orgSlug: string, tenantId: string): Promise<NoahEsConnectionResponse>
   refreshGrant(orgSlug: string): Promise<NoahEsConnectionResponse>
 }
 
@@ -13,8 +13,10 @@ export function createNoahEsApi(client: ApiRequester): NoahEsApi {
     getConnection(orgSlug) {
       return client.request<NoahEsConnectionResponse>('GET', base(orgSlug))
     },
-    mintApprovalLink(orgSlug) {
-      return client.request<NoahEsMintResponse>('POST', `${base(orgSlug)}/approval-links`)
+    startConnection(orgSlug, tenantId) {
+      return client.request<NoahEsConnectionResponse>('POST', `${base(orgSlug)}/app-connection`, {
+        body: { tenantId },
+      })
     },
     refreshGrant(orgSlug) {
       return client.request<NoahEsConnectionResponse>('POST', `${base(orgSlug)}/grant-refresh`)
