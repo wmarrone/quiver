@@ -1,6 +1,6 @@
 ---
 name: INFRA-56 Increment-001 classification map
-overview: "Plan-only for INFRA-56 Increment-001. After Blackhat clears this plan, produce infra/ops/sanitize/classification-map.yaml and infra/ops/sanitize/README.md. No pipeline, AWS, scrub SQL, Terraform, CLI, apps/api, or product UI in that follow-up either."
+overview: "Plan-only for INFRA-56 Increment-001. After Blackhat clears this plan, produce infra/ops/sanitize/classification-map.yaml and infra/ops/sanitize/README.md. Schema source of truth is TypeORM entities plus migrations. Inventory stays under infra/ops/sanitize/ only — not apps/api, docs/, or infra/modules/. No pipeline, AWS, scrub SQL, Terraform, or CLI."
 todos:
   - id: discover-columns
     content: "After clearance: inventory every physical column from TypeORM entities, cross-check migrations, and list nested JSON paths from committed schemas and writers. No Aurora connection and no production rows."
@@ -23,6 +23,13 @@ isProject: false
 **PHI:** The inventory classifies semantic roles. The map and README contain no live values, no sample payloads, and no secrets.
 **Product surface:** None. Completeness items in `AGENTS.md` (types, route, api-client, UI, updocs, `req.audit.log`, denial test) do not apply. This is ops inventory under `infra/ops/sanitize/`, not a Quiver feature.
 
+## Blackhat path confirmation (2026-09-29)
+
+Blackhat confirmed the map format already in this plan, with two placement refinements. Both are locked.
+
+1. **Schema source of truth is TypeORM.** Physical tables and columns come from `apps/api/src/entities/` and `apps/api/src/migrations/`. Map rows key to those table and column names, plus nested JSON identity paths under those columns. The inventory is committed in the same repository as the schema, and it lives under `infra/ops/sanitize/`. It is not colocated under the API app (`apps/api`).
+2. **Only `infra/ops/sanitize/`.** The map and README do not go under `docs/` or `infra/modules/` either. Those trees are operator docs and Terraform modules. The two files are `infra/ops/sanitize/classification-map.yaml` and `infra/ops/sanitize/README.md`.
+
 ## Locked product (do not reopen)
 
 Expert Determination–style **identity unlink**. Keep diagnostic, audiogram, and measurement payloads. Visit and test chronology stays once people are unlinked. Nested clinical JSON: scrub nested identity fields; the document stays. Direct identifiers are `scrub_fake` (deterministic fake is an Inc-002 algorithm; this map only classifies). Quiver surrogate ids and foreign keys are a closed set: `structural_remap`, or `keep` only when the ledger below says the value is not a join key that must leave production identity behind. `EncryptedField` ciphertext, sessions, and tokens are `secrets_null`. Columns Mark already cleared as non-PHI (inventory serials on a non-patient path) are `non_phi`.
@@ -37,13 +44,14 @@ Schema drift that ships a column or JSON path the map does not name is the HIPAA
 - Schema: TypeORM entity classes in `apps/api/src/entities/` and migrations in `apps/api/src/migrations/`. There is no Drizzle schema and no `NamingStrategy` in `apps/api`. No `CREATE VIEW` in migrations.
 - Secrets: `docs/adr/0005-application-field-encryption.md` and ciphertext columns on `external_credential`, `org_ehr_connection`, `auth_domain`, plus marketing webhook header ciphertext.
 - Clinical JSON shape (synthetic schema, not prod data): `packages/core-ui/src/components/audiogram/audg-data.ts` (`audgDataV1Schema`). Measure rows store that document in `cdr_patient_measure.data`.
-- Ops placement: `infra/README.md` is Terraform. Sanitize inventory is a new `infra/ops/sanitize/` tree. Do not edit `infra/README.md` in the map change unless Blackhat asks for a pointer.
+- Ops placement: `infra/README.md` is Terraform. Sanitize inventory is a new `infra/ops/sanitize/` tree only. Do not edit `infra/README.md`, `docs/`, or `infra/modules/` in the map change.
 
 ## Out of scope (this increment and this plan’s follow-up)
 
 - Aurora COW clone, snapshot restore, sanitizer job, smoke, pack, TTL, IAM, Terraform, CLI, runbook steps that execute the pipeline (Inc-002 / Inc-003).
 - AWS account layout, CMK, pepper, and scrub SQL.
-- Any file under `apps/api`, `apps/web`, `packages/`, or product UI.
+- Any file under `apps/api` (including colocating the map next to entities or migrations), `apps/web`, `packages/`, or product UI.
+- Any copy of the map or README under `docs/` or `infra/modules/`.
 - A coverage unit test. Inc-002 enforces fail-closed. Inc-001 does not add a checker, and a checker must not land under `apps/api`.
 - Deciding the still-open Spec Doc items: TTL days, smoke practice seed, DOB full-fake vs age-band, pepper rotation, what proves “map reviewed”, INFRA-48 handoff, designated operators. The map records DOB as `scrub_fake` either way. The README points at those opens and does not close them.
 
@@ -56,7 +64,7 @@ Schema drift that ships a column or JSON path the map does not name is the HIPAA
 | `infra/ops/sanitize/classification-map.yaml` | One entry per physical column, plus one entry per known nested JSON path |
 | `infra/ops/sanitize/README.md` | How to read the map, how coverage fails closed, drift rule, env-bound note |
 
-No other paths in that change.
+No other paths in that change. Same-repo PR: the YAML keys match TypeORM tables and columns, and the files stay under `infra/ops/sanitize/` rather than beside the entity sources.
 
 ## 2. How columns and paths are discovered
 
@@ -202,7 +210,7 @@ Rows D18 and D24 are the ones most likely to change if Mark or Blackhat answers 
 1. Re-run §2 on the clearance commit. Write a scratch column list locally; do not commit the scratch list.
 2. Apply §3 and §5 to every column and known path. Anything §5 does not cover is `secrets_null` with `notes` starting `FAIL CLOSED:` and a one-line reason from the entity (no values).
 3. Write `classification-map.yaml` and `README.md` only.
-4. Self-check before push: `action` enum exact; every entity column present; dropped migration tables absent; no SQL; no `@` secrets; no quoted production-like samples; `map_version: 1`; files only under `infra/ops/sanitize/` plus this plan if it needs a status line.
+4. Self-check before push: `action` enum exact; every entity and live migration column present; dropped migration tables absent; `table` / `column` values match TypeORM physical names; no SQL; no `@` secrets; no quoted production-like samples; `map_version: 1`; the only new inventory files are `infra/ops/sanitize/classification-map.yaml` and `infra/ops/sanitize/README.md` (not `apps/api`, `docs/`, or `infra/modules/`). This plan file may gain a status line in the same commit.
 5. Do not start Inc-002.
 
 ## 7. Open questions for Blackhat / Mark
