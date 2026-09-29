@@ -16,7 +16,7 @@ isProject: false
 
 # INFRA-56 Increment-001 — classification inventory plan (plan-only)
 
-**Stop here.** This commit is the plan. Do not add `infra/ops/sanitize/classification-map.yaml` or `infra/ops/sanitize/README.md` until Blackhat clears this plan (and craft review if asked).
+**Status:** Blackhat cleared this plan on 2026-09-29, including the D18 and D24 overrides below. Crazy Uncle Bob craft review is **changes-needed**. B1–B3 are folded in this revision. **Map body still held for Bob re-ack.** Do not add `infra/ops/sanitize/classification-map.yaml` or `infra/ops/sanitize/README.md` until that re-ack.
 
 **Work item:** Sanitized Prod DB for Eng/QA (INFRA-56). Increment-001 only.
 **Anchor commit for discovery:** `master` at `e25443a1` (re-inventory on the commit where the map is written; the map must match that tree).
@@ -81,7 +81,7 @@ Discovery is static. Do not connect to Aurora, do not read `_localdata/` or `_sa
 
 ### 2.2 Nested JSON paths
 
-JSON and longtext columns that hold structured documents get a parent **column** entry plus **path** entries.
+JSON and longtext columns that hold structured documents get a parent **column** entry. Path entries are added only when the parent `action` is `keep` (§3.2). A parent `action` of `secrets_null` has no path entries.
 
 Find paths from committed contracts and writers, in this order:
 
@@ -91,7 +91,7 @@ Find paths from committed contracts and writers, in this order:
 
 `path` is a dot path whose first segment is the physical column (`data.audiometer.serialNumber`, `details.resourceSlug`). Array elements use `[]` (`data.ears[].tonePoints[].frequencyHz`). No sample values.
 
-Open bags (`z.record`, vendor `raw_payload`, `audit_log.details`, `harvest_state`) are called out in the decision ledger. They are not guessed from field-name patterns.
+Open bags named here are ledger rows, not guesses from field-name patterns: vendor `cdr_source_capture.raw_payload` (D19), `audit_log.details` (D21), `z.record` bags such as audiogram `conditions` (D22), and `org_ehr_connection.harvest_state` (D26). `harvest_state` is an open bag. It is not env-bound config (D23).
 
 ### 2.3 What is not a discovery rule
 
@@ -124,8 +124,19 @@ Rules:
 - Each entry has `table`, exactly one of `column` or `path`, `action`, `semantic_role`, `identifies`, and `notes`.
 - `action` is exactly one of: `keep` | `scrub_fake` | `structural_remap` | `secrets_null` | `non_phi`.
 - `notes` states why the role was chosen and which code or doc was read. Notes do not contain SQL, pepper material, example names, example dates of birth, example MRNs, or ciphertext.
-- A physical column has one `column` entry. Each known nested path under it has its own `path` entry. The parent entry’s `notes` name the schema source.
+- A physical column has one `column` entry. Nested paths follow §3.2.
 - Duplicate `(table, column)` or `(table, path)` is an error in review.
+
+### 3.2 Parent JSON column semantics (Bob B1)
+
+When a column has one or more `path` entries, those paths are authoritative for every declared key.
+
+- The parent `column` entry records that the physical column exists. Its `notes` name the schema source.
+- Parent `action` is only:
+  - `keep` — the document stays. Apply each path entry’s action. Inc-002 aborts on an undeclared path.
+  - `secrets_null` — the whole column is nulled. Path entries for that column are omitted and forbidden.
+- A parent `keep` together with path-level `scrub_fake`, `secrets_null`, or `non_phi` is the normal clinical-JSON case (measure `data` kept, nested identity or an open bag handled on the path).
+- A parent `scrub_fake` that still keeps child clinical paths is not a legal shape. Identity fields are path entries. The parent stays `keep` or the whole column is `secrets_null`.
 
 ### 3.1 Controlled vocabularies (locked if this plan is cleared unchanged)
 
@@ -156,16 +167,16 @@ If one column is about more than one subject, pick the subject that would re-att
 
 **Physical columns.** After the union in §2.1, every live column has exactly one `column` entry. A column with no defensible role does not get a default of `keep`. It is listed with `action: secrets_null`, `semantic_role` left as the closest role, and `notes` prefixed with `FAIL CLOSED:` so a reviewer sees it. The README states the same rule: unknown column, sanitizer aborts (Inc-002). Inc-001 does not leave the column off the map.
 
-**Nested paths.** Fail-closed on JSON drift needs a declared key set. Listing only identity paths would let a new name-shaped key hide inside a parent marked `keep`. So every **known** path from §2.2 is an entry: identity paths get `scrub_fake` / `structural_remap` / `secrets_null` / `non_phi`, and kept clinical or metadata paths get `keep`. Inc-002 aborts when a stored document contains a path the map does not declare for that column. That is wider than “identity paths only”; it is what makes unknown keys fail closed without a name heuristic.
+**Nested paths.** Fail-closed on JSON drift needs a declared key set. Listing only identity paths would let a new key hide inside a parent marked `keep`. For every column whose parent `action` is `keep`, every **known** path from §2.2 is an entry: identity paths get `scrub_fake`, `structural_remap`, `secrets_null`, or `non_phi`, and kept clinical or metadata paths get `keep`. Those path entries are authoritative for every declared key (§3.2). Inc-002 aborts when a stored document contains a path the map does not declare for that column. Blackhat confirmed this width on 2026-09-29. A parent `secrets_null` column has no path entries.
 
-**Open bags** that have no closed key set in code (`cdr_source_capture.raw_payload`, `audit_log.details`, `z.record` bags such as audiogram `conditions`, `org_ehr_connection.harvest_state`) use the ledger. The default in §5 is `secrets_null` on the open bag when the rest of the clinical value lives on typed columns, so an undeclared vendor key cannot ride through.
+**Open bags** that have no closed key set in code use an explicit ledger row. Whole-column open bags are parent `secrets_null` with no paths: `cdr_source_capture.raw_payload` (D19), `audit_log.details` (D21), `org_ehr_connection.harvest_state` (D26). An open map nested inside a kept document is path-level `secrets_null` only: audiogram `conditions` and the same shape elsewhere (D22). `harvest_state` is not classified under D23.
 
 **README statements (write these in full sentences, not as a stub):**
 
 - Identity unlink keeps measurements and chronology; it does not shred clinical content (Safe Harbor date wipe is out of scope).
 - The action enum, the two vocabularies, and the `column` vs `path` rule.
 - Every physical column is in the map. A migration that adds or renames a column without a map update is a HIPAA failure. Inc-002 must refuse to sanitize when the live schema and the map disagree in either direction (extra column or stale entry).
-- Nested JSON: known paths are entries; an unknown path aborts in Inc-002.
+- Nested JSON: parent `action` is only `keep` or `secrets_null` (§3.2). Under `keep`, known paths are entries and an unknown path aborts in Inc-002. Under `secrets_null`, the column has no path entries.
 - No PHI, samples, secrets, or scrub SQL in this directory.
 - Env-bound columns are classified here and remapped only on the optional quiver-test-aurora path in a later increment. This map does not contain hostnames to substitute.
 - `map_version` bumps when an entry’s action, role, subject, or path set changes.
@@ -173,16 +184,17 @@ If one column is about more than one subject, pick the subject that would re-att
 
 ## 5. Decision ledger
 
-These are the classifications the follow-up will apply unless Blackhat or Mark changes a row before clearance. Clearing this plan locks the rows.
+Blackhat cleared these rows on 2026-09-29, including the D18 and D24 overrides. Bob B1–B3 are folded here. The map body waits on Bob’s re-ack. Do not reopen the PHI locks while applying B1–B3.
 
 | ID | Subject | Decision to apply | Why |
 | --- | --- | --- | --- |
 | D1 | Quiver `id` / FK columns (`org_id`, `patient_id`, `user_id`, `location_id`, visit and order ids, and the same pattern on every entity) and `slug` | `structural_remap`, `quiver_surrogate`, subject is whoever the row is | Closed set so joins survive and production identifiers do not. Slugs are in the set with numeric ids. A slug is a public handle, still a stable production id. |
 | D2 | Patient and staff direct identifiers: names, email, phones, address lines, city, state, postal code, country, photo URL, display strings, physician and referral-source **names** | `scrub_fake`, `direct_identifier` | Spec list. Includes `cdr_patient` demographics and the same roles on `user`, `contact`, and copied name columns such as `cdr_payment.staff_name`. |
 | D3 | `date_of_birth` and any other DOB column | `scrub_fake`, `quasi_identifier`, `patient` | Band vs full fake stays open. The map does not encode an age band. |
-| D4 | Sex, gender, marital status, title codes on the patient | `keep`, `operational_metadata`, `patient` | Not in the locked direct-identifier list. Small-cell risk is called out in the README as accepted for v1 unless Mark expands. Revisit if map review says a clinic is too small. |
-| D5 | Clinical chronology: `observed_at`, visit timestamps, `paid_at`, `ehr_created_at`, `ehr_updated_at`, row `created_at` / `updated_at` | `keep`, `clinical_chronology` or `operational_metadata` | Chronology stays after unlink. These are not Safe Harbor dates to wipe. |
-| D6 | `cdr_patient_measure.data` parent and audiogram paths in `audgDataV1Schema` (thresholds, frequencies, speech scores, PTA) | Parent and those paths `keep`, `clinical_measurement` | Diagnostic payload stays. |
+| D4 | Sex, gender, marital status, title codes on the patient | `keep`, `operational_metadata`, `patient` | Blackhat confirmed. Not in the locked direct-identifier list. README states the small-cell risk, accepted for v1 unless Mark expands. |
+| D5a | Patient, visit, and test observed times (`observed_at`, visit timestamps, `paid_at`, `ehr_created_at`, `ehr_updated_at`) | `keep`, `clinical_chronology` | One role. Event chronology stays after unlink. These are not Safe Harbor dates to wipe. Bob B3. |
+| D5b | Row `created_at` / `updated_at` bookkeeping on every table | `keep`, `operational_metadata` | One role. Insert and update stamps are not clinical chronology. Bob B3. |
+| D6 | `cdr_patient_measure.data` parent and audiogram paths in `audgDataV1Schema` (thresholds, frequencies, speech scores, PTA) | Parent `action` `keep` (§3.2), `clinical_measurement`. Closed clinical paths `keep`, `clinical_measurement` | Diagnostic payload stays. Path entries are authoritative. D7 and D22 override specific paths. |
 | D7 | `data.audiometer.serialNumber` (and make/model / calibration inside the audiogram) | `non_phi`, `already_non_phi`, `inventory_device` | Clinic instrument identity inside a kept document. Not a patient serial. |
 | D8 | `equipment.serial_number` | `non_phi`, `already_non_phi`, `inventory_device` | IWMS inventory serial Mark cleared. Equipment is non-PHI and not patient-joined. |
 | D9 | `cdr_patient_device.serial_number` and `cdr_line_item.serial_number` | `scrub_fake`, `direct_identifier`, `patient_device` | Patient-joined device serial can re-attach the person through the manufacturer. Different subject from D8. |
@@ -194,31 +206,29 @@ These are the classifications the follow-up will apply unless Blackhat or Mark c
 | D15 | Free text that can name a person: patient-facing notes, `refund_reason`, `refunded_to`, `description` on payments, questionnaire free-text answers, marketing templates if they embed values | `scrub_fake`, `free_text` | Spec includes free-text notes and reasons. |
 | D16 | `equipment.notes` | `scrub_fake`, `free_text`, `staff_user` | Serial is cleared (D8). Notes are not. Fail closed because notes can name a person. |
 | D17 | Money, status codes, counts, booleans, enum tinyints that are not identity (amounts, `do_not_email`, CRM segment codes, feature flags) | `keep`, `operational_metadata`, `none` | Shape of the business without naming the person. `do_not_email` is a preference flag, not an address. |
-| D18 | `cdr_payment.payment_reference`, `charge_id`, `legacy_ehr_id` | `scrub_fake`, `external_person_key`, `patient` until Mark names the refs he already cleared | Spec says not to over-scrub payment refs he cleared. Those names are not in the Spec Docs. Fail closed until he lists them. A listed ref flips to `keep` or `non_phi` with his citation in `notes`. |
-| D19 | `cdr_source_capture.raw_payload` | `secrets_null`, `free_text`, `patient` | Vendor document of record for ingest, not the projected audiogram. Typed columns and `cdr_patient_measure.data` hold the kept clinical values. An open vendor key set cannot be allowlisted without reading prod. |
-| D20 | `audit_log.ip_address`, `user_agent`, `request_path` | `scrub_fake`, `direct_identifier` or `audit_metadata` as appropriate, `staff_user` | IP identifies the actor. Paths can carry slugs. |
-| D21 | `audit_log.details` | `secrets_null`, `audit_metadata`, `patient` | Contract says details should not hold PHI. The JSON shape is open, so fail closed nulls it rather than sampling rows to prove the contract. Actor FKs on the same table stay D1. |
+| D18 | `cdr_payment.payment_reference`, `charge_id`, `legacy_ehr_id` | `payment_reference` and `charge_id`: `non_phi`, `already_non_phi`, `none`. `legacy_ehr_id`: `scrub_fake`, `external_person_key`, `patient` | Blackhat lock. Mark cleared `payment_reference` and `charge_id` on 2026-09-10 (kept as non-PHI). `legacy_ehr_id` still re-attaches a person. `refund_reason` and `refunded_to` stay D15. |
+| D19 | `cdr_source_capture.raw_payload` | Parent `secrets_null`, `free_text`, `patient`. No path entries (§3.2) | Blackhat confirmed. Vendor ingest document, not the projected audiogram. Typed columns and `cdr_patient_measure.data` hold the kept clinical values. An open vendor key set cannot be allowlisted without reading prod. |
+| D20a | `audit_log.ip_address` | `scrub_fake`, `direct_identifier`, `staff_user` | One role. The address identifies the actor. Bob B3. |
+| D20b | `audit_log.user_agent`, `audit_log.request_path` | `scrub_fake`, `audit_metadata`, `staff_user` | One role. Not direct identifiers. The path can still carry a slug, so the action stays `scrub_fake`. Bob B3. |
+| D21 | `audit_log.details` | Parent `secrets_null`, `audit_metadata`, `patient`. No path entries (§3.2) | Contract says details should not hold PHI. The JSON shape is open, so fail closed nulls the column rather than sampling rows to prove the contract. Actor FKs on the same table stay D1. |
 | D22 | Audiogram `conditions` (`z.record`) and any other open map inside an otherwise kept document | `secrets_null` on that path only | The surrounding measurement paths stay `keep` (D6). The open map does not. |
-| D23 | `platform_setting.value_json`, EHR base URLs, S3 bucket/key columns, Cognito identifiers other than `cognito_sub`, webhook URLs | `keep`, `env_bound_config`, `environment` | Identity unlink does not rewrite them. README states secondary quiver-test-aurora remap is later and out of this file. Secret-bearing URL userinfo still follows D13 if a column is actually a secret. |
-| D24 | Org and location **display names and street addresses** | `scrub_fake`, `direct_identifier`, `organization` or `location` | A practice name plus a kept audiogram can re-identify a small panel. Realism of clinic names is useful and is **not** locked. This row is the fail-closed default. |
-| D25 | Workflow `answers` / definition JSON | Parent kept only for paths whose schema is closed scores or item ids; free-text item paths `scrub_fake`; unknown item shapes `secrets_null` | Same nested rule as measures. Discover paths from the questionnaire schema in `packages/types` during the follow-up, not from responses in a database. |
+| D23 | `platform_setting.value_json`, EHR base URLs, S3 bucket/key columns, Cognito identifiers other than `cognito_sub`, webhook URLs | `keep`, `env_bound_config`, `environment` | Identity unlink does not rewrite them. README states secondary quiver-test-aurora remap is later and out of this file. Secret-bearing URL userinfo still follows D13 if a column is actually a secret. `org_ehr_connection.harvest_state` is not this row; it is D26. |
+| D24 | Org and location **display names and street addresses** | `keep`, `direct_identifier`, `organization` or `location` | Blackhat override. Names and street addresses stay so eng/QA clones keep practice labels. README must state the residual small-panel re-identification risk if the dump leaves Arrow. Org and location **ids and slugs stay D1** `structural_remap`. |
+| D25 | Workflow `answers` / definition JSON | Parent `action` `keep` (§3.2) for a closed schema. Closed score and item-id paths `keep`. Free-text item paths `scrub_fake` (D15). Unknown item shapes `secrets_null` on that path only (D22) | Discover paths from the questionnaire schema in `packages/types` during the follow-up, not from responses in a database. Parent is not `scrub_fake`. |
+| D26 | `org_ehr_connection.harvest_state` | Parent `secrets_null`, `operational_metadata`, `none`. No path entries (§3.2) | Bob B2. Open bag named in §2.2. Fail closed. Not D23 env-bound `keep`. |
 
-Rows D18 and D24 are the ones most likely to change if Mark or Blackhat answers before implementation. Until they do, the fail-closed action stands.
+Blackhat’s 2026-09-29 PHI locks stand: D1 slugs remap with numeric surrogates; D4 sex/gender `keep` with a README small-cell note; D18 and D24 as overridden above; D19 `raw_payload` `secrets_null`; §4 known-path width. Bob B1–B3 are the only craft deltas since that clear.
 
-## 6. Follow-up procedure (only after clearance)
+## 6. Follow-up procedure (only after Bob re-ack)
 
-1. Re-run §2 on the clearance commit. Write a scratch column list locally; do not commit the scratch list.
-2. Apply §3 and §5 to every column and known path. Anything §5 does not cover is `secrets_null` with `notes` starting `FAIL CLOSED:` and a one-line reason from the entity (no values).
+1. Re-run §2 on the commit where the map is written. Write a scratch column list locally; do not commit the scratch list.
+2. Apply §3, §3.2, and §5 to every column and known path. Parent JSON `action` is only `keep` or `secrets_null`. Anything §5 does not cover is `secrets_null` with `notes` starting `FAIL CLOSED:` and a one-line reason from the entity (no values).
 3. Write `classification-map.yaml` and `README.md` only.
 4. Self-check before push: `action` enum exact; every entity and live migration column present; dropped migration tables absent; `table` / `column` values match TypeORM physical names; no SQL; no `@` secrets; no quoted production-like samples; `map_version: 1`; the only new inventory files are `infra/ops/sanitize/classification-map.yaml` and `infra/ops/sanitize/README.md` (not `apps/api`, `docs/`, or `infra/modules/`). This plan file may gain a status line in the same commit.
 5. Do not start Inc-002.
 
-## 7. Open questions for Blackhat / Mark
+## 7. Open questions
 
-1. **D24 — org and location names and addresses.** Fail-closed proposal is `scrub_fake`. If eng/QA need real practice names on the portable MySQL artifact, say so and the map will use `keep` with the residual small-panel risk written in the README.
-2. **D18 — payment refs already cleared.** Which of `payment_reference`, `charge_id`, `legacy_ehr_id`, and any sibling should stay? Names only; no example values.
-3. **D19 — `raw_payload`.** Confirm `secrets_null` because projections hold the clinical document. If the clone must keep raw vendor JSON, the follow-up needs a closed key list from adapters and Inc-002 must abort on any other key.
-4. **D4 — sex / gender.** Confirm `keep`.
-5. **D1 — slugs in the remap closed set.** Confirm slugs remap with numeric ids.
-6. **JSON allowlist width.** Confirm §4: known clinical paths are `keep` entries so unknown keys can fail closed in Inc-002.
-7. Spec Doc opens that this increment will not decide: DOB band vs full fake, pepper lifetime, what proves “map reviewed”, TTL days, smoke seed, INFRA-48 handoff, designated operators.
+Blackhat closed the classification questions in §5 on 2026-09-29. Still open, and this increment will not decide them: DOB band vs full fake (action stays `scrub_fake`), pepper lifetime, what proves “map reviewed”, TTL days, smoke seed, INFRA-48 handoff, designated operators.
+
+Craft gate: Bob re-ack of B1–B3 before any map or README commit.
