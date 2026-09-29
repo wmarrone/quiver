@@ -446,10 +446,12 @@ describe('marketing guest csv invite', () => {
     expect(issued.items).toHaveLength(1)
     expect(issued.items[0]?.maskedEmail).toBe('a***@example.com')
     expect(mailer.sent).toHaveLength(1)
-    expect(mailer.sent[0]?.linkUrl).toMatch(/\/m#[a-z0-9]+$/)
-    expect(mailer.sent[0]?.linkUrl).not.toContain('?')
-    expect(mailer.sent[0]?.linkUrl).not.toMatch(/[0-9]{6}/)
-    expect(tables.get(MarketingSupportListDownloadGrant)).toHaveLength(1)
+    const [grant] = tables.get(MarketingSupportListDownloadGrant) ?? []
+    expect(grant?.slug).toMatch(/^[a-z0-9]{24}$/)
+    const link = new URL(mailer.sent[0]?.linkUrl ?? '')
+    expect(link.origin + link.pathname).toBe('http://localhost:3003/m')
+    expect(link.search).toBe('')
+    expect(link.hash).toBe(`#${grant?.slug}`)
     await expect(
       handoff.issueDownload({
         orgId: 7,

@@ -1,8 +1,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
+ * @migration-phase: contract
+ * @migration-contract: FEAT-50
+ *
  * Operator tenant entry for FEAT-50 Increment-001.
- * Drops the interactive HIMSA sign-in columns. The public approval link is later.
+ * Drops the interactive HIMSA sign-in columns added in 1745645100106.
+ * `claimed_tenant_id` is additive. `idempotency_key` widens from 36 to 128.
+ * The public approval link is later.
  */
 export class NoahEsTenantEntry1745645100108 implements MigrationInterface {
   name = 'NoahEsTenantEntry1745645100108'
