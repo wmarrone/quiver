@@ -3,9 +3,11 @@ import { noahEsStartBodySchema } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { PlaintextTooLargeError } from '../services/crypto/EncryptedFieldService'
 import { NoahEsUpstreamError } from '../services/noahEs/NoahEsApiClient'
+import { NoahEsClientSecretInvalid } from '../services/noahEs/NoahEsPlatformSecret'
 import {
   NoahEsHimsaRejectedError,
   NoahEsInvalidTenantError,
+  NoahEsNoTenantError,
   NoahEsNotPracticeError,
   NoahEsOrgNotFoundError,
   NoahEsSubmitIncompleteError,
@@ -38,6 +40,8 @@ function operatorAudit(req: Request): NoahEsAuditFn {
           requestSlug: event.requestSlug,
           outcome: event.outcome,
           ...(event.tenantId != null ? { tenantId: event.tenantId } : {}),
+          ...(event.list != null ? { list: event.list } : {}),
+          ...(event.detail != null ? { detail: event.detail } : {}),
         },
       },
       req.principal,
@@ -70,6 +74,19 @@ export function createNoahEsOperatorController(service: NoahEsConnectionService)
         sendOperatorError(res, err)
       }
     },
+    update: async (req: Request, res: Response): Promise<void> => {
+      try {
+        const actorUserId = req.principal?.homeUserId
+        if (actorUserId == null) {
+          sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+          return
+        }
+        const dto = await service.update(paramSlug(req), actorUserId, operatorAudit(req))
+        res.status(200).json(dto)
+      } catch (err) {
+        sendOperatorError(res, err)
+      }
+    },
     refresh: async (req: Request, res: Response): Promise<void> => {
       try {
         const dto = await service.refresh(paramSlug(req), operatorAudit(req))
@@ -93,6 +110,15 @@ function sendOperatorError(res: Response, err: unknown): void {
   }
   if (err instanceof NoahEsNotPracticeError) {
     sendProblem(res, 422, PROBLEM_TYPES.badRequest, 'Organization is not a practice')
+    return
+  }
+  if (err instanceof NoahEsNoTenantError) {
+    sendProblem(
+      res,
+      409,
+      PROBLEM_TYPES.badRequest,
+      'Start the connection before updating the request.',
+    )
     return
   }
   if (err instanceof NoahEsInvalidTenantError) {
@@ -123,6 +149,16 @@ function sendOperatorError(res: Response, err: unknown): void {
   }
   if (err instanceof NoahEsSystemTokenRejectedError) {
     sendProblem(res, 502, PROBLEM_TYPES.upstreamError, 'HIMSA rejected the app credentials.')
+    return
+  }
+  if (err instanceof NoahEsClientSecretInvalid) {
+    sendProblem(
+      res,
+      500,
+      PROBLEM_TYPES.internalError,
+      'NOAH ES app credentials are not set up',
+      'The HIMSA client secret for this NOAH ES target is missing or is for a different target. Quiver did not contact HIMSA.',
+    )
     return
   }
   if (err instanceof NoahEsSubmitIncompleteError) {

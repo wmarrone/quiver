@@ -205,5 +205,35 @@ describe('NOAH ES operator routes', () => {
       .post('/api/orgs/acme/noah-es-connection/app-connection')
       .send({ tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })
     expect(postNetwork.status).toBe(422)
+    const updateDenied = await request(
+      appFor(
+        ds,
+        testPrincipal({
+          userId: 2,
+          orgId: 2,
+          isAdmin: false,
+          orgType: AUD,
+          homeIsAdmin: false,
+          homeOrgType: AUD,
+        }),
+      ),
+    ).post('/api/orgs/acme/noah-es-connection/app-connection-update')
+    expect(updateDenied.status).toBe(403)
+    const updateNoPhi = await request(
+      appFor(
+        ds,
+        testPrincipal({
+          userId: 1,
+          orgId: 9,
+          isAdmin: true,
+          orgType: PLATFORM_ORG_TYPE_CODE,
+          homeIsAdmin: true,
+          homeOrgType: PLATFORM_ORG_TYPE_CODE,
+          canAccessPhi: false,
+        }),
+      ),
+    ).post('/api/orgs/acme/noah-es-connection/app-connection-update')
+    expect(updateNoPhi.status).toBe(403)
+    expect(JSON.stringify(updateNoPhi.body)).not.toMatch(/tenantId|grantSummary/)
   })
 })

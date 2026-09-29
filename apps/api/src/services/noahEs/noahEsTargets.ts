@@ -8,7 +8,11 @@
  * IdP hosts are not a browser redirect allowlist. tokenUrl is server-side only.
  */
 
+export type NoahEsTargetName = 'qa' | 'us'
+
 export type NoahEsTargetBundle = {
+  /** Empty when NOAH ES is off. The platform client secret must name the same target. */
+  name: NoahEsTargetName | ''
   tokenUrl: string
   tokenHosts: readonly string[]
   apiBaseUrl: string
@@ -17,6 +21,7 @@ export type NoahEsTargetBundle = {
 }
 
 const DISABLED: NoahEsTargetBundle = {
+  name: '',
   tokenUrl: '',
   tokenHosts: [],
   apiBaseUrl: '',
@@ -30,7 +35,7 @@ type NoahEsTargetRow = {
   portalHosts: readonly string[]
 }
 
-const ROWS: Record<'qa' | 'us', NoahEsTargetRow> = {
+const ROWS: Record<NoahEsTargetName, NoahEsTargetRow> = {
   qa: {
     tokenUrl: 'https://idp-qa-eu.himsa-sso.com/connect/token',
     apiHosts: ['api.qa.eu.noah-es.com'],
@@ -74,6 +79,7 @@ export function resolveNoahEsTarget(name: string): NoahEsTargetBundle {
     return DISABLED
   }
   return {
+    name: key,
     tokenUrl: row.tokenUrl,
     tokenHosts: [tokenHost],
     apiBaseUrl: `https://${apiHost}`,

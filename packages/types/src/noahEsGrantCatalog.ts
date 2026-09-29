@@ -1,0 +1,67 @@
+/**
+ * AppConnection catalog posted for every practice.
+ * Patient fields are the HIMSA PatientField enum except Unknown.
+ * Data types are the public QA catalog on 2026-09-29, except 127 and 128.
+ * HIMSA QA rejects those two as invalid on AppConnection.
+ * Spellings match Swagger, including Ssnumber.
+ */
+export const NOAH_ES_PATIENT_FIELDS = [
+  'PatientNo',
+  'FirstName',
+  'LastName',
+  'MiddleName',
+  'Gender',
+  'BirthDate',
+  'Salutation',
+  'Title',
+  'Address1',
+  'Address2',
+  'Address3',
+  'Province',
+  'Zip',
+  'City',
+  'Country',
+  'HomePhone',
+  'WorkPhone',
+  'Ssnumber',
+  'EmailAddress',
+  'Insurance1',
+  'Insurance2',
+  'Referral',
+  'Physician',
+  'MobilePhone',
+  'Other1',
+  'Other2',
+  'Active',
+  'Comment',
+  'Photo',
+  'PatientCategories',
+  'PatientDate',
+  'CreatorUserAccountId',
+  'Updated',
+] as const
+
+export const NOAH_ES_DATA_TYPES = [
+  1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+  28, 29, 30, 125, 126, 129, 130, 131, 132, 133, 135, 136, 137, 256, 257, 258, 259, 260, 261, 262,
+  263, 264, 265, 266, 267, 268, 269, 270, 271, 300, 301, 302, 303,
+] as const
+
+export const NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL = 'Advanced' as const
+
+/** Value sent on AppConnectionRequest. The grant snapshot uses a different permission word. */
+export const NOAH_ES_CONTROL_PATIENT_MANAGEMENT =
+  'RequestWithNonExclusivePatientManagement' as const
+
+/** Row name for the scalar controlPatientManagement permission on the operator page. */
+export const NOAH_ES_PATIENT_MANAGEMENT_GRANT = 'controlPatientManagement' as const
+
+/** Request order: patient fields, data types, user account, patient management. */
+export function noahEsRequestedGrantOrder(): readonly string[] {
+  return [
+    ...NOAH_ES_PATIENT_FIELDS,
+    ...NOAH_ES_DATA_TYPES.map(String),
+    NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL,
+    NOAH_ES_PATIENT_MANAGEMENT_GRANT,
+  ]
+}

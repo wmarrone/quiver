@@ -1,33 +1,33 @@
+import {
+  NOAH_ES_CONTROL_PATIENT_MANAGEMENT,
+  NOAH_ES_DATA_TYPES,
+  NOAH_ES_PATIENT_FIELDS,
+  NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL,
+  noahEsRequestedGrantOrder,
+} from '@quiver/types'
+
 /**
- * Outbound AppConnectionRequest body. No scope argument — callers cannot widen this increment.
- * DataTypes are the codes `routeSunoNoahDataType` routes to measure or device.
- * JSON names match the HIMSA Postman wire example (camelCase).
+ * Outbound AppConnectionRequest body.
+ * The catalog is the full HIMSA patient-field list, the QA data-type list except 127 and 128,
+ * Advanced, and non-exclusive patient management. JSON names match the HIMSA Postman wire example (camelCase).
  */
 export type NoahEsAppConnectionRequestBody = {
-  patientFields: readonly ['FirstName', 'LastName', 'BirthDate']
+  patientFields: readonly string[]
   dataTypes: readonly number[]
-  userAccountAccessLevel: 'Basic'
-  controlPatientManagement: 'DoNotRequest'
+  userAccountAccessLevel: typeof NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL
+  controlPatientManagement: typeof NOAH_ES_CONTROL_PATIENT_MANAGEMENT
 }
-
-const PATIENT_FIELDS = ['FirstName', 'LastName', 'BirthDate'] as const
-const DATA_TYPES = [1, 3, 4, 16, 125, 126, 137, 129, 130, 131, 132, 133] as const
 
 export function buildNoahEsAppConnectionRequestBody(): NoahEsAppConnectionRequestBody {
   return {
-    patientFields: PATIENT_FIELDS,
-    dataTypes: DATA_TYPES,
-    userAccountAccessLevel: 'Basic',
-    controlPatientManagement: 'DoNotRequest',
+    patientFields: NOAH_ES_PATIENT_FIELDS,
+    dataTypes: NOAH_ES_DATA_TYPES,
+    userAccountAccessLevel: NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL,
+    controlPatientManagement: NOAH_ES_CONTROL_PATIENT_MANAGEMENT,
   }
 }
 
-/** Names this increment asked for. Unrequested HIMSA rows must not change operator status. */
+/** Names this catalog asked for. Unrequested HIMSA rows must not change operator status. */
 export function noahEsRequestedGrantNames(): ReadonlySet<string> {
-  const body = buildNoahEsAppConnectionRequestBody()
-  return new Set<string>([
-    ...body.patientFields,
-    ...body.dataTypes.map(String),
-    body.userAccountAccessLevel,
-  ])
+  return new Set(noahEsRequestedGrantOrder())
 }

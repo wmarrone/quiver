@@ -53,7 +53,7 @@ export class NoahEsAuthorizationRequest {
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'continue_nonce_expires_at' })
   continueNonceExpiresAt!: Date | null
 
-  /** Reused as X-Idempotent-ID. Derived from the connection slug and tenant. At least 30 characters. */
+  /** Reused as X-Idempotent-ID. Connection slug, tenant, and a hash of the catalog. At least 30 characters. */
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'idempotency_key' })
   idempotencyKey!: string | null
 

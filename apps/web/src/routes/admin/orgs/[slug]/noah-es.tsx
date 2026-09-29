@@ -52,6 +52,12 @@ function NoahEsConnectionRouteBody({ orgSlug }: { orgSlug: string }) {
       await queryClient.invalidateQueries({ queryKey: noahEsConnectionQueryKey(orgSlug) })
     },
   })
+  const update = useMutation({
+    mutationFn: () => client.noahEs.updateConnection(orgSlug),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: noahEsConnectionQueryKey(orgSlug) })
+    },
+  })
   return (
     <NoahEsConnectionPanel
       loading={query.isLoading}
@@ -63,13 +69,22 @@ function NoahEsConnectionRouteBody({ orgSlug }: { orgSlug: string }) {
           ? 'Grant status could not be refreshed. The saved status is unchanged.'
           : null
       }
+      updateError={
+        update.isError
+          ? 'The request could not be updated. The saved connection is unchanged.'
+          : null
+      }
       starting={start.isPending}
       refreshing={refresh.isPending}
+      updating={update.isPending}
       onStart={(tenantId) => {
         start.mutate(tenantId)
       }}
       onRefresh={() => {
         refresh.mutate()
+      }}
+      onUpdate={() => {
+        update.mutate()
       }}
     />
   )

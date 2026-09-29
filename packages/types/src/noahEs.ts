@@ -44,6 +44,21 @@ export type NoahEsGrantSummary = {
   granted: string[]
   denied: string[]
   pending: string[]
+  /** Requested names absent from the latest HIMSA snapshot. Computed on read. */
+  missing: string[]
+}
+
+export const NOAH_ES_READ_LISTS = ['ok', 'empty', 'failed'] as const
+export type NoahEsReadList = (typeof NOAH_ES_READ_LISTS)[number]
+
+export const NOAH_ES_READ_DETAILS = ['ok', 'skipped', 'failed'] as const
+export type NoahEsReadDetail = (typeof NOAH_ES_READ_DETAILS)[number]
+
+/** Last patient-list and chart check. No patient id, name, or birth date. */
+export type NoahEsReadProbe = {
+  checkedAt: string
+  list: NoahEsReadList
+  detail: NoahEsReadDetail
 }
 
 /** Operator status DTO. No ciphertext. No clinical payload. */
@@ -66,6 +81,13 @@ export type NoahEsConnectionResponse = {
   grantSummary: NoahEsGrantSummary
   /** Set when the system token was rejected. Cleared once approval is pending. Not an operator status. */
   lastFailure: NoahEsLastFailure | null
+  /** Null until a connected refresh has run the patient read, and after the practice leaves connected. */
+  readProbe: NoahEsReadProbe | null
+  /**
+   * True when a wider AppConnection is waiting in the Noah portal and a grant is already saved.
+   * Operator status stays on the saved grant until Refresh grant reads the new one.
+   */
+  grantUpdatePending: boolean
 }
 
 /**

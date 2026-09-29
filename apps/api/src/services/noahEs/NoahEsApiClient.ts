@@ -2,6 +2,11 @@ import type { SecretsLoader } from '../secrets/SecretsLoader'
 import { allowlistedHttpsUrl } from './allowlist'
 import type { NoahEsAppConnectionRequestBody } from './buildNoahEsAppConnectionRequestBody'
 import { loadNoahEsClientMaterial } from './NoahEsPlatformSecret'
+import {
+  patientDetailMatches,
+  readNoahEsPatientList,
+  type NoahEsPatientListRead,
+} from './noahEsPatientRead'
 
 export class NoahEsClientCredentialsRejected extends Error {
   readonly code = 'NOAH_ES_CLIENT_CREDENTIALS_REJECTED'
@@ -32,6 +37,8 @@ export type NoahEsAppConnectionResult = {
 
 export type NoahEsCurrentAccessResult = { status: 200; body: unknown } | { status: 404; body: null }
 
+export type NoahEsPatientListResult = NoahEsPatientListRead | { kind: 'failed' }
+
 /** HIMSA App Connection port. The caller passes a base URL it has already allowlisted. */
 export interface NoahEsApiClientPort {
   appConnectionRequest(input: {
@@ -44,6 +51,8 @@ export interface NoahEsApiClientPort {
     apiBaseUrl: string
     tenantId: string
   }): Promise<NoahEsCurrentAccessResult>
+  listPatients(input: { apiBaseUrl: string; tenantId: string }): Promise<NoahEsPatientListResult>
+  openPatient(input: { apiBaseUrl: string; tenantId: string; patientId: string }): Promise<boolean>
 }
 
 type CachedToken = { token: string; expiresAtMs: number }
@@ -59,6 +68,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     private readonly options: {
       secrets: SecretsLoader
       envName: string
+      target: string
       tokenUrl: string
       tokenHosts: readonly string[]
     },
@@ -122,6 +132,64 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     return { status: 200, body: await himsaJson(response) }
   }
 
+  async listPatients(input: {
+    apiBaseUrl: string
+    tenantId: string
+  }): Promise<NoahEsPatientListResult> {
+    try {
+      const response = await himsaFetch(noahEsPatientsUrl(input.apiBaseUrl, input.tenantId), {
+        method: 'POST',
+        headers: {
+          ...(await this.jsonHeaders()),
+          'content-type': 'application/json',
+          'X-Idempotent-ID': noahEsPatientProbeIdempotencyKey(input.tenantId),
+        },
+        body: '{}',
+      })
+      if (response.status === 401 || response.status === 403) {
+        this.clientCredentials = null
+        return { kind: 'failed' }
+      }
+      if (!response.ok) {
+        return { kind: 'failed' }
+      }
+      return readNoahEsPatientList(await himsaJson(response))
+    } catch {
+      return { kind: 'failed' }
+    }
+  }
+
+  async openPatient(input: {
+    apiBaseUrl: string
+    tenantId: string
+    patientId: string
+  }): Promise<boolean> {
+    try {
+      const response = await himsaFetch(
+        noahEsPatientUrl(input.apiBaseUrl, input.tenantId, input.patientId),
+        { method: 'GET', headers: await this.jsonHeaders() },
+      )
+      if (response.status === 401 || response.status === 403) {
+        this.clientCredentials = null
+        return false
+      }
+      if (!response.ok) {
+        return false
+      }
+      return patientDetailMatches(await himsaJson(response), input.patientId)
+    } catch {
+      return false
+    }
+  }
+
+  private async jsonHeaders(): Promise<Record<string, string>> {
+    return {
+      authorization: `Bearer ${await this.bearer()}`,
+      accept: 'application/json',
+      'X-Api-Version': '1.0',
+    }
+  }
+
   private async bearer(): Promise<string> {
     const tokenUrl = allowlistedHttpsUrl(this.options.tokenUrl, this.options.tokenHosts)
     if (tokenUrl == null) {
@@ -131,7 +199,11 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     if (this.clientCredentials != null && this.clientCredentials.expiresAtMs > now + 30_000) {
       return this.clientCredentials.token
     }
-    const material = await loadNoahEsClientMaterial(this.options.secrets, this.options.envName)
+    const material = await loadNoahEsClientMaterial(
+      this.options.secrets,
+      this.options.envName,
+      this.options.target,
+    )
     const body = new URLSearchParams({
       grant_type: 'client_credentials',
       scope: 'noah.cloud.app.api',
@@ -177,6 +249,26 @@ async function himsaJson(response: Response): Promise<unknown> {
   } catch (err) {
     throw new NoahEsUpstreamError(null, { cause: err })
   }
+}
+
+/**
+ * Patient list. Swagger has no GET on the Patients collection.
+ * POST advanced-search with an empty body is the documented open list.
+ */
+export function noahEsPatientsUrl(apiBaseUrl: string, tenantId: string): string {
+  const base = apiBaseUrl.replace(/\/$/, '')
+  return `${base}/${tenantId}/api/Patients/advanced-search?skip=0&take=100`
+}
+
+/** Chart read. GET /Patients/{id}; there is no collection GET. */
+export function noahEsPatientUrl(apiBaseUrl: string, tenantId: string, patientId: string): string {
+  const base = apiBaseUrl.replace(/\/$/, '')
+  return `${base}/${tenantId}/api/Patients/${patientId}`
+}
+
+/** HIMSA requires X-Idempotent-ID of at least 30 characters on the search POST. */
+export function noahEsPatientProbeIdempotencyKey(tenantId: string, now = Date.now()): string {
+  return `noah-es-patient-probe-${tenantId}-${now}`
 }
 
 /** HIMSA App Connection collection. GET is GetCurrentDataAccess. POST is CreateOrUpdate. */

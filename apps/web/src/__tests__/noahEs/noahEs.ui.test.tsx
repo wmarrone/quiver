@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { ORG_TYPES } from '@quiver/types'
 import type { NoahEsConnectionResponse, SessionPrincipal } from '@quiver/types'
@@ -24,8 +25,10 @@ const baseConnection: NoahEsConnectionResponse = {
   apiBaseUrl: null,
   appConnectionId: null,
   portalUrl: null,
-  grantSummary: { granted: [], denied: [], pending: [] },
+  grantSummary: { granted: [], denied: [], pending: [], missing: [] },
   lastFailure: null,
+  readProbe: null,
+  grantUpdatePending: false,
 }
 
 describe('NOAH ES web', () => {
@@ -94,6 +97,7 @@ describe('NOAH ES web', () => {
       'utf8',
     )
     expect(page).toContain('client.noahEs.startConnection')
+    expect(page).toContain('client.noahEs.updateConnection')
   })
 
   it('tells the operator when HIMSA rejects the system credentials', () => {
@@ -109,17 +113,20 @@ describe('NOAH ES web', () => {
         }}
         startError={null}
         refreshError={null}
+        updateError={null}
         starting={false}
         refreshing={false}
+        updating={false}
         onStart={() => {}}
         onRefresh={() => {}}
+        onUpdate={() => {}}
       />,
     )
     expect(screen.getByText('HIMSA rejected the app credentials.')).toBeInTheDocument()
     expect(screen.queryByText(/one HIMSA registration versus two/)).not.toBeInTheDocument()
   })
 
-  it('shows the bound tenant and portal link, and a partial grant as a warning', () => {
+  it('shows the bound tenant and portal link, and a partial grant as a warning', async () => {
     const connection: NoahEsConnectionResponse = {
       ...baseConnection,
       operatorStatus: 'connected_partial',
@@ -128,7 +135,17 @@ describe('NOAH ES web', () => {
       apiBaseUrl: 'https://api.example.test',
       appConnectionId: 'app',
       portalUrl: 'https://portal.example.test/ManageAppConnections/Approve?id=1',
-      grantSummary: { granted: ['FirstName'], denied: ['BirthDate'], pending: [] },
+      grantSummary: {
+        granted: ['FirstName', '16'],
+        denied: ['BirthDate'],
+        pending: [],
+        missing: ['1'],
+      },
+      readProbe: {
+        checkedAt: '2026-09-29T16:00:00.000Z',
+        list: 'empty',
+        detail: 'skipped',
+      },
     }
     render(
       <NoahEsConnectionPanel
@@ -137,14 +154,41 @@ describe('NOAH ES web', () => {
         connection={connection}
         startError={null}
         refreshError={null}
+        updateError={null}
         starting={false}
         refreshing={false}
+        updating={false}
         onStart={() => {}}
         onRefresh={() => {}}
+        onUpdate={() => {}}
       />,
     )
     expect(screen.getByRole('status')).toHaveTextContent('Connected — partial')
-    expect(screen.getByText('Denied: BirthDate')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('not returned')
+    expect(screen.getByRole('tab', { name: /Patient fields/ })).toHaveTextContent('1 of 2')
+    expect(screen.getByRole('tab', { name: /Data types/ })).toHaveTextContent('1 of 2')
+    const fields = screen.getByRole('table', { name: 'NOAH ES Patient fields' })
+    expect(fields.parentElement).toHaveStyle({ maxHeight: '420px' })
+    expect(fields.parentElement).toHaveClass('overflow-auto')
+    expect(within(fields).getByRole('columnheader', { name: 'Requested' })).toBeInTheDocument()
+    expect(within(fields).getByRole('columnheader', { name: 'Approved' })).toBeInTheDocument()
+    const birthDate = within(fields).getByRole('row', { name: /BirthDate/ })
+    expect(within(birthDate).getByRole('img', { name: 'Requested' })).toBeInTheDocument()
+    expect(within(birthDate).getAllByRole('cell')[2]).toHaveTextContent('Denied')
+    const firstName = within(fields).getByRole('row', { name: /FirstName/ })
+    expect(within(firstName).getByRole('img', { name: 'Approved' })).toBeInTheDocument()
+    expect(screen.queryByRole('row', { name: /1 audiogram/ })).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('tab', { name: /Data types/ }))
+    const dataTypes = screen.getByRole('table', { name: 'NOAH ES Data types' })
+    const audiogram = within(dataTypes).getByRole('row', { name: /1 audiogram/ })
+    expect(within(audiogram).getByText('Not returned')).toHaveClass('sr-only')
+    expect(within(audiogram).queryByRole('img', { name: 'Approved' })).not.toBeInTheDocument()
+    const tympanometry = within(dataTypes).getByRole('row', { name: /16 tympanometry/ })
+    expect(within(tympanometry).getByRole('img', { name: 'Approved' })).toBeInTheDocument()
+    expect(screen.queryByRole('row', { name: /BirthDate/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update request' })).toBeInTheDocument()
+    expect(screen.getByText(/No patients, so no chart was opened/)).toBeInTheDocument()
     expect(screen.getByTestId('noah-es-tenant-id')).toHaveTextContent(connection.tenantId!)
     expect(screen.getByTestId('noah-es-portal-url')).toHaveAttribute('href', connection.portalUrl!)
     expect(screen.getByTestId('noah-es-portal-url')).toHaveAttribute('target', '_blank')
@@ -160,16 +204,24 @@ describe('NOAH ES web', () => {
         connection={baseConnection}
         startError={null}
         refreshError={null}
+        updateError={null}
         starting={false}
         refreshing={false}
+        updating={false}
         onStart={() => {}}
         onRefresh={() => {}}
+        onUpdate={() => {}}
       />,
     )
     expect(screen.getByLabelText('Tenant ID')).toBeInTheDocument()
-    expect(
-      screen.getByText('Find this in the Noah ES portal under My Account.'),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Find this in the Noah ES portal under My Account/)).toBeInTheDocument()
+    const help = screen.getByRole('link', { name: 'How to find my Tenant ID' })
+    expect(help).toHaveAttribute(
+      'href',
+      'https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3814457376/How+to+find+my+Tenant+ID',
+    )
+    expect(help).toHaveAttribute('target', '_blank')
+    expect(help).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.queryByLabelText(/region/i)).not.toBeInTheDocument()
   })
 
@@ -182,10 +234,13 @@ describe('NOAH ES web', () => {
         connection={{ ...baseConnection, claimedTenantId: tenantId }}
         startError={null}
         refreshError={null}
+        updateError={null}
         starting={false}
         refreshing={false}
+        updating={false}
         onStart={() => {}}
         onRefresh={() => {}}
+        onUpdate={() => {}}
       />,
     )
     expect(screen.getByTestId('noah-es-retry-tenant-id')).toHaveTextContent(tenantId)

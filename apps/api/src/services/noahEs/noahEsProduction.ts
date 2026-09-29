@@ -30,6 +30,7 @@ export function createProductionNoahEsService(deps: {
     api: new NoahEsApiClient({
       secrets: deps.secrets,
       envName,
+      target: target.name,
       tokenUrl: target.tokenUrl,
       tokenHosts: target.tokenHosts,
     }),

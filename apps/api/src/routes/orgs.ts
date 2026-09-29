@@ -80,6 +80,7 @@ export function createOrgsRouter(
     const noahC = createNoahEsOperatorController(noah)
     r.get('/:slug/noah-es-connection', operator, phi, noahC.get)
     r.post('/:slug/noah-es-connection/app-connection', operator, phi, noahC.start)
+    r.post('/:slug/noah-es-connection/app-connection-update', operator, phi, noahC.update)
     r.post('/:slug/noah-es-connection/grant-refresh', operator, phi, noahC.refresh)
   }
   r.get('/network', operator, netC.getWholeNetwork)

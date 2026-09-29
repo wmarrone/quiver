@@ -4,10 +4,12 @@ import express from 'express'
 import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { NOAH_ES_SOURCES, ORG_TYPE_BY_KEY } from '@quiver/types'
-import { routeSunoNoahDataType } from '../../cdr/adapters/suno/sunoNoahDataTypeMap'
 import { createNoahEsOperatorController } from '../../controllers/noahEsController'
 import { createNoahEsPublicRouter } from '../../routes/noahEsPublic'
-import { PlaintextTooLargeError } from '../../services/crypto/EncryptedFieldService'
+import {
+  MAX_PLAINTEXT_BYTES,
+  PlaintextTooLargeError,
+} from '../../services/crypto/EncryptedFieldService'
 import {
   applyNoahEsTransition,
   createNoahEsConnectionShell,
@@ -18,7 +20,11 @@ import {
   buildNoahEsAppConnectionRequestBody,
   noahEsRequestedGrantNames,
 } from '../../services/noahEs/buildNoahEsAppConnectionRequestBody'
-import { collectGrantItems } from '../../services/noahEs/grantSnapshot'
+import {
+  collectGrantItems,
+  compactGrantSnapshot,
+  grantItemsFromSnapshot,
+} from '../../services/noahEs/grantSnapshot'
 import {
   NoahEsApiClient,
   NoahEsClientCredentialsRejected,
@@ -85,6 +91,7 @@ function harness(opts?: {
 }) {
   const store = new MemoryNoahEsStore()
   store.orgs.push({ id: 2, slug: 'acme', name: 'Acme Hearing', type: AUD })
+  const box = cipher()
   const posts: Array<{
     apiBaseUrl: string
     tenantId: string
@@ -124,10 +131,16 @@ function harness(opts?: {
     async getCurrentDataAccess() {
       return { status: 200, body: { items: [] } }
     },
+    async listPatients() {
+      return { kind: 'empty' as const }
+    },
+    async openPatient() {
+      return false
+    },
   }
   const service = new NoahEsConnectionService({
     store,
-    cipher: cipher(),
+    cipher: box,
     api,
     config: {
       apiBaseUrl: 'https://api.example.test',
@@ -138,19 +151,24 @@ function harness(opts?: {
   const audit = async (event: NoahEsAuditEvent) => {
     audits.push(event)
   }
-  return { store, service, posts, audits, audit, api }
+  return { store, service, posts, audits, audit, api, cipher: box }
 }
 
 /** Real HIMSA client. Fetch is stubbed by the caller. */
-function realClientService() {
+function realClientService(opts?: { secretTarget?: string }) {
   const store = new MemoryNoahEsStore()
   store.orgs.push({ id: 2, slug: 'acme', name: 'Acme Hearing', type: AUD })
   const audits: NoahEsAuditEvent[] = []
   const client = new NoahEsApiClient({
     secrets: {
-      getJson: async () => ({ clientId: 'cid', clientSecret: 'sec' }),
+      getJson: async () => ({
+        target: opts?.secretTarget ?? 'qa',
+        clientId: 'cid',
+        clientSecret: 'sec-value-xyz',
+      }),
     } as never,
     envName: 'test',
+    target: 'qa',
     tokenUrl: 'https://idp.example.test/connect/token',
     tokenHosts: ['idp.example.test'],
   })
@@ -192,16 +210,29 @@ function realClientService() {
 }
 
 describe('NOAH ES Increment-001', () => {
-  it('builds DoNotRequest with the locked field list and ingested data types', () => {
+  it('builds the full catalog with Advanced and non-exclusive patient management', () => {
     const body = buildNoahEsAppConnectionRequestBody()
-    expect(body.controlPatientManagement).toBe('DoNotRequest')
-    expect(body.userAccountAccessLevel).toBe('Basic')
-    expect(body.patientFields).toEqual(['FirstName', 'LastName', 'BirthDate'])
-    for (const code of body.dataTypes) {
-      expect(['measure', 'device']).toContain(routeSunoNoahDataType(code).target)
-    }
-    expect(body.dataTypes).not.toEqual(expect.arrayContaining([256, 257, 259]))
-    expect(noahEsRequestedGrantNames().has('FirstName')).toBe(true)
+    expect(body.controlPatientManagement).toBe('RequestWithNonExclusivePatientManagement')
+    expect(body.userAccountAccessLevel).toBe('Advanced')
+    expect(body.patientFields).toHaveLength(33)
+    expect(body.patientFields).not.toContain('Unknown')
+    expect(body.patientFields).toContain('Ssnumber')
+    expect(body.dataTypes).toHaveLength(59)
+    expect(body.dataTypes).not.toContain(127)
+    expect(body.dataTypes).not.toContain(128)
+    expect(body.dataTypes).toEqual(expect.arrayContaining([1, 256, 257, 259, 303]))
+    expect(noahEsRequestedGrantNames().size).toBe(33 + 59 + 2)
+    const pending = [...noahEsRequestedGrantNames()].map((name) => ({
+      name,
+      status: 'PendingApproval' as const,
+    }))
+    expect(Buffer.byteLength(compactGrantSnapshot(pending))).toBeLessThanOrEqual(
+      MAX_PLAINTEXT_BYTES,
+    )
+    const same = noahEsIdempotencyKey('acme', GUID_A, body)
+    const other = noahEsIdempotencyKey('acme', GUID_A, { ...body, patientFields: ['FirstName'] })
+    expect(same.length).toBeGreaterThanOrEqual(30)
+    expect(same).not.toBe(other)
   })
 
   it('fails closed on an empty allowlist and rejects http, userinfo, and unexpected ports', () => {
@@ -242,7 +273,10 @@ describe('NOAH ES Increment-001', () => {
     const h = harness()
     const dto = await h.service.start('acme', 7, `  ${GUID_A.toUpperCase()}  `, h.audit)
     expect(h.posts).toHaveLength(1)
-    expect(h.posts[0]?.body).toMatchObject({ controlPatientManagement: 'DoNotRequest' })
+    expect(h.posts[0]?.body).toMatchObject({
+      controlPatientManagement: 'RequestWithNonExclusivePatientManagement',
+      userAccountAccessLevel: 'Advanced',
+    })
     expect(h.posts[0]?.apiBaseUrl).toBe('https://api.example.test')
     expect(h.posts[0]?.tenantId).toBe(GUID_A)
     expect(noahEsAppConnectionUrl(h.posts[0]!.apiBaseUrl, h.posts[0]!.tenantId)).toBe(
@@ -621,6 +655,153 @@ describe('NOAH ES Increment-001', () => {
     },
   )
 
+  it('refuses a client secret for another target without calling HIMSA and frees the tenant', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', async (url: string | URL): Promise<Response> => {
+      urls.push(String(url))
+      return Response.json({ access_token: 'tok', expires_in: 3600 })
+    })
+    try {
+      const h = realClientService({ secretTarget: 'us' })
+      const res = await request(h.app)
+        .post('/api/orgs/acme/noah-es-connection/app-connection')
+        .send({ tenantId: GUID_A })
+      expect(res.status).toBe(500)
+      expect(res.body.title).toBe('NOAH ES app credentials are not set up')
+      expect(res.body.detail).toMatch(/different target/)
+      expect(res.text).not.toContain('sec-value-xyz')
+      expect(res.text).not.toContain('HIMSA rejected')
+      expect(urls).toEqual([])
+      expect(h.audits.at(-1)?.outcome).toBe('client_secret_invalid')
+      expect(h.store.connections[0]?.claimedTenantId ?? null).toBeNull()
+      expect(h.store.connections[0]?.lastFailureCode ?? null).toBeNull()
+      expect(h.store.connections[0]?.operatorStatus).toBe('not_started')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('lists a missing requested name as not returned and does not call it denied', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: { PatientFields: [{ Field: 'FirstName', Access: 'Granted' }] },
+    })
+    const dto = await h.service.refresh('acme', h.audit)
+    expect(dto.operatorStatus).toBe('connected_partial')
+    expect(dto.grantSummary.granted).toEqual(['FirstName'])
+    expect(dto.grantSummary.denied).toEqual([])
+    expect(dto.grantSummary.pending).toEqual([])
+    expect(dto.grantSummary.missing).toContain('BirthDate')
+    expect(dto.grantSummary.missing).toContain('1')
+    expect(dto.readProbe).toMatchObject({ list: 'empty', detail: 'skipped' })
+  })
+
+  it('opens the first patient and keeps that id out of the response and the audit', async () => {
+    const patientId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: { PatientFields: [{ Field: 'FirstName', Access: 'Granted' }] },
+    })
+    const opened: string[] = []
+    h.api.listPatients = async () => ({ kind: 'patient', patientId })
+    h.api.openPatient = async (input) => {
+      opened.push(input.patientId)
+      return true
+    }
+    const dto = await h.service.refresh('acme', h.audit)
+    expect(dto.readProbe).toMatchObject({ list: 'ok', detail: 'ok' })
+    expect(opened).toEqual([patientId])
+    expect(JSON.stringify(dto)).not.toContain(patientId)
+    expect(JSON.stringify(h.audits)).not.toContain(patientId)
+    expect(h.audits.some((event) => event.list === 'ok' && event.detail === 'ok')).toBe(true)
+  })
+
+  it('does not open a chart when the patient list is empty', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: { PatientFields: [{ Field: 'FirstName', Access: 'Granted' }] },
+    })
+    let opened = 0
+    h.api.openPatient = async () => {
+      opened += 1
+      return true
+    }
+    const dto = await h.service.refresh('acme', h.audit)
+    expect(dto.readProbe).toMatchObject({ list: 'empty', detail: 'skipped' })
+    expect(opened).toBe(0)
+  })
+
+  it('fails the list when the body is not a patient page, and the detail when rows have no id', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: { PatientFields: [{ Field: 'FirstName', Access: 'Granted' }] },
+    })
+    let opened = 0
+    h.api.openPatient = async () => {
+      opened += 1
+      return true
+    }
+    h.api.listPatients = async () => ({ kind: 'unrecognized' })
+    const unrecognized = await h.service.refresh('acme', h.audit)
+    expect(unrecognized.readProbe).toMatchObject({ list: 'failed', detail: 'skipped' })
+    h.api.listPatients = async () => ({ kind: 'unreadable' })
+    const unreadable = await h.service.refresh('acme', h.audit)
+    expect(unreadable.readProbe).toMatchObject({ list: 'ok', detail: 'failed' })
+    expect(opened).toBe(0)
+  })
+
+  it('records a chart that is not the listed patient as a failed detail', async () => {
+    const patientId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: { PatientFields: [{ Field: 'FirstName', Access: 'Granted' }] },
+    })
+    h.api.listPatients = async () => ({ kind: 'patient', patientId })
+    h.api.openPatient = async () => false
+    const dto = await h.service.refresh('acme', h.audit)
+    expect(dto.readProbe).toMatchObject({ list: 'ok', detail: 'failed' })
+    expect(JSON.stringify(dto)).not.toContain(patientId)
+    expect(JSON.stringify(h.audits)).not.toContain(patientId)
+  })
+
+  it('keeps the grant when the patient list is refused', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: { PatientFields: [{ Field: 'FirstName', Access: 'Granted' }] },
+    })
+    h.api.listPatients = async () => ({ kind: 'failed' })
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = { homeUserId: 7 } as never
+      req.audit = {
+        log: async () => {},
+      } as never
+      next()
+    })
+    app.post(
+      '/api/orgs/:slug/noah-es-connection/grant-refresh',
+      createNoahEsOperatorController(h.service).refresh,
+    )
+    const res = await request(app).post('/api/orgs/acme/noah-es-connection/grant-refresh')
+    expect(res.status).toBe(200)
+    expect(res.body.operatorStatus).toBe('connected_partial')
+    expect(res.body.readProbe.list).toBe('failed')
+    expect(res.body.grantSummary.granted).toEqual(['FirstName'])
+  })
+
   it('returns 404 for the old callback and does not call HIMSA from the public router', async () => {
     const h = harness()
     const app = express()
@@ -671,8 +852,15 @@ describe('NOAH ES Increment-001', () => {
         portalHosts: ['portal.example.test'],
       },
     })
+    connection.readProbeJson = {
+      checkedAt: '2026-09-29T00:00:00.000Z',
+      list: 'ok',
+      detail: 'ok',
+    }
     const revoked = await revokeService.refresh('acme', h.audit)
     expect(revoked.operatorStatus).toBe('revoked')
+    expect(revoked.readProbe).toBeNull()
+    expect(connection.readProbeJson).toBeNull()
   })
 
   it('assigns operator status only inside applyNoahEsTransition and keeps fetch out of the state machine', () => {
@@ -714,6 +902,7 @@ describe('NOAH ES Increment-001', () => {
     const client = new NoahEsApiClient({
       secrets: {} as never,
       envName: 'test',
+      target: 'qa',
       tokenUrl: 'https://evil.example/connect/token',
       tokenHosts: ['idp.example.test'],
     })
@@ -722,24 +911,30 @@ describe('NOAH ES Increment-001', () => {
     ).rejects.toBeInstanceOf(NoahEsUpstreamError)
   })
 
-  it('scores only requested HIMSA grant rows', () => {
-    const full = collectGrantItems({
-      PatientFields: [
-        { Field: 'FirstName', Access: 'Granted' },
-        { Field: 'LastName', Access: 'Granted' },
-        { Field: 'BirthDate', Access: 'Granted' },
+  it('scores HIMSA field, dataType, and accessLevel rows, and ignores NotRequested', () => {
+    const catalog = buildNoahEsAppConnectionRequestBody()
+    const shaped = collectGrantItems({
+      patientFields: [{ field: 'FirstName', access: 'Granted' }],
+      dataTypes: [{ dataType: 1, access: 'Granted' }],
+      userAccountAccessLevels: [
+        { accessLevel: 'Advanced', access: 'Granted' },
+        { accessLevel: 'Basic', access: 'Denied' },
       ],
-      DataTypes: buildNoahEsAppConnectionRequestBody().dataTypes.map((code) => ({
-        Field: code,
-        Access: 'Granted',
-      })),
-      UserAccountAccessLevels: [
-        { Field: 'Basic', Access: 'Granted' },
-        { Field: 'Advanced', Access: 'Denied' },
-        { Field: 'Limited', Access: 'PendingApproval' },
-      ],
-      ControlPatientManagement: 'NotRequested',
+      controlPatientManagement: 'Granted',
     })
+    expect(shaped.map((item) => item.name).sort()).toEqual(
+      ['1', 'Advanced', 'FirstName', 'controlPatientManagement'].sort(),
+    )
+    expect(collectGrantItems({ controlPatientManagement: 'NotRequested' })).toEqual([])
+    const full = collectGrantItems({
+      patientFields: catalog.patientFields.map((field) => ({ field, access: 'Granted' })),
+      dataTypes: catalog.dataTypes.map((dataType) => ({ dataType, access: 'Granted' })),
+      userAccountAccessLevels: [{ accessLevel: 'Advanced', access: 'Granted' }],
+      controlPatientManagement: 'Granted',
+    })
+    expect(full).toHaveLength(noahEsRequestedGrantNames().size)
+    const roundTrip = grantItemsFromSnapshot(JSON.parse(compactGrantSnapshot(full)))
+    expect(roundTrip).toHaveLength(full.length)
     const connection = createNoahEsConnectionShell(2)
     const requestRow = createNoahEsRequestShell({
       connectionId: 1,
@@ -785,6 +980,81 @@ describe('NOAH ES Increment-001', () => {
     })
     expect(connection.operatorStatus).toBe('revoked')
     expect(requestRow.tokenState).toBe('revoked')
+  })
+
+  it('re-posts a bound tenant without clearing the grant, and a 404 does not revoke', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: {
+        patientFields: [{ field: 'FirstName', access: 'Granted' }],
+        dataTypes: [{ dataType: 1, access: 'Granted' }],
+      },
+    })
+    const granted = await h.service.refresh('acme', h.audit)
+    expect(granted.operatorStatus).toBe('connected_partial')
+    expect(granted.grantSummary.granted).toEqual(expect.arrayContaining(['FirstName', '1']))
+    expect(granted.grantUpdatePending).toBe(false)
+    const snapshot = h.store.connections[0]!.grantSnapshotCiphertext
+    const stored = [...h.cipher.values.values()].at(-1) ?? ''
+    expect(stored).toContain('"requested"')
+    expect(stored).not.toContain('PatientFields')
+    expect(Buffer.byteLength(stored)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES)
+    const probe = h.store.connections[0]!.readProbeJson
+    h.api.appConnectionRequest = async (input) => {
+      h.posts.push({
+        apiBaseUrl: input.apiBaseUrl,
+        tenantId: input.tenantId,
+        body: input.body,
+        idempotencyKey: input.idempotencyKey,
+      })
+      return {
+        appConnectionId: 'app-2',
+        appPortalUrl: 'https://portal.example.test/ManageAppConnections/Approve?id=2',
+      }
+    }
+    const updated = await h.service.update('acme', 7, h.audit)
+    expect(h.posts).toHaveLength(2)
+    expect(h.posts[1]?.body).toMatchObject({
+      controlPatientManagement: 'RequestWithNonExclusivePatientManagement',
+      userAccountAccessLevel: 'Advanced',
+    })
+    expect(Array.isArray((h.posts[1]?.body as { dataTypes: number[] }).dataTypes)).toBe(true)
+    expect((h.posts[1]?.body as { dataTypes: number[] }).dataTypes).toHaveLength(59)
+    expect(updated.operatorStatus).toBe('connected_partial')
+    expect(updated.grantUpdatePending).toBe(true)
+    expect(updated.portalUrl).toContain('id=2')
+    expect(h.store.connections[0]!.grantSnapshotCiphertext).toBe(snapshot)
+    expect(h.store.connections[0]!.readProbeJson).toEqual(probe)
+    expect(h.store.requests.some((row) => row.tokenState === 'superseded')).toBe(true)
+    expect(h.store.requests.some((row) => row.tokenState === 'pending_himsa')).toBe(true)
+    expect(h.audits.at(-1)?.outcome).toBe('posted')
+    const repeated = await h.service.refresh('acme', h.audit)
+    expect(repeated.operatorStatus).toBe('connected_partial')
+    expect(repeated.grantUpdatePending).toBe(true)
+    const held = h.store.connections[0]!.grantSnapshotCiphertext
+    h.api.getCurrentDataAccess = async () => ({ status: 404, body: null })
+    const still = await h.service.refresh('acme', h.audit)
+    expect(still.operatorStatus).toBe('connected_partial')
+    expect(still.grantUpdatePending).toBe(true)
+    expect(h.store.connections[0]!.grantSnapshotCiphertext).toBe(held)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: {
+        patientFields: [
+          { field: 'FirstName', access: 'Granted' },
+          { field: 'LastName', access: 'Granted' },
+        ],
+        dataTypes: [{ dataType: 1, access: 'Granted' }],
+        controlPatientManagement: 'Granted',
+      },
+    })
+    const approved = await h.service.refresh('acme', h.audit)
+    expect(approved.grantUpdatePending).toBe(false)
+    expect(approved.grantSummary.granted).toEqual(
+      expect.arrayContaining(['LastName', 'controlPatientManagement']),
+    )
   })
 })
 

@@ -35,6 +35,7 @@ export function createNoahEsConnectionShell(orgId: number): NoahEsConnection {
   row.deactivatedAt = null
   row.operatorStatus = 'not_started'
   row.lastFailureCode = null
+  row.readProbeJson = null
   return row
 }
 
@@ -68,11 +69,15 @@ export type NoahEsTransition =
   | { kind: 'supersede'; now: Date }
   | { kind: 'expire'; now: Date }
   | { kind: 'pending_himsa'; now: Date }
+  /** Wider catalog posted for a tenant that already has a grant. Does not change operator status. */
+  | { kind: 'update_posted'; now: Date }
   | {
       kind: 'grant'
       items: readonly NoahEsGrantItem[]
       priorHadGranted: boolean
       now: Date
+      /** Wider catalog is still waiting in the portal. Keep the request pending. */
+      keepUpdatePending?: boolean
     }
   | { kind: 'himsa_not_found'; priorHadGranted: boolean; now: Date }
 
@@ -125,6 +130,13 @@ export function applyNoahEsTransition(
       request.tokenState = 'pending_himsa'
       request.pendingHimsaAt = transition.now
       connection.operatorStatus = 'pending_approval'
+      return
+    case 'update_posted':
+      if (request == null) {
+        return
+      }
+      request.tokenState = 'pending_himsa'
+      request.pendingHimsaAt = transition.now
       return
     case 'himsa_not_found':
       if (!transition.priorHadGranted) {
@@ -189,7 +201,7 @@ function applyGrant(
   if (request == null) {
     return
   }
-  if (next === 'pending_approval') {
+  if (transition.keepUpdatePending || next === 'pending_approval') {
     request.tokenState = 'pending_himsa'
     return
   }
