@@ -1,22 +1,22 @@
 ---
 name: INFRA-56 Increment-001 classification map
-overview: "Plan-only for INFRA-56 Increment-001. After Blackhat clears this plan, produce infra/ops/sanitize/classification-map.yaml and infra/ops/sanitize/README.md. Schema source of truth is TypeORM entities plus migrations. Inventory stays under infra/ops/sanitize/ only — not apps/api, docs/, or infra/modules/. No pipeline, AWS, scrub SQL, Terraform, or CLI."
+overview: "INFRA-56 Increment-001 classification inventory. Blackhat cleared the plan and Bob re-ack is PASS. The map and README are at infra/ops/sanitize/. Schema source of truth is TypeORM. No pipeline, AWS, scrub SQL, Terraform, or CLI."
 todos:
   - id: discover-columns
     content: "After clearance: inventory every physical column from TypeORM entities, cross-check migrations, and list nested JSON paths from committed schemas and writers. No Aurora connection and no production rows."
-    status: pending
+    status: completed
   - id: write-map
     content: "After clearance: write classification-map.yaml at the locked path using the format and decision ledger in this plan. map_version header. No PHI, samples, secrets, or scrub SQL."
-    status: pending
+    status: completed
   - id: write-readme
     content: "After clearance: write infra/ops/sanitize/README.md covering action enum, coverage fail-closed, schema-drift HIPAA failure mode, and env-bound config as a separate concern."
-    status: pending
+    status: completed
 isProject: false
 ---
 
-# INFRA-56 Increment-001 — classification inventory plan (plan-only)
+# INFRA-56 Increment-001 — classification inventory plan
 
-**Status:** Blackhat cleared this plan on 2026-09-29, including the D18 and D24 overrides below. Crazy Uncle Bob craft review is **changes-needed**. B1–B3 are folded in this revision. **Map body still held for Bob re-ack.** Do not add `infra/ops/sanitize/classification-map.yaml` or `infra/ops/sanitize/README.md` until that re-ack.
+**Status:** Blackhat cleared this plan on 2026-09-29, including the D18 and D24 overrides, and affirmed Bob B1–B3. Bob craft re-ack is PASS on plan tip `864ea647`. The map and README are written at `infra/ops/sanitize/classification-map.yaml` and `infra/ops/sanitize/README.md`. `map_version` is 1. The inventory was re-run from TypeORM entities and migrations on the commit that adds those files.
 
 **Work item:** Sanitized Prod DB for Eng/QA (INFRA-56). Increment-001 only.
 **Anchor commit for discovery:** `master` at `e25443a1` (re-inventory on the commit where the map is written; the map must match that tree).
@@ -184,7 +184,7 @@ If one column is about more than one subject, pick the subject that would re-att
 
 ## 5. Decision ledger
 
-Blackhat cleared these rows on 2026-09-29, including the D18 and D24 overrides. Bob B1–B3 are folded here. The map body waits on Bob’s re-ack. Do not reopen the PHI locks while applying B1–B3.
+Blackhat cleared these rows on 2026-09-29, including the D18 and D24 overrides. Bob B1–B3 are folded here and affirmed. The map in this commit applies these rows. Do not reopen the PHI locks.
 
 | ID | Subject | Decision to apply | Why |
 | --- | --- | --- | --- |
@@ -231,4 +231,4 @@ Blackhat’s 2026-09-29 PHI locks stand: D1 slugs remap with numeric surrogates;
 
 Blackhat closed the classification questions in §5 on 2026-09-29. Still open, and this increment will not decide them: DOB band vs full fake (action stays `scrub_fake`), pepper lifetime, what proves “map reviewed”, TTL days, smoke seed, INFRA-48 handoff, designated operators.
 
-Craft gate: Bob re-ack of B1–B3 before any map or README commit.
+Craft gate: Bob re-ack PASS on `864ea647`. The map and README are written on this branch.
