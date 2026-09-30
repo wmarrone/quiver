@@ -36,7 +36,7 @@ export class NoahEsConnection1745645100106 implements MigrationInterface {
         \`connection_id\` int NOT NULL,
         \`org_id\` int NOT NULL,
         \`source\` varchar(32) NOT NULL,
-        \`token_state\` varchar(32) NOT NULL,
+        \`token_state\` varchar(32) NULL,
         \`idempotency_key\` varchar(128) NULL,
         \`app_portal_url\` varchar(2048) NULL,
         \`superseded_at\` datetime(3) NULL,

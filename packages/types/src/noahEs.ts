@@ -12,12 +12,11 @@ export const NOAH_ES_OPERATOR_STATUSES = [
 export type NoahEsOperatorStatus = (typeof NOAH_ES_OPERATOR_STATUSES)[number]
 
 /**
- * Authorization-request state. Written only by `applyNoahEsTransition`,
- * except `issued`, which is the row before HIMSA has accepted the post.
+ * Authorization-request state after HIMSA has accepted the post.
+ * Null means the row was saved so a retry can reuse the idempotency key.
  * There is no approval-link token.
  */
 export const NOAH_ES_TOKEN_STATES = [
-  'issued',
   'pending_himsa',
   'connected_full',
   'connected_partial',

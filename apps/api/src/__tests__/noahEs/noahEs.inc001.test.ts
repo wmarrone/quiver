@@ -422,6 +422,7 @@ describe('NOAH ES Increment-001', () => {
       NoahEsSubmitIncompleteError,
     )
     expect(h.store.connections[0]?.claimedTenantId).toBe(GUID_A)
+    expect(h.store.requests[0]?.tokenState ?? null).toBeNull()
     expect(h.audits.at(-1)?.outcome).toBe('upstream_failed')
     expect(h.audits.at(-1)?.tenantId).toBe(GUID_A)
     const pending = await h.service.getOperatorStatus('acme', h.audit)

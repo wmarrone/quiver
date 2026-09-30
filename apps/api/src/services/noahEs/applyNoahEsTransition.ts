@@ -38,7 +38,7 @@ export function createNoahEsRequestShell(input: {
   row.supersededAt = null
   row.pendingHimsaAt = null
   row.completedAt = null
-  row.tokenState = 'issued'
+  row.tokenState = null
   return row
 }
 
@@ -59,7 +59,7 @@ export type NoahEsTransition =
 
 /**
  * Sole writer of `operatorStatus` and `tokenState` after the request row exists.
- * `issued` is set by `createNoahEsRequestShell` before HIMSA accepts the post.
+ * `createNoahEsRequestShell` leaves `tokenState` empty until HIMSA accepts the post.
  * Controllers and the UI render the stored value; they do not assign it.
  */
 export function applyNoahEsTransition(

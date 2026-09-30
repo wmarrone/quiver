@@ -15,7 +15,9 @@ import { NoahEsConnection } from './NoahEsConnection'
 
 /**
  * One App Connection post for a practice. Update request supersedes the previous row.
- * `tokenState` is the request state. There is no approval-link token.
+ * `tokenState` is the request state after HIMSA accepts the post.
+ * Null means the row exists so a retry can reuse the idempotency key.
+ * There is no approval-link token.
  * Source `care_signup` is a legal column value; this increment inserts `quiver_operator` only.
  */
 @Entity('noah_es_authorization_request')
@@ -36,8 +38,8 @@ export class NoahEsAuthorizationRequest {
   @Column({ type: 'varchar', length: 32 })
   source!: NoahEsSource
 
-  @Column({ type: 'varchar', length: 32, name: 'token_state' })
-  tokenState!: NoahEsTokenState
+  @Column({ type: 'varchar', length: 32, name: 'token_state', nullable: true })
+  tokenState!: NoahEsTokenState | null
 
   /** Reused as X-Idempotent-ID. Connection slug, tenant, and a hash of the catalog. At least 30 characters. */
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'idempotency_key' })

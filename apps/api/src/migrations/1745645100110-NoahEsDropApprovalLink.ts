@@ -7,7 +7,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * Drops approval-link columns from databases that applied 1745645100106
  * before those columns were removed from that migration. A fresh run of
  * the edited 0106 does not create them, so each drop is conditional.
- * `issued` stays a legal request state. `opened` and `expired` do not.
+ * `opened` and `expired` are not request states. A pre-accept row may still
+ * say `issued` until 1745645100111 clears it.
  */
 export class NoahEsDropApprovalLink1745645100110 implements MigrationInterface {
   name = 'NoahEsDropApprovalLink1745645100110'

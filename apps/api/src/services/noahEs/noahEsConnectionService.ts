@@ -712,10 +712,7 @@ export class NoahEsConnectionService {
 
   private async ensureRequest(connection: NoahEsConnection): Promise<NoahEsAuthorizationRequest> {
     const latest = await this.deps.store.findLatestRequest(connection.id)
-    if (
-      latest != null &&
-      (latest.tokenState === 'issued' || latest.tokenState === 'pending_himsa')
-    ) {
+    if (latest != null && (latest.tokenState == null || latest.tokenState === 'pending_himsa')) {
       return latest
     }
     const request = createNoahEsRequestShell({
@@ -892,7 +889,7 @@ function toDto(
   },
   request: {
     source: NoahEsSource
-    tokenState: NoahEsTokenState
+    tokenState: NoahEsTokenState | null
   } | null,
   grantSummary: NoahEsGrantSummary,
   portalUrl: string | null,
