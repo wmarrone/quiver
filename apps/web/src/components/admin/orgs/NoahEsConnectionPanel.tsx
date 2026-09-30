@@ -7,6 +7,7 @@ import {
   noahEsRequestedGrantOrder,
   type NoahEsConnectionResponse,
   type NoahEsGrantSummary,
+  type NoahEsHarvestRunSummary,
   type NoahEsOperatorStatus,
   type NoahEsReadProbe,
 } from '@quiver/types'
@@ -134,6 +135,9 @@ export function NoahEsConnectionPanel({
   starting,
   refreshing,
   updating,
+  harvesting = false,
+  harvestError = null,
+  onHarvest,
   onStart,
   onRefresh,
   onUpdate,
@@ -147,6 +151,9 @@ export function NoahEsConnectionPanel({
   starting: boolean
   refreshing: boolean
   updating: boolean
+  harvesting?: boolean
+  harvestError?: string | null
+  onHarvest?: () => void
   onStart: (tenantId: string) => void
   onRefresh: () => void
   onUpdate: () => void
@@ -244,6 +251,14 @@ export function NoahEsConnectionPanel({
         <p className="text-sm">
           Approve the connection in the Noah portal, then refresh the grant.
         </p>
+      ) : null}
+      {onHarvest != null && (status === 'connected_full' || status === 'connected_partial') ? (
+        <HarvestStatus
+          harvest={connection.latestHarvest}
+          harvesting={harvesting}
+          harvestError={harvestError}
+          onHarvest={onHarvest}
+        />
       ) : null}
       {connection.lastFailure === 'client_credentials_rejected' ? (
         <p className="text-destructive text-sm">HIMSA rejected the app credentials.</p>
@@ -421,4 +436,83 @@ function FieldTable({
       </TableBody>
     </Table>
   )
+}
+
+function HarvestStatus({
+  harvest,
+  harvesting,
+  harvestError,
+  onHarvest,
+}: {
+  harvest: NoahEsHarvestRunSummary | null
+  harvesting: boolean
+  harvestError: string | null
+  onHarvest: () => void
+}): ReactNode {
+  const running = harvest?.status === 'running' || harvesting
+  return (
+    <div className="space-y-2" data-testid="noah-es-harvest">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" onClick={onHarvest} disabled={running}>
+          {running ? 'Harvest running' : 'Harvest'}
+        </Button>
+        {harvest == null ? <p className="text-sm">No harvest yet.</p> : null}
+        {harvest != null ? (
+          <p className="text-sm" role="status">
+            {harvestLabel(harvest.status)}. Patients {harvest.patientsSeen}. Failed{' '}
+            {harvest.patientsFailed}. Actions {harvest.actionsCaptured}. Measures{' '}
+            {harvest.measuresWritten}. Measure writes failed {harvest.measuresFailed}. Capture only{' '}
+            {harvest.actionsCaptureOnly}. Skipped {harvest.actionsSkippedDenied}.
+          </p>
+        ) : null}
+      </div>
+      {harvest?.stopReason != null ? (
+        <p className="text-sm" role="status">
+          {stopReasonLabel(harvest.stopReason)}
+        </p>
+      ) : null}
+      {harvest?.actionIdMissing === true ? (
+        <p className="text-sm" role="status">
+          A session or action had no id, so later action reads were skipped.
+        </p>
+      ) : null}
+      {harvestError != null ? <p className="text-destructive text-sm">{harvestError}</p> : null}
+    </div>
+  )
+}
+
+function stopReasonLabel(reason: NonNullable<NoahEsHarvestRunSummary['stopReason']>): string {
+  switch (reason) {
+    case 'not_connected':
+      return 'Stopped because the practice was not connected when the grant was read.'
+    case 'credentials_rejected':
+      return 'Stopped because HIMSA rejected the app credentials.'
+    case 'list_failed':
+      return 'Stopped because the patient list could not be read.'
+    case 'failure_cap':
+      return 'Stopped after consecutive patient failures.'
+    default: {
+      const _exhaustive: never = reason
+      return _exhaustive
+    }
+  }
+}
+
+function harvestLabel(status: NoahEsHarvestRunSummary['status']): string {
+  switch (status) {
+    case 'running':
+      return 'Running'
+    case 'succeeded':
+      return 'Succeeded'
+    case 'partial':
+      return 'Partial'
+    case 'failed':
+      return 'Failed'
+    case 'interrupted':
+      return 'Interrupted'
+    default: {
+      const _exhaustive: never = status
+      return _exhaustive
+    }
+  }
 }

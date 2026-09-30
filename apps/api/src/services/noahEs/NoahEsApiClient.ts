@@ -3,6 +3,16 @@ import { allowlistedHttpsUrl } from './allowlist'
 import type { NoahEsAppConnectionRequestBody } from './buildNoahEsAppConnectionRequestBody'
 import { loadNoahEsClientMaterial } from './NoahEsPlatformSecret'
 import {
+  NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS,
+  noahEsActionListUrl,
+  noahEsActionUrl,
+  noahEsHarvestExchange,
+  noahEsPatientSearchBody,
+  noahEsPatientSearchUrl,
+  noahEsSessionListUrl,
+  readNoahEsPageItems,
+} from './noahEsHarvestHttp'
+import {
   patientDetailMatches,
   readNoahEsPatientList,
   type NoahEsPatientListRead,
@@ -38,6 +48,10 @@ export type NoahEsAppConnectionResult = {
 export type NoahEsCurrentAccessResult = { status: 200; body: unknown } | { status: 404; body: null }
 
 export type NoahEsPatientListResult = NoahEsPatientListRead | { kind: 'failed' }
+
+export type NoahEsHarvestPageResult = { kind: 'ok'; items: unknown[] } | { kind: 'forbidden' }
+
+export type NoahEsHarvestActionResult = { kind: 'ok'; body: unknown } | { kind: 'forbidden' }
 
 /** HIMSA App Connection port. The caller passes a base URL it has already allowlisted. */
 export interface NoahEsApiClientPort {
@@ -179,6 +193,137 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       return patientDetailMatches(await himsaJson(response), input.patientId)
     } catch {
       return false
+    }
+  }
+
+  /**
+   * One advanced-search page. The body is the full chart. 401 and 403 reject
+   * credentials and are not turned into an empty list.
+   */
+  async searchPatientPage(input: {
+    apiBaseUrl: string
+    tenantId: string
+    skip: number
+    take: number
+    idempotencyKey: string
+  }): Promise<unknown[]> {
+    const page = await this.harvestSend({
+      url: noahEsPatientSearchUrl(input.apiBaseUrl, input.tenantId, input.skip, input.take),
+      method: 'POST',
+      idempotencyKey: input.idempotencyKey,
+      body: JSON.stringify(noahEsPatientSearchBody()),
+      credentialsOnForbidden: true,
+    })
+    if (page.kind !== 'ok') {
+      throw new NoahEsClientCredentialsRejected()
+    }
+    const items = readNoahEsPageItems(page.body)
+    if (items == null) throw new NoahEsUpstreamError()
+    return items
+  }
+
+  /** Session ids for one patient. A 403 is this chart only. */
+  async listSessionPage(input: {
+    apiBaseUrl: string
+    tenantId: string
+    patientId: string
+    skip: number
+    take: number
+  }): Promise<NoahEsHarvestPageResult> {
+    return this.harvestPage({
+      url: noahEsSessionListUrl(
+        input.apiBaseUrl,
+        input.tenantId,
+        input.patientId,
+        input.skip,
+        input.take,
+      ),
+    })
+  }
+
+  /** Action ids for one session. Public and private data are null on this list. */
+  async listActionPage(input: {
+    apiBaseUrl: string
+    tenantId: string
+    patientId: string
+    sessionId: string
+    skip: number
+    take: number
+  }): Promise<NoahEsHarvestPageResult> {
+    return this.harvestPage({
+      url: noahEsActionListUrl(
+        input.apiBaseUrl,
+        input.tenantId,
+        input.patientId,
+        input.sessionId,
+        input.skip,
+        input.take,
+      ),
+    })
+  }
+
+  /** Full action. dataFmt=500 asks HIMSA for public XML. */
+  async getAction(input: {
+    apiBaseUrl: string
+    tenantId: string
+    patientId: string
+    sessionId: string
+    actionId: string
+  }): Promise<NoahEsHarvestActionResult> {
+    const result = await this.harvestSend({
+      url: noahEsActionUrl(
+        input.apiBaseUrl,
+        input.tenantId,
+        input.patientId,
+        input.sessionId,
+        input.actionId,
+      ),
+      method: 'GET',
+      credentialsOnForbidden: false,
+    })
+    if (result.kind === 'forbidden') return result
+    return { kind: 'ok', body: result.body }
+  }
+
+  private async harvestPage(input: { url: string }): Promise<NoahEsHarvestPageResult> {
+    const result = await this.harvestSend({
+      url: input.url,
+      method: 'GET',
+      credentialsOnForbidden: false,
+    })
+    if (result.kind === 'forbidden') return result
+    const items = readNoahEsPageItems(result.body)
+    if (items == null) throw new NoahEsUpstreamError()
+    return { kind: 'ok', items }
+  }
+
+  private async harvestSend(input: {
+    url: string
+    method: 'GET' | 'POST'
+    idempotencyKey?: string
+    body?: string
+    credentialsOnForbidden: boolean
+  }): Promise<{ kind: 'ok'; body: unknown } | { kind: 'forbidden' }> {
+    try {
+      return await noahEsHarvestExchange({
+        credentialsOnForbidden: input.credentialsOnForbidden,
+        send: async () => {
+          const headers = await this.jsonHeaders()
+          if (input.body != null) headers['content-type'] = 'application/json'
+          if (input.idempotencyKey != null) headers['X-Idempotent-ID'] = input.idempotencyKey
+          return himsaFetch(input.url, {
+            method: input.method,
+            headers,
+            body: input.body,
+            signal: AbortSignal.timeout(NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS),
+          })
+        },
+      })
+    } catch (err) {
+      if (err instanceof NoahEsClientCredentialsRejected) {
+        this.clientCredentials = null
+      }
+      throw err
     }
   }
 

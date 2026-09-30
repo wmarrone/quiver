@@ -28,7 +28,7 @@ The three NOAH sources are not equal. Completeness and freshness point in opposi
 Rank, best to worst: **HIMSA NOAH ES direct** (reserved, September track) > **NOAH KB file upload** > **Suno pass-through**.
 
 - A lower-ranked write may fill missing top-level `data` keys and null visit/device links. It must not overwrite a populated key or retarget provenance.
-- A higher-ranked write replaces `data` as a blob and stamps `noah_source`. A later KB import can therefore replace Suno `privateBlob`-only keys on an overlapping action. That residual is accepted; do not restore the old “export not richer → skip” gate as a second rule.
+- A higher-ranked write replaces `data` as a blob and stamps `noah_source`. A later KB import can therefore replace Suno `privateBlob`-only keys on an overlapping action. A full NOAH ES replace has the same residual: keys that exist only in Suno's `privateBlob`, such as masking levels, are dropped when ES outranks that row. If ES returns `PrivateData` or `privateBlob`, the capture keeps it. That residual is accepted; do not restore the old “export not richer → skip” gate as a second rule.
 - Same-source revisions apply when the capture hash is new (decode / projection upgrades). Identical bytes are a no-op.
 
 Each `cdr_patient_measure` row stores `noah_source`. See [noah-kb-export-import.md](./noah-kb-export-import.md) for the operator workflow.

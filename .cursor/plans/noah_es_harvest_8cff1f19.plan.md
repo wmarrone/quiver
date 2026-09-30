@@ -4,25 +4,25 @@ overview: "Increment-002 is the first full NOAH ES backfill: store each patient 
 todos:
   - id: spec
     content: With the build, write FEAT-50 Increment-002 as the record of these decisions and the open items. Blackhat reviews the branch, not a spec page first.
-    status: pending
+    status: completed
   - id: fetch
     content: Add throwing harvest methods, re-read the grant, page with a stable sort and deterministic idempotency keys, and retry 429 and 5xx
-    status: pending
+    status: completed
   - id: captures
     content: Add noah_es to EHR_SYSTEMS, reject it as an org binding, and write one size-capped raw capture per patient and per action
-    status: pending
+    status: completed
   - id: patients
     content: Generalize NoahKbExportPatientResolver for KB and ES, including duplicate GUIDs, an optional PatientNo step, created-row registration, and the no-birth-date insert rule
-    status: pending
+    status: completed
   - id: measures
     content: Extract one measure core that takes ehrSystem and captureId; ES calls it directly, keeps visit and device links, and moves a KB-only row onto the action GUID
-    status: pending
+    status: completed
   - id: operator
     content: Start harvest through the org attended lease, heartbeat live counts, and show Harvest states including 409 on the practice page
-    status: pending
+    status: completed
   - id: tests-docs
     content: Cover the denial, match, lease, rank, and size-cap cases; update the architecture page, the R0 register, and run updocs
-    status: pending
+    status: completed
 isProject: false
 ---
 
@@ -65,10 +65,9 @@ sequenceDiagram
   API->>Himsa: GetCurrentDataAccess
   loop Patient pages
     API->>Himsa: POST Patients/advanced-search
-    API->>Himsa: GET chart when the page is a summary
     API->>Cdr: Patient capture and match or create
     API->>Himsa: List and GET actions for Granted types
-    API->>Cdr: Action capture then measure core
+    API->>Cdr: Action capture then upsertMeasureRow
   end
 ```
 
@@ -76,15 +75,15 @@ sequenceDiagram
 
 Add harvest methods on [NoahEsApiClient.ts](apps/api/src/services/noahEs/NoahEsApiClient.ts). Do not reuse Increment-001 `listPatients` or `openPatient`. Those turn 401 and 403 into `failed` or `false`. The harvest methods throw `NoahEsClientCredentialsRejected` on 401, and on 403 from the token mint or the patient list. A 403 on one chart or one action returns a per-resource forbidden result.
 
-Retry 429 and 5xx a limited number of times, honoring `Retry-After`. After 5 consecutive patient failures, fail the run. A HIMSA outage must not walk the rest of the tenant and finish as `partial`. A consecutive failure is a transport error, a 5xx or 429 that is still failing after retries, or a chart or action list that cannot be read. A per-resource 403, an ambiguous match, an unrecognized action, and a skipped denied type do not count, and they do not clear the streak. A patient clears the streak only when its chart and its action list were both read. An ambiguous patient neither counts nor clears. A patient whose row saved and whose action list then failed still counts as a failure. One isolated failure still lets the run continue. `partial` means at least one patient succeeded and at least one failed. `failed` means the token, the list, or the consecutive-failure cap stopped the run.
+Retry 429, 5xx, and transport failures a limited number of times, honoring `Retry-After` and capping it at 60 seconds. Each harvest request times out after 30 seconds. After 5 consecutive patient failures, fail the run. A HIMSA outage must not walk the rest of the tenant and finish as `partial`. A consecutive failure is a transport error, a 5xx or 429 that is still failing after retries, or a chart or action list that cannot be read. A per-resource 403, an ambiguous match, an unrecognized action, and a skipped denied type do not count, and they do not clear the streak. A patient clears the streak only when its chart and its action list were both read. An ambiguous patient neither counts nor clears. A patient whose row saved and whose action list then failed still counts as a failure. One isolated failure still lets the run continue. `partial` means at least one patient succeeded and at least one failed. `failed` means the token, the list, or the consecutive-failure cap stopped the run.
 
 Page `POST .../Patients/advanced-search` with `skip`/`take`. Check Swagger for a sort, and use it if one exists, so a shifting page cannot skip patients. Record either way on the increment page. Skip patient ids already seen. Stop on a short page, or when a page adds no new ids. A single repeated id does not abort the run.
 
 Each page's `X-Idempotent-ID` is at least 30 characters, built from the run slug and `skip`, so a retry of that page reuses the key. Do not reuse the connection-check key.
 
-Check whether `advanced-search` returns the full chart. If it does, do not `GET` each id. If it returns a summary, `GET .../Patients/{id}`.
+`advanced-search` returns the full chart (`PagedCollectionOfPatient`). There is no per-id patient GET.
 
-At run start, re-read the grant. The read and the status transition are inline in `NoahEsConnectionService.refresh()` in [noahEsConnectionService.ts](apps/api/src/services/noahEs/noahEsConnectionService.ts), and the connection check runs immediately after them. Extract the grant part into a method the harvest calls without that check. `refresh()` currently turns `NoahEsClientCredentialsRejected` into `NoahEsUpstreamError`. The harvest keeps the credentials error separate and fails the run as app credentials rejected. Refuse to start when the fresh read says the practice is no longer connected. Granted data types come from that read. A denied or missing type is skipped and counted. Decrypt stays on the server. Do not log the snapshot.
+At run start, re-read the grant. The read and the status transition are inline in `NoahEsConnectionService.refresh()` in [noahEsConnectionService.ts](apps/api/src/services/noahEs/noahEsConnectionService.ts), and the connection check runs immediately after them. Extract the grant part into a method the harvest calls without that check. `refresh()` currently turns `NoahEsClientCredentialsRejected` into `NoahEsUpstreamError`. The harvest keeps the credentials error separate and fails the run as app credentials rejected. The fresh read happens after the 202. When it says the practice is no longer connected, the run is recorded as failed with stop reason `not_connected`. Granted data types come from that read. A denied or missing type is skipped and counted. Decrypt stays on the server. Do not log the snapshot.
 
 The action collection is not in the repo. Confirm the path and the body shape against the QA Swagger Increment-001 used, and record the path on the increment page. Do not infer it from Suno's `noah-sessions` envelope. The action id has to be HIMSA's id. If that resource has no action id, stop the action write for this increment and record that. Do not invent an id.
 
@@ -134,7 +133,7 @@ Name spelling that differs between Suno and Noah still creates a duplicate on th
 
 ## Measures
 
-One writer. Extract the lookup, `mergeNoahMeasureByRank`, save, and `CDR_AUDIT_ACTIONS.patientMeasure.create` from `upsertMeasureRow` in [noahClinicalUpsert.ts](apps/api/src/services/cdr/noahClinicalUpsert.ts) into a core that takes `{ ehrSystem, captureId, captureWasNew }`. `upsertMeasureRow` still writes the slim capture for Suno and Knowledge Base, then calls the core. The ES writer does not call `upsertMeasureRow`. It calls the core with the full action capture already committed.
+One writer. `upsertMeasureRow` in [noahClinicalUpsert.ts](apps/api/src/services/cdr/noahClinicalUpsert.ts) still writes the slim capture for Suno and Knowledge Base. ES calls the same function with `prewrittenCapture` set to the full action capture that has already committed, and that option skips the slim capture. Lookup, `mergeNoahMeasureByRank`, save, and `CDR_AUDIT_ACTIONS.patientMeasure.create` stay in that one function.
 
 Lookup uses the patient row's `ehr_system` in the ES writer, in KB `findContentDedupCandidate`, and in the Suno and KB `upsertMeasureRow` lookup. `org.ehrSystem` misses a measure stored under `noah_es`, so a later Knowledge Base import would insert a second row.
 

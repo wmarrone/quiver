@@ -47,6 +47,16 @@ export function grantItemsHadGranted(items: readonly NoahEsGrantItem[]): boolean
   return items.some((item) => item.status === 'Granted')
 }
 
+/** Numeric data-type catalog names HIMSA marked Granted. Patient fields are not included. */
+export function grantedDataTypeCodes(items: readonly NoahEsGrantItem[]): number[] {
+  const codes: number[] = []
+  for (const item of items) {
+    if (item.status !== 'Granted' || !/^\d+$/.test(item.name)) continue
+    codes.push(Number(item.name))
+  }
+  return codes
+}
+
 /**
  * The wider request has been decided when a name that was missing or still pending
  * comes back Granted or Denied. A refresh that repeats the previous grant has not.

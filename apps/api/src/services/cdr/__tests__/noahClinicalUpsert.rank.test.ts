@@ -154,7 +154,9 @@ function storeManager(store: { rows: CdrPatientMeasure[] }): EntityManager {
       if (windowStart != null && windowEnd != null) {
         return store.rows.filter(
           (row) =>
-            row.observedAt != null && row.observedAt >= windowStart! && row.observedAt <= windowEnd!,
+            row.observedAt != null &&
+            row.observedAt >= windowStart! &&
+            row.observedAt <= windowEnd!,
         )
       }
       return store.rows
@@ -294,6 +296,51 @@ describe('upsertMeasureRow rank merge', () => {
     expect(stored.current?.sourceCaptureId).toBe('10')
   })
 
+  it('keeps an existing visit and device when a higher-ranked ES row has no link', async () => {
+    const stored = {
+      current: existingMeasure({
+        noahSource: 'suno_api',
+        visitId: '77',
+        deviceId: 4,
+        data: { ears: thinEars },
+      }),
+    }
+    const seen: Array<{ ehrSystem?: number }> = []
+    const manager = {
+      getRepository: () => ({
+        findOne: async ({ where }: { where: { ehrSystem?: number } }) => {
+          seen.push(where)
+          return stored.current
+        },
+        save: async (row: CdrPatientMeasure) => {
+          stored.current = row
+          return row
+        },
+        create: (row: Partial<CdrPatientMeasure>) => ({ id: '2', ...row }) as CdrPatientMeasure,
+      }),
+    } as unknown as EntityManager
+
+    await upsertMeasureRow({
+      dataSource: {} as DataSource,
+      manager,
+      org: org(),
+      run: run(),
+      patient: { id: 486, ehrSystem: 5 } as CdrPatient,
+      measureResult: measureResult({ ears: richEars }),
+      visits: [],
+      devicesForMeasures: [],
+      auditSource: 'noah_es_harvest',
+      clinicalSource: 'noah_es_api',
+      prewrittenCapture: { captureId: '55', wasNew: true },
+    })
+
+    expect(seen[0]?.ehrSystem).toBe(5)
+    expect(stored.current?.visitId).toBe('77')
+    expect(stored.current?.deviceId).toBe(4)
+    expect(stored.current?.noahSource).toBe('noah_es_api')
+    expect(upsertCdrSourceCapture).not.toHaveBeenCalled()
+  })
+
   it('stamps noah_source from clinical.source on insert', async () => {
     const stored = { current: null as CdrPatientMeasure | null }
 
@@ -427,7 +474,11 @@ describe('FITG rank merge through upsertNoahClinicalAction', () => {
         ehrId: fitgEhrId,
         classCode: 'VERI',
         typeCode: 'FITG',
-        data: { payload: { gain: 1 }, noahStandardVersion: '500', privateBlobEnrichment: { format: 2 } },
+        data: {
+          payload: { gain: 1 },
+          noahStandardVersion: '500',
+          privateBlobEnrichment: { format: 2 },
+        },
         dataSchemaVersion: 1,
         observedAt,
       },

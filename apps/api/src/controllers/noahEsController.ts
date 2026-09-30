@@ -1,13 +1,20 @@
 import type { Request, Response } from 'express'
 import { noahEsStartBodySchema } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { sendIngestLaunchProblem } from './ingestLaunchProblem'
+import { IngestAcceptingClosedError, OrgIngestBusyError } from '../services/cdr/ingestRunRegistry'
 import { PlaintextTooLargeError } from '../services/crypto/EncryptedFieldService'
-import { NoahEsUpstreamError } from '../services/noahEs/NoahEsApiClient'
+import {
+  NoahEsClientCredentialsRejected,
+  NoahEsUpstreamError,
+} from '../services/noahEs/NoahEsApiClient'
+import type { NoahEsHarvestService } from '../services/noahEs/NoahEsHarvestService'
 import { NoahEsClientSecretInvalid } from '../services/noahEs/NoahEsPlatformSecret'
 import {
   NoahEsHimsaRejectedError,
   NoahEsInvalidTenantError,
   NoahEsNoTenantError,
+  NoahEsNotConnectedError,
   NoahEsNotPracticeError,
   NoahEsOrgNotFoundError,
   NoahEsSubmitIncompleteError,
@@ -44,13 +51,48 @@ function operatorAudit(req: Request): NoahEsAuditFn {
   }
 }
 
-export function createNoahEsOperatorController(service: NoahEsConnectionService) {
+export function createNoahEsOperatorController(
+  service: NoahEsConnectionService,
+  harvest?: NoahEsHarvestService,
+) {
   return {
     get: async (req: Request, res: Response): Promise<void> => {
       try {
         const dto = await service.getOperatorStatus(paramSlug(req), operatorAudit(req))
+        if (harvest != null) {
+          dto.latestHarvest = await harvest.latestSummary(paramSlug(req))
+        }
         res.json(dto)
       } catch (err) {
+        sendOperatorError(res, err)
+      }
+    },
+    harvest: async (req: Request, res: Response): Promise<void> => {
+      try {
+        if (harvest == null) {
+          sendProblem(res, 500, PROBLEM_TYPES.internalError, 'NOAH ES harvest is not configured')
+          return
+        }
+        const actorUserId = req.principal?.homeUserId
+        if (actorUserId == null) {
+          sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+          return
+        }
+        const started = await harvest.start(paramSlug(req), actorUserId)
+        res.status(202).json({ runSlug: started.runSlug })
+      } catch (err) {
+        if (err instanceof NoahEsClientCredentialsRejected) {
+          sendProblem(res, 502, PROBLEM_TYPES.badRequest, 'HIMSA rejected the app credentials.')
+          return
+        }
+        if (err instanceof NoahEsNotConnectedError) {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'The practice is not connected.')
+          return
+        }
+        if (err instanceof OrgIngestBusyError || err instanceof IngestAcceptingClosedError) {
+          sendIngestLaunchProblem(res, err, 'NOAH ES harvest failed')
+          return
+        }
         sendOperatorError(res, err)
       }
     },

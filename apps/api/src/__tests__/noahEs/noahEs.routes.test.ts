@@ -236,4 +236,50 @@ describe('NOAH ES operator routes', () => {
     expect(updateNoPhi.status).toBe(403)
     expect(JSON.stringify(updateNoPhi.body)).not.toMatch(/tenantId|grantSummary/)
   })
+
+  it('denies harvest to a non-operator, a network, and a practice that is not connected', async () => {
+    const ds = dataSource({ orgType: AUD })
+    const operator = testPrincipal({
+      userId: 1,
+      orgId: 9,
+      isAdmin: true,
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      canAccessPhi: true,
+    })
+    const nonOperator = await request(
+      appFor(
+        ds,
+        testPrincipal({
+          userId: 2,
+          orgId: 2,
+          isAdmin: false,
+          orgType: AUD,
+          homeIsAdmin: false,
+          homeOrgType: AUD,
+        }),
+      ),
+    ).post('/api/orgs/acme/noah-es-connection/harvest')
+    expect(nonOperator.status).toBe(403)
+    const noPhi = await request(
+      appFor(
+        ds,
+        testPrincipal({
+          ...operator,
+          canAccessPhi: false,
+        }),
+      ),
+    ).post('/api/orgs/acme/noah-es-connection/harvest')
+    expect(noPhi.status).toBe(403)
+    const network = await request(appFor(dataSource({ orgType: NETWORK }), operator)).post(
+      '/api/orgs/acme/noah-es-connection/harvest',
+    )
+    expect(network.status).toBe(422)
+    const notConnected = await request(appFor(ds, operator)).post(
+      '/api/orgs/acme/noah-es-connection/harvest',
+    )
+    expect(notConnected.status).toBe(409)
+    expect(JSON.stringify(notConnected.body)).not.toMatch(/patientId|ssnumber/i)
+  })
 })

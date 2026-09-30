@@ -3,7 +3,7 @@ import path from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ORG_TYPES } from '@quiver/types'
 import type { NoahEsConnectionResponse, SessionPrincipal } from '@quiver/types'
 import { resetAllQueries } from '@/lib/resetAppState'
@@ -27,6 +27,7 @@ const baseConnection: NoahEsConnectionResponse = {
   lastFailure: null,
   readProbe: null,
   grantUpdatePending: false,
+  latestHarvest: null,
 }
 
 describe('NOAH ES web', () => {
@@ -243,5 +244,70 @@ describe('NOAH ES web', () => {
     )
     expect(screen.getByTestId('noah-es-retry-tenant-id')).toHaveTextContent(tenantId)
     expect(screen.getByLabelText('Tenant ID')).toHaveValue(tenantId)
+  })
+
+  it('shows harvest counts, an empty run, and a busy error', async () => {
+    const user = userEvent.setup()
+    const onHarvest = vi.fn()
+    const { rerender } = render(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{ ...baseConnection, operatorStatus: 'connected_partial', tenantId: 'tenant' }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        harvestError={null}
+        onHarvest={onHarvest}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />,
+    )
+    expect(screen.getByText('No harvest yet.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Harvest' }))
+    expect(onHarvest).toHaveBeenCalledOnce()
+    rerender(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          ...baseConnection,
+          operatorStatus: 'connected_full',
+          tenantId: 'tenant',
+          latestHarvest: {
+            status: 'running',
+            patientsSeen: 4,
+            patientsFailed: 1,
+            actionsCaptured: 3,
+            measuresWritten: 2,
+            measuresFailed: 0,
+            actionsCaptureOnly: 1,
+            actionsSkippedDenied: 0,
+            actionIdMissing: true,
+            stopReason: null,
+          },
+        }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        harvesting
+        harvestError="A harvest or another ingest is already running for this practice. Scheduled Suno harvest waits until it finishes."
+        onHarvest={onHarvest}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Harvest running' })).toBeDisabled()
+    expect(screen.getByText(/Patients 4/)).toBeInTheDocument()
+    expect(screen.getByText(/later action reads were skipped/)).toBeInTheDocument()
+    expect(screen.getByText(/already running/)).toBeInTheDocument()
   })
 })

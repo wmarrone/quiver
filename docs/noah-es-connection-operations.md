@@ -2,7 +2,7 @@
 
 A platform operator connects one practice to NOAH ES from the practice org page, next to EHR connection. The operator confirms the tenant ID with the practice, enters it, and then either approves the request in the Noah portal or forwards the portal link to the practice's Noah admin. Quiver does not email a link. The page is not a Feature Access switch, and it does not appear for a network.
 
-This page is the operator runbook. Clinical reads, webhooks, and Care signup are not part of this step.
+This page is the operator runbook. Webhooks and Care signup are later increments. Harvest is on this page once the practice is connected.
 
 ## Who starts the connection
 
@@ -36,5 +36,13 @@ When the practice is connected, that same refresh also reads one page of patient
 Submitting the same tenant ID again does not create a second app connection. It opens the same portal link. Use Update request, not Start connection, to ask for the wider catalog. A different tenant ID is refused once HIMSA has accepted one, and the page keeps showing the bound tenant ID. If HIMSA does not recognize the tenant ID, the practice stays not pending and the operator can enter a corrected ID.
 
 If HIMSA rejects the platform app credentials, the practice stays unconnected and the page says the app credentials were rejected. That is not a denied practice. QA uses a QA HIMSA account only.
+
+## Harvest
+
+When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, failed, or interrupted, and counts only. It does not show a patient name or id. A failed run also shows why it stopped: the practice was not connected when the grant was read, HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap. That grant read happens after the harvest is accepted, so a practice that loses its connection shows up as a failed run.
+
+Harvest and a Suno sync for the same practice do not run at the same time. A long backfill makes the scheduled Suno harvest skip that practice with already-running until the backfill finishes. That is intended. There is no separate button to mark a run failed. A deploy or a stale run is closed by the existing ingest shutdown and sweeper.
+
+If a session or action has no id, the page says later action reads were skipped. The run can still succeed. A denied data type is skipped and counted. The raw chart and each action are kept. Recognized audiogram, real-ear, tympanometry, and speech actions become measures. Other action types stay as captures. SSN stays in the stored chart with the rest of the chart. It is not copied onto the patient row.
 
 If the page says "The HIMSA client secret for this NOAH ES target is missing or is for a different target," Quiver did not contact HIMSA. The practice stays not started, and the tenant ID is not held. A platform admin creates or corrects the HIMSA client secret for this environment (see [Secrets and encryption](secrets-and-encryption.md)). The operator then submits the tenant ID again.
