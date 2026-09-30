@@ -60,10 +60,13 @@ export default function MarketingSupportListsRoute() {
                   {row.name}
                 </Link>
                 <p className="text-muted-foreground text-xs">
-                  {row.status} · {row.memberCount} members · {row.hitCount} hits · {row.activatedCount} activated
+                  {row.status} · {row.memberCount} members · {row.hitCount} hits ·{' '}
+                  {row.activatedCount} activated
                   {row.lastRunAt != null ? ` · last run ${formatDate(row.lastRunAt)}` : ''}
                   {row.webhookConfigured ? ' · webhook' : ''}
-                  {row.openDownloadGrantCount > 0 ? ` · ${row.openDownloadGrantCount} open invites` : ''}
+                  {row.openDownloadGrantCount > 0
+                    ? ` · ${row.openDownloadGrantCount} open invites`
+                    : ''}
                 </p>
               </div>
               <div className="flex gap-2">

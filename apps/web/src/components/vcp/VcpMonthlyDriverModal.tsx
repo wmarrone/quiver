@@ -131,7 +131,9 @@ export function VcpMonthlyDriverModal({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Monthly schedule</DialogTitle>
-            <DialogDescription>This plan needs a start month before months can be authored.</DialogDescription>
+            <DialogDescription>
+              This plan needs a start month before months can be authored.
+            </DialogDescription>
           </DialogHeader>
         </DialogContent>
       </Dialog>
@@ -179,7 +181,11 @@ export function VcpMonthlyDriverModal({
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex flex-col gap-1">
                 <Label htmlFor="ramp-from">Ramp from</Label>
-                <Input id="ramp-from" value={rampFrom} onChange={(e) => setRampFrom(e.target.value)} />
+                <Input
+                  id="ramp-from"
+                  value={rampFrom}
+                  onChange={(e) => setRampFrom(e.target.value)}
+                />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="ramp-to">to</Label>
@@ -243,12 +249,12 @@ export function VcpMonthlyDriverModal({
               <tbody>
                 {months.map((m) => {
                   const key = monthKey(m)
-                    const completed = isCompletedPlanMonth(m)
-                    const readOnly = completed ? !canEditOutputs : planStatus === 'closed'
-                    const outs = scenario.monthly?.[key]?.outputs
+                  const completed = isCompletedPlanMonth(m)
+                  const readOnly = completed ? !canEditOutputs : planStatus === 'closed'
+                  const outs = scenario.monthly?.[key]?.outputs
                   return (
                     <tr key={key}>
-                      <td className="py-1 whitespace-nowrap">
+                      <td className="whitespace-nowrap py-1">
                         {formatPlanMonthLabel(m)}
                         {completed ? (
                           <span className="text-muted-foreground ml-1 text-xs">completed</span>
@@ -257,7 +263,7 @@ export function VcpMonthlyDriverModal({
                       {OUTPUT_FIELDS.map((f) => {
                         if (f.hours && hoursNull) {
                           return (
-                            <td key={f.key} className="py-1 text-muted-foreground">
+                            <td key={f.key} className="text-muted-foreground py-1">
                               —
                             </td>
                           )

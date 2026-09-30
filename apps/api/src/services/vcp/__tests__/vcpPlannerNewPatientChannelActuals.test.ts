@@ -250,9 +250,11 @@ describe('queryClosersByLocationMonthly', () => {
 
   it('groups closers by first-test location and first-test month, not invoice units', async () => {
     const dataSource = {
-      query: vi.fn().mockResolvedValue([
-        { locationId: 11, year: 2026, month: 6, privateClosedCount: '2', tpaClosedCount: '1' },
-      ]),
+      query: vi
+        .fn()
+        .mockResolvedValue([
+          { locationId: 11, year: 2026, month: 6, privateClosedCount: '2', tpaClosedCount: '1' },
+        ]),
     }
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const rows = await queryClosersByLocationMonthly(dataSource as never, {

@@ -140,6 +140,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'integrations',
   },
   {
+    slug: 'noah-es-connection-operations',
+    title: 'NOAH ES connection — operations',
+    sourceFile: 'noah-es-connection-operations.md',
+    group: 'integrations',
+  },
+  {
     slug: 'noah-suno-data-fidelity',
     title: 'NOAH ↔ Suno data fidelity',
     sourceFile: 'noah-suno-data-fidelity.md',

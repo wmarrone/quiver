@@ -2,10 +2,7 @@ import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/vcp/archimedesScenarioC
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/vcp/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/vcp/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/vcp/ArchimedesLeverRow'
-import {
-  improvedLeverScenarioName,
-  improvedLeverValue,
-} from '@/lib/archimedes/improvedLeverValue'
+import { improvedLeverScenarioName, improvedLeverValue } from '@/lib/archimedes/improvedLeverValue'
 import { toScenarioSimInputs } from '@/lib/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
@@ -533,16 +530,12 @@ export function ArchimedesCalculatorView() {
               <Input
                 id="scenario-end-month"
                 type="month"
-                value={
-                  activeScenario.endMonth != null ? monthKey(activeScenario.endMonth) : ''
-                }
+                value={activeScenario.endMonth != null ? monthKey(activeScenario.endMonth) : ''}
                 onChange={(e) => {
                   const parsed = parseMonthKey(e.target.value)
                   setScenarios((prev) =>
                     prev.map((s) =>
-                      s.id === activeScenario.id
-                        ? { ...s, endMonth: parsed ?? undefined }
-                        : s,
+                      s.id === activeScenario.id ? { ...s, endMonth: parsed ?? undefined } : s,
                     ),
                   )
                 }}

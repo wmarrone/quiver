@@ -50,7 +50,7 @@ export async function verifyMarketingEmailOtp(
   if (grant == null) throw new MarketingHandoffError('not_found')
   await assertMarketingGrantRetrievable(dataSource, grant)
   const repo = dataSource.getRepository(MarketingGuestOtpAttempt)
-  const attempt = await repo.findOne({ where: { id: attemptId, grantId, } })
+  const attempt = await repo.findOne({ where: { id: attemptId, grantId } })
   if (attempt == null || attempt.expiresAt <= new Date()) return false
   if (attempt.attemptCount >= MAX_VERIFY_ATTEMPTS) return false
   attempt.attemptCount += 1

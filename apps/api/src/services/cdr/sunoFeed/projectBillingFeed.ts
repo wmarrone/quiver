@@ -2,7 +2,10 @@ import type { CdrAdjustment } from '../../../entities/CdrAdjustment'
 import type { CdrInvoice } from '../../../entities/CdrInvoice'
 import type { CdrLineItem } from '../../../entities/CdrLineItem'
 import type { CdrPayment } from '../../../entities/CdrPayment'
-import { applyFeedEhrTimestamps, parseFeedEhrUpdatedAt } from '../../../cdr/adapters/suno/sunoEhrTimestamps'
+import {
+  applyFeedEhrTimestamps,
+  parseFeedEhrUpdatedAt,
+} from '../../../cdr/adapters/suno/sunoEhrTimestamps'
 import { sunoCsvInvoiceStatusToKey } from '../../../cdr/adapters/suno/sunoInvoiceProjections'
 import {
   sunoProductSubtypeLabelToCode,

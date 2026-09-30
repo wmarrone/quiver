@@ -50,7 +50,13 @@ const WHEN: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'shor
 
 type CsvInviteRow = MarketingSupportListDownloadListResponse['items'][number]
 
-function InviteTable({ rows, onRevoke }: { rows: CsvInviteRow[]; onRevoke: (slug: string) => void }) {
+function InviteTable({
+  rows,
+  onRevoke,
+}: {
+  rows: CsvInviteRow[]
+  onRevoke: (slug: string) => void
+}) {
   const columns = useMemo<ColumnDef<CsvInviteRow, unknown>[]>(
     () => [
       {
@@ -252,7 +258,8 @@ function MatchSampleTable({
   const columns = useMemo<ColumnDef<MarketingSupportListPreviewSample, unknown>[]>(
     () =>
       columnKeys.map((key) => {
-        const header = MARKETING_SUPPORT_LIST_COLUMNS.find((column) => column.key === key)?.header ?? key
+        const header =
+          MARKETING_SUPPORT_LIST_COLUMNS.find((column) => column.key === key)?.header ?? key
         return {
           id: key,
           accessorFn: (row) => row.cells[key] ?? '',
@@ -414,7 +421,8 @@ export default function MarketingSupportListEditorRoute() {
           setPreviewStale(false)
         })
         .catch((err: unknown) => {
-          if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
+          if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError'))
+            return
           if (previewGen.current === id) setPreviewStale(true)
         })
     }, 400)
@@ -508,11 +516,17 @@ export default function MarketingSupportListEditorRoute() {
           </h1>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => void save().catch((e: Error) => toast.error(e.message))}>
+          <Button
+            variant="outline"
+            onClick={() => void save().catch((e: Error) => toast.error(e.message))}
+          >
             Save
           </Button>
           {!isNew && (
-            <Button onClick={() => setConfirmRun(true)} disabled={status !== 'active' || run.isPending}>
+            <Button
+              onClick={() => setConfirmRun(true)}
+              disabled={status !== 'active' || run.isPending}
+            >
               Run now
             </Button>
           )}
@@ -573,7 +587,11 @@ export default function MarketingSupportListEditorRoute() {
           </label>
           <label className="text-sm font-medium">
             Description
-            <Input className="mt-1" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Input
+              className="mt-1"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
           </label>
           <label className="text-sm font-medium">
             Status
@@ -656,11 +674,16 @@ export default function MarketingSupportListEditorRoute() {
           <p className="text-sm">{plainEnglish}</p>
           <ul className="flex flex-col gap-2">
             {criteria.all.map((row, index) => (
-              <li key={`${row.type}-${index}`} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
+              <li
+                key={`${row.type}-${index}`}
+                className="flex flex-wrap items-center gap-2 rounded-md border p-2"
+              >
                 <select
                   className="rounded-md border px-2 py-1 text-sm"
                   value={row.type}
-                  onChange={(e) => setPredicate(index, blankPredicate(e.target.value as Predicate['type']))}
+                  onChange={(e) =>
+                    setPredicate(index, blankPredicate(e.target.value as Predicate['type']))
+                  }
                 >
                   {FAMILIES.map((family) => (
                     <option key={family} value={family}>
@@ -708,7 +731,9 @@ export default function MarketingSupportListEditorRoute() {
                     className="w-24"
                     type="number"
                     value={row.months}
-                    onChange={(e) => setPredicate(index, { ...row, months: Number(e.target.value) })}
+                    onChange={(e) =>
+                      setPredicate(index, { ...row, months: Number(e.target.value) })
+                    }
                   />
                 )}
                 {row.type === 'appointment_types' && (
@@ -761,7 +786,9 @@ export default function MarketingSupportListEditorRoute() {
               </li>
             ))}
           </ul>
-          {preview.isPending && <p className="text-muted-foreground text-sm">Refreshing preview…</p>}
+          {preview.isPending && (
+            <p className="text-muted-foreground text-sm">Refreshing preview…</p>
+          )}
           {previewStale && previewData != null && (
             <p className="text-sm">Count is stale until the refresh finishes.</p>
           )}
@@ -780,10 +807,20 @@ export default function MarketingSupportListEditorRoute() {
             {columnKeys.map((key, index) => (
               <li key={key} className="flex items-center gap-2 text-sm">
                 <span>{key}</span>
-                <Button type="button" size="sm" variant="outline" onClick={() => setColumnKeys((cur) => move(cur, index, -1))}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setColumnKeys((cur) => move(cur, index, -1))}
+                >
                   Up
                 </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => setColumnKeys((cur) => move(cur, index, 1))}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setColumnKeys((cur) => move(cur, index, 1))}
+                >
                   Down
                 </Button>
                 <Button
@@ -798,19 +835,26 @@ export default function MarketingSupportListEditorRoute() {
             ))}
           </ul>
           <div className="flex flex-wrap gap-2">
-            {MARKETING_SUPPORT_LIST_COLUMNS.filter((col) => !columnKeys.includes(col.key)).map((col) => (
-              <Button
-                key={col.key}
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setColumnKeys((cur) => [...cur, col.key])}
-              >
-                Add {col.header}
-              </Button>
-            ))}
+            {MARKETING_SUPPORT_LIST_COLUMNS.filter((col) => !columnKeys.includes(col.key)).map(
+              (col) => (
+                <Button
+                  key={col.key}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setColumnKeys((cur) => [...cur, col.key])}
+                >
+                  Add {col.header}
+                </Button>
+              ),
+            )}
           </div>
-          <Button type="button" variant="outline" onClick={() => void downloadCsv().catch((e: Error) => toast.error(e.message))} disabled={isNew}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void downloadCsv().catch((e: Error) => toast.error(e.message))}
+            disabled={isNew}
+          >
             Download membership CSV
           </Button>
         </TabsContent>
@@ -822,185 +866,206 @@ export default function MarketingSupportListEditorRoute() {
               <TabsTrigger value="csv">CSV invite</TabsTrigger>
             </TabsList>
             <TabsContent value="webhook" className="flex flex-col gap-3">
-          <label className="text-sm font-medium">
-            Partner URL
-            <Input className="mt-1" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://partner.example/hook" />
-          </label>
-          <label className="text-sm font-medium">
-            Method
-            <select
-              className="border-input mt-1 w-full rounded-md border px-3 py-2 text-sm"
-              value={webhookMethod}
-              onChange={(e) => setWebhookMethod(e.target.value as 'GET' | 'POST')}
-            >
-              <option value="POST">POST</option>
-              <option value="GET">GET</option>
-            </select>
-          </label>
-          <ul className="flex flex-col gap-1 text-sm">
-            {headerNames.length === 0 ? (
-              <li className="text-muted-foreground text-xs">No saved headers.</li>
-            ) : (
-              headerNames.map((headerName) => (
-                <li key={headerName} className="flex items-center gap-2">
-                  <span>{headerName}</span>
+              <label className="text-sm font-medium">
+                Partner URL
+                <Input
+                  className="mt-1"
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder="https://partner.example/hook"
+                />
+              </label>
+              <label className="text-sm font-medium">
+                Method
+                <select
+                  className="border-input mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                  value={webhookMethod}
+                  onChange={(e) => setWebhookMethod(e.target.value as 'GET' | 'POST')}
+                >
+                  <option value="POST">POST</option>
+                  <option value="GET">GET</option>
+                </select>
+              </label>
+              <ul className="flex flex-col gap-1 text-sm">
+                {headerNames.length === 0 ? (
+                  <li className="text-muted-foreground text-xs">No saved headers.</li>
+                ) : (
+                  headerNames.map((headerName) => (
+                    <li key={headerName} className="flex items-center gap-2">
+                      <span>{headerName}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setHeaderNames((cur) => cur.filter((name) => name !== headerName))
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </li>
+                  ))
+                )}
+              </ul>
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Header name"
+                  value={headerDraft.name}
+                  onChange={(e) => setHeaderDraft((cur) => ({ ...cur, name: e.target.value }))}
+                />
+                <Input
+                  placeholder="Header value"
+                  value={headerDraft.value}
+                  onChange={(e) => setHeaderDraft((cur) => ({ ...cur, value: e.target.value }))}
+                />
+              </div>
+              <label className="text-sm font-medium">
+                Template
+                <textarea
+                  className="border-input mt-1 min-h-24 w-full rounded-md border p-2 font-mono text-xs"
+                  value={webhookTemplate}
+                  onChange={(e) => setWebhookTemplate(e.target.value)}
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {columnKeys.map((key) => (
                   <Button
+                    key={key}
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => setHeaderNames((cur) => cur.filter((name) => name !== headerName))}
+                    onClick={() => setWebhookTemplate((cur) => `${cur}{{${key}}}`)}
                   >
-                    Remove
+                    {`{{${key}}}`}
                   </Button>
-                </li>
-              ))
-            )}
-          </ul>
-          <div className="flex gap-2">
-            <Input
-              placeholder="Header name"
-              value={headerDraft.name}
-              onChange={(e) => setHeaderDraft((cur) => ({ ...cur, name: e.target.value }))}
-            />
-            <Input
-              placeholder="Header value"
-              value={headerDraft.value}
-              onChange={(e) => setHeaderDraft((cur) => ({ ...cur, value: e.target.value }))}
-            />
-          </div>
-          <label className="text-sm font-medium">
-            Template
-            <textarea
-              className="border-input mt-1 min-h-24 w-full rounded-md border p-2 font-mono text-xs"
-              value={webhookTemplate}
-              onChange={(e) => setWebhookTemplate(e.target.value)}
-            />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {columnKeys.map((key) => (
-              <Button
-                key={key}
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setWebhookTemplate((cur) => `${cur}{{${key}}}`)}
-              >
-                {`{{${key}}}`}
-              </Button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                void client.marketingSupportLists
-                  .previewWebhook(
-                    {
-                      template: webhookTemplate,
-                      criteria,
-                      streamDedupe,
-                      columnKeys,
-                      ...(isNew || slug == null ? {} : { listSlug: slug }),
-                    },
-                    xOrgContext,
-                  )
-                  .then((result) => setHydrated(result.body))
-                  .catch((e: Error) => toast.error(e.message))
-              }
-            >
-              Preview hydrated payload
-            </Button>
-            <Button
-              type="button"
-              disabled={isNew || status === 'paused' || sending}
-              onClick={() => void sendUntilDone()}
-            >
-              Send unactivated
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isNew || status === 'paused' || sending || selectedMembers.length === 0}
-              onClick={() => void sendUntilDone(selectedMembers)}
-            >
-              Send selected
-            </Button>
-            {sending && (
-              <Button type="button" variant="outline" onClick={() => { stopSend.current = true }}>
-                Stop send
-              </Button>
-            )}
-          </div>
-          {hydrated != null && <pre className="bg-muted overflow-auto rounded-md p-3 text-xs">{hydrated}</pre>}
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    void client.marketingSupportLists
+                      .previewWebhook(
+                        {
+                          template: webhookTemplate,
+                          criteria,
+                          streamDedupe,
+                          columnKeys,
+                          ...(isNew || slug == null ? {} : { listSlug: slug }),
+                        },
+                        xOrgContext,
+                      )
+                      .then((result) => setHydrated(result.body))
+                      .catch((e: Error) => toast.error(e.message))
+                  }
+                >
+                  Preview hydrated payload
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isNew || status === 'paused' || sending}
+                  onClick={() => void sendUntilDone()}
+                >
+                  Send unactivated
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isNew || status === 'paused' || sending || selectedMembers.length === 0}
+                  onClick={() => void sendUntilDone(selectedMembers)}
+                >
+                  Send selected
+                </Button>
+                {sending && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      stopSend.current = true
+                    }}
+                  >
+                    Stop send
+                  </Button>
+                )}
+              </div>
+              {hydrated != null && (
+                <pre className="bg-muted overflow-auto rounded-md p-3 text-xs">{hydrated}</pre>
+              )}
             </TabsContent>
             <TabsContent value="csv" className="flex flex-col gap-3">
-          <div className="flex max-w-xl flex-col gap-2">
-            <label className="text-sm font-medium">
-              Invite CSV recipients
-              <textarea
-                className="border-input mt-1 min-h-20 w-full rounded-md border p-2 text-sm"
-                placeholder="One email per line"
-                value={inviteEmails}
-                onChange={(e) => setInviteEmails(e.target.value)}
-              />
-            </label>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isNew || status === 'paused' || issueDownload.isPending}
-              onClick={() => {
-                const emails = inviteEmails
-                  .split(/[\s,;]+/)
-                  .map((email) => email.trim())
-                  .filter((email) => email.length > 0)
-                if (emails.length === 0) {
-                  toast.error('Enter at least one email')
-                  return
-                }
-                void issueDownload
-                  .mutateAsync(emails)
-                  .then((result) => {
-                    if (result.unsent.length > 0) {
-                      setInviteEmails(result.unsent.join('\n'))
-                      toast.error(
-                        `Sent ${result.items.length}. ${result.unsent.length} could not be mailed. Those addresses stayed in the box and can be sent again.`,
-                      )
+              <div className="flex max-w-xl flex-col gap-2">
+                <label className="text-sm font-medium">
+                  Invite CSV recipients
+                  <textarea
+                    className="border-input mt-1 min-h-20 w-full rounded-md border p-2 text-sm"
+                    placeholder="One email per line"
+                    value={inviteEmails}
+                    onChange={(e) => setInviteEmails(e.target.value)}
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isNew || status === 'paused' || issueDownload.isPending}
+                  onClick={() => {
+                    const emails = inviteEmails
+                      .split(/[\s,;]+/)
+                      .map((email) => email.trim())
+                      .filter((email) => email.length > 0)
+                    if (emails.length === 0) {
+                      toast.error('Enter at least one email')
                       return
                     }
-                    setInviteEmails('')
-                    toast.success('Invites sent')
-                  })
-                  .catch((e: Error) => toast.error(e.message))
-              }}
-            >
-              Send invites
-            </Button>
-          </div>
-          {downloads.isLoading ? (
-            <p className="text-muted-foreground text-sm">Loading invites…</p>
-          ) : downloads.isError ? (
-            <QueryError message="Could not load invites." onRetry={() => void downloads.refetch()} />
-          ) : (downloads.data?.items.length ?? 0) === 0 ? (
-            <p className="text-muted-foreground text-sm">No CSV invites yet.</p>
-          ) : (
-            <InviteTable
-              rows={downloads.data?.items ?? []}
-              onRevoke={(grantSlug) =>
-                void revokeDownload
-                  .mutateAsync(grantSlug)
-                  .then(() => toast.success('Invite revoked'))
-                  .catch((e: Error) => toast.error(e.message))
-              }
-            />
-          )}
+                    void issueDownload
+                      .mutateAsync(emails)
+                      .then((result) => {
+                        if (result.unsent.length > 0) {
+                          setInviteEmails(result.unsent.join('\n'))
+                          toast.error(
+                            `Sent ${result.items.length}. ${result.unsent.length} could not be mailed. Those addresses stayed in the box and can be sent again.`,
+                          )
+                          return
+                        }
+                        setInviteEmails('')
+                        toast.success('Invites sent')
+                      })
+                      .catch((e: Error) => toast.error(e.message))
+                  }}
+                >
+                  Send invites
+                </Button>
+              </div>
+              {downloads.isLoading ? (
+                <p className="text-muted-foreground text-sm">Loading invites…</p>
+              ) : downloads.isError ? (
+                <QueryError
+                  message="Could not load invites."
+                  onRetry={() => void downloads.refetch()}
+                />
+              ) : (downloads.data?.items.length ?? 0) === 0 ? (
+                <p className="text-muted-foreground text-sm">No CSV invites yet.</p>
+              ) : (
+                <InviteTable
+                  rows={downloads.data?.items ?? []}
+                  onRevoke={(grantSlug) =>
+                    void revokeDownload
+                      .mutateAsync(grantSlug)
+                      .then(() => toast.success('Invite revoked'))
+                      .catch((e: Error) => toast.error(e.message))
+                  }
+                />
+              )}
             </TabsContent>
           </Tabs>
         </TabsContent>
 
         <TabsContent value="membership" className="flex flex-col gap-3">
           {memberships.isError ? (
-            <QueryError message="Could not load membership." onRetry={() => void memberships.refetch()} />
+            <QueryError
+              message="Could not load membership."
+              onRetry={() => void memberships.refetch()}
+            />
           ) : (memberships.data?.items.length ?? 0) === 0 && !memberships.isLoading ? (
             <p className="text-muted-foreground text-sm">No hits yet.</p>
           ) : (

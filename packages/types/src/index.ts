@@ -503,6 +503,32 @@ export {
   type ProductFamilyKey,
 } from './featureCatalog.js'
 export {
+  NOAH_ES_CONTROL_PATIENT_MANAGEMENT,
+  NOAH_ES_DATA_TYPES,
+  NOAH_ES_PATIENT_FIELDS,
+  NOAH_ES_PATIENT_MANAGEMENT_GRANT,
+  NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL,
+  noahEsRequestedGrantOrder,
+} from './noahEsGrantCatalog.js'
+export {
+  NOAH_ES_GRANT_ITEM_STATUSES,
+  NOAH_ES_LAST_FAILURES,
+  NOAH_ES_OPERATOR_STATUSES,
+  NOAH_ES_SOURCES,
+  NOAH_ES_TOKEN_STATES,
+  noahEsStartBodySchema,
+  type NoahEsConnectionResponse,
+  type NoahEsGrantItemStatus,
+  type NoahEsGrantSummary,
+  type NoahEsLastFailure,
+  type NoahEsOperatorStatus,
+  type NoahEsReadDetail,
+  type NoahEsReadList,
+  type NoahEsReadProbe,
+  type NoahEsSource,
+  type NoahEsTokenState,
+} from './noahEs.js'
+export {
   buildFeatureDefaultRows,
   defaultFeatureEnabled,
   roleKeysForOrgType,

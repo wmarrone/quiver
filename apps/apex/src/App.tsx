@@ -385,7 +385,9 @@ function ItemPage() {
 }
 
 function MarketingDownloadPage() {
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'verified' | 'error' | 'empty'>('loading')
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'verified' | 'error' | 'empty'>(
+    'loading',
+  )
   const [message, setMessage] = useState<string | null>(null)
   const [attemptId, setAttemptId] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -412,7 +414,9 @@ function MarketingDownloadPage() {
     return (
       <main className="mx-auto max-w-lg p-8">
         <h1 className="text-h2">Support list</h1>
-        <p className="text-muted-foreground mt-2 text-sm">Open the link from your invitation email.</p>
+        <p className="text-muted-foreground mt-2 text-sm">
+          Open the link from your invitation email.
+        </p>
       </main>
     )
   }

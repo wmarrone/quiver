@@ -89,11 +89,7 @@ export async function assertMarketingGrantRetrievable(
   dataSource: DataSource,
   grant: MarketingSupportListDownloadGrant,
 ): Promise<void> {
-  const enabled = await isFeatureEnabledForOrg(
-    dataSource,
-    grant.orgId,
-    'marketing.support_lists',
-  )
+  const enabled = await isFeatureEnabledForOrg(dataSource, grant.orgId, 'marketing.support_lists')
   if (!enabled) throw new MarketingHandoffError('flag_off')
   if (grant.revokedAt != null) throw new MarketingHandoffError('revoked')
   if (grant.expiresAt.getTime() <= Date.now()) throw new MarketingHandoffError('expired')
@@ -248,17 +244,22 @@ export function createMarketingHandoff(
         throw new MarketingHandoffError('webhook_unconfigured')
       }
       const destination = await assertPublicHttpsUrl(list.webhookUrl)
-      const columnKeys = (Array.isArray(list.columnSelectionJson) ? list.columnSelectionJson : [])
-        .filter((key): key is MarketingSupportListColumnKey =>
+      const columnKeys = (
+        Array.isArray(list.columnSelectionJson) ? list.columnSelectionJson : []
+      ).filter(
+        (key): key is MarketingSupportListColumnKey =>
           typeof key === 'string' && isMarketingSupportListColumnKey(key),
-        )
+      )
       const live = await memberships.find({
-        where: { orgId: args.orgId, listId: list.id, deactivatedAt: IsNull(), activatedAt: IsNull() },
+        where: {
+          orgId: args.orgId,
+          listId: list.id,
+          deactivatedAt: IsNull(),
+          activatedAt: IsNull(),
+        },
       })
       const selected =
-        args.memberSlugs != null
-          ? live.filter((row) => args.memberSlugs!.includes(row.slug))
-          : live
+        args.memberSlugs != null ? live.filter((row) => args.memberSlugs!.includes(row.slug)) : live
       const stored = parseHeaders(list.webhookHeadersJson)
       const headerPlain = new Map<string, string>()
       for (const row of stored) {
@@ -430,8 +431,9 @@ export function createMarketingHandoff(
         where: { orgId: args.orgId, listId: list.id, deactivatedAt: IsNull() },
       })
       if (live.length === 0) throw new MarketingHandoffError('nothing_to_issue')
-      const columnKeys = (Array.isArray(list.columnSelectionJson) ? list.columnSelectionJson : [])
-        .filter((key): key is string => typeof key === 'string')
+      const columnKeys = (
+        Array.isArray(list.columnSelectionJson) ? list.columnSelectionJson : []
+      ).filter((key): key is string => typeof key === 'string')
       const memberSlugs = live.map((row) => row.slug)
       const issuedAt = new Date()
       const expiresAt = new Date(issuedAt.getTime() + MARKETING_GUEST_GRANT_TTL_MS)
@@ -450,9 +452,7 @@ export function createMarketingHandoff(
           },
         })
         const activeEmails = new Set(
-          active
-            .map((row) => row.recipientEmail)
-            .filter((email): email is string => email != null),
+          active.map((row) => row.recipientEmail).filter((email): email is string => email != null),
         )
         for (const email of emails) {
           if (activeEmails.has(email)) throw new MarketingHandoffError('active_grant')
@@ -525,7 +525,11 @@ export function createMarketingHandoff(
       }
     },
 
-    async revokeDownload(orgId: number, listSlug: string, grantSlug: string): Promise<{
+    async revokeDownload(
+      orgId: number,
+      listSlug: string,
+      grantSlug: string,
+    ): Promise<{
       maskedEmail: string | null
     }> {
       const list = await requireList(dataSource, orgId, listSlug)
@@ -585,8 +589,8 @@ export function createMarketingHandoff(
           members.map((row) => row.patientId),
         )
         const byPatient = new Map(graphs.map((g) => [g.patient.id, g]))
-        const columnKeys = locked.columnKeysJson.filter((key): key is MarketingSupportListColumnKey =>
-          isMarketingSupportListColumnKey(key),
+        const columnKeys = locked.columnKeysJson.filter(
+          (key): key is MarketingSupportListColumnKey => isMarketingSupportListColumnKey(key),
         )
         const csvRows: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
         const included = new Set<number>()

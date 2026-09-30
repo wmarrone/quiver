@@ -68,10 +68,7 @@ export function planMonthsFromStart(start: VcpPlanMonth, count: number): VcpPlan
 }
 
 /** Last calendar day of the month `projectionMonths − 1` after start (`YYYY-MM-DD`). */
-export function derivePlanEndDate(
-  startDate: string,
-  projectionMonths: 12 | 24 | 36 | 60,
-): string {
+export function derivePlanEndDate(startDate: string, projectionMonths: 12 | 24 | 36 | 60): string {
   const start = planMonthFromStartDate(startDate)
   if (start == null) {
     throw new Error(`startDate must be YYYY-MM-01, got ${startDate}`)
@@ -120,7 +117,9 @@ export function clampViewMonths(
 
 export function formatPlanMonthLabel(m: VcpPlanMonth): string {
   const d = new Date(Date.UTC(m.year, m.month - 1, 1))
-  return new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
-    d,
-  )
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(d)
 }

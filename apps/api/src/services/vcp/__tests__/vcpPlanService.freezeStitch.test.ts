@@ -19,7 +19,12 @@ vi.mock('../completedMonthOutputs', async (importOriginal) => {
 import { createVcpPlanService } from '../vcpPlanService'
 import { makeMemoryDataSource, makeModel } from './vcpPlanService.createList.test'
 
-function bindLocation(ds: ReturnType<typeof makeMemoryDataSource>['ds'], slug: string, unitSlug: string, locationId: number) {
+function bindLocation(
+  ds: ReturnType<typeof makeMemoryDataSource>['ds'],
+  slug: string,
+  unitSlug: string,
+  locationId: number,
+) {
   return (async () => {
     const plan = await ds.getRepository(VcpPlan).findOne({ where: { slug, orgId: 42 } })
     const unit = await ds.getRepository(VcpPlanUnit).findOne({
@@ -74,14 +79,18 @@ describe('VcpPlanService freeze stitch', () => {
       dbByUnitMonth,
     })
     const before = await service.project(42, detail.slug, 12)
-    const beforeJan = before.units[0]!.sim.series.find((p) => p.year === 2026 && p.monthOfYear === 1)
+    const beforeJan = before.units[0]!.sim.series.find(
+      (p) => p.year === 2026 && p.monthOfYear === 1,
+    )
     expect(beforeJan?.committed?.revenuePriv).toBe(501)
     expect(beforeJan?.committed?.revenuePriv).not.toBe(beforeJan?.engine?.revPriv)
 
     await service.setStatus(42, detail.slug, 'approved')
     await service.setStatus(42, detail.slug, 'active')
     const frozen = await service.getRevision(42, detail.slug, 1)
-    const frozenJan = frozen.units[0]!.sim.series.find((p) => p.year === 2026 && p.monthOfYear === 1)
+    const frozenJan = frozen.units[0]!.sim.series.find(
+      (p) => p.year === 2026 && p.monthOfYear === 1,
+    )
     expect(frozenJan?.committed?.revenuePriv).toBe(501)
     expect(frozenJan?.DB).toBe(401)
     const afterProject = await service.project(42, detail.slug, 12)

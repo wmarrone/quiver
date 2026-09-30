@@ -79,8 +79,7 @@ export function VcpPlansListView() {
   const { pathname } = useLocation()
   const { detailPath } = vcpPlansPaths(pathname)
 
-  const effectiveMode: CreateMode =
-    canFromActuals ? createMode : 'empty'
+  const effectiveMode: CreateMode = canFromActuals ? createMode : 'empty'
 
   const createPending = createPlan.isPending || createPlanFromBreakout.isPending
   const createError = createPlan.error ?? createPlanFromBreakout.error
@@ -186,9 +185,7 @@ export function VcpPlansListView() {
                 if (start == null) return null
                 const end = addPlanMonths(start, projectionMonths - 1)
                 return (
-                  <p className="text-muted-foreground text-xs">
-                    Ends {formatPlanMonthLabel(end)}
-                  </p>
+                  <p className="text-muted-foreground text-xs">Ends {formatPlanMonthLabel(end)}</p>
                 )
               })()}
             </div>

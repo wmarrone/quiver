@@ -70,7 +70,10 @@ const committedOutputsSchema = z
 const monthOverrideSchema = z
   .object({
     drivers: z
-      .partialRecord(z.enum([...monthlyDriverKeys, 'tpaEnabled']), z.union([z.number(), z.boolean()]))
+      .partialRecord(
+        z.enum([...monthlyDriverKeys, 'tpaEnabled']),
+        z.union([z.number(), z.boolean()]),
+      )
       .optional(),
     outputs: committedOutputsSchema.optional(),
   })
@@ -260,9 +263,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const rawStatus = typeof req.query.status === 'string' ? req.query.status : undefined
@@ -280,9 +281,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = createPlanSchema.safeParse(req.body)
@@ -301,9 +300,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -317,9 +314,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     patch: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -338,9 +333,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     setStatus: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -383,9 +376,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     remove: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -400,9 +391,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     createGroup: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -421,9 +410,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     patchGroup: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -443,9 +430,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     deleteGroup: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -460,9 +445,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     createUnit: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -481,9 +464,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     patchUnit: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -503,9 +484,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     deleteUnit: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -520,9 +499,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     project: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -546,9 +523,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     fromBreakout: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = fromBreakoutSchema.safeParse(req.body)
@@ -566,9 +541,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     refreshFromActuals: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slug = String(req.params.slug ?? '')
@@ -587,13 +560,13 @@ export function createVcpPlanController(dataSource: DataSource): {
     startRevision: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       try {
-        res.status(201).json(await service.startDraftRevision(p.effectiveOrgId, String(req.params.slug ?? '')))
+        res
+          .status(201)
+          .json(await service.startDraftRevision(p.effectiveOrgId, String(req.params.slug ?? '')))
       } catch (err) {
         if (!handleServiceError(res, err)) throw err
       }
@@ -602,13 +575,13 @@ export function createVcpPlanController(dataSource: DataSource): {
     discardDraftRevision: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       try {
-        res.json(await service.discardDraftRevision(p.effectiveOrgId, String(req.params.slug ?? '')))
+        res.json(
+          await service.discardDraftRevision(p.effectiveOrgId, String(req.params.slug ?? '')),
+        )
       } catch (err) {
         if (!handleServiceError(res, err)) throw err
       }
@@ -617,9 +590,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     publishRevision: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       try {
@@ -653,9 +624,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     listRevisions: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       try {
@@ -668,9 +637,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     getRevision: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const n = Number.parseInt(String(req.params.n ?? ''), 10)

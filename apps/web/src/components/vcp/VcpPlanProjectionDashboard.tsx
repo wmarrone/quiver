@@ -474,7 +474,13 @@ function PlanCompareChart({
         committedMonthly: r.committedMonthly,
       }
       if (chartMode === 'cumRev') {
-        return { month: r.month, label: r.label, baseline: r.baselineCum, plan: r.planCum, ...engine }
+        return {
+          month: r.month,
+          label: r.label,
+          baseline: r.baselineCum,
+          plan: r.planCum,
+          ...engine,
+        }
       }
       if (chartMode === 'revenue') {
         return {

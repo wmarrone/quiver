@@ -28,9 +28,9 @@ describe('VcpPlanFrozenMonth payload', () => {
     }
     const keys = Object.keys(payload)
     expect(keys).toEqual(expect.arrayContaining(['drivers', 'engine', 'outputs']))
-    expect(keys.every((k) => ['drivers', 'engine', 'outputs', 'baseline', 'groupSlug'].includes(k))).toBe(
-      true,
-    )
+    expect(
+      keys.every((k) => ['drivers', 'engine', 'outputs', 'baseline', 'groupSlug'].includes(k)),
+    ).toBe(true)
     const blob = JSON.stringify(payload)
     expect(blob).not.toMatch(/patient/i)
     expect(blob).not.toMatch(/ssn/i)

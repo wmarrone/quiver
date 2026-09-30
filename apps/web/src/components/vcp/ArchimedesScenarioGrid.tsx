@@ -428,7 +428,9 @@ export function ArchimedesScenarioGrid({
                         ariaLabel={trendDef.ariaLabel}
                       />
                     ) : null}
-                    {onScheduleLever != null && col.kind === 'lever' && col.key !== 'activeDatabase' ? (
+                    {onScheduleLever != null &&
+                    col.kind === 'lever' &&
+                    col.key !== 'activeDatabase' ? (
                       <ArchimedesLeverScheduleButton
                         label={fullLabel}
                         onClick={() => onScheduleLever(col.key)}

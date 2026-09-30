@@ -450,7 +450,9 @@ describe('VcpPlanStructureTree smoke', () => {
     await user.click(screen.getByRole('button', { name: 'Remove group Practice North' }))
     expect(onDeleteGroup).not.toHaveBeenCalled()
     const dialog = screen.getByRole('alertdialog')
-    expect(within(dialog).getByRole('heading', { name: 'Remove Practice North?' })).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('heading', { name: 'Remove Practice North?' }),
+    ).toBeInTheDocument()
     expect(within(dialog).getByText(/the 1 site under it/)).toBeInTheDocument()
     expect(within(dialog).getByText(/stop contributing to totals/)).toBeInTheDocument()
 

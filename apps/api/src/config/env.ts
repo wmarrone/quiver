@@ -1,7 +1,5 @@
-import {
-  AUTO_SYNC_INTERVAL_MAX_MINUTES,
-  AUTO_SYNC_INTERVAL_MIN_MINUTES,
-} from '@quiver/types'
+import { AUTO_SYNC_INTERVAL_MAX_MINUTES, AUTO_SYNC_INTERVAL_MIN_MINUTES } from '@quiver/types'
+import { resolveNoahEsTarget, type NoahEsTargetBundle } from '../services/noahEs/noahEsTargets'
 
 /**
  * Injected at container startup (ECS + Secrets Manager) — never hardcode in image.
@@ -524,4 +522,12 @@ export function isVcpPlannerLazyMaterialize(): boolean {
 export function getVcpPlannerPrecomputeTrailingMonths(): number {
   const n = parseInt(process.env.VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS ?? '13', 10)
   return Number.isFinite(n) && n > 0 ? n : 13
+}
+
+/**
+ * `qa` or `us`. Empty and unknown names fail closed. Hosts live in noahEsTargets.
+ * Client id and secret are not config.
+ */
+export function getNoahEsHimsaTarget(): NoahEsTargetBundle {
+  return resolveNoahEsTarget(process.env.HIMSA_NOAH_ES_TARGET ?? '')
 }

@@ -105,7 +105,12 @@ function handleServiceError(res: Response, err: unknown): boolean {
   }
   if (err instanceof MarketingHandoffError || err instanceof WebhookDestinationError) {
     const status = err.code === 'not_found' ? 404 : 422
-    sendProblem(res, status, status === 404 ? PROBLEM_TYPES.notFound : PROBLEM_TYPES.validationFailed, err.code)
+    sendProblem(
+      res,
+      status,
+      status === 404 ? PROBLEM_TYPES.notFound : PROBLEM_TYPES.validationFailed,
+      err.code,
+    )
     return true
   }
   if (err instanceof UnknownTemplateTokenError) {
@@ -113,9 +118,16 @@ function handleServiceError(res: Response, err: unknown): boolean {
     return true
   }
   if (err instanceof MarketingScanCeilingError) {
-    sendProblem(res, 422, PROBLEM_TYPES.validationFailed, 'Patient scan ceiling exceeded', err.message, {
-      code: err.code,
-    })
+    sendProblem(
+      res,
+      422,
+      PROBLEM_TYPES.validationFailed,
+      'Patient scan ceiling exceeded',
+      err.message,
+      {
+        code: err.code,
+      },
+    )
     return true
   }
   if (err instanceof CriteriaNotImplementedError) {

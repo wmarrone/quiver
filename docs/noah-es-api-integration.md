@@ -1,12 +1,12 @@
 # NOAH ES API Integration — Solution Concept
 
-> Status: **Concept / proposal** — not yet implemented. Decisions marked "proposed" or "to confirm" are subject to change.
+> Status: **Increment-001 implemented** on `feature/feat-50-noah-es-inc-001` (operator submits the tenant ID, full-catalog App Connection, Refresh grant including a one-page connection check). Increments 002 and 003 below are still proposed. Decisions marked "proposed" or "to confirm" are subject to change.
 >
 > Audience: engineers, architects, and product/compliance reviewers evaluating a direct HIMSA NOAH ES API integration as a third NOAH data source.
 >
 > Related: [Clinical Data Repository — Architectural Reference](clinical-data-repository-architecture.md), [Suno CDR patient sync](suno-cdr-patient-sync.md), [NOAH KB export import](noah-kb-export-import.md), [NOAH/Suno data fidelity](noah-suno-data-fidelity.md), [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md).
 
-This document describes a **proposed** approach. Where it references HIMSA behavior, it cites the HIMSA developer documentation so future readers can verify against the source of truth. Where it references Quiver internals, the code wins if the prose disagrees.
+Increment-001 (onboarding and the App Connection) matches the code on the feature branch. Later increments are still a proposal. Where this page references HIMSA behavior, it cites the HIMSA developer documentation so future readers can verify against the source of truth. Where it references Quiver internals, the code wins if the prose disagrees.
 
 ### HIMSA source pages
 
@@ -56,13 +56,13 @@ Both live paths normalize into the shared `NoahClinicalAction` pipeline and conv
 
 The single most important design point: NOAH ES splits "authorization" into layers that must be modeled separately. Conflating them is what forces an app into a fragile token-refresh design.
 
-| Layer                    | What it is                                                                                                                           | Who acts                       | Lifetime               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ---------------------- |
-| **1. Authentication**    | An OAuth2/OIDC **access token** proving _who the app is_, required on every API call. Issued by the HIMSA IdP (`idp.himsa-sso.com`). | The app (backend)              | Short-lived; re-minted |
-| **2. App Connection**    | A **per-tenant, user-approved grant** of which patient fields, action data types, and user-account fields the app may access.        | A practice user approves once  | Durable until changed  |
-| **3. Event integration** | **Webhook** subscriptions that notify the app when data changes (events carry ids only, not data).                                   | The app registers; NOAH pushes | Until unsubscribed     |
+| Layer                    | What it is                                                                                                                                                                                                                                                                                                           | Who acts                       | Lifetime               |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ---------------------- |
+| **1. Authentication**    | An OAuth2/OIDC **access token** proving _who the app is_, required on every API call. Issued by the regional HIMSA IdP (`idp-qa-eu.himsa-sso.com` for QA, `idp-us.himsa-sso.com` for US). Quiver selects `qa` or `us` from the code catalog. The global `idp.himsa-sso.com` host has its own issuer and is not used. | The app (backend)              | Short-lived; re-minted |
+| **2. App Connection**    | A **per-tenant, user-approved grant** of which patient fields, action data types, and user-account fields the app may access.                                                                                                                                                                                        | A practice user approves once  | Durable until changed  |
+| **3. Event integration** | **Webhook** subscriptions that notify the app when data changes (events carry ids only, not data).                                                                                                                                                                                                                   | The app registers; NOAH pushes | Until unsubscribed     |
 
-You need **all three**. A valid access token with no approved App Connection returns `404 Not Found` from `AppConnection/GetCurrentDataAccess` ([App Connection](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3103653918/App+Connection)).
+You need **all three**. A valid access token with no approved App Connection returns `404 Not Found` from `GET {apiBase}/{tenantId}/api/AppConnection` ([App Connection](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3103653918/App+Connection)).
 
 The critical corollary: **user-interactive _approval_ (layer 2) is separate from user-interactive _authentication_ (layer 1).** Only the approval genuinely needs a human. The ongoing API access (layer 1) can and should be unattended via client credentials — it must **not** depend on a stored user session or refresh token.
 
@@ -92,22 +92,24 @@ NOAH's own documentation states refresh tokens are never issued for service/mach
 Client-credentials token request against the regional IdP, e.g.:
 
 ```
-POST https://idp.qa.eu.noah-es.com/connect/token
+POST https://idp-qa-eu.himsa-sso.com/connect/token
 grant_type=client_credentials
 scope=noah.cloud.app.api
 client_id / client_secret   (Basic auth header or request body)
 ```
 
+The legacy alias `idp.qa.eu.noah-es.com` issues a different `iss`. Do not request `offline_access`. Service apps receive no refresh tokens.
+
 (from [Postman — Creating an Access Token](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3574988838/Postman+-+Authorization+-+Creating+an+Access+Token)). Tokens are short-lived and re-minted on expiry; nothing long-lived per user is persisted.
 
 ### The one interactive step: onboarding
 
-A browser session is still needed once, for two things a service app cannot do headlessly:
+HIMSA gives a Business System Service App no redirect URI, so Quiver cannot run an interactive HIMSA sign-in. The operator confirms the practice's tenant ID with the practice and types it on the practice page.
 
-1. **Tenant discovery** — resolve the practice's tenant/account id and its regional API base URL. In the user-interactive OIDC flow the `id_token` carries an `api` claim giving the account's regional API URI; an auth code can be exchanged at the global `idp.himsa-sso.com` endpoint, which routes to the correct regional IdP ([Security and Authentication](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/568819753/Security+and+Authentication)). _(Whether a service app must do this interactively or receives a provisioned tenant id is an [open question](#9-open-questions-for-himsa).)_
-2. **App Connection approval** — the practice user approves the data-access request via the returned `AppPortalUrl` (see [§5](#5-data-access--app-connection)).
+1. **Tenant ID** — the operator types the tenant GUID on the practice NOAH ES page. The ID is on the Noah ES portal under My Account ([How to find my Tenant ID](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3814457376/How+to+find+my+Tenant+ID)). Quiver does not ask for a region. The API base is the selected target: QA `https://api.qa.eu.noah-es.com`, US `https://api.us.noah-es.com`.
+2. **App Connection approval** — Quiver posts `AppConnection` with the platform client-credentials token. The page shows the allowlisted `AppPortalUrl`. Either the operator approves in the Noah portal with a login the practice provided, or the operator forwards that URL and the practice's Noah admin approves (see [§5](#5-data-access--app-connection)). Quiver does not collect the Noah password.
 
-After onboarding, the user token (if any) is discarded; all further access uses client credentials. Note NOAH is multi-tenant and the **tenant is identified in the resource URL path** (webhook `Href` values look like `https://.../{tenantId}/api/patients/{patientId}`), so a single app token operates across every tenant that has approved the app; each request is scoped by tenant id.
+The next entry source is Care signup (FEAT-41), not a Quiver-issued approval link. After onboarding, all further access uses client credentials. NOAH is multi-tenant and the **tenant is identified in the resource URL path** (webhook `Href` values look like `https://.../{tenantId}/api/patients/{patientId}`), so a single app token operates across every tenant that has approved the app; each request is scoped by tenant id.
 
 ---
 
@@ -116,24 +118,24 @@ After onboarding, the user token (if any) is discarded; all further access uses 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as Practice user
+    actor Operator as Quiver operator
     participant Q as Quiver backend
     participant IdP as HIMSA IdP
     participant API as NOAH ES API (regional)
+    participant Portal as Noah portal
 
-    note over User,API: Onboarding (one-time, interactive)
-    User->>Q: Click "Connect NOAH ES"
-    Q->>IdP: OIDC login (discovery)
-    IdP-->>Q: id_token (tenant id + api claim / region)
-    Q->>API: POST AppConnectionRequest (fields, data types)
-    API-->>Q: AppConnection { AppConnectionId, AppPortalUrl }
-    Q-->>User: Redirect to AppPortalUrl
-    User->>API: Approve requested data access
-    API-->>Q: AppPermissionsUpdated (event)
-    Q->>API: GET AppConnection/GetCurrentDataAccess
+    note over Operator,Portal: Onboarding (one-time)
+    Operator->>Q: Enter tenant ID on the practice page
+    Q->>IdP: client_credentials access token
+    Q->>API: POST /tenantId/api/AppConnection
+    API-->>Q: AppConnectionId and AppPortalUrl
+    Q-->>Operator: Stored portal URL
+    Operator->>Portal: Approve, or forward the URL to the practice Noah admin
+    Operator->>Q: Refresh grant
+    Q->>API: GET /tenantId/api/AppConnection
     API-->>Q: Granted / Denied / PendingApproval per field
 
-    note over Q,API: Steady state (unattended)
+    note over Q,API: Steady state (unattended, later increments)
     Q->>IdP: client_credentials -> access_token (re-mint on expiry)
     Q->>API: Register/refresh webhook subscription
     API-->>Q: PatientDataChanged / PatientCreated (ids + Href only)
@@ -148,24 +150,28 @@ sequenceDiagram
 
 Before the app can read anything, it requests access and a practice user approves it ([App Connection](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3103653918/App+Connection)).
 
-**Request (`AppConnectionRequest`)** specifies:
+**Request** is `POST {apiBase}/{tenantId}/api/AppConnection`. The body specifies:
 
-- `PatientFields` — e.g. `FirstName`, `LastName`, `BirthDate`.
-- `DataTypes` — numeric NOAH action data types (e.g. audiograms, fittings, hearing-instrument selections, journals).
-- `UserAccountAccessLevel` — `Basic` / `Advanced` / `Limited`.
-- `ControlPatientManagement` — **proposed: `DoNotRequest`.** Quiver's use case is read/analytics; we do not want to become the "main patient management system" or request exclusive write control.
+- `patientFields` — every HIMSA `PatientField` except `Unknown` (33 names, including `Ssnumber`).
+- `dataTypes` — the public QA action data types from 2026-09-29, except 127 and 128, which HIMSA QA rejects as invalid.
+- `userAccountAccessLevel` — `Advanced`.
+- `controlPatientManagement` — `RequestWithNonExclusivePatientManagement`. Quiver can create and update patients without exclusive lockout of the Noah client.
 
-**Response (`AppConnection`)** returns an `AppConnectionId` and an `AppPortalUrl` (e.g. `https://portal.eu.noah-es.com/ManageAppConnections/Approve?id=...`) to redirect the user to.
+`GetCurrentDataAccess` returns patient fields as `field`, data types as `dataType`, and user-account levels as `accessLevel`. `controlPatientManagement` is a scalar (`Granted`, `Denied`, `PendingApproval`, or `NotRequested`). `NotRequested` is not stored as Denied. The saved snapshot is a compact name-to-status map so a full catalog fits the encrypted field. A document saved before that change is still read in HIMSA's shape.
+
+**Response** returns an `AppConnectionId` and an `AppPortalUrl` (QA example: `https://portal.qa.eu.noah-es.com/ManageAppConnections/Approve?id=...`). The operator opens that URL in the Noah portal. `portal.eu.noah-es.com` is EU production, not QA.
 
 **After approval:**
 
 - NOAH fires an `AppPermissionsUpdated` event.
-- The app calls `GET AppConnection/GetCurrentDataAccess` and caches the result.
+- The app calls `GET {apiBase}/{tenantId}/api/AppConnection` (the same path) and caches the result.
 - Grants may be **partial** — each field/data type is `Granted`, `Denied`, or `PendingApproval`. Quiver must degrade gracefully and only rely on granted fields.
-- `404 Not Found` from `GetCurrentDataAccess` means the app has never been connected for that tenant.
+- `404 Not Found` from that GET can mean the app has never been connected for that tenant, or that the tenant id is unknown. A 404 is not by itself proof that the tenant id is good.
+- A requested name that HIMSA omits from `GetCurrentDataAccess` is **not returned**. It counts toward Connected — partial and is listed that way. It is not stored as Denied.
+- After a connected refresh, Quiver lists patients with `POST {apiBase}/{tenantId}/api/Patients/advanced-search?skip=0&take=100` (`X-Api-Version: 1.0`, `X-Idempotent-ID`, body `{}`). Swagger has no GET on the Patients collection. When that page has a patient id, Quiver opens `GET {apiBase}/{tenantId}/api/Patients/{id}`. The operator sees pass, empty, or fail. The patient id and chart are not returned, logged, or stored. This is a connection check, not a harvest.
 - Requesting new data types later replaces any pending request and re-triggers approval, so include already-granted permissions when widening scope.
 
-**Regional API base URLs** (QA examples): IdP `https://idp.qa.eu.noah-es.com`, API `https://api.qa.eu.noah-es.com`, portal `https://portal.eu.noah-es.com`. Production has EU/US/AU regional endpoints; the correct region comes from the `api` claim / tenant discovery and must be stored per tenant.
+**Regional API base URLs.** Quiver selects `qa` or `us` from the code catalog (`HIMSA_NOAH_ES_TARGET`). Those documented examples are not configuration. QA: token URL `https://idp-qa-eu.himsa-sso.com/connect/token`, API `https://api.qa.eu.noah-es.com`, portal `https://portal.qa.eu.noah-es.com`. US: token URL `https://idp-us.himsa-sso.com/connect/token`, API `https://api.us.noah-es.com`, portal `https://portal.us.noah-es.com`. HIMSA publishes the US portal on [NoahES Portal Links](https://himsanoah.atlassian.net/wiki/spaces/NESP/pages/4245684278/NoahES+Portal+Links). The US API host is still pending HIMSA's written confirmation. The legacy IdP alias `idp.qa.eu.noah-es.com` is not the token URL. The per-practice API base is the selected target, stored with the tenant ID. HIMSA client credentials belong to one target, so the platform client secret carries `target` and is refused when it does not match `HIMSA_NOAH_ES_TARGET` ([Secrets and encryption](secrets-and-encryption.md)). EU and AU are not in the catalog. `portal.eu.noah-es.com` is EU production and is not on the QA allowlist.
 
 ---
 
@@ -223,8 +229,8 @@ These have **no precedent in the repo today** and are the substance of a future 
 
 ## 9. Open questions for HIMSA
 
-1. **Dual client type.** Can a single app registration expose both an interactive client (for onboarding/tenant discovery) and a client-credentials/service client under the same app/ModuleId, or do we register two clients? This drives the connection data model.
-2. **Tenant discovery for service apps.** Is the tenant id provisioned out-of-band, or must it be discovered via a one-time interactive OIDC login? This determines whether the onboarding flow needs the IdP-login step at all.
+1. **Dual client type.** Closed 2026-09-28. A Business System Service App has no redirect URI (NES-10418 / HS-1688). Quiver uses client credentials only. There is no interactive HIMSA sign-in.
+2. **Tenant discovery for service apps.** Closed. The operator enters the tenant ID the practice confirmed. The API base is the selected target, not an `id_token` claim. The next entry source is Care signup (FEAT-41).
 3. **Re-approval on scope change.** Does widening requested `DataTypes`/`PatientFields` later always force another user approval, and does a pending request block use of already-granted permissions?
 4. **Certification.** Exact certification requirements, cadence, and whether QA and production require separate registrations/endpoints.
 5. **Webhook v2 event catalog.** Confirm the exact event types available (the authoritative list is in the Swagger docs) and delivery/retry semantics.
@@ -233,10 +239,10 @@ These have **no precedent in the repo today** and are the substance of a future 
 
 ## 10. Suggested phasing
 
-| Phase                               | Scope                                                                                                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0 — Registration**                | HIMSA app registration (client id/secret, redirect URIs, ModuleId), QA NOAH ES account, resolve the [open questions](#9-open-questions-for-himsa).                        |
-| **1 — Onboarding & App Connection** | Interactive connect flow: tenant discovery, `AppConnectionRequest`, `AppPortalUrl` approval, cache `GetCurrentDataAccess`; new connection model + Secrets Manager wiring. |
-| **2 — Unattended read + backfill**  | Client-credentials token minting; per-tenant initial harvest into the existing `NoahClinicalAction` -> `noahClinicalUpsert` pipeline (new `'noah_es_api'` source).        |
-| **3 — Webhooks & incremental sync** | Public webhook receiver (challenge, HMAC, idempotency), async queue/worker, fetch-on-event, incremental upsert.                                                           |
-| **4 — Certification & production**  | HIMSA certification, production regional endpoints, rollout.                                                                                                              |
+| Phase                               | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0 — Registration**                | HIMSA app registration for a Business System Service App (client id/secret, no redirect URI, ModuleId), QA NOAH ES account, resolve the [open questions](#9-open-questions-for-himsa).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **1 — Onboarding & App Connection** | Implemented. The operator enters the tenant ID on the practice page. `POST {apiBase}/{tenantId}/api/AppConnection` sends the full catalog, `Advanced`, and `RequestWithNonExclusivePatientManagement`. `GET` of that same path uses the platform client-credentials token. Allowlisted `AppPortalUrl`. The operator approves in the Noah portal, or forwards that URL to the practice's Noah admin. **Update request** re-posts that catalog for a tenant that is already bound and leaves the saved grant in place until Refresh grant. Refresh grant, once connected, also reads one patient page and one chart and stores no patient. New `noah_es_*` tables and Secrets Manager wiring. The operator page is on a practice org, with no feature grant. A rejected system token is not retried with another token. |
+| **2 — Unattended read + backfill**  | Per-tenant initial harvest into the existing `NoahClinicalAction` -> `noahClinicalUpsert` pipeline (new `'noah_es_api'` source). Client-credentials minting is already in Increment-001.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **3 — Webhooks & incremental sync** | Public webhook receiver (challenge, HMAC, idempotency), async queue/worker, fetch-on-event, incremental upsert.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **4 — Certification & production**  | HIMSA certification, production regional endpoints, rollout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

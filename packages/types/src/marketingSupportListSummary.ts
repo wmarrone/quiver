@@ -15,7 +15,8 @@ export function summarizeCriteria(
         break
       case 'appointment_types':
         if (p.mode === 'include') parts.push(`visit types ${p.quiverKeys.join(', ')}`)
-        else if (p.mode === 'exclude') parts.push(`excluding visit types ${p.quiverKeys.join(', ')}`)
+        else if (p.mode === 'exclude')
+          parts.push(`excluding visit types ${p.quiverKeys.join(', ')}`)
         else parts.push('all visit types')
         break
       case 'age_min':
