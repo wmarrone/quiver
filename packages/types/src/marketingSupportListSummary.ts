@@ -7,9 +7,15 @@ export function summarizeCriteria(
   const parts: string[] = []
   for (const p of criteria.all) {
     switch (p.type) {
-      case 'event_delay':
-        parts.push(`wait ${p.delayDays} days after ${p.event.replaceAll('_', ' ')}`)
+      case 'event_delay': {
+        const event = p.event.replaceAll('_', ' ')
+        parts.push(
+          p.maxDelayDays == null
+            ? `wait ${p.delayDays} days after ${event}`
+            : `wait ${p.delayDays} days after ${event}, and not more than ${p.maxDelayDays} days`,
+        )
         break
+      }
       case 'appointment_status':
         parts.push(`a ${p.status} appointment`)
         break
@@ -31,6 +37,13 @@ export function summarizeCriteria(
       case 'no_future_appointment_within':
         parts.push(`no visit in the next ${p.months} months`)
         break
+      case 'exclude_email_domains': {
+        const bits: string[] = []
+        if (p.domains.length > 0) bits.push(`email not at ${p.domains.join(' or ')}`)
+        if (p.excludeMissingEmail) bits.push('an email is required')
+        if (bits.length > 0) parts.push(bits.join(', and '))
+        break
+      }
       default:
         break
     }

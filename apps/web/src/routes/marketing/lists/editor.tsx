@@ -6,7 +6,9 @@ import {
   MARKETING_SUPPORT_LIST_B_CRITERIA,
   MARKETING_SUPPORT_LIST_COLUMNS,
   MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
+  MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT,
   QUIVER_APPOINTMENT_TYPE_KEYS,
+  normalizeEmailDomainPattern,
   summarizeCriteria,
   type MarketingSupportListColumnKey,
   type MarketingSupportListCriteria,
@@ -296,7 +298,40 @@ const FAMILIES: Predicate['type'][] = [
   'has_hearing_aid_fit',
   'not_returned',
   'no_future_appointment_within',
+  'exclude_email_domains',
 ]
+
+const DELAY_DAY_MAX = 3650
+
+function wholeDelayDays(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null
+  const n = Number(raw)
+  if (n > DELAY_DAY_MAX) return null
+  return n
+}
+
+function eventDelayDraftMessage(atLeastRaw: string, atMostRaw: string): string | null {
+  const atLeast = wholeDelayDays(atLeastRaw)
+  if (atLeast == null) return 'At least must be a whole number from 0 through 3650.'
+  if (atMostRaw === '') return null
+  const atMost = wholeDelayDays(atMostRaw)
+  if (atMost == null) return 'At most must be a whole number from 0 through 3650.'
+  if (atMost < atLeast) return 'At most must be at least the minimum.'
+  return null
+}
+
+type EventDelayRow = Extract<Predicate, { type: 'event_delay' }>
+type ExcludeEmailRow = Extract<Predicate, { type: 'exclude_email_domains' }>
+
+function eventDelayWithWindow(
+  row: EventDelayRow,
+  delayDays: number,
+  maxDelayDays: number | undefined,
+): EventDelayRow {
+  const { maxDelayDays: _dropped, ...base } = row
+  if (maxDelayDays == null) return { ...base, delayDays }
+  return { ...base, delayDays, maxDelayDays }
+}
 
 function blankPredicate(type: Predicate['type']): Predicate {
   switch (type) {
@@ -313,8 +348,21 @@ function blankPredicate(type: Predicate['type']): Predicate {
     case 'has_hearing_aid_fit':
     case 'not_returned':
       return { type }
+    case 'exclude_email_domains':
+      return { type, domains: [], excludeMissingEmail: false }
     default:
       return { type: 'age_min', years: 18 }
+  }
+}
+
+/** Incomplete domain rules stay on screen and are left out of preview and save. */
+function criteriaForMatch(criteria: MarketingSupportListCriteria): MarketingSupportListCriteria {
+  return {
+    ...criteria,
+    all: criteria.all.filter(
+      (row) =>
+        row.type !== 'exclude_email_domains' || row.domains.length > 0 || row.excludeMissingEmail,
+    ),
   }
 }
 
@@ -365,6 +413,12 @@ export default function MarketingSupportListEditorRoute() {
   const [status, setStatus] = useState<MarketingSupportListStatus>('draft')
   const [streamDedupe, setStreamDedupe] = useState(true)
   const [criteria, setCriteria] = useState<MarketingSupportListCriteria>({ version: 1, all: [] })
+  const [eventDelayDrafts, setEventDelayDrafts] = useState<
+    Record<number, { atLeast: string; atMost: string }>
+  >({})
+  const [domainEntry, setDomainEntry] = useState<
+    Record<number, { input: string; message: string | null }>
+  >({})
   const [columnKeys, setColumnKeys] = useState<MarketingSupportListColumnKey[]>([
     ...MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
   ])
@@ -394,6 +448,8 @@ export default function MarketingSupportListEditorRoute() {
     setStatus(detail.data.status)
     setStreamDedupe(detail.data.streamDedupe)
     setCriteria(detail.data.criteria)
+    setEventDelayDrafts({})
+    setDomainEntry({})
     setColumnKeys(allowlistedColumnKeys(detail.data.columnKeys))
     setWebhookUrl(detail.data.webhookUrl ?? '')
     setWebhookMethod(detail.data.webhookMethod ?? 'POST')
@@ -401,9 +457,11 @@ export default function MarketingSupportListEditorRoute() {
     setHeaderNames(detail.data.webhookHeaderNames)
   }, [detail.data])
 
+  const matchCriteria = useMemo(() => criteriaForMatch(criteria), [criteria])
+
   const plainEnglish = useMemo(
-    () => summarizeCriteria(criteria, streamDedupe),
-    [criteria, streamDedupe],
+    () => summarizeCriteria(matchCriteria, streamDedupe),
+    [matchCriteria, streamDedupe],
   )
 
   useEffect(() => {
@@ -414,7 +472,12 @@ export default function MarketingSupportListEditorRoute() {
     const id = ++previewGen.current
     const timer = setTimeout(() => {
       void preview
-        .mutateAsync({ criteria, streamDedupe, columnKeys, signal: controller.signal })
+        .mutateAsync({
+          criteria: matchCriteria,
+          streamDedupe,
+          columnKeys,
+          signal: controller.signal,
+        })
         .then((data) => {
           if (previewGen.current !== id || controller.signal.aborted) return
           setPreviewData(data)
@@ -432,7 +495,17 @@ export default function MarketingSupportListEditorRoute() {
     }
     // preview.mutateAsync identity changes; the draft fields are the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [criteria, streamDedupe, columnKeys, slug])
+  }, [matchCriteria, streamDedupe, columnKeys, slug])
+
+  const eventDelayDraftBlocked = Object.values(eventDelayDrafts).some(
+    (draft) => eventDelayDraftMessage(draft.atLeast, draft.atMost) != null,
+  )
+  const excludeDraftBlocked = criteria.all.some((row, index) => {
+    if (row.type !== 'exclude_email_domains') return false
+    if (row.domains.length === 0 && !row.excludeMissingEmail) return true
+    return (domainEntry[index]?.input ?? '').trim().length > 0
+  })
+  const criteriaDraftBlocked = eventDelayDraftBlocked || excludeDraftBlocked
 
   if (!isNew && detail.isError) {
     return <QueryError message="Could not load list." onRetry={() => void detail.refetch()} />
@@ -443,7 +516,7 @@ export default function MarketingSupportListEditorRoute() {
     description: description.trim() || null,
     status,
     streamDedupe,
-    criteria,
+    criteria: matchCriteria,
     columnKeys,
     webhook:
       webhookUrl.trim().length === 0
@@ -462,6 +535,7 @@ export default function MarketingSupportListEditorRoute() {
   }
 
   const save = async () => {
+    if (criteriaDraftBlocked) return
     if (isNew) {
       const created = await create.mutateAsync({
         ...payload,
@@ -504,6 +578,107 @@ export default function MarketingSupportListEditorRoute() {
     setCriteria((cur) => ({ ...cur, all: cur.all.map((row, i) => (i === index ? next : row)) }))
   }
 
+  const clearEventDelayDraft = (index: number) => {
+    setEventDelayDrafts((cur) => {
+      if (cur[index] == null) return cur
+      const next = { ...cur }
+      delete next[index]
+      return next
+    })
+  }
+
+  const dropEventDelayDraft = (index: number) => {
+    setEventDelayDrafts((cur) => {
+      const next: Record<number, { atLeast: string; atMost: string }> = {}
+      for (const [key, value] of Object.entries(cur)) {
+        const i = Number(key)
+        if (i < index) next[i] = value
+        else if (i > index) next[i - 1] = value
+      }
+      return next
+    })
+  }
+
+  const clearDomainEntry = (index: number) => {
+    setDomainEntry((cur) => {
+      if (cur[index] == null) return cur
+      const next = { ...cur }
+      delete next[index]
+      return next
+    })
+  }
+
+  const dropDomainEntry = (index: number) => {
+    setDomainEntry((cur) => {
+      const next: Record<number, { input: string; message: string | null }> = {}
+      for (const [key, value] of Object.entries(cur)) {
+        const i = Number(key)
+        if (i < index) next[i] = value
+        else if (i > index) next[i - 1] = value
+      }
+      return next
+    })
+  }
+
+  const addExcludedDomain = (index: number, row: ExcludeEmailRow) => {
+    const raw = domainEntry[index]?.input ?? ''
+    const normalized = normalizeEmailDomainPattern(raw)
+    if (normalized == null) {
+      setDomainEntry((cur) => ({
+        ...cur,
+        [index]: {
+          input: raw,
+          message: 'Domain must be a host like example.com or *.example.com.',
+        },
+      }))
+      return
+    }
+    if (row.domains.length >= MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT) {
+      setDomainEntry((cur) => ({
+        ...cur,
+        [index]: {
+          input: raw,
+          message: `A list can exclude at most ${MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT} domains.`,
+        },
+      }))
+      return
+    }
+    setDomainEntry((cur) => ({ ...cur, [index]: { input: '', message: null } }))
+    if (row.domains.includes(normalized)) return
+    setPredicate(index, { ...row, domains: [...row.domains, normalized] })
+  }
+
+  const applyEventDelay = (
+    index: number,
+    row: EventDelayRow,
+    atLeastRaw: string,
+    atMostRaw: string,
+  ) => {
+    const holdDraft = () => {
+      setEventDelayDrafts((cur) => ({
+        ...cur,
+        [index]: { atLeast: atLeastRaw, atMost: atMostRaw },
+      }))
+    }
+    const delayDays = wholeDelayDays(atLeastRaw)
+    if (delayDays == null) {
+      holdDraft()
+      return
+    }
+    if (atMostRaw === '') {
+      clearEventDelayDraft(index)
+      setPredicate(index, eventDelayWithWindow(row, delayDays, undefined))
+      return
+    }
+    const maxDelayDays = wholeDelayDays(atMostRaw)
+    if (maxDelayDays == null || maxDelayDays < delayDays) {
+      holdDraft()
+      return
+    }
+    clearEventDelayDraft(index)
+    setPredicate(index, eventDelayWithWindow(row, delayDays, maxDelayDays))
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -515,20 +690,30 @@ export default function MarketingSupportListEditorRoute() {
             {isNew ? 'New support list' : (detail.data?.name ?? 'Support list')}
           </h1>
         </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            onClick={() => void save().catch((e: Error) => toast.error(e.message))}
-          >
-            Save
-          </Button>
-          {!isNew && (
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex gap-2">
             <Button
-              onClick={() => setConfirmRun(true)}
-              disabled={status !== 'active' || run.isPending}
+              variant="outline"
+              disabled={criteriaDraftBlocked}
+              onClick={() => void save().catch((e: Error) => toast.error(e.message))}
             >
-              Run now
+              Save
             </Button>
+            {!isNew && (
+              <Button
+                onClick={() => setConfirmRun(true)}
+                disabled={status !== 'active' || run.isPending || criteriaDraftBlocked}
+              >
+                Run now
+              </Button>
+            )}
+          </div>
+          {criteriaDraftBlocked && (
+            <p className="text-destructive text-sm">
+              {eventDelayDraftBlocked
+                ? 'Fix the event delay before saving or running.'
+                : 'Finish the email domain rule before saving or running.'}
+            </p>
           )}
         </div>
       </div>
@@ -550,11 +735,15 @@ export default function MarketingSupportListEditorRoute() {
           <div className="mt-2 flex gap-2">
             <Button
               size="sm"
-              disabled={previewStale || preview.isPending}
+              disabled={previewStale || preview.isPending || criteriaDraftBlocked}
               onClick={() =>
                 void save()
-                  .then(() => run.mutateAsync())
-                  .then(async () => {
+                  .then((saved) => {
+                    if (saved == null) return
+                    return run.mutateAsync()
+                  })
+                  .then((finished) => {
+                    if (finished == null) return
                     setConfirmRun(false)
                     toast.success('Run finished')
                   })
@@ -618,6 +807,8 @@ export default function MarketingSupportListEditorRoute() {
               variant="outline"
               size="sm"
               onClick={() => {
+                setEventDelayDrafts({})
+                setDomainEntry({})
                 setCriteria(MARKETING_SUPPORT_LIST_A_CRITERIA)
                 setStreamDedupe(false)
               }}
@@ -629,6 +820,8 @@ export default function MarketingSupportListEditorRoute() {
               variant="outline"
               size="sm"
               onClick={() => {
+                setEventDelayDrafts({})
+                setDomainEntry({})
                 setCriteria(MARKETING_SUPPORT_LIST_B_CRITERIA)
                 setStreamDedupe(true)
               }}
@@ -656,7 +849,12 @@ export default function MarketingSupportListEditorRoute() {
                 previewAbort.current = controller
                 const id = ++previewGen.current
                 void preview
-                  .mutateAsync({ criteria, streamDedupe, columnKeys, signal: controller.signal })
+                  .mutateAsync({
+                    criteria: matchCriteria,
+                    streamDedupe,
+                    columnKeys,
+                    signal: controller.signal,
+                  })
                   .then((data) => {
                     if (previewGen.current !== id) return
                     setPreviewData(data)
@@ -681,9 +879,11 @@ export default function MarketingSupportListEditorRoute() {
                 <select
                   className="rounded-md border px-2 py-1 text-sm"
                   value={row.type}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    clearEventDelayDraft(index)
+                    clearDomainEntry(index)
                     setPredicate(index, blankPredicate(e.target.value as Predicate['type']))
-                  }
+                  }}
                 >
                   {FAMILIES.map((family) => (
                     <option key={family} value={family}>
@@ -691,50 +891,172 @@ export default function MarketingSupportListEditorRoute() {
                     </option>
                   ))}
                 </select>
-                {row.type === 'event_delay' && (
+                {row.type === 'event_delay' &&
+                  (() => {
+                    const draft = eventDelayDrafts[index]
+                    const atLeastShown = draft?.atLeast ?? String(row.delayDays)
+                    const atMostShown =
+                      draft?.atMost ?? (row.maxDelayDays != null ? String(row.maxDelayDays) : '')
+                    const draftMessage =
+                      draft == null ? null : eventDelayDraftMessage(atLeastShown, atMostShown)
+                    return (
+                      <>
+                        <select
+                          className="rounded-md border px-2 py-1 text-sm"
+                          value={row.event}
+                          onChange={(e) => {
+                            clearEventDelayDraft(index)
+                            setPredicate(index, {
+                              ...row,
+                              event: e.target.value as typeof row.event,
+                            })
+                          }}
+                        >
+                          <option value="fitting_completed">fitting_completed</option>
+                          <option value="appointment_completed">appointment_completed</option>
+                          <option value="ha_fit">ha_fit</option>
+                          <option value="haf_completed">haf_completed</option>
+                        </select>
+                        <label className="flex items-center gap-1 text-sm">
+                          at least
+                          <Input
+                            className="w-24"
+                            type="number"
+                            min={0}
+                            max={DELAY_DAY_MAX}
+                            aria-label="At least days"
+                            value={atLeastShown}
+                            onChange={(e) =>
+                              applyEventDelay(index, row, e.target.value, atMostShown)
+                            }
+                          />
+                          days
+                        </label>
+                        <label className="flex items-center gap-1 text-sm">
+                          at most
+                          <Input
+                            className="w-24"
+                            type="number"
+                            min={0}
+                            max={DELAY_DAY_MAX}
+                            aria-label="At most days"
+                            value={atMostShown}
+                            onChange={(e) =>
+                              applyEventDelay(index, row, atLeastShown, e.target.value)
+                            }
+                          />
+                          days
+                        </label>
+                        {draftMessage != null && (
+                          <p className="text-destructive text-sm">{draftMessage}</p>
+                        )}
+                      </>
+                    )
+                  })()}
+                {row.type === 'exclude_email_domains' && (
                   <>
-                    <select
-                      className="rounded-md border px-2 py-1 text-sm"
-                      value={row.event}
-                      onChange={(e) =>
-                        setPredicate(index, {
-                          ...row,
-                          event: e.target.value as typeof row.event,
-                        })
-                      }
-                    >
-                      <option value="fitting_completed">fitting_completed</option>
-                      <option value="appointment_completed">appointment_completed</option>
-                      <option value="ha_fit">ha_fit</option>
-                      <option value="haf_completed">haf_completed</option>
-                    </select>
                     <Input
-                      className="w-24"
-                      type="number"
-                      value={row.delayDays}
+                      className="w-44"
+                      aria-label="Email domain"
+                      placeholder="example.com or *.example.com"
+                      value={domainEntry[index]?.input ?? ''}
                       onChange={(e) =>
-                        setPredicate(index, { ...row, delayDays: Number(e.target.value) })
+                        setDomainEntry((cur) => ({
+                          ...cur,
+                          [index]: { input: e.target.value, message: null },
+                        }))
                       }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          addExcludedDomain(index, row)
+                        }
+                      }}
                     />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={row.domains.length >= MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT}
+                      onClick={() => addExcludedDomain(index, row)}
+                    >
+                      Add
+                    </Button>
+                    {row.domains.map((domain) => (
+                      <span
+                        key={domain}
+                        className="flex items-center gap-1 rounded-md border px-2 py-1 text-sm"
+                      >
+                        {domain}
+                        <button
+                          type="button"
+                          className="text-muted-foreground"
+                          aria-label={`Remove ${domain}`}
+                          onClick={() =>
+                            setPredicate(index, {
+                              ...row,
+                              domains: row.domains.filter((item) => item !== domain),
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={row.excludeMissingEmail}
+                        onCheckedChange={(checked) =>
+                          setPredicate(index, { ...row, excludeMissingEmail: checked === true })
+                        }
+                      />
+                      Exclude patients with no email
+                    </label>
+                    {(() => {
+                      const entry = domainEntry[index]
+                      const pending = (entry?.input ?? '').trim().length > 0
+                      const message =
+                        entry?.message ??
+                        (pending && row.domains.length >= MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT
+                          ? `A list can exclude at most ${MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT} domains.`
+                          : row.domains.length === 0 && !row.excludeMissingEmail
+                            ? 'Add a domain or exclude patients with no email.'
+                            : pending
+                              ? 'Add the domain or clear the field.'
+                              : null)
+                      return message != null ? (
+                        <p className="text-destructive text-sm">{message}</p>
+                      ) : null
+                    })()}
                   </>
                 )}
                 {row.type === 'age_min' && (
-                  <Input
-                    className="w-24"
-                    type="number"
-                    value={row.years}
-                    onChange={(e) => setPredicate(index, { ...row, years: Number(e.target.value) })}
-                  />
+                  <label className="flex items-center gap-1 text-sm">
+                    <Input
+                      className="w-24"
+                      type="number"
+                      aria-label="Minimum age in years"
+                      value={row.years}
+                      onChange={(e) =>
+                        setPredicate(index, { ...row, years: Number(e.target.value) })
+                      }
+                    />
+                    years
+                  </label>
                 )}
                 {row.type === 'no_future_appointment_within' && (
-                  <Input
-                    className="w-24"
-                    type="number"
-                    value={row.months}
-                    onChange={(e) =>
-                      setPredicate(index, { ...row, months: Number(e.target.value) })
-                    }
-                  />
+                  <label className="flex items-center gap-1 text-sm">
+                    <Input
+                      className="w-24"
+                      type="number"
+                      aria-label="Months with no future visit"
+                      value={row.months}
+                      onChange={(e) =>
+                        setPredicate(index, { ...row, months: Number(e.target.value) })
+                      }
+                    />
+                    months
+                  </label>
                 )}
                 {row.type === 'appointment_types' && (
                   <select
@@ -777,9 +1099,11 @@ export default function MarketingSupportListEditorRoute() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() =>
+                  onClick={() => {
+                    dropEventDelayDraft(index)
+                    dropDomainEntry(index)
                     setCriteria((cur) => ({ ...cur, all: cur.all.filter((_, i) => i !== index) }))
-                  }
+                  }}
                 >
                   Remove
                 </Button>
@@ -949,7 +1273,7 @@ export default function MarketingSupportListEditorRoute() {
                       .previewWebhook(
                         {
                           template: webhookTemplate,
-                          criteria,
+                          criteria: matchCriteria,
                           streamDedupe,
                           columnKeys,
                           ...(isNew || slug == null ? {} : { listSlug: slug }),
