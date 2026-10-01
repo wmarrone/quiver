@@ -285,10 +285,20 @@ describe('buildPlanSuggestedActions', () => {
       planTopLevers: [HOURS_LEVER, CLOSE_LEVER],
     }
 
-    const actions = buildPlanSuggestedActions(PLAN, projection)
+    const unitPath = (unitSlug: string) => `/vcp/plans/${PLAN.slug}/units/${unitSlug}`
+    const actions = buildPlanSuggestedActions(projection, unitPath)
     expect(actions.some((a) => a.id === 'vs-baseline')).toBe(false)
     expect(actions.some((a) => a.id === 'plan-lever-availableHours')).toBe(true)
-    expect(actions.some((a) => a.id.startsWith('site-lever-a-'))).toBe(true)
+    expect(actions.find((a) => a.id.startsWith('site-lever-a-'))?.href).toBe(
+      '/vcp/plans/plan_demo/units/a',
+    )
+    const admin = buildPlanSuggestedActions(
+      projection,
+      (unitSlug) => `/admin/orgs/acme/vcp/plans/${PLAN.slug}/units/${unitSlug}`,
+    )
+    expect(admin.find((a) => a.id.startsWith('site-lever-a-'))?.href).toBe(
+      '/admin/orgs/acme/vcp/plans/plan_demo/units/a',
+    )
     expect(actions.some((a) => a.id === 'status-draft')).toBe(false)
     expect(actions.some((a) => a.id === 'organize-groups')).toBe(false)
   })
@@ -341,9 +351,13 @@ describe('buildPlanSuggestedActions', () => {
       },
     ]
 
-    const actions = buildPlanSuggestedActions(PLAN, projection)
+    const actions = buildPlanSuggestedActions(
+      projection,
+      (unitSlug) => `/vcp/plans/${PLAN.slug}/units/${unitSlug}`,
+    )
     const shrinking = actions.find((a) => a.id === 'shrinking-sites')
     expect(shrinking).toBeDefined()
     expect(shrinking?.title).toBe('Alpha is shrinking')
+    expect(shrinking?.href).toBe('/vcp/plans/plan_demo/units/a')
   })
 })

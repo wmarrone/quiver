@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
@@ -361,6 +361,31 @@ function renderCalculator(initialEntry = '/vcp') {
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={[initialEntry]}>
           <ArchimedesCalculatorView />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ApiClientProvider>,
+  )
+}
+
+function renderUnitRoute(unitSlug: string) {
+  archimedesMocks.getMeta.mockResolvedValue(META)
+  archimedesMocks.simulate.mockResolvedValue(SIM)
+  archimedesMocks.listPractices.mockResolvedValue({
+    practices: [],
+    operationalScopeOrgCount: 0,
+  })
+
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+
+  return render(
+    <ApiClientProvider baseUrl={testApiBase}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[`/vcp/plans/plan_actuals/units/${unitSlug}`]}>
+          <Routes>
+            <Route path="/vcp/plans/:slug/units/:unitSlug" element={<ArchimedesCalculatorView />} />
+          </Routes>
         </MemoryRouter>
       </QueryClientProvider>
     </ApiClientProvider>,
@@ -1007,5 +1032,79 @@ describe('Archimedes calculator smoke', () => {
     })
     expect(screen.queryByRole('button', { name: /Save as plan/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /Save as plan/i })).not.toBeInTheDocument()
+  })
+
+  it('hydrates a site from the plan unit route', async () => {
+    archimedesMocks.getPlan.mockResolvedValue({
+      slug: 'plan_actuals',
+      name: 'From actuals',
+      status: 'draft',
+      kind: 'planner',
+      startDate: '2026-07-01',
+      endDate: null,
+      projectionMonths: 36,
+      publishedRevisionNumber: null,
+      draftRevisionNumber: null,
+      defaultModel: null,
+      notes: null,
+      groups: [],
+      units: [
+        {
+          slug: 'clinic',
+          label: 'Main Clinic',
+          groupSlug: null,
+          targetOrgId: null,
+          targetOrgSlug: null,
+          targetOrgName: null,
+          locationId: null,
+          locationSlug: null,
+          locationName: null,
+          operatingUnitId: null,
+          operatingUnitSlug: null,
+          operatingUnitName: null,
+          unattributed: false,
+          scopeKey: null,
+          model: { base: { ...DEFAULT_INPUTS } },
+          sortOrder: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+
+    renderUnitRoute('clinic')
+
+    expect(await screen.findByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    const planLink = await screen.findByRole('link', { name: 'From actuals' })
+    expect(planLink).toHaveAttribute('href', '/vcp/plans/plan_actuals')
+  })
+
+  it('does not open the sandbox calculator when the plan unit is missing', async () => {
+    archimedesMocks.getPlan.mockResolvedValue({
+      slug: 'plan_actuals',
+      name: 'From actuals',
+      status: 'draft',
+      kind: 'planner',
+      startDate: '2026-07-01',
+      endDate: null,
+      projectionMonths: 36,
+      publishedRevisionNumber: null,
+      draftRevisionNumber: null,
+      defaultModel: null,
+      notes: null,
+      groups: [],
+      units: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+
+    renderUnitRoute('missing')
+
+    expect(await screen.findByText('Site not on this plan')).toBeInTheDocument()
+    expect(screen.getByText('This plan does not include that site.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /VCP Calculator/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Close rate for Baseline/i)).not.toBeInTheDocument()
   })
 })

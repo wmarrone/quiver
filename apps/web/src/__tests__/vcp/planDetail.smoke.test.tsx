@@ -251,6 +251,12 @@ describe('VcpPlanDetailView horizon', () => {
     accessMocks.nonclinicalScopeKind = 'unrestricted'
   })
 
+  it('links a site to the plan unit calculator', async () => {
+    renderDetail()
+    const edit = await screen.findByRole('link', { name: 'Edit Main in Calculator' })
+    expect(edit).toHaveAttribute('href', '/vcp/plans/plan_demo/units/main')
+  })
+
   it('seeds horizon from plan.projectionMonths and reprojects when horizon changes', async () => {
     const user = userEvent.setup()
     renderDetail()
