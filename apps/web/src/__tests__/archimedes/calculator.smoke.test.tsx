@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
@@ -364,6 +364,59 @@ function renderCalculator(initialEntry = '/vcp') {
         </MemoryRouter>
       </QueryClientProvider>
     </ApiClientProvider>,
+  )
+}
+
+function planWithUnit(opts: { slug: string; name: string; unitSlug: string; label: string }) {
+  return {
+    slug: opts.slug,
+    name: opts.name,
+    status: 'draft' as const,
+    kind: 'planner' as const,
+    startDate: '2026-07-01',
+    endDate: null,
+    projectionMonths: 36 as const,
+    publishedRevisionNumber: null,
+    draftRevisionNumber: null,
+    defaultModel: null,
+    notes: null,
+    groups: [],
+    units: [
+      {
+        slug: opts.unitSlug,
+        label: opts.label,
+        groupSlug: null,
+        targetOrgId: null,
+        targetOrgSlug: null,
+        targetOrgName: null,
+        locationId: null,
+        locationSlug: null,
+        locationName: null,
+        operatingUnitId: null,
+        operatingUnitSlug: null,
+        operatingUnitName: null,
+        unattributed: false,
+        scopeKey: null,
+        model: { base: { ...DEFAULT_INPUTS } },
+        sortOrder: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+function UnitRouteSwitch() {
+  const navigate = useNavigate()
+  return (
+    <>
+      <button type="button" onClick={() => navigate('/vcp/plans/plan_b/units/other')}>
+        Open other site
+      </button>
+      <Outlet />
+    </>
   )
 }
 
@@ -1104,7 +1157,85 @@ describe('Archimedes calculator smoke', () => {
 
     expect(await screen.findByText('Site not on this plan')).toBeInTheDocument()
     expect(screen.getByText('This plan does not include that site.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to plan' })).toHaveAttribute(
+      'href',
+      '/vcp/plans/plan_actuals',
+    )
     expect(screen.queryByRole('heading', { name: /VCP Calculator/i })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Close rate for Baseline/i)).not.toBeInTheDocument()
+  })
+
+  it('says the plan could not be opened when the plan request fails', async () => {
+    archimedesMocks.getPlan.mockRejectedValue(new Error('plan missing'))
+
+    renderUnitRoute('clinic')
+
+    expect(await screen.findByText('Could not open this plan')).toBeInTheDocument()
+    expect(screen.getByText('plan missing')).toBeInTheDocument()
+    expect(screen.queryByText('Site not on this plan')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to plan' })).toHaveAttribute(
+      'href',
+      '/vcp/plans/plan_actuals',
+    )
+    expect(screen.queryByRole('heading', { name: /VCP Calculator/i })).not.toBeInTheDocument()
+  })
+
+  it('hides the previous site while another plan unit is loading', async () => {
+    let releaseOther: ((plan: ReturnType<typeof planWithUnit>) => void) | undefined
+    archimedesMocks.getPlan.mockImplementation(async (slug: string) => {
+      if (slug === 'plan_b') {
+        return new Promise((resolve) => {
+          releaseOther = resolve
+        })
+      }
+      return planWithUnit({
+        slug: 'plan_actuals',
+        name: 'From actuals',
+        unitSlug: 'clinic',
+        label: 'Main Clinic',
+      })
+    })
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    archimedesMocks.getMeta.mockResolvedValue(META)
+    archimedesMocks.simulate.mockResolvedValue(SIM)
+    archimedesMocks.listPractices.mockResolvedValue({
+      practices: [],
+      operationalScopeOrgCount: 0,
+    })
+    const user = userEvent.setup()
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/vcp/plans/plan_actuals/units/clinic']}>
+            <Routes>
+              <Route element={<UnitRouteSwitch />}>
+                <Route
+                  path="/vcp/plans/:slug/units/:unitSlug"
+                  element={<ArchimedesCalculatorView />}
+                />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    expect(await screen.findByRole('link', { name: 'From actuals' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open other site' }))
+    expect(await screen.findByText('Loading calculator…')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'From actuals' })).not.toBeInTheDocument()
+
+    releaseOther?.(
+      planWithUnit({
+        slug: 'plan_b',
+        name: 'Other plan',
+        unitSlug: 'other',
+        label: 'Other Clinic',
+      }),
+    )
+    expect(await screen.findByRole('link', { name: 'Other plan' })).toBeInTheDocument()
   })
 })
