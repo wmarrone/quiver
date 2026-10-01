@@ -99,6 +99,12 @@ export async function resolveNonclinicalScopeForIdentity(
     return UNRESTRICTED_NONCLINICAL_SCOPE
   }
   if (key !== 'units') {
+    // Column default is `none`. A practice admin on an org that has never created an
+    // operating unit cannot be given a unit grant, so the default would 403 every
+    // non-clinical surface (including an operator impersonating that admin).
+    if (membership.isAdmin && (await orgHasNoActiveOperatingUnits(dataSource, args.orgId))) {
+      return UNRESTRICTED_NONCLINICAL_SCOPE
+    }
     return NONE_SCOPE
   }
 
@@ -160,6 +166,16 @@ export async function intersectNonclinicalScopeWithOrg(
   }
 }
 
+async function orgHasNoActiveOperatingUnits(
+  dataSource: DataSource,
+  orgId: number,
+): Promise<boolean> {
+  const count = await dataSource.getRepository(OperatingUnit).count({
+    where: { orgId, deactivatedAt: IsNull() },
+  })
+  return count === 0
+}
+
 export async function resolveNonclinicalScope(
   dataSource: DataSource,
   principal: Principal,
@@ -184,7 +200,10 @@ export async function attachNonclinicalScope(
   principal.nonclinicalScope = await resolveNonclinicalScope(dataSource, principal)
 }
 
-async function logScopeDenial(req: Request | undefined, principal: Principal | undefined): Promise<void> {
+async function logScopeDenial(
+  req: Request | undefined,
+  principal: Principal | undefined,
+): Promise<void> {
   if (req == null || principal == null) return
   const audit = (req as Request & { audit?: AuditLogWriter }).audit
   if (audit) {

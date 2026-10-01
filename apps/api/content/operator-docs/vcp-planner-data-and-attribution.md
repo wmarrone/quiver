@@ -220,6 +220,8 @@ When the effective org context spans **more than one location** (including a non
 
 The standalone `/vcp/planner` destination is retired; redirects send users to the Plans list.
 
+**Trailing actuals charts** on a from-actuals plan use the T12 monthly series from planner actuals. They appear when the session can create a plan from actuals (`vcp.planner`, unrestricted nonclinical scope, and a non-empty operational portfolio). Plan Details charts are the practice rollup from live actuals — the same planner practice set as the live tree, which can include practices that were never saved as sites and sites later removed from the plan. They are not the projection and not a completed-month freeze. The calculator chart, opened on a bound site, is that site’s location, operating unit, or Unattributed bucket. Empty plans and unbound sites do not show the charts. Revenue, active database, available hours, new patients, and decline open where the card is that same quantity. Repurchase opportunity counts stay on the calculator lever, next to the repurchase rate, and do not sit on the plan’s repurchase percent.
+
 ### Tree levels
 
 | Level              | Meaning                                                                                                                                                                               |
