@@ -1,6 +1,9 @@
 import {
   FITTING_QUIVER_TYPE_KEYS,
   deviceTriggerKey,
+  emailHost,
+  emailHostMatchesPattern,
+  emailIsBlank,
   visitTriggerKey,
   type MarketingSupportListCriteria,
 } from '@quiver/types'
@@ -34,9 +37,24 @@ function addDays(d: Date, days: number): Date {
   return new Date(startOfUtcDay(d).getTime() + days * MS_PER_DAY)
 }
 
-/** Delay is civil UTC days (event date + N <= evaluation date). */
+/** Minimum wait is civil UTC days (event date + N <= evaluation date). */
 function delayElapsed(eventAt: Date, delayDays: number, evaluationAt: Date): boolean {
   return addDays(eventAt, delayDays) <= startOfUtcDay(evaluationAt)
+}
+
+/**
+ * Inclusive civil-UTC window. The maximum, when set, is event date + maxDelayDays
+ * still on or after the evaluation date. Omit it and the wait has no ceiling.
+ */
+function delayInWindow(
+  eventAt: Date,
+  delayDays: number,
+  maxDelayDays: number | undefined,
+  evaluationAt: Date,
+): boolean {
+  if (!delayElapsed(eventAt, delayDays, evaluationAt)) return false
+  if (maxDelayDays == null) return true
+  return startOfUtcDay(evaluationAt) <= addDays(eventAt, maxDelayDays)
 }
 
 function addMonths(d: Date, months: number): Date {
@@ -141,6 +159,7 @@ function visitMatchesDelay(
   visit: CandidateVisit,
   event: 'fitting_completed' | 'appointment_completed',
   delayDays: number,
+  maxDelayDays: number | undefined,
   evaluationAt: Date,
 ): boolean {
   if (event === 'fitting_completed') {
@@ -149,7 +168,7 @@ function visitMatchesDelay(
     return false
   }
   const at = visitEventAt(visit)
-  return at != null && delayElapsed(at, delayDays, evaluationAt)
+  return at != null && delayInWindow(at, delayDays, maxDelayDays, evaluationAt)
 }
 
 function patientLevelOk(
@@ -173,6 +192,15 @@ function patientLevelOk(
       if (future) return false
     } else if (predicate.type === 'has_hearing_aid_fit') {
       if (liveHaidDevices(graph).length === 0) return false
+    } else if (predicate.type === 'exclude_email_domains') {
+      if (predicate.excludeMissingEmail && emailIsBlank(graph.patient.email)) return false
+      const host = emailHost(graph.patient.email)
+      if (
+        host != null &&
+        predicate.domains.some((pattern) => emailHostMatchesPattern(host, pattern))
+      ) {
+        return false
+      }
     }
   }
   return true
@@ -190,7 +218,9 @@ function deviceArmOk(
       sawDeviceRule = true
       devices = devices.filter((d) => {
         const at = deviceEventAt(d)
-        return at != null && delayElapsed(at, predicate.delayDays, evaluationAt)
+        return (
+          at != null && delayInWindow(at, predicate.delayDays, predicate.maxDelayDays, evaluationAt)
+        )
       })
     }
   }
@@ -241,7 +271,7 @@ export function evaluateMatch(
         const event = predicate.event
         if (event === 'fitting_completed' || event === 'appointment_completed') {
           candidates = candidates.filter((v) =>
-            visitMatchesDelay(v, event, predicate.delayDays, evaluationAt),
+            visitMatchesDelay(v, event, predicate.delayDays, predicate.maxDelayDays, evaluationAt),
           )
         }
       } else if (predicate.type === 'appointment_status') {

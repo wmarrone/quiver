@@ -4,9 +4,11 @@ import {
   MARKETING_SUPPORT_LIST_ACTIVATION_CHANNELS,
   MARKETING_SUPPORT_LIST_COLUMN_KEYS,
   MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
+  MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT,
   MARKETING_SUPPORT_LIST_EVENT_KEYS,
   MARKETING_SUPPORT_LIST_RUN_STATUSES,
   MARKETING_SUPPORT_LIST_STATUSES,
+  normalizeEmailDomainPattern,
   type MarketingSupportListColumnKey,
 } from '../marketingSupportLists.js'
 import { emailField, nameField, slugField } from './_fields.js'
@@ -29,8 +31,16 @@ const eventDelayPredicateSchema = z
     type: z.literal('event_delay'),
     event: eventKeySchema,
     delayDays: z.number().int().min(0).max(3650),
+    maxDelayDays: z.number().int().min(0).max(3650).optional(),
   })
   .strict()
+  .refine(
+    (predicate) => predicate.maxDelayDays == null || predicate.maxDelayDays >= predicate.delayDays,
+    {
+      message: 'maxDelayDays must be at least delayDays',
+      path: ['maxDelayDays'],
+    },
+  )
 
 const appointmentStatusPredicateSchema = z
   .object({
@@ -73,6 +83,27 @@ const noFutureAppointmentPredicateSchema = z
   })
   .strict()
 
+const emailDomainPatternSchema = z.string().transform((raw, ctx) => {
+  const normalized = normalizeEmailDomainPattern(raw)
+  if (normalized == null) {
+    ctx.addIssue({ code: 'custom', message: 'domain must be a valid email domain' })
+    return z.NEVER
+  }
+  return normalized
+})
+
+const excludeEmailDomainsPredicateSchema = z
+  .object({
+    type: z.literal('exclude_email_domains'),
+    domains: z.array(emailDomainPatternSchema).max(MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT),
+    excludeMissingEmail: z.boolean(),
+  })
+  .strict()
+  .refine((predicate) => predicate.domains.length > 0 || predicate.excludeMissingEmail, {
+    message: 'Add a domain or exclude patients with no email',
+    path: ['domains'],
+  })
+
 export const marketingSupportListPredicateSchema = z.discriminatedUnion('type', [
   eventDelayPredicateSchema,
   appointmentStatusPredicateSchema,
@@ -81,6 +112,7 @@ export const marketingSupportListPredicateSchema = z.discriminatedUnion('type', 
   hasHearingAidFitPredicateSchema,
   notReturnedPredicateSchema,
   noFutureAppointmentPredicateSchema,
+  excludeEmailDomainsPredicateSchema,
 ])
 
 export const marketingSupportListCriteriaSchema = z

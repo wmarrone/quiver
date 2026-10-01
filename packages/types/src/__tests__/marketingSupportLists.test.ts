@@ -10,6 +10,7 @@ import {
   defaultFeatureEnabled,
   isPhiFeatureKey,
   marketingSupportListCriteriaSchema,
+  summarizeCriteria,
   productFamilyForFeature,
   roleKeysForOrgType,
 } from '../index.js'
@@ -102,6 +103,153 @@ describe('marketing support list criteria Zod (B3)', () => {
     })
     expect(listA.success).toBe(true)
     expect(listB.success).toBe(true)
+  })
+
+  it('accepts an event delay ceiling and rejects one below the minimum', () => {
+    expect(
+      marketingSupportListCriteriaSchema.safeParse({
+        version: 1,
+        all: [
+          { type: 'event_delay', event: 'fitting_completed', delayDays: 45, maxDelayDays: 120 },
+        ],
+      }).success,
+    ).toBe(true)
+    expect(
+      marketingSupportListCriteriaSchema.safeParse({
+        version: 1,
+        all: [{ type: 'event_delay', event: 'fitting_completed', delayDays: 45, maxDelayDays: 44 }],
+      }).success,
+    ).toBe(false)
+    expect(
+      marketingSupportListCriteriaSchema.safeParse({
+        version: 1,
+        all: [
+          { type: 'event_delay', event: 'fitting_completed', delayDays: 45, maxDelayDays: null },
+        ],
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('summarizeCriteria event delay ceiling', () => {
+  it('mentions the ceiling only when maxDelayDays is set', () => {
+    expect(
+      summarizeCriteria(
+        {
+          version: 1,
+          all: [{ type: 'event_delay', event: 'fitting_completed', delayDays: 45 }],
+        },
+        false,
+      ),
+    ).toBe('Patients with wait 45 days after fitting completed.')
+    expect(
+      summarizeCriteria(
+        {
+          version: 1,
+          all: [
+            { type: 'event_delay', event: 'fitting_completed', delayDays: 45, maxDelayDays: 120 },
+          ],
+        },
+        false,
+      ),
+    ).toBe('Patients with wait 45 days after fitting completed, and not more than 120 days.')
+  })
+})
+
+describe('exclude email domains criteria', () => {
+  it('accepts an exact host, a subdomain pattern, and a checkbox with no patterns', () => {
+    const exact = marketingSupportListCriteriaSchema.safeParse({
+      version: 1,
+      all: [
+        {
+          type: 'exclude_email_domains',
+          domains: ['@example.com', '*.Example.com'],
+          excludeMissingEmail: false,
+        },
+      ],
+    })
+    expect(exact.success).toBe(true)
+    if (exact.success) {
+      expect(exact.data.all[0]).toEqual({
+        type: 'exclude_email_domains',
+        domains: ['example.com', '*.example.com'],
+        excludeMissingEmail: false,
+      })
+    }
+    expect(
+      marketingSupportListCriteriaSchema.safeParse({
+        version: 1,
+        all: [{ type: 'exclude_email_domains', domains: [], excludeMissingEmail: true }],
+      }).success,
+    ).toBe(true)
+  })
+
+  it('rejects a bare star, a tld wildcard, an address, an empty rule, and null', () => {
+    for (const domains of [['*example.com'], ['*.com'], ['user@example.com'], [null]]) {
+      expect(
+        marketingSupportListCriteriaSchema.safeParse({
+          version: 1,
+          all: [{ type: 'exclude_email_domains', domains, excludeMissingEmail: false }],
+        }).success,
+      ).toBe(false)
+    }
+    expect(
+      marketingSupportListCriteriaSchema.safeParse({
+        version: 1,
+        all: [{ type: 'exclude_email_domains', domains: [], excludeMissingEmail: false }],
+      }).success,
+    ).toBe(false)
+    const tooMany = Array.from({ length: 33 }, (_, i) => `d${i}.example.com`)
+    expect(
+      marketingSupportListCriteriaSchema.safeParse({
+        version: 1,
+        all: [{ type: 'exclude_email_domains', domains: tooMany, excludeMissingEmail: false }],
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('summarizeCriteria email domains', () => {
+  it('names patterns always and the checkbox only when it is on', () => {
+    expect(
+      summarizeCriteria(
+        {
+          version: 1,
+          all: [
+            {
+              type: 'exclude_email_domains',
+              domains: ['example.com', '*.example.com'],
+              excludeMissingEmail: true,
+            },
+          ],
+        },
+        false,
+      ),
+    ).toBe('Patients with email not at example.com or *.example.com, and an email is required.')
+    expect(
+      summarizeCriteria(
+        {
+          version: 1,
+          all: [
+            {
+              type: 'exclude_email_domains',
+              domains: ['example.com'],
+              excludeMissingEmail: false,
+            },
+          ],
+        },
+        false,
+      ),
+    ).toBe('Patients with email not at example.com.')
+    expect(
+      summarizeCriteria(
+        {
+          version: 1,
+          all: [{ type: 'exclude_email_domains', domains: [], excludeMissingEmail: true }],
+        },
+        false,
+      ),
+    ).toBe('Patients with an email is required.')
   })
 })
 

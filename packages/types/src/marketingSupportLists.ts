@@ -1,3 +1,4 @@
+import { emailDomainField } from './schemas/_fields.js'
 import {
   QUIVER_APPOINTMENT_TYPES,
   type QuiverAppointmentTypeKey,
@@ -34,9 +35,13 @@ export const MARKETING_SUPPORT_LIST_PREDICATE_TYPES = [
   'has_hearing_aid_fit',
   'not_returned',
   'no_future_appointment_within',
+  'exclude_email_domains',
 ] as const
 export type MarketingSupportListPredicateType =
   (typeof MARKETING_SUPPORT_LIST_PREDICATE_TYPES)[number]
+
+/** Closed list of email-host patterns on one exclude rule. */
+export const MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT = 32
 
 export const MARKETING_SUPPORT_LIST_COLUMN_SOURCES = [
   'patient',
@@ -278,6 +283,51 @@ export function marketingSupportListColumnByKey(
     throw new Error(`Unknown marketing support list column: ${key}`)
   }
   return found
+}
+
+/**
+ * `example.com` is that host. `*.example.com` is any host under it.
+ * A leading `@` is stripped. A star in any other place is rejected.
+ */
+export function normalizeEmailDomainPattern(raw: string): string | null {
+  let value = raw.trim().toLowerCase()
+  if (value.startsWith('@')) value = value.slice(1).trim()
+  if (value.length === 0) return null
+  if (value.includes('*') && !value.startsWith('*.')) return null
+  const wildcard = value.startsWith('*.')
+  const host = wildcard ? value.slice(2) : value
+  if (host.length === 0 || host.includes('*')) return null
+  const parsed = emailDomainField.safeParse(host)
+  if (!parsed.success) return null
+  return wildcard ? `*.${parsed.data}` : parsed.data
+}
+
+/** Host after the last @. Blank and unreadable addresses have no host. */
+export function emailHost(email: string | null | undefined): string | null {
+  if (email == null) return null
+  const trimmed = email.trim()
+  if (trimmed.length === 0) return null
+  const at = trimmed.lastIndexOf('@')
+  if (at < 0 || at === trimmed.length - 1) return null
+  const host = trimmed
+    .slice(at + 1)
+    .trim()
+    .toLowerCase()
+  if (host.length === 0) return null
+  return host
+}
+
+export function emailIsBlank(email: string | null | undefined): boolean {
+  return email == null || email.trim().length === 0
+}
+
+/** Exact host, or any deeper host when the pattern is `*.example.com`. */
+export function emailHostMatchesPattern(host: string, pattern: string): boolean {
+  if (pattern.startsWith('*.')) {
+    const suffix = pattern.slice(1)
+    return host.length > suffix.length && host.endsWith(suffix)
+  }
+  return host === pattern
 }
 
 export function visitTriggerKey(visitId: string | number): string {
