@@ -62,9 +62,10 @@ import type {
   VcpPlanUnitProjection,
   VcpPlanUnitResponse,
 } from '@quiver/types'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 import { Folder, FolderOpen, FolderPlus, MapPin, MapPinPlus, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 export const PLAN_TREE_ROOT_ID = 'root'
 
@@ -235,6 +236,8 @@ export function VcpPlanStructureTree({
   deletePending = false,
   refreshPending = false,
 }: VcpPlanStructureTreeProps) {
+  const { pathname } = useLocation()
+  const { unitPath } = vcpPlansPaths(pathname)
   const tree = useMemo(() => buildPlanTree(plan), [plan])
   const [selectedId, setSelectedId] = useState<string | null>(PLAN_TREE_ROOT_ID)
   const [expandedIds, setExpandedIds] = useState<string[]>(() =>
@@ -698,7 +701,7 @@ export function VcpPlanStructureTree({
             {tree.rootUnits.map((u) => (
               <UnitTreeItem
                 key={u.slug}
-                planSlug={plan.slug}
+                unitPath={unitPath(plan.slug, u.slug)}
                 unit={u}
                 hideMetrics={hideMetrics}
                 projection={unitProjBySlug.get(u.slug) ?? null}
@@ -718,6 +721,7 @@ export function VcpPlanStructureTree({
                 key={g.slug}
                 node={g}
                 planSlug={plan.slug}
+                unitPath={unitPath}
                 expandedIds={expandedIds}
                 groupSubBySlug={groupSubBySlug}
                 groupDbBySlug={groupDbBySlug}
@@ -1170,6 +1174,7 @@ function UnitScenarioSelect({
 function GroupTreeItem({
   node,
   planSlug,
+  unitPath,
   expandedIds,
   groupSubBySlug,
   groupDbBySlug,
@@ -1189,6 +1194,7 @@ function GroupTreeItem({
 }: {
   node: GroupNode
   planSlug: string
+  unitPath: (planSlug: string, unitSlug: string) => string
   expandedIds: readonly string[]
   groupSubBySlug: Map<string, VcpPlanGroupSubtotal>
   groupDbBySlug: Map<string, { dbNow: number; finalDB: number }>
@@ -1261,7 +1267,7 @@ function GroupTreeItem({
       {node.units.map((u) => (
         <UnitTreeItem
           key={u.slug}
-          planSlug={planSlug}
+          unitPath={unitPath(planSlug, u.slug)}
           unit={u}
           hideMetrics={hideMetrics}
           projection={unitProjBySlug.get(u.slug) ?? null}
@@ -1278,6 +1284,7 @@ function GroupTreeItem({
           key={child.slug}
           node={child}
           planSlug={planSlug}
+          unitPath={unitPath}
           expandedIds={expandedIds}
           groupSubBySlug={groupSubBySlug}
           groupDbBySlug={groupDbBySlug}
@@ -1301,7 +1308,7 @@ function GroupTreeItem({
 }
 
 function UnitTreeItem({
-  planSlug,
+  unitPath,
   unit,
   hideMetrics,
   projection,
@@ -1312,7 +1319,7 @@ function UnitTreeItem({
   onDelete,
   deleting,
 }: {
-  planSlug: string
+  unitPath: string
   unit: VcpPlanUnitResponse
   hideMetrics: boolean
   projection: VcpPlanUnitProjection | null
@@ -1396,7 +1403,7 @@ function UnitTreeItem({
         </Button>
         <Button type="button" size="icon-sm" variant="ghost" asChild>
           <Link
-            to={`/vcp?planSlug=${encodeURIComponent(planSlug)}&unitSlug=${encodeURIComponent(unit.slug)}`}
+            to={unitPath}
             aria-label={`Edit ${unit.label} in Calculator`}
             title="Edit in Calculator"
           >

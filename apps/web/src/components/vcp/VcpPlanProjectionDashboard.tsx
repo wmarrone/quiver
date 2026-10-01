@@ -14,6 +14,7 @@ import {
   sumUnitDbTotals,
 } from '@/lib/archimedes/dbGrowth'
 import { rollupPlanDrivers, type PlanDriverRollup } from '@/lib/vcp/planDriverMetrics'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 import {
   Area,
   AreaChart,
@@ -53,7 +54,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 export type PlanCompareChartMode = 'cumRev' | 'revenue' | 'DB'
 
@@ -166,8 +167,8 @@ export function aggregatePlanCompareSeries(projection: VcpPlanProjectResponse): 
 }
 
 export function buildPlanSuggestedActions(
-  plan: VcpPlanDetailResponse,
   projection: VcpPlanProjectResponse,
+  unitPath: (unitSlug: string) => string,
 ): PlanSuggestedAction[] {
   const actions: PlanSuggestedAction[] = []
   const units = projection.units
@@ -204,7 +205,7 @@ export function buildPlanSuggestedActions(
       detail: alreadyPlanWide
         ? `Largest site opportunity — ~${fmt$k(bestSite.lever.impact)} cum. $ at +${tornadoPct}% (effort-adjusted ${fmt$k(bestSite.lever.adjusted)}).`
         : `Best effort-adjusted lever here — ~${fmt$k(bestSite.lever.impact)} cum. $ at +${tornadoPct}%.`,
-      href: `/vcp?planSlug=${encodeURIComponent(plan.slug)}&unitSlug=${encodeURIComponent(bestSite.unitSlug)}`,
+      href: unitPath(bestSite.unitSlug),
       linkLabel: `Model ${bestSite.label}`,
     })
   }
@@ -226,7 +227,7 @@ export function buildPlanSuggestedActions(
         topLever != null
           ? `Biggest lever at ${top.label}: ${topLever.label} (~${fmt$k(topLever.impact)} cum. $ at +${tornadoPct}%).`
           : `Open ${top.label} in Calculator and stress-test levers or pick a stronger goal scenario.`,
-      href: `/vcp?planSlug=${encodeURIComponent(plan.slug)}&unitSlug=${encodeURIComponent(top.unitSlug)}`,
+      href: unitPath(top.unitSlug),
       linkLabel: `Edit ${top.label}`,
     })
   }
@@ -282,8 +283,15 @@ export function VcpPlanProjectionDashboard({
     trendKey != null && trailingActuals != null
       ? getArchimedesTrendChart(trendKey, trailingActuals, { surface: 'planDetails' })
       : null
+  const { pathname } = useLocation()
   const series = useMemo(() => aggregatePlanCompareSeries(projection), [projection])
-  const actions = useMemo(() => buildPlanSuggestedActions(plan, projection), [plan, projection])
+  const actions = useMemo(
+    () =>
+      buildPlanSuggestedActions(projection, (unitSlug) =>
+        vcpPlansPaths(pathname).unitPath(plan.slug, unitSlug),
+      ),
+    [plan.slug, projection, pathname],
+  )
   const drivers = useMemo(() => rollupPlanDrivers(plan, projection), [plan, projection])
 
   const cumLift = total.cumRev - baseline.cumRev

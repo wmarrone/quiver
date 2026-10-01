@@ -135,6 +135,7 @@ export default function App() {
                 >
                   <Route path="/vcp/plans" element={<VcpPlansRoute />} />
                   <Route path="/vcp/plans/:slug" element={<VcpPlanDetailRoute />} />
+                  <Route path="/vcp/plans/:slug/units/:unitSlug" element={<VcpCalculatorRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
@@ -421,6 +422,10 @@ export default function App() {
                     >
                       <Route path="vcp/plans" element={<VcpPlansRoute />} />
                       <Route path="vcp/plans/:planSlug" element={<VcpPlanDetailRoute />} />
+                      <Route
+                        path="vcp/plans/:planSlug/units/:unitSlug"
+                        element={<VcpCalculatorRoute />}
+                      />
                     </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
