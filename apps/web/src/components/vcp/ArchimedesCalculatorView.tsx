@@ -5,11 +5,16 @@ import type { ArchimedesDifficulty } from '@/components/vcp/ArchimedesLeverRow'
 import { improvedLeverScenarioName, improvedLeverValue } from '@/lib/archimedes/improvedLeverValue'
 import { toScenarioSimInputs } from '@/lib/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
+import {
+  useArchimedesPlannerActuals,
+  type ArchimedesPlannerActualsScope,
+} from '@/hooks/useArchimedesPlannerActuals'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
-import { canPersistVcpPlans } from '@/lib/vcpPlanAccess'
+import { canCreateVcpPlanFromActuals, canPersistVcpPlans } from '@/lib/vcpPlanAccess'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -42,10 +47,44 @@ import {
   type ArchimedesThroughputSource,
   type VcpMonthlyDriverKey,
   type VcpPlanUnitModel,
+  type VcpPlanUnitResponse,
 } from '@quiver/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { VcpMonthlyDriverModal } from '@/components/vcp/VcpMonthlyDriverModal'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+
+function trailingActualsScopeForUnit(
+  unit: Pick<VcpPlanUnitResponse, 'unattributed' | 'locationId' | 'operatingUnitSlug'>,
+): ArchimedesPlannerActualsScope | null {
+  if (unit.unattributed) return { locationId: 0 }
+  if (unit.locationId != null) return { locationId: unit.locationId }
+  if (unit.operatingUnitSlug != null && unit.operatingUnitSlug.length > 0) {
+    return { operatingUnitSlug: unit.operatingUnitSlug }
+  }
+  return null
+}
+
+function trailingActualsScopeLabel(
+  unit: Pick<
+    VcpPlanUnitResponse,
+    | 'unattributed'
+    | 'locationId'
+    | 'locationName'
+    | 'operatingUnitSlug'
+    | 'operatingUnitName'
+    | 'label'
+  >,
+): string | undefined {
+  if (unit.locationId != null && !unit.unattributed) {
+    const name = unit.locationName?.trim()
+    return name != null && name.length > 0 ? name : unit.label
+  }
+  if (unit.operatingUnitSlug != null && unit.operatingUnitSlug.length > 0) {
+    const name = unit.operatingUnitName?.trim()
+    return name != null && name.length > 0 ? name : unit.label
+  }
+  return undefined
+}
 
 export function ArchimedesCalculatorView() {
   const metaQuery = useArchimedesMetaQuery()
@@ -60,6 +99,22 @@ export function ArchimedesCalculatorView() {
   const createMutations = useVcpPlanMutations()
   const featureAccess = useFeatureAccessQuery()
   const session = useSessionQuery()
+  const opsScope = useOpsScopePracticesQuery(planSlugParam != null)
+  const editingUnitForActuals = planDetailQuery.data?.units.find((u) => u.slug === unitSlugParam)
+  const trailingActualsScope =
+    editingUnitForActuals != null ? trailingActualsScopeForUnit(editingUnitForActuals) : null
+  const canReadTrailingActuals = canCreateVcpPlanFromActuals({
+    features: featureAccess.data,
+    nonclinicalScopeKind: session.data?.principal.nonclinicalScopeKind,
+    operationalScopeOrgCount: opsScope.data?.operationalScopeOrgCount,
+    opsScopeReady: opsScope.isSuccess,
+  })
+  const trailingActualsQuery = useArchimedesPlannerActuals(
+    planDetailQuery.data?.kind === 'planner' &&
+      trailingActualsScope != null &&
+      canReadTrailingActuals,
+    trailingActualsScope ?? undefined,
+  )
   const canPersistPlans = canPersistVcpPlans(
     featureAccess.data,
     session.data?.principal.nonclinicalScopeKind,
@@ -685,6 +740,12 @@ export function ArchimedesCalculatorView() {
         simLoading={simQuery.isLoading}
         simFetching={simQuery.isFetching}
         simError={simQuery.error instanceof Error ? simQuery.error : null}
+        actuals={trailingActualsQuery.isSuccess ? trailingActualsQuery.data : null}
+        trendScopeLabel={
+          editingUnitForActuals != null
+            ? trailingActualsScopeLabel(editingUnitForActuals)
+            : undefined
+        }
         mode="calculator"
         throughputSource={throughputSource}
       />

@@ -4,7 +4,14 @@ import { VcpPlan } from '../../../entities/VcpPlan'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
 import type * as completedMonthOutputs from '../completedMonthOutputs'
 import { completedMonthKey } from '../completedMonthOutputs'
-import { lastCompletedPlanMonth, planMonthsFromStart } from '@quiver/types'
+import {
+  addPlanMonths,
+  currentPlanMonth,
+  lastCompletedPlanMonth,
+  monthKey,
+  planMonthsFromStart,
+  startDateFromPlanMonth,
+} from '@quiver/types'
 
 const queryCompletedMonthOutputs = vi.hoisted(() => vi.fn())
 
@@ -98,12 +105,15 @@ describe('VcpPlanService freeze stitch', () => {
   })
 
   it('keeps holiday-month authored drivers and committed revenue through activate', async () => {
+    const now = currentPlanMonth()
+    const holiday = addPlanMonths(now, 2)
+    const start = addPlanMonths(now, -6)
     const { ds } = makeMemoryDataSource()
     const service = createVcpPlanService(ds)
     const detail = await service.create(42, {
       name: 'Holiday',
       kind: 'planner',
-      startDate: '2026-01-01',
+      startDate: startDateFromPlanMonth(start),
       projectionMonths: 12,
       initialUnit: {
         label: 'North',
@@ -117,7 +127,7 @@ describe('VcpPlanService freeze stitch', () => {
               color: '#047857',
               vals: { availNew: 20 },
               monthly: {
-                '2026-09': {
+                [monthKey(holiday)]: {
                   drivers: { availNew: 4 },
                   outputs: { revenuePriv: 100 },
                 },
@@ -136,9 +146,11 @@ describe('VcpPlanService freeze stitch', () => {
     await service.setStatus(42, detail.slug, 'approved')
     await service.setStatus(42, detail.slug, 'active')
     const frozen = await service.getRevision(42, detail.slug, 1)
-    const sept = frozen.units[0]!.sim.series.find((p) => p.year === 2026 && p.monthOfYear === 9)
-    expect(sept?.committed?.revenuePriv).toBe(100)
-    expect(sept?.engine?.revenue).toBeGreaterThan(100)
+    const holidayPoint = frozen.units[0]!.sim.series.find(
+      (p) => p.year === holiday.year && p.monthOfYear === holiday.month,
+    )
+    expect(holidayPoint?.committed?.revenuePriv).toBe(100)
+    expect(holidayPoint?.engine?.revenue).toBeGreaterThan(100)
   })
 
   it('assigns per-location hours, not the org sum, and keeps Unattributed hours null', async () => {

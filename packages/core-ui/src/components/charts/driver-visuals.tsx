@@ -86,10 +86,12 @@ export function DriverPanel({
   title,
   children,
   alert = false,
+  titleAction,
 }: {
   title: string
   children: ReactNode
   alert?: boolean
+  titleAction?: ReactNode
 }) {
   return (
     <div
@@ -98,8 +100,11 @@ export function DriverPanel({
         alert && 'border-destructive bg-destructive/5',
       )}
     >
-      <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-        {title}
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+          {title}
+        </div>
+        {titleAction}
       </div>
       {children}
     </div>

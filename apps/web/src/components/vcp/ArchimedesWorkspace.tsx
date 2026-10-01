@@ -99,8 +99,10 @@ export type ArchimedesWorkspaceProps = {
   simError: Error | null
   /** Measured levers (plus usedHours) locked on Current Actuals (Planner). */
   lockedKeys?: ArchimedesPulledKey[]
-  /** Org actuals for informational metrics + trend dialogs (Planner only). */
+  /** Org actuals for trend dialogs. Passed in calculator mode for a from-actuals unit. */
   actuals?: VcpPlannerActualsResponse | null
+  /** Clinic or unit name used in trend copy when actuals are not the practice rollup. */
+  trendScopeLabel?: string
   /** Planner shows Current Actuals + Max Utilization system rows. */
   mode?: 'calculator' | 'planner'
   throughputSource?: ArchimedesThroughputSource
@@ -142,6 +144,7 @@ export function ArchimedesWorkspace({
   simError,
   lockedKeys,
   actuals = null,
+  trendScopeLabel,
   mode = 'calculator',
   throughputSource: _throughputSource = 'hours',
 }: ArchimedesWorkspaceProps) {
@@ -172,10 +175,11 @@ export function ArchimedesWorkspace({
 
   const activeTrend =
     activeTrendKey != null && actuals != null
-      ? getArchimedesTrendChart(activeTrendKey, actuals)
+      ? getArchimedesTrendChart(activeTrendKey, actuals, {
+          surface: 'calculator',
+          scopeLabel: trendScopeLabel,
+        })
       : null
-
-  const plannerActuals = isPlanner ? actuals : null
 
   useEffect(() => {
     window.localStorage.setItem(DOCK_PINNED_KEY, dockPinned ? '1' : '0')
@@ -340,7 +344,7 @@ export function ArchimedesWorkspace({
               scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
-              actuals={plannerActuals}
+              actuals={actuals}
               onTrendOpen={setActiveTrendKey}
             />
 
@@ -349,7 +353,7 @@ export function ArchimedesWorkspace({
               scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
-              actuals={plannerActuals}
+              actuals={actuals}
               onTrendOpen={setActiveTrendKey}
             />
 
@@ -421,7 +425,7 @@ export function ArchimedesWorkspace({
                 mode={mode}
                 lockedKeys={lockedKeys}
                 maxUtilizationInputs={maxUtilizationInputs}
-                actuals={plannerActuals}
+                actuals={actuals}
                 onTrendOpen={setActiveTrendKey}
                 headerRef={dockHeaderRef}
                 titleHelp={<ArchimedesHelpToggle pressed={helpOpen} onClick={toggleHelp} />}
