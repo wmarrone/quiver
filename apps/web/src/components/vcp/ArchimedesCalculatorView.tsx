@@ -65,6 +65,28 @@ function trailingActualsScopeForUnit(
   return null
 }
 
+function UnitRouteAlert({
+  title,
+  detail,
+  backHref,
+  backLabel,
+}: {
+  title: string
+  detail: string
+  backHref: string
+  backLabel: string
+}) {
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <span>{detail}</span>
+        <Link to={backHref}>{backLabel}</Link>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 function trailingActualsScopeLabel(
   unit: Pick<
     VcpPlanUnitResponse,
@@ -464,24 +486,55 @@ export function ArchimedesCalculatorView() {
     onUnitRoute &&
     planDetailQuery.isSuccess &&
     !planDetailQuery.data.units.some((u) => u.slug === unitSlugParam)
-  if (
-    onUnitRoute &&
-    !planDetailQuery.isLoading &&
-    (planSlugParam == null || planDetailQuery.isError || unitMissing)
-  ) {
+  const planBack =
+    planSlugParam != null
+      ? {
+          href: vcpPlansPaths(pathname).detailPath(planSlugParam),
+          label: 'Back to plan',
+        }
+      : { href: vcpPlansPaths(pathname).listPath, label: 'Back to plans' }
+  if (onUnitRoute && !planDetailQuery.isLoading && planSlugParam == null) {
     return (
-      <Alert variant="destructive">
-        <AlertTitle>Site not on this plan</AlertTitle>
-        <AlertDescription>
-          {planDetailQuery.error instanceof Error
+      <UnitRouteAlert
+        title="Could not open this plan"
+        detail="This address does not include a plan."
+        backHref={planBack.href}
+        backLabel={planBack.label}
+      />
+    )
+  }
+  if (onUnitRoute && planDetailQuery.isError) {
+    return (
+      <UnitRouteAlert
+        title="Could not open this plan"
+        detail={
+          planDetailQuery.error instanceof Error
             ? planDetailQuery.error.message
-            : 'This plan does not include that site.'}
-        </AlertDescription>
-      </Alert>
+            : 'This plan could not be loaded.'
+        }
+        backHref={planBack.href}
+        backLabel={planBack.label}
+      />
+    )
+  }
+  if (unitMissing) {
+    return (
+      <UnitRouteAlert
+        title="Site not on this plan"
+        detail="This plan does not include that site."
+        backHref={planBack.href}
+        backLabel={planBack.label}
+      />
     )
   }
 
-  if (metaQuery.isLoading || (meta != null && base == null)) {
+  const unitRouteKey =
+    onUnitRoute && planSlugParam != null && unitSlugParam != null
+      ? `${planSlugParam}:${unitSlugParam}`
+      : null
+  const awaitingUnitHydration = unitRouteKey != null && hydratedUnitKey.current !== unitRouteKey
+
+  if (metaQuery.isLoading || awaitingUnitHydration || (meta != null && base == null)) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 py-16">
         <Spinner className="size-5" />
