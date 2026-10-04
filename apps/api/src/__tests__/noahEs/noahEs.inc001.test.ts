@@ -41,6 +41,7 @@ import {
   NoahEsSystemTokenRejectedError,
   NoahEsTenantConflictError,
   noahEsIdempotencyKey,
+  noahEsReconnectIdempotencyKey,
   type NoahEsAuditEvent,
   type NoahEsFieldCipher,
 } from '../../services/noahEs/noahEsConnectionService'
@@ -855,7 +856,20 @@ describe('NOAH ES Increment-001', () => {
     const revoked = await revokeService.refresh('acme', h.audit)
     expect(revoked.operatorStatus).toBe('revoked')
     expect(revoked.readProbe).toBeNull()
+    expect(revoked.grantSummary).toEqual({ granted: [], denied: [], pending: [], missing: [] })
     expect(connection.readProbeJson).toBeNull()
+    expect(connection.grantSnapshotCiphertext).toBeNull()
+    const again = await revokeService.refresh('acme', h.audit)
+    expect(again.operatorStatus).toBe('revoked')
+    expect(connection.grantSnapshotCiphertext).toBeNull()
+    const reconnected = await revokeService.update('acme', 7, h.audit)
+    expect(reconnected.operatorStatus).toBe('pending_approval')
+    expect(reconnected.grantUpdatePending).toBe(false)
+    expect(h.posts.at(-1)?.idempotencyKey).not.toBe(h.posts[0]?.idempotencyKey)
+    expect(h.posts.at(-1)?.idempotencyKey).toMatch(/-r\d+$/)
+    h.api.getCurrentDataAccess = async () => ({ status: 404, body: null })
+    const waiting = await revokeService.refresh('acme', h.audit)
+    expect(waiting.operatorStatus).toBe('pending_approval')
   })
 
   it('assigns operator status only inside applyNoahEsTransition and keeps fetch out of the state machine', () => {
@@ -1015,6 +1029,10 @@ describe('NOAH ES Increment-001', () => {
     })
     expect(Array.isArray((h.posts[1]?.body as { dataTypes: number[] }).dataTypes)).toBe(true)
     expect((h.posts[1]?.body as { dataTypes: number[] }).dataTypes).toHaveLength(59)
+    expect(h.posts[1]?.idempotencyKey).toBe(h.posts[0]?.idempotencyKey)
+    expect(h.posts[1]?.idempotencyKey).toBe(
+      noahEsIdempotencyKey(h.store.connections[0]!.slug, GUID_A),
+    )
     expect(updated.operatorStatus).toBe('connected_partial')
     expect(updated.grantUpdatePending).toBe(true)
     expect(updated.portalUrl).toContain('id=2')
@@ -1048,5 +1066,69 @@ describe('NOAH ES Increment-001', () => {
     expect(approved.grantSummary.granted).toEqual(
       expect.arrayContaining(['LastName', 'controlPatientManagement']),
     )
+  })
+
+  it('keeps a denial list until reconnect, then posts a new idempotency id', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: {
+        patientFields: [{ field: 'FirstName', access: 'Granted' }],
+      },
+    })
+    const granted = await h.service.refresh('acme', h.audit)
+    expect(granted.operatorStatus).toBe('connected_partial')
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: {
+        patientFields: [{ field: 'FirstName', access: 'Denied' }],
+      },
+    })
+    const refused = await h.service.refresh('acme', h.audit)
+    expect(refused.operatorStatus).toBe('revoked')
+    expect(refused.grantSummary.granted).toEqual([])
+    expect(refused.grantSummary.denied).toEqual(['FirstName'])
+    const denial = h.store.connections[0]!.grantSnapshotCiphertext
+    expect(denial).not.toBeNull()
+    const requestsBefore = h.store.requests.length
+    const stable = h.posts[0]!.idempotencyKey
+    let rejectPost = true
+    h.api.appConnectionRequest = async (input) => {
+      h.posts.push({
+        apiBaseUrl: input.apiBaseUrl,
+        tenantId: input.tenantId,
+        body: input.body,
+        idempotencyKey: input.idempotencyKey,
+      })
+      if (rejectPost) {
+        rejectPost = false
+        throw new NoahEsUpstreamError(502)
+      }
+      return {
+        appConnectionId: 'app-2',
+        appPortalUrl: 'https://portal.example.test/ManageAppConnections/Approve?id=2',
+      }
+    }
+    await expect(h.service.update('acme', 7, h.audit)).rejects.toBeInstanceOf(NoahEsUpstreamError)
+    expect(h.store.requests).toHaveLength(requestsBefore)
+    expect(h.store.connections[0]!.grantSnapshotCiphertext).toBe(denial)
+    expect(h.store.connections[0]!.operatorStatus).toBe('revoked')
+    const reconnected = await h.service.update('acme', 7, h.audit)
+    expect(reconnected.operatorStatus).toBe('pending_approval')
+    expect(reconnected.grantUpdatePending).toBe(false)
+    expect(reconnected.grantSummary).toEqual({ granted: [], denied: [], pending: [], missing: [] })
+    expect(reconnected.portalUrl).toContain('id=2')
+    expect(h.store.connections[0]!.grantSnapshotCiphertext).toBeNull()
+    expect(h.posts[1]?.idempotencyKey).toBe(h.posts[2]?.idempotencyKey)
+    expect(h.posts[2]?.idempotencyKey).toBe(
+      noahEsReconnectIdempotencyKey(h.store.connections[0]!.slug, GUID_A, requestsBefore),
+    )
+    expect(h.posts[2]?.idempotencyKey).not.toBe(stable)
+    expect(h.audits.at(-1)?.outcome).toBe('posted')
+    h.api.getCurrentDataAccess = async () => ({ status: 404, body: null })
+    const waiting = await h.service.refresh('acme', h.audit)
+    expect(waiting.operatorStatus).toBe('pending_approval')
+    expect(waiting.grantUpdatePending).toBe(false)
   })
 })

@@ -25,6 +25,8 @@ export interface NoahEsStore {
   findConnectionById(id: number, forUpdate?: boolean): Promise<NoahEsConnection | null>
   saveConnection(row: NoahEsConnection): Promise<NoahEsConnection>
   findLatestRequest(connectionId: number): Promise<NoahEsAuthorizationRequest | null>
+  /** Rows already saved for this connection. A failed post does not add one. */
+  countRequests(connectionId: number): Promise<number>
   /**
    * Sets claimed_tenant_id when it is null or already this tenant.
    * Returns false when a different tenant is already claimed.
@@ -139,6 +141,10 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
       where: { connectionId },
       order: { id: 'DESC' },
     })
+  }
+
+  async countRequests(connectionId: number): Promise<number> {
+    return this.db.getRepository(NoahEsAuthorizationRequest).count({ where: { connectionId } })
   }
 
   async saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest> {

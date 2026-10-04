@@ -47,6 +47,8 @@ export type NoahEsTransition =
   | { kind: 'pending_himsa'; now: Date }
   /** Wider catalog posted for a tenant that already has a grant. Does not change operator status. */
   | { kind: 'update_posted'; now: Date }
+  /** A revoked or denied practice posted a new App Connection. Snapshot clears only here. */
+  | { kind: 'reconnect_posted'; now: Date }
   | {
       kind: 'grant'
       items: readonly NoahEsGrantItem[]
@@ -90,11 +92,21 @@ export function applyNoahEsTransition(
       request.tokenState = 'pending_himsa'
       request.pendingHimsaAt = transition.now
       return
+    case 'reconnect_posted':
+      if (request == null) {
+        return
+      }
+      request.tokenState = 'pending_himsa'
+      request.pendingHimsaAt = transition.now
+      connection.operatorStatus = 'pending_approval'
+      connection.grantSnapshotCiphertext = null
+      return
     case 'himsa_not_found':
       if (!transition.priorHadGranted) {
         return
       }
       connection.operatorStatus = 'revoked'
+      connection.grantSnapshotCiphertext = null
       if (request != null) {
         request.tokenState = 'revoked'
         request.completedAt = transition.now

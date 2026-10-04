@@ -179,8 +179,10 @@ export function NoahEsConnectionPanel({
   }
   const status = connection.operatorStatus
   const showForm = connection.tenantId == null
-  const showUpdate = connection.tenantId != null
+  const showReconnect = status === 'revoked' || status === 'denied'
+  const showUpdate = connection.tenantId != null && !showReconnect && status !== 'pending_approval'
   const showRefresh = status !== 'not_started'
+  const refusalStillListed = hasGrant(connection.grantSummary)
   return (
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -211,6 +213,11 @@ export function NoahEsConnectionPanel({
               </a>
             </Button>
           ) : null}
+          {showReconnect ? (
+            <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
+              Reconnect
+            </Button>
+          ) : null}
           {showUpdate ? (
             <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
               Update request
@@ -225,8 +232,8 @@ export function NoahEsConnectionPanel({
       ) : null}
       {status === 'connected_partial' ? (
         <p className="text-sm" role="status">
-          Connected — partial. Some requested fields were denied, are still pending, or were not
-          returned.
+          Connected — partial. Quiver will not use what was denied, is still pending, or was not
+          returned. Update request is how to ask again.
         </p>
       ) : null}
       {connection.grantUpdatePending ? (
@@ -241,11 +248,15 @@ export function NoahEsConnectionPanel({
       {status === 'connected_full' ? (
         <p className="text-sm">Every requested field and data type is granted.</p>
       ) : null}
-      {status === 'denied' ? (
-        <p className="text-sm">The NOAH account admin denied the request.</p>
+      {status === 'denied' || (status === 'revoked' && refusalStillListed) ? (
+        <p className="text-sm" role="status">
+          Nothing requested is approved. Approve the connection again, then refresh the grant.
+        </p>
       ) : null}
-      {status === 'revoked' ? (
-        <p className="text-sm">A previous grant is no longer available.</p>
+      {status === 'revoked' && !refusalStillListed ? (
+        <p className="text-sm" role="status">
+          This practice is not connected. Approve the connection again, then refresh the grant.
+        </p>
       ) : null}
       {status === 'pending_approval' ? (
         <p className="text-sm">

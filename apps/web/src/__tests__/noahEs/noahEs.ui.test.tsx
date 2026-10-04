@@ -257,6 +257,8 @@ describe('NOAH ES web', () => {
     expect(within(tympanometry).getByRole('img', { name: 'Approved' })).toBeInTheDocument()
     expect(screen.queryByRole('row', { name: /BirthDate/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Update request' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('will not use')
     expect(screen.getByText(/No patients, so no chart was opened/)).toBeInTheDocument()
     expect(screen.getByTestId('noah-es-tenant-id')).toHaveTextContent(connection.tenantId!)
     expect(screen.getByTestId('noah-es-portal-url')).toHaveAttribute('href', connection.portalUrl!)
@@ -379,5 +381,125 @@ describe('NOAH ES web', () => {
     expect(screen.getByText(/Patients 4/)).toBeInTheDocument()
     expect(screen.getByText(/later action reads were skipped/)).toBeInTheDocument()
     expect(screen.getByText(/already running/)).toBeInTheDocument()
+  })
+
+  it('offers reconnect after a trashed connection and hides the old grant', () => {
+    render(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          ...baseConnection,
+          operatorStatus: 'revoked',
+          source: 'quiver_operator',
+          tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          portalUrl: 'https://portal.example.test/ManageAppConnections/Approve?id=1',
+        }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update request' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /NOAH ES/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('This practice is not connected')
+    expect(screen.getByRole('status').textContent).not.toMatch(/Noah ES is broken|HIMSA/)
+  })
+
+  it('shows a scored refusal as denied rows and reconnect', () => {
+    render(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          ...baseConnection,
+          operatorStatus: 'revoked',
+          source: 'quiver_operator',
+          tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          grantSummary: {
+            granted: [],
+            denied: ['FirstName'],
+            pending: [],
+            missing: [],
+          },
+        }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update request' })).not.toBeInTheDocument()
+    const row = screen.getByRole('row', { name: /FirstName/ })
+    expect(within(row).getByText('Denied')).toBeInTheDocument()
+    expect(within(row).queryByRole('img', { name: 'Approved' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing requested is approved')
+  })
+
+  it('keeps harvest on a partial grant and hides update while approval is pending', () => {
+    const { rerender } = render(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          ...baseConnection,
+          operatorStatus: 'connected_partial',
+          tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        onHarvest={() => {}}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Update request' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Harvest' })).toBeInTheDocument()
+    rerender(
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          ...baseConnection,
+          operatorStatus: 'pending_approval',
+          source: 'quiver_operator',
+          tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          portalUrl: 'https://portal.example.test/ManageAppConnections/Approve?id=9',
+        }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        onHarvest={() => {}}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Refresh grant' })).toBeInTheDocument()
+    expect(screen.getByTestId('noah-es-portal-url')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update request' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Harvest' })).not.toBeInTheDocument()
   })
 })

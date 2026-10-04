@@ -68,6 +68,20 @@ export function noahEsIdempotencyKey(
   return `noah-es-${connectionSlug}-${tenantId}-${hash}`
 }
 
+/**
+ * A new App Connection after revoke or deny. The stable catalog key is one HIMSA
+ * operation, so a trashed connection must not replay it. `generation` is the count
+ * of request rows already saved; a failed post does not add a row.
+ */
+export function noahEsReconnectIdempotencyKey(
+  connectionSlug: string,
+  tenantId: string,
+  generation: number,
+  body: NoahEsAppConnectionRequestBody = buildNoahEsAppConnectionRequestBody(),
+): string {
+  return `${noahEsIdempotencyKey(connectionSlug, tenantId, body)}-r${generation}`
+}
+
 export class NoahEsNotConnectedError extends Error {
   readonly code = 'NOAH_ES_NOT_CONNECTED'
   constructor() {
@@ -419,7 +433,8 @@ export class NoahEsConnectionService {
 
   /**
    * Re-post the current catalog for a tenant HIMSA already accepted.
-   * Does not change operator status, the saved grant, or the read check.
+   * A connected practice keeps its grant. A revoked or denied practice starts
+   * approval again and drops the snapshot only after HIMSA accepts the post.
    */
   async update(
     orgSlug: string,
@@ -480,7 +495,16 @@ export class NoahEsConnectionService {
       throw new NoahEsSubmitIncompleteError(tenantId)
     }
     const body = buildNoahEsAppConnectionRequestBody()
-    const idempotencyKey = noahEsIdempotencyKey(connection.slug, tenantId, body)
+    const reconnecting =
+      connection.operatorStatus === 'revoked' || connection.operatorStatus === 'denied'
+    const idempotencyKey = reconnecting
+      ? noahEsReconnectIdempotencyKey(
+          connection.slug,
+          tenantId,
+          await this.deps.store.countRequests(connection.id),
+          body,
+        )
+      : noahEsIdempotencyKey(connection.slug, tenantId, body)
     const now = this.now()
     let posted: { appConnectionId: string; appPortalUrl: string }
     try {
@@ -559,7 +583,10 @@ export class NoahEsConnectionService {
     })
     request.idempotencyKey = idempotencyKey
     request.appPortalUrl = portal.toString()
-    applyNoahEsTransition(connection, request, { kind: 'update_posted', now })
+    applyNoahEsTransition(connection, request, {
+      kind: reconnecting ? 'reconnect_posted' : 'update_posted',
+      now,
+    })
     connection.appConnectionId = posted.appConnectionId
     connection.lastFailureCode = null
     await this.deps.store.saveRequest(request)
