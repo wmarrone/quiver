@@ -12,7 +12,7 @@ The App Connection already asks for `RequestWithNonExclusivePatientManagement` (
 
 Noah does not say which system owns a demographic field. `AppConnection` and `GetCurrentDataAccess` do not return a tenant or company name ([ADR-0014](0014-noah-es-operator-approval.md), line 11). A harvest of the chart cannot tell a practice-system value from an empty one that Quiver may fill. The certification addendum of 2026-10-01 says the allowance is confirmed with the practice, its PMS, or HIMSA.
 
-[ADR-0015](0015-noah-es-webhook-event-receiver.md) condition 10 already requires a `noah_es_write_echo` row before any HIMSA call that can generate a webhook. The table exists. The entity comment says this increment creates, reads, and deletes expired rows, and does not insert ([`NoahEsWriteEcho.ts:3-5`](../../apps/api/src/entities/NoahEsWriteEcho.ts)). `correlation_id` may be null (`:17`). `patient_resource_id` is required today (`:21`; migration [`1745645100112-NoahEsWebhooks.ts:105`](../../apps/api/src/migrations/1745645100112-NoahEsWebhooks.ts)). A create has no Noah patient id until HIMSA returns one. The drain matches an echo on `correlation_id` without reading the patient id ([`noahEsEventDrain.ts:633-639`](../../apps/api/src/services/noahEs/noahEsEventDrain.ts)).
+[ADR-0015](0015-noah-es-webhook-event-receiver.md) condition 10 already requires a `noah_es_write_echo` row before any HIMSA call that can generate a webhook. The table exists. The entity comment says this increment creates, reads, and deletes expired rows, and does not insert ([`NoahEsWriteEcho.ts:3-5`](../../apps/api/src/entities/NoahEsWriteEcho.ts)). `correlation_id` may be null (`:17`). `patient_resource_id` is required today (`:21`; migration [`1745645100112-NoahEsWebhooks.ts:105`](../../apps/api/src/migrations/1745645100112-NoahEsWebhooks.ts)). A create has no Noah patient id until HIMSA returns one. When the notice has a correlation id, the drain matches the echo on that id and does not read the patient id ([`noahEsEventDrain.ts:633-639`](../../apps/api/src/services/noahEs/noahEsEventDrain.ts)). When the notice has no correlation id, the drain matches `patient_resource_id` ([`noahEsEventDrain.ts:641-648`](../../apps/api/src/services/noahEs/noahEsEventDrain.ts)).
 
 The event drain must not start a Noah write. That path fetches and projects. A demographics write is an outbound operator action.
 
@@ -23,10 +23,11 @@ Quiver does not write a Noah patient until this ADR is accepted. The three confi
 - The grant stays `RequestWithNonExclusivePatientManagement`. The write never requests or uses exclusive patient management.
 - The confirmation is stored on the practice, one row per connected practice, not on the patient. That row records whether create is allowed, whether update is allowed, and the demographic fields the confirmation covers.
 - An unconfirmed field is omitted from the write. If a mandatory field is unconfirmed, the whole write is refused. Quiver never overwrites a field the practice system owns. Noah does not return an owner for a field, and this decision does not invent a harvest diff or a HIMSA field that detects one. The confirmation is the allow-list.
-- The write covers mandatory patient fields, manual numbering, and groups and locations. Location and PatientGroup are different HIMSA types. A location id is never sent as a group id, or the reverse. A crossed id is a refusal.
+- The write covers mandatory patient fields, manual numbering, and groups and locations. Location and PatientGroup both travel in `patientGroupId`. They are split by type, Location versus PatientGroup. A location id in a PatientGroup slot, or the reverse, is a refusal.
+- An update sends the location and patient group already on that patient. A create, or an explicit move, is the only time Quiver picks from the practice's allowed list.
 - If the tenant requires a field the catalog default does not, and that value was not given, the write is refused and the refusal names the field. The operator enters `PatientNo`. Quiver never generates one. On a collision, that write is refused and the existing patient is left unchanged.
 - The writer inserts `noah_es_write_echo` before the HIMSA call, as ADR-0015 condition 10 requires. The echo is never inserted after the call. A later migration allows `patient_resource_id` to be null and adds a create marker. This ADR does not apply that migration, and it does not edit ADR-0015.
-- A create inserts the echo row first, with the create marker and no patient id. After a successful create, the returned id is stored on that same row. A failure leaves the row in place with no id. The drain ignores an echo that has no patient id, including a correlation-id match. An update inserts the row with its patient id already set. A HIMSA failure after that insert leaves the row, so a late notification still matches.
+- A create inserts the echo row first, with the create marker and no patient id. After a successful create, the returned id is stored on that same row. A failure leaves the row in place with no id. A notice whose `correlation_id` matches that row is recorded and not projected, the same as ADR-0015 condition 10, even though the row has no patient id. A missing patient id is not a match key. It applies only when the notice has nothing else to match. An update inserts the row with its patient id already set. A HIMSA failure after that insert leaves the row, so a late notification still matches.
 - Clinical action saves stay out. There is no audiogram, speech, REM, or fitting save, and no action POST.
 - On the certification path an operator starts the write, and only for a connected practice. The event drain never starts one. Care signup is not this decision.
 - When a write UI ships, BH-A2 still applies. The audit records the actor, the org, and the outcome. Patient names, numbers, and the chart body stay out of audit `details`.
@@ -37,7 +38,7 @@ The confirmation row, the omit-or-refuse rule, the `PatientNo` collision rule, a
 
 - One row per connected practice holds create allowed, update allowed, and the demographic fields that confirmation covers. An unconfirmed field is omitted. A mandatory field that is unconfirmed refuses the whole write.
 - A tenant-required field outside the catalog default, with no value given, refuses the write and names the field. A `PatientNo` collision refuses that write and leaves the existing patient unchanged.
-- `patient_resource_id` may be null until HIMSA returns an id. The create echo is inserted first. The drain ignores an echo that has no patient id, so a null id cannot match another patient on the connection. Today's correlation match does not do that.
+- `patient_resource_id` may be null until HIMSA returns an id. The create echo is inserted first. A matching `correlation_id` still suppresses that notice. A missing patient id is not a match key, and it applies only when the notice has no correlation id.
 
 ## Consequences
 
@@ -47,7 +48,7 @@ A confirmation that is wrong lets Quiver change a field the practice system stil
 
 An update echo left behind after a failed HIMSA call still has its patient id, so it suppresses a matching notification for up to ten minutes. That is the same window ADR-0015 already set. A real change from the practice system for that patient in that window can be recorded as `self_echo` and not projected.
 
-A create echo has no patient id until the returned id is stored. The drain ignores it, so a notification that arrives in that gap is projected. A failed create leaves the row with no id, and that row suppresses nothing.
+A create echo has no patient id until the returned id is stored. A notice with the same correlation id is still recorded and not projected. A notice with no correlation id is not suppressed until that id is stored, because a missing patient id is not a match key. A failed create leaves the row with no id and still suppresses a notice that carries the same correlation id.
 
 ## Alternatives considered
 
@@ -59,13 +60,13 @@ A create echo has no patient id until the returned id is stored. The drain ignor
 - **Refuse the whole write whenever any field is unconfirmed.** Rejected for optional fields. Those are omitted. A mandatory unconfirmed field still refuses the whole write.
 - **Generate `PatientNo`, or update the patient that already holds it.** Rejected. A collision refuses that write and leaves the existing patient unchanged.
 - **Insert the echo row only after HIMSA returns a patient id.** That meets the current non-null column and breaks condition 10, which requires the insert before the call.
-- **Put a placeholder patient id on the create echo.** A placeholder could match a real patient. Null is the gap, and the drain ignores it.
+- **Put a placeholder patient id on the create echo.** A placeholder could match a real patient on the fallback. Null is not a match key. A correlation id still suppresses.
 
 ## Revisit triggers
 
 - The confirmation needs to differ by patient or chart, rather than one row per connected practice.
 - HIMSA returns an owner for a demographic field, or a tenant or company name on the App Connection response.
-- A create notification that arrives before the returned id is stored is projected, and that projection is wrong often enough to matter.
+- A notice with no correlation id arrives before the returned patient id is stored, and that projection is wrong often enough to matter.
 - Care signup needs to write a Noah patient.
 - Mark opts into audiogram, speech, REM, or fitting saves.
 - An echo row suppresses a practice-system change that should have been projected.
