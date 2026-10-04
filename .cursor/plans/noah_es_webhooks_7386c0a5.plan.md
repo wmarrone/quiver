@@ -12,7 +12,7 @@ todos:
     content: "Public /webhooks/noah-es/:connectionSlug receiver: raw body, challenge, HMAC, rate limit, dedupe insert, 200 only after commit"
     status: pending
   - id: drain
-    content: "In-process drainer that does not call persistAction. Event lease, echo suppression, read-only HIMSA client, collapse class with cap 1, SIGTERM. No KB resolver, KB measure move, or new rank merge."
+    content: "In-process drainer that does not call persistAction. Event lease, echo suppression, read-only HIMSA client, collapse class with cap 1, SIGTERM. Patient matching uses harvest's rules through a targeted lookup. No KB measure move or new rank merge."
     status: pending
   - id: catchup
     content: Light noah_es.drain_events kind. Catch-up walks orgs sequentially (batch of 8), separate from the event-lease concurrency cap, and passes the work-queue holder into runPass.
@@ -36,10 +36,11 @@ isProject: false
 
 Architecture for the receiver is [ADR-0015](docs/adr/0015-noah-es-webhook-event-receiver.md) (Mark, 2026-10-01). What Quiver keeps from a NOAH action is [ADR-0016](docs/adr/0016-noah-es-primary-clinical-source.md) (Proposed, 2026-10-02) and [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md). This plan builds the event path. It does not build the source cutover. It does not reopen SQS, the 30-minute queue as the fast path, or a new worker service.
 
-Two prerequisites, both before the route is deployed:
+Two gates:
 
-- FEAT-50 §7 asks Blackhat to review this public route before it is built. ADR-0015 plus a new `FEAT-50 Increment-003.md` are that packet.
-- ADR-0015 condition 1 is only half met. A failed insert returns 503, and that is a safe answer only if HIMSA redelivers a non-2xx. FEAT-50 §9 still lists webhook retry as open. Do not deploy until HIMSA confirms that in writing. If the answer is that they do not retry, stop. Recording the raw body before validation is a different design, not a patch on 503.
+- **Before merge to `master`:** Blackhat reviews the increment as built, the same way Increment-001 and Increment-002 were reviewed. The amended ADR-0015, `FEAT-50 Increment-003.md`, and the branch are that packet. Build does not wait on the review.
+- **Before the route is deployed:**
+  ADR-0015 condition 1 is only half met. A failed insert returns 503, and that is a safe answer only if HIMSA redelivers a non-2xx. FEAT-50 §9 still lists webhook retry as open. Do not deploy until HIMSA confirms that in writing. If the answer is that they do not retry, stop. Recording the raw body before validation is a different design, not a patch on 503.
 
 Out of scope, same as Increment-002: Care signup, PatientNo matching, certification, and US production hosts (BH-A4). Deletion events are not applied to the CDR. Requirements §6 follow-ups, not this increment: the per-action format census (Increment-005 manifest), the re-project job, manufacturer private-data readers, Suno-measure retirement and the re-harvest migration, and moving HIMSA parsers out of `cdr/adapters/suno`. Do not add new HIMSA code under that folder. Do not add reconciliation, a per-patient manifest, deletion handling, or journey snapshots. Those stay Increment-005 and the open items. No S3 path in this increment, neither for an oversized string nor for superseded payloads. NOAH ES is the system of record. Quiver keeps current state, its projections, and its own access audit. It does not keep a second changelog of NOAH data. Demographics write is a separate feature and is not built here. That absence is not what keeps the event path read-only. ADR-0015 condition 10 is in this increment: the echo key, both echo tests, and a test that no drain handler calls a NOAH write. The same condition, amended before drain code, is the write feature's done bar: insert the echo row before the HIMSA call. BH-A2 still gates that feature. The certification sequence can land that client before webhooks ship, and the drain test has to fail if the drain starts calling it. Measure semantics are [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md). [docs/dev/noah-suno-data-fidelity.md](docs/dev/noah-suno-data-fidelity.md) is a research record and is not an operator-docs page.
 
@@ -55,7 +56,7 @@ sequenceDiagram
   Receiver-->>Himsa: 200
   Receiver->>Drainer: kick after the response
   Drainer->>Himsa: GET allowlisted Href
-  Drainer->>Aurora: persistPatient or persistAction
+  Drainer->>Aurora: capture and projection, one transaction
 ```
 
 ## What this increment adds beyond the ADR sketch
@@ -78,7 +79,7 @@ Subscription body: `webhookVersion: V2`, `maxEventsPerWebhookRequest: 10`, `rtmA
 
 Confirm those names against the QA swagger at build time. If HIMSA uses a different patient-change name, subscribe to that name and point it at the same handler. Do not subscribe to delete events. An event type we do not handle is stored `ignored` and still returned 200, per the ADR.
 
-**Fetch stays on the signed href.** [allowlistedHttpsUrl](apps/api/src/services/noahEs/allowlist.ts) plus the private-address check in [webhookDestination.ts](apps/api/src/services/marketing/webhookDestination.ts): https, host equal to that connection's `api_base_url` host, no redirect, private and metadata addresses refused. A rejected href fails that event. It is not rewritten to a URL we invented. An action handler may set `dataFmt=500` on that same host and path, because Increment-002's action GET without it has null public data. The `500` response is assumed to carry private data (fitting data always, the action-level slot likely), and the capture already stores it whole. Processing it is the separate private-data projection slice (FEAT-50 Requirements §6), which runs in the shared projection code, so the event path picks it up without changes here. Use the same action request builder as harvest. Do not add a second fetch in another `dataFmt` in this increment; that waits on the slice's presence counts. A patient handler GETs the href as the chart. Harvest today never does that GET — [openPatient](apps/api/src/services/noahEs/NoahEsApiClient.ts) only returns a boolean for the probe — so the client grows a chart read whose body is passed to `persistPatient`.
+**Fetch stays on the signed href.** [allowlistedHttpsUrl](apps/api/src/services/noahEs/allowlist.ts) plus the private-address check in [webhookDestination.ts](apps/api/src/services/marketing/webhookDestination.ts): https, host equal to that connection's `api_base_url` host, no redirect, private and metadata addresses refused. A rejected href fails that event. It is not rewritten to a URL we invented. An action handler may set `dataFmt=500` on that same host and path, because Increment-002's action GET without it has null public data. The `500` response is assumed to carry private data (fitting data always, the action-level slot likely), and the capture already stores it whole. Processing it is the separate private-data projection slice (FEAT-50 Requirements §6), which runs in the shared projection code, so the event path picks it up without changes here. Use the same action request builder as harvest. Do not add a second fetch in another `dataFmt` in this increment; that waits on the slice's presence counts. A patient handler GETs the href as the chart. Harvest today never does that GET — [openPatient](apps/api/src/services/noahEs/NoahEsApiClient.ts) only returns a boolean for the probe — so the client grows a chart read. Its body is captured and matched as described under "Patient matching" below.
 
 Take the reference whose `Rel` is `self` and whose `Href` is non-null. Index 0 is often `selfLegacyId` with a null href. No usable `self` href fails that event with `href_missing`. The event's `TenantId` must equal the connection's tenant id; a mismatch is `tenant_mismatch` and is not fetched.
 
@@ -140,7 +141,9 @@ The connection exists so Bullseye can run on accurate NOAH ES data while the pat
 
 ### The event path does not extend Suno or KB coupling
 
-[persistAction](apps/api/src/services/noahEs/NoahEsHarvestService.ts) calls [NoahKbExportPatientResolver](apps/api/src/cdr/adapters/suno/noahKbExportPatientResolve.ts) and [pickKbMeasureToMove](apps/api/src/services/cdr/noahEsKbMeasureMove.ts), and the measure write still goes through rank merge. Those calls stay on the harvest path until the ADR-0016 cutover removes them. The event drain does not call `persistAction`. It does not call the resolver, `pickKbMeasureToMove`, or any new rank-merge or identity-window logic. A shared helper may write the capture and the projection. The KB and rank calls stay in the harvest service. Do not add more.
+[persistAction](apps/api/src/services/noahEs/NoahEsHarvestService.ts) calls [NoahKbExportPatientResolver](apps/api/src/cdr/adapters/suno/noahKbExportPatientResolve.ts) and [pickKbMeasureToMove](apps/api/src/services/cdr/noahEsKbMeasureMove.ts), and the measure write still goes through rank merge. Those calls stay on the harvest path until the ADR-0016 cutover removes them. The event drain does not call `persistAction`. It does not call `pickKbMeasureToMove` or any new rank-merge or identity-window logic. A shared helper may write the capture and the projection. The KB measure move and rank calls stay in the harvest service. Do not add more.
+
+**Patient matching is not KB coupling, and the event path uses harvest's rules.** `persistPatient` takes a `NoahKbExportPatientResolver`, which loads every patient in the org into memory and matches by NOAH GUID, then by name and date of birth (PatientNo matching stays off). That full-org load is fine once per harvest and too heavy once per event. The event path applies the same rules through a targeted lookup: the patient whose `noah_patient_guid` equals the chart's GUID; if none, active patients in that org with the same date of birth, compared on name with the resolver's own normalization. Extract the comparison so harvest and the event path share one implementation; do not write a second set of rules. Outcomes match harvest: one match fills the patient and stamps the GUID; no match creates the patient; more than one match is `ambiguous`, creates nothing, and is recorded with that outcome (not retried). A chart without a date of birth creates only when harvest would. The capture and the patient write commit together, as they do today. The `event` lease is one per org, so two events for the same new patient cannot both create. Match counts and outcomes only; names and birth dates never reach logs or `last_error`.
 
 ### A dropped string is recorded on the capture
 
@@ -216,7 +219,8 @@ The four ADR-0015 names, plus the denial cases:
 - A stale `running` row is claimable again after the heartbeat gap.
 - Refresh grant still succeeds when the subscription POST fails.
 - A handler that calls a NOAH write is a failing test, even when the only write client in the process is a stub.
-- A `correlation_id` that matches `noah_es_write_echo` is `ignored` / `self_echo` and does not call `persistPatient` or `persistAction`.
+- A `correlation_id` that matches `noah_es_write_echo` is `ignored` / `self_echo` and writes no capture, patient, or measure.
+- A patient event whose GUID is unknown matches an existing Suno patient by name and date of birth, stamps the GUID, and creates no second patient. Two candidates is `ambiguous` and creates nothing. The test fails if the event path loads the org's full patient index or calls `pickKbMeasureToMove`.
 - The same outcome when the correlation id is absent and an unexpired echo row matches the connection and patient resource. An expired row, or a row for a different patient, still fetches.
 - Unknown slug and bad signature return the same 401 and the same empty body.
 - A kick while `isAcceptingNewIngest()` is false leaves the row `pending` and does not register a pass.
