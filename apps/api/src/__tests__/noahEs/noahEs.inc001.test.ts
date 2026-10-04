@@ -209,9 +209,10 @@ function realClientService(opts?: { secretTarget?: string }) {
 }
 
 describe('NOAH ES Increment-001', () => {
-  it('builds the full catalog with Advanced and non-exclusive patient management', () => {
+  it('builds the full catalog with Advanced and does not request patient management', () => {
     const body = buildNoahEsAppConnectionRequestBody()
-    expect(body.controlPatientManagement).toBe('RequestWithNonExclusivePatientManagement')
+    expect(body.controlPatientManagement).toBe('DoNotRequest')
+    expect(JSON.stringify(body)).not.toContain('RequestWithNonExclusivePatientManagement')
     expect(body.userAccountAccessLevel).toBe('Advanced')
     expect(body.patientFields).toHaveLength(33)
     expect(body.patientFields).not.toContain('Unknown')
@@ -220,7 +221,8 @@ describe('NOAH ES Increment-001', () => {
     expect(body.dataTypes).not.toContain(127)
     expect(body.dataTypes).not.toContain(128)
     expect(body.dataTypes).toEqual(expect.arrayContaining([1, 256, 257, 259, 303]))
-    expect(noahEsRequestedGrantNames().size).toBe(33 + 59 + 2)
+    expect(noahEsRequestedGrantNames().size).toBe(33 + 59 + 1)
+    expect(noahEsRequestedGrantNames().has('controlPatientManagement')).toBe(false)
     const pending = [...noahEsRequestedGrantNames()].map((name) => ({
       name,
       status: 'PendingApproval' as const,
@@ -273,7 +275,7 @@ describe('NOAH ES Increment-001', () => {
     const dto = await h.service.start('acme', 7, `  ${GUID_A.toUpperCase()}  `, h.audit)
     expect(h.posts).toHaveLength(1)
     expect(h.posts[0]?.body).toMatchObject({
-      controlPatientManagement: 'RequestWithNonExclusivePatientManagement',
+      controlPatientManagement: 'DoNotRequest',
       userAccountAccessLevel: 'Advanced',
     })
     expect(h.posts[0]?.apiBaseUrl).toBe('https://api.example.test')
@@ -931,9 +933,7 @@ describe('NOAH ES Increment-001', () => {
       ],
       controlPatientManagement: 'Granted',
     })
-    expect(shaped.map((item) => item.name).sort()).toEqual(
-      ['1', 'Advanced', 'FirstName', 'controlPatientManagement'].sort(),
-    )
+    expect(shaped.map((item) => item.name).sort()).toEqual(['1', 'Advanced', 'FirstName'].sort())
     expect(collectGrantItems({ controlPatientManagement: 'NotRequested' })).toEqual([])
     const full = collectGrantItems({
       patientFields: catalog.patientFields.map((field) => ({ field, access: 'Granted' })),
@@ -1024,7 +1024,7 @@ describe('NOAH ES Increment-001', () => {
     const updated = await h.service.update('acme', 7, h.audit)
     expect(h.posts).toHaveLength(2)
     expect(h.posts[1]?.body).toMatchObject({
-      controlPatientManagement: 'RequestWithNonExclusivePatientManagement',
+      controlPatientManagement: 'DoNotRequest',
       userAccountAccessLevel: 'Advanced',
     })
     expect(Array.isArray((h.posts[1]?.body as { dataTypes: number[] }).dataTypes)).toBe(true)
@@ -1063,9 +1063,8 @@ describe('NOAH ES Increment-001', () => {
     })
     const approved = await h.service.refresh('acme', h.audit)
     expect(approved.grantUpdatePending).toBe(false)
-    expect(approved.grantSummary.granted).toEqual(
-      expect.arrayContaining(['LastName', 'controlPatientManagement']),
-    )
+    expect(approved.grantSummary.granted).toEqual(expect.arrayContaining(['LastName']))
+    expect(approved.grantSummary.granted).not.toContain('controlPatientManagement')
   })
 
   it('keeps a denial list until reconnect, then posts a new idempotency id', async () => {

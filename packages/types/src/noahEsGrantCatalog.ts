@@ -72,19 +72,21 @@ export function noahEsDataTypeLabel(dataType: number | null, description: string
 
 export const NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL = 'Advanced' as const
 
-/** Value sent on AppConnectionRequest. The grant snapshot uses a different permission word. */
-export const NOAH_ES_CONTROL_PATIENT_MANAGEMENT =
-  'RequestWithNonExclusivePatientManagement' as const
+/**
+ * Value sent on AppConnectionRequest for this certification.
+ * ADR-0017 still names `RequestWithNonExclusivePatientManagement` for a later writer.
+ * This submission does not request it.
+ */
+export const NOAH_ES_CONTROL_PATIENT_MANAGEMENT = 'DoNotRequest' as const
 
 /** Row name for the scalar controlPatientManagement permission on the operator page. */
 export const NOAH_ES_PATIENT_MANAGEMENT_GRANT = 'controlPatientManagement' as const
 
-/** Request order: patient fields, data types, user account, patient management. */
+/** Request order: patient fields, data types, and user account. Patient management is not requested. */
 export function noahEsRequestedGrantOrder(): readonly string[] {
   return [
     ...NOAH_ES_PATIENT_FIELDS,
     ...NOAH_ES_DATA_TYPES.map(String),
     NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL,
-    NOAH_ES_PATIENT_MANAGEMENT_GRANT,
   ]
 }

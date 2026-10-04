@@ -9,7 +9,7 @@ import {
 /**
  * Outbound AppConnectionRequest body.
  * The catalog is the full HIMSA patient-field list, the QA data-type list except 127 and 128,
- * Advanced, and non-exclusive patient management. JSON names match the HIMSA Postman wire example (camelCase).
+ * and Advanced. Patient management is DoNotRequest. JSON names match the HIMSA Postman wire example (camelCase).
  */
 export type NoahEsAppConnectionRequestBody = {
   patientFields: readonly string[]

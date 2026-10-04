@@ -6,9 +6,9 @@
 
 ## Context
 
-FEAT-50's July 2026 certification story includes patient demographics create and update under non-exclusive patient management. Clinical action saves are not part of that story. Increments 001 through 004 and the webhook receiver are built. No Noah patient write client exists.
+FEAT-50's July 2026 certification submission is the read path, the Noah tab, and webhooks. Patient demographics create and update stay under this ADR and are not part of that submission. Clinical action saves are not part of it either. Increments 001 through 004 and the webhook receiver are built. No Noah patient write client exists.
 
-The App Connection already asks for `RequestWithNonExclusivePatientManagement` ([`noahEsGrantCatalog.ts:77`](../../packages/types/src/noahEsGrantCatalog.ts)). That grant, once approved, lets the platform client-credentials token create and update patients. Increment-001 ships no write. Blackhat condition BH-A2 says a later write stays gated and audited. This ADR does not add a Blackhat condition id.
+This certification submission sends `DoNotRequest` on `controlPatientManagement` ([`noahEsGrantCatalog.ts`](../../packages/types/src/noahEsGrantCatalog.ts)). It does not request `RequestWithNonExclusivePatientManagement`. When the writer ships, that is the grant it asks for. Blackhat condition BH-A2 says a later write stays gated and audited. This ADR does not add a Blackhat condition id.
 
 Noah does not say which system owns a demographic field. `AppConnection` and `GetCurrentDataAccess` do not return a tenant or company name ([ADR-0014](0014-noah-es-operator-approval.md), line 11). A harvest of the chart cannot tell a practice-system value from an empty one that Quiver may fill. The certification addendum of 2026-10-01 says the allowance is confirmed with the practice, its PMS, or HIMSA.
 
@@ -42,7 +42,9 @@ The confirmation row, the omit-or-refuse rule, the `PatientNo` collision rule, a
 
 ## Consequences
 
-No Noah patient write ships with this ADR. The certification worksheet cannot claim a demographics write until the code slice exists.
+This ADR stays Accepted. The writer is not part of this certification submission. This submission is the read path, the Noah tab, and webhooks, and its App Connection does not request `RequestWithNonExclusivePatientManagement`.
+
+No Noah patient write ships with this ADR. The July worksheet must not promise a demographics write.
 
 A confirmation that is wrong lets Quiver change a field the practice system still owns, because the confirmation is the allow-list and Noah will not flag the overwrite. The operator's confirmation is the control, as it is for tenant ownership in ADR-0014. An unconfirmed optional field is left off the request, so a practice-owned value in that field stays as it is.
 
