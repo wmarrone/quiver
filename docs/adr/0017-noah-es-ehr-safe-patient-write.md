@@ -1,6 +1,6 @@
 # ADR-0017 — Noah patient writes stay inside a confirmed chart and never overwrite a practice-owned demographic
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-10-04  
 **Deciders:** mark.gidman@aa
 
@@ -18,7 +18,7 @@ The event drain must not start a Noah write. That path fetches and projects. A d
 
 ## Decision
 
-Quiver does not write a Noah patient until this ADR is accepted. The three confirmations that were open are decided in this section. The write, when it exists, follows these rules. This records the gate under **R0.5**. It is not an accepted tradeoff, and it is not in the engineering-standards register, while the status is Proposed. A write that overwrote a practice-owned value without a signal would violate **R0.4**.
+Quiver writes a Noah patient only under the rules in this section. This is an accepted tradeoff under **R0.5**. The code slice has not started. A write that overwrote a practice-owned value without a signal would violate **R0.4**.
 
 - The grant stays `RequestWithNonExclusivePatientManagement`. The write never requests or uses exclusive patient management.
 - The confirmation is stored on the practice, one row per connected practice, not on the patient. That row records whether create is allowed, whether update is allowed, and the demographic fields the confirmation covers.
@@ -34,7 +34,7 @@ Quiver does not write a Noah patient until this ADR is accepted. The three confi
 
 ## Conditions this decision must meet
 
-The confirmation row, the omit-or-refuse rule, the `PatientNo` collision rule, and the nullable create echo are met as decisions. They are not met as code. Patient create and update code, the echo migration, and the drain change wait until this ADR is accepted.
+The confirmation row, the omit-or-refuse rule, the `PatientNo` collision rule, and the nullable create echo are met as decisions. They are not met as code. Patient create and update code, the echo migration, and the fallback match are the next slice.
 
 - One row per connected practice holds create allowed, update allowed, and the demographic fields that confirmation covers. An unconfirmed field is omitted. A mandatory field that is unconfirmed refuses the whole write.
 - A tenant-required field outside the catalog default, with no value given, refuses the write and names the field. A `PatientNo` collision refuses that write and leaves the existing patient unchanged.
@@ -42,7 +42,7 @@ The confirmation row, the omit-or-refuse rule, the `PatientNo` collision rule, a
 
 ## Consequences
 
-No Noah patient write ships with this ADR. The certification worksheet cannot claim a demographics write until the ADR is accepted and the code slice exists.
+No Noah patient write ships with this ADR. The certification worksheet cannot claim a demographics write until the code slice exists.
 
 A confirmation that is wrong lets Quiver change a field the practice system still owns, because the confirmation is the allow-list and Noah will not flag the overwrite. The operator's confirmation is the control, as it is for tenant ownership in ADR-0014. An unconfirmed optional field is left off the request, so a practice-owned value in that field stays as it is.
 
