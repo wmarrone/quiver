@@ -18,6 +18,7 @@ import {
   type NoahEsEventHarvestPort,
   type NoahEsEventReadClient,
 } from '../noahEsEventDrain'
+import { normalizeEvent } from '../NoahEsWebhookService'
 import * as patientLookup from '../noahEsEventPatientLookup'
 import { emptyNoahEsHarvestCounts } from '../noahEsHarvestLoop'
 import { writeNoahEsAction } from '../noahEsActionWrite'
@@ -600,6 +601,41 @@ describe('NOAH ES event drain', () => {
         details: { outcome: 'patient' },
       }),
     )
+  })
+
+  it('fetches a documented action notice at the Rel self href with dataFmt=500', async () => {
+    const selfHref = `${base}/tenant-a/api/Patients/p1/s1/action/a1`
+    const [notice] = normalizeEvent({
+      TenantId: 'tenant-a',
+      NotificationEventId: 'notice-action',
+      CorrelationId: 'corr-action',
+      NotificationEventSubscriptionId: 'sub-1',
+      TransmissionDate: '2026-10-04T12:00:00.0000000Z',
+      EventType: 'ActionUpdated',
+      Event: {
+        ResourceId: 'a1',
+        EventDate: '2026-10-04T12:00:00.0000000Z',
+        References: [
+          { Rel: 'selfLegacyId', ResourceId: '1', Href: null },
+          { Rel: 'self', ResourceId: 'a1', Href: selfHref },
+        ],
+      },
+    })
+    expect(notice?.href).toBe(selfHref)
+    expect(notice?.resourceId).toBe('a1')
+    const pass = harness([
+      event({
+        notificationEventId: notice?.notificationEventId,
+        eventType: notice?.eventType,
+        href: notice?.href,
+        resourceId: notice?.resourceId,
+        correlationId: notice?.correlationId,
+        tenantId: notice?.tenantId,
+      }),
+    ])
+    await pass.run()
+    expect(pass.fetchEventResource).toHaveBeenCalledTimes(1)
+    expect(pass.fetchEventResource).toHaveBeenCalledWith(`${selfHref}?dataFmt=500`)
   })
 
   it('fetches one action URL once for every row in the group', async () => {

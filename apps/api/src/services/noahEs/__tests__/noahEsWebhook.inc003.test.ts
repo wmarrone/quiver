@@ -69,16 +69,116 @@ describe('NOAH ES webhook increment', () => {
     ).not.toContain('dataFmt=100')
   })
 
-  it('normalizes one event and skips a row with no notification id', () => {
+  it('normalizes HIMSA documented element shape and skips a row with no notification id', () => {
+    const selfHref = 'https://api.example/tenant-a/api/Patients/patient-1'
     const rows = normalizeEvent({
-      EventType: 'ActionUpdated',
-      NotificationEventId: 'n1',
-      ResourceId: 'a1',
-      TenantId: 'tenant',
-      References: [{ Rel: 'self', Href: 'https://api.example/a' }],
+      TenantId: 'tenant-a',
+      NotificationEventId: 'notice-1',
+      CorrelationId: 'corr-1',
+      NotificationEventSubscriptionId: 'sub-1',
+      TransmissionDate: '2026-10-04T12:00:00.0000000Z',
+      EventType: 'PatientCreated',
+      Event: {
+        ResourceId: 'patient-1',
+        EventDate: '2026-10-04T12:00:00.0000000Z',
+        References: [
+          { Rel: 'selfLegacyId', ResourceId: '1', Href: null },
+          { Rel: 'self', ResourceId: 'patient-1', Href: selfHref },
+        ],
+      },
     })
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.href).toBe('https://api.example/a')
+    expect(rows).toEqual([
+      {
+        notificationEventId: 'notice-1',
+        eventType: 'PatientCreated',
+        resourceId: 'patient-1',
+        href: selfHref,
+        correlationId: 'corr-1',
+        tenantId: 'tenant-a',
+      },
+    ])
+
+    const actionHref = '/tenant-a/api/Patients/p1/s1/action/a1'
+    const action = normalizeEvent({
+      TenantId: 'tenant-a',
+      NotificationEventId: 'notice-action',
+      CorrelationId: 'corr-action',
+      NotificationEventSubscriptionId: 'sub-1',
+      TransmissionDate: '2026-10-04T12:00:00.0000000Z',
+      EventType: 'ActionUpdated',
+      Event: {
+        ResourceId: 'a1',
+        EventDate: '2026-10-04T12:00:00.0000000Z',
+        References: [
+          { Rel: 'selfLegacyId', ResourceId: '1', Href: null },
+          { Rel: 'self', ResourceId: 'a1', Href: actionHref },
+        ],
+      },
+    })
+    expect(action[0]?.href).toBe(actionHref)
+    expect(action[0]?.resourceId).toBe('a1')
+
+    const permissions = normalizeEvent({
+      TenantId: 'tenant-a',
+      NotificationEventId: 'notice-perm',
+      CorrelationId: 'corr-perm',
+      NotificationEventSubscriptionId: 'sub-1',
+      TransmissionDate: '2026-10-04T12:00:00.0000000Z',
+      EventType: 'AppPermissionsUpdated',
+    })
+    expect(permissions).toEqual([
+      {
+        notificationEventId: 'notice-perm',
+        eventType: 'AppPermissionsUpdated',
+        resourceId: null,
+        href: null,
+        correlationId: 'corr-perm',
+        tenantId: 'tenant-a',
+      },
+    ])
+
+    const camel = normalizeEvent({
+      tenantId: 'tenant-a',
+      notificationEventId: 'notice-camel',
+      correlationId: 'corr-camel',
+      eventType: 'PatientUpdated',
+      event: {
+        resourceId: 'patient-camel',
+        references: [
+          { rel: 'selfLegacyId', resourceId: '1', href: null },
+          { rel: 'self', resourceId: 'patient-camel', href: 'https://api.example/camel' },
+        ],
+      },
+    })
+    expect(camel[0]?.href).toBe('https://api.example/camel')
+    expect(camel[0]?.resourceId).toBe('patient-camel')
+
+    const fallback = normalizeEvent({
+      EventType: 'PatientUpdated',
+      NotificationEventId: 'notice-flat',
+      ResourceId: 'patient-flat',
+      TenantId: 'tenant-a',
+      References: [{ Rel: 'self', Href: 'https://api.example/flat' }],
+    })
+    expect(fallback[0]?.href).toBe('https://api.example/flat')
+    expect(fallback[0]?.resourceId).toBe('patient-flat')
+
+    const nestedWins = normalizeEvent({
+      EventType: 'PatientCreated',
+      NotificationEventId: 'notice-nested',
+      ResourceId: 'top-level',
+      References: [{ Rel: 'self', Href: 'https://api.example/top' }],
+      Event: {
+        ResourceId: 'nested',
+        References: [
+          { Rel: 'selfLegacyId', ResourceId: '1', Href: null },
+          { Rel: 'self', Href: 'https://api.example/nested' },
+        ],
+      },
+    })
+    expect(nestedWins[0]?.resourceId).toBe('nested')
+    expect(nestedWins[0]?.href).toBe('https://api.example/nested')
+
     expect(normalizeEvent({ EventType: 'PatientCreated' })).toEqual([])
   })
 

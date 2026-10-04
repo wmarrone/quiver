@@ -520,7 +520,7 @@ function EventIngestStatus({
         ? 'Registration is missing. NOAH no longer has it, or it points somewhere else.'
         : ingest.subscriptionState === 'failed'
           ? 'Registration failed. Refresh grant tries again.'
-          : 'Registration is not in place. Refresh grant registers it when this environment registers webhooks. That is also expected when this API address is not public HTTPS, and on the US target until HIMSA confirms the host and redelivery.'
+          : 'Registration is not in place. Refresh grant registers it when this environment registers webhooks. That is also expected when this API address is not public HTTPS, and on the US target until HIMSA confirms the US API host.'
   const age =
     ingest.oldestPendingAgeSeconds == null
       ? 'No notices are waiting.'

@@ -323,6 +323,52 @@ describe('NOAH ES webhook receiver', () => {
     expect(harness.queries).toEqual([])
   })
 
+  it('inserts the Rel self href and Event.ResourceId from a documented V2 delivery', async () => {
+    const harness = webhookHarness(connection())
+    const inserted: unknown[][] = []
+    harness.dataSource.query.mockImplementation((async (sql: string, params: unknown[] = []) => {
+      harness.queries.push(sql)
+      if (sql.includes('INSERT INTO noah_es_event')) inserted.push(params)
+      if (sql.includes('SELECT notification_event_id')) return []
+      return { affectedRows: 1 }
+    }) as never)
+    const selfHref = 'https://api.qa.eu.noah-es.com/tenant-a/api/Patients/patient-1'
+    const raw = Buffer.from(
+      JSON.stringify([
+        {
+          TenantId: 'tenant-a',
+          NotificationEventId: 'notice-1',
+          CorrelationId: 'corr-1',
+          NotificationEventSubscriptionId: 'sub-1',
+          TransmissionDate: '2026-10-04T12:00:00.0000000Z',
+          EventType: 'PatientCreated',
+          Event: {
+            ResourceId: 'patient-1',
+            EventDate: '2026-10-04T12:00:00.0000000Z',
+            References: [
+              { Rel: 'selfLegacyId', ResourceId: '1', Href: null },
+              { Rel: 'self', ResourceId: 'patient-1', Href: selfHref },
+            ],
+          },
+        },
+      ]),
+    )
+    const result = await harness.service.receive({
+      ip: '203.0.113.40',
+      connectionSlug: 'conn-slug',
+      contentType: 'application/json',
+      rawBody: raw,
+      signatureHeader: signed(raw),
+    })
+    expect(result).toEqual({ status: 200, accepted: 1 })
+    expect(inserted).toHaveLength(1)
+    expect(inserted[0]?.[6]).toBe('patient-1')
+    expect(inserted[0]?.[7]).toBe(selfHref)
+    expect(inserted[0]?.[6]).not.toBeNull()
+    expect(inserted[0]?.[7]).not.toBeNull()
+    expect(inserted[0]?.[6]).not.toBe('1')
+  })
+
   it('advances last_event_received_at when a delivery is accepted', async () => {
     const harness = webhookHarness(connection())
     const raw = Buffer.from(

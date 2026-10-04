@@ -20,7 +20,7 @@ export type NoahEsTargetBundle = {
   portalHosts: readonly string[]
   /**
    * When false, Refresh grant and the catch-up do not register a webhook on this
-   * host. QA is on. US stays off until HIMSA confirms the host and redelivery.
+   * host. QA is on. US stays off until HIMSA confirms the US API host.
    */
   eventSubscriptions: boolean
 }

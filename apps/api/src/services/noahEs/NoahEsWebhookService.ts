@@ -145,16 +145,24 @@ export function normalizeEvent(entry: unknown): NoahEsIncomingEvent[] {
   const id = stringField(record, 'NotificationEventId', 'notificationEventId')
   const eventType = stringField(record, 'EventType', 'eventType')
   if (id == null || eventType == null) return []
+  // ResourceId and References live on Event. Top-level copies apply only when Event is absent.
+  const payload = eventBody(record) ?? record
   return [
     {
       notificationEventId: id,
       eventType,
-      resourceId: stringField(record, 'ResourceId', 'resourceId'),
-      href: noahEsSelfHref(record.References ?? record.references),
+      resourceId: stringField(payload, 'ResourceId', 'resourceId'),
+      href: noahEsSelfHref(payload.References ?? payload.references),
       correlationId: stringField(record, 'CorrelationId', 'correlationId'),
       tenantId: stringField(record, 'TenantId', 'tenantId'),
     },
   ]
+}
+
+function eventBody(record: Record<string, unknown>): Record<string, unknown> | null {
+  const nested = record.Event ?? record.event
+  if (nested == null || typeof nested !== 'object' || Array.isArray(nested)) return null
+  return nested as Record<string, unknown>
 }
 
 function eventFits(row: NoahEsIncomingEvent): boolean {

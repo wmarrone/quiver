@@ -9,7 +9,7 @@
 
 FEAT-50 Increment-003 adds Quiver's first public inbound webhook. Today the only unauthenticated inbound route is the Cognito callback under `/auth`.
 
-HIMSA's webhooks v2 contract sets the shape of the receiver. The subscription registers an `eventNotificationEndpointUrl` and an `eventNotificationSecret` Quiver generates. Delivery is a `POST` whose body is an **array** of events, each carrying `EventType`, `ResourceId`, `CorrelationId`, `NotificationEventId`, and `References[].Href`. Events carry identifiers and links only — never clinical data — so the only way to act on one is to call the referenced `Href` with a client-credentials token. The signature is a base64 HMAC-SHA256 of the **raw** body in `X-Hub-Signature`, verified before anything else. HIMSA sends `X-Message-ID`, which equals `NotificationEventId`. Quiver's dedupe key is that notification event id, not the header. There is also a `GET <endpoint>?challenge=XYZ` handshake the endpoint must echo.
+HIMSA's webhooks v2 contract sets the shape of the receiver. The subscription registers an `eventNotificationEndpointUrl` and an `eventNotificationSecret` Quiver generates. Delivery is a `POST` whose body is an **array** of events. Each element carries `EventType`, `CorrelationId`, `NotificationEventId`, and `TenantId` at the top level. `ResourceId` and `References` sit under `Event`. `References` includes a `selfLegacyId` entry whose `Href` is null; Quiver fetches the entry whose `Rel` is `self`. Events carry identifiers and links only — never clinical data — so the only way to act on one is to call that `Href` with a client-credentials token. The signature is a base64 HMAC-SHA256 of the **raw** body in `X-Hub-Signature`, verified before anything else. HIMSA sends `X-Message-ID`, which equals `NotificationEventId`. Quiver's dedupe key is that notification event id, not the header. There is also a `GET <endpoint>?challenge=XYZ` handshake the endpoint must echo.
 
 HIMSA requires the endpoint to return HTTP 200 within five seconds, warns that it may receive many events, and instructs integrators to accept, verify, and queue fast rather than fetch the patient on the delivery request. That is a constraint on the **response**, not a specification of our infrastructure: it says hand the event off durably before acknowledging it, and do not make the response wait on a token mint plus a `Href` fetch.
 
@@ -37,7 +37,7 @@ This is an **R0.5** accepted tradeoff, bounded by **R0.4**, and it inherits the 
 
 The elaboration below is the decision, not implementation detail:
 
-**Ordering is not negotiable.** Verify, persist, acknowledge. No token mint, no `Href` fetch, and no projection on the delivery request. When Quiver _cannot_ durably record an event, it returns non-2xx — the one case where delivery retry is wanted rather than suppressed. Whether that non-2xx actually earns a redelivery depends on HIMSA retry behavior Quiver has not confirmed; see condition 1.
+**Ordering is not negotiable.** Verify, persist, acknowledge. No token mint, no `Href` fetch, and no projection on the delivery request. When Quiver _cannot_ durably record an event, it returns non-2xx — the one case where delivery retry is wanted rather than suppressed. HIMSA's published retry policy treats any non-2xx as a failure and redelivers; see condition 1.
 
 **Signature precedes the write.** Verifying after the insert would ship an unauthenticated write path into Aurora. The receiver also caps body size and consumes a per-connection rate token before the insert, reusing the `consumeRate` limiter already in [`noahEsStore.ts:49`](../../apps/api/src/services/noahEs/noahEsStore.ts) that carries the Increment-001 Blackhat C10 ceiling. A public endpoint is the surface Blackhat's standing BH-A1 rate-ceiling condition was written for, so the ceiling is part of this decision rather than a follow-up.
 
@@ -49,7 +49,7 @@ The elaboration below is the decision, not implementation detail:
 
 A failed acquire is not an error: the rows stay `pending` and the catch-up kind takes them later. During a six-hour Suno full walk the org mutex is held, so event latency degrades to the catch-up interval. That is the accepted cost of having one writer per practice rather than a second writer path.
 
-**Event type decides the handler, in one place.** Not every event is a patient fetch — `AppPermissionsUpdated` refreshes the cached grant snapshot that Increment-001 stores on `noah_es_connection`, which is how a narrowed or revoked grant becomes visible without an operator pressing Refresh grant. A descriptor table maps event type to handler (**R3.5**), and an unrecognized type is recorded `ignored` and still acknowledged 200, because HIMSA's exact v2 catalog is still open (FEAT-50 §9) and an unknown type is not a failure.
+**Event type decides the handler, in one place.** Not every event is a patient fetch — `AppPermissionsUpdated` refreshes the cached grant snapshot that Increment-001 stores on `noah_es_connection`, which is how a narrowed or revoked grant becomes visible without an operator pressing Refresh grant. A descriptor table maps event type to handler (**R3.5**), and an unrecognized type is recorded `ignored` and still acknowledged 200, because HIMSA may add types and an unknown type is not a failure.
 
 **A revoked grant stops the pass; it does not fail every queued row.** The drain inherits Increment-002's classification: a 403 on one chart or action is that event's problem, but a 401, or a 403 on the token, ends the pass and leaves the remaining rows `pending`. Otherwise a revoked connection would burn the attempt cap on hundreds of rows and land them all in `failed`, which is the opposite of FEAT-50 §8's "a revoked or narrowed grant degrades cleanly."
 
@@ -87,7 +87,7 @@ CREATE TABLE `noah_es_event` (
   `event_type`            varchar(64)   NOT NULL,
   `resource_id`           varchar(128)  NULL,       -- PHI-adjacent: never logged
   `correlation_id`        varchar(128)  NULL,
-  `href`                  varchar(2048) NULL,       -- References[0].Href; host allowlisted at fetch
+  `href`                  varchar(2048) NULL,       -- the Rel self Href under Event.References; host allowlisted at fetch
 
   `received_at`           datetime(3)   NOT NULL,
   `available_at`          datetime(3)   NOT NULL,   -- now on receipt; future on backoff
@@ -230,7 +230,7 @@ type NoahEsEventHandler = {
 }
 
 const NOAH_ES_EVENT_HANDLERS: Record<string, NoahEsEventHandler> = {
-  // Fetch References[0].Href, then harvest's persistPatient or writeNoahEsAction
+  // Fetch the Event.References Rel self Href, then harvest's persistPatient or writeNoahEsAction
   // (Knowledge Base move off). As built wins where this sketch differs.
   PatientCreated: { readsPhi: true, run: fetchAndPersistPatient },
   PatientUpdated: { readsPhi: true, run: fetchAndPersistPatient },
@@ -239,8 +239,8 @@ const NOAH_ES_EVENT_HANDLERS: Record<string, NoahEsEventHandler> = {
   AppPermissionsUpdated: { readsPhi: false, run: refreshGrantSnapshot },
 }
 
-// Unrecognized type -> status 'ignored'. The v2 catalog is still open (FEAT-50 §9),
-// so an unknown type is not a failure and was already acknowledged 200.
+// Unrecognized type -> status 'ignored'. HIMSA may add types, so an unknown type
+// is not a failure and was already acknowledged 200.
 //
 // No entry in this table may call a NOAH write endpoint. Demographics write ships
 // after this receiver and is an outbound feature with its own trigger. An
@@ -282,7 +282,7 @@ These come from **R0.4**: a cheap design may be slower or more manual, but it ma
 
 1. **Persist before acknowledge.** A 200 is only returned after the row is committed. When the insert fails, the response is non-2xx. A receiver that acknowledges and then drops the event on a restart is the exact failure this rule forbids.
 
-   **This condition is only half verifiable today.** The persist-before-ack half is ours and holds unconditionally. The other half — that a non-2xx actually earns a redelivery — rests on HIMSA's retry behavior, which FEAT-50 §9 still lists as open ("exact webhook v2 event catalog and retry semantics"). If HIMSA does not retry, a failed insert is a lost event and `503` is decoration. Confirming that is a gate on calling this condition met, and if the answer is "no retry," the fallback is to record the delivery before validating it (an undecoded row with the raw body held only long enough to drain), which is a worse PHI posture and should not be built on speculation.
+   **This condition is met.** The persist-before-ack half is ours and holds unconditionally. The redelivery half is HIMSA's published policy on the [Webhooks](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/1275625605/Webhooks) page: any non-2xx is a failure; 3 retries with exponential backoff from 2 seconds; then 9 retries with exponential backoff from 2 minutes, about 17 hours; then every 12 hours, with an email to the app registration address; messages are kept 7 days; updating the subscription short-circuits the wait. After 7 days, undelivered events are lost. Increment-005 reconciliation is the detector for that loss.
 
 2. **Every event row reaches a terminal state, interruption included** (**R7.5**). `pending → running → succeeded | failed | collapsed | ignored`, with an attempt cap that writes `failed` rather than looping.
 3. **The signature is verified over the raw body before any write.** No row is inserted for an unsigned, mis-signed, or unknown-connection delivery.
@@ -328,7 +328,7 @@ Each of these is a test, and the four that a happy-path suite would otherwise mi
 
 - **Oldest-pending age routinely exceeds the alarm threshold**, or collapse-to-harvest becomes the normal path rather than the exception. Either means event volume has outgrown in-process drain, and SQS stops being premature.
 - **Event-driven fetch shows up in API p95** — this is ADR-0001's "ingest causes request-latency contention" trigger, now reachable without an operator clicking anything.
-- **HIMSA confirms retry semantics** (still open in FEAT-50 §9) that make a dead-letter queue cheaper to own than the attempt cap plus the backlog alarm.
+- **HIMSA's published retry policy changes**, or losses after the 7-day retention make a dead-letter queue cheaper to own than the attempt cap, the backlog alarm, and Increment-005. The policy that meets condition 1 is the [Webhooks](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/1275625605/Webhooks) page. FEAT-50 §9 records it as closed.
 - **A second public webhook source arrives.** One receiver is a route; two is a pattern, and the signature, idempotency, and drain plumbing should be generalized rather than copied.
 - **Clinical action Saves come into scope.** Demographics write ships after this receiver and is handled by condition 10, so it is not a trigger. Audiogram and REM Saves are a different matter: an event-triggered action that could write clinical data is a blast radius this decision did not evaluate, and ADR-0015 should be reopened before that ships rather than after.
 - **Echo suppression starts producing false positives.** A real change recorded as `self_echo` is a silently missed update, which is the one failure class this design is built to avoid. One occurrence is worth reopening the correlation strategy.
@@ -350,7 +350,8 @@ The sketch above is not a second contract. Where the implementation diverges, th
 - **`ehr_session_id`** is projected onto the measure from the session the action was fetched under. Bullseye and Arrow Speech Index read that column. They do not read `raw_payload` to group real-ear curves.
 - **Subscription liveness** is `last_event_received_at` plus a periodic HIMSA read when `subscription_checked_at` is older than `noahEs.subscriptionCheckIntervalMinutes` (default 360). A connected practice whose subscription is missing or not registered is alarmed when the target registers webhooks. On a target with event subscriptions off, not registered is expected and is not an alarm; a backlog that is too old still is. A registered quiet practice is not. Zero pending events is not health.
 - **Disconnect** deletes the HIMSA subscription and stops ingest. It does not delete captures, projections, or `noah_es_event` rows.
-- **Deploy gate.** QA registration is allowed: that host holds no PHI, and the `qa` target opts in with `eventSubscriptions`. US registration stays off until HIMSA confirms in writing both the US host and that a non-2xx is redelivered (condition 1). The `us` target has `eventSubscriptions` false, so Refresh grant and the catch-up register step make no HIMSA call and leave the state `not_registered`. Building the receiver does not wait on that letter.
+- **The receiver reads `Event.ResourceId` and `Event.References`.** The fetchable link is the `Rel` `self` href. A `selfLegacyId` entry, usually first, has a null href and is not fetched. When `Event` is absent, those fields are read from the top level. `AppPermissionsUpdated` may have no `Event` and is still recorded, with a null href.
+- **Deploy gate.** QA registration is allowed: that host holds no PHI, and the `qa` target opts in with `eventSubscriptions`. Condition 1 is met by HIMSA's published retry policy on the [Webhooks](https://himsanoah.atlassian.net/wiki/spaces/AD/pages/1275625605/Webhooks) page. US registration stays off until HIMSA confirms the US API host. The `us` target has `eventSubscriptions` false, so Refresh grant and the catch-up register step make no HIMSA call and leave the state `not_registered`. Building the receiver does not wait on that host confirmation.
 
 ## Related
 
