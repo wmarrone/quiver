@@ -65,6 +65,7 @@ export type {
   CdrLineItemsListQuery,
   CdrPatientDevicesListQuery,
   CdrPatientsListQuery,
+  NoahPatientsListQuery,
   CdrPatientVisitsListQuery,
   CdrPaymentsListQuery,
   CdrVisitsListQuery,

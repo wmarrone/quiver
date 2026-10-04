@@ -23,6 +23,10 @@ export const CDR_AUDIT_ACTIONS = {
     read: 'cdr_patient.read',
     list: 'cdr_patient.list',
   },
+  noahPatient: {
+    list: 'cdr_noah_patient.list',
+    read: 'cdr_noah_patient.read',
+  },
   patientPolicy: {
     create: 'cdr_patient_policy.create',
     update: 'cdr_patient_policy.update',

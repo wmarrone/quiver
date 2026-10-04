@@ -1,0 +1,281 @@
+import { CDR_LIST_DEFAULT_PAGE_SIZE } from '@quiver/types'
+import express from 'express'
+import request from 'supertest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DataSource } from 'typeorm'
+import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
+import { CdrPatient } from '../../entities/CdrPatient'
+import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
+import { NoahEsActionLocator } from '../../entities/NoahEsActionLocator'
+import { createCdrRouter } from '../../routes/cdr'
+import { testPrincipal } from '../testPrincipal'
+
+const mockResolve = vi.fn()
+const CALLER_ORG_ID = 3
+
+vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
+  resolveEffectiveFeatures: (...args: unknown[]) => mockResolve(...args),
+  isGrantedInAccess: (
+    access: { features: string[]; decisions?: Record<string, { granted: boolean }> },
+    key: string,
+  ) => access.decisions?.[key]?.granted === true || access.features.includes(key),
+}))
+
+function appFor(principal: ReturnType<typeof testPrincipal> | undefined, dataSource: DataSource) {
+  const auditLog = vi.fn().mockResolvedValue(undefined)
+  const app = express()
+  app.use(express.json())
+  if (principal != null) {
+    app.use((req, _res, next) => {
+      req.principal = principal
+      req.audit = { log: auditLog } as never
+      next()
+    })
+  }
+  app.use(
+    '/api/cdr',
+    createCdrRouter({
+      dataSource,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    }),
+  )
+  return { app, auditLog }
+}
+
+function granted() {
+  mockResolve.mockResolvedValue({
+    features: ['cdr.clinical-review.read'],
+    decisions: { 'cdr.clinical-review.read': { granted: true, visible: true } },
+  })
+}
+
+function caller() {
+  return testPrincipal({
+    userId: 2,
+    orgId: CALLER_ORG_ID,
+    effectiveOrgId: CALLER_ORG_ID,
+    canAccessPhi: true,
+  })
+}
+
+function listDataSource(): DataSource {
+  const qb = {
+    where() {
+      return this
+    },
+    andWhere() {
+      return this
+    },
+    clone() {
+      return this
+    },
+    getCount: async () => 1,
+    orderBy() {
+      return this
+    },
+    addOrderBy() {
+      return this
+    },
+    skip() {
+      return this
+    },
+    take() {
+      return this
+    },
+    getMany: async () => [
+      {
+        slug: 'patslug',
+        givenName: 'Ada',
+        familyName: 'Lovelace',
+        displayFullName: null,
+        dateOfBirth: '1973-10-04',
+        ehrId: null,
+        ehrUpdatedAt: null,
+        deactivatedAt: null,
+      },
+    ],
+  }
+  return { getRepository: () => ({ createQueryBuilder: () => qb }) } as unknown as DataSource
+}
+
+function detailDataSource(): DataSource {
+  const patient = {
+    id: 7,
+    orgId: CALLER_ORG_ID,
+    slug: 'patslug',
+    noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    givenName: 'Ada',
+    familyName: 'Lovelace',
+    middleName: null,
+    displayFullName: null,
+    dateOfBirth: '1973-10-04',
+    email: null,
+    phone: null,
+    addressLine1: null,
+    addressLine2: null,
+    city: null,
+    state: null,
+    country: null,
+    postalCode: null,
+    deactivatedAt: null,
+  }
+  const capture = {
+    slug: 'capslug',
+    ehrRecordId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    lastSeenAt: new Date('2024-01-02T00:00:00.000Z'),
+    omittedPathsJson: null,
+    rawPayload: {
+      description: 'Journal',
+      dataTypeCode: 256,
+      data: {
+        legacyData: {
+          base64EncodedData: Buffer.from('<Journal>note</Journal>', 'utf8').toString('base64'),
+        },
+      },
+    },
+  }
+  return {
+    getRepository(entity: unknown) {
+      if (entity === CdrPatient) {
+        return {
+          findOne: async (options: { where?: { orgId?: number } }) =>
+            options.where?.orgId === CALLER_ORG_ID ? patient : null,
+        }
+      }
+      if (entity === CdrSourceCapture) {
+        return {
+          exist: async () => true,
+          find: async () => [capture],
+        }
+      }
+      if (entity === NoahEsActionLocator) {
+        return {
+          find: async () => [{ actionId: capture.ehrRecordId, sessionId: null, dataType: 256 }],
+        }
+      }
+      return { find: async () => [], findOne: async () => null, exist: async () => false }
+    },
+  } as unknown as DataSource
+}
+
+describe('CDR Noah review routes', () => {
+  beforeEach(() => {
+    mockResolve.mockReset()
+  })
+
+  it('returns 403 without the clinical review feature', async () => {
+    mockResolve.mockResolvedValue({
+      features: ['bullseye.viewer'],
+      decisions: {
+        'cdr.clinical-review.read': { granted: false, visible: false, reason: 'not-granted' },
+        'bullseye.viewer': { granted: true, visible: true },
+      },
+    })
+    const { app } = appFor(caller(), { getRepository: () => ({}) } as unknown as DataSource)
+    const res = await request(app).get('/api/cdr/noah/patients')
+    expect(res.status).toBe(403)
+  })
+
+  it('returns 403 when canAccessPhi is false even if the feature resolver granted access', async () => {
+    granted()
+    const { app } = appFor(
+      testPrincipal({
+        userId: 2,
+        orgId: CALLER_ORG_ID,
+        effectiveOrgId: CALLER_ORG_ID,
+        canAccessPhi: false,
+      }),
+      { getRepository: () => ({}) } as unknown as DataSource,
+    )
+    const res = await request(app).get('/api/cdr/noah/patients')
+    expect(res.status).toBe(403)
+    expect(JSON.stringify(res.body)).not.toMatch(/givenName|familyName|dateOfBirth/)
+  })
+
+  it('returns 404 for a patient slug that is not in the effective org', async () => {
+    granted()
+    const otherOrgPatient = {
+      id: 9,
+      orgId: 8,
+      slug: 'patslug',
+      noahPatientGuid: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      givenName: 'Other',
+      familyName: 'Org',
+      middleName: null,
+      displayFullName: 'Other Org',
+      dateOfBirth: '1990-01-01',
+      email: null,
+      phone: null,
+      addressLine1: null,
+      addressLine2: null,
+      city: null,
+      state: null,
+      country: null,
+      postalCode: null,
+      deactivatedAt: null,
+    }
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async (options: { where?: { orgId?: number } }) =>
+          options.where?.orgId === CALLER_ORG_ID ? null : otherOrgPatient,
+        exist: async () => true,
+        find: async () => [],
+      }),
+    } as unknown as DataSource
+    const { app } = appFor(caller(), dataSource)
+    const res = await request(app).get('/api/cdr/noah/patients/patslug')
+    expect(res.status).toBe(404)
+    expect(JSON.stringify(res.body)).not.toContain('Other Org')
+  })
+
+  it('audits the list with a search flag and without the search text or demographics', async () => {
+    granted()
+    const { app, auditLog } = appFor(caller(), listDataSource())
+    const res = await request(app).get('/api/cdr/noah/patients?q=secretname')
+    expect(res.status).toBe(200)
+    expect(auditLog).toHaveBeenCalledWith(
+      {
+        action: CDR_AUDIT_ACTIONS.noahPatient.list,
+        resourceType: 'cdr_patient',
+        resourceId: 0,
+        details: {
+          count: 1,
+          page: 1,
+          pageSize: CDR_LIST_DEFAULT_PAGE_SIZE,
+          filters: { q: true, includeDeactivated: false },
+        },
+      },
+      expect.anything(),
+    )
+    const logged = JSON.stringify(auditLog.mock.calls)
+    expect(logged).not.toContain('secretname')
+    expect(logged).not.toContain('Ada')
+    expect(logged).not.toContain('1973-10-04')
+  })
+
+  it('audits the detail with the patient id, slug, and data types, and without demographics or payload text', async () => {
+    granted()
+    const { app, auditLog } = appFor(caller(), detailDataSource())
+    const res = await request(app).get('/api/cdr/noah/patients/patslug')
+    expect(res.status).toBe(200)
+    expect(res.body.patient.givenName).toBe('Ada')
+    expect(auditLog).toHaveBeenCalledWith(
+      {
+        action: CDR_AUDIT_ACTIONS.noahPatient.read,
+        resourceType: 'cdr_patient',
+        resourceId: 7,
+        details: {
+          slug: 'patslug',
+          actionCount: 1,
+          dataTypes: [256],
+        },
+      },
+      expect.anything(),
+    )
+    const logged = JSON.stringify(auditLog.mock.calls)
+    expect(logged).not.toContain('Ada')
+    expect(logged).not.toContain('1973-10-04')
+    expect(logged).not.toContain('note')
+  })
+})

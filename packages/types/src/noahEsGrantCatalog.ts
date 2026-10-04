@@ -47,6 +47,29 @@ export const NOAH_ES_DATA_TYPES = [
   263, 264, 265, 266, 267, 268, 269, 270, 271, 300, 301, 302, 303,
 ] as const
 
+/** Names for the codes Clinical Data Review already knows. Other codes stay numeric. */
+export const NOAH_ES_DATA_TYPE_LABELS: Readonly<Record<number, string>> = {
+  1: 'Audiogram',
+  3: 'Real ear',
+  16: 'Impedance',
+  125: 'Speech',
+  126: 'Questionnaire',
+  129: 'Hearing instrument selection',
+  131: 'Hearing instrument fitting',
+  256: 'Journal',
+}
+
+/** Description wins. A known code is next. Anything else is `Data type N`. */
+export function noahEsDataTypeLabel(dataType: number | null, description: string | null): string {
+  const named = description?.trim() ?? ''
+  if (named.length > 0) return named
+  if (dataType != null && NOAH_ES_DATA_TYPE_LABELS[dataType] != null) {
+    return NOAH_ES_DATA_TYPE_LABELS[dataType]
+  }
+  if (dataType != null) return `Data type ${dataType}`
+  return 'Action'
+}
+
 export const NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL = 'Advanced' as const
 
 /** Value sent on AppConnectionRequest. The grant snapshot uses a different permission word. */

@@ -11,6 +11,7 @@ import type { Org } from '../../entities/Org'
 import { supersedePriorNoahEsCaptures, upsertCdrSourceCapture } from '../cdr/CdrCaptureUpsert'
 import { pickKbMeasureToMove } from '../cdr/noahEsKbMeasureMove'
 import { measureLookupEhrSystem, upsertMeasureRow } from '../cdr/noahClinicalUpsert'
+import { readNoahEsActionDataType, upsertNoahEsActionLocator } from './noahEsActionLocator'
 import { capNoahEsPayload, hashNoahEsCapture } from './noahEsCapturePayload'
 import type { NoahEsHarvestCounts } from './noahEsHarvestLoop'
 
@@ -55,6 +56,13 @@ export async function writeNoahEsAction(input: {
         omittedPaths: capped.omittedPaths,
         runId: input.run.id,
         restoreCurrentPayload: true,
+      })
+      await upsertNoahEsActionLocator(manager, {
+        orgId: input.org.id,
+        actionId,
+        patientId: patient.id,
+        sessionId,
+        dataType: readNoahEsActionDataType(capped.value),
       })
       const projected = projectNoahEsStoredAction(capped.value)
       if (projected.kind !== 'measure') {

@@ -101,6 +101,45 @@ export const cdrPaymentListResponseSchema = offsetPageMetaSchema.extend({
   items: z.array(cdrPaymentListItemSchema),
 })
 
+export const noahClinicalReviewActionSchema = z.object({
+  captureSlug: z.string(),
+  dataType: z.number().int().nullable(),
+  label: z.string(),
+  actionDate: z.string().nullable(),
+  sessionId: z.string().nullable(),
+  presentation: z.enum(['public', 'stub']),
+  stubReason: z.enum(['private', 'unparsed']).optional(),
+  shortened: z.boolean().optional(),
+  omittedField: z.boolean().optional(),
+  publicDocument: z.unknown().optional(),
+})
+
+export const noahClinicalReviewDetailResponseSchema = z.object({
+  patient: z.object({
+    slug: z.string(),
+    givenName: nullableString,
+    familyName: nullableString,
+    middleName: nullableString,
+    displayFullName: nullableString,
+    dateOfBirth: nullableString,
+    email: nullableString,
+    phone: nullableString,
+    addressLine1: nullableString,
+    addressLine2: nullableString,
+    city: nullableString,
+    state: nullableString,
+    country: nullableString,
+    postalCode: nullableString,
+    deactivatedAt: nullableString,
+  }),
+  sessions: z.array(
+    z.object({
+      sessionId: z.string().nullable(),
+      actions: z.array(noahClinicalReviewActionSchema),
+    }),
+  ),
+})
+
 export const cdrPaymentDetailResponseSchema = z
   .object({
     slug: z.string(),
