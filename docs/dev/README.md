@@ -49,8 +49,10 @@ They are **not contracts and carry no finding IDs.** Behavior lives in the archi
 level up — [suno-cdr-patient-sync.md](../suno-cdr-patient-sync.md),
 [clinical-data-repository-architecture.md](../clinical-data-repository-architecture.md),
 [noah-kb-export-import.md](../noah-kb-export-import.md), and
-[noah-suno-data-fidelity.md](../noah-suno-data-fidelity.md) — and a behavior change belongs there,
-not here. Because they leave the building, they carry no PHI, no patient or organization
+[noah-clinical-measures.md](../noah-clinical-measures.md) — and a behavior change belongs there,
+not here. [noah-suno-data-fidelity.md](noah-suno-data-fidelity.md) is the internal research record
+behind the NOAH source rank; it is engineering history, not a contract, and is not shared with a
+vendor as a whole. Because they leave the building, they carry no PHI, no patient or organization
 identifiers, and no values copied from a capture.
 
 Two cautions apply when editing them. Measurements taken from a single practice's export describe

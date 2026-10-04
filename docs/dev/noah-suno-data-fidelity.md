@@ -1,5 +1,11 @@
 # NOAH ES → Suno API → Quiver CDR: data fidelity review
 
+> **Research record, not the ingest contract.** This review compared the NOAH KB export with the Suno pass-through for one patient in May 2026, before the direct NOAH ES connection existed. Its conclusions shaped the source rank. It is kept as engineering history and as a vendor gap list for Suno, and it is not operator documentation.
+>
+> **Direction since then:** NOAH ES is the primary source for diagnostic and fitting data, captured whole and projected incrementally ([ADR-0016](../adr/0016-noah-es-primary-clinical-source.md)). The payload and measure-field reference that used to live here (former §1.4, §3.4, and §3.5) is now [NOAH clinical measures](../noah-clinical-measures.md). Read that page, not this one, for what a measure means.
+>
+> **Two claims below were wrong and are corrected in place:** masking levels and bone conduction are NOAH **public** data, not Suno-only private data; and "zero `PrivateData` elements" does not mean the export lacks private content — manufacturer private data is present as `PrivateFittingData`.
+
 This document compares three layers for a single patient (local analysis captures are not part of the operator docs):
 
 | Layer                      | Role                                                                  |
@@ -9,7 +15,7 @@ This document compares three layers for a single patient (local analysis capture
 | Quiver processing          | Decode, route, project → `cdr_patient_measure` / `cdr_patient_device` |
 | Quiver KB import           | Batch XML file → same projections as API harvest                      |
 
-**KB import path:** see [noah-kb-export-import.md](./noah-kb-export-import.md).
+**KB import path:** see [noah-kb-export-import.md](../noah-kb-export-import.md).
 
 **Counts for this patient (2026-05-28 analysis):**
 
@@ -25,13 +31,13 @@ Suno API coverage: `2024-12-20` → `2025-12-22`. NOAH export: `2024-10-15` → 
 
 The three NOAH sources are not equal. Completeness and freshness point in opposite directions — Suno is thinner by 3.2× inside its own window — so last-writer-wins was a live defect: a scheduled harvest could replace a richer KB-uploaded measure and report success.
 
-Rank, best to worst: **HIMSA NOAH ES direct** (reserved, September track) > **NOAH KB file upload** > **Suno pass-through**.
+Rank, best to worst: **HIMSA NOAH ES direct** > **NOAH KB file upload** > **Suno pass-through**. NOAH ES writes measures since Increment-002. Under ADR-0016 the rank is a one-time migration step for a practice connecting to NOAH ES, not steady-state behavior.
 
-- A lower-ranked write may fill missing top-level `data` keys and null visit/device links. It must not overwrite a populated key or retarget provenance.
-- A higher-ranked write replaces `data` as a blob and stamps `noah_source`. A later KB import can therefore replace Suno `privateBlob`-only keys on an overlapping action. A full NOAH ES replace has the same residual: keys that exist only in Suno's `privateBlob`, such as masking levels, are dropped when ES outranks that row. If ES returns `PrivateData` or `privateBlob`, the capture keeps it. That residual is accepted; do not restore the old “export not richer → skip” gate as a second rule.
+- A lower-ranked write may fill missing top-level `data` keys and null visit/device links. It must not overwrite a populated key or retarget provenance. ADR-0016 removes that fill for rows NOAH ES owns.
+- A higher-ranked write replaces `data` as a blob and stamps `noah_source`. A later KB import can therefore replace keys that came from Suno's `privateBlob` on an overlapping action. **Correction (2026-10-02):** this was recorded as an accepted loss of "Suno-only" detail such as masking levels. It is not Suno detail. `privateBlob` is NOAH's private data passed through, and masking levels and bone conduction are also in NOAH's public `HIMSAAudiometricStandard`, which the KB export and NOAH ES carry and the public projection reads. Suno's blob enrichment compensated for Suno's incomplete public decode. Do not restore the old "export not richer → skip" gate as a second rule.
 - Same-source revisions apply when the capture hash is new (decode / projection upgrades). Identical bytes are a no-op.
 
-Each `cdr_patient_measure` row stores `noah_source`. See [noah-kb-export-import.md](./noah-kb-export-import.md) for the operator workflow.
+Each `cdr_patient_measure` row stores `noah_source`. See [noah-kb-export-import.md](../noah-kb-export-import.md) for the operator workflow.
 
 **Quick links:** [§5 In export but not in Suno API](#5-in-noah-export-but-not-available-via-suno-api) · [§6 Questions for Suno](#6-questions-for-the-suno-team)
 
@@ -91,7 +97,7 @@ Every clinical action in the export uses the same envelope:
 | `ActionDate`, `LastModifiedDate` | Timestamps (local, no `Z` suffix in export)                                                   |
 | `PublicData`                     | **Inline HIMSA / vendor XML** — cleartext, not base64                                         |
 
-**Important:** This export contains **no `PrivateData` elements** (0 occurrences). Legacy “private” audiometry/fitting content that exists in the live ES stack is either promoted into `PublicData` in the KB export, stored only in Suno’s `privateBlob`, or omitted from export entirely.
+**Important:** This export contains **no `PrivateData` elements** (0 occurrences) — the KB export omits each action's private data slot. **Correction (2026-10-02):** that does not mean it lacks private content. Manufacturer private fitting data is present as `PrivateFittingData` inside the public `HearingInstrumentFitting` element: base64 of a binary envelope, an uncompressed XML header, and a bzip2 stream of readable XML. See [NOAH clinical measures §4](../noah-clinical-measures.md#4-manufacturer-private-data). Audiogram detail that Suno recovers from `privateBlob` is in the export's public XML.
 
 ### 1.3 `TypeOfData` distribution (663 actions)
 
@@ -108,41 +114,7 @@ Every clinical action in the export uses the same envelope:
 
 ### 1.4 `PublicData` clinical payloads (HIMSA & related)
 
-#### `HIMSAAudiometricStandard` (Audiogram)
-
-Common structures in export:
-
-- **`ToneThresholdAudiogram[]`** — pure-tone thresholds per ear/conduction
-  - `AudMeasurementConditions` — signal type, transducer, output (insert/bone), weighting, aided/unaided, etc.
-  - `TonePoints[]` — `StimulusFrequency`, `StimulusLevel`, `TonePointStatus`, optional `MaskingFrequency`, **`MaskingLevel`**
-- **`SpeechDiscriminationAudiogram[]`** — word recognition (`StimulusLevel`, `ScorePercent`, `SpeechPointStatus`)
-- **`SpeechReceptionThresholdAudiogram[]`** — SRT points
-- **`UncomfortableLevel[]`** — UCL audiograms (full `AudMeasurementConditions` + `TonePoints`)
-- **`FrequenciesUsedForToneAverage`** — left/right PTA frequency lists
-- **`ToneNotes`** — audiometer make/model/serial, last calibration (when present)
-
-Bone-conduction points in export include masking levels at 500 Hz / 4000 Hz, etc.
-
-#### `HIMSARemStandard` (Real-ear)
-
-- `RealEarData` with aided/unaided/occluded/insertion response curves (`Point` / `Target` arrays)
-- Manufacturer/fitting metadata (`MeasurementConditions`, `FittingRule`, battery, vent, etc.)
-- ~75 distinct leaf paths observed in export
-
-#### `AcousticImpedanceCompleteMeasurement` (Tympanometry)
-
-- `TympanogramTest` — compliance, pressure, peak, ear side, etc.
-- `Reflex[]` — reflex threshold / presence by frequency
-
-#### `HearingInstrumentSelection` / `HearingInstrumentFitting`
-
-- Selection: instrument type, serial, battery, vent, ear side, category codes
-- Fitting: `PrivateFittingData`, gains/targets, `@ValidatedByNOAH`, `@ConvertedFromDataStandard`, large structured tuning trees (thousands of `Target` / `Point` nodes in export)
-
-#### Other roots
-
-- `HIMSAJournalStandard` — journal entries (2 actions in export)
-- `RemoteControlSelection` — remote control pairing (1 action)
+Moved to [NOAH clinical measures §3–§4](../noah-clinical-measures.md#3-public-himsa-payloads).
 
 ---
 
@@ -290,85 +262,32 @@ Hash input (`sunoNoahActionHashRecipe.ts`): `id`, `action_id`, `action_date`, `d
 
 ### 3.4 Measure projections (field-level loss)
 
-#### AUDG (`projectAudgFromHimsa` + `enrichAudgFromPrivateBlob`)
-
-**Kept:** per-ear `tonePoints` (freq, level, status, masked, optional `maskingLevelDb`), AC/BC, aided condition, audiometer notes, `conditions`, **`speechDiscrimination` / `speechReception` / `uncomfortableLevel`**, **`ptaAverages`**. Private blob merge adds BC ears, masking levels, and missing ears when HIMSA is incomplete.
-
-**Still not in AUDG v1:** raw vendor-only fields outside HIMSA/private trace shapes.
-
-#### REMS (`projectRemsFromHimsa`)
-
-**Field semantics (Noah HIMSA → REMS v1):**
-
-| Noah HIMSA                              | Meaning                                 | REMS v1 field                                      |
-| --------------------------------------- | --------------------------------------- | -------------------------------------------------- |
-| `Targets.TargetGain`                    | REIG target (dB gain)                   | `targetGains[].levelDb`                            |
-| `RealEarUnaidedResponse.Point.Output`   | REUR SPL                                | `curves[kind=unaided]`                             |
-| `RealEarAidedResponse.Point.Output`     | REAR SPL                                | `curves[kind=aided]` + `curves[].signalLevelDbSpl` |
-| `RealEarInsertionResponse.Point.Output` | Measured insertion gain                 | `curves[kind=insertion]`                           |
-| `Targets.SignalLevel`                   | Presentation level for the target curve | `signalLevelDbSpl`                                 |
-| `MeasurementConditions.SignalLevel`     | Per-response test level                 | `curves[].signalLevelDbSpl`                        |
-
-**Kept:** all `RealEar*` response curves (`Point`/`Output`); **one** `Targets` block selected by `SignalLevel` (default **65 dB SPL** for Bullseye); `targetGains`, computed `targetSpl` (`REUR + REIG` when unaided exists), `targetMode` (`spl` \| `gain`), per-curve `measurementConditions` subset; optional top-level `measurementConditions`.
-
-**Parse fidelity vs semantics:** Numeric harvest matches Noah/Suno (`Output`, `TargetGain`) — verified on multi-level sessions. Prior bug: storing gain in `targets[].levelDb` and comparing to aided SPL. Legacy `targets[]` is an alias for `targetGains` on read.
-
-**Multi-block sessions:** Noah often ships separate `<Targets>` at 50 and 65 dB and multiple aided runs (e.g. 65 and 80 dB). Quiver keeps all curves for charting; Bullseye and `targetGains` use the block/curve closest to 65 dB unless configured otherwise.
-
-**Ear side:** HIMSA `RealEarData.EarSide` when present; otherwise Suno `data_type` (3 = left REM, 4 = right REM).
-
-**v1 limitation:** Unaided/occluded may use a different `SignalLevel` than aided (e.g. 70 dB pink noise vs 65 dB speech-shaped). `targetSpl = REUR + REIG` does not normalize across unlike stimulus levels.
-
-**Deprecated:** `targets[]` on new harvests (use `targetGains` / `targetSpl`).
-
-**Dropped:** non-point fitting metadata not mapped to `measurementConditions`; merging all `Targets` blocks or insertion-response `Target` nodes into one list.
-
-Implementation reference: [`remTargetSpl.ts`](../apps/api/src/cdr/adapters/suno/remTargetSpl.ts).
-
-#### TYMP (`projectTympFromHimsa`)
-
-**Kept:** `tympanogram` as open map (most test fields), `reflexes[]` when parseable.
-
-**Dropped:** non-tymp fields in admittance standard if present.
-
-#### SPCH (`projectSpchFromVendor` + `projectSpchFromHimsaAudiogram`)
-
-**Kept:** QuickSIN vendor payloads; **HIMSA speech sections** on `SPCH` measures when present in merged decode (`sections[]`).
-
-**Dropped:** vendor speech shapes not matching QuickSIN or HIMSA speech audiogram nodes.
-
-#### USLG (`projectUslgFromMetadata`)
-
-When Suno sends **no blob** (7/7 in sample): only `description` + `payloadStatus: metadata_only` — **all usage hours/percentages lost**.
+Moved to [NOAH clinical measures §6](../noah-clinical-measures.md#6-measure-projections), including the REMS v1 field semantics.
 
 ### 3.5 Device path (fitting / selection)
 
-`buildNoahDeviceEnrichmentFromAction` still extracts **serial, model, ear** for `cdr_patient_device`.
-
-**Added:** `buildFittingMeasureFromNoahAction` writes **`FITG`** measures with the **full** `HearingInstrumentFitting` / `HearingInstrumentSelection` / `PrivateFittingData` subtree in `data.payload` (after XCEED decompress + merge decode).
-
----
+## Moved to [NOAH clinical measures §7](../noah-clinical-measures.md#7-fitting-and-devices).
 
 ## 4. Summary matrix
 
-| Data category            | NOAH export                                  | Suno API                                          | Quiver CDR                                                                                                                       |
-| ------------------------ | -------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Patient demographics     | Full `pt:Patient`                            | Not on noah-sessions                              | Not ingested here                                                                                                                |
-| Action inventory         | 663 actions                                  | 103 actions                                       | 28 measure writes + device touches per harvest rules                                                                             |
-| HIMSA audiogram (PTA/BC) | `PublicData` XML                             | `legacyData` b64 + optional `decoded_detail_data` | AUDG v1 (subset of HIMSA + optional private traces)                                                                              |
-| Speech/UCL/PTA average   | In export `PublicData`                       | Often omitted from `decoded_detail_data`          | **AUDG v1** when present in merged HIMSA decode (`speechDiscrimination`, `speechReception`, `uncomfortableLevel`, `ptaAverages`) |
-| REM                      | `PublicData`                                 | Yes when in session                               | REMS v1 curves, `targetGains`/`targetSpl`, per-curve signal level                                                                |
-| Tymp/reflex              | `PublicData`                                 | 1 session in sample                               | TYMP v1                                                                                                                          |
-| Fitting/selection        | 510 actions in export                        | 75 actions                                        | **FITG** full tree + device serial/model/ear                                                                                     |
-| Compressed private (300) | May appear as `PrivateFittingData` in export | Blob present; Suno decode sometimes missing       | **XCEED decompress** in Quiver (`sunoNoahBlobDecode.ts`) + FITG measure                                                          |
-| Usage logging (137)      | N/A in export sample                         | Metadata only, no blob                            | `metadata_only`                                                                                                                  |
-| Journal / questionnaire  | 3 in export                                  | Not in API sample                                 | Skipped                                                                                                                          |
+| Data category            | NOAH export                                                                                                           | Suno API                                          | Quiver CDR                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Patient demographics     | Full `pt:Patient`                                                                                                     | Not on noah-sessions                              | Not ingested here                                                                                                                |
+| Action inventory         | 663 actions                                                                                                           | 103 actions                                       | 28 measure writes + device touches per harvest rules                                                                             |
+| HIMSA audiogram (PTA/BC) | `PublicData` XML                                                                                                      | `legacyData` b64 + optional `decoded_detail_data` | AUDG v1 (subset of HIMSA + optional private traces)                                                                              |
+| Speech/UCL/PTA average   | In export `PublicData`                                                                                                | Often omitted from `decoded_detail_data`          | **AUDG v1** when present in merged HIMSA decode (`speechDiscrimination`, `speechReception`, `uncomfortableLevel`, `ptaAverages`) |
+| REM                      | `PublicData`                                                                                                          | Yes when in session                               | REMS v1 curves, `targetGains`/`targetSpl`, per-curve signal level                                                                |
+| Tymp/reflex              | `PublicData`                                                                                                          | 1 session in sample                               | TYMP v1                                                                                                                          |
+| Fitting/selection        | 510 actions in export                                                                                                 | 75 actions                                        | **FITG** full tree + device serial/model/ear                                                                                     |
+| Compressed private (300) | `PrivateFittingData` in export uses a different envelope (vendor XML header + bzip2), which the XCEED decoder rejects | Blob present; Suno decode sometimes missing       | **XCEED decompress** in Quiver (`sunoNoahBlobDecode.ts`) + FITG measure for Suno's wrapper only                                  |
+| Usage logging (137)      | N/A in export sample                                                                                                  | Metadata only, no blob                            | `metadata_only`                                                                                                                  |
+| Journal / questionnaire  | 3 in export                                                                                                           | Not in API sample                                 | Skipped                                                                                                                          |
 
 ---
 
 ## 5. In NOAH export but not available via Suno API
 
-Use this as the **vendor gap checklist** when comparing KB export to `GET /v1/patients/{id}/noah-sessions/` for patient `58ea7789-fc4a-4d34-a29a-be3d2ff1491b` (legacy NOAH id 202). Items are grouped by whether the data exists in export at all vs exists in Suno payloads but in a degraded form.
+Use this as the **vendor gap checklist** when comparing KB export to `GET /v1/patients/{id}/noah-sessions/` for the sample patient. Items are grouped by whether the data exists in export at all vs exists in Suno payloads but in a degraded form.
 
 ### 5.1 Entire categories or envelopes absent from Suno (this patient)
 
@@ -400,13 +319,13 @@ Use this as the **vendor gap checklist** when comparing KB export to `GET /v1/pa
 
 ### 5.4 Encoding / metadata in export but not exposed as first-class Suno fields
 
-| Export                            | Suno equivalent                                                  | Gap                                                                                    |
-| --------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `pt:ActionDate` (local, no `Z`)   | `action_date` (UTC ISO)                                          | Timezone interpretation required (e.g. export `13:18:12` ↔ API `19:18:12Z`)            |
-| Flat action list under patient    | `session_id` + `actionGroup` grouping                            | Session model differs; export has **55** `pt:Patient` blocks vs **15** Suno sessions   |
-| `LastModifiedDate` on each action | `detail_data.updated` (per action stub)                          | Not guaranteed on top-level action                                                     |
-| Cleartext `PublicData`            | `decoded_detail_data` **or** decode `legacyData` / `privateBlob` | **11** actions have **no decodable body** (all USLG in sample)                         |
-| `PrivateData` element             | —                                                                | **0** in this KB export; live ES private content may appear only as Suno `privateBlob` |
+| Export                            | Suno equivalent                                                  | Gap                                                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pt:ActionDate` (local, no `Z`)   | `action_date` (UTC ISO)                                          | Timezone interpretation required (e.g. export `13:18:12` ↔ API `19:18:12Z`)                                                                  |
+| Flat action list under patient    | `session_id` + `actionGroup` grouping                            | Session model differs; export has **55** `pt:Patient` blocks vs **15** Suno sessions                                                         |
+| `LastModifiedDate` on each action | `detail_data.updated` (per action stub)                          | Not guaranteed on top-level action                                                                                                           |
+| Cleartext `PublicData`            | `decoded_detail_data` **or** decode `legacyData` / `privateBlob` | **11** actions have **no decodable body** (all USLG in sample)                                                                               |
+| `PrivateData` element             | —                                                                | **0** in this KB export (the action private slot is omitted); manufacturer private data is present as `PrivateFittingData` (§1.2 correction) |
 
 ---
 
@@ -416,7 +335,7 @@ Structured ask list derived from sandbox diff and Quiver ingest needs. Copy/past
 
 ### 6.1 Coverage and session model
 
-1. For patient legacy id **202** / GUID `58ea7789-fc4a-4d34-a29a-be3d2ff1491b`, why does the API return **15 sessions / 103 actions** while the NOAH KB export contains **663 actions** (334 within the API’s apparent date window)?
+1. For the sample patient (identifier shared with Suno out of band), why does the API return **15 sessions / 103 actions** while the NOAH KB export contains **663 actions** (334 within the API’s apparent date window)?
 2. Is `GET /v1/patients/{id}/noah-sessions/` **paginated** or **filtered** (retention, practice scope, action type, soft-deleted actions)? What parameters return the full history?
 3. How should clients reconcile **55 export `pt:Patient` blocks** vs **15 Suno sessions** — are empty export blocks expected, or stale duplicates?
 4. What is the **retention window** and **sync lag** from NOAH ES to Suno for clinical actions?
@@ -444,7 +363,7 @@ Structured ask list derived from sandbox diff and Quiver ingest needs. Copy/past
 14. Confirm **`detail_data`** (not `action_data`) is the canonical payload path — we see `action_data.publicDataContent: "LegacyActionContent"` with null b64 on **54** actions.
 15. Will **`module_id`**, **`actionGroup`**, and **`legacyActionId`** remain stable for deduplication and session grouping?
 16. Provide a **privateBlobFormat catalog** (0, 2, 3, 8, 300, …): which formats Suno decodes vs raw-only.
-17. Is an **`ehr_updated_at`** (or equivalent) field planned on v1 patient resources for incremental sync? (See [Suno — CDR patient sync](./suno-cdr-patient-sync.md).)
+17. Is an **`ehr_updated_at`** (or equivalent) field planned on v1 patient resources for incremental sync? (See [Suno — CDR patient sync](../suno-cdr-patient-sync.md).)
 
 ---
 
@@ -473,4 +392,4 @@ Structured ask list derived from sandbox diff and Quiver ingest needs. Copy/past
 
 ---
 
-_Generated from sandbox analysis of patient `58ea7789-fc4a-4d34-a29a-be3d2ff1491b` / legacy NOAH patient id 202. Counts re-verified 2026-05-28. Re-run if Suno backfills sessions or decoding._
+_Generated from sandbox analysis of one sample patient (identifier removed 2026-10-02). Counts re-verified 2026-05-28. Re-run if Suno backfills sessions or decoding._

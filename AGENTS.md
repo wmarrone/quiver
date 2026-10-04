@@ -47,7 +47,8 @@ Read the page in the right-hand column **before** changing the area on the left.
 | An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision                                                                      |
 | A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`                                                                            |
 | Suno nightly file feed / CDR ingest channels                                   | `docs/suno-file-feed-architecture.md` (file feed) and `docs/suno-cdr-patient-sync.md` (HTTP harvest companion)                                    |
-| NOAH ES direct connection / webhook receiver / event drain                     | `docs/noah-es-api-integration.md`, `docs/noah-es-connection-operations.md`, and `docs/adr/0015-noah-es-webhook-event-receiver.md`                 |
+| NOAH ES direct connection / webhook receiver / event drain                     | `docs/noah-es-architecture.md`, `docs/noah-es-connection-operations.md`, and `docs/adr/0015-noah-es-webhook-event-receiver.md`                    |
+| Clinical measures / Bullseye and ASI inputs / which NOAH source to use         | `docs/adr/0016-noah-es-primary-clinical-source.md` and `docs/noah-clinical-measures.md`                                                           |
 | Marketing support lists / patient outreach lists                               | `docs/marketing-support-lists-architecture.md` and `docs/marketing-support-lists-operations.md`                                                   |
 
 ## Implementation done bar

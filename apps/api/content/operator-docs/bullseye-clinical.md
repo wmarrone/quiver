@@ -171,7 +171,7 @@ When the selected REM shares a **visit** with other REMS rows, the Viewer/API ma
 
 **Known limitation (standard + ingest)**
 
-Unaided measurements may use a **different stimulus level** than aided (e.g. 70 dB pink noise vs 65 dB speech-shaped). REIG derivation still uses measured unaided gain; cross-level mismatch can affect accuracy. See [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) §3.4 REMS.
+Unaided measurements may use a **different stimulus level** than aided (e.g. 70 dB pink noise vs 65 dB speech-shaped). REIG derivation still uses measured unaided gain; cross-level mismatch can affect accuracy. See [NOAH clinical measures](./noah-clinical-measures.md#62-rems) §6.2 REMS.
 
 **Ear side**
 
@@ -199,5 +199,5 @@ Prefer explicit ear labels in REM data. When missing, vendor-specific ordering a
 ## Related documentation
 
 - [Bullseye — engineering specification](./bullseye-engineering.md) — formulas, defaults, API, tests.
-- [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) — REMS v1 fields and REIG semantics.
+- [NOAH clinical measures](./noah-clinical-measures.md) — REMS v1 fields and REIG semantics.
 - [Clinical Data Repository — operations](./clinical-data-repository-operations.md) — `VERI` / `REMS` / `AUDG` measures.

@@ -87,7 +87,7 @@ Per-ear scores are always shown regardless of the binaural headline.
 
 ## Known limitations
 
-- **Cross-level stimulus mismatch:** unaided and aided REM curves may use different presentation levels (documented in [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) §3.4). Scores may be affected; v1 does not normalize across levels.
+- **Cross-level stimulus mismatch:** unaided and aided REM curves may use different presentation levels (documented in [NOAH clinical measures](./noah-clinical-measures.md#62-rems) §6.2). Scores may be affected; v1 does not normalize across levels.
 - **Primary procedure:** ANSI one-third-octave bands with the **faithful ANSI §5 masking model** (self-speech masking, level-dependent spread slope, equivalent masking accumulation); **strict reference:** octave-band shortcut. Band importance matches ANSI Table 3 (sums to 1); SME should verify speech, internal-noise, and RETSPL against licensed ANSI S3.5-2007 tables.
 - **No extrapolation:** frequencies outside the tested audiogram range are not estimated beyond a tight near-neighbor tolerance (e.g. a 3 kHz test point may resolve the adjacent 3150 Hz band); they otherwise reduce coverage instead.
 

@@ -1,5 +1,5 @@
 /**
- * REM target SPL semantics — field meanings and Noah mapping: docs/noah-suno-data-fidelity.md §3.4
+ * REM target SPL semantics — field meanings and Noah mapping: docs/noah-clinical-measures.md §6.2
  */
 
 import { gainDb, reigDb, reigFromSplComponents } from '@quiver/types'
