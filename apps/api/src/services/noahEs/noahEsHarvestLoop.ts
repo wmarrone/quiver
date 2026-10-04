@@ -93,7 +93,12 @@ export async function runNoahEsBackfill(opts: {
     actionId: string,
   ) => Promise<{ kind: 'ok'; body: unknown } | { kind: 'forbidden' } | { kind: 'failed' }>
   onPatient: (chart: unknown) => Promise<NoahEsPatientHandling>
-  onAction: (patientId: string, actionId: string, body: unknown) => Promise<NoahEsActionWrite>
+  onAction: (
+    patientId: string,
+    actionId: string,
+    body: unknown,
+    sessionId: string,
+  ) => Promise<NoahEsActionWrite>
   throwIfAborted: () => void
   heartbeat: () => Promise<void>
   counts?: NoahEsHarvestCounts
@@ -220,7 +225,7 @@ export async function runNoahEsBackfill(opts: {
                     actionListFailed = true
                     continue
                   }
-                  const written = await opts.onAction(patient.id, actionId, loaded.body)
+                  const written = await opts.onAction(patient.id, actionId, loaded.body, sessionId)
                   if (written === 'failed') {
                     counts.actionsFailed++
                     actionListFailed = true

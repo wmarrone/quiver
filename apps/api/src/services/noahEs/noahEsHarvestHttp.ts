@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { NoahEsClientCredentialsRejected, NoahEsUpstreamError } from './NoahEsApiClient'
 
 /** Stable numeric order HIMSA documents for patient search. */
@@ -64,6 +65,36 @@ export function noahEsActionListUrl(
 ): string {
   const base = apiBaseUrl.replace(/\/$/, '')
   return `${base}/${tenantId}/api/Patients/${patientId}/${sessionId}/action?skip=${skip}&take=${take}`
+}
+
+/**
+ * EventSubscriptions collection (QA swagger). POST requires X-Idempotent-ID.
+ * PUT on one subscription requires If-Match with the ETag from its GET.
+ */
+export function noahEsEventSubscriptionCollectionUrl(apiBaseUrl: string, tenantId: string): string {
+  const base = apiBaseUrl.replace(/\/$/, '')
+  return `${base}/${tenantId}/api/EventSubscriptions`
+}
+
+export function noahEsEventSubscriptionUrl(
+  apiBaseUrl: string,
+  tenantId: string,
+  subscriptionId: string,
+): string {
+  return `${noahEsEventSubscriptionCollectionUrl(apiBaseUrl, tenantId)}/${subscriptionId}`
+}
+
+/** HIMSA requires X-Idempotent-ID of at least 30 characters on the subscription POST. */
+export function noahEsEventSubscriptionIdempotencyKey(): string {
+  return `noah-es-event-subscription-${randomUUID()}`
+}
+
+export function noahEsEventSubscriptionByNameUrl(
+  apiBaseUrl: string,
+  tenantId: string,
+  name: string,
+): string {
+  return `${noahEsEventSubscriptionCollectionUrl(apiBaseUrl, tenantId)}/ByName/${encodeURIComponent(name)}`
 }
 
 export function noahEsActionUrl(

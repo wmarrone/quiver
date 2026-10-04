@@ -1,12 +1,10 @@
 import type { DataSource } from 'typeorm'
-import { In } from 'typeorm'
 import type { BullseyePreviewResponse, BullseyeTargetProvenance } from '@quiver/types'
 
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
-import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { remsDataV1Schema } from '../../cdr/adapters/suno/sunoNoahHimsaProjections'
-import { noahSessionIdFromCapturePayload } from './noahSessionFromCapture'
+import { selectRemsInNoahSession } from './selectRemsInNoahSession'
 import { BULLSEYE_FREQUENCIES, BULLSEYE_INPUT_LEVEL_DB_SPL } from './bullseyeConfig'
 import { buildBullseyeIssues, canComputeBullseye } from './bullseyeDiagnostics'
 import {
@@ -124,30 +122,7 @@ export async function loadBullseyeMeasureContext(
       },
     })
 
-    const captureRepo = dataSource.getRepository(CdrSourceCapture)
-    const captureIds = [
-      remsMeasure.sourceCaptureId,
-      ...siblingRems.map((m) => m.sourceCaptureId),
-    ].filter((id): id is string => id != null)
-    const captures =
-      captureIds.length > 0 ? await captureRepo.find({ where: { id: In(captureIds) } }) : []
-    const sessionByCaptureId = new Map(
-      captures.map((c) => [c.id, noahSessionIdFromCapturePayload(c.rawPayload)]),
-    )
-    const selectedSessionId =
-      remsMeasure.sourceCaptureId != null
-        ? (sessionByCaptureId.get(remsMeasure.sourceCaptureId) ?? null)
-        : null
-
-    for (const m of siblingRems) {
-      if (m.slug === remsMeasure.slug || m.data == null) continue
-      if (selectedSessionId != null) {
-        const siblingSessionId =
-          m.sourceCaptureId != null ? (sessionByCaptureId.get(m.sourceCaptureId) ?? null) : null
-        if (siblingSessionId !== selectedSessionId) continue
-      }
-      selectedRemMeasures.push(m)
-    }
+    selectedRemMeasures.push(...selectRemsInNoahSession(remsMeasure, siblingRems))
   }
 
   const toMeasureRef = (m: CdrPatientMeasure): RemMeasureRef => ({

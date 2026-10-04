@@ -11,6 +11,13 @@ export type UpsertCaptureInput = {
   hashVersion: number
   rawPayload: unknown
   runId: string
+  /** Key names only. Null means nothing was dropped. */
+  omittedPaths?: readonly string[] | null
+  /**
+   * NOAH ES only. A repeat of an earlier payload must become current again:
+   * restore the bytes and clear superseded_at. Suno and KB leave those columns alone.
+   */
+  restoreCurrentPayload?: boolean
 }
 
 export type UpsertCaptureResult = {
@@ -27,20 +34,29 @@ export async function upsertCdrSourceCapture(
 ): Promise<UpsertCaptureResult> {
   const now = new Date()
   const rawJson = JSON.stringify(input.rawPayload)
+  const omitted =
+    input.omittedPaths != null && input.omittedPaths.length > 0
+      ? JSON.stringify(input.omittedPaths)
+      : null
 
   const result: QueryResult = await manager.query(
     `
     INSERT INTO cdr_source_capture (
       org_id, slug, first_run_id, last_run_id, ehr_system, ehr_record_kind, ehr_record_id,
-      payload_hash, hash_version, raw_payload, first_seen_at, last_seen_at, seen_count,
-      created_at, updated_at
+      payload_hash, hash_version, raw_payload, omitted_paths_json, first_seen_at, last_seen_at,
+      seen_count, created_at, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, 1, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, 1, ?, ?)
     ON DUPLICATE KEY UPDATE
       last_seen_at = VALUES(last_seen_at),
       last_run_id = VALUES(last_run_id),
       seen_count = seen_count + 1,
       updated_at = VALUES(updated_at)
+      ${
+        input.restoreCurrentPayload
+          ? ', raw_payload = VALUES(raw_payload), superseded_at = NULL, omitted_paths_json = VALUES(omitted_paths_json)'
+          : ''
+      }
     `,
     [
       input.orgId,
@@ -53,6 +69,7 @@ export async function upsertCdrSourceCapture(
       input.payloadHash,
       input.hashVersion,
       rawJson,
+      omitted,
       now,
       now,
       now,
@@ -94,4 +111,35 @@ export async function upsertCdrSourceCapture(
   }
 
   return { captureId, wasNew }
+}
+
+/**
+ * NOAH ES only. After the new capture and its projection commit, older copies
+ * of the same record lose their raw payload. Suno and KB rows use another system.
+ */
+export async function supersedePriorNoahEsCaptures(
+  manager: EntityManager,
+  input: {
+    orgId: number
+    ehrSystem: number
+    ehrRecordKind: string
+    ehrRecordId: string
+    keepCaptureId: string
+  },
+): Promise<void> {
+  await manager.query(
+    `
+    UPDATE cdr_source_capture
+    SET raw_payload = NULL,
+        superseded_at = CURRENT_TIMESTAMP(3),
+        updated_at = CURRENT_TIMESTAMP(3)
+    WHERE org_id = ?
+      AND ehr_system = ?
+      AND ehr_record_kind = ?
+      AND ehr_record_id = ?
+      AND id <> ?
+      AND superseded_at IS NULL
+    `,
+    [input.orgId, input.ehrSystem, input.ehrRecordKind, input.ehrRecordId, input.keepCaptureId],
+  )
 }

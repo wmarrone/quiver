@@ -30,7 +30,11 @@ export function createProductionNoahEsStack(deps: {
   dataSource: DataSource
   secrets: SecretsLoader
   encryptedFields: EncryptedFieldService
-}): { connection: NoahEsConnectionService; harvest: NoahEsHarvestService } {
+}): {
+  connection: NoahEsConnectionService
+  harvest: NoahEsHarvestService
+  api: NoahEsApiClient
+} {
   const envName = getEnvName()
   const target = getNoahEsHimsaTarget()
   const api = new NoahEsApiClient({
@@ -55,5 +59,5 @@ export function createProductionNoahEsStack(deps: {
     connections: connection,
     api,
   })
-  return { connection, harvest }
+  return { connection, harvest, api }
 }

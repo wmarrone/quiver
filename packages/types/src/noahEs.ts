@@ -90,6 +90,20 @@ export type NoahEsConnectionResponse = {
    * Null when this practice has never been harvested.
    */
   latestHarvest: NoahEsHarvestRunSummary | null
+  /**
+   * Change-notice registration and backlog. Counts and timestamps only.
+   * Zero pending is not a health signal.
+   */
+  eventIngest: NoahEsEventIngestSummary
+}
+
+export type NoahEsSubscriptionState = 'active' | 'not_registered' | 'failed' | 'missing'
+
+export type NoahEsEventIngestSummary = {
+  subscriptionState: NoahEsSubscriptionState
+  lastEventReceivedAt: string | null
+  pendingCount: number
+  oldestPendingAgeSeconds: number | null
 }
 
 /** Why a harvest finished `failed`. Absent on a run that completed or is still going. */

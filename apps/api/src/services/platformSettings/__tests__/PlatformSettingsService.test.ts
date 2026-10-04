@@ -236,11 +236,29 @@ describe('PlatformSettingsService', () => {
         fileFeedMissingTypeGraceHours: 6,
       },
       workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
     })
     expect(onDelete).toHaveBeenCalled()
     expect(onInsert).toHaveBeenCalled()
     const inserted = onInsert.mock.calls[0][0] as Array<{ settingKey: string; valueJson: unknown }>
     expect(inserted.map((r) => r.settingKey).sort()).toEqual([
+      'noahEs.eventBacklogAlarmSeconds',
+      'noahEs.eventBurstCollapseThreshold',
+      'noahEs.eventCatchUpOrgBatch',
+      'noahEs.eventDrainClaimBatch',
+      'noahEs.maxConcurrentCollapses',
+      'noahEs.maxConcurrentEventDrains',
+      'noahEs.subscriptionCheckIntervalMinutes',
+      'noahEs.webhookMaxPerConnectionHour',
       'suno.apiBaseUrl',
       'suno.appBaseUrl',
       'suno.autoSyncIntervalMinutes',
@@ -276,6 +294,16 @@ describe('PlatformSettingsService', () => {
         fileFeedMissingTypeGraceHours: 6,
       },
       workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
     expect(result.envOverriddenKeys).toEqual(['suno.pageDelayMs'])

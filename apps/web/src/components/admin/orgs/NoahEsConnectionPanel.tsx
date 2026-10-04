@@ -252,6 +252,9 @@ export function NoahEsConnectionPanel({
           Approve the connection in the Noah portal, then refresh the grant.
         </p>
       ) : null}
+      {status === 'connected_full' || status === 'connected_partial' ? (
+        <EventIngestStatus ingest={connection.eventIngest} />
+      ) : null}
       {onHarvest != null && (status === 'connected_full' || status === 'connected_partial') ? (
         <HarvestStatus
           harvest={connection.latestHarvest}
@@ -496,6 +499,44 @@ function stopReasonLabel(reason: NonNullable<NoahEsHarvestRunSummary['stopReason
       return _exhaustive
     }
   }
+}
+
+function formatNoticeTime(value: string | null): string {
+  if (value == null) return 'has not arrived.'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'has not arrived.'
+  return `arrived ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.`
+}
+
+function EventIngestStatus({
+  ingest,
+}: {
+  ingest: NoahEsConnectionResponse['eventIngest']
+}): ReactNode {
+  const stateLabel =
+    ingest.subscriptionState === 'active'
+      ? 'Registration is active.'
+      : ingest.subscriptionState === 'missing'
+        ? 'Registration is missing. NOAH no longer has it, or it points somewhere else.'
+        : ingest.subscriptionState === 'failed'
+          ? 'Registration failed. Refresh grant tries again.'
+          : 'Registration is not in place. Refresh grant registers it when this environment registers webhooks. That is also expected when this API address is not public HTTPS, and on the US target until HIMSA confirms the host and redelivery.'
+  const age =
+    ingest.oldestPendingAgeSeconds == null
+      ? 'No notices are waiting.'
+      : `Oldest waiting notice is ${ingest.oldestPendingAgeSeconds} seconds old.`
+  return (
+    <div className="space-y-1 text-sm" data-testid="noah-es-event-ingest">
+      <p>{stateLabel}</p>
+      <p>
+        {ingest.pendingCount} waiting. {age} Zero waiting is not a sign that notices are healthy.
+      </p>
+      <p>
+        Last notice {formatNoticeTime(ingest.lastEventReceivedAt)}. A change usually appears in
+        seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up.
+      </p>
+    </div>
+  )
 }
 
 function harvestLabel(status: NoahEsHarvestRunSummary['status']): string {

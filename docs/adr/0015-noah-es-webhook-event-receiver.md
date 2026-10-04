@@ -1,14 +1,15 @@
 # ADR-0015 — NOAH ES webhook events are recorded before the 200 and fetched in the API process
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-10-01  
+**Accepted:** 2026-10-04  
 **Deciders:** mark.gidman@aa
 
 ## Context
 
 FEAT-50 Increment-003 adds Quiver's first public inbound webhook. Today the only unauthenticated inbound route is the Cognito callback under `/auth`.
 
-HIMSA's webhooks v2 contract sets the shape of the receiver. The subscription registers an `eventNotificationEndpointUrl` and an `eventNotificationSecret` Quiver generates. Delivery is a `POST` whose body is an **array** of events, each carrying `EventType`, `ResourceId`, `CorrelationId`, `NotificationEventId`, and `References[].Href`. Events carry identifiers and links only — never clinical data — so the only way to act on one is to call the referenced `Href` with a client-credentials token. The signature is a base64 HMAC-SHA256 of the **raw** body in `X-Hub-Signature`, verified before anything else. Idempotency is `X-Message-ID`, which equals `NotificationEventId`. There is also a `GET <endpoint>?challenge=XYZ` handshake the endpoint must echo.
+HIMSA's webhooks v2 contract sets the shape of the receiver. The subscription registers an `eventNotificationEndpointUrl` and an `eventNotificationSecret` Quiver generates. Delivery is a `POST` whose body is an **array** of events, each carrying `EventType`, `ResourceId`, `CorrelationId`, `NotificationEventId`, and `References[].Href`. Events carry identifiers and links only — never clinical data — so the only way to act on one is to call the referenced `Href` with a client-credentials token. The signature is a base64 HMAC-SHA256 of the **raw** body in `X-Hub-Signature`, verified before anything else. HIMSA sends `X-Message-ID`, which equals `NotificationEventId`. Quiver's dedupe key is that notification event id, not the header. There is also a `GET <endpoint>?challenge=XYZ` handshake the endpoint must echo.
 
 HIMSA requires the endpoint to return HTTP 200 within five seconds, warns that it may receive many events, and instructs integrators to accept, verify, and queue fast rather than fetch the patient on the delivery request. That is a constraint on the **response**, not a specification of our infrastructure: it says hand the event off durably before acknowledging it, and do not make the response wait on a token mint plus a `Href` fetch.
 
@@ -18,19 +19,19 @@ Two existing decisions are close but neither one fits.
 
 **ADR-0011** put long admin side effects in `scheduled_work_item`, drained by a separate `rate(30 minutes)` Fargate task. Thirty minutes does not satisfy FEAT-50 §8, "changes in NOAH show up without an operator doing anything." **ADR-0013** already rejected that queue for latency-sensitive work on exactly these grounds — "that queue is the wrong latency and it holds the org ingest lease" — and ran the partner handoff inside the request instead.
 
-What ADR-0011 actually moved off the API process was handlers with no interruption hook that cannot be drained inside the 30-second ECS `stopTimeout` (`infra/modules/ecs_service/main.tf`). One NOAH event is a token mint, one `GET`, and one projection through the Increment-002 builders — `persistPatient` and `persistAction` at [`NoahEsHarvestService.ts:290`](../../apps/api/src/services/noahEs/NoahEsHarvestService.ts) and `:417` — which are already idempotent on the capture hash. It is the opposite of an undrainable handler. **R7.3** in [`engineering-standards.md`](../dev/engineering-standards.md) also already settles the in-process question: background work on a request-serving process is an accepted tradeoff that must be tracked and drainable, and "does not need to be argued each time."
+What ADR-0011 actually moved off the API process was handlers with no interruption hook that cannot be drained inside the 30-second ECS `stopTimeout` (`infra/modules/ecs_service/main.tf`). One NOAH event is a token mint, one `GET`, and one projection through harvest's `persistPatient` and the shared action write (`writeNoahEsAction`, with the Knowledge Base move off). See As built. It is the opposite of an undrainable handler. **R7.3** in [`engineering-standards.md`](../dev/engineering-standards.md) also already settles the in-process question: background work on a request-serving process is an accepted tradeoff that must be tracked and drainable, and "does not need to be argued each time."
 
 The genuinely new obligation is the acknowledgement. **Once Quiver returns 200, HIMSA's delivery retry is gone and Quiver owns the event.** Nothing in ADR-0001, ADR-0008, or ADR-0011 addresses owning work on behalf of a third party that has stopped retrying.
 
-The certification addendum of 2026-10-01 changes the order this lands in and raises the stakes. Events are **required before the HIMSA audit** — poll-only harvest is not enough for their activity-log review — so the receiver is on the certification critical path rather than a later nicety, and the audit trail it writes is a cert artifact, not only an internal obligation. The addendum also sequences **patient demographics create and update ahead of webhooks** (build order: AppConnection and lifecycle UX, CDR Noah tab, patient write plus an EHR-safe write policy, then webhooks). So by the time this receiver exists, Quiver will already be able to write demographics into NOAH under non-exclusive patient management. Clinical **action** Saves stay out; the two are not the same thing and the addendum asks that they not be conflated.
+The certification addendum of 2026-10-01 raises the stakes. Events are **required before the HIMSA audit** — poll-only harvest is not enough for their activity-log review — so the receiver is on the certification critical path rather than a later nicety, and the audit trail it writes is a cert artifact, not only an internal obligation. The addendum's build order puts patient demographics create and update ahead of webhooks. That order was not followed: this receiver was built first (FEAT-50 decision log, 2026-10-04). The addendum's order still governs everything left. Condition 10 still binds the later demographics write, which must insert into `noah_es_write_echo` before calling HIMSA. Clinical **action** Saves stay out; the two are not the same thing and the addendum asks that they not be conflated.
 
-That ordering creates a problem a read-only design would never have: **Quiver's own writes will come back as inbound events.** A demographics update Quiver makes is a change in the practice's NOAH account, and NOAH will notify subscribers of it — including Quiver. Left alone, that is at best wasted drain capacity against the burst threshold and at worst, if any event handler ever writes, a self-sustaining loop between two systems that are each correctly doing their job.
+Demographics write creates a problem a read-only design would never have: **Quiver's own writes will come back as inbound events.** A demographics update Quiver makes is a change in the practice's NOAH account, and NOAH will notify subscribers of it — including Quiver. Left alone, that is at best wasted drain capacity against the burst threshold and at worst, if any event handler ever writes, a self-sustaining loop between two systems that are each correctly doing their job.
 
 Three facts about the running system bear on the design. Production runs `desired_count = 3` ([`infra/envs/prod/ecs_service.tf:48`](../../infra/envs/prod/ecs_service.tf)), so two API tasks can see the same event row. `express.json()` is mounted globally at [`apps/api/src/app.ts:253`](../../apps/api/src/app.ts), and a parsed-then-restringified body does not reproduce HIMSA's signature. And `/api` attaches the staff session and principal stack (`app.ts:233`, `app.ts:269`) while `/guest` is a separate cookie and router (`app.ts:318`), so an unauthenticated machine endpoint belongs to neither.
 
 ## Decision
 
-**The public receiver verifies the signature, records every event in a new `noah_es_event` table, and returns 200 — in that order, with no HIMSA call between the insert and the response.** A per-connection drainer then runs **in the API process immediately**, mints the client-credentials token, fetches each `References[].Href`, and reuses the Increment-002 persist path. The ADR-0011 queue gains one catch-up kind that claims rows left pending; that queue is the **floor, not the path**. SQS and a dedicated worker service stay declined (**R0.1**, **R0.3**).
+**The public receiver verifies the signature, records every event in a new `noah_es_event` table, and returns 200 — in that order, with no HIMSA call between the insert and the response.** A per-connection drainer then runs **in the API process immediately**, mints the client-credentials token, fetches each `References[].Href`, and projects through harvest's `persistPatient` and the shared action write (`writeNoahEsAction`, with the Knowledge Base move off). See As built. The ADR-0011 queue gains one catch-up kind that claims rows left pending; that queue is the **floor, not the path**. SQS and a dedicated worker service stay declined (**R0.1**, **R0.3**).
 
 This is an **R0.5** accepted tradeoff, bounded by **R0.4**, and it inherits the obligations of **R7.3**, **R7.4**, and **R7.5**.
 
@@ -40,7 +41,7 @@ The elaboration below is the decision, not implementation detail:
 
 **Signature precedes the write.** Verifying after the insert would ship an unauthenticated write path into Aurora. The receiver also caps body size and consumes a per-connection rate token before the insert, reusing the `consumeRate` limiter already in [`noahEsStore.ts:49`](../../apps/api/src/services/noahEs/noahEsStore.ts) that carries the Increment-001 Blackhat C10 ceiling. A public endpoint is the surface Blackhat's standing BH-A1 rate-ceiling condition was written for, so the ceiling is part of this decision rather than a follow-up.
 
-**Dedupe is a unique key, not a read-then-write.** `(connection_id, notification_event_id)` is unique and the insert is `ON DUPLICATE KEY UPDATE`. A redelivery is a no-op and a 200. The durable row is therefore not new scaffolding — it is the `X-Message-ID` idempotency ledger HIMSA requires, doing two jobs.
+**Dedupe is a unique key, not a read-then-write.** `(connection_id, notification_event_id)` is unique and the insert is `ON DUPLICATE KEY UPDATE`. A redelivery is a no-op and a 200. The durable row is the notification-event-id ledger. HIMSA's `X-Message-ID` equals that id, and it is not the key.
 
 **One drain pass per connection per task, with a cluster-visible cap.** A kick is a no-op when that connection already has a pass in flight; the running pass re-queries for new pending rows before it exits, so an event burst becomes one pass rather than N concurrent fetches. Concurrent passes across connections are capped by their own platform setting, in the spirit of ADR-0008's two governors.
 
@@ -81,7 +82,7 @@ CREATE TABLE `noah_es_event` (
   `connection_id`         int           NOT NULL,
   `org_id`                int           NOT NULL,
 
-  -- X-Message-ID == NotificationEventId. The dedupe key.
+  -- notification_event_id is the dedupe key. HIMSA's X-Message-ID equals it and is not the key.
   `notification_event_id` varchar(128)  NOT NULL,
   `event_type`            varchar(64)   NOT NULL,
   `resource_id`           varchar(128)  NULL,       -- PHI-adjacent: never logged
@@ -156,7 +157,7 @@ The service is callable without HTTP (**R3.4**) and the controller only maps its
 export type NoahEsWebhookReceipt =
   | { status: 200; accepted: number; duplicate: number; ignored: number }
   | { status: 401; reason: 'signature' }
-  | { status: 404; reason: 'unknown_connection' }
+  | { status: 401; reason: 'rejected' }
   | { status: 413; reason: 'body_too_large' }
   | { status: 429; reason: 'rate' }
   // The one deliberate retry: we could not record, so HIMSA must keep it.
@@ -171,7 +172,7 @@ export interface NoahEsWebhookService {
   challenge(input: {
     connectionSlug: string
     challenge: string
-  }): Promise<{ status: 200; body: string } | { status: 404 } | { status: 429 }>
+  }): Promise<{ status: 200; body: string } | { status: 400 } | { status: 429 }>
 
   /**
    * Verify -> record -> return. No token mint, no Href fetch, no projection.
@@ -229,9 +230,10 @@ type NoahEsEventHandler = {
 }
 
 const NOAH_ES_EVENT_HANDLERS: Record<string, NoahEsEventHandler> = {
-  // Fetch References[0].Href, then Increment-002's persistPatient / persistAction.
+  // Fetch References[0].Href, then harvest's persistPatient or writeNoahEsAction
+  // (Knowledge Base move off). As built wins where this sketch differs.
   PatientCreated: { readsPhi: true, run: fetchAndPersistPatient },
-  PatientDataChanged: { readsPhi: true, run: fetchAndPersistPatient },
+  PatientUpdated: { readsPhi: true, run: fetchAndPersistPatient },
   // No patient read: refresh the cached grant snapshot on noah_es_connection,
   // which is how a narrowed or revoked grant surfaces without Refresh grant.
   AppPermissionsUpdated: { readsPhi: false, run: refreshGrantSnapshot },
@@ -240,8 +242,8 @@ const NOAH_ES_EVENT_HANDLERS: Record<string, NoahEsEventHandler> = {
 // Unrecognized type -> status 'ignored'. The v2 catalog is still open (FEAT-50 §9),
 // so an unknown type is not a failure and was already acknowledged 200.
 //
-// No entry in this table may call a NOAH write endpoint. Demographics write (cert
-// path, lands before webhooks) is an outbound feature with its own trigger. An
+// No entry in this table may call a NOAH write endpoint. Demographics write ships
+// after this receiver and is an outbound feature with its own trigger. An
 // event whose CorrelationId matches one of our own writes is recorded
 // status 'ignored' / outcome 'self_echo' and not projected as a change.
 ```
@@ -290,7 +292,7 @@ These come from **R0.4**: a cheap design may be slower or more manual, but it ma
 7. **A handler that reads PHI emits an audit event** against the connection's org, with a system actor, the way the work queue writes `scheduled_work.enqueue`. An unattended PHI read is still a PHI read. `AppPermissionsUpdated` reads no PHI and is audited as a connection change, not as a patient read — the distinction matters because an audit trail that labels grant refreshes as PHI access is less useful, not more.
 8. **Dedupe is enforced by the unique key.** A read-then-write check would pass under two concurrent redeliveries to two API tasks.
 9. **No stored `Href` is fetched without passing the allowlist**, and a rejected one fails that event rather than falling back to a constructed URL. A signed body must not be able to choose what the API connects to.
-10. **No handler on this path writes to NOAH**, and a self-echo is recorded rather than projected. The certification build order puts demographics write before webhooks, so this is enforced by a test from the first commit, not assumed from the absence of a write client. BH-A2's gating and audit obligations continue to apply to that write feature; this condition is about the event path not becoming a second, untriggered caller of it.
+10. **No handler on this path writes to NOAH**, and a self-echo is recorded rather than projected. A NOAH write that can generate a webhook is not done until it inserts a `noah_es_write_echo` row — correlation id, connection, and patient resource id, with `expires_at` ten minutes out — **before** the HIMSA call. This increment creates, reads, and deletes expired rows. It does not insert them, because the write client is not in this increment. The insert-before-call rule is the obligation of that later write. Match on `correlation_id` suppresses the event (`ignored` / `self_echo`) with no capture, patient, or measure. When the event has no correlation id, an unexpired row for the same connection and patient resource id is the fallback. An expired row, or a row for a different patient, still fetches. BH-A2's gating and audit obligations continue to apply to the write feature. This condition is about the event path not becoming a second, untriggered caller of it, and about the write recording the echo before HIMSA can notify us.
 
 Each of these is a test, and the four that a happy-path suite would otherwise miss are worth naming (**R10.5**): a bad signature inserts no row; the same `notification_event_id` twice inserts once and returns 200 both times; a failed insert returns non-2xx rather than 200; and `SIGTERM` mid-pass leaves claimed rows `pending` with `attempt + 1` rather than `running`.
 
@@ -304,11 +306,11 @@ Each of these is a test, and the four that a happy-path suite would otherwise mi
 - **A practice whose events all fail still accumulates rows.** The attempt cap stops the retry loop, and condition 5 is what makes that visible instead of silent.
 - **Quiver's own demographics writes will inflate event volume.** Every write produces at least one inbound notification that the receiver must verify, record, and then discard as an echo. The work is small per event but it counts against the per-connection rate ceiling and the burst-collapse threshold, so a bulk demographics sync could collapse that practice's drain into a harvest purely from its own traffic. Worth knowing before tuning either number against observed load.
 - **Echo suppression depends on HIMSA returning our `CorrelationId`.** If it does not, the fallback is a recent-writes record, which is a heuristic with a window: an event arriving late looks like a real change and is projected. That is the safe direction to fail — a redundant fetch rather than a missed one — but it is a heuristic, and the ADR is not claiming otherwise.
-- **`cdr_org_ingest_lease` gains a fifth class.** Every future reader of that table now has one more value to reason about, and anyone adding a cap has to decide which counter it belongs to. That is the honest cost of not overloading `background`, and the alternative — a platform-wide drain serialized behind `workQueue.maxConcurrentHeavy` — was worse.
+- **`cdr_org_ingest_lease` gains an `event` class and a `collapse` class.** Neither counts toward the Suno scheduled caps, and neither is `background` (that cap is `workQueue.maxConcurrentHeavy`, default 1). `event` is capped by `noahEs.maxConcurrentEventDrains` (default 2) and lives two minutes, renewed every 30 seconds. Takeover of an expired `event` lease uses that two-minute heartbeat, not the six-hour ingest window. `collapse` is capped at `noahEs.maxConcurrentCollapses` (default 1) and keeps the six-hour harvest lease. It is not the attended class: attended is deliberately uncapped. Pending rows become `collapsed` only after that harvest finishes `succeeded` or `partial`.
 
 ## Alternatives considered
 
-**SQS plus a worker service** — literally what HIMSA's integration guidance suggests. Declined on **R0.1** / **R0.2** / **R0.3**: a new deployable, a DLQ to own, and an IAM and VPC surface, for volume the product does not yet have — and the durable Aurora row has to exist anyway for `X-Message-ID` dedupe, so the queue would be a second copy of the thing we already need. This becomes the right answer when in-process drain cannot keep up; see the revisit triggers.
+**SQS plus a worker service** — literally what HIMSA's integration guidance suggests. Declined on **R0.1** / **R0.2** / **R0.3**: a new deployable, a DLQ to own, and an IAM and VPC surface, for volume the product does not yet have — and the durable Aurora row has to exist anyway for notification-event-id dedupe, so the queue would be a second copy of the thing we already need. This becomes the right answer when in-process drain cannot keep up; see the revisit triggers.
 
 **Drain only on the ADR-0011 queue.** Rejected. Thirty minutes fails FEAT-50 §8 outright, and ADR-0013 already recorded that this queue is the wrong latency and holds the org ingest lease.
 
@@ -328,9 +330,27 @@ Each of these is a test, and the four that a happy-path suite would otherwise mi
 - **Event-driven fetch shows up in API p95** — this is ADR-0001's "ingest causes request-latency contention" trigger, now reachable without an operator clicking anything.
 - **HIMSA confirms retry semantics** (still open in FEAT-50 §9) that make a dead-letter queue cheaper to own than the attempt cap plus the backlog alarm.
 - **A second public webhook source arrives.** One receiver is a route; two is a pattern, and the signature, idempotency, and drain plumbing should be generalized rather than copied.
-- **Clinical action Saves come into scope.** Demographics write is already sequenced ahead of this receiver and is handled by condition 10, so it is not a trigger. Audiogram and REM Saves are a different matter: an event-triggered action that could write clinical data is a blast radius this decision did not evaluate, and ADR-0015 should be reopened before that ships rather than after.
+- **Clinical action Saves come into scope.** Demographics write ships after this receiver and is handled by condition 10, so it is not a trigger. Audiogram and REM Saves are a different matter: an event-triggered action that could write clinical data is a blast radius this decision did not evaluate, and ADR-0015 should be reopened before that ships rather than after.
 - **Echo suppression starts producing false positives.** A real change recorded as `self_echo` is a silently missed update, which is the one failure class this design is built to avoid. One occurrence is worth reopening the correlation strategy.
 - **HIMSA certification asks for RTM specifically** rather than for events in general. The addendum's build step reads "Webhooks / RTM," and this ADR chose webhooks; if the worksheet or the audit requires a persistent connection, the alternative below has to be re-argued against a three-task service.
+
+## As built
+
+The sketch above is not a second contract. Where the implementation diverges, this section wins.
+
+- **Unknown slug, missing secret, and a bad signature are the same `401` with an empty body.** A `404` would tell a caller which connection slugs exist. Response timing is not equalized; that difference is visible to a timing probe and is recorded here so review does not treat it as an oversight.
+- **Idempotency is `(connection_id, notification_event_id)`**, one insert for the whole array, `INSERT ... ON DUPLICATE KEY UPDATE id = id`. `X-Message-ID` is not the key. A non-JSON content type is rejected with 415 after the IP limit and before the slug lookup; that response writes nothing and does not confirm the slug. A challenge GET for an unknown slug is the same empty 401.
+- **`noah_es_write_echo`** is the echo table in condition 10. The catch-up tick hard-deletes expired rows. That delete is a named exception in the identity soft-delete summary. This increment does not insert.
+- **Retention.** For `ehr_system` NOAH ES only, after the new capture and its projection commit, prior rows for the same org, system, kind, and record id have `raw_payload` set null and `superseded_at` set. Hash, first and last seen, seen count, and run ids stay. The current row is `superseded_at IS NULL`. Suno and Knowledge Base captures are not superseded. There is no grace window and no copy to S3. A string over 256 KB is still nulled before the hash; the capture stores the omitted key paths (names only) whenever anything was dropped. A null omitted-path column means nothing was dropped.
+- **Capture and projection commit in one transaction.** `capture_only` (unrecognized or denied) is a finished projection. If projection throws, the capture rolls back and the event stays `pending`.
+- **One derived chart URL is allowed.** When an action's patient is not on file, the drain builds `/{tenantId}/api/Patients/{patientId}` on the same origin. The patient id comes from the allowlisted action href, and the result goes through the same href allowlist before the GET. No other URL is constructed. This is the exception to condition 9.
+- **`noah_es_event` is not retained.** Rows stay until an operator or a later increment deletes them. Status scans use `KEY (status, available_at)`. Unbounded growth is an accepted cost tradeoff (R0) at the volume this increment expects. Revisit when the table is large enough that those scans matter.
+- **The event drain does not call harvest's `persistAction`.** Patient matching uses harvest's comparison (`resolveForEs`) on a targeted lookup: the GUID, including deactivated patients, then active patients with no GUID and the same birth date, or the same family name when the chart has no birth date. It does not load every patient in the org, and it does not move a Knowledge Base measure. The event path writes measures through the shared measure upsert. NOAH ES is the highest source rank, so that upsert inserts, replaces, or skips an unchanged row; it never fills from a lower-ranked source. Removing lower-rank fill into NOAH ES rows is the ADR-0016 cutover, not this increment.
+- **Event type names and the subscription calls are checked against the QA swagger** (2026-10-04). The collection is `/{tenantId}/api/EventSubscriptions`. The subscribed types are values of HIMSA's `EventSubscriptionType` enum: `PatientCreated`, `PatientUpdated`, `ActionCreated`, `ActionUpdated`, and `AppPermissionsUpdated`. The chart-change event is `PatientUpdated`; there is no `PatientDataChanged`. Delete and merge events (`PatientDeleted`, `PatientMerged`, `ActionDeleted`) exist and are not subscribed. The body is `CreateEventSubscriptionRequest`, which rejects unknown properties: `name` (Quiver uses `quiver-{connection slug}`), the endpoint and secret, `webhookVersion` `V2`, `maxEventsPerWebhookRequest` 10, and `eventSubscriptions` items of `{ type, eventApi: true, rtmApi: false }`. POST requires `X-Idempotent-ID`. PUT requires `If-Match` with the ETag from a GET and the `eventSubscriptionId` in the body. The response id field is `eventSubscriptionId`. A 409 on POST (duplicate types) adopts the subscription with the same name through `ByName`, then updates it. HIMSA makes a test call to the endpoint during create and update, so the receiver must be reachable before registration succeeds. The swagger does not describe the delivered event body, the signature header, or the challenge; those still come from the public webhook docs and are confirmed only by a live QA delivery.
+- **`ehr_session_id`** is projected onto the measure from the session the action was fetched under. Bullseye and Arrow Speech Index read that column. They do not read `raw_payload` to group real-ear curves.
+- **Subscription liveness** is `last_event_received_at` plus a periodic HIMSA read when `subscription_checked_at` is older than `noahEs.subscriptionCheckIntervalMinutes` (default 360). A connected practice whose subscription is missing or not registered is alarmed when the target registers webhooks. On a target with event subscriptions off, not registered is expected and is not an alarm; a backlog that is too old still is. A registered quiet practice is not. Zero pending events is not health.
+- **Disconnect** deletes the HIMSA subscription and stops ingest. It does not delete captures, projections, or `noah_es_event` rows.
+- **Deploy gate.** QA registration is allowed: that host holds no PHI, and the `qa` target opts in with `eventSubscriptions`. US registration stays off until HIMSA confirms in writing both the US host and that a non-2xx is redelivered (condition 1). The `us` target has `eventSubscriptions` false, so Refresh grant and the catch-up register step make no HIMSA call and leave the state `not_registered`. Building the receiver does not wait on that letter.
 
 ## Related
 

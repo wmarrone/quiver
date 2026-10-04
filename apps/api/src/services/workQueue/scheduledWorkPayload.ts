@@ -47,18 +47,21 @@ export function parseVisitDatePayload(raw: unknown): VisitDateRecomputePayload {
   if (parsed.data.scope === 'org') return { scope: 'org' }
   return {
     scope: 'locations',
-    locationSlugs: [
-      ...new Set(parsed.data.locationSlugs.filter((slug) => slug.length > 0)),
-    ],
+    locationSlugs: [...new Set(parsed.data.locationSlugs.filter((slug) => slug.length > 0))],
   }
 }
 
-/** Both first kinds are heavy. An unknown kind is not a light job. */
+/** VCP kinds are heavy. NOAH event catch-up is light and does not take a background lease. */
 export function scheduledWorkWeight(kind: string): 'light' | 'heavy' | null {
   if (!isScheduledWorkKind(kind)) return null
+  if (kind === 'noah_es.drain_events') return 'light'
   return 'heavy'
 }
 
 export function isScheduledWorkKind(value: string): value is ScheduledWorkKind {
-  return value === 'vcp.precompute' || value === 'vcp.recompute_visit_dates'
+  return (
+    value === 'vcp.precompute' ||
+    value === 'vcp.recompute_visit_dates' ||
+    value === 'noah_es.drain_events'
+  )
 }

@@ -123,6 +123,8 @@ On the Suno path, a private-blob merge adds bone-conduction ears, masking levels
 
 **Multi-block sessions:** NOAH often ships separate `<Targets>` blocks at 50 and 65 dB and several aided runs (for example 65 and 80 dB). Quiver keeps every curve for charting. Bullseye and `targetGains` use the block and curve closest to 65 dB unless configured otherwise.
 
+A real-ear measure stores the NOAH session id on `ehr_session_id`, next to the action id. Bullseye and Arrow Speech Index group the curves from one visit by that column. They do not open the raw capture to find the session. When the column is empty, every real-ear curve in the visit is still grouped together.
+
 **Ear side:** HIMSA `RealEarData.EarSide` when present; otherwise the NOAH data type (3 = left, 4 = right).
 
 **Stimulus-level mismatch (v1 limitation):** unaided and occluded runs may use a different `SignalLevel` than aided (for example 70 dB pink noise versus 65 dB speech-shaped). `targetSpl = REUR + REIG` does not normalize across unlike stimulus levels.

@@ -58,6 +58,11 @@ const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }
     description:
       'Heavy jobs on the background work queue. This cap does not change scheduled harvest concurrency.',
   },
+  noahEs: {
+    title: 'NOAH ES events',
+    description:
+      'Change-notice drain, catch-up batch, and subscription check. Zero waiting notices is not a health signal.',
+  },
 }
 
 function settingGroups(): Array<{
@@ -97,6 +102,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
     workQueue: {
       maxConcurrentHeavy: data.workQueue.maxConcurrentHeavy,
     },
+    noahEs: { ...data.noahEs },
   }
 }
 
@@ -145,6 +151,28 @@ export default function AdminPlatformSettingsRoute() {
       },
       workQueue: {
         maxConcurrentHeavy: Number(platformSettingCatalogDefault('workQueue.maxConcurrentHeavy')),
+      },
+      noahEs: {
+        maxConcurrentEventDrains: Number(
+          platformSettingCatalogDefault('noahEs.maxConcurrentEventDrains'),
+        ),
+        eventCatchUpOrgBatch: Number(platformSettingCatalogDefault('noahEs.eventCatchUpOrgBatch')),
+        maxConcurrentCollapses: Number(
+          platformSettingCatalogDefault('noahEs.maxConcurrentCollapses'),
+        ),
+        eventBurstCollapseThreshold: Number(
+          platformSettingCatalogDefault('noahEs.eventBurstCollapseThreshold'),
+        ),
+        eventDrainClaimBatch: Number(platformSettingCatalogDefault('noahEs.eventDrainClaimBatch')),
+        webhookMaxPerConnectionHour: Number(
+          platformSettingCatalogDefault('noahEs.webhookMaxPerConnectionHour'),
+        ),
+        eventBacklogAlarmSeconds: Number(
+          platformSettingCatalogDefault('noahEs.eventBacklogAlarmSeconds'),
+        ),
+        subscriptionCheckIntervalMinutes: Number(
+          platformSettingCatalogDefault('noahEs.subscriptionCheckIntervalMinutes'),
+        ),
       },
     },
   })

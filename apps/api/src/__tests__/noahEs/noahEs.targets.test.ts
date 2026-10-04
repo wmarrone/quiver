@@ -11,6 +11,7 @@ describe('resolveNoahEsTarget', () => {
       expect(bundle.apiBaseUrl).toBe('')
       expect(bundle.apiHosts).toEqual([])
       expect(bundle.portalHosts).toEqual([])
+      expect(bundle.eventSubscriptions).toBe(false)
     }
   })
 
@@ -23,6 +24,7 @@ describe('resolveNoahEsTarget', () => {
     expect(bundle.apiHosts).toEqual(['api.qa.eu.noah-es.com'])
     expect(bundle.portalHosts).toEqual(['portal.qa.eu.noah-es.com'])
     expect(bundle.portalHosts).not.toContain('portal.eu.noah-es.com')
+    expect(bundle.eventSubscriptions).toBe(true)
   })
 
   it('returns the US hosts', () => {
@@ -33,5 +35,6 @@ describe('resolveNoahEsTarget', () => {
     expect(bundle.apiBaseUrl).toBe('https://api.us.noah-es.com')
     expect(bundle.apiHosts).toEqual(['api.us.noah-es.com'])
     expect(bundle.portalHosts).toEqual(['portal.us.noah-es.com'])
+    expect(bundle.eventSubscriptions).toBe(false)
   })
 })

@@ -9,13 +9,14 @@
  */
 import 'dotenv/config'
 import 'reflect-metadata'
+import { KMSClient } from '@aws-sdk/client-kms'
+import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { AppDataSource } from '../../db/data-source'
-import { getEnvName } from '../../config/env'
+import { getAppFieldsKmsKeyArn, getAwsRegion, getEnvName } from '../../config/env'
+import { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
 import { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
-import {
-  runWorkQueueTick,
-  shutdownWorkQueue,
-} from '../../services/workQueue/runWorkQueueTick'
+import { SecretsLoader } from '../../services/secrets/SecretsLoader'
+import { runWorkQueueTick, shutdownWorkQueue } from '../../services/workQueue/runWorkQueueTick'
 
 let holderId: string | null = null
 let shuttingDown = false
@@ -47,11 +48,20 @@ async function main(): Promise<void> {
   await AppDataSource.initialize()
   const dbName = String(AppDataSource.options.database ?? '')
   holderId = `work-queue-${process.pid}-${Date.now()}`
+  const region = getAwsRegion()
+  const secrets = new SecretsLoader(new SecretsManagerClient({ region }))
+  const encryptedFields = new EncryptedFieldService({
+    kms: new KMSClient({ region }),
+    keyArn: getAppFieldsKmsKeyArn(),
+    env: getEnvName(),
+  })
   console.log(`[work-queue] env=${getEnvName()} db=${dbName} holder=${holderId}`)
 
   await runWorkQueueTick({
     dataSource: AppDataSource,
     platformSettings: new PlatformSettingsService(AppDataSource),
+    secrets,
+    encryptedFields,
     holderId,
   })
 

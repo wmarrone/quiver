@@ -71,6 +71,40 @@ export class NoahEsConnection {
   @Column({ type: 'json', nullable: true, name: 'read_probe_json' })
   readProbeJson!: NoahEsReadProbe | null
 
+  /**
+   * `v1:` ciphertext of the HIMSA event notification secret.
+   * Purpose `noah_es_connection.event_notification_secret`. Never on a DTO.
+   */
+  @Column({ type: 'text', nullable: true, name: 'event_notification_secret_ciphertext' })
+  eventNotificationSecretCiphertext!: string | null
+
+  @Column({ type: 'varchar', length: 128, nullable: true, name: 'event_subscription_id' })
+  eventSubscriptionId!: string | null
+
+  @Column({
+    type: 'varchar',
+    length: 2048,
+    nullable: true,
+    name: 'event_subscription_endpoint_url',
+  })
+  eventSubscriptionEndpointUrl!: string | null
+
+  @Column({ type: 'varchar', length: 32, nullable: true, name: 'event_subscription_state' })
+  eventSubscriptionState!: 'active' | 'not_registered' | 'failed' | 'missing' | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'subscription_checked_at' })
+  subscriptionCheckedAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'last_event_received_at' })
+  lastEventReceivedAt!: Date | null
+
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'subscription_last_error' })
+  subscriptionLastError!: string | null
+
+  /** SHA-256 of the subscribed event type list. A change causes another registration. */
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'event_subscription_events_hash' })
+  eventSubscriptionEventsHash!: string | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

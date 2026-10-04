@@ -28,6 +28,12 @@ const baseConnection: NoahEsConnectionResponse = {
   readProbe: null,
   grantUpdatePending: false,
   latestHarvest: null,
+  eventIngest: {
+    subscriptionState: 'not_registered',
+    lastEventReceivedAt: null,
+    pendingCount: 0,
+    oldestPendingAgeSeconds: null,
+  },
 }
 
 describe('NOAH ES web', () => {
@@ -123,6 +129,70 @@ describe('NOAH ES web', () => {
     )
     expect(screen.getByText('HIMSA rejected the app credentials.')).toBeInTheDocument()
     expect(screen.queryByText(/one HIMSA registration versus two/)).not.toBeInTheDocument()
+  })
+
+  it('reads a missing registration as unhealthy and a quiet active one as quiet', () => {
+    const panel = (ingest: NoahEsConnectionResponse['eventIngest']) => (
+      <NoahEsConnectionPanel
+        loading={false}
+        error={false}
+        connection={{
+          ...baseConnection,
+          operatorStatus: 'connected_full',
+          source: 'quiver_operator',
+          eventIngest: ingest,
+        }}
+        startError={null}
+        refreshError={null}
+        updateError={null}
+        starting={false}
+        refreshing={false}
+        updating={false}
+        onStart={() => {}}
+        onRefresh={() => {}}
+        onUpdate={() => {}}
+      />
+    )
+    const { rerender } = render(
+      panel({
+        subscriptionState: 'missing',
+        lastEventReceivedAt: null,
+        pendingCount: 0,
+        oldestPendingAgeSeconds: null,
+      }),
+    )
+    const box = screen.getByTestId('noah-es-event-ingest')
+    expect(box).toHaveTextContent('Registration is missing')
+    expect(box).toHaveTextContent('Zero waiting is not a sign that notices are healthy')
+    expect(box.textContent?.toLowerCase()).not.toContain('real time')
+
+    rerender(
+      panel({
+        subscriptionState: 'active',
+        lastEventReceivedAt: '2026-10-01T15:04:00.000Z',
+        pendingCount: 0,
+        oldestPendingAgeSeconds: null,
+      }),
+    )
+    const quiet = screen.getByTestId('noah-es-event-ingest')
+    expect(quiet).toHaveTextContent('Registration is active')
+    expect(quiet).toHaveTextContent('No notices are waiting')
+    expect(quiet).toHaveTextContent('arrived')
+    expect(quiet.textContent).not.toContain('2026-10-01T15:04:00.000Z')
+    expect(quiet.textContent?.toLowerCase()).not.toContain('failed')
+    expect(quiet.textContent?.toLowerCase()).not.toContain('real time')
+
+    rerender(
+      panel({
+        subscriptionState: 'not_registered',
+        lastEventReceivedAt: null,
+        pendingCount: 0,
+        oldestPendingAgeSeconds: null,
+      }),
+    )
+    expect(screen.getByTestId('noah-es-event-ingest')).toHaveTextContent(
+      'Refresh grant registers it',
+    )
   })
 
   it('shows the bound tenant and portal link, and a partial grant as a warning', async () => {

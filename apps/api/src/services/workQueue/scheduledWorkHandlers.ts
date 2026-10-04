@@ -1,4 +1,6 @@
 import type { DataSource } from 'typeorm'
+import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
+import type { SecretsLoader } from '../secrets/SecretsLoader'
 import { In } from 'typeorm'
 import type { VisitDateRecomputePayload } from '@quiver/types'
 import { Location } from '../../entities/Location'
@@ -43,12 +45,19 @@ export function workOutcomeFailed(outcome: string): boolean {
   return outcome === 'handler_failed' || outcome === 'unknown_kind'
 }
 
+export type ScheduledWorkContext = {
+  holderId: string
+  secrets: SecretsLoader
+  encryptedFields: EncryptedFieldService
+}
+
 export async function runScheduledWorkHandler(
   dataSource: DataSource,
   item: ClaimedWorkItem,
   throwIfLostLease?: () => void,
+  context?: ScheduledWorkContext,
 ): Promise<WorkHandlerResult> {
-  const result = await dispatchScheduledWork(dataSource, item, throwIfLostLease)
+  const result = await dispatchScheduledWork(dataSource, item, throwIfLostLease, context)
   try {
     await auditHandlerRun(dataSource, item, result.outcome, result.counts)
   } catch (err) {
@@ -61,6 +70,7 @@ async function dispatchScheduledWork(
   dataSource: DataSource,
   item: ClaimedWorkItem,
   throwIfLostLease?: () => void,
+  context?: ScheduledWorkContext,
 ): Promise<WorkHandlerResult> {
   if (!isScheduledWorkKind(item.kind)) {
     return { outcome: 'unknown_kind', counts: {} }
@@ -70,7 +80,26 @@ async function dispatchScheduledWork(
       return runVisitDateRecompute(dataSource, item, throwIfLostLease)
     case 'vcp.precompute':
       return runVcpPrecompute(dataSource, item, throwIfLostLease)
+    case 'noah_es.drain_events':
+      return runNoahEsEventCatchUp(dataSource, item, context)
   }
+}
+
+async function runNoahEsEventCatchUp(
+  dataSource: DataSource,
+  item: ClaimedWorkItem,
+  context: ScheduledWorkContext | undefined,
+): Promise<WorkHandlerResult> {
+  if (context == null) return { outcome: 'not_configured', counts: {} }
+  const { runNoahEsCatchUpForOrg } = await import('../noahEs/noahEsEventCatchUp.js')
+  const result = await runNoahEsCatchUpForOrg({
+    dataSource,
+    orgId: item.orgId,
+    holder: context.holderId,
+    secrets: context.secrets,
+    encryptedFields: context.encryptedFields,
+  })
+  return { outcome: result.outcome, counts: result.counts }
 }
 
 async function runVcpPrecompute(

@@ -1,40 +1,40 @@
 ---
 name: NOAH ES webhooks
-overview: "Increment-003 is the public NOAH ES webhook receiver and fetch-on-event drain in ADR-0015. The event path stores a complete current capture and its projection without extending Suno or KB coupling. ADR-0016's source cutover stays a later increment. SQS stays declined."
+overview: Built in the working tree. Increment-003 is the public NOAH ES webhook receiver and fetch-on-event drain in ADR-0015. The event path stores a complete current capture and its projection without extending Suno or KB coupling. ADR-0016's source cutover stays a later increment. SQS stays declined.
 todos:
   - id: spec
     content: Update ADR-0015 condition 10 with the write-side echo obligation, fold the 401, collapse class, and echo table into the ADR, then write FEAT-50 Increment-003. Manifest pages do not link to the ADR.
-    status: pending
+    status: completed
   - id: subscription
     content: Encrypted event secret, connection columns, and HIMSA subscription POST on connected Refresh grant
-    status: pending
+    status: completed
   - id: receiver
     content: "Public /webhooks/noah-es/:connectionSlug receiver: raw body, challenge, HMAC, rate limit, dedupe insert, 200 only after commit"
-    status: pending
+    status: completed
   - id: drain
-    content: "In-process drainer that does not call persistAction. Event lease, echo suppression, read-only HIMSA client, collapse class with cap 1, SIGTERM. Patient matching uses harvest's rules through a targeted lookup. No KB measure move or new rank merge."
-    status: pending
+    content: In-process drainer that does not call persistAction. Event lease, echo suppression, read-only HIMSA client, collapse class with cap 1, SIGTERM. Patient matching uses harvest's rules through a targeted lookup. No KB measure move or new rank merge.
+    status: completed
   - id: catchup
     content: Light noah_es.drain_events kind. Catch-up walks orgs sequentially (batch of 8), separate from the event-lease concurrency cap, and passes the work-queue holder into runPass.
-    status: pending
+    status: completed
   - id: session-column
     content: Project ehr_session_id during ES projection and from the Suno slim capture, backfill once, and stop Bullseye and ASI from reading raw_payload. Capture and projection commit in one transaction.
-    status: pending
+    status: completed
   - id: current-raw
     content: For NOAH ES only, null prior raw_payload after the new version is projected. superseded_at marks the current row. Suno and KB captures stay as they are.
-    status: pending
+    status: completed
   - id: operator
     content: Backlog, subscription state, and last_event_received_at on the practice page. Zero backlog is not health. Alarm when connected but not registered.
-    status: pending
+    status: completed
   - id: tests
     content: Synthetic fixtures only. ADR-0015 tests, plus dropped-string-recorded-on-capture, Bullseye-does-not-read-raw, and capture-without-projection. Session column, one current raw payload, and subscription liveness stay.
-    status: pending
+    status: completed
 isProject: false
 ---
 
 # Increment-003 — NOAH ES webhooks and incremental sync
 
-Architecture for the receiver is [ADR-0015](docs/adr/0015-noah-es-webhook-event-receiver.md) (Mark, 2026-10-01). What Quiver keeps from a NOAH action is [ADR-0016](docs/adr/0016-noah-es-primary-clinical-source.md) (Proposed, 2026-10-02) and [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md). This plan builds the event path. It does not build the source cutover. It does not reopen SQS, the 30-minute queue as the fast path, or a new worker service.
+Architecture for the receiver is [ADR-0015](docs/adr/0015-noah-es-webhook-event-receiver.md) (Mark, 2026-10-01). What Quiver keeps from a NOAH action is [ADR-0016](docs/adr/0016-noah-es-primary-clinical-source.md) (Proposed, 2026-10-02) and [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md). This increment is built in the working tree. It does not include the source cutover. It does not reopen SQS, the 30-minute queue as the fast path, or a new worker service.
 
 Two gates:
 

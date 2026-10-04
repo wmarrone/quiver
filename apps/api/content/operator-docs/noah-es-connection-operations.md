@@ -2,7 +2,7 @@
 
 A platform operator connects one practice to NOAH ES from the practice org page, next to EHR connection. The operator confirms the tenant ID with the practice, enters it, and then either approves the request in the Noah portal or forwards the portal link to the practice's Noah admin. Quiver does not email a link. The page is not a Feature Access switch, and it does not appear for a network.
 
-This page is the operator runbook. Webhooks and Care signup are later increments. Harvest is on this page once the practice is connected.
+This page is the operator runbook. Care signup is a later increment. Harvest and event delivery are on this page once the practice is connected.
 
 ## Who starts the connection
 
@@ -10,7 +10,7 @@ A platform operator opens the practice org page and chooses **NOAH ES**. The pra
 
 ## What the operator does next
 
-Quiver asks NOAH ES for every patient field except Unknown, every action data type in the catalog, Advanced user-account access, and non-exclusive patient management. The call uses the platform app credentials for the selected target. QA uses `https://api.qa.eu.noah-es.com`. US production uses `https://api.us.noah-es.com`. An empty target does not call HIMSA. When HIMSA accepts, the page shows the tenant ID and a link to the Noah portal page HIMSA returned, and only when that host is on the allowlist for the selected target. The link opens in a new tab. Either the operator signs in to Noah with a login the practice provided and approves, or the operator sends that same link to the practice's Noah admin to approve. Refresh grant stays on the Quiver page. Quiver does not collect the Noah password. QA holds no real patient data. After approval, Refresh grant reads what was actually granted. There is no callback into Quiver.
+Quiver asks NOAH ES for every patient field except Unknown, every action data type in the catalog, Advanced user-account access, and non-exclusive patient management. The call uses the platform app credentials for the selected target. QA uses `https://api.qa.eu.noah-es.com`. US production uses `https://api.us.noah-es.com`. An empty target does not call HIMSA. When HIMSA accepts, the page shows the tenant ID and a link to the Noah portal page HIMSA returned, and only when that host is on the allowlist for the selected target. The link opens in a new tab. Either the operator signs in to Noah with a login the practice provided and approves, or the operator sends that same link to the practice's Noah admin to approve. Refresh grant stays on the Quiver page. Quiver does not collect the Noah password. QA holds no real patient data. After approval, Refresh grant reads what was actually granted. Approval itself has no callback into Quiver. Once the practice is connected, that same refresh registers Quiver to receive change notices. A later notice is not how approval is detected.
 
 If the call does not finish, the page keeps the tenant ID and asks the operator to submit that same ID again. If HIMSA returns a portal address that is not on the allowlist, or does not recognize the tenant ID, the practice stays not started and the operator can enter a different ID.
 
@@ -46,3 +46,13 @@ Harvest and a Suno sync for the same practice do not run at the same time. A lon
 If a session or action has no id, the page says later action reads were skipped. The run can still succeed. A denied data type is skipped and counted. The raw chart and each action are kept. Recognized audiogram, real-ear, tympanometry, and speech actions become measures. Other action types stay as captures. SSN stays in the stored chart with the rest of the chart. It is not copied onto the patient row.
 
 If the page says "The HIMSA client secret for this NOAH ES target is missing or is for a different target," Quiver did not contact HIMSA. The practice stays not started, and the tenant ID is not held. A platform admin creates or corrects the HIMSA client secret for this environment (see [Secrets and encryption](secrets-and-encryption.md)). The operator then submits the tenant ID again.
+
+## Change notices
+
+Once the practice is connected, Refresh grant also registers Quiver to receive change notices from NOAH. A failed registration does not undo the grant. The page shows whether that registration is active, not registered, failed, or missing. Missing means Quiver is connected and HIMSA no longer has the registration, or the registration points somewhere else. Not registered means Quiver never completed it. Refresh grant registers it. That state is also expected on a laptop whose API address is not public HTTPS. On the US target, Quiver does not register yet. HIMSA has not confirmed the US host or redelivery, so not registered is expected there. A practice that was connected before change notices shipped stays not registered until the next Refresh grant or the catch-up tick registers it.
+
+The page also shows when a notice was last received, how many notices are waiting, and how old the oldest one is. Zero waiting is not a sign that notices are healthy. A connected practice that is not registered, or whose registration is missing, is an alarm when this environment registers webhooks. On the US target that state is expected and is not an alarm. A backlog that is too old is still an alarm. A registered practice that is simply quiet is not.
+
+A change usually appears in seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up. It is not real time. A burst of notices becomes one harvest for that practice. The page does not list the notices and does not show a patient name or id.
+
+Leaving connected (pending, denied, or revoked) asks NOAH to drop the registration and stops new ingest. It does not delete stored charts, measures, or the notice rows. Removing that data is a separate request.

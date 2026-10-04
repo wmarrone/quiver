@@ -36,8 +36,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     group: 'suno',
     field: 'apiBaseUrl',
     label: 'Suno API base URL',
-    helpText:
-      'Partner API origin with no trailing slash. Used by CDR harvest and Test connection.',
+    helpText: 'Partner API origin with no trailing slash. Used by CDR harvest and Test connection.',
     valueKind: 'string',
     defaultValue: 'https://prod.suno.tech',
     envVar: 'SUNO_API_BASE_URL',
@@ -138,6 +137,90 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 1,
     envVar: 'WORK_QUEUE_MAX_CONCURRENT_HEAVY',
   },
+  {
+    key: 'noahEs.maxConcurrentEventDrains',
+    group: 'noahEs',
+    field: 'maxConcurrentEventDrains',
+    label: 'NOAH event drain concurrency',
+    helpText: 'How many practices can fetch NOAH change notices at once. Not a Suno harvest cap.',
+    valueKind: 'number',
+    defaultValue: 2,
+    envVar: 'NOAH_ES_MAX_CONCURRENT_EVENT_DRAINS',
+  },
+  {
+    key: 'noahEs.eventCatchUpOrgBatch',
+    group: 'noahEs',
+    field: 'eventCatchUpOrgBatch',
+    label: 'NOAH event catch-up batch',
+    helpText:
+      'How many practices the 30-minute catch-up walks, one after another. Separate from drain concurrency.',
+    valueKind: 'number',
+    defaultValue: 8,
+    envVar: 'NOAH_ES_EVENT_CATCH_UP_ORG_BATCH',
+  },
+  {
+    key: 'noahEs.maxConcurrentCollapses',
+    group: 'noahEs',
+    field: 'maxConcurrentCollapses',
+    label: 'NOAH event collapse concurrency',
+    helpText: 'How many practices can turn a burst of notices into one harvest at once.',
+    valueKind: 'number',
+    defaultValue: 1,
+    envVar: 'NOAH_ES_MAX_CONCURRENT_COLLAPSES',
+  },
+  {
+    key: 'noahEs.eventBurstCollapseThreshold',
+    group: 'noahEs',
+    field: 'eventBurstCollapseThreshold',
+    label: 'NOAH event burst threshold',
+    helpText: 'Pending notices above this become one harvest instead of one fetch each.',
+    valueKind: 'number',
+    defaultValue: 200,
+    envVar: 'NOAH_ES_EVENT_BURST_COLLAPSE_THRESHOLD',
+  },
+  {
+    key: 'noahEs.eventDrainClaimBatch',
+    group: 'noahEs',
+    field: 'eventDrainClaimBatch',
+    label: 'NOAH event claim batch',
+    helpText: 'Notices claimed together for one practice.',
+    valueKind: 'number',
+    defaultValue: 25,
+    envVar: 'NOAH_ES_EVENT_DRAIN_CLAIM_BATCH',
+  },
+  {
+    key: 'noahEs.webhookMaxPerConnectionHour',
+    group: 'noahEs',
+    field: 'webhookMaxPerConnectionHour',
+    label: 'NOAH webhook ceiling per practice',
+    helpText:
+      'Signed deliveries accepted per practice per hour. Extra deliveries are refused so NOAH retries them.',
+    valueKind: 'number',
+    defaultValue: 300,
+    envVar: 'NOAH_ES_WEBHOOK_MAX_PER_CONNECTION_HOUR',
+  },
+  {
+    key: 'noahEs.eventBacklogAlarmSeconds',
+    group: 'noahEs',
+    field: 'eventBacklogAlarmSeconds',
+    label: 'NOAH event backlog alarm (seconds)',
+    helpText:
+      'Alarm when the oldest waiting notice is older than this. A quiet registered practice is not an alarm.',
+    valueKind: 'number',
+    defaultValue: 3600,
+    envVar: 'NOAH_ES_EVENT_BACKLOG_ALARM_SECONDS',
+  },
+  {
+    key: 'noahEs.subscriptionCheckIntervalMinutes',
+    group: 'noahEs',
+    field: 'subscriptionCheckIntervalMinutes',
+    label: 'NOAH subscription check interval (minutes)',
+    helpText:
+      'How often a connected practice re-reads its NOAH registration. Zero waiting notices is not health.',
+    valueKind: 'number',
+    defaultValue: 360,
+    envVar: 'NOAH_ES_SUBSCRIPTION_CHECK_INTERVAL_MINUTES',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -151,6 +234,14 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.scheduledHarvestMaxConcurrentHeavy',
   'suno.fileFeedMissingTypeGraceHours',
   'workQueue.maxConcurrentHeavy',
+  'noahEs.maxConcurrentEventDrains',
+  'noahEs.eventCatchUpOrgBatch',
+  'noahEs.maxConcurrentCollapses',
+  'noahEs.eventBurstCollapseThreshold',
+  'noahEs.eventDrainClaimBatch',
+  'noahEs.webhookMaxPerConnectionHour',
+  'noahEs.eventBacklogAlarmSeconds',
+  'noahEs.subscriptionCheckIntervalMinutes',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]
@@ -163,8 +254,6 @@ export function isPlatformSettingKey(value: string): value is PlatformSettingKey
   return PLATFORM_SETTING_BY_KEY.has(value)
 }
 
-export function platformSettingCatalogDefault(
-  key: PlatformSettingKey,
-): string | number | boolean {
+export function platformSettingCatalogDefault(key: PlatformSettingKey): string | number | boolean {
   return PLATFORM_SETTING_BY_KEY.get(key)!.defaultValue
 }

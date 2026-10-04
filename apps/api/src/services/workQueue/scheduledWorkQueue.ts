@@ -324,8 +324,18 @@ function toOperatorItem(
   org: { slug: string; name: string } | undefined,
 ): OperatorBackgroundWorkItem {
   const availableAt = row.availableAt instanceof Date ? row.availableAt : new Date(row.availableAt)
-  const claimedAt = row.claimedAt == null ? null : row.claimedAt instanceof Date ? row.claimedAt : new Date(row.claimedAt)
-  const finishedAt = row.finishedAt == null ? null : row.finishedAt instanceof Date ? row.finishedAt : new Date(row.finishedAt)
+  const claimedAt =
+    row.claimedAt == null
+      ? null
+      : row.claimedAt instanceof Date
+        ? row.claimedAt
+        : new Date(row.claimedAt)
+  const finishedAt =
+    row.finishedAt == null
+      ? null
+      : row.finishedAt instanceof Date
+        ? row.finishedAt
+        : new Date(row.finishedAt)
   return {
     slug: row.slug,
     orgSlug: org?.slug ?? '',
@@ -335,8 +345,10 @@ function toOperatorItem(
     outcome: row.outcome,
     attempt: row.attempt,
     availableAt: availableAt.toISOString(),
-    claimedAt: claimedAt == null || Number.isNaN(claimedAt.getTime()) ? null : claimedAt.toISOString(),
-    finishedAt: finishedAt == null || Number.isNaN(finishedAt.getTime()) ? null : finishedAt.toISOString(),
+    claimedAt:
+      claimedAt == null || Number.isNaN(claimedAt.getTime()) ? null : claimedAt.toISOString(),
+    finishedAt:
+      finishedAt == null || Number.isNaN(finishedAt.getTime()) ? null : finishedAt.toISOString(),
     lastError: row.lastError,
     resultCounts: readResultCounts(row.resultCounts),
   }
@@ -389,13 +401,23 @@ export async function listDuePendingWork(
   dataSource: DataSource,
   now: Date,
   limit = 8,
+  filter?: { kind?: string; excludeKind?: string },
 ): Promise<ClaimedWorkItem[]> {
+  const params: unknown[] = [now]
+  let kindSql = ''
+  if (filter?.kind != null) {
+    kindSql = ' AND kind = ?'
+    params.push(filter.kind)
+  } else if (filter?.excludeKind != null) {
+    kindSql = ' AND kind <> ?'
+    params.push(filter.excludeKind)
+  }
   const rows = (await dataSource.query(
     `SELECT ${ROW_SELECT} FROM scheduled_work_item
-      WHERE status = 'pending' AND available_at <= ?
+      WHERE status = 'pending' AND available_at <= ?${kindSql}
       ORDER BY id ASC
       LIMIT ${Number(limit)}`,
-    [now],
+    params,
   )) as WorkRow[]
   return rows.map((row) => ({
     id: row.id,
@@ -454,7 +476,15 @@ export async function finishWorkItem(
       SET status = ?, outcome = ?, last_error = ?, finished_at = ?, result_counts = CAST(? AS JSON)
       WHERE id = ? AND holder = ? AND status = 'running'
     `,
-    [status, outcome, lastError, now, counts == null ? null : JSON.stringify(counts), item.id, holder],
+    [
+      status,
+      outcome,
+      lastError,
+      now,
+      counts == null ? null : JSON.stringify(counts),
+      item.id,
+      holder,
+    ],
   )
   return affectedRows(updated) === 1
 }
@@ -472,10 +502,7 @@ export async function interruptRunningForHolder(
   await interruptRows(dataSource, rows, outcome, now)
 }
 
-export async function reclaimStaleRunningWork(
-  dataSource: DataSource,
-  now: Date,
-): Promise<void> {
+export async function reclaimStaleRunningWork(dataSource: DataSource, now: Date): Promise<void> {
   const cutoff = new Date(now.getTime() - WORK_QUEUE_HEARTBEAT_STALE_MS)
   const rows = (await dataSource.query(
     `SELECT ${ROW_SELECT} FROM scheduled_work_item

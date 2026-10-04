@@ -16,6 +16,16 @@ export type PlatformSettingsPayload = {
   workQueue: {
     maxConcurrentHeavy: number
   }
+  noahEs: {
+    maxConcurrentEventDrains: number
+    eventCatchUpOrgBatch: number
+    maxConcurrentCollapses: number
+    eventBurstCollapseThreshold: number
+    eventDrainClaimBatch: number
+    webhookMaxPerConnectionHour: number
+    eventBacklogAlarmSeconds: number
+    subscriptionCheckIntervalMinutes: number
+  }
 }
 
 export type PlatformSettingSource = 'env' | 'database' | 'default'

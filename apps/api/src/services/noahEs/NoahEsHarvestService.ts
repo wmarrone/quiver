@@ -1,21 +1,22 @@
 import { CDR_IMPORT_MECHANISM_BY_KEY, requireNoahEsEhrSystem } from '@quiver/types'
 import type { DataSource, EntityManager } from 'typeorm'
-import { IsNull } from 'typeorm'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
-import { projectNoahEsStoredAction } from '../../cdr/adapters/noahEs/noahEsActionProject'
 import { NoahKbExportPatientResolver } from '../../cdr/adapters/suno/noahKbExportPatientResolve'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
+import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { CdrPatient } from '../../entities/CdrPatient'
-import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
-import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
-import { CdrVisit } from '../../entities/CdrVisit'
 import { Org } from '../../entities/Org'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
-import { upsertCdrSourceCapture } from '../cdr/CdrCaptureUpsert'
+import { supersedePriorNoahEsCaptures, upsertCdrSourceCapture } from '../cdr/CdrCaptureUpsert'
+import { writeNoahEsAction } from './noahEsActionWrite'
 import { createHarvestHeartbeat } from '../cdr/harvestHeartbeat'
-import { pickKbMeasureToMove } from '../cdr/noahEsKbMeasureMove'
-import { measureLookupEhrSystem, upsertMeasureRow } from '../cdr/noahClinicalUpsert'
-import { assertAcceptingNewIngest } from '../cdr/ingestRunRegistry'
+import {
+  assertAcceptingNewIngest,
+  IngestAcceptingClosedError,
+  isAcceptingNewIngest,
+  registerInFlightIngest,
+  unregisterInFlightIngest,
+} from '../cdr/ingestRunRegistry'
 import {
   launchAttendedIngestWork,
   LostOrgIngestLeaseError,
@@ -108,6 +109,75 @@ export class NoahEsHarvestService {
       },
     })
     return { runSlug: (run as CdrIngestionRun).slug }
+  }
+
+  /**
+   * Burst collapse. Caller holds the `collapse` lease. Pending events are marked
+   * collapsed only after this finishes succeeded or partial.
+   */
+  async runCollapse(
+    orgSlug: string,
+    orgId: number,
+    lease: AttendedIngestLease,
+  ): Promise<'succeeded' | 'partial' | 'failed'> {
+    const noahEs = requireNoahEsEhrSystem().code
+    const mechanism = CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code
+    const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
+    const created = runRepo.create({
+      orgId,
+      ehrSystem: noahEs,
+      importMechanism: mechanism,
+      sourceRef: 'noah-es-collapse',
+      actorUserId: null,
+      startedAt: new Date(),
+      status: 'running',
+      errorsSummary: harvestErrorsSummary(emptyNoahEsHarvestCounts()),
+    })
+    await runRepo.save(created)
+    registerInFlightIngest({
+      runId: created.id,
+      orgId,
+      sourceRef: 'noah-es-collapse',
+    })
+    try {
+      if (!isAcceptingNewIngest()) {
+        created.status = 'interrupted'
+        created.finishedAt = new Date()
+        await runRepo.save(created)
+        return 'failed'
+      }
+      await this.audit(created, null, CDR_AUDIT_ACTIONS.ingestionRun.start, 'running')
+      await this.execute(orgSlug, created, lease)
+      return created.status === 'partial' || created.status === 'succeeded'
+        ? created.status
+        : 'failed'
+    } finally {
+      unregisterInFlightIngest(created.id)
+    }
+  }
+
+  async eventBacklog(orgSlug: string): Promise<{
+    pendingCount: number
+    oldestPendingAgeSeconds: number | null
+  }> {
+    const org = await this.deps.dataSource.getRepository(Org).findOne({ where: { slug: orgSlug } })
+    if (org == null) return { pendingCount: 0, oldestPendingAgeSeconds: null }
+    const connection = await this.deps.dataSource.getRepository(NoahEsConnection).findOne({
+      where: { orgId: org.id },
+    })
+    if (connection == null) return { pendingCount: 0, oldestPendingAgeSeconds: null }
+    const rows = (await this.deps.dataSource.query(
+      `SELECT COUNT(*) AS n, MIN(created_at) AS oldest
+        FROM noah_es_event WHERE connection_id = ? AND status = 'pending'`,
+      [connection.id],
+    )) as Array<{ n: number | string; oldest: Date | string | null }>
+    const pendingCount = Number(rows[0]?.n ?? 0)
+    const oldest = rows[0]?.oldest == null ? null : new Date(rows[0].oldest)
+    return {
+      pendingCount,
+      oldestPendingAgeSeconds:
+        oldest == null ? null : Math.max(0, Math.floor((Date.now() - oldest.getTime()) / 1000)),
+    }
   }
 
   async latestSummary(orgSlug: string): Promise<NoahEsHarvestRunSummary | null> {
@@ -256,7 +326,7 @@ export class NoahEsHarvestService {
             counts,
             patients,
           }),
-        onAction: (patientId, actionId, body) =>
+        onAction: (patientId, actionId, body, sessionId) =>
           this.persistAction({
             org,
             run,
@@ -264,12 +334,20 @@ export class NoahEsHarvestService {
             actionId,
             body,
             counts,
+            sessionId,
           }),
       })
       await heartbeat.tick(true)
       await this.settle(run, counts, result.status)
     } catch (err) {
       if (err instanceof LostOrgIngestLeaseError) throw err
+      if (
+        err instanceof IngestAcceptingClosedError ||
+        (err instanceof Error && err.message === 'ingest_closed')
+      ) {
+        await this.settle(run, counts, 'interrupted')
+        return
+      }
       if (
         !(err instanceof NoahEsUpstreamError) &&
         !(err instanceof NoahEsClientCredentialsRejected)
@@ -313,7 +391,9 @@ export class NoahEsHarvestService {
           payloadHash: hashed.hex,
           hashVersion: hashed.hashVersion,
           rawPayload: capped.value,
+          omittedPaths: capped.omittedPaths,
           runId: input.run.id,
+          restoreCurrentPayload: true,
         })
         const resolved = input.resolver.resolveForEs(
           {
@@ -325,7 +405,16 @@ export class NoahEsHarvestService {
           },
           { matchPatientNo: MATCH_PATIENT_NO },
         )
-        if (resolved.status === 'skipped_ambiguous') return resolved
+        if (resolved.status === 'skipped_ambiguous') {
+          await supersedePriorNoahEsCaptures(manager, {
+            orgId: input.org.id,
+            ehrSystem: input.noahEs,
+            ehrRecordKind: 'patient',
+            ehrRecordId: guid,
+            keepCaptureId: captureId,
+          })
+          return resolved
+        }
         if (resolved.status === 'matched') {
           await this.fillMatchedPatient(
             manager,
@@ -335,6 +424,13 @@ export class NoahEsHarvestService {
             guid,
           )
           input.resolver.registerGuid(resolved.patient, guid)
+          await supersedePriorNoahEsCaptures(manager, {
+            orgId: input.org.id,
+            ehrSystem: input.noahEs,
+            ehrRecordKind: 'patient',
+            ehrRecordId: guid,
+            keepCaptureId: captureId,
+          })
           return resolved
         }
         const created = manager.getRepository(CdrPatient).create({
@@ -358,6 +454,13 @@ export class NoahEsHarvestService {
         })
         await manager.getRepository(CdrPatient).save(created)
         input.resolver.registerCreated(created)
+        await supersedePriorNoahEsCaptures(manager, {
+          orgId: input.org.id,
+          ehrSystem: input.noahEs,
+          ehrRecordKind: 'patient',
+          ehrRecordId: guid,
+          keepCaptureId: captureId,
+        })
         return resolved
       })
       if (outcome.status === 'skipped_ambiguous') return { kind: 'ambiguous' }
@@ -421,96 +524,19 @@ export class NoahEsHarvestService {
     actionId: string
     body: unknown
     counts: NoahEsHarvestCounts
+    sessionId?: string | null
   }): Promise<'measure' | 'capture_only' | 'measure_failed' | 'failed'> {
-    if (input.patient == null) return 'failed'
-    const actionId = input.actionId.trim().toLowerCase()
-    if (actionId.length === 0) return 'failed'
-    const capped = capNoahEsPayload(input.body)
-    noteOmitted(input.counts, capped.omittedPaths)
-    const hashed = hashNoahEsCapture(capped.value)
-    const noahEs = requireNoahEsEhrSystem().code
-    let capture: { captureId: string; wasNew: boolean }
-    try {
-      capture = await this.deps.dataSource.transaction((manager) =>
-        upsertCdrSourceCapture(manager, {
-          orgId: input.org.id,
-          ehrSystem: noahEs,
-          ehrRecordKind: 'patient_action',
-          ehrRecordId: actionId,
-          payloadHash: hashed.hex,
-          hashVersion: hashed.hashVersion,
-          rawPayload: capped.value,
-          runId: input.run.id,
-        }),
-      )
-    } catch (err) {
-      console.error('NOAH ES action capture failed', err instanceof Error ? err.name : 'error')
-      return 'failed'
-    }
-    let projected: ReturnType<typeof projectNoahEsStoredAction>
-    try {
-      projected = projectNoahEsStoredAction(capped.value)
-    } catch (err) {
-      console.error('NOAH ES action projection failed', err instanceof Error ? err.name : 'error')
-      return 'measure_failed'
-    }
-    if (projected.kind !== 'measure') return 'capture_only'
-    try {
-      await this.deps.dataSource.transaction(async (manager) => {
-        const actionGuid = projected.measure.partial.ehrId
-        const existing = await manager.getRepository(CdrPatientMeasure).findOne({
-          where: {
-            orgId: input.org.id,
-            ehrSystem: measureLookupEhrSystem(input.patient!, input.org),
-            ehrId: actionGuid,
-          },
-        })
-        if (existing == null) {
-          const rows = await manager.getRepository(CdrPatientMeasure).find({
-            where: {
-              orgId: input.org.id,
-              patientId: input.patient!.id,
-              typeCode: projected.measure.partial.typeCode,
-              deactivatedAt: IsNull(),
-            },
-          })
-          const picked = pickKbMeasureToMove(rows, {
-            observedAt: projected.measure.observedAt,
-            data: projected.measure.partial.data,
-          })
-          if (picked != null && picked.ehrId != null && picked.ehrId !== actionGuid) {
-            const row = rows.find((candidate) => candidate.ehrId === picked.ehrId)
-            if (row != null) {
-              row.ehrId = actionGuid
-              await manager.getRepository(CdrPatientMeasure).save(row)
-            }
-          }
-        }
-        const visits = await manager.getRepository(CdrVisit).find({
-          where: { orgId: input.org.id, patientId: input.patient!.id },
-        })
-        const devices = await manager.getRepository(CdrPatientDevice).find({
-          where: { orgId: input.org.id, patientId: input.patient!.id },
-        })
-        await upsertMeasureRow({
-          dataSource: this.deps.dataSource,
-          manager,
-          org: input.org,
-          run: input.run,
-          patient: input.patient!,
-          measureResult: projected.measure,
-          visits,
-          devicesForMeasures: devices,
-          auditSource: 'noah_es_harvest',
-          clinicalSource: 'noah_es_api',
-          prewrittenCapture: capture,
-        })
-      })
-      return 'measure'
-    } catch (err) {
-      console.error('NOAH ES measure write failed', err instanceof Error ? err.name : 'error')
-      return 'measure_failed'
-    }
+    return writeNoahEsAction({
+      dataSource: this.deps.dataSource,
+      org: input.org,
+      run: input.run,
+      patient: input.patient,
+      actionId: input.actionId,
+      body: input.body,
+      counts: input.counts,
+      sessionId: input.sessionId ?? null,
+      moveKbMeasure: true,
+    })
   }
 
   private async flush(run: CdrIngestionRun, counts: NoahEsHarvestCounts): Promise<void> {
@@ -526,7 +552,7 @@ export class NoahEsHarvestService {
   private async settle(
     run: CdrIngestionRun,
     counts: NoahEsHarvestCounts,
-    status: 'succeeded' | 'partial' | 'failed',
+    status: 'succeeded' | 'partial' | 'failed' | 'interrupted',
   ): Promise<void> {
     run.status = status
     run.finishedAt = new Date()
@@ -548,7 +574,7 @@ export class NoahEsHarvestService {
         effectiveOrgId: run.orgId,
         resourceType: 'cdr_ingestion_run',
         resourceId: Number.parseInt(run.id, 10),
-        details: { runSlug: run.slug, source: SOURCE_REF, status },
+        details: { runSlug: run.slug, source: run.sourceRef, status },
         ipAddress: '127.0.0.1',
         requestPath: '/internal/noah-es-harvest',
         requestMethod: 'POST',

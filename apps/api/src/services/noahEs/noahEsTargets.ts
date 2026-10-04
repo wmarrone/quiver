@@ -18,6 +18,11 @@ export type NoahEsTargetBundle = {
   apiBaseUrl: string
   apiHosts: readonly string[]
   portalHosts: readonly string[]
+  /**
+   * When false, Refresh grant and the catch-up do not register a webhook on this
+   * host. QA is on. US stays off until HIMSA confirms the host and redelivery.
+   */
+  eventSubscriptions: boolean
 }
 
 const DISABLED: NoahEsTargetBundle = {
@@ -27,12 +32,14 @@ const DISABLED: NoahEsTargetBundle = {
   apiBaseUrl: '',
   apiHosts: [],
   portalHosts: [],
+  eventSubscriptions: false,
 }
 
 type NoahEsTargetRow = {
   tokenUrl: string
   apiHosts: readonly string[]
   portalHosts: readonly string[]
+  eventSubscriptions: boolean
 }
 
 const ROWS: Record<NoahEsTargetName, NoahEsTargetRow> = {
@@ -40,11 +47,13 @@ const ROWS: Record<NoahEsTargetName, NoahEsTargetRow> = {
     tokenUrl: 'https://idp-qa-eu.himsa-sso.com/connect/token',
     apiHosts: ['api.qa.eu.noah-es.com'],
     portalHosts: ['portal.qa.eu.noah-es.com'],
+    eventSubscriptions: true,
   },
   us: {
     tokenUrl: 'https://idp-us.himsa-sso.com/connect/token',
     apiHosts: ['api.us.noah-es.com'],
     portalHosts: ['portal.us.noah-es.com'],
+    eventSubscriptions: false,
   },
 }
 
@@ -85,5 +94,6 @@ export function resolveNoahEsTarget(name: string): NoahEsTargetBundle {
     apiBaseUrl: `https://${apiHost}`,
     apiHosts: row.apiHosts,
     portalHosts: row.portalHosts,
+    eventSubscriptions: row.eventSubscriptions,
   }
 }

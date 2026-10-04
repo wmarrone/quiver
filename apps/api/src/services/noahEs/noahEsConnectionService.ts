@@ -12,6 +12,7 @@ import type { NoahEsConnection } from '../../entities/NoahEsConnection'
 import type { FieldPurpose } from '../crypto/EncryptedFieldService'
 import { PlaintextTooLargeError } from '../crypto/EncryptedFieldService'
 import { allowlistedHttpsUrl, allowlistedPortalUrl } from './allowlist'
+import { syncNoahEsEventSubscription } from './noahEsSubscription'
 import {
   applyNoahEsTransition,
   createNoahEsConnectionShell,
@@ -624,6 +625,13 @@ export class NoahEsConnectionService {
       connection.readProbeJson = null
       await this.deps.store.saveConnection(connection)
     }
+    await syncNoahEsEventSubscription({
+      connection,
+      apiBaseUrl: apiUrl.toString().replace(/\/$/, ''),
+      store: this.deps.store,
+      cipher: this.deps.cipher,
+      api: this.deps.api,
+    })
     const summary = await this.summaryFor(connection)
     await audit({
       action: 'noah_es.grant.refresh',
@@ -971,6 +979,12 @@ function emptyDto(practiceSlug: string): NoahEsConnectionResponse {
     readProbe: null,
     grantUpdatePending: false,
     latestHarvest: null,
+    eventIngest: {
+      subscriptionState: 'not_registered',
+      lastEventReceivedAt: null,
+      pendingCount: 0,
+      oldestPendingAgeSeconds: null,
+    },
   }
 }
 
@@ -985,6 +999,8 @@ function toDto(
     lastFailureCode: NoahEsConnectionResponse['lastFailure']
     readProbeJson: unknown
     grantSnapshotCiphertext: string | null
+    eventSubscriptionState?: 'active' | 'not_registered' | 'failed' | 'missing' | null
+    lastEventReceivedAt?: Date | null
   },
   request: {
     source: NoahEsSource
@@ -1008,6 +1024,12 @@ function toDto(
     grantUpdatePending:
       request?.tokenState === 'pending_himsa' && connection.grantSnapshotCiphertext != null,
     latestHarvest: null,
+    eventIngest: {
+      subscriptionState: connection.eventSubscriptionState ?? 'not_registered',
+      lastEventReceivedAt: connection.lastEventReceivedAt?.toISOString() ?? null,
+      pendingCount: 0,
+      oldestPendingAgeSeconds: null,
+    },
   }
 }
 

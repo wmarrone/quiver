@@ -61,6 +61,10 @@ export class CdrPatientMeasure {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'ehr_id' })
   ehrId!: string | null
 
+  /** NOAH session the action was fetched under. Bullseye and ASI read this, not raw payload. */
+  @Column({ type: 'varchar', length: 64, nullable: true, name: 'ehr_session_id' })
+  ehrSessionId!: string | null
+
   @Column({ type: 'char', length: 4, name: 'class_code' })
   classCode!: string
 

@@ -25,7 +25,11 @@ import {
   releaseOrphanWorkQueueLeases,
 } from '../scheduledWorkQueue'
 import { runScheduledWorkHandler } from '../scheduledWorkHandlers'
-import { resetWorkQueueAcceptingForTests, runWorkQueueTick, shutdownWorkQueue } from '../runWorkQueueTick'
+import {
+  resetWorkQueueAcceptingForTests,
+  runWorkQueueTick,
+  shutdownWorkQueue,
+} from '../runWorkQueueTick'
 
 vi.mock('../../cdr/orgIngestLease', () => ({
   LostOrgIngestLeaseError,
@@ -43,6 +47,14 @@ vi.mock('../scheduledWorkQueue', () => ({
   interruptRunningForHolder: vi.fn().mockResolvedValue(undefined),
   reclaimStaleRunningWork: vi.fn().mockResolvedValue(undefined),
   releaseOrphanWorkQueueLeases: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../../noahEs/noahEsEventCatchUp', () => ({
+  prepareNoahEsEventCatchUp: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../../noahEs/noahEsEventDrain', () => ({
+  reclaimRunningNoahEsEvents: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../scheduledWorkHandlers', () => ({
@@ -74,7 +86,12 @@ const item = {
 function deps() {
   return {
     dataSource: {} as DataSource,
-    platformSettings: { getWorkQueueMaxConcurrentHeavy: vi.fn().mockResolvedValue(1) },
+    platformSettings: {
+      getWorkQueueMaxConcurrentHeavy: vi.fn().mockResolvedValue(1),
+      getNoahEsEventCatchUpOrgBatch: vi.fn().mockResolvedValue(8),
+    },
+    secrets: {} as never,
+    encryptedFields: {} as never,
     holderId: 'worker-1',
     now: () => new Date('2026-09-22T15:00:00.000Z'),
   }
@@ -97,7 +114,7 @@ describe('runWorkQueueTick', () => {
 
   it('leaves a deferred heavy row pending without bumping the attempt', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    listDue.mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: false, reason: 'already-running' })
 
     await runWorkQueueTick(deps() as never)
@@ -106,14 +123,16 @@ describe('runWorkQueueTick', () => {
     expect(finish).not.toHaveBeenCalled()
     expect(item.attempt).toBe(0)
     expect(log).toHaveBeenCalledWith(
-      expect.stringContaining('[work-queue] org=4 kind=vcp.precompute status=deferred skip=already-running'),
+      expect.stringContaining(
+        '[work-queue] org=4 kind=vcp.precompute status=deferred skip=already-running',
+      ),
     )
     log.mockRestore()
   })
 
   it('marks a thrown handler failed on that attempt', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    listDue.mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mark.mockResolvedValue(true)
     runHandler.mockRejectedValue(new Error('boom with a row value'))
@@ -138,7 +157,7 @@ describe('runWorkQueueTick', () => {
   })
 
   it('fails an unknown kind instead of treating it as success', async () => {
-    listDue.mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mark.mockResolvedValue(true)
     runHandler.mockResolvedValue({ outcome: 'unknown_kind', counts: {} })
@@ -160,7 +179,10 @@ describe('runWorkQueueTick', () => {
   it('runs the follow-on row on the second drain of the same wake', async () => {
     const visit = { ...item, id: 9, kind: 'vcp.recompute_visit_dates' as const }
     const followOn = { ...item, id: 8 }
-    listDue.mockResolvedValueOnce([visit]).mockResolvedValueOnce([followOn])
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([visit])
+      .mockResolvedValueOnce([followOn])
     acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mark.mockResolvedValue(true)
     runHandler.mockResolvedValue({ outcome: 'succeeded', counts: {} })
@@ -173,12 +195,14 @@ describe('runWorkQueueTick', () => {
       expect.anything(),
       visit,
       expect.any(Function),
+      expect.objectContaining({ holderId: 'worker-1' }),
     )
     expect(runHandler).toHaveBeenNthCalledWith(
       2,
       expect.anything(),
       followOn,
       expect.any(Function),
+      expect.objectContaining({ holderId: 'worker-1' }),
     )
   })
 
@@ -186,7 +210,7 @@ describe('runWorkQueueTick', () => {
     vi.useFakeTimers()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     renew.mockRejectedValue(new LostOrgIngestLeaseError(4, 'worker-1'))
-    listDue.mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mark.mockResolvedValue(true)
     runHandler.mockImplementation(async (_ds, _item, throwIfLost) => {
@@ -218,7 +242,7 @@ describe('runWorkQueueTick', () => {
 
   it('does not take a background lease for an unknown kind', async () => {
     const unknown = { ...item, kind: 'other.job' as never }
-    listDue.mockResolvedValueOnce([unknown]).mockResolvedValueOnce([])
+    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([unknown]).mockResolvedValueOnce([])
     mark.mockResolvedValue(true)
     runHandler.mockResolvedValue({ outcome: 'unknown_kind', counts: {} })
 

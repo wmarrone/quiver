@@ -61,6 +61,8 @@ export function createNoahEsOperatorController(
         const dto = await service.getOperatorStatus(paramSlug(req), operatorAudit(req))
         if (harvest != null) {
           dto.latestHarvest = await harvest.latestSummary(paramSlug(req))
+          const backlog = await harvest.eventBacklog(paramSlug(req))
+          dto.eventIngest = { ...dto.eventIngest, ...backlog }
         }
         res.json(dto)
       } catch (err) {

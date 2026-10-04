@@ -1,16 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { DataSource } from 'typeorm'
 import { CdrIngestAcquireLatch } from '../../entities/CdrIngestAcquireLatch'
-import {
-  CdrOrgIngestLease,
-  type CdrOrgIngestLeaseClass,
-} from '../../entities/CdrOrgIngestLease'
+import { CdrOrgIngestLease, type CdrOrgIngestLeaseClass } from '../../entities/CdrOrgIngestLease'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { OrgIngestBusyError, launchIngestWork } from './ingestRunRegistry'
-import {
-  interruptRunningIngestsForOrg,
-  isRunningIngestHeartbeatStale,
-} from './staleIngestRuns'
+import { interruptRunningIngestsForOrg, isRunningIngestHeartbeatStale } from './staleIngestRuns'
+import { NOAH_ES_EVENT_HEARTBEAT_STALE_MS } from '../noahEs/noahEsEventConstants'
 
 export const INGEST_ACQUIRE_LATCH_ID = 1
 export const ORG_INGEST_LEASE_MS = 6 * 60 * 60 * 1000
@@ -23,6 +18,8 @@ export type OrgIngestLeaseSkipReason =
   | 'concurrency-cap'
   | 'heavy-cap'
   | 'background-cap'
+  | 'event-cap'
+  | 'collapse-cap'
 
 export type AcquireOrgIngestLeaseResult =
   | { ok: true; tookOverStale: boolean }
@@ -67,6 +64,17 @@ function isUnexpired(row: CdrOrgIngestLease, now: Date): boolean {
   return row.expiresAt.getTime() > now.getTime()
 }
 
+function eventRunStillLive(
+  liveRun: { updatedAt: Date | null; sourceRef: string } | null,
+  now: Date,
+): boolean {
+  if (liveRun?.updatedAt == null) return false
+  if (liveRun.sourceRef === 'noah-es-event-drain') {
+    return now.getTime() - liveRun.updatedAt.getTime() < NOAH_ES_EVENT_HEARTBEAT_STALE_MS
+  }
+  return !isRunningIngestHeartbeatStale(liveRun.updatedAt, now)
+}
+
 export async function acquireOrgIngestLease(
   dataSource: DataSource,
   opts: {
@@ -77,6 +85,10 @@ export async function acquireOrgIngestLease(
     caps: ScheduledHarvestCaps
     /** Required when class is `background`. Counted inside this latch. */
     backgroundCap?: number
+    /** Required when class is `event`. Not a Suno cap. */
+    eventCap?: number
+    /** Required when class is `collapse`. Not the attended class. */
+    collapseCap?: number
     now?: Date
     leaseMs?: number
   },
@@ -103,20 +115,30 @@ export async function acquireOrgIngestLease(
 
     const liveRun = await manager.getRepository(CdrIngestionRun).findOne({
       where: { orgId: opts.orgId, status: 'running' },
-      select: { id: true, updatedAt: true },
+      select: { id: true, updatedAt: true, sourceRef: true },
+      order: { updatedAt: 'DESC' },
     })
     const takingOverExpired = existing != null && !isUnexpired(existing, now)
-    const runStillLive =
-      liveRun != null &&
-      liveRun.updatedAt != null &&
-      !isRunningIngestHeartbeatStale(liveRun.updatedAt, now)
-    // Expired lease is not proof the holder is dead: attended walks that miss a
-    // renew still heartbeat `updated_at`. Do not interrupt a fresh run.
-    if (liveRun != null && (!takingOverExpired || runStillLive)) {
+    // A live run blocks the org. An event-drain run uses the two-minute
+    // heartbeat whatever class is acquiring, including when its lease row is gone.
+    const runStillLive = eventRunStillLive(liveRun, now)
+    if (liveRun != null && runStillLive) {
       return { ok: false, reason: 'already-running' }
     }
 
-    if (opts.class === 'background') {
+    if (opts.class === 'event') {
+      const cap = opts.eventCap ?? 2
+      const all = await leaseRepo.find()
+      const eventCount = all.filter((row) => isUnexpired(row, now) && row.class === 'event').length
+      if (eventCount >= cap) return { ok: false, reason: 'event-cap' }
+    } else if (opts.class === 'collapse') {
+      const cap = opts.collapseCap ?? 1
+      const all = await leaseRepo.find()
+      const collapseCount = all.filter(
+        (row) => isUnexpired(row, now) && row.class === 'collapse',
+      ).length
+      if (collapseCount >= cap) return { ok: false, reason: 'collapse-cap' }
+    } else if (opts.class === 'background') {
       const cap = opts.backgroundCap ?? 1
       const all = await leaseRepo.find()
       const backgroundCount = all.filter(
@@ -159,14 +181,17 @@ export async function acquireOrgIngestLease(
       })
     }
 
-    if (takingOverExpired) {
+    // A stale running row is interrupted even when its lease row is already gone.
+    // Otherwise the new acquire and the old run are both `running`.
+    const staleRun = liveRun != null && !runStillLive
+    if (staleRun || takingOverExpired) {
       await interruptRunningIngestsForOrg(manager, opts.orgId, {
         now,
-        reason: 'stale_org_lease_takeover',
+        reason: staleRun ? 'stale_run_takeover' : 'stale_org_lease_takeover',
       })
     }
 
-    return { ok: true, tookOverStale: takingOverExpired }
+    return { ok: true, tookOverStale: staleRun || takingOverExpired }
   })
 }
 
@@ -178,10 +203,9 @@ export async function renewOrgIngestLease(
 ): Promise<void> {
   const now = opts.now ?? new Date()
   const leaseMs = opts.leaseMs ?? ORG_INGEST_LEASE_MS
-  const result = await dataSource.getRepository(CdrOrgIngestLease).update(
-    { orgId, holder },
-    { expiresAt: new Date(now.getTime() + leaseMs) },
-  )
+  const result = await dataSource
+    .getRepository(CdrOrgIngestLease)
+    .update({ orgId, holder }, { expiresAt: new Date(now.getTime() + leaseMs) })
   if ((result.affected ?? 0) === 0) {
     throw new LostOrgIngestLeaseError(orgId, holder)
   }

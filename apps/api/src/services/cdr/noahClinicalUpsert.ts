@@ -20,6 +20,7 @@ import {
 } from '../../cdr/adapters/suno/sunoPatientMeasureProjections'
 import { routeNoahClinicalDataType } from '../../cdr/adapters/suno/noahExportTypeMap'
 import { canonicalizeJson } from '../../cdr/adapters/suno/sunoPatientHashRecipe'
+import { noahSessionIdFromCapturePayload } from '../bullseye/noahSessionFromCapture'
 import type { EarSideKey } from '../../cdr/adapters/suno/sunoEarSide'
 import type { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
@@ -213,6 +214,12 @@ export async function upsertMeasureRow(params: {
   clinicalSource: NoahClinicalActionSource
   /** ES harvest already committed the full action capture. */
   prewrittenCapture?: { captureId: string; wasNew: boolean }
+  /**
+   * Session the action was fetched under. When omitted, Suno's slim capture
+   * `_session.session_id` is copied onto the column. ES passes the fetch session
+   * and does not read it from the HIMSA body.
+   */
+  ehrSessionId?: string | null
 }): Promise<{ wasNew: boolean; applied: NoahMeasureMergeApplied }> {
   let captureId: string
   let wasNew: boolean
@@ -235,6 +242,11 @@ export async function upsertMeasureRow(params: {
     wasNew = written.wasNew
   }
 
+  const rawSession =
+    params.ehrSessionId !== undefined
+      ? params.ehrSessionId
+      : noahSessionIdFromCapturePayload(params.measureResult.capture)
+  const sessionId = rawSession?.trim().toLowerCase() || null
   const lookupEhrSystem = measureLookupEhrSystem(params.patient, params.org)
   const visit = resolveVisitForMeasure(params.measureResult.observedAt, params.visits)
   const device = resolveDeviceForMeasure({
@@ -281,7 +293,8 @@ export async function upsertMeasureRow(params: {
       },
       incoming: incomingMerge,
       incomingSource: params.clinicalSource,
-      captureWasNew: wasNew,
+      captureWasNew:
+        params.clinicalSource === 'noah_es_api' ? existing.sourceCaptureId !== captureId : wasNew,
     })
     if (applied !== 'skip') {
       existing.data = merged.data
@@ -292,6 +305,9 @@ export async function upsertMeasureRow(params: {
       existing.ehrUpdatedAt = merged.ehrUpdatedAt
       existing.sourceCaptureId = merged.sourceCaptureId
       existing.noahSource = merged.noahSource
+      if (sessionId != null && (applied === 'full' || merged.sourceCaptureId === captureId)) {
+        existing.ehrSessionId = sessionId
+      }
       if (applied === 'full') {
         existing.classCode = params.measureResult.partial.classCode
         existing.typeCode = params.measureResult.partial.typeCode
@@ -313,6 +329,7 @@ export async function upsertMeasureRow(params: {
     deviceId: incomingMerge.deviceId,
     sourceCaptureId: captureId,
     noahSource: params.clinicalSource,
+    ehrSessionId: sessionId,
   })
   await measureRepo.save(existing)
   if (wasNew && params.run.actorUserId != null) {
