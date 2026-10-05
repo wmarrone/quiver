@@ -1067,6 +1067,41 @@ describe('NOAH ES Increment-001', () => {
     expect(approved.grantSummary.granted).not.toContain('controlPatientManagement')
   })
 
+  it('clears a waiting update when every requested name is already granted or denied', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    const catalog = buildNoahEsAppConnectionRequestBody()
+    const full = {
+      patientFields: catalog.patientFields.map((field) => ({ field, access: 'Granted' as const })),
+      dataTypes: catalog.dataTypes.map((dataType) => ({ dataType, access: 'Granted' as const })),
+      userAccountAccessLevels: [{ accessLevel: 'Advanced', access: 'Granted' as const }],
+      controlPatientManagement: 'Granted',
+    }
+    h.api.getCurrentDataAccess = async () => ({ status: 200, body: full })
+    const granted = await h.service.refresh('acme', h.audit)
+    expect(granted.operatorStatus).toBe('connected_full')
+    expect(granted.grantUpdatePending).toBe(false)
+    const updated = await h.service.update('acme', 7, h.audit)
+    expect(updated.operatorStatus).toBe('connected_full')
+    expect(updated.grantUpdatePending).toBe(true)
+    const settled = await h.service.refresh('acme', h.audit)
+    expect(settled.operatorStatus).toBe('connected_full')
+    expect(settled.grantUpdatePending).toBe(false)
+    const deniedOne = {
+      ...full,
+      patientFields: full.patientFields.map((row) =>
+        row.field === 'FirstName' ? { field: row.field, access: 'Denied' as const } : row,
+      ),
+    }
+    const again = await h.service.update('acme', 7, h.audit)
+    expect(again.grantUpdatePending).toBe(true)
+    h.api.getCurrentDataAccess = async () => ({ status: 200, body: deniedOne })
+    const refused = await h.service.refresh('acme', h.audit)
+    expect(refused.operatorStatus).toBe('connected_partial')
+    expect(refused.grantSummary.denied).toEqual(['FirstName'])
+    expect(refused.grantUpdatePending).toBe(false)
+  })
+
   it('keeps a denial list until reconnect, then posts a new idempotency id', async () => {
     const h = harness()
     await h.service.start('acme', 7, GUID_A, h.audit)

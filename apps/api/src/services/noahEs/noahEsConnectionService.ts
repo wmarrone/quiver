@@ -31,6 +31,7 @@ import {
   grantItemsFromSnapshot,
   grantItemsHadGranted,
   grantUpdateDecided,
+  requestedGrantSettled,
   type NoahEsGrantItem,
 } from './grantSnapshot'
 import { NoahEsClientCredentialsRejected, NoahEsUpstreamError } from './NoahEsApiClient'
@@ -779,7 +780,10 @@ export class NoahEsConnectionService {
     } else {
       const items = collectGrantItems(result.body)
       if (items.length > 0) {
-        const keepUpdatePending = updateAwaitingGrant && !grantUpdateDecided(priorItems, items)
+        const keepUpdatePending =
+          updateAwaitingGrant &&
+          !grantUpdateDecided(priorItems, items) &&
+          !requestedGrantSettled(items)
         await this.replaceSnapshot(connection, result.body)
         applyNoahEsTransition(connection, request, {
           kind: 'grant',

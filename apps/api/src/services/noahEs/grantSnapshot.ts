@@ -75,6 +75,18 @@ export function grantUpdateDecided(
   })
 }
 
+/** Every name this catalog asks for is Granted or Denied. A missing or pending name is still open. */
+export function requestedGrantSettled(items: readonly NoahEsGrantItem[]): boolean {
+  const byName = new Map(items.map((item) => [item.name, item.status]))
+  for (const name of noahEsRequestedGrantNames()) {
+    const status = byName.get(name)
+    if (status !== 'Granted' && status !== 'Denied') {
+      return false
+    }
+  }
+  return true
+}
+
 /** Stored grant. Name to status for requested rows only, so a full catalog stays under the ciphertext cap. */
 export function compactGrantSnapshot(items: readonly NoahEsGrantItem[]): string {
   const requested: Record<string, NoahEsGrantItemStatus> = {}
