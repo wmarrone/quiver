@@ -20,7 +20,7 @@ The event drain must not start a Noah write. That path fetches and projects. A d
 
 Quiver writes a Noah patient only under the rules in this section. This is an accepted tradeoff under **R0.5**. The code slice has not started. A write that overwrote a practice-owned value without a signal would violate **R0.4**.
 
-- The grant stays `RequestWithNonExclusivePatientManagement`. The write never requests or uses exclusive patient management.
+- This certification sends `DoNotRequest`. The writer asks for `RequestWithNonExclusivePatientManagement` only when it ships. The write never requests or uses exclusive patient management.
 - The confirmation is stored on the practice, one row per connected practice, not on the patient. That row records whether create is allowed, whether update is allowed, and the demographic fields the confirmation covers.
 - An unconfirmed field is omitted from the write. If a mandatory field is unconfirmed, the whole write is refused. Quiver never overwrites a field the practice system owns. Noah does not return an owner for a field, and this decision does not invent a harvest diff or a HIMSA field that detects one. The confirmation is the allow-list.
 - The write covers mandatory patient fields, manual numbering, and groups and locations. Location and PatientGroup both travel in `patientGroupId`. They are split by type, Location versus PatientGroup. A location id in a PatientGroup slot, or the reverse, is a refusal.
@@ -56,7 +56,7 @@ A create echo has no patient id until the returned id is stored. A notice with t
 
 - **Detect practice-owned fields from the stored chart.** Rejected. A present value is not proof of who wrote it, and an empty value is not proof that Quiver may fill it.
 - **Wait for a HIMSA owner field.** That field is not on the App Connection response. Waiting would leave the certification write with no rule. If HIMSA later returns an owner, this decision reopens.
-- **Exclusive patient management.** Rejected. It locks the Noah client out of the chart. The grant already asks for non-exclusive management.
+- **Exclusive patient management.** Rejected. It locks the Noah client out of the chart. This certification sends `DoNotRequest`. The writer asks for non-exclusive management only when it ships.
 - **Save audiogram, speech, REM, or fitting actions in the same feature.** Rejected. Those saves are a different certification path, with sample data and extra HIMSA lab time. Demographics write does not include them.
 - **Store the confirmation on each patient.** Rejected. Noah does not say which chart Quiver may write. The allowance is one row for the connected practice.
 - **Refuse the whole write whenever any field is unconfirmed.** Rejected for optional fields. Those are omitted. A mandatory unconfirmed field still refuses the whole write.
