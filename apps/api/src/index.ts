@@ -35,6 +35,8 @@ function shutdown(signal: string) {
         if (marked > 0) {
           console.log(`Marked ${marked} in-flight ingest run(s) interrupted`)
         }
+        const { reclaimRunningNoahEsEvents } = await import('./services/noahEs/noahEsEventDrain.js')
+        await reclaimRunningNoahEsEvents(AppDataSource, getApiIngestLeaseHolder())
         await releaseAllLeasesForHolder(AppDataSource, getApiIngestLeaseHolder())
         await AppDataSource.destroy()
       }

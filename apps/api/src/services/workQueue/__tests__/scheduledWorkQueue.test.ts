@@ -56,7 +56,10 @@ function createWorkDb() {
     const compact = statement.replace(/\s+/g, ' ').trim()
     sql.push(compact)
 
-    if (compact.startsWith('INSERT INTO scheduled_work_item') && compact.includes('ON DUPLICATE KEY UPDATE')) {
+    if (
+      compact.startsWith('INSERT INTO scheduled_work_item') &&
+      compact.includes('ON DUPLICATE KEY UPDATE')
+    ) {
       const [slug, orgId, kind, payloadText, availableAt, attempt, requestedByUserId] = params as [
         string,
         number,
@@ -121,9 +124,21 @@ function createWorkDb() {
       return { affectedRows: 1 }
     }
 
-    if (compact.startsWith('INSERT INTO scheduled_work_item') && compact.includes("'attempt_limit'")) {
-      const [slug, orgId, kind, payloadText, availableAt, finishedAt, attempt, , requestedByUserId] =
-        params as [string, number, string, string, Date, Date, number, string, number | null]
+    if (
+      compact.startsWith('INSERT INTO scheduled_work_item') &&
+      compact.includes("'attempt_limit'")
+    ) {
+      const [
+        slug,
+        orgId,
+        kind,
+        payloadText,
+        availableAt,
+        finishedAt,
+        attempt,
+        ,
+        requestedByUserId,
+      ] = params as [string, number, string, string, Date, Date, number, string, number | null]
       rows.push({
         id: nextId++,
         slug,
@@ -146,7 +161,9 @@ function createWorkDb() {
     if (compact.startsWith('SELECT') && compact.includes("outcome = 'attempt_limit'")) {
       const [orgId, kind] = params as [number, string]
       return rows
-        .filter((row) => row.orgId === orgId && row.kind === kind && row.outcome === 'attempt_limit')
+        .filter(
+          (row) => row.orgId === orgId && row.kind === kind && row.outcome === 'attempt_limit',
+        )
         .sort((a, b) => b.id - a.id)
         .slice(0, 1)
     }
@@ -473,7 +490,8 @@ describe('listScheduledWorkForOrg', () => {
     expect(find.mock.calls[0]?.[0]).not.toHaveProperty('take')
     expect(items.find((item) => item.kind === 'vcp.precompute')?.status).toBe('running')
     expect(items.find((item) => item.kind === 'vcp.recompute_visit_dates')?.status).toBe('pending')
-    expect(findOne).not.toHaveBeenCalled()
+    expect(findOne).toHaveBeenCalledTimes(1)
+    expect(items.find((item) => item.kind === 'noah_es.drain_events')).toBeUndefined()
   })
 })
 

@@ -6,6 +6,7 @@ export type NoahEsApi = {
   startConnection(orgSlug: string, tenantId: string): Promise<NoahEsConnectionResponse>
   updateConnection(orgSlug: string): Promise<NoahEsConnectionResponse>
   refreshGrant(orgSlug: string): Promise<NoahEsConnectionResponse>
+  startHarvest(orgSlug: string): Promise<{ runSlug: string }>
 }
 
 export function createNoahEsApi(client: ApiRequester): NoahEsApi {
@@ -27,6 +28,9 @@ export function createNoahEsApi(client: ApiRequester): NoahEsApi {
     },
     refreshGrant(orgSlug) {
       return client.request<NoahEsConnectionResponse>('POST', `${base(orgSlug)}/grant-refresh`)
+    },
+    startHarvest(orgSlug) {
+      return client.request<{ runSlug: string }>('POST', `${base(orgSlug)}/harvest`)
     },
   }
 }

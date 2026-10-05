@@ -7,10 +7,10 @@ import {
   patchOrgRequestSchema,
 } from '@quiver/types'
 import {
-  EHR_SYSTEM_BY_CODE,
   ORG_TYPE_BY_CODE,
   ORG_TYPE_BY_KEY,
   PLATFORM_ORG_TYPE_CODE,
+  rejectOrgEhrBinding,
 } from '@quiver/types'
 import { Location } from '../entities/Location'
 import { OperatingUnit } from '../entities/OperatingUnit'
@@ -24,10 +24,7 @@ import { parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
-import {
-  OrgFromScenarioError,
-  createOrgFromScenario,
-} from '../services/orgs/createOrgFromScenario'
+import { OrgFromScenarioError, createOrgFromScenario } from '../services/orgs/createOrgFromScenario'
 import { pruneGroupMembershipsReachedThrough } from '../services/operational/groupMembershipCascade'
 import {
   SUPPORT_SERVICE_ORG_TYPE_CODE,
@@ -48,23 +45,12 @@ function isHipaaCePracticeType(typeCode: number): boolean {
   return typeCode === AUD_PRACTICE_TYPE_CODE || typeCode === ENT_PRACTICE_TYPE_CODE
 }
 
-function ehrPracticeIdNonEmpty(v: string | null | undefined): boolean {
-  return v != null && v.trim().length > 0
-}
-
 function validateEhrBinding(
   ehrSystem: number | null,
   ehrPracticeId: string | null,
 ): { ok: true } | { ok: false; message: string } {
-  if (ehrPracticeIdNonEmpty(ehrPracticeId) && ehrSystem == null) {
-    return {
-      ok: false,
-      message: 'ehrSystem is required when ehrPracticeId is set',
-    }
-  }
-  if (ehrSystem != null && !EHR_SYSTEM_BY_CODE.has(ehrSystem)) {
-    return { ok: false, message: 'ehrSystem is not a known EHR system code' }
-  }
+  const message = rejectOrgEhrBinding(ehrSystem, ehrPracticeId)
+  if (message != null) return { ok: false, message }
   return { ok: true }
 }
 
@@ -264,7 +250,9 @@ export function createOrgController(dataSource: DataSource): {
       const isPracticeGroup =
         parsed.value.type === networkTypeCode ? (parsed.value.isPracticeGroup ?? false) : false
       const isCe =
-        isHipaaCePracticeType(parsed.value.type) || isPracticeGroup || (parsed.value.isHipaaCe ?? false)
+        isHipaaCePracticeType(parsed.value.type) ||
+        isPracticeGroup ||
+        (parsed.value.isHipaaCe ?? false)
       const o = repo.create({
         name: parsed.value.name,
         type: parsed.value.type,
@@ -348,8 +336,7 @@ export function createOrgController(dataSource: DataSource): {
         res.status(201).json(result)
       } catch (e) {
         if (e instanceof OrgFromScenarioError) {
-          const type =
-            e.status === 409 ? PROBLEM_TYPES.conflict : PROBLEM_TYPES.badRequest
+          const type = e.status === 409 ? PROBLEM_TYPES.conflict : PROBLEM_TYPES.badRequest
           sendProblem(res, e.status, type, e.title, e.detail)
           return
         }
@@ -510,10 +497,12 @@ export function createOrgController(dataSource: DataSource): {
         await dataSource.transaction(async (manager) => {
           await manager.getRepository(Org).save(o)
           if (ehrBindingChanged) {
-            await manager.getRepository(OrgEhrConnection).update(
-              { orgId: o.id },
-              { lastTestAt: null, lastTestStatus: null, lastTestError: null },
-            )
+            await manager
+              .getRepository(OrgEhrConnection)
+              .update(
+                { orgId: o.id },
+                { lastTestAt: null, lastTestStatus: null, lastTestError: null },
+              )
           }
           if (enablingPracticeGroup) {
             const result = await manager
@@ -567,9 +556,7 @@ export function createOrgController(dataSource: DataSource): {
             details: {
               slug: o.slug,
               patch: patchForAudit,
-              ...(enablingPracticeGroup
-                ? { practiceGroupEnabled: true, membershipsUpgraded }
-                : {}),
+              ...(enablingPracticeGroup ? { practiceGroupEnabled: true, membershipsUpgraded } : {}),
             },
           },
           p,

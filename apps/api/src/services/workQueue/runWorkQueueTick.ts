@@ -1,5 +1,7 @@
 import type { DataSource } from 'typeorm'
+import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../platformSettings/PlatformSettingsService'
+import type { SecretsLoader } from '../secrets/SecretsLoader'
 import {
   acquireOrgIngestLease,
   LostOrgIngestLeaseError,
@@ -7,6 +9,7 @@ import {
   releaseOrgIngestLease,
   renewOrgIngestLease,
 } from '../cdr/orgIngestLease'
+import { interruptInFlightIngests } from '../cdr/ingestRunRegistry'
 import {
   finishWorkItem,
   heartbeatRunningWork,
@@ -18,6 +21,7 @@ import {
   type ClaimedWorkItem,
 } from './scheduledWorkQueue'
 import { scheduledWorkWeight } from './scheduledWorkPayload'
+import { setActiveWorkQueueHolder } from './workQueueHolder'
 import {
   handlerFailureCode,
   runScheduledWorkHandler,
@@ -40,12 +44,15 @@ export function resetWorkQueueAcceptingForTests(): void {
 export type WorkQueueTickDeps = {
   dataSource: DataSource
   platformSettings: PlatformSettingsService
+  secrets: SecretsLoader
+  encryptedFields: EncryptedFieldService
   holderId: string
   now?: () => Date
 }
 
 export async function runWorkQueueTick(deps: WorkQueueTickDeps): Promise<void> {
   const nowFn = deps.now ?? (() => new Date())
+  setActiveWorkQueueHolder(deps.holderId)
   const heldOrgs = new Set<number>()
   const lostByOrg = new Map<number, LostOrgIngestLeaseError>()
   const timer = setInterval(() => {
@@ -58,9 +65,19 @@ export async function runWorkQueueTick(deps: WorkQueueTickDeps): Promise<void> {
   try {
     await releaseOrphanWorkQueueLeases(deps.dataSource, nowFn())
     await reclaimStaleRunningWork(deps.dataSource, nowFn())
+    const { prepareNoahEsEventCatchUp } = await import('../noahEs/noahEsEventCatchUp.js')
+    await prepareNoahEsEventCatchUp({
+      dataSource: deps.dataSource,
+      platformSettings: deps.platformSettings,
+      secrets: deps.secrets,
+      encryptedFields: deps.encryptedFields,
+      now: nowFn(),
+    })
+    await drainDue(deps, heldOrgs, lostByOrg, nowFn, 'noah_es.drain_events')
     await drainDue(deps, heldOrgs, lostByOrg, nowFn)
     await drainDue(deps, heldOrgs, lostByOrg, nowFn)
   } finally {
+    setActiveWorkQueueHolder(null)
     clearInterval(timer)
   }
 }
@@ -92,8 +109,15 @@ async function drainDue(
   heldOrgs: Set<number>,
   lostByOrg: Map<number, LostOrgIngestLeaseError>,
   nowFn: () => Date,
+  onlyKind?: string,
 ): Promise<void> {
-  const due = await listDuePendingWork(deps.dataSource, nowFn())
+  const limit = onlyKind == null ? 8 : await deps.platformSettings.getNoahEsEventCatchUpOrgBatch()
+  const due = await listDuePendingWork(
+    deps.dataSource,
+    nowFn(),
+    limit,
+    onlyKind == null ? { excludeKind: 'noah_es.drain_events' } : { kind: onlyKind },
+  )
   for (const item of due) {
     if (accepting === false) return
     await runOne(deps, item, heldOrgs, lostByOrg, nowFn)
@@ -138,7 +162,11 @@ async function runOne(
     if (lost != null) throw lost
   }
   try {
-    const result = await runScheduledWorkHandler(deps.dataSource, item, throwIfLostLease)
+    const result = await runScheduledWorkHandler(deps.dataSource, item, throwIfLostLease, {
+      holderId: deps.holderId,
+      secrets: deps.secrets,
+      encryptedFields: deps.encryptedFields,
+    })
     const failed = workOutcomeFailed(result.outcome)
     await finishWorkItem(
       deps.dataSource,
@@ -146,11 +174,7 @@ async function runOne(
       deps.holderId,
       failed ? 'failed' : 'succeeded',
       result.outcome,
-      failed
-        ? result.outcome === 'unknown_kind'
-          ? 'unknown_kind'
-          : handlerFailureCode()
-        : null,
+      failed ? (result.outcome === 'unknown_kind' ? 'unknown_kind' : handlerFailureCode()) : null,
       nowFn(),
       failed ? null : result.counts,
     )
@@ -183,11 +207,11 @@ async function runOne(
   }
 }
 
-export async function shutdownWorkQueue(
-  dataSource: DataSource,
-  holder: string,
-): Promise<void> {
+export async function shutdownWorkQueue(dataSource: DataSource, holder: string): Promise<void> {
   stopAcceptingWorkQueue()
+  await interruptInFlightIngests(dataSource)
   await interruptRunningForHolder(dataSource, holder, 'shutdown', new Date())
+  const { reclaimRunningNoahEsEvents } = await import('../noahEs/noahEsEventDrain.js')
+  await reclaimRunningNoahEsEvents(dataSource, holder)
   await releaseAllLeasesForHolder(dataSource, holder)
 }

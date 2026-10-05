@@ -146,9 +146,9 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'integrations',
   },
   {
-    slug: 'noah-suno-data-fidelity',
-    title: 'NOAH ↔ Suno data fidelity',
-    sourceFile: 'noah-suno-data-fidelity.md',
+    slug: 'noah-clinical-measures',
+    title: 'NOAH clinical measures',
+    sourceFile: 'noah-clinical-measures.md',
     group: 'integrations',
   },
   {

@@ -7,6 +7,7 @@ import {
   noahEsRequestedGrantOrder,
   type NoahEsConnectionResponse,
   type NoahEsGrantSummary,
+  type NoahEsHarvestRunSummary,
   type NoahEsOperatorStatus,
   type NoahEsReadProbe,
 } from '@quiver/types'
@@ -134,6 +135,9 @@ export function NoahEsConnectionPanel({
   starting,
   refreshing,
   updating,
+  harvesting = false,
+  harvestError = null,
+  onHarvest,
   onStart,
   onRefresh,
   onUpdate,
@@ -147,6 +151,9 @@ export function NoahEsConnectionPanel({
   starting: boolean
   refreshing: boolean
   updating: boolean
+  harvesting?: boolean
+  harvestError?: string | null
+  onHarvest?: () => void
   onStart: (tenantId: string) => void
   onRefresh: () => void
   onUpdate: () => void
@@ -172,8 +179,10 @@ export function NoahEsConnectionPanel({
   }
   const status = connection.operatorStatus
   const showForm = connection.tenantId == null
-  const showUpdate = connection.tenantId != null
+  const showReconnect = status === 'revoked' || status === 'denied'
+  const showUpdate = connection.tenantId != null && !showReconnect && status !== 'pending_approval'
   const showRefresh = status !== 'not_started'
+  const refusalStillListed = hasGrant(connection.grantSummary)
   return (
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -204,6 +213,11 @@ export function NoahEsConnectionPanel({
               </a>
             </Button>
           ) : null}
+          {showReconnect ? (
+            <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
+              Reconnect
+            </Button>
+          ) : null}
           {showUpdate ? (
             <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
               Update request
@@ -218,8 +232,8 @@ export function NoahEsConnectionPanel({
       ) : null}
       {status === 'connected_partial' ? (
         <p className="text-sm" role="status">
-          Connected — partial. Some requested fields were denied, are still pending, or were not
-          returned.
+          Connected — partial. Quiver will not use what was denied, is still pending, or was not
+          returned. Update request is how to ask again.
         </p>
       ) : null}
       {connection.grantUpdatePending ? (
@@ -234,16 +248,31 @@ export function NoahEsConnectionPanel({
       {status === 'connected_full' ? (
         <p className="text-sm">Every requested field and data type is granted.</p>
       ) : null}
-      {status === 'denied' ? (
-        <p className="text-sm">The NOAH account admin denied the request.</p>
+      {status === 'denied' || (status === 'revoked' && refusalStillListed) ? (
+        <p className="text-sm" role="status">
+          Nothing requested is approved. Approve the connection again, then refresh the grant.
+        </p>
       ) : null}
-      {status === 'revoked' ? (
-        <p className="text-sm">A previous grant is no longer available.</p>
+      {status === 'revoked' && !refusalStillListed ? (
+        <p className="text-sm" role="status">
+          This practice is not connected. Approve the connection again, then refresh the grant.
+        </p>
       ) : null}
       {status === 'pending_approval' ? (
         <p className="text-sm">
           Approve the connection in the Noah portal, then refresh the grant.
         </p>
+      ) : null}
+      {status === 'connected_full' || status === 'connected_partial' ? (
+        <EventIngestStatus ingest={connection.eventIngest} />
+      ) : null}
+      {onHarvest != null && (status === 'connected_full' || status === 'connected_partial') ? (
+        <HarvestStatus
+          harvest={connection.latestHarvest}
+          harvesting={harvesting}
+          harvestError={harvestError}
+          onHarvest={onHarvest}
+        />
       ) : null}
       {connection.lastFailure === 'client_credentials_rejected' ? (
         <p className="text-destructive text-sm">HIMSA rejected the app credentials.</p>
@@ -421,4 +450,121 @@ function FieldTable({
       </TableBody>
     </Table>
   )
+}
+
+function HarvestStatus({
+  harvest,
+  harvesting,
+  harvestError,
+  onHarvest,
+}: {
+  harvest: NoahEsHarvestRunSummary | null
+  harvesting: boolean
+  harvestError: string | null
+  onHarvest: () => void
+}): ReactNode {
+  const running = harvest?.status === 'running' || harvesting
+  return (
+    <div className="space-y-2" data-testid="noah-es-harvest">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" onClick={onHarvest} disabled={running}>
+          {running ? 'Harvest running' : 'Harvest'}
+        </Button>
+        {harvest == null ? <p className="text-sm">No harvest yet.</p> : null}
+        {harvest != null ? (
+          <p className="text-sm" role="status">
+            {harvestLabel(harvest.status)}. Patients {harvest.patientsSeen}. Failed{' '}
+            {harvest.patientsFailed}. Actions {harvest.actionsCaptured}. Measures{' '}
+            {harvest.measuresWritten}. Measure writes failed {harvest.measuresFailed}. Capture only{' '}
+            {harvest.actionsCaptureOnly}. Skipped {harvest.actionsSkippedDenied}.
+          </p>
+        ) : null}
+      </div>
+      {harvest?.stopReason != null ? (
+        <p className="text-sm" role="status">
+          {stopReasonLabel(harvest.stopReason)}
+        </p>
+      ) : null}
+      {harvest?.actionIdMissing === true ? (
+        <p className="text-sm" role="status">
+          A session or action had no id, so later action reads were skipped.
+        </p>
+      ) : null}
+      {harvestError != null ? <p className="text-destructive text-sm">{harvestError}</p> : null}
+    </div>
+  )
+}
+
+function stopReasonLabel(reason: NonNullable<NoahEsHarvestRunSummary['stopReason']>): string {
+  switch (reason) {
+    case 'not_connected':
+      return 'Stopped because the practice was not connected when the grant was read.'
+    case 'credentials_rejected':
+      return 'Stopped because HIMSA rejected the app credentials.'
+    case 'list_failed':
+      return 'Stopped because the patient list could not be read.'
+    case 'failure_cap':
+      return 'Stopped after consecutive patient failures.'
+    default: {
+      const _exhaustive: never = reason
+      return _exhaustive
+    }
+  }
+}
+
+function formatNoticeTime(value: string | null): string {
+  if (value == null) return 'has not arrived.'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'has not arrived.'
+  return `arrived ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.`
+}
+
+function EventIngestStatus({
+  ingest,
+}: {
+  ingest: NoahEsConnectionResponse['eventIngest']
+}): ReactNode {
+  const stateLabel =
+    ingest.subscriptionState === 'active'
+      ? 'Registration is active.'
+      : ingest.subscriptionState === 'missing'
+        ? 'Registration is missing. NOAH no longer has it, or it points somewhere else.'
+        : ingest.subscriptionState === 'failed'
+          ? 'Registration failed. Refresh grant tries again.'
+          : 'Registration is not in place. Refresh grant registers it when this environment registers webhooks. That is also expected when this API address is not public HTTPS, and on the US target until HIMSA confirms the US API host.'
+  const age =
+    ingest.oldestPendingAgeSeconds == null
+      ? 'No notices are waiting.'
+      : `Oldest waiting notice is ${ingest.oldestPendingAgeSeconds} seconds old.`
+  return (
+    <div className="space-y-1 text-sm" data-testid="noah-es-event-ingest">
+      <p>{stateLabel}</p>
+      <p>
+        {ingest.pendingCount} waiting. {age} Zero waiting is not a sign that notices are healthy.
+      </p>
+      <p>
+        Last notice {formatNoticeTime(ingest.lastEventReceivedAt)}. A change usually appears in
+        seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up.
+      </p>
+    </div>
+  )
+}
+
+function harvestLabel(status: NoahEsHarvestRunSummary['status']): string {
+  switch (status) {
+    case 'running':
+      return 'Running'
+    case 'succeeded':
+      return 'Succeeded'
+    case 'partial':
+      return 'Partial'
+    case 'failed':
+      return 'Failed'
+    case 'interrupted':
+      return 'Interrupted'
+    default: {
+      const _exhaustive: never = status
+      return _exhaustive
+    }
+  }
 }

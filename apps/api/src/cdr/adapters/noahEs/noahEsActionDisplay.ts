@@ -1,0 +1,218 @@
+import {
+  noahEsDataTypeLabel,
+  type NoahClinicalReviewAction,
+  type NoahEsPublicValue,
+} from '@quiver/types'
+import { parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
+import { parseNoahEsTimestamp } from './noahEsActionProject'
+
+const MAX_DEPTH = 8
+const MAX_LEAVES = 500
+const MAX_BYTES = 32 * 1024
+const LONG_BASE64 = /^[A-Za-z0-9+/=]+$/
+
+type StripState = { strippedPrivate: boolean }
+
+/**
+ * Cert display for one stored action. Decodes the public legacy XML only.
+ * Private blobs and manufacturer envelopes stay out of the document.
+ */
+export function buildNoahEsActionDisplay(input: {
+  captureSlug: string
+  rawPayload: unknown
+  sessionId: string | null
+  dataType: number | null
+  omittedField: boolean
+}): NoahClinicalReviewAction {
+  const record = isRecord(input.rawPayload) ? input.rawPayload : null
+  const dataType = readDataType(record) ?? input.dataType
+  const description = record != null ? stringField(record, 'description', 'Description') : null
+  const actionDateRaw = record != null ? stringField(record, 'actionDate', 'ActionDate') : null
+  const actionDate = actionDateRaw != null ? parseNoahEsTimestamp(actionDateRaw) : null
+  const base = {
+    captureSlug: input.captureSlug,
+    dataType,
+    label: noahEsDataTypeLabel(dataType, description),
+    actionDate: actionDate != null ? actionDate.toISOString() : null,
+    sessionId: input.sessionId,
+    ...(input.omittedField ? { omittedField: true } : {}),
+  }
+  const encoded = record != null ? legacyXml(record) : null
+  if (encoded == null) {
+    return {
+      ...base,
+      presentation: 'stub',
+      stubReason: hasPrivateSlot(record) ? 'private' : 'unparsed',
+    }
+  }
+  let xml: string
+  try {
+    xml = Buffer.from(encoded, 'base64').toString('utf8')
+  } catch {
+    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+  }
+  const parsed = parseNoahXmlToJson(xml)
+  if (parsed == null) {
+    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+  }
+  const stripped = stripPrivate({ strippedPrivate: false }, parsed)
+  if (!hasContent(stripped.value)) {
+    return {
+      ...base,
+      presentation: 'stub',
+      stubReason: stripped.strippedPrivate ? 'private' : 'unparsed',
+    }
+  }
+  const budget = { leaves: 0, bytes: 0, shortened: false }
+  const capped = capTree(stripped.value, 1, budget)
+  if (!hasContent(capped)) {
+    return { ...base, presentation: 'public', shortened: true, publicDocument: {} }
+  }
+  return {
+    ...base,
+    presentation: 'public',
+    ...(budget.shortened ? { shortened: true } : {}),
+    publicDocument: capped as NoahEsPublicValue,
+  }
+}
+
+function legacyXml(record: Record<string, unknown>): string | null {
+  const data = record.data ?? record.Data
+  if (!isRecord(data)) return null
+  const legacy = data.legacyData ?? data.LegacyData
+  if (!isRecord(legacy)) return null
+  const encoded = legacy.base64EncodedData ?? legacy.Base64EncodedData
+  return typeof encoded === 'string' && encoded.length > 0 ? encoded : null
+}
+
+function hasPrivateSlot(record: Record<string, unknown> | null): boolean {
+  if (record == null) return false
+  return (
+    typeof record.privateBlob === 'string' ||
+    typeof record.PrivateBlob === 'string' ||
+    record.privateBlob != null ||
+    record.PrivateBlob != null
+  )
+}
+
+function stripPrivate(
+  state: StripState,
+  value: unknown,
+): { value: unknown; strippedPrivate: boolean } {
+  const next = stripValue(state, value)
+  return { value: next, strippedPrivate: state.strippedPrivate }
+}
+
+function stripValue(state: StripState, value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripValue(state, item)).filter((item) => item !== undefined)
+  }
+  if (!isRecord(value)) {
+    if (typeof value === 'string' && isLongBase64(value)) {
+      state.strippedPrivate = true
+      return undefined
+    }
+    return value
+  }
+  const out: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(value)) {
+    if (isPrivateKey(key)) {
+      state.strippedPrivate = true
+      continue
+    }
+    const stripped = stripValue(state, child)
+    if (stripped !== undefined) out[key] = stripped
+  }
+  return out
+}
+
+function isPrivateKey(key: string): boolean {
+  const lower = key.toLowerCase()
+  return lower.includes('private') || lower === 'ssnumber' || lower === 'photo'
+}
+
+function isLongBase64(value: string): boolean {
+  return value.length >= 64 && LONG_BASE64.test(value)
+}
+
+function capTree(
+  value: unknown,
+  depth: number,
+  budget: { leaves: number; bytes: number; shortened: boolean },
+): unknown {
+  if (budget.shortened) return undefined
+  if (
+    value == null ||
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return takeLeaf(value, budget)
+  }
+  if (depth > MAX_DEPTH) {
+    budget.shortened = true
+    return undefined
+  }
+  if (Array.isArray(value)) {
+    const out: unknown[] = []
+    for (const item of value) {
+      if (budget.shortened) break
+      const child = capTree(item, depth + 1, budget)
+      if (child !== undefined) out.push(child)
+    }
+    return out
+  }
+  if (!isRecord(value)) return undefined
+  const out: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(value)) {
+    if (budget.shortened) break
+    const capped = capTree(child, depth + 1, budget)
+    if (capped !== undefined) out[key] = capped
+  }
+  return out
+}
+
+function takeLeaf(
+  value: unknown,
+  budget: { leaves: number; bytes: number; shortened: boolean },
+): unknown {
+  const encoded = JSON.stringify(value) ?? 'null'
+  if (budget.leaves + 1 > MAX_LEAVES || budget.bytes + encoded.length > MAX_BYTES) {
+    budget.shortened = true
+    return undefined
+  }
+  budget.leaves += 1
+  budget.bytes += encoded.length
+  return value
+}
+
+function hasContent(value: unknown): boolean {
+  if (value == null) return false
+  if (typeof value === 'string') return value.length > 0
+  if (typeof value === 'number' || typeof value === 'boolean') return true
+  if (Array.isArray(value)) return value.some((item) => hasContent(item))
+  if (isRecord(value)) return Object.values(value).some((item) => hasContent(item))
+  return false
+}
+
+function readDataType(record: Record<string, unknown> | null): number | null {
+  if (record == null) return null
+  for (const key of ['dataTypeCode', 'DataTypeCode']) {
+    const value = record[key]
+    if (typeof value === 'number' && Number.isInteger(value)) return value
+    if (typeof value === 'string' && /^\d+$/.test(value)) return Number(value)
+  }
+  return null
+}
+
+function stringField(record: Record<string, unknown>, ...keys: string[]): string | null {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim()
+  }
+  return null
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}

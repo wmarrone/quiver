@@ -67,6 +67,13 @@ import {
 import { SecretsLoader } from './services/secrets/SecretsLoader'
 import { EncryptedFieldService } from './services/crypto/EncryptedFieldService'
 import { PlatformSettingsService } from './services/platformSettings/PlatformSettingsService'
+import { createNoahEsWebhookRouter } from './routes/noahEsWebhook'
+import { NoahEsWebhookService } from './services/noahEs/NoahEsWebhookService'
+import { createProductionNoahEsStack, noahEsFieldCipher } from './services/noahEs/noahEsProduction'
+import { TypeOrmNoahEsStore } from './services/noahEs/noahEsStore'
+import { runNoahEsEventPass } from './services/noahEs/noahEsEventDrain'
+import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
+import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
 import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
@@ -250,6 +257,55 @@ export async function createApp(
     },
   }) as RequestHandler
 
+  const platformSettings = new PlatformSettingsService(dataSource)
+  const noahStack = createProductionNoahEsStack({
+    dataSource,
+    secrets,
+    encryptedFields,
+  })
+  const noahWebhooks = new NoahEsWebhookService({
+    dataSource,
+    store: new TypeOrmNoahEsStore(dataSource),
+    cipher: noahEsFieldCipher(encryptedFields),
+    webhookMaxPerConnectionHour: async () =>
+      (await platformSettings.getNoahEs()).webhookMaxPerConnectionHour,
+  })
+  app.use(
+    '/webhooks/noah-es',
+    createNoahEsWebhookRouter({
+      webhooks: noahWebhooks,
+      kick: (connectionSlug) => {
+        if (!isAcceptingNewIngest()) return
+        void platformSettings
+          .getNoahEs()
+          .then((group) =>
+            runNoahEsEventPass({
+              dataSource,
+              holder: getApiIngestLeaseHolder(),
+              connectionSlug,
+              settings: {
+                claimBatch: group.eventDrainClaimBatch,
+                collapseThreshold: group.eventBurstCollapseThreshold,
+                eventCap: group.maxConcurrentEventDrains,
+                collapseCap: group.maxConcurrentCollapses,
+              },
+              api: { fetchEventResource: (url) => noahStack.api.fetchEventResource(url) },
+              harvest: {
+                persistPatient: (patient) => noahStack.harvest.persistPatient(patient),
+                runCollapse: (orgSlug, orgId, lease) =>
+                  noahStack.harvest.runCollapse(orgSlug, orgId, lease),
+              },
+              connections: {
+                readGrantForHarvest: (orgSlug) => noahStack.connection.readGrantForHarvest(orgSlug),
+              },
+            }),
+          )
+          .catch((err: unknown) => {
+            console.error('NOAH ES event kick failed', err instanceof Error ? err.name : 'error')
+          })
+      },
+    }),
+  )
   app.use(express.json())
   app.use(createAuditContextMiddleware(dataSource))
   const apiPrincipalStack = [
@@ -257,7 +313,6 @@ export async function createApp(
     createImpersonationMiddleware(dataSource),
     createOrgContextMiddleware(dataSource),
   ]
-  const platformSettings = new PlatformSettingsService(dataSource)
   const authDomainRouteDeps = {
     dataSource,
     secrets,

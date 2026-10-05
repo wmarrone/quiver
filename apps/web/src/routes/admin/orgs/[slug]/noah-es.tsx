@@ -58,6 +58,12 @@ function NoahEsConnectionRouteBody({ orgSlug }: { orgSlug: string }) {
       await queryClient.invalidateQueries({ queryKey: noahEsConnectionQueryKey(orgSlug) })
     },
   })
+  const harvest = useMutation({
+    mutationFn: () => client.noahEs.startHarvest(orgSlug),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: noahEsConnectionQueryKey(orgSlug) })
+    },
+  })
   return (
     <NoahEsConnectionPanel
       loading={query.isLoading}
@@ -77,6 +83,11 @@ function NoahEsConnectionRouteBody({ orgSlug }: { orgSlug: string }) {
       starting={start.isPending}
       refreshing={refresh.isPending}
       updating={update.isPending}
+      harvesting={harvest.isPending}
+      harvestError={harvest.isError ? harvestErrorMessage(harvest.error) : null}
+      onHarvest={() => {
+        harvest.mutate()
+      }}
       onStart={(tenantId) => {
         start.mutate(tenantId)
       }}
@@ -88,6 +99,16 @@ function NoahEsConnectionRouteBody({ orgSlug }: { orgSlug: string }) {
       }}
     />
   )
+}
+
+function harvestErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return 'A harvest or another ingest is already running for this practice. Scheduled Suno harvest waits until it finishes.'
+  }
+  if (error instanceof ApiError && error.status === 503) {
+    return 'Quiver is shutting down and is not accepting a new harvest.'
+  }
+  return 'The harvest could not be started.'
 }
 
 function startErrorMessage(error: unknown): string {

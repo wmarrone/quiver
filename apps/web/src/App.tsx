@@ -25,6 +25,8 @@ import AdminOrgOperatingUnitsRoute from '@/routes/admin/orgs/[slug]/operating-un
 import AdminOrgOperatingUnitDetailRoute from '@/routes/admin/orgs/[slug]/operating-units/[unitSlug]'
 import AdminOrgLocationTagsRoute from '@/routes/admin/orgs/[slug]/location-tags'
 import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-tags/[tagSlug]'
+import AdminClinicalReviewNoahRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/index'
+import AdminClinicalReviewNoahPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/[patientSlug]'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
 import AdminClinicalReviewAppointmentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/appointments'
@@ -32,6 +34,8 @@ import AdminClinicalReviewInvoicesRoute from '@/routes/admin/orgs/[slug]/clinica
 import AdminClinicalReviewInvoiceDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices/[invoiceSlug]'
 import AdminClinicalReviewLineItemsRoute from '@/routes/admin/orgs/[slug]/clinical-review/line-items'
 import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOutlet'
+import ClinicalReviewNoahRoute from '@/routes/clinical-review/noah/index'
+import ClinicalReviewNoahPatientRoute from '@/routes/clinical-review/noah/[patientSlug]'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
 import ClinicalReviewAppointmentsRoute from '@/routes/clinical-review/appointments'
@@ -302,6 +306,11 @@ export default function App() {
                   <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                     <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
                       <Route index element={<ClinicalReviewRoute />} />
+                      <Route path="noah" element={<ClinicalReviewNoahRoute />} />
+                      <Route
+                        path="noah/:patientSlug"
+                        element={<ClinicalReviewNoahPatientRoute />}
+                      />
                       <Route path="appointments" element={<ClinicalReviewAppointmentsRoute />} />
                       <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
                       <Route
@@ -384,6 +393,11 @@ export default function App() {
                       <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                         <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
                           <Route index element={<AdminClinicalReviewRoute />} />
+                          <Route path="noah" element={<AdminClinicalReviewNoahRoute />} />
+                          <Route
+                            path="noah/:patientSlug"
+                            element={<AdminClinicalReviewNoahPatientRoute />}
+                          />
                           <Route
                             path="appointments"
                             element={<AdminClinicalReviewAppointmentsRoute />}

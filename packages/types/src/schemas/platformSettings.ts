@@ -51,6 +51,19 @@ const workQueueSettingsSchema = z
   })
   .strict()
 
+const noahEsSettingsSchema = z
+  .object({
+    maxConcurrentEventDrains: z.number().int().min(1).max(16),
+    eventCatchUpOrgBatch: z.number().int().min(1).max(32),
+    maxConcurrentCollapses: z.number().int().min(1).max(4),
+    eventBurstCollapseThreshold: z.number().int().min(1).max(10000),
+    eventDrainClaimBatch: z.number().int().min(1).max(200),
+    webhookMaxPerConnectionHour: z.number().int().min(1).max(100000),
+    eventBacklogAlarmSeconds: z.number().int().min(60).max(86400),
+    subscriptionCheckIntervalMinutes: z.number().int().min(15).max(1440),
+  })
+  .strict()
+
 const sunoSettingsWriteSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_MIN_MINUTES)
 const sunoSettingsReadSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_READ_MIN_MINUTES)
 
@@ -59,12 +72,11 @@ export const putPlatformSettingsRequestSchema = z
   .object({
     suno: sunoSettingsWriteSchema,
     workQueue: workQueueSettingsSchema,
+    noahEs: noahEsSettingsSchema,
   })
   .strict()
 
-const platformSettingKeySchema = z.enum(
-  PLATFORM_SETTING_KEYS as unknown as [string, ...string[]],
-)
+const platformSettingKeySchema = z.enum(PLATFORM_SETTING_KEYS as unknown as [string, ...string[]])
 
 const sourcesSchema = z.record(platformSettingKeySchema, z.enum(['env', 'database', 'default']))
 
@@ -73,6 +85,7 @@ export const platformSettingsMetaPayloadSchema = z
   .object({
     suno: sunoSettingsReadSchema,
     workQueue: workQueueSettingsSchema,
+    noahEs: noahEsSettingsSchema,
     sources: sourcesSchema,
   })
   .strict()

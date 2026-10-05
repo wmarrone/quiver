@@ -3,6 +3,20 @@ import { allowlistedHttpsUrl } from './allowlist'
 import type { NoahEsAppConnectionRequestBody } from './buildNoahEsAppConnectionRequestBody'
 import { loadNoahEsClientMaterial } from './NoahEsPlatformSecret'
 import {
+  NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS,
+  noahEsActionListUrl,
+  noahEsActionUrl,
+  noahEsEventSubscriptionByNameUrl,
+  noahEsEventSubscriptionCollectionUrl,
+  noahEsEventSubscriptionIdempotencyKey,
+  noahEsEventSubscriptionUrl,
+  noahEsHarvestExchange,
+  noahEsPatientSearchBody,
+  noahEsPatientSearchUrl,
+  noahEsSessionListUrl,
+  readNoahEsPageItems,
+} from './noahEsHarvestHttp'
+import {
   patientDetailMatches,
   readNoahEsPatientList,
   type NoahEsPatientListRead,
@@ -39,6 +53,10 @@ export type NoahEsCurrentAccessResult = { status: 200; body: unknown } | { statu
 
 export type NoahEsPatientListResult = NoahEsPatientListRead | { kind: 'failed' }
 
+export type NoahEsHarvestPageResult = { kind: 'ok'; items: unknown[] } | { kind: 'forbidden' }
+
+export type NoahEsHarvestActionResult = { kind: 'ok'; body: unknown } | { kind: 'forbidden' }
+
 /** HIMSA App Connection port. The caller passes a base URL it has already allowlisted. */
 export interface NoahEsApiClientPort {
   appConnectionRequest(input: {
@@ -53,7 +71,36 @@ export interface NoahEsApiClientPort {
   }): Promise<NoahEsCurrentAccessResult>
   listPatients(input: { apiBaseUrl: string; tenantId: string }): Promise<NoahEsPatientListResult>
   openPatient(input: { apiBaseUrl: string; tenantId: string; patientId: string }): Promise<boolean>
+  /**
+   * POST when `subscriptionId` is null, otherwise PUT. A 409 on POST adopts the
+   * subscription that already carries `name`. A 404 on PUT throws status 404.
+   */
+  upsertEventSubscription?(input: {
+    apiBaseUrl: string
+    tenantId: string
+    subscriptionId: string | null
+    name: string
+    body: Record<string, unknown>
+  }): Promise<{ subscriptionId: string; endpointUrl: string | null }>
+  deleteEventSubscription?(input: {
+    apiBaseUrl: string
+    tenantId: string
+    subscriptionId: string
+  }): Promise<void>
+  readEventSubscription?(input: {
+    apiBaseUrl: string
+    tenantId: string
+    subscriptionId: string
+  }): Promise<{ found: boolean; endpointUrl: string | null }>
+  fetchEventResource?(url: string): Promise<NoahEsEventFetchResult>
 }
+
+export type NoahEsEventFetchResult =
+  | { kind: 'ok'; body: unknown }
+  | { kind: 'forbidden' }
+  | { kind: 'token_rejected' }
+  | { kind: 'retryable'; retryAfterMs: number | null }
+  | { kind: 'rejected' }
 
 type CachedToken = { token: string; expiresAtMs: number }
 
@@ -182,6 +229,273 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     }
   }
 
+  /**
+   * One advanced-search page. The body is the full chart. 401 and 403 reject
+   * credentials and are not turned into an empty list.
+   */
+  async searchPatientPage(input: {
+    apiBaseUrl: string
+    tenantId: string
+    skip: number
+    take: number
+    idempotencyKey: string
+  }): Promise<unknown[]> {
+    const page = await this.harvestSend({
+      url: noahEsPatientSearchUrl(input.apiBaseUrl, input.tenantId, input.skip, input.take),
+      method: 'POST',
+      idempotencyKey: input.idempotencyKey,
+      body: JSON.stringify(noahEsPatientSearchBody()),
+      credentialsOnForbidden: true,
+    })
+    if (page.kind !== 'ok') {
+      throw new NoahEsClientCredentialsRejected()
+    }
+    const items = readNoahEsPageItems(page.body)
+    if (items == null) throw new NoahEsUpstreamError()
+    return items
+  }
+
+  /** Session ids for one patient. A 403 is this chart only. */
+  async listSessionPage(input: {
+    apiBaseUrl: string
+    tenantId: string
+    patientId: string
+    skip: number
+    take: number
+  }): Promise<NoahEsHarvestPageResult> {
+    return this.harvestPage({
+      url: noahEsSessionListUrl(
+        input.apiBaseUrl,
+        input.tenantId,
+        input.patientId,
+        input.skip,
+        input.take,
+      ),
+    })
+  }
+
+  /** Action ids for one session. Public and private data are null on this list. */
+  async listActionPage(input: {
+    apiBaseUrl: string
+    tenantId: string
+    patientId: string
+    sessionId: string
+    skip: number
+    take: number
+  }): Promise<NoahEsHarvestPageResult> {
+    return this.harvestPage({
+      url: noahEsActionListUrl(
+        input.apiBaseUrl,
+        input.tenantId,
+        input.patientId,
+        input.sessionId,
+        input.skip,
+        input.take,
+      ),
+    })
+  }
+
+  /** Full action. dataFmt=500 asks HIMSA for public XML. */
+  async getAction(input: {
+    apiBaseUrl: string
+    tenantId: string
+    patientId: string
+    sessionId: string
+    actionId: string
+  }): Promise<NoahEsHarvestActionResult> {
+    const result = await this.harvestSend({
+      url: noahEsActionUrl(
+        input.apiBaseUrl,
+        input.tenantId,
+        input.patientId,
+        input.sessionId,
+        input.actionId,
+      ),
+      method: 'GET',
+      credentialsOnForbidden: false,
+    })
+    if (result.kind === 'forbidden') return result
+    return { kind: 'ok', body: result.body }
+  }
+
+  async upsertEventSubscription(input: {
+    apiBaseUrl: string
+    tenantId: string
+    subscriptionId: string | null
+    name: string
+    body: Record<string, unknown>
+  }): Promise<{ subscriptionId: string; endpointUrl: string | null }> {
+    if (input.subscriptionId != null) {
+      return this.putEventSubscription({ ...input, subscriptionId: input.subscriptionId })
+    }
+    try {
+      const result = await this.harvestSend({
+        url: noahEsEventSubscriptionCollectionUrl(input.apiBaseUrl, input.tenantId),
+        method: 'POST',
+        body: JSON.stringify(input.body),
+        idempotencyKey: noahEsEventSubscriptionIdempotencyKey(),
+        credentialsOnForbidden: true,
+      })
+      if (result.kind === 'forbidden') throw new NoahEsClientCredentialsRejected()
+      return readSubscriptionResult(result.body, null)
+    } catch (err) {
+      if (!(err instanceof NoahEsUpstreamError) || err.status !== 409) throw err
+      const existingId = await this.findEventSubscriptionIdByName(input)
+      if (existingId == null) throw err
+      return this.putEventSubscription({ ...input, subscriptionId: existingId })
+    }
+  }
+
+  private async putEventSubscription(input: {
+    apiBaseUrl: string
+    tenantId: string
+    subscriptionId: string
+    body: Record<string, unknown>
+  }): Promise<{ subscriptionId: string; endpointUrl: string | null }> {
+    const url = noahEsEventSubscriptionUrl(input.apiBaseUrl, input.tenantId, input.subscriptionId)
+    const headers = await this.jsonHeaders()
+    const current = await himsaFetch(url, { method: 'GET', headers, redirect: 'manual' })
+    if (current.status === 401 || current.status === 403) {
+      throw new NoahEsClientCredentialsRejected()
+    }
+    if (!current.ok) throw new NoahEsUpstreamError(current.status)
+    const etag = current.headers.get('etag')
+    if (etag == null || etag.length === 0) throw new NoahEsUpstreamError(current.status)
+    const result = await this.harvestSend({
+      url,
+      method: 'PUT',
+      body: JSON.stringify({ ...input.body, eventSubscriptionId: input.subscriptionId }),
+      headers: { 'If-Match': etag },
+      credentialsOnForbidden: true,
+    })
+    if (result.kind === 'forbidden') throw new NoahEsClientCredentialsRejected()
+    return readSubscriptionResult(result.body, input.subscriptionId)
+  }
+
+  private async findEventSubscriptionIdByName(input: {
+    apiBaseUrl: string
+    tenantId: string
+    name: string
+  }): Promise<string | null> {
+    const headers = await this.jsonHeaders()
+    const response = await himsaFetch(
+      noahEsEventSubscriptionByNameUrl(input.apiBaseUrl, input.tenantId, input.name),
+      { method: 'GET', headers, redirect: 'manual' },
+    )
+    if (response.status === 404) return null
+    if (response.status === 401 || response.status === 403) {
+      throw new NoahEsClientCredentialsRejected()
+    }
+    if (!response.ok) throw new NoahEsUpstreamError(response.status)
+    return readSubscriptionResult(await himsaJson(response), null).subscriptionId
+  }
+
+  async deleteEventSubscription(input: {
+    apiBaseUrl: string
+    tenantId: string
+    subscriptionId: string
+  }): Promise<void> {
+    const headers = await this.jsonHeaders()
+    const response = await himsaFetch(
+      noahEsEventSubscriptionUrl(input.apiBaseUrl, input.tenantId, input.subscriptionId),
+      { method: 'DELETE', headers, redirect: 'manual' },
+    )
+    if (response.status === 404) return
+    if (response.status === 401 || response.status === 403) {
+      throw new NoahEsClientCredentialsRejected()
+    }
+    if (!response.ok) throw new NoahEsUpstreamError(response.status)
+  }
+
+  async readEventSubscription(input: {
+    apiBaseUrl: string
+    tenantId: string
+    subscriptionId: string
+  }): Promise<{ found: boolean; endpointUrl: string | null }> {
+    const headers = await this.jsonHeaders()
+    const response = await himsaFetch(
+      noahEsEventSubscriptionUrl(input.apiBaseUrl, input.tenantId, input.subscriptionId),
+      { method: 'GET', headers, redirect: 'manual' },
+    )
+    if (response.status === 404) return { found: false, endpointUrl: null }
+    if (response.status === 401 || response.status === 403) {
+      throw new NoahEsClientCredentialsRejected()
+    }
+    if (!response.ok) throw new NoahEsUpstreamError(response.status)
+    const body = await himsaJson(response)
+    return { found: true, endpointUrl: readEndpoint(body) }
+  }
+
+  async fetchEventResource(url: string): Promise<NoahEsEventFetchResult> {
+    let response: Response
+    try {
+      const headers = await this.jsonHeaders()
+      response = await himsaFetch(url, {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS),
+      })
+    } catch {
+      return { kind: 'retryable', retryAfterMs: null }
+    }
+    if (response.status >= 300 && response.status < 400) return { kind: 'rejected' }
+    if (response.status === 401) return { kind: 'token_rejected' }
+    if (response.status === 403) return { kind: 'forbidden' }
+    if (response.status === 429 || response.status >= 500) {
+      return { kind: 'retryable', retryAfterMs: retryAfterHeaderMs(response) }
+    }
+    if (!response.ok) return { kind: 'rejected' }
+    try {
+      return { kind: 'ok', body: await himsaJson(response) }
+    } catch {
+      return { kind: 'retryable', retryAfterMs: null }
+    }
+  }
+
+  private async harvestPage(input: { url: string }): Promise<NoahEsHarvestPageResult> {
+    const result = await this.harvestSend({
+      url: input.url,
+      method: 'GET',
+      credentialsOnForbidden: false,
+    })
+    if (result.kind === 'forbidden') return result
+    const items = readNoahEsPageItems(result.body)
+    if (items == null) throw new NoahEsUpstreamError()
+    return { kind: 'ok', items }
+  }
+
+  private async harvestSend(input: {
+    url: string
+    method: 'GET' | 'POST' | 'PUT'
+    idempotencyKey?: string
+    body?: string
+    headers?: Record<string, string>
+    credentialsOnForbidden: boolean
+  }): Promise<{ kind: 'ok'; body: unknown } | { kind: 'forbidden' }> {
+    try {
+      return await noahEsHarvestExchange({
+        credentialsOnForbidden: input.credentialsOnForbidden,
+        send: async () => {
+          const headers = { ...(await this.jsonHeaders()), ...input.headers }
+          if (input.body != null) headers['content-type'] = 'application/json'
+          if (input.idempotencyKey != null) headers['X-Idempotent-ID'] = input.idempotencyKey
+          return himsaFetch(input.url, {
+            method: input.method,
+            headers,
+            body: input.body,
+            signal: AbortSignal.timeout(NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS),
+          })
+        },
+      })
+    } catch (err) {
+      if (err instanceof NoahEsClientCredentialsRejected) {
+        this.clientCredentials = null
+      }
+      throw err
+    }
+  }
+
   private async jsonHeaders(): Promise<Record<string, string>> {
     return {
       authorization: `Bearer ${await this.bearer()}`,
@@ -232,6 +546,36 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     }
     return json.access_token
   }
+}
+
+function readEndpoint(body: unknown): string | null {
+  if (body == null || typeof body !== 'object') return null
+  const record = body as Record<string, unknown>
+  const url = record.eventNotificationEndpointUrl ?? record.EventNotificationEndpointUrl
+  return typeof url === 'string' && url.length > 0 ? url : null
+}
+
+function readSubscriptionResult(
+  body: unknown,
+  fallbackId: string | null,
+): { subscriptionId: string; endpointUrl: string | null } {
+  const record = body != null && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  const id =
+    stringValue(record.eventSubscriptionId) ?? stringValue(record.EventSubscriptionId) ?? fallbackId
+  if (id == null) throw new NoahEsUpstreamError()
+  return { subscriptionId: id, endpointUrl: readEndpoint(body) }
+}
+
+function stringValue(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
+}
+
+function retryAfterHeaderMs(response: Response): number | null {
+  const raw = response.headers.get('retry-after')
+  if (raw == null) return null
+  const seconds = Number(raw)
+  if (!Number.isFinite(seconds) || seconds < 0) return null
+  return Math.min(seconds * 1000, 60_000)
 }
 
 /** A dropped connection or a body that is not JSON is an upstream failure with no HTTP status. */

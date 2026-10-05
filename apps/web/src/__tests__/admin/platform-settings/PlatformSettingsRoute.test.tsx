@@ -20,6 +20,16 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     fileFeedMissingTypeGraceHours: 6,
   },
   workQueue: { maxConcurrentHeavy: 1 },
+  noahEs: {
+    maxConcurrentEventDrains: 2,
+    eventCatchUpOrgBatch: 8,
+    maxConcurrentCollapses: 1,
+    eventBurstCollapseThreshold: 200,
+    eventDrainClaimBatch: 25,
+    webhookMaxPerConnectionHour: 300,
+    eventBacklogAlarmSeconds: 3600,
+    subscriptionCheckIntervalMinutes: 360,
+  },
   sources: {
     'suno.apiBaseUrl': 'default',
     'suno.appBaseUrl': 'default',
@@ -31,6 +41,14 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
     'suno.fileFeedMissingTypeGraceHours': 'default',
     'workQueue.maxConcurrentHeavy': 'default',
+    'noahEs.maxConcurrentEventDrains': 'default',
+    'noahEs.eventCatchUpOrgBatch': 'default',
+    'noahEs.maxConcurrentCollapses': 'default',
+    'noahEs.eventBurstCollapseThreshold': 'default',
+    'noahEs.eventDrainClaimBatch': 'default',
+    'noahEs.webhookMaxPerConnectionHour': 'default',
+    'noahEs.eventBacklogAlarmSeconds': 'default',
+    'noahEs.subscriptionCheckIntervalMinutes': 'default',
   },
 }
 
@@ -55,6 +73,14 @@ const server = setupServer(
         'suno.scheduledHarvestMaxConcurrentHeavy': 'database',
         'suno.fileFeedMissingTypeGraceHours': 'database',
         'workQueue.maxConcurrentHeavy': 'database',
+        'noahEs.maxConcurrentEventDrains': 'database',
+        'noahEs.eventCatchUpOrgBatch': 'database',
+        'noahEs.maxConcurrentCollapses': 'database',
+        'noahEs.eventBurstCollapseThreshold': 'database',
+        'noahEs.eventDrainClaimBatch': 'database',
+        'noahEs.webhookMaxPerConnectionHour': 'database',
+        'noahEs.eventBacklogAlarmSeconds': 'database',
+        'noahEs.subscriptionCheckIntervalMinutes': 'database',
       },
     }
     return new HttpResponse(null, { status: 204 })
@@ -106,6 +132,16 @@ describe('AdminPlatformSettingsRoute', () => {
         fileFeedMissingTypeGraceHours: 6,
       },
       workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
   })
@@ -133,9 +169,7 @@ describe('AdminPlatformSettingsRoute', () => {
       sources: { ...defaultMeta.sources, 'suno.pageDelayMs': 'env' },
     }
     renderPage()
-    await waitFor(() =>
-      expect(screen.getByText('Overridden by environment')).toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.getByText('Overridden by environment')).toBeInTheDocument())
     expect(screen.getByRole('spinbutton', { name: 'Page delay (ms)' })).toHaveValue(2000)
   })
 })

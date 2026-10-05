@@ -100,6 +100,10 @@ export class MemoryNoahEsStore implements NoahEsStore {
     return rows.sort((a, b) => b.id - a.id)[0] ?? null
   }
 
+  async countRequests(connectionId: number): Promise<number> {
+    return this.requests.filter((row) => row.connectionId === connectionId).length
+  }
+
   async saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest> {
     if (row.id == null) {
       row.id = this.seq++

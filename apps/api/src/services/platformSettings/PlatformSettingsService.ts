@@ -72,6 +72,22 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
       return readSunoFileFeedMissingTypeGraceHoursOverride()
     case 'workQueue.maxConcurrentHeavy':
       return readWorkQueueMaxConcurrentHeavyOverride()
+    case 'noahEs.maxConcurrentEventDrains':
+      return readBoundedIntEnv('NOAH_ES_MAX_CONCURRENT_EVENT_DRAINS', 1, 16)
+    case 'noahEs.eventCatchUpOrgBatch':
+      return readBoundedIntEnv('NOAH_ES_EVENT_CATCH_UP_ORG_BATCH', 1, 32)
+    case 'noahEs.maxConcurrentCollapses':
+      return readBoundedIntEnv('NOAH_ES_MAX_CONCURRENT_COLLAPSES', 1, 4)
+    case 'noahEs.eventBurstCollapseThreshold':
+      return readBoundedIntEnv('NOAH_ES_EVENT_BURST_COLLAPSE_THRESHOLD', 1, 10000)
+    case 'noahEs.eventDrainClaimBatch':
+      return readBoundedIntEnv('NOAH_ES_EVENT_DRAIN_CLAIM_BATCH', 1, 200)
+    case 'noahEs.webhookMaxPerConnectionHour':
+      return readBoundedIntEnv('NOAH_ES_WEBHOOK_MAX_PER_CONNECTION_HOUR', 1, 100000)
+    case 'noahEs.eventBacklogAlarmSeconds':
+      return readBoundedIntEnv('NOAH_ES_EVENT_BACKLOG_ALARM_SECONDS', 60, 86400)
+    case 'noahEs.subscriptionCheckIntervalMinutes':
+      return readBoundedIntEnv('NOAH_ES_SUBSCRIPTION_CHECK_INTERVAL_MINUTES', 15, 1440)
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -93,6 +109,14 @@ function payloadToFlat(
     'suno.scheduledHarvestMaxConcurrentHeavy': payload.suno.scheduledHarvestMaxConcurrentHeavy,
     'suno.fileFeedMissingTypeGraceHours': payload.suno.fileFeedMissingTypeGraceHours,
     'workQueue.maxConcurrentHeavy': payload.workQueue.maxConcurrentHeavy,
+    'noahEs.maxConcurrentEventDrains': payload.noahEs.maxConcurrentEventDrains,
+    'noahEs.eventCatchUpOrgBatch': payload.noahEs.eventCatchUpOrgBatch,
+    'noahEs.maxConcurrentCollapses': payload.noahEs.maxConcurrentCollapses,
+    'noahEs.eventBurstCollapseThreshold': payload.noahEs.eventBurstCollapseThreshold,
+    'noahEs.eventDrainClaimBatch': payload.noahEs.eventDrainClaimBatch,
+    'noahEs.webhookMaxPerConnectionHour': payload.noahEs.webhookMaxPerConnectionHour,
+    'noahEs.eventBacklogAlarmSeconds': payload.noahEs.eventBacklogAlarmSeconds,
+    'noahEs.subscriptionCheckIntervalMinutes': payload.noahEs.subscriptionCheckIntervalMinutes,
   }
 }
 
@@ -113,6 +137,16 @@ function flatToPayload(
     },
     workQueue: {
       maxConcurrentHeavy: Number(values['workQueue.maxConcurrentHeavy']),
+    },
+    noahEs: {
+      maxConcurrentEventDrains: Number(values['noahEs.maxConcurrentEventDrains']),
+      eventCatchUpOrgBatch: Number(values['noahEs.eventCatchUpOrgBatch']),
+      maxConcurrentCollapses: Number(values['noahEs.maxConcurrentCollapses']),
+      eventBurstCollapseThreshold: Number(values['noahEs.eventBurstCollapseThreshold']),
+      eventDrainClaimBatch: Number(values['noahEs.eventDrainClaimBatch']),
+      webhookMaxPerConnectionHour: Number(values['noahEs.webhookMaxPerConnectionHour']),
+      eventBacklogAlarmSeconds: Number(values['noahEs.eventBacklogAlarmSeconds']),
+      subscriptionCheckIntervalMinutes: Number(values['noahEs.subscriptionCheckIntervalMinutes']),
     },
   }
 }
@@ -193,6 +227,23 @@ export class PlatformSettingsService {
     return effective.workQueue.maxConcurrentHeavy
   }
 
+  async getNoahEs() {
+    const effective = await this.getEffective()
+    return effective.noahEs
+  }
+
+  async getNoahEsEventCatchUpOrgBatch(): Promise<number> {
+    return (await this.getNoahEs()).eventCatchUpOrgBatch
+  }
+
+  async getNoahEsSubscriptionCheckIntervalMinutes(): Promise<number> {
+    return (await this.getNoahEs()).subscriptionCheckIntervalMinutes
+  }
+
+  async getNoahEsEventBacklogAlarmSeconds(): Promise<number> {
+    return (await this.getNoahEs()).eventBacklogAlarmSeconds
+  }
+
   async getFileFeedMissingTypeGraceHours(): Promise<number> {
     const effective = await this.getEffective()
     return effective.suno.fileFeedMissingTypeGraceHours
@@ -246,6 +297,13 @@ export class PlatformSettingsService {
     this.cache = { rows: map, deadline: now + this.ttlMs }
     return map
   }
+}
+
+function readBoundedIntEnv(name: string, min: number, max: number): number | undefined {
+  const raw = process.env[name]
+  if (raw == null || raw.length === 0) return undefined
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= min && n <= max ? n : undefined
 }
 
 function storedValues(

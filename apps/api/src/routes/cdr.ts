@@ -10,7 +10,8 @@ import { createSageExportAllowlistController } from '../controllers/sageExportAl
 import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { createCdrVisitController } from '../controllers/cdrVisitController'
-import { requireAnyFeature } from '../services/authz/featureGuards'
+import { createCdrNoahReviewController } from '../controllers/cdrNoahReviewController'
+import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
 import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
@@ -27,6 +28,7 @@ export type MountCdrRoutesDeps = {
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
   const r = Router()
   const read = requireAnyFeature(d.dataSource, ['cdr.clinical-review.read', 'bullseye.viewer'])
+  const noahRead = requireFeature(d.dataSource, 'cdr.clinical-review.read')
   const phi = requirePhiAccess()
   const operator = requireOperator()
   const orgAdmin = requireAnyFeature(d.dataSource, [
@@ -47,9 +49,12 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const invoices = createCdrInvoiceController(d)
   const payments = createCdrPaymentController(d)
   const visits = createCdrVisitController(d)
+  const noah = createCdrNoahReviewController(d.dataSource)
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
   // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
   // refs are redacted when canAccessPhi is false (see patientSummaryRef).
+  r.get('/noah/patients', noahRead, phi, noah.list)
+  r.get('/noah/patients/:slug', noahRead, phi, noah.detail)
   r.get('/patients', read, phi, c.list)
   r.get('/visits', read, phi, visits.list)
   r.get('/patients/:slug/visits', read, phi, c.listVisits)

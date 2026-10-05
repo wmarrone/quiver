@@ -1,7 +1,11 @@
 import { z } from 'zod'
 
 /** Opaque kind slugs for the background work queue. */
-export const SCHEDULED_WORK_KINDS = ['vcp.precompute', 'vcp.recompute_visit_dates'] as const
+export const SCHEDULED_WORK_KINDS = [
+  'vcp.precompute',
+  'vcp.recompute_visit_dates',
+  'noah_es.drain_events',
+] as const
 
 export type ScheduledWorkKind = (typeof SCHEDULED_WORK_KINDS)[number]
 

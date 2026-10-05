@@ -1,0 +1,150 @@
+# NOAH clinical measures — HIMSA payloads and Quiver projections
+
+How NOAH diagnostic and fitting data is shaped, what Quiver keeps from it, and what each `cdr_patient_measure` type means. This is the field-level reference that Bullseye, Arrow Speech Index, and Clinical Data Review read against.
+
+Related: [CDR architecture](./clinical-data-repository-architecture.md) (schema and `noah_source`), [NOAH ES connection — operations](./noah-es-connection-operations.md), [NOAH KB export/import](./noah-kb-export-import.md), [Bullseye — engineering](./bullseye-engineering.md).
+
+## 1. Sources
+
+**NOAH ES is the primary source for diagnostic and fitting data** (ADR-0016). Every payload on this page originates in NOAH, whichever channel delivered it:
+
+- **NOAH ES API** — the direct connection, and the only go-forward source. Quiver captures every action body exactly as HIMSA returns it and adds projections against those captures over time.
+- **NOAH KB export** — a supported one-off historical import. Its rows may feed Bullseye and Arrow Speech Index only for a practice with no NOAH ES connection.
+- **Suno pass-through** — Suno re-serves NOAH data, often with an incomplete decode of the public XML. Suno measure harvest is being retired. Suno stays the source for patients, visits, and billing, and for linking a Suno patient id to a NOAH patient GUID.
+
+Each measure row records the channel that last wrote it in `noah_source`. The source rank in [CDR architecture](./clinical-data-repository-architecture.md) still runs in code today. Once a practice is connected to NOAH ES it becomes a one-time migration step, not steady-state behavior.
+
+## 2. Action types and payload roots
+
+Every NOAH action carries a data type, a description, an action date, a last-modified date, and a public data body. The public body is HIMSA-standard XML. NOAH ES returns it base64-encoded in `data.legacyData.base64EncodedData` when the action is requested with `dataFmt=500`. The KB export inlines it as cleartext.
+
+| Type of data                 | Public data root                                             |
+| ---------------------------- | ------------------------------------------------------------ |
+| Audiogram                    | `HIMSAAudiometricStandard`                                   |
+| Real Ear Measurement         | `HIMSARemStandard`                                           |
+| Impedance measurements       | `AcousticImpedanceCompleteMeasurement`                       |
+| Hearing Instrument Fitting   | `HearingInstrumentFitting` (often with `PrivateFittingData`) |
+| Hearing Instrument Selection | `HearingInstrumentSelection`                                 |
+| Journal Entry                | `HIMSAJournalStandard`                                       |
+| Questionnaire Information    | Questionnaire payload                                        |
+| Remote Control Selection     | `RemoteControlSelection`                                     |
+
+A NOAH action also has a separate **private data slot**, written by the module that created the action. The KB export omits that slot entirely. Suno's `privateBlob` is that slot, passed through. NOAH ES holds that slot; Suno reads it from NOAH ES. Quiver requests each action in the public-XML format and stores the whole response, so the slot is captured whenever that response carries it. Processing it on the NOAH ES path, and counting how often it is present, is planned; until then only Suno-sourced audiograms use it.
+
+## 3. Public HIMSA payloads
+
+### 3.1 `HIMSAAudiometricStandard` (audiogram)
+
+- **`ToneThresholdAudiogram[]`** — pure-tone thresholds per ear and conduction.
+  - `AudMeasurementConditions` — signal type, transducer, output (insert or bone), weighting, aided or unaided.
+  - `TonePoints[]` — `StimulusFrequency`, `StimulusLevel`, `TonePointStatus`, and optional `MaskingFrequency` and **`MaskingLevel`**.
+- **`SpeechDiscriminationAudiogram[]`** — word recognition (`StimulusLevel`, `ScorePercent`, `SpeechPointStatus`).
+- **`SpeechReceptionThresholdAudiogram[]`** — speech reception threshold points.
+- **`UncomfortableLevel[]`** — UCL audiograms with full conditions and tone points.
+- **`FrequenciesUsedForToneAverage`** — left and right pure-tone-average frequency lists.
+- **`ToneNotes`** — audiometer make, model, serial, and last calibration, when present.
+
+**Masking levels and bone conduction are public data.** They are part of `HIMSAAudiometricStandard`, and the public projection reads them. Suno's private-blob enrichment existed because Suno's decode of this XML often drops whole subtrees, not because the detail exists only in private data.
+
+### 3.2 `HIMSARemStandard` (real-ear)
+
+- `RealEarData` with aided, unaided, occluded, and insertion response curves (`Point` and `Target` arrays).
+- Measurement and fitting metadata — `MeasurementConditions`, `FittingRule`, battery, vent.
+
+### 3.3 `AcousticImpedanceCompleteMeasurement` (tympanometry)
+
+- `TympanogramTest` — compliance, pressure, peak, ear side.
+- `Reflex[]` — reflex threshold or presence by frequency.
+
+### 3.4 `HearingInstrumentSelection` and `HearingInstrumentFitting`
+
+- **Selection** — instrument type, serial, battery, vent, ear side, category codes.
+- **Fitting** — gains and targets, `@ValidatedByNOAH`, `@ConvertedFromDataStandard`, large structured tuning trees, and usually a `PrivateFittingData` element (§4).
+
+## 4. Manufacturer private data
+
+`PrivateFittingData` is the fitting software's own record of the session, nested inside the public `HearingInstrumentFitting` element. No manufacturer publishes these formats. Quiver maps them over time, so **every one is captured whole even before Quiver can read it**.
+
+Observed layout (Starkey Inspire and ProFit, from KB sample exports):
+
+1. **Base64** of a binary envelope.
+2. **Envelope header** — about 21 zero bytes, then the NOAH data type (131 or 132), then an **uncompressed XML header** naming the fitting software's object model (for example `Starkey.Inspire.OfficeSystem.OfficeSystemInfo`), with product, session date, and side.
+3. **A bzip2 stream** that decompresses to XML (root `ProFit.OfficeSystem.OfficeSystemFitting` or `Starkey.Inspire.OfficeSystem.OfficeSystemFitting`).
+
+| Measure                | Compressed (base64) | Decompressed XML |
+| ---------------------- | ------------------- | ---------------- |
+| Median                 | about 17 KB         | about 340 KB     |
+| Largest in the samples | about 50 KB         | about 720 KB     |
+
+The decompressed content includes the hearing aid's usage data log, real-ear coupler difference and unaided gain, fitting formula options, firmware configuration, device serial number, self-check history, and clinician fitting comments.
+
+Rules for this content:
+
+- **Capture compressed, as delivered.** Never store a decompressed copy. A projector decompresses in memory and keeps only the fields it uses.
+- **Classify by the envelope header**, which is readable without decompressing. That signature is how Quiver counts which formats it holds and which still have no projector.
+- **It is PHI.** Fitting comments are free text and a device serial number is an identifier. Neither appears in logs, run errors, or audit details.
+- **Readers are per manufacturer.** Other manufacturers use their own envelopes, and some may encrypt.
+
+The current decoder handles Suno's compression wrapper only, not this envelope, so `PrivateFittingData` is stored but not yet read on any path.
+
+## 5. Routing
+
+| Route             | NOAH `data_type`                                  | Result                                                                 |
+| ----------------- | ------------------------------------------------- | ---------------------------------------------------------------------- |
+| Measure           | 1 AUDG, 3/4 REMS, 16 TYMP, 125/126 SPCH, 137 USLG | `cdr_patient_measure`                                                  |
+| Measure (fitting) | 129–133                                           | `cdr_patient_measure` `FITG` on the Suno path; capture-only on NOAH ES |
+| Device            | 129–133                                           | `cdr_patient_device` enrichment (serial, model, ear) on the Suno path  |
+| Skip              | 256, 257, 259; unknown types                      | Not projected. On NOAH ES the action is still captured                 |
+
+## 6. Measure projections
+
+### 6.1 AUDG
+
+**Kept:** per-ear `tonePoints` (frequency, level, status, masked, optional `maskingLevelDb`), air and bone conduction, aided condition, audiometer notes, `conditions`, `speechDiscrimination`, `speechReception`, `uncomfortableLevel`, and `ptaAverages`.
+
+On the Suno path, a private-blob merge adds bone-conduction ears, masking levels, and missing ears when Suno's public decode is incomplete. On NOAH ES that detail is expected in the public XML (§3.1).
+
+### 6.2 REMS
+
+**Field semantics (NOAH HIMSA → REMS v1):**
+
+| NOAH HIMSA                              | Meaning                                 | REMS v1 field                                      |
+| --------------------------------------- | --------------------------------------- | -------------------------------------------------- |
+| `Targets.TargetGain`                    | REIG target (dB gain)                   | `targetGains[].levelDb`                            |
+| `RealEarUnaidedResponse.Point.Output`   | REUR SPL                                | `curves[kind=unaided]`                             |
+| `RealEarAidedResponse.Point.Output`     | REAR SPL                                | `curves[kind=aided]` + `curves[].signalLevelDbSpl` |
+| `RealEarInsertionResponse.Point.Output` | Measured insertion gain                 | `curves[kind=insertion]`                           |
+| `Targets.SignalLevel`                   | Presentation level for the target curve | `signalLevelDbSpl`                                 |
+| `MeasurementConditions.SignalLevel`     | Per-response test level                 | `curves[].signalLevelDbSpl`                        |
+
+**Kept:** all `RealEar*` response curves; **one** `Targets` block selected by `SignalLevel` (default **65 dB SPL** for Bullseye); `targetGains`; computed `targetSpl` (`REUR + REIG` when an unaided curve exists); `targetMode` (`spl` or `gain`); a per-curve `measurementConditions` subset; and optional top-level `measurementConditions`.
+
+**Gain versus SPL:** `TargetGain` is insertion gain, not SPL. An earlier bug stored gain in `targets[].levelDb` and compared it to aided SPL. Legacy `targets[]` is read as an alias for `targetGains`, and is not written on new projections.
+
+**Multi-block sessions:** NOAH often ships separate `<Targets>` blocks at 50 and 65 dB and several aided runs (for example 65 and 80 dB). Quiver keeps every curve for charting. Bullseye and `targetGains` use the block and curve closest to 65 dB unless configured otherwise.
+
+A real-ear measure stores the NOAH session id on `ehr_session_id`, next to the action id. Bullseye and Arrow Speech Index group the curves from one visit by that column. They do not open the raw capture to find the session. When the column is empty, every real-ear curve in the visit is still grouped together.
+
+**Ear side:** HIMSA `RealEarData.EarSide` when present; otherwise the NOAH data type (3 = left, 4 = right).
+
+**Stimulus-level mismatch (v1 limitation):** unaided and occluded runs may use a different `SignalLevel` than aided (for example 70 dB pink noise versus 65 dB speech-shaped). `targetSpl = REUR + REIG` does not normalize across unlike stimulus levels.
+
+**Dropped:** non-point fitting metadata not mapped to `measurementConditions`, and merging every `Targets` block or insertion-response `Target` node into one list.
+
+### 6.3 TYMP
+
+**Kept:** `tympanogram` as an open map of the test fields, and `reflexes[]` when parseable.
+
+### 6.4 SPCH
+
+**Kept:** QuickSIN vendor payloads, and HIMSA speech sections when present (`sections[]`).
+
+**Dropped:** vendor speech shapes that match neither QuickSIN nor the HIMSA speech audiogram nodes.
+
+### 6.5 USLG
+
+Usage logging. When the delivering channel sends no body — Suno in every sampled case — only the description is kept, with `payloadStatus: metadata_only`, and usage hours are not available. The fitting software's own usage data log is also inside `PrivateFittingData` (§4).
+
+## 7. Fitting and devices
+
+On the Suno path, `FITG` measures hold the fitting or selection subtree in `data.payload`, and device enrichment takes serial, model, and ear for `cdr_patient_device`. On NOAH ES, fitting and selection actions are captured but not yet projected. A NOAH ES fitting projection will keep selected fields rather than the whole tree (§4).

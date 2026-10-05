@@ -41,6 +41,7 @@ import {
   NoahEsSystemTokenRejectedError,
   NoahEsTenantConflictError,
   noahEsIdempotencyKey,
+  noahEsReconnectIdempotencyKey,
   type NoahEsAuditEvent,
   type NoahEsFieldCipher,
 } from '../../services/noahEs/noahEsConnectionService'
@@ -208,9 +209,10 @@ function realClientService(opts?: { secretTarget?: string }) {
 }
 
 describe('NOAH ES Increment-001', () => {
-  it('builds the full catalog with Advanced and non-exclusive patient management', () => {
+  it('builds the full catalog with Advanced and does not request patient management', () => {
     const body = buildNoahEsAppConnectionRequestBody()
-    expect(body.controlPatientManagement).toBe('RequestWithNonExclusivePatientManagement')
+    expect(body.controlPatientManagement).toBe('DoNotRequest')
+    expect(JSON.stringify(body)).not.toContain('RequestWithNonExclusivePatientManagement')
     expect(body.userAccountAccessLevel).toBe('Advanced')
     expect(body.patientFields).toHaveLength(33)
     expect(body.patientFields).not.toContain('Unknown')
@@ -219,7 +221,8 @@ describe('NOAH ES Increment-001', () => {
     expect(body.dataTypes).not.toContain(127)
     expect(body.dataTypes).not.toContain(128)
     expect(body.dataTypes).toEqual(expect.arrayContaining([1, 256, 257, 259, 303]))
-    expect(noahEsRequestedGrantNames().size).toBe(33 + 59 + 2)
+    expect(noahEsRequestedGrantNames().size).toBe(33 + 59 + 1)
+    expect(noahEsRequestedGrantNames().has('controlPatientManagement')).toBe(false)
     const pending = [...noahEsRequestedGrantNames()].map((name) => ({
       name,
       status: 'PendingApproval' as const,
@@ -272,7 +275,7 @@ describe('NOAH ES Increment-001', () => {
     const dto = await h.service.start('acme', 7, `  ${GUID_A.toUpperCase()}  `, h.audit)
     expect(h.posts).toHaveLength(1)
     expect(h.posts[0]?.body).toMatchObject({
-      controlPatientManagement: 'RequestWithNonExclusivePatientManagement',
+      controlPatientManagement: 'DoNotRequest',
       userAccountAccessLevel: 'Advanced',
     })
     expect(h.posts[0]?.apiBaseUrl).toBe('https://api.example.test')
@@ -855,7 +858,20 @@ describe('NOAH ES Increment-001', () => {
     const revoked = await revokeService.refresh('acme', h.audit)
     expect(revoked.operatorStatus).toBe('revoked')
     expect(revoked.readProbe).toBeNull()
+    expect(revoked.grantSummary).toEqual({ granted: [], denied: [], pending: [], missing: [] })
     expect(connection.readProbeJson).toBeNull()
+    expect(connection.grantSnapshotCiphertext).toBeNull()
+    const again = await revokeService.refresh('acme', h.audit)
+    expect(again.operatorStatus).toBe('revoked')
+    expect(connection.grantSnapshotCiphertext).toBeNull()
+    const reconnected = await revokeService.update('acme', 7, h.audit)
+    expect(reconnected.operatorStatus).toBe('pending_approval')
+    expect(reconnected.grantUpdatePending).toBe(false)
+    expect(h.posts.at(-1)?.idempotencyKey).not.toBe(h.posts[0]?.idempotencyKey)
+    expect(h.posts.at(-1)?.idempotencyKey).toMatch(/-r\d+$/)
+    h.api.getCurrentDataAccess = async () => ({ status: 404, body: null })
+    const waiting = await revokeService.refresh('acme', h.audit)
+    expect(waiting.operatorStatus).toBe('pending_approval')
   })
 
   it('assigns operator status only inside applyNoahEsTransition and keeps fetch out of the state machine', () => {
@@ -917,9 +933,7 @@ describe('NOAH ES Increment-001', () => {
       ],
       controlPatientManagement: 'Granted',
     })
-    expect(shaped.map((item) => item.name).sort()).toEqual(
-      ['1', 'Advanced', 'FirstName', 'controlPatientManagement'].sort(),
-    )
+    expect(shaped.map((item) => item.name).sort()).toEqual(['1', 'Advanced', 'FirstName'].sort())
     expect(collectGrantItems({ controlPatientManagement: 'NotRequested' })).toEqual([])
     const full = collectGrantItems({
       patientFields: catalog.patientFields.map((field) => ({ field, access: 'Granted' })),
@@ -1010,11 +1024,15 @@ describe('NOAH ES Increment-001', () => {
     const updated = await h.service.update('acme', 7, h.audit)
     expect(h.posts).toHaveLength(2)
     expect(h.posts[1]?.body).toMatchObject({
-      controlPatientManagement: 'RequestWithNonExclusivePatientManagement',
+      controlPatientManagement: 'DoNotRequest',
       userAccountAccessLevel: 'Advanced',
     })
     expect(Array.isArray((h.posts[1]?.body as { dataTypes: number[] }).dataTypes)).toBe(true)
     expect((h.posts[1]?.body as { dataTypes: number[] }).dataTypes).toHaveLength(59)
+    expect(h.posts[1]?.idempotencyKey).toBe(h.posts[0]?.idempotencyKey)
+    expect(h.posts[1]?.idempotencyKey).toBe(
+      noahEsIdempotencyKey(h.store.connections[0]!.slug, GUID_A),
+    )
     expect(updated.operatorStatus).toBe('connected_partial')
     expect(updated.grantUpdatePending).toBe(true)
     expect(updated.portalUrl).toContain('id=2')
@@ -1045,8 +1063,106 @@ describe('NOAH ES Increment-001', () => {
     })
     const approved = await h.service.refresh('acme', h.audit)
     expect(approved.grantUpdatePending).toBe(false)
-    expect(approved.grantSummary.granted).toEqual(
-      expect.arrayContaining(['LastName', 'controlPatientManagement']),
+    expect(approved.grantSummary.granted).toEqual(expect.arrayContaining(['LastName']))
+    expect(approved.grantSummary.granted).not.toContain('controlPatientManagement')
+  })
+
+  it('clears a waiting update when every requested name is already granted or denied', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    const catalog = buildNoahEsAppConnectionRequestBody()
+    const full = {
+      patientFields: catalog.patientFields.map((field) => ({ field, access: 'Granted' as const })),
+      dataTypes: catalog.dataTypes.map((dataType) => ({ dataType, access: 'Granted' as const })),
+      userAccountAccessLevels: [{ accessLevel: 'Advanced', access: 'Granted' as const }],
+      controlPatientManagement: 'Granted',
+    }
+    h.api.getCurrentDataAccess = async () => ({ status: 200, body: full })
+    const granted = await h.service.refresh('acme', h.audit)
+    expect(granted.operatorStatus).toBe('connected_full')
+    expect(granted.grantUpdatePending).toBe(false)
+    const updated = await h.service.update('acme', 7, h.audit)
+    expect(updated.operatorStatus).toBe('connected_full')
+    expect(updated.grantUpdatePending).toBe(true)
+    const settled = await h.service.refresh('acme', h.audit)
+    expect(settled.operatorStatus).toBe('connected_full')
+    expect(settled.grantUpdatePending).toBe(false)
+    const deniedOne = {
+      ...full,
+      patientFields: full.patientFields.map((row) =>
+        row.field === 'FirstName' ? { field: row.field, access: 'Denied' as const } : row,
+      ),
+    }
+    const again = await h.service.update('acme', 7, h.audit)
+    expect(again.grantUpdatePending).toBe(true)
+    h.api.getCurrentDataAccess = async () => ({ status: 200, body: deniedOne })
+    const refused = await h.service.refresh('acme', h.audit)
+    expect(refused.operatorStatus).toBe('connected_partial')
+    expect(refused.grantSummary.denied).toEqual(['FirstName'])
+    expect(refused.grantUpdatePending).toBe(false)
+  })
+
+  it('keeps a denial list until reconnect, then posts a new idempotency id', async () => {
+    const h = harness()
+    await h.service.start('acme', 7, GUID_A, h.audit)
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: {
+        patientFields: [{ field: 'FirstName', access: 'Granted' }],
+      },
+    })
+    const granted = await h.service.refresh('acme', h.audit)
+    expect(granted.operatorStatus).toBe('connected_partial')
+    h.api.getCurrentDataAccess = async () => ({
+      status: 200,
+      body: {
+        patientFields: [{ field: 'FirstName', access: 'Denied' }],
+      },
+    })
+    const refused = await h.service.refresh('acme', h.audit)
+    expect(refused.operatorStatus).toBe('revoked')
+    expect(refused.grantSummary.granted).toEqual([])
+    expect(refused.grantSummary.denied).toEqual(['FirstName'])
+    const denial = h.store.connections[0]!.grantSnapshotCiphertext
+    expect(denial).not.toBeNull()
+    const requestsBefore = h.store.requests.length
+    const stable = h.posts[0]!.idempotencyKey
+    let rejectPost = true
+    h.api.appConnectionRequest = async (input) => {
+      h.posts.push({
+        apiBaseUrl: input.apiBaseUrl,
+        tenantId: input.tenantId,
+        body: input.body,
+        idempotencyKey: input.idempotencyKey,
+      })
+      if (rejectPost) {
+        rejectPost = false
+        throw new NoahEsUpstreamError(502)
+      }
+      return {
+        appConnectionId: 'app-2',
+        appPortalUrl: 'https://portal.example.test/ManageAppConnections/Approve?id=2',
+      }
+    }
+    await expect(h.service.update('acme', 7, h.audit)).rejects.toBeInstanceOf(NoahEsUpstreamError)
+    expect(h.store.requests).toHaveLength(requestsBefore)
+    expect(h.store.connections[0]!.grantSnapshotCiphertext).toBe(denial)
+    expect(h.store.connections[0]!.operatorStatus).toBe('revoked')
+    const reconnected = await h.service.update('acme', 7, h.audit)
+    expect(reconnected.operatorStatus).toBe('pending_approval')
+    expect(reconnected.grantUpdatePending).toBe(false)
+    expect(reconnected.grantSummary).toEqual({ granted: [], denied: [], pending: [], missing: [] })
+    expect(reconnected.portalUrl).toContain('id=2')
+    expect(h.store.connections[0]!.grantSnapshotCiphertext).toBeNull()
+    expect(h.posts[1]?.idempotencyKey).toBe(h.posts[2]?.idempotencyKey)
+    expect(h.posts[2]?.idempotencyKey).toBe(
+      noahEsReconnectIdempotencyKey(h.store.connections[0]!.slug, GUID_A, requestsBefore),
     )
+    expect(h.posts[2]?.idempotencyKey).not.toBe(stable)
+    expect(h.audits.at(-1)?.outcome).toBe('posted')
+    h.api.getCurrentDataAccess = async () => ({ status: 404, body: null })
+    const waiting = await h.service.refresh('acme', h.audit)
+    expect(waiting.operatorStatus).toBe('pending_approval')
+    expect(waiting.grantUpdatePending).toBe(false)
   })
 })

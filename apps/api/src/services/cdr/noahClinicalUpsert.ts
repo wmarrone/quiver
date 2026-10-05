@@ -20,6 +20,7 @@ import {
 } from '../../cdr/adapters/suno/sunoPatientMeasureProjections'
 import { routeNoahClinicalDataType } from '../../cdr/adapters/suno/noahExportTypeMap'
 import { canonicalizeJson } from '../../cdr/adapters/suno/sunoPatientHashRecipe'
+import { noahSessionIdFromCapturePayload } from '../bullseye/noahSessionFromCapture'
 import type { EarSideKey } from '../../cdr/adapters/suno/sunoEarSide'
 import type { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
@@ -188,6 +189,18 @@ async function findDeviceForEnrichment(
 
 type ResolvedMeasureProjection = NonNullable<MeasureProjectionResult>
 
+/** Measure identity follows the patient row, then the org binding. */
+export function measureLookupEhrSystem(
+  patient: { ehrSystem: number | null },
+  org: { ehrSystem: number | null },
+): number {
+  const code = patient.ehrSystem ?? org.ehrSystem
+  if (code == null) {
+    throw new Error('Patient and org are missing ehr_system')
+  }
+  return code
+}
+
 export async function upsertMeasureRow(params: {
   dataSource: DataSource
   manager: EntityManager
@@ -199,19 +212,42 @@ export async function upsertMeasureRow(params: {
   devicesForMeasures: CdrPatientDevice[]
   auditSource: string
   clinicalSource: NoahClinicalActionSource
+  /** ES harvest already committed the full action capture. */
+  prewrittenCapture?: { captureId: string; wasNew: boolean }
+  /**
+   * Session the action was fetched under. When omitted, Suno's slim capture
+   * `_session.session_id` is copied onto the column. ES passes the fetch session
+   * and does not read it from the HIMSA body.
+   */
+  ehrSessionId?: string | null
 }): Promise<{ wasNew: boolean; applied: NoahMeasureMergeApplied }> {
-  const { hex, hashVersion } = hashSunoNoahActionV1Capture(params.measureResult.capture)
-  const { captureId, wasNew } = await upsertCdrSourceCapture(params.manager, {
-    orgId: params.org.id,
-    ehrSystem: params.org.ehrSystem!,
-    ehrRecordKind: 'patient_measure',
-    ehrRecordId: params.measureResult.partial.ehrId,
-    payloadHash: hex,
-    hashVersion,
-    rawPayload: params.measureResult.capture,
-    runId: params.run.id,
-  })
+  let captureId: string
+  let wasNew: boolean
+  if (params.prewrittenCapture != null) {
+    captureId = params.prewrittenCapture.captureId
+    wasNew = params.prewrittenCapture.wasNew
+  } else {
+    const hashed = hashSunoNoahActionV1Capture(params.measureResult.capture)
+    const written = await upsertCdrSourceCapture(params.manager, {
+      orgId: params.org.id,
+      ehrSystem: params.org.ehrSystem!,
+      ehrRecordKind: 'patient_measure',
+      ehrRecordId: params.measureResult.partial.ehrId,
+      payloadHash: hashed.hex,
+      hashVersion: hashed.hashVersion,
+      rawPayload: params.measureResult.capture,
+      runId: params.run.id,
+    })
+    captureId = written.captureId
+    wasNew = written.wasNew
+  }
 
+  const rawSession =
+    params.ehrSessionId !== undefined
+      ? params.ehrSessionId
+      : noahSessionIdFromCapturePayload(params.measureResult.capture)
+  const sessionId = rawSession?.trim().toLowerCase() || null
+  const lookupEhrSystem = measureLookupEhrSystem(params.patient, params.org)
   const visit = resolveVisitForMeasure(params.measureResult.observedAt, params.visits)
   const device = resolveDeviceForMeasure({
     patientId: params.patient.id,
@@ -226,15 +262,15 @@ export async function upsertMeasureRow(params: {
   let existing = await measureRepo.findOne({
     where: {
       orgId: params.org.id,
-      ehrSystem: params.org.ehrSystem!,
+      ehrSystem: lookupEhrSystem,
       ehrId: params.measureResult.partial.ehrId,
     },
   })
 
   const incomingMerge = {
     data: params.measureResult.partial.data,
-    visitId: visit?.id ?? null,
-    deviceId: device?.id ?? null,
+    visitId: visit?.id ?? existing?.visitId ?? null,
+    deviceId: device?.id ?? existing?.deviceId ?? null,
     observedAt: params.measureResult.partial.observedAt ?? params.measureResult.observedAt,
     ehrCreatedAt: params.measureResult.partial.ehrCreatedAt ?? null,
     ehrUpdatedAt: params.measureResult.partial.ehrUpdatedAt ?? null,
@@ -257,7 +293,8 @@ export async function upsertMeasureRow(params: {
       },
       incoming: incomingMerge,
       incomingSource: params.clinicalSource,
-      captureWasNew: wasNew,
+      captureWasNew:
+        params.clinicalSource === 'noah_es_api' ? existing.sourceCaptureId !== captureId : wasNew,
     })
     if (applied !== 'skip') {
       existing.data = merged.data
@@ -268,6 +305,9 @@ export async function upsertMeasureRow(params: {
       existing.ehrUpdatedAt = merged.ehrUpdatedAt
       existing.sourceCaptureId = merged.sourceCaptureId
       existing.noahSource = merged.noahSource
+      if (sessionId != null && (applied === 'full' || merged.sourceCaptureId === captureId)) {
+        existing.ehrSessionId = sessionId
+      }
       if (applied === 'full') {
         existing.classCode = params.measureResult.partial.classCode
         existing.typeCode = params.measureResult.partial.typeCode
@@ -283,12 +323,13 @@ export async function upsertMeasureRow(params: {
   existing = measureRepo.create({
     ...params.measureResult.partial,
     orgId: params.org.id,
-    ehrSystem: params.org.ehrSystem!,
+    ehrSystem: lookupEhrSystem,
     patientId: params.patient.id,
     visitId: incomingMerge.visitId,
     deviceId: incomingMerge.deviceId,
     sourceCaptureId: captureId,
     noahSource: params.clinicalSource,
+    ehrSessionId: sessionId,
   })
   await measureRepo.save(existing)
   if (wasNew && params.run.actorUserId != null) {
@@ -356,7 +397,7 @@ export async function upsertNoahClinicalAction(params: {
         findContentDedupCandidate(
           manager,
           params.org.id,
-          params.org.ehrSystem!,
+          measureLookupEhrSystem(params.patient, params.org),
           params.patient.id,
           measureResult.partial.typeCode,
           measureResult.earSide,

@@ -27,6 +27,16 @@ const meta = {
     fileFeedMissingTypeGraceHours: 6,
   },
   workQueue: { maxConcurrentHeavy: 1 },
+  noahEs: {
+    maxConcurrentEventDrains: 2,
+    eventCatchUpOrgBatch: 8,
+    maxConcurrentCollapses: 1,
+    eventBurstCollapseThreshold: 200,
+    eventDrainClaimBatch: 25,
+    webhookMaxPerConnectionHour: 300,
+    eventBacklogAlarmSeconds: 3600,
+    subscriptionCheckIntervalMinutes: 360,
+  },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
     'suno.appBaseUrl': 'default' as const,
@@ -38,6 +48,14 @@ const meta = {
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
     'suno.fileFeedMissingTypeGraceHours': 'default' as const,
     'workQueue.maxConcurrentHeavy': 'default' as const,
+    'noahEs.maxConcurrentEventDrains': 'default' as const,
+    'noahEs.eventCatchUpOrgBatch': 'default' as const,
+    'noahEs.maxConcurrentCollapses': 'default' as const,
+    'noahEs.eventBurstCollapseThreshold': 'default' as const,
+    'noahEs.eventDrainClaimBatch': 'default' as const,
+    'noahEs.webhookMaxPerConnectionHour': 'default' as const,
+    'noahEs.eventBacklogAlarmSeconds': 'default' as const,
+    'noahEs.subscriptionCheckIntervalMinutes': 'default' as const,
   },
 }
 

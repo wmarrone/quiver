@@ -1,6 +1,12 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm'
 
-export type CdrOrgIngestLeaseClass = 'incremental' | 'full' | 'attended' | 'background'
+export type CdrOrgIngestLeaseClass =
+  | 'incremental'
+  | 'full'
+  | 'attended'
+  | 'background'
+  | 'event'
+  | 'collapse'
 
 /**
  * Per-practice ingest mutex. One row per org. Heartbeat renews `expires_at`.

@@ -22,7 +22,7 @@ type LeaseRow = {
   expiresAt: Date
 }
 
-type RunningRow = { orgId: number; updatedAt: Date }
+type RunningRow = { orgId: number; updatedAt: Date; sourceRef?: string }
 
 function createLeaseDs(state: { leases: LeaseRow[]; running: RunningRow[] }) {
   const interrupted: number[] = []
@@ -37,17 +37,15 @@ function createLeaseDs(state: { leases: LeaseRow[]; running: RunningRow[] }) {
     insert: vi.fn(async (row: LeaseRow) => {
       state.leases.push({ ...row })
     }),
-    update: vi.fn(
-      async (where: { orgId: number; holder?: string }, patch: Partial<LeaseRow>) => {
-        const row = state.leases.find(
-          (item) =>
-            item.orgId === where.orgId && (where.holder == null || item.holder === where.holder),
-        )
-        if (row == null) return { affected: 0 }
-        Object.assign(row, patch)
-        return { affected: 1 }
-      },
-    ),
+    update: vi.fn(async (where: { orgId: number; holder?: string }, patch: Partial<LeaseRow>) => {
+      const row = state.leases.find(
+        (item) =>
+          item.orgId === where.orgId && (where.holder == null || item.holder === where.holder),
+      )
+      if (row == null) return { affected: 0 }
+      Object.assign(row, patch)
+      return { affected: 1 }
+    }),
     delete: vi.fn(async (where: { orgId?: number; holder: string }) => {
       const before = state.leases.length
       state.leases = state.leases.filter((row) => {
@@ -60,7 +58,13 @@ function createLeaseDs(state: { leases: LeaseRow[]; running: RunningRow[] }) {
   const runRepo = {
     findOne: vi.fn(async ({ where }: { where: { orgId: number; status: string } }) => {
       const row = state.running.find((item) => item.orgId === where.orgId)
-      return row == null ? null : { id: `run-${row.orgId}`, updatedAt: row.updatedAt }
+      return row == null
+        ? null
+        : {
+            id: `run-${row.orgId}`,
+            updatedAt: row.updatedAt,
+            sourceRef: row.sourceRef ?? 'suno-scheduled-incremental',
+          }
     }),
     update: vi.fn(async (where: { orgId: number; status: string }) => {
       if (where.status !== 'running') return { affected: 0 }
@@ -145,6 +149,29 @@ describe('acquireOrgIngestLease', () => {
       now,
     })
     expect(result).toEqual({ ok: false, reason: 'already-running' })
+  })
+
+  it('interrupts a stale Suno run when the lease row is already gone', async () => {
+    const { ds, interrupted } = createLeaseDs({
+      leases: [],
+      running: [
+        {
+          orgId: 4,
+          updatedAt: new Date('2026-08-30T10:00:00.000Z'),
+          sourceRef: 'suno-scheduled-incremental',
+        },
+      ],
+    })
+    const result = await acquireOrgIngestLease(ds, {
+      orgId: 4,
+      holder: 'tick-1',
+      class: 'incremental',
+      countTowardCap: true,
+      caps,
+      now,
+    })
+    expect(result).toEqual({ ok: true, tookOverStale: true })
+    expect(interrupted).toEqual([4])
   })
 
   it('takes over an expired lease and interrupts only that org', async () => {

@@ -91,7 +91,7 @@ flowchart TD
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Suno ↔ Noah**     | Suno maintains the Noah integration; REM lives in Noah actions that Suno surfaces as session/action payloads (not Quiver’s integration).                                                                                                                                                                                                                                                                                                                                     |
 | **Harvest**         | [`harvestNoahClinicalBatch`](../apps/api/src/services/cdr/noahClinicalHarvest.ts) calls [`collectNoahSessionsForPatient`](../apps/api/src/cdr/adapters/suno/sunoNoahPatientId.ts) → `GET /v1/patients/{id}/noah-sessions/`. REM actions use Suno `data_type` **3** (left) or **4** (right).                                                                                                                                                                                  |
-| **Decode**          | [`decodeSunoNoahAction`](../apps/api/src/cdr/adapters/suno/sunoNoahXmlDecode.ts) merges `decoded_detail_data`, legacy base64 HIMSA XML, and `privateBlob` into one normalized tree. See [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) §3.1.                                                                                                                                                                                                                      |
+| **Decode**          | [`decodeSunoNoahAction`](../apps/api/src/cdr/adapters/suno/sunoNoahXmlDecode.ts) merges `decoded_detail_data`, legacy base64 HIMSA XML, and `privateBlob` into one normalized tree. See [NOAH clinical measures](./noah-clinical-measures.md) §2–§4.                                                                                                                                                                                                                         |
 | **Route + project** | [`buildMeasureCaptureFromNoahAction`](../apps/api/src/cdr/adapters/suno/sunoPatientMeasureProjections.ts) routes by Suno `data_type`: REM (**3** left, **4** right) → [`projectRemsFromHimsa`](../apps/api/src/cdr/adapters/suno/sunoNoahHimsaProjections.ts); audiogram (**1**) → AUDG projection. At REM ingest, [`pickRemTargetsBySignalLevel`](../apps/api/src/cdr/adapters/suno/remTargetSpl.ts)(blocks, **65**) picks one `<Targets>` block into stored `targetGains`. |
 | **Load**            | [`loadBullseyeMeasureContext`](../apps/api/src/services/bullseye/bullseyeComputeLoad.ts) resolves patient + measure slugs, sibling REMS, target fallback—shared by **preview** and **compute**.                                                                                                                                                                                                                                                                              |
 | **Extract**         | [`extractBullseyeMeasurements`](../apps/api/src/services/bullseye/bullseyeMeasureExtract.ts) reads **stored** AUDG + REMS (or simulator maps), resolves curves at 65 dB, derives REIG. Uses **already stored** `targetGains`—no XML target re-selection at compute time.                                                                                                                                                                                                     |
@@ -446,19 +446,19 @@ in the same debounced cycle. Both endpoints require `bullseye.simulator`.
 
 ## Known gaps (doc maintenance)
 
-| Topic                                         | Status                                                                        |
-| --------------------------------------------- | ----------------------------------------------------------------------------- |
-| Ear side when HIMSA `EarSide` missing         | Suno `data_type` fallback; vendor ordering not fully documented               |
-| Multi-manufacturer REM XML                    | See fidelity doc; Inventis reference path in production                       |
-| Unaided vs aided stimulus level mismatch      | Documented in [noah-suno-data-fidelity.md](./noah-suno-data-fidelity.md) §3.4 |
-| REMS with only `targetSpl` / no `targetGains` | Scoring fails; ingest should populate `targetGains` at 65 dB                  |
-| SII weighting                                 | **Proprietary (planned)** — use frequency weights until implemented           |
-| `ring === 0` with small non-zero error        | Engine assigns bucket 0; chart may not highlight wedges                       |
+| Topic                                         | Status                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Ear side when HIMSA `EarSide` missing         | Suno `data_type` fallback; vendor ordering not fully documented                     |
+| Multi-manufacturer REM XML                    | See fidelity doc; Inventis reference path in production                             |
+| Unaided vs aided stimulus level mismatch      | Documented in [noah-clinical-measures.md](./noah-clinical-measures.md#62-rems) §6.2 |
+| REMS with only `targetSpl` / no `targetGains` | Scoring fails; ingest should populate `targetGains` at 65 dB                        |
+| SII weighting                                 | **Proprietary (planned)** — use frequency weights until implemented                 |
+| `ring === 0` with small non-zero error        | Engine assigns bucket 0; chart may not highlight wedges                             |
 
 ---
 
 ## Related documentation
 
 - [Bullseye — clinical overview](./bullseye-clinical.md)
-- [Noah / Suno data fidelity](./noah-suno-data-fidelity.md)
+- [NOAH clinical measures](./noah-clinical-measures.md)
 - [Clinical Data Repository — operations](./clinical-data-repository-operations.md)

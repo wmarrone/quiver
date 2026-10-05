@@ -304,6 +304,8 @@ export {
   formatEhrBindingLabel,
   formatOrgNameWithEhrBinding,
   isEhrSystemKey,
+  rejectOrgEhrBinding,
+  requireNoahEsEhrSystem,
   requireSunoEhrSystem,
   truncateOrgNameWithEhrBinding,
   type EhrBindingNameFields,
@@ -504,10 +506,12 @@ export {
 } from './featureCatalog.js'
 export {
   NOAH_ES_CONTROL_PATIENT_MANAGEMENT,
+  NOAH_ES_DATA_TYPE_LABELS,
   NOAH_ES_DATA_TYPES,
   NOAH_ES_PATIENT_FIELDS,
   NOAH_ES_PATIENT_MANAGEMENT_GRANT,
   NOAH_ES_USER_ACCOUNT_ACCESS_LEVEL,
+  noahEsDataTypeLabel,
   noahEsRequestedGrantOrder,
 } from './noahEsGrantCatalog.js'
 export {
@@ -518,6 +522,8 @@ export {
   NOAH_ES_TOKEN_STATES,
   noahEsStartBodySchema,
   type NoahEsConnectionResponse,
+  type NoahEsHarvestRunSummary,
+  type NoahEsHarvestStopReason,
   type NoahEsGrantItemStatus,
   type NoahEsGrantSummary,
   type NoahEsLastFailure,
@@ -687,6 +693,15 @@ export type {
   CdrIngestionRunPatientMeasurePatient,
   CdrIngestionRunSummary,
 } from './api/cdrIngestionRuns.js'
+export type {
+  NoahClinicalReviewAction,
+  NoahClinicalReviewDetailResponse,
+  NoahClinicalReviewListItem,
+  NoahClinicalReviewListResponse,
+  NoahClinicalReviewPatient,
+  NoahClinicalReviewSession,
+  NoahEsPublicValue,
+} from './api/noahClinicalReview.js'
 export type {
   CdrPatientDetailResponse,
   CdrPatientListItem,
@@ -895,6 +910,8 @@ export {
   cdrPatientDeviceListResponseSchema,
   cdrPatientListResponseSchema,
   cdrPatientVisitListResponseSchema,
+  noahClinicalReviewDetailResponseSchema,
+  noahClinicalReviewActionSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
   cdrVisitListResponseSchema,

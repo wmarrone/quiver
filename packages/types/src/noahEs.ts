@@ -85,6 +85,48 @@ export type NoahEsConnectionResponse = {
    * Operator status stays on the saved grant until Refresh grant reads the new one.
    */
   grantUpdatePending: boolean
+  /**
+   * Latest NOAH ES backfill for this practice. Counts only — no patient name or id.
+   * Null when this practice has never been harvested.
+   */
+  latestHarvest: NoahEsHarvestRunSummary | null
+  /**
+   * Change-notice registration and backlog. Counts and timestamps only.
+   * Zero pending is not a health signal.
+   */
+  eventIngest: NoahEsEventIngestSummary
+}
+
+export type NoahEsSubscriptionState = 'active' | 'not_registered' | 'failed' | 'missing'
+
+export type NoahEsEventIngestSummary = {
+  subscriptionState: NoahEsSubscriptionState
+  lastEventReceivedAt: string | null
+  pendingCount: number
+  oldestPendingAgeSeconds: number | null
+}
+
+/** Why a harvest finished `failed`. Absent on a run that completed or is still going. */
+export type NoahEsHarvestStopReason =
+  | 'not_connected'
+  | 'credentials_rejected'
+  | 'list_failed'
+  | 'failure_cap'
+
+/** Operator harvest card. Statuses match `cdr_ingestion_run`. */
+export type NoahEsHarvestRunSummary = {
+  status: 'running' | 'succeeded' | 'partial' | 'failed' | 'interrupted'
+  patientsSeen: number
+  patientsFailed: number
+  actionsCaptured: number
+  measuresWritten: number
+  /** The action capture is stored and the measure write failed. */
+  measuresFailed: number
+  actionsCaptureOnly: number
+  actionsSkippedDenied: number
+  /** A session or action list item had no id, so later action reads were skipped. */
+  actionIdMissing: boolean
+  stopReason: NoahEsHarvestStopReason | null
 }
 
 /**

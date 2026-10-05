@@ -16,7 +16,7 @@ export function readNoahEsPatientList(body: unknown): NoahEsPatientListRead {
     return { kind: 'empty' }
   }
   for (const row of rows) {
-    const patientId = patientIdOf(row)
+    const patientId = readNoahEsPatientGuid(row)
     if (patientId != null) {
       return { kind: 'patient', patientId }
     }
@@ -26,7 +26,7 @@ export function readNoahEsPatientList(body: unknown): NoahEsPatientListRead {
 
 /** True when the chart body is the same patient. Nested wrappers do not count. */
 export function patientDetailMatches(body: unknown, patientId: string): boolean {
-  return patientIdOf(body) === patientId.toLowerCase()
+  return readNoahEsPatientGuid(body) === patientId.toLowerCase()
 }
 
 function patientRows(body: unknown): unknown[] | null {
@@ -46,7 +46,7 @@ function patientRows(body: unknown): unknown[] | null {
   return null
 }
 
-function patientIdOf(row: unknown): string | null {
+export function readNoahEsPatientGuid(row: unknown): string | null {
   if (row == null || typeof row !== 'object' || Array.isArray(row)) {
     return null
   }

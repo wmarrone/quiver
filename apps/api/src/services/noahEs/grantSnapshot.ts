@@ -47,6 +47,16 @@ export function grantItemsHadGranted(items: readonly NoahEsGrantItem[]): boolean
   return items.some((item) => item.status === 'Granted')
 }
 
+/** Numeric data-type catalog names HIMSA marked Granted. Patient fields are not included. */
+export function grantedDataTypeCodes(items: readonly NoahEsGrantItem[]): number[] {
+  const codes: number[] = []
+  for (const item of items) {
+    if (item.status !== 'Granted' || !/^\d+$/.test(item.name)) continue
+    codes.push(Number(item.name))
+  }
+  return codes
+}
+
 /**
  * The wider request has been decided when a name that was missing or still pending
  * comes back Granted or Denied. A refresh that repeats the previous grant has not.
@@ -63,6 +73,18 @@ export function grantUpdateDecided(
     const before = priorStatus.get(item.name)
     return before == null || before === 'PendingApproval'
   })
+}
+
+/** Every name this catalog asks for is Granted or Denied. A missing or pending name is still open. */
+export function requestedGrantSettled(items: readonly NoahEsGrantItem[]): boolean {
+  const byName = new Map(items.map((item) => [item.name, item.status]))
+  for (const name of noahEsRequestedGrantNames()) {
+    const status = byName.get(name)
+    if (status !== 'Granted' && status !== 'Denied') {
+      return false
+    }
+  }
+  return true
 }
 
 /** Stored grant. Name to status for requested rows only, so a full catalog stays under the ciphertext cap. */

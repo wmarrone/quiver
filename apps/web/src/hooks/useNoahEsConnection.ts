@@ -11,5 +11,7 @@ export function useNoahEsConnection(orgSlug: string) {
   return useQuery({
     queryKey: noahEsConnectionQueryKey(orgSlug),
     queryFn: () => client.noahEs.getConnection(orgSlug),
+    refetchInterval: (query) =>
+      query.state.data?.latestHarvest?.status === 'running' ? 5_000 : false,
   })
 }

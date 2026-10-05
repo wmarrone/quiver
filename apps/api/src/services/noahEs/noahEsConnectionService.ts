@@ -12,6 +12,7 @@ import type { NoahEsConnection } from '../../entities/NoahEsConnection'
 import type { FieldPurpose } from '../crypto/EncryptedFieldService'
 import { PlaintextTooLargeError } from '../crypto/EncryptedFieldService'
 import { allowlistedHttpsUrl, allowlistedPortalUrl } from './allowlist'
+import { syncNoahEsEventSubscription } from './noahEsSubscription'
 import {
   applyNoahEsTransition,
   createNoahEsConnectionShell,
@@ -26,9 +27,11 @@ import {
 import {
   collectGrantItems,
   compactGrantSnapshot,
+  grantedDataTypeCodes,
   grantItemsFromSnapshot,
   grantItemsHadGranted,
   grantUpdateDecided,
+  requestedGrantSettled,
   type NoahEsGrantItem,
 } from './grantSnapshot'
 import { NoahEsClientCredentialsRejected, NoahEsUpstreamError } from './NoahEsApiClient'
@@ -64,6 +67,28 @@ export function noahEsIdempotencyKey(
 ): string {
   const hash = createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 12)
   return `noah-es-${connectionSlug}-${tenantId}-${hash}`
+}
+
+/**
+ * A new App Connection after revoke or deny. The stable catalog key is one HIMSA
+ * operation, so a trashed connection must not replay it. `generation` is the count
+ * of request rows already saved; a failed post does not add a row.
+ */
+export function noahEsReconnectIdempotencyKey(
+  connectionSlug: string,
+  tenantId: string,
+  generation: number,
+  body: NoahEsAppConnectionRequestBody = buildNoahEsAppConnectionRequestBody(),
+): string {
+  return `${noahEsIdempotencyKey(connectionSlug, tenantId, body)}-r${generation}`
+}
+
+export class NoahEsNotConnectedError extends Error {
+  readonly code = 'NOAH_ES_NOT_CONNECTED'
+  constructor() {
+    super('The practice is not connected')
+    this.name = 'NoahEsNotConnectedError'
+  }
 }
 
 export class NoahEsNotPracticeError extends Error {
@@ -409,7 +434,8 @@ export class NoahEsConnectionService {
 
   /**
    * Re-post the current catalog for a tenant HIMSA already accepted.
-   * Does not change operator status, the saved grant, or the read check.
+   * A connected practice keeps its grant. A revoked or denied practice starts
+   * approval again and drops the snapshot only after HIMSA accepts the post.
    */
   async update(
     orgSlug: string,
@@ -470,7 +496,16 @@ export class NoahEsConnectionService {
       throw new NoahEsSubmitIncompleteError(tenantId)
     }
     const body = buildNoahEsAppConnectionRequestBody()
-    const idempotencyKey = noahEsIdempotencyKey(connection.slug, tenantId, body)
+    const reconnecting =
+      connection.operatorStatus === 'revoked' || connection.operatorStatus === 'denied'
+    const idempotencyKey = reconnecting
+      ? noahEsReconnectIdempotencyKey(
+          connection.slug,
+          tenantId,
+          await this.deps.store.countRequests(connection.id),
+          body,
+        )
+      : noahEsIdempotencyKey(connection.slug, tenantId, body)
     const now = this.now()
     let posted: { appConnectionId: string; appPortalUrl: string }
     try {
@@ -549,7 +584,10 @@ export class NoahEsConnectionService {
     })
     request.idempotencyKey = idempotencyKey
     request.appPortalUrl = portal.toString()
-    applyNoahEsTransition(connection, request, { kind: 'update_posted', now })
+    applyNoahEsTransition(connection, request, {
+      kind: reconnecting ? 'reconnect_posted' : 'update_posted',
+      now,
+    })
     connection.appConnectionId = posted.appConnectionId
     connection.lastFailureCode = null
     await this.deps.store.saveRequest(request)
@@ -591,43 +629,7 @@ export class NoahEsConnectionService {
       }
       throw err
     }
-    const now = this.now()
-    const priorItems = await this.snapshotItems(connection)
-    const prior = grantItemsHadGranted(priorItems)
-    const updateAwaitingGrant =
-      request?.tokenState === 'pending_himsa' && connection.grantSnapshotCiphertext != null
-    if (result.status === 404 && updateAwaitingGrant) {
-      // A wider request can 404 before HIMSA publishes it. Keep the saved grant.
-    } else if (result.status === 404) {
-      applyNoahEsTransition(connection, request, {
-        kind: 'himsa_not_found',
-        priorHadGranted: prior,
-        now,
-      })
-      connection.grantSnapshotFetchedAt = now
-      await this.deps.store.saveConnection(connection)
-      if (request != null) {
-        await this.deps.store.saveRequest(request)
-      }
-    } else {
-      const items = collectGrantItems(result.body)
-      if (items.length > 0) {
-        const keepUpdatePending = updateAwaitingGrant && !grantUpdateDecided(priorItems, items)
-        await this.replaceSnapshot(connection, result.body)
-        applyNoahEsTransition(connection, request, {
-          kind: 'grant',
-          items,
-          priorHadGranted: prior,
-          now,
-          keepUpdatePending,
-        })
-        connection.grantSnapshotFetchedAt = now
-        await this.deps.store.saveConnection(connection)
-        if (request != null) {
-          await this.deps.store.saveRequest(request)
-        }
-      }
-    }
+    await this.persistGrantRead(connection, request, result)
     const latest = request ?? (await this.deps.store.findLatestRequest(connection.id))
     const connected =
       connection.operatorStatus === 'connected_full' ||
@@ -651,6 +653,13 @@ export class NoahEsConnectionService {
       connection.readProbeJson = null
       await this.deps.store.saveConnection(connection)
     }
+    await syncNoahEsEventSubscription({
+      connection,
+      apiBaseUrl: apiUrl.toString().replace(/\/$/, ''),
+      store: this.deps.store,
+      cipher: this.deps.cipher,
+      api: this.deps.api,
+    })
     const summary = await this.summaryFor(connection)
     await audit({
       action: 'noah_es.grant.refresh',
@@ -662,6 +671,134 @@ export class NoahEsConnectionService {
       outcome: connection.operatorStatus,
     })
     return toDto(org.slug, connection, latest, summary, this.portalFor(latest))
+  }
+
+  /**
+   * Saved status only. Harvest calls this before taking the org lease.
+   * The HIMSA re-read happens after the run row exists.
+   */
+  async assertHarvestAllowed(orgSlug: string): Promise<{ orgId: number }> {
+    const org = await this.requirePractice(orgSlug)
+    const connection = await this.deps.store.findConnectionByOrgId(org.id)
+    const connected =
+      connection?.operatorStatus === 'connected_full' ||
+      connection?.operatorStatus === 'connected_partial'
+    if (
+      connection == null ||
+      !connected ||
+      connection.tenantId == null ||
+      connection.apiBaseUrl == null
+    ) {
+      throw new NoahEsNotConnectedError()
+    }
+    return { orgId: org.id }
+  }
+
+  /**
+   * Re-read the grant without the patient-list connection check.
+   * A credentials rejection stays `NoahEsClientCredentialsRejected`.
+   */
+  async readGrantForHarvest(
+    orgSlug: string,
+    audit: NoahEsAuditFn = noopAudit,
+  ): Promise<{
+    orgId: number
+    apiBaseUrl: string
+    tenantId: string
+    connected: boolean
+    grantedDataTypeCodes: number[]
+  }> {
+    const org = await this.requirePractice(orgSlug)
+    const connection = await this.deps.store.findConnectionByOrgId(org.id)
+    if (connection == null || connection.tenantId == null || connection.apiBaseUrl == null) {
+      throw new NoahEsNotConnectedError()
+    }
+    const apiUrl = allowlistedHttpsUrl(connection.apiBaseUrl, this.deps.config.apiHosts)
+    if (apiUrl == null) {
+      throw new NoahEsUpstreamError()
+    }
+    const request = await this.deps.store.findLatestRequest(connection.id)
+    const result = await this.deps.api.getCurrentDataAccess({
+      apiBaseUrl: apiUrl.toString().replace(/\/$/, ''),
+      tenantId: connection.tenantId,
+    })
+    const priorStatus = connection.operatorStatus
+    await this.persistGrantRead(connection, request, result)
+    const connected =
+      connection.operatorStatus === 'connected_full' ||
+      connection.operatorStatus === 'connected_partial'
+    if (!connected && connection.readProbeJson != null) {
+      connection.readProbeJson = null
+      await this.deps.store.saveConnection(connection)
+    }
+    if (connection.operatorStatus !== priorStatus) {
+      const latest = request ?? (await this.deps.store.findLatestRequest(connection.id))
+      await audit({
+        action: 'noah_es.grant.refresh',
+        resourceType: 'noah_es_connection',
+        resourceId: connection.id,
+        actorUserId: null,
+        actorOrgId: org.id,
+        requestSlug: latest?.slug ?? connection.slug,
+        outcome: connection.operatorStatus,
+      })
+    }
+    const items = await this.snapshotItems(connection)
+    return {
+      orgId: org.id,
+      apiBaseUrl: apiUrl.toString().replace(/\/$/, ''),
+      tenantId: connection.tenantId,
+      connected,
+      grantedDataTypeCodes: grantedDataTypeCodes(items),
+    }
+  }
+
+  /** Apply a GetCurrentDataAccess result. Does not run the patient-list probe. */
+  private async persistGrantRead(
+    connection: NoahEsConnection,
+    request: NoahEsAuthorizationRequest | null,
+    result: Awaited<ReturnType<NoahEsApiClientPort['getCurrentDataAccess']>>,
+  ): Promise<void> {
+    const now = this.now()
+    const priorItems = await this.snapshotItems(connection)
+    const prior = grantItemsHadGranted(priorItems)
+    const updateAwaitingGrant =
+      request?.tokenState === 'pending_himsa' && connection.grantSnapshotCiphertext != null
+    if (result.status === 404 && updateAwaitingGrant) {
+      // A wider request can 404 before HIMSA publishes it. Keep the saved grant.
+    } else if (result.status === 404) {
+      applyNoahEsTransition(connection, request, {
+        kind: 'himsa_not_found',
+        priorHadGranted: prior,
+        now,
+      })
+      connection.grantSnapshotFetchedAt = now
+      await this.deps.store.saveConnection(connection)
+      if (request != null) {
+        await this.deps.store.saveRequest(request)
+      }
+    } else {
+      const items = collectGrantItems(result.body)
+      if (items.length > 0) {
+        const keepUpdatePending =
+          updateAwaitingGrant &&
+          !grantUpdateDecided(priorItems, items) &&
+          !requestedGrantSettled(items)
+        await this.replaceSnapshot(connection, result.body)
+        applyNoahEsTransition(connection, request, {
+          kind: 'grant',
+          items,
+          priorHadGranted: prior,
+          now,
+          keepUpdatePending,
+        })
+        connection.grantSnapshotFetchedAt = now
+        await this.deps.store.saveConnection(connection)
+        if (request != null) {
+          await this.deps.store.saveRequest(request)
+        }
+      }
+    }
   }
 
   /** Patient list, then the first chart. Failures stay on the probe and do not change status. */
@@ -872,6 +1009,13 @@ function emptyDto(practiceSlug: string): NoahEsConnectionResponse {
     lastFailure: null,
     readProbe: null,
     grantUpdatePending: false,
+    latestHarvest: null,
+    eventIngest: {
+      subscriptionState: 'not_registered',
+      lastEventReceivedAt: null,
+      pendingCount: 0,
+      oldestPendingAgeSeconds: null,
+    },
   }
 }
 
@@ -886,6 +1030,8 @@ function toDto(
     lastFailureCode: NoahEsConnectionResponse['lastFailure']
     readProbeJson: unknown
     grantSnapshotCiphertext: string | null
+    eventSubscriptionState?: 'active' | 'not_registered' | 'failed' | 'missing' | null
+    lastEventReceivedAt?: Date | null
   },
   request: {
     source: NoahEsSource
@@ -908,6 +1054,13 @@ function toDto(
     readProbe: storedReadProbe(connection.readProbeJson),
     grantUpdatePending:
       request?.tokenState === 'pending_himsa' && connection.grantSnapshotCiphertext != null,
+    latestHarvest: null,
+    eventIngest: {
+      subscriptionState: connection.eventSubscriptionState ?? 'not_registered',
+      lastEventReceivedAt: connection.lastEventReceivedAt?.toISOString() ?? null,
+      pendingCount: 0,
+      oldestPendingAgeSeconds: null,
+    },
   }
 }
 

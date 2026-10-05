@@ -1,8 +1,10 @@
 # NOAH KB export import
 
-Canonical reference for importing NOAH ES Knowledge Base XML exports into the Clinical Data Repository (CDR). Complements Suno API clinical-measures harvest; Bullseye reads stored `cdr_patient_measure.data` JSON only.
+Reference for importing NOAH ES Knowledge Base XML exports into the Clinical Data Repository (CDR). Bullseye reads stored `cdr_patient_measure.data` JSON only.
 
-Related: [noah-suno-data-fidelity.md](./noah-suno-data-fidelity.md) (export vs API field comparison), [cdr-ingest-and-clinical-review-operations.md](./cdr-ingest-and-clinical-review-operations.md) (operator workflow), [clinical-data-repository-architecture.md](./clinical-data-repository-architecture.md) (schema).
+> **This is a historical, one-off import path, not the primary source.** NOAH ES is the primary source for diagnostic and fitting data (ADR-0016). The KB export tool has hard size limits and omits each action's private data slot, so it is not a long-term ingest path. It stays supported for historical imports, and KB-imported rows may feed Bullseye and Arrow Speech Index **only for a practice with no NOAH ES connection**. Once a practice connects to NOAH ES, its KB rows are either confirmed and taken over by NOAH ES or retired. The "dual ingest" workflow with Suno below describes how the import was built; Suno measure harvest is being retired and is not a path to plan new work on.
+
+Related: [NOAH clinical measures](./noah-clinical-measures.md) (payloads and measure fields), [cdr-ingest-and-clinical-review-operations.md](./cdr-ingest-and-clinical-review-operations.md) (operator workflow), [clinical-data-repository-architecture.md](./clinical-data-repository-architecture.md) (schema).
 
 ## Overview
 
@@ -76,15 +78,15 @@ Export `TypeOfData` + HIMSA XML root → same routes as Suno numeric `data_type`
 
 ## Run stats (`errors_summary.noah_kb_import`)
 
-| Counter                                                  | Meaning                                              |
-| -------------------------------------------------------- | ---------------------------------------------------- |
-| `patientsSeen` / `patientsMatched` / `patientsSkipped`   | Patient blocks processed                             |
-| `patientsAmbiguous` / `patientsMissingDob`               | Bootstrap failures                                   |
-| `noahPatientGuidWritten`                                 | Demographics bootstrap GUID stamps                   |
-| `actionsSeen` / `actionsProjectable`                     | Clinical actions seen / projected                    |
-| `measuresWritten`                                        | Fact row saved — rank skip and same-hash replay do not count |
-| `contentDedupSkips`                                      | Skipped — matching Suno row already has same content |
-| `actionsSkippedByScope`                                  | FITG/device skipped in v1                            |
+| Counter                                                | Meaning                                                      |
+| ------------------------------------------------------ | ------------------------------------------------------------ |
+| `patientsSeen` / `patientsMatched` / `patientsSkipped` | Patient blocks processed                                     |
+| `patientsAmbiguous` / `patientsMissingDob`             | Bootstrap failures                                           |
+| `noahPatientGuidWritten`                               | Demographics bootstrap GUID stamps                           |
+| `actionsSeen` / `actionsProjectable`                   | Clinical actions seen / projected                            |
+| `measuresWritten`                                      | Fact row saved — rank skip and same-hash replay do not count |
+| `contentDedupSkips`                                    | Skipped — matching Suno row already has same content         |
+| `actionsSkippedByScope`                                | FITG/device skipped in v1                                    |
 
 ## Dual-source workflow
 
@@ -94,7 +96,7 @@ KB is the higher-ranked source. A later Suno harvest may fill missing top-level 
 
 **Existing orgs:** Optional GUID backfill via re-import or per-patient Suno sync. If a harvest already overwrote a KB measure (same `ehr_id`, thinner `data`), restore by **re-importing the KB XML** after ranked writes are deployed. A scoping check that lists zero overwrite candidates is not “no re-import needed” — historical “export not richer → skip” rows never grew a KB capture on that id, and practice-wide re-import covers both overwrites and skips.
 
-**Residual:** a later KB import full-applies and can replace Suno `privateBlob`-only keys on an overlapping action. Re-harvest of that action will fill those keys back only if they are missing at the top level of `data`.
+**Residual:** a later KB import full-applies and can replace keys that came from Suno's `privateBlob` on an overlapping action. Those keys are not Suno-only data: `privateBlob` is NOAH's private data passed through, and audiogram masking levels and bone conduction are also in the export's public `HIMSAAudiometricStandard`, which the projection reads. Re-harvest of that action will fill a key back only if it is missing at the top level of `data`.
 
 ## Spike findings (locked)
 
@@ -130,7 +132,7 @@ Permanent roadmap for deferred capabilities (not tracked in temporary plan files
 
 ### `includeFittingHistory` (FITG + device from export)
 
-- **Motivation:** Export often has 5–10× more fitting/selection actions than API harvest; cleartext `PrivateFittingData` avoids XCEED decode.
+- **Motivation:** Export often has 5–10× more fitting/selection actions than API harvest. `PrivateFittingData` is not cleartext: it is base64 of a manufacturer envelope with a bzip2 payload, which the XCEED decoder does not accept (see [NOAH clinical measures §4](./noah-clinical-measures.md#4-manufacturer-private-data)). NOAH ES fitting capture supersedes this flag for connected practices.
 - **v1 workaround:** Org-wide or per-patient Suno API harvest for FITG; re-import later when flag exists.
 - **Intended shape:** `POST import-noah-kb-xml?includeFittingHistory=true` or request body flag → `{ fitgMeasures: true, deviceEnrichment: true }`; admin UI checkbox default off.
 

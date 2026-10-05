@@ -22,6 +22,9 @@ A record of decisions that shaped this system, written while the decision was li
 | [0012](0012-vcp-monthly-drivers-and-freeze.md)         | Monthly drivers on the scenario; activate freezes the resolved series                                 | Accepted                                                                                                                                |
 | [0013](0013-marketing-support-list-partner-handoff.md) | Support-list webhook and one-time CSV link are operator-driven, not the work queue or the guest plane | Accepted                                                                                                                                |
 | [0014](0014-noah-es-operator-approval.md)              | Operator submits the NOAH ES tenant; approval is in the Noah portal, by the operator or the practice  | Accepted                                                                                                                                |
+| [0015](0015-noah-es-webhook-event-receiver.md)         | NOAH ES webhook events are recorded before the 200 and fetched in the API process                     | Accepted                                                                                                                                |
+| [0016](0016-noah-es-primary-clinical-source.md)        | NOAH ES is the primary clinical source, captured whole and projected incrementally                    | Proposed                                                                                                                                |
+| [0017](0017-noah-es-ehr-safe-patient-write.md)         | Noah patient writes stay inside a confirmed chart and never overwrite a practice-owned demographic    | Accepted                                                                                                                                |
 
 ## When an ADR is required
 
