@@ -1,0 +1,51 @@
+import { expect, it, vi } from 'vitest'
+import { BULLSEYE_FALLBACK_CHART } from '@quiver/types'
+import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { createLoggedInPlatformAdminClient } from '../helpers/platformAdminClient'
+import { describeDb } from '../setup'
+
+const { exchangeAuthorizationCode } = vi.hoisted(() => ({
+  exchangeAuthorizationCode: vi.fn(),
+}))
+
+vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOriginal) => {
+  /* eslint-disable @typescript-eslint/consistent-type-imports -- vitest importOriginal typing */
+  const actual =
+    await importOriginal<typeof import('../../../apps/api/src/services/auth/tokenExchange')>()
+  /* eslint-enable @typescript-eslint/consistent-type-imports */
+  return {
+    ...actual,
+    exchangeAuthorizationCode,
+  }
+})
+
+describeDb('integration: bullseye default chart', () => {
+  it('falls back from an invalid row, then round-trips a saved chart', async () => {
+    const { client } = await createLoggedInPlatformAdminClient(vi.mocked(exchangeAuthorizationCode))
+
+    await AppDataSource.query(
+      `INSERT INTO platform_setting (setting_key, value_json) VALUES (?, CAST(? AS JSON))`,
+      ['bullseye.defaultChart', JSON.stringify({ rings: 2, breakpoints: [1, 1] })],
+    )
+
+    const fallback = await client.bullseye.defaults()
+    expect(fallback.chart).toEqual({
+      rings: BULLSEYE_FALLBACK_CHART.rings,
+      breakpoints: [...BULLSEYE_FALLBACK_CHART.breakpoints],
+    })
+
+    const rejected = await client.internalPlatformSettings.get()
+    expect(rejected.rejectedSources['bullseye.defaultChart']).toEqual(['database'])
+    expect(rejected.bullseye.defaultChart).toEqual(fallback.chart)
+
+    const saved = { rings: 2, breakpoints: [4, 9] }
+    await client.internalPlatformSettings.put({
+      suno: rejected.suno,
+      workQueue: rejected.workQueue,
+      noahEs: rejected.noahEs,
+      bullseye: { defaultChart: saved },
+    })
+    const again = await client.bullseye.defaults()
+    expect(again.chart).toEqual(saved)
+  })
+})

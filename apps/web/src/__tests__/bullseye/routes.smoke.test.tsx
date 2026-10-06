@@ -2,10 +2,17 @@ import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import { ShellSelector } from '@/shells/ShellSelector'
 import BullseyeRoute from '@/routes/bullseye/index'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+const harness = vi.hoisted(() => ({
+  homeOrgType: 2,
+  defaultsError: false,
+  chart: { rings: 4, breakpoints: [3, 6, 10, 17] as number[] },
+}))
 
 const { useCdrPatientMock } = vi.hoisted(() => ({
   useCdrPatientMock: vi.fn((slug?: string) => ({
@@ -26,14 +33,14 @@ vi.mock('@/hooks/useSession', () => ({
         lastName: 'B',
         orgId: 10,
         orgSlug: 'practice',
-        orgType: 2,
+        orgType: harness.homeOrgType,
         isAdmin: true,
         isProvider: false,
         cognitoSub: null,
         canAccessPhi: true,
         homeUserId: 1,
         homeOrgId: 10,
-        homeOrgType: 2,
+        homeOrgType: harness.homeOrgType,
         homeIsAdmin: true,
       },
       impersonation: null,
@@ -46,6 +53,29 @@ vi.mock('@/hooks/useSession', () => ({
 vi.mock('@/hooks/useMyOrgs', () => ({
   useMyOrgsQuery: () => ({ data: { orgs: [] }, isLoading: false, isError: false }),
   useSetActiveOrgMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+
+vi.mock('@/hooks/useOpsScopePractices', () => ({
+  useOpsScopePracticesQuery: () => ({
+    data: {
+      practices: [
+        {
+          orgId: 20,
+          orgSlug: 'practice',
+          name: 'Practice',
+          ehrSystem: null,
+          ehrPracticeId: null,
+          isSelf: false,
+        },
+      ],
+      selfOrgId: 10,
+      selfOrgSlug: 'platform',
+      selfName: 'Platform',
+      canOwnNetworkScope: false,
+    },
+    isLoading: false,
+    isError: false,
+  }),
 }))
 
 vi.mock('@/hooks/useFeatureAccess', () => ({
@@ -70,10 +100,17 @@ vi.mock('@/hooks/useCdrPatients', () => ({
 }))
 
 vi.mock('@/hooks/useBullseyeCompute', () => ({
+  useBullseyeDefaultsQuery: () => ({
+    data: harness.defaultsError ? undefined : { chart: harness.chart },
+    isLoading: false,
+    isError: harness.defaultsError,
+    isFetching: false,
+  }),
   useBullseyePreviewQuery: () => ({
     data: null,
     isLoading: false,
     isError: false,
+    isFetching: false,
   }),
   useBullseyeComputeMutation: () => ({
     mutateAsync: vi.fn(),
@@ -113,6 +150,12 @@ function renderAppAt(initialEntry: string) {
 }
 
 describe('bullseye routes smoke', () => {
+  beforeEach(() => {
+    harness.homeOrgType = 2
+    harness.defaultsError = false
+    harness.chart = { rings: 4, breakpoints: [3, 6, 10, 17] }
+  })
+
   it('renders Bullseye Viewer at /bullseye', () => {
     renderAppAt('/bullseye')
     expect(screen.getByRole('heading', { name: /Bullseye Viewer/i })).toBeInTheDocument()
@@ -125,5 +168,20 @@ describe('bullseye routes smoke', () => {
     await waitFor(() => {
       expect(useCdrPatientMock).toHaveBeenCalledWith('test-patient')
     })
+  })
+
+  it('shows the operator panel breakpoint from the defaults chart', async () => {
+    harness.homeOrgType = PLATFORM_ORG_TYPE_CODE
+    renderAppAt('/bullseye')
+    expect(await screen.findByRole('spinbutton', { name: 'Breakpoint 4' })).toHaveValue(17)
+  })
+
+  it('shows the operator panel error and no ring inputs when defaults fail', async () => {
+    harness.homeOrgType = PLATFORM_ORG_TYPE_CODE
+    harness.defaultsError = true
+    renderAppAt('/bullseye')
+    expect(await screen.findByText('Could not load the default chart.')).toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton', { name: 'Rings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton', { name: /Breakpoint/ })).not.toBeInTheDocument()
   })
 })

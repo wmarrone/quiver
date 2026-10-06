@@ -293,7 +293,10 @@ export {
   isPlatformSettingKey,
   platformSettingCatalogDefault,
   type PlatformSettingDefinition,
+  type PlatformSettingInvalidMarker,
+  type PlatformSettingJsonDefinition,
   type PlatformSettingKey,
+  type PlatformSettingScalarDefinition,
   type PlatformSettingValueKind,
 } from './platformSettingsCatalog.js'
 export {
@@ -834,6 +837,7 @@ export type {
   BullseyeComputeRequest,
   BullseyeComputeResponse,
   BullseyeConfigOverrides,
+  BullseyeDefaultsResponse,
   BullseyeEarCalc,
   BullseyeEarFreqMap,
   BullseyeEarSide,
@@ -1117,6 +1121,16 @@ export {
   type VcpPlanStatus,
 } from './vcp/planStatuses.js'
 export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js'
+export {
+  BULLSEYE_BREAKPOINT_MAX,
+  BULLSEYE_FALLBACK_CHART,
+  BULLSEYE_RING_MAX,
+  BULLSEYE_RING_MIN,
+  bullseyeDefaultChartSchema,
+  bullseyeDefaultsResponseSchema,
+  resizeBreakpoints,
+  type BullseyeDefaultChart,
+} from './bullseye/defaultChart.js'
 export type {
   AppointmentsHarvestStateResponse,
   IncrementalHarvestStateResponse,

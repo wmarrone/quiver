@@ -24,12 +24,15 @@ export type BullseyeLoadParams = {
   remsMeasureSlug: string
 }
 
+/** Preview before the controller attaches the platform chart. */
+export type BullseyePreviewDraft = Omit<BullseyePreviewResponse, 'chart'>
+
 export type BullseyeLoadResult =
   | { ok: false; status: number; title: string; detail?: string }
   | {
       ok: true
       measurements: BullseyeExtractedMeasurements | null
-      preview: BullseyePreviewResponse
+      preview: BullseyePreviewDraft
     }
 
 function emptyMeasurementMaps(): BullseyePreviewResponse['measurements'] {
@@ -55,7 +58,7 @@ function toPreviewResponse(
   measurements: BullseyeExtractedMeasurements | null,
   stillMissingTargets: boolean,
   targetProvenance?: BullseyeTargetProvenance,
-): BullseyePreviewResponse {
+): BullseyePreviewDraft {
   const issues = buildBullseyeIssues(measurements, stillMissingTargets)
   return {
     inputLevelDbSpl: measurements?.signalLevelDbSpl ?? BULLSEYE_INPUT_LEVEL_DB_SPL,

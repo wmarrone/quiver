@@ -1,4 +1,10 @@
-import { AUTO_SYNC_INTERVAL_MAX_MINUTES, AUTO_SYNC_INTERVAL_MIN_MINUTES } from '@quiver/types'
+import {
+  AUTO_SYNC_INTERVAL_MAX_MINUTES,
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
+  bullseyeDefaultChartSchema,
+  type BullseyeDefaultChart,
+} from '@quiver/types'
+import type { ZodType } from 'zod'
 import { resolveNoahEsTarget, type NoahEsTargetBundle } from '../services/noahEs/noahEsTargets'
 
 /**
@@ -530,4 +536,53 @@ export function getVcpPlannerPrecomputeTrailingMonths(): number {
  */
 export function getNoahEsHimsaTarget(): NoahEsTargetBundle {
   return resolveNoahEsTarget(process.env.HIMSA_NOAH_ES_TARGET ?? '')
+}
+
+/** Reject JSON env overrides longer than this before `JSON.parse`. */
+export const JSON_ENV_OVERRIDE_MAX_LENGTH = 1024
+
+export type JsonEnvOverride<T> =
+  | { kind: 'unset' }
+  | { kind: 'ok'; value: T }
+  | { kind: 'rejected'; reason: 'too_long' | 'parse' | 'schema' }
+
+const jsonEnvCache = new Map<string, { raw: string; result: JsonEnvOverride<unknown> }>()
+
+/**
+ * Read one JSON environment override. Unset and empty are `unset` (no warning).
+ * The parse is memoized on the raw string. Callers warn from a `rejected` result.
+ */
+export function readJsonEnvOverride<T>(envVar: string, schema: ZodType<T>): JsonEnvOverride<T> {
+  const raw = process.env[envVar]
+  if (raw == null || raw.length === 0) return { kind: 'unset' }
+  const cached = jsonEnvCache.get(envVar)
+  if (cached != null && cached.raw === raw) return cached.result as JsonEnvOverride<T>
+
+  let result: JsonEnvOverride<T>
+  if (raw.length > JSON_ENV_OVERRIDE_MAX_LENGTH) {
+    result = { kind: 'rejected', reason: 'too_long' }
+  } else {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      result = { kind: 'rejected', reason: 'parse' }
+      jsonEnvCache.set(envVar, { raw, result })
+      return result
+    }
+    const checked = schema.safeParse(parsed)
+    result = checked.success
+      ? { kind: 'ok', value: checked.data }
+      : { kind: 'rejected', reason: 'schema' }
+  }
+  jsonEnvCache.set(envVar, { raw, result })
+  return result
+}
+
+export function resetJsonEnvOverrideForTests(): void {
+  jsonEnvCache.clear()
+}
+
+export function readBullseyeDefaultChartOverride(): JsonEnvOverride<BullseyeDefaultChart> {
+  return readJsonEnvOverride('BULLSEYE_DEFAULT_CHART', bullseyeDefaultChartSchema)
 }

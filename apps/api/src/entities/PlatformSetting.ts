@@ -5,9 +5,12 @@ export class PlatformSetting {
   @PrimaryColumn({ type: 'varchar', length: 64, name: 'setting_key' })
   settingKey!: string
 
-  /** Plaintext JSON value; typed per key by the Zod schema at the API edge. */
+  /**
+   * Driver JSON. Scalar keys stay string | number | boolean. Json keys are
+   * `unknown` until `safeParse`. Do not treat this column as already validated.
+   */
   @Column({ type: 'json', name: 'value_json' })
-  valueJson!: string | number | boolean
+  valueJson!: unknown
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

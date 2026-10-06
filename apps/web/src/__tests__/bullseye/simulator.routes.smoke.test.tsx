@@ -51,7 +51,17 @@ vi.mock('@/hooks/useFeatureAccess', () => ({
 }))
 
 const mutate = vi.fn()
+const defaultsChart = vi.hoisted(() => ({
+  current: { rings: 3, breakpoints: [5, 10, 15] as number[], isError: false },
+}))
+
 vi.mock('@/hooks/useBullseyeCompute', () => ({
+  useBullseyeDefaultsQuery: () => ({
+    data: defaultsChart.current.isError ? undefined : { chart: defaultsChart.current },
+    isLoading: false,
+    isError: defaultsChart.current.isError,
+    isFetching: false,
+  }),
   useBullseyeSimulateMutation: () => ({
     mutate,
     isPending: false,
@@ -85,10 +95,24 @@ function renderAppAt(initialEntry: string) {
 }
 
 describe('bullseye simulator routes smoke', () => {
-  it('renders Bullseye Simulator at /bullseye/simulator', () => {
+  it('renders Bullseye Simulator at /bullseye/simulator', async () => {
+    defaultsChart.current = { rings: 3, breakpoints: [5, 10, 15], isError: false }
     renderAppAt('/bullseye/simulator')
     expect(screen.getByRole('heading', { name: /Bullseye Simulator/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Configure/i })).toBeInTheDocument()
-    expect(screen.getByText(/3 rings · breakpoints 5, 10, 15 dB/i)).toBeInTheDocument()
+    expect(await screen.findByText(/3 rings · breakpoints 5, 10, 15 dB/i)).toBeInTheDocument()
+  })
+
+  it('renders a non-fallback chart from the defaults query', async () => {
+    defaultsChart.current = { rings: 4, breakpoints: [3, 6, 10, 17], isError: false }
+    renderAppAt('/bullseye/simulator')
+    expect(await screen.findByText(/4 rings · breakpoints 3, 6, 10, 17 dB/i)).toBeInTheDocument()
+  })
+
+  it('shows an error when the defaults request fails', async () => {
+    defaultsChart.current = { rings: 3, breakpoints: [5, 10, 15], isError: true }
+    renderAppAt('/bullseye/simulator')
+    expect(await screen.findByText('Could not load the default chart.')).toBeInTheDocument()
+    expect(screen.queryByText(/rings · breakpoints/i)).not.toBeInTheDocument()
   })
 })

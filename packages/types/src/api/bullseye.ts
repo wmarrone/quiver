@@ -69,6 +69,18 @@ export type BullseyePreviewResponse = {
   targetProvenance?: BullseyeTargetProvenance
   issues: BullseyeIssue[]
   canCompute: boolean
+  chart: {
+    rings: number
+    breakpoints: number[]
+  }
+}
+
+/** `GET /api/bullseye/defaults` — platform default chart, no weights. */
+export type BullseyeDefaultsResponse = {
+  chart: {
+    rings: number
+    breakpoints: number[]
+  }
 }
 
 export type BullseyeSimulateRequest = {

@@ -1,4 +1,11 @@
-import type { BullseyeBandId } from '@quiver/types'
+import {
+  BULLSEYE_FALLBACK_CHART,
+  BULLSEYE_RING_MAX,
+  BULLSEYE_RING_MIN,
+  resizeBreakpoints,
+  type BullseyeBandId,
+  type BullseyeDefaultChart,
+} from '@quiver/types'
 
 export const BULLSEYE_FREQUENCIES = [250, 500, 1000, 1500, 2000, 3000, 4000, 6000, 8000] as const
 
@@ -27,8 +34,8 @@ export const BULLSEYE_BANDS: ReadonlyArray<{
   { id: 'high', name: 'High Frequency', min: 3000, max: 8000 },
 ]
 
-export const BULLSEYE_DEFAULT_RINGS = 3
-export const BULLSEYE_DEFAULT_BREAKPOINTS = [5, 10, 15]
+export const BULLSEYE_DEFAULT_RINGS = BULLSEYE_FALLBACK_CHART.rings
+export const BULLSEYE_DEFAULT_BREAKPOINTS = [...BULLSEYE_FALLBACK_CHART.breakpoints]
 export const BULLSEYE_INPUT_LEVEL_DB_SPL = 65
 
 export type ResolvedBullseyeConfig = {
@@ -37,19 +44,21 @@ export type ResolvedBullseyeConfig = {
   weights: Record<BullseyeFrequency, number>
 }
 
-export function resolveBullseyeConfig(overrides?: {
-  rings?: number
-  breakpoints?: number[]
-  weights?: Record<string, number>
-}): ResolvedBullseyeConfig {
-  const rings = clampInt(overrides?.rings ?? BULLSEYE_DEFAULT_RINGS, 1, 10)
-  let breakpoints = [...(overrides?.breakpoints ?? BULLSEYE_DEFAULT_BREAKPOINTS)]
-  if (breakpoints.length > rings) {
-    breakpoints = breakpoints.slice(0, rings)
-  }
-  while (breakpoints.length < rings) {
-    breakpoints.push((breakpoints.length + 1) * 5)
-  }
+export function resolveBullseyeConfig(
+  overrides?: {
+    rings?: number
+    breakpoints?: number[]
+    weights?: Record<string, number>
+  },
+  base?: BullseyeDefaultChart,
+): ResolvedBullseyeConfig {
+  const seed = base ?? BULLSEYE_FALLBACK_CHART
+  const rings = clampInt(overrides?.rings ?? seed.rings, BULLSEYE_RING_MIN, BULLSEYE_RING_MAX)
+  const breakpoints = resizeBreakpoints(
+    overrides?.breakpoints ?? [...seed.breakpoints],
+    rings,
+    seed,
+  )
 
   const weights = { ...BULLSEYE_DEFAULT_WEIGHTS }
   if (overrides?.weights != null) {

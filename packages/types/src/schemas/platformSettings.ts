@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { bullseyeDefaultChartSchema } from '../bullseye/defaultChart.js'
 import { PLATFORM_SETTING_KEYS } from '../platformSettingsCatalog.js'
 import {
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
@@ -67,12 +68,19 @@ const noahEsSettingsSchema = z
 const sunoSettingsWriteSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_MIN_MINUTES)
 const sunoSettingsReadSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_READ_MIN_MINUTES)
 
-/** PUT body — full matrix replace. */
+const bullseyeSettingsSchema = z
+  .object({
+    defaultChart: bullseyeDefaultChartSchema,
+  })
+  .strict()
+
+/** PUT body — full matrix replace. Every group, including `bullseye`, is required. */
 export const putPlatformSettingsRequestSchema = z
   .object({
     suno: sunoSettingsWriteSchema,
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
+    bullseye: bullseyeSettingsSchema,
   })
   .strict()
 
@@ -80,12 +88,19 @@ const platformSettingKeySchema = z.enum(PLATFORM_SETTING_KEYS as unknown as [str
 
 const sourcesSchema = z.record(platformSettingKeySchema, z.enum(['env', 'database', 'default']))
 
-/** GET response — effective values plus sources. */
+const rejectedSourcesSchema = z.partialRecord(
+  platformSettingKeySchema,
+  z.array(z.enum(['database', 'env'])),
+)
+
+/** GET response — effective values, sources, and rejected sources. Not passthrough. */
 export const platformSettingsMetaPayloadSchema = z
   .object({
     suno: sunoSettingsReadSchema,
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
+    bullseye: bullseyeSettingsSchema,
     sources: sourcesSchema,
+    rejectedSources: rejectedSourcesSchema,
   })
   .strict()
