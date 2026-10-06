@@ -16,9 +16,9 @@ isProject: false
 
 # FEAT-24 Increment-002 — Bullseye configurable default chart (implementation plan)
 
-**Status:** Plan only. Round 1 folded reviews of tip `ded47702` ([Review fold](#14-review-fold-2026-10-06)). Round 2 folds the recheck of tip `b4484f9f` and Mark's decisions M1–M4 ([Review fold round 2](#15-review-fold-round-2-2026-10-06)). No open questions remain for Mark. No application code until this revised plan is cleared. Mark Gidman merges. This pull request stays draft.
+**Status:** Plan only. Round 1 folded reviews of tip `ded47702` ([Review fold](#14-review-fold-2026-10-06)). Round 2 folds the recheck of tip `b4484f9f` and Mark's decisions M1–M4 ([Review fold round 2](#15-review-fold-round-2-2026-10-06)). Round 3 folds the recheck of tip `1242826f` ([Review fold round 3](#16-review-fold-round-3-2026-10-06)). No open questions remain for Mark. No application code until this revised plan is cleared. Mark Gidman merges. This pull request stays draft.
 
-**Baseline:** `master` @ `09239db1` (2026-10-05, `Merge branch 'feature/feat-50-noah-es-inc-001'`). The spec was written against `f92fd76` (2026-09-23). Line numbers below are from `09239db1`. NOAH ES has since added scalar `noahEs.*` keys to the platform-setting catalog (`packages/types/src/platformSettingsCatalog.ts` lines 140–223).
+**Baseline:** Survey against `master` @ `09239db1` (2026-10-05, `Merge branch 'feature/feat-50-noah-es-inc-001'`). This branch includes `master` @ `eafaaa1f` (2026-10-06, NOAH ES webhook history). That commit does not change the platform-setting service, Bullseye engine, or the other backend files this plan cites. `App.tsx` line numbers below are from `eafaaa1f`. Every other line number is from `09239db1`. The spec was written against `f92fd76` (2026-09-23). NOAH ES has scalar `noahEs.*` keys in the platform-setting catalog (`packages/types/src/platformSettingsCatalog.ts` lines 140–223). `BullseyePatientPicker.tsx` changed in `eafaaa1f` and still has no ring or breakpoint default literal.
 
 **Marks locks (these win wherever they differ from the spec):**
 
@@ -69,7 +69,7 @@ No new ADR. The 60-second settings cache is already the accepted tradeoff in ide
 
 ### 1.2 Platform settings page
 
-- Route: `apps/web/src/App.tsx` line 345 wraps `/admin` in `AdminGate`. Line 448 renders `AdminPlatformSettingsRoute` at `platform-settings`.
+- Route: `apps/web/src/App.tsx` line 346 wraps `/admin` in `AdminGate`. Line 450 renders `AdminPlatformSettingsRoute` at `platform-settings`.
 - `AdminGate` (`apps/web/src/routes/admin/AdminGate.tsx` lines 16–24) requires `isOperatorSession` and refuses an impersonating session. The API gate remains `requireOperator()`.
 - Page: `apps/web/src/routes/admin/platform-settings/index.tsx`.
   - Group cards lines 50–66 (`suno`, `workQueue`, `noahEs`). The page walks `PLATFORM_SETTING_DEFINITIONS` (lines 68–87, 240–318).
@@ -112,7 +112,7 @@ Assertion sites that mention 5 / 10 / 15 and must keep asserting the fallback ou
 - Compute applies `config` only for operators. Non-operators get 403 (`bullseyeController.ts` lines 182–190). Schema lines 16–22. Denial test: `apps/api/src/__tests__/controllers/bullseyeController.test.ts` lines 67–81.
 - `computeBullseye` (`bullseyeEngine.ts` line 60) calls sync `resolveBullseyeConfig`. `ringForError` is lines 51–57. Chart on the compute response is lines 159–162.
 - Client: `packages/api-client/src/bullseye.ts` lines 14–39 exposes `compute`, `preview`, `simulate`. No defaults method.
-- Web hooks: `apps/web/src/hooks/useBullseyeCompute.ts`. Preview is PHI-gated in the hook (lines 14–24) and the viewer/simulator pages sit inside `RequirePhiAccess` (`App.tsx` lines 187–194). That web layout gate stays.
+- Web hooks: `apps/web/src/hooks/useBullseyeCompute.ts`. Preview is PHI-gated in the hook (lines 14–24) and the viewer/simulator pages sit inside `RequirePhiAccess` (`App.tsx` lines 188–195). That web layout gate stays.
 - Feature keys already exist: `packages/types/src/featureCatalog.ts` lines 13–14 (`bullseye.viewer`, `bullseye.simulator`). Both are PHI feature keys (`packages/types/src/featureAccessDecisions.ts` lines 27–33). `resolveEffectiveFeatures` sets `granted: false` with reason `phi-restricted` when `canAccessPhi !== true` (`apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts` lines 52–58). An existing test locks that (`apps/api/src/__tests__/services/featureAccess/resolveEffectiveFeatures.test.ts` lines 21–36). No new key.
 - `requireAnyFeature` is the existing OR guard (`apps/api/src/services/authz/featureGuards.ts`). It reads `granted` only. Unauthenticated `/api` requests are 401 (`apps/api/src/middleware/principal.ts` lines 22–31, mounted at `app.ts` line 324).
 - `isOperator` is true only when `actingAsUserId == null` (`apps/api/src/services/authz/operatorAccess.ts` lines 12–13). `requireOperator` returns 403 otherwise (lines 40–60).
@@ -229,12 +229,13 @@ Shape: `{"rings":4,"breakpoints":[3,6,10,15]}`. Not wrapped in another key.
 `readJsonEnvOverride(envVar, schema)` in `apps/api/src/config/env.ts` is the only reader. It returns a tri-state:
 
 ```ts
-{ kind: 'unset' }
-  | { kind: 'ok'; value: unknown }
+readJsonEnvOverride<T>(envVar: string, schema: ZodType<T>):
+  | { kind: 'unset' }
+  | { kind: 'ok'; value: T }
   | { kind: 'rejected'; reason: 'too_long' | 'parse' | 'schema' }
 ```
 
-`value` on `ok` is the schema output. The `bullseye.defaultChart` switch case passes `def.envVar` and `def.schema`. Memoize the parse on the raw string so repeated `getEffective` calls do not reparse.
+`ok.value` is the schema output, so callers do not cast it. The `bullseye.defaultChart` switch case passes `def.envVar` and `def.schema`. Memoize the parse on the raw string so repeated `getEffective` calls do not reparse.
 
 - Unset or empty → `{ kind: 'unset' }`. No warning.
 - Length greater than 1024 characters → `{ kind: 'rejected', reason: 'too_long' }` before `JSON.parse`.
@@ -283,7 +284,7 @@ Guard:
 - Not platform-only, so not `requireOperator`.
 - The body is the non-secret chart. Do not add `requirePhiAccess()`.
 - No new guard.
-- Do not change `PHI_FEATURE_KEYS`, `resolveEffectiveFeatures`, or the guard. Both Bullseye keys are PHI features, so a principal with `canAccessPhi === false` is denied 403 (`phi-restricted`) even when a checklist row names the key. That matches the web `RequirePhiAccess` wrapper (`App.tsx` lines 187–194). The builder must not weaken that gate to make this route return 200.
+- Do not change `PHI_FEATURE_KEYS`, `resolveEffectiveFeatures`, or the guard. Both Bullseye keys are PHI features, so a principal with `canAccessPhi === false` is denied 403 (`phi-restricted`) even when a checklist row names the key. That matches the web `RequirePhiAccess` wrapper (`App.tsx` lines 188–195). The builder must not weaken that gate to make this route return 200.
 
 No success audit. The value is global and has no org or patient identifiers. A missing grant still audits `AUTHZ_FORBIDDEN` inside the existing guard. No session is 401.
 
@@ -295,7 +296,7 @@ The same release removes the web hardcodes:
 
 - Delete `DEFAULT_BULLSEYE_CONFIG` and the unused deprecated aliases. Weights still come from `BULLSEYE_DEFAULT_UI_WEIGHTS`.
 - One controlled rings-and-breakpoints component, used by `BullseyeConfigControls`, `BullseyeSimulatorConfigDialog`, and the Platform settings group. It takes value and `onChange`. Empty or NaN rings keep the previous rings value. A non-finite breakpoint keeps the previous breakpoint. That removes both `|| 3` sites. `resizeBreakpoints` runs in the rings change handler, not in a `useEffect`.
-- The control sets `min` and `max` and shows an inline "breakpoint out of range" message. Settings inputs accept `(0, BULLSEYE_BREAKPOINT_MAX]`. Simulator and operator session edits accept `[-BULLSEYE_BREAKPOINT_MAX, BULLSEYE_BREAKPOINT_MAX]`. A value outside that range does not update the draft. Breakpoints outside the simulate and compute bound are HTTP 400 (section 3), and the client shows that same out-of-range message rather than a generic failure.
+- The control sets `min` and `max`. Settings inputs accept `(0, BULLSEYE_BREAKPOINT_MAX]`. Simulator and operator session edits accept `[-BULLSEYE_BREAKPOINT_MAX, BULLSEYE_BREAKPOINT_MAX]`. A value outside that range does not update the draft, and the control shows an inline "breakpoint out of range" message for that check alone. Breakpoints outside the simulate and compute bound are HTTP 400 (section 3). The client does not relabel every simulate or compute 400 with that message. Those responses stay the generic invalid-request problem unless the failure is the breakpoint bound.
 - Query key `['bullseye', 'defaults']`, in a small key factory following `apps/web/src/lib/financial/queryKeys.ts`. `staleTime` about 60 seconds. Settings save and reset invalidate it in addition to `['platformSettings']`. Org switch already clears the cache through `resetAllQueries`.
 - The operator panel and the Simulator initialize from that query. Loading shows a loading state and does not paint a ring scale. Error shows a short message and React Query retry. No client copy of 3 / 5 / 10 / 15.
 - `previewToDisplayResult` copies `preview.chart`.
@@ -399,14 +400,14 @@ A save of the other groups still writes their effective values, including env-sh
 
 API and web ship in one pull request and one release (M1, Mark, 2026-10-06). There is no API-then-web split.
 
-Both pipelines still publish the web bundle before ECS is stable (section 1.6). During that roll the new web talks to the previous API. `GET /api/bullseye/defaults` is 404, preview has no `chart`, and the new strict settings GET parse fails, so the Platform settings page shows its load error and cannot save or reset (`apps/web/src/routes/admin/platform-settings/index.tsx` lines 209–216). After the new API is up, a tab still on the previous bundle fails that same strict GET, because the response now includes `bullseye` and `rejectedSources`, until the operator refreshes. Mark accepts this. The window is short, and nobody uses Bullseye in production yet. Do not loosen the server PUT. Do not make the GET meta schema `.passthrough()`. Publishing the web bundle before ECS does change what that bundle can load until the new API is serving.
+Both pipelines still publish the web bundle before ECS is stable (section 1.6). During that roll the new web talks to the previous API. `GET /api/bullseye/defaults` is 404, preview has no `chart`, and the new strict settings GET parse fails, so the Platform settings page shows its load error and cannot save or reset (`apps/web/src/routes/admin/platform-settings/index.tsx` lines 209–216). After the new API is up, a tab still on the previous bundle fails that same strict GET, because the response now includes `bullseye` and `rejectedSources`, until the operator refreshes. A stale settings tab that has already loaded the form can still press Save. The required `bullseye` group makes that PUT a 400. Refresh is the fix. A stale tab's Reset still succeeds: DELETE has no body, clears every catalog row, and is audited as today. Mark accepts this. The window is short, and nobody uses Bullseye in production yet. Do not loosen the server PUT. Do not make the GET meta schema `.passthrough()`. Publishing the web bundle before ECS does change what that bundle can load until the new API is serving. Once Bullseye has production users, any later release that changes this web/API contract needs a compatibility path. That revisit is recorded in the engineering doc (section 10).
 
 ## 10. Docs to update (implementation run, not this PR)
 
 This plan PR does not edit these files and does not run `pnpm updocs`. The implementation updates them in the same release. Operators read `/admin/docs`, and the settings group ships with the API.
 
 - `docs/bullseye-clinical.md` — lines 83, 113, 117, and 194. The default is `bullseye.defaultChart`. Operators edit it on Platform settings. Fallback remains 3 / 5 / 10 / 15. Simulator session edits and operator per-compute overrides start from that default and are not saved. Ring and score calculation is unchanged. No clinical sign-off step.
-- `docs/bullseye-engineering.md` — lines 233–236, 274, 297, the API section from line 345, and line 442. Add `GET /api/bullseye/defaults`, `chart` on preview, the resize rule, the breakpoint cap of 200, the required PUT group, and the FEAT-28 sentence. State that `bullseyeConfig.ts` constants are the fallback only, and that scoring (`calcEar`, `ringForError`, bands, weights) is unchanged. One rollback line: rolling the API back past this slice after a chart is saved drops that row on the next settings save, and the audit row will not name it.
+- `docs/bullseye-engineering.md` — lines 233–236, 274, 297, the API section from line 345, and line 442. Add `GET /api/bullseye/defaults`, `chart` on preview, the resize rule, the breakpoint cap of 200, the required PUT group, and the FEAT-28 sentence. State that `bullseyeConfig.ts` constants are the fallback only, and that scoring (`calcEar`, `ringForError`, bands, weights) is unchanged. Record the accepted deploy window from section 9, including that a stale tab which already loaded settings can Save and receive 400 until refresh. Revisit trigger: once Bullseye has production users, any release that changes this web/API contract needs a compatibility path, or the SPA-after-ECS pipeline order. One rollback line: rolling the API back past this slice after a chart is saved drops that row on the next settings save, and the audit row will not name it.
 - `docs/identity-and-auth-architecture.md` §10.5 — the non-secret json boundary and the catalog sentence at lines 941–943.
 
 Operator-doc pages do not link to `AGENTS.md`, `planning/*`, or `.cursor/*`.
@@ -419,33 +420,33 @@ Operator-doc pages do not link to `AGENTS.md`, `planning/*`, or `.cursor/*`.
 
 | Requirement | Where | Outcome that fails before the change |
 | --- | --- | --- |
-| Zod accept and reject | `packages/types` schema test | Rings 0 and 11, length mismatch, non-increasing, `<= 0`, above the cap, non-numeric, and an extra key are rejected. `{ rings: 4, breakpoints: [3, 6, 10, 15] }` is accepted. Issue paths hit `breakpoints[i]`. Zod 4 rejects `NaN` and `Infinity`. |
+| Zod accept and reject | `packages/types` schema test | Rings 0 and 11, length mismatch, non-increasing, non-numeric, and an extra key are rejected. Accept `{ rings: 4, breakpoints: [3, 6, 10, 15] }`, `{ rings: 1, breakpoints: [200] }`, and `{ rings: 2, breakpoints: [0.5, 200] }`. Reject `[0]`, `[-0.5]`, and `[200.5]`. Issue paths hit `breakpoints[i]`. Zod 4 rejects `NaN` and `Infinity`. |
 | Catalog json contract | catalog test | Every json key has a schema, `.strict()` rejects an unknown key, `JSON.stringify(defaultValue).length <= 1024`, and no field name matches the audit sensitive-key pattern (`password`, `token`, `secret`). A json catalog entry with no `schema` fails to compile. Assert that with `// @ts-expect-error` or `expectTypeOf`, not by constructing a valid entry. |
 | Catalog lockstep | types or api test | Catalog `defaultValue` deep-equals the readonly fallback and the `bullseyeConfig.ts` constants. |
-| Invalid stored row | service test | Each of length mismatch, non-increasing, `<= 0`, a scalar, a string, an extra key, `null`, an array, and a large array: effective chart is the fallback when no valid env is set, `rejectedSources` includes `database`, GET satisfies the meta schema, and the defaults route is 200 with the fallback. |
+| Invalid stored row | service test | Each of length mismatch, non-increasing, `<= 0`, a scalar, a string, an extra key, `null`, an array, and a large array, with the env var unset: effective chart is the fallback, `rejectedSources` for the key is exactly `['database']`, GET satisfies the meta schema, and the defaults route is 200 with the fallback. |
 | Junk on write | controller or service test | With a stored row of `null`, `"x"`, `[1, 2]`, `{ rings: 3 }`, extra nested keys, or a 10k-element array, PUT of a valid chart and DELETE return 204, the audit `before` is `{ invalid: true, reason: 'schema' }`, and the warning has only the key and the reason. |
 | Env tri-state | `env.ts` unit test | Unset or empty returns `{ kind: 'unset' }`. A valid object returns `{ kind: 'ok', value }`. Over 1024 characters, invalid JSON, and a schema failure each return `{ kind: 'rejected', reason }` with `too_long`, `parse`, or `schema`. `readEnvOverride` maps `ok` to the value and the other two kinds to `undefined`. The service test does not read `process.env`. |
-| Invalid env | service test | `BULLSEYE_DEFAULT_CHART` longer than 1024 characters, or not JSON, with no DB row: effective fallback, `rejectedSources` includes `env` because the reader returned `rejected`, and `console.warn` arguments do not contain the raw string. |
-| Invalid env plus valid DB | service test | Effective chart is the DB chart, `sources` is `database`, `rejectedSources` includes `env`. |
-| Valid env plus invalid DB | service test | `sources` is `env`, `rejectedSources` includes `database`. |
-| Env wins | service test | Valid env JSON beats a different valid DB row. |
+| Invalid env | service test | `BULLSEYE_DEFAULT_CHART` longer than 1024 characters, or not JSON, with no DB row: effective fallback, `rejectedSources` for the key is exactly `['env']`, and `console.warn` arguments do not contain the raw string. With the variable unset and no row, the key is absent from `rejectedSources`. |
+| Invalid env plus valid DB | service test | Effective chart is the DB chart, `sources` is `database`, and `rejectedSources` for the key is exactly `['env']`. |
+| Valid env plus invalid DB | service test | `sources` is `env`, and `rejectedSources` for the key is exactly `['database']`. |
+| Env wins | service test | Valid env JSON beats a different valid DB row. The key is absent from `rejectedSources`. |
 | DB error | service test | A thrown query error rejects `getEffective` and `getBullseyeDefaultChart`. It does not return the fallback. |
-| Resize | types unit test | `[3, 6, 10, 15]` → next `20`. `[3, 6, 10, 17]` → next `24`. Seed `[5, 10, 15]`: `[5, 10, 10]` → `15`, `[10, 20, 5]` → `10`, `[0]` → `[0, 5]`. Empty list uses the seed, then trims or pads. Trim keeps the leading values. Equal length is a copy. Output length is always `rings`. `[190, 199]` appends `200`. `[190, 199]` at 4 rings → `[190, 199, 200, 200]`. `[200]` → `[200, 200]`. `[1e308]` appends `200`. Appended values are finite, so their JSON is never `null`. |
+| Resize | types unit test | `[3, 6, 10, 15]` → next `20`. `[3, 6, 10, 17]` → next `24`. Seed `[5, 10, 15]`: `[5, 10, 10]` → `15`, `[10, 20, 5]` → `10`, `[0]` → `[0, 5]`. Empty list uses the seed, then trims or pads. Trim keeps the leading values. Equal length is a copy. Output length is always `rings`. `[190, 199]` appends `200`. `[190, 199]` at 4 rings → `[190, 199, 200, 200]`. `[200]` → `[200, 200]`. `[1e308]` appends `200`. `[-200, -100]` at 4 rings → `[-200, -100, 0, 100]`, finite values each `<= 200`. Appended values are finite, so their JSON is never `null`. |
 | `resolveBullseyeConfig` | config or engine test | A passed base `{ rings: 4, breakpoints: [3, 6, 10, 15] }` is the chart when no override is passed. An override replaces it. A short override pads with the last gap (`[3, 6, 10, 17]` plus one ring → `24`). An empty override breakpoint list seeds from the base, not from a hardcoded 5, unless the base is absent. Omitting the base still yields 3 / [5, 10, 15] so `bullseyeEngine.test.ts` line 28 stays green. |
-| Engine ring index | `bullseyeEngine.test.ts` | The prototype fixture and `{ rings: 2, breakpoints: [3, 8] }` assert the current `highlight.ring` exactly, not only `> 0` (line 29 today). The same fixtures keep the weighted errors they produce on `09239db1`. Same breakpoints yield the same ring index. The test fails if `calcEar`, `ringForError`, band accumulation, or weight normalization changes. |
-| PUT validation | controller test | Rings 11, an extra key on the chart object, and a breakpoint above the cap return 400, and a following read still shows the previous stored chart. |
+| Engine ring index | `bullseyeEngine.test.ts` | Characterization of the `09239db1` engine, and the implementation PR says so. Prototype fixture: `highlight.totalError` is `toBeCloseTo(20.26881, 5)`, band `high`, sign `under`. Default `[5, 10, 15]` → ring `3`. `{ rings: 2, breakpoints: [3, 8] }` → ring `2`. Both are past the last breakpoint. Interior: `{ rings: 3, breakpoints: [10, 25, 40] }` → ring `1`, and `{ rings: 4, breakpoints: [1, 2, 30, 50] }` → ring `2`. Boundary, with `T` that pinned total error: `{ rings: 3, breakpoints: [5, T, 40] }` → ring `1`, and `{ rings: 3, breakpoints: [5, T − ε, 40] }` → ring `2`, for a small positive `ε` with `5 < T − ε < T`. Every list has `length === rings`, so nothing pads. The test fails if the interior `<=` comparison or the length fallback changes. |
+| PUT validation | controller test | Rings 11, an extra key on the chart object, and a breakpoint above the cap return 400, a following read still shows the previous stored chart, `replaceAll` is not called, and no `platform_setting.updated` audit row is written. |
 | No-op save | controller or service test | PUT of the current chart omits `bullseye.defaultChart` from `changes`. |
-| Required group | controller test | Each of these is 400 and the stored row is unchanged: missing `bullseye`, `bullseye: null`, `bullseye: {}`, `{ defaultChart: null }`, an extra key inside the group, and an unknown top-level key. |
+| Required group | controller test | Each of these is 400 and the stored row is unchanged: missing `bullseye`, `bullseye: null`, `bullseye: {}`, `{ defaultChart: null }`, an extra key inside the group, and an unknown top-level key. `replaceAll` is not called, and no `platform_setting.updated` audit row is written. |
 | Audit | controller test | A real change logs `platform_setting.updated` with chart objects. Clear logs `platform_setting.cleared`. |
 | Defaults guard | route test | No session → 401. Neither feature → 403 and an `AUTHZ_FORBIDDEN` audit row. `canAccessPhi: false` with either grant named → 403 and that audit. Viewer only, with PHI → 200. Simulator only, with PHI → 200. Body matches the strict `{ chart }` schema. Response header includes `Cache-Control: private, no-store`. |
 | Simulate and compute without config | controller test | Both return the chart from the port, not the hardcoded 3 / [5, 10, 15], when the port returns 4 / [3, 6, 10, 15]. |
-| Simulate bounds | controller test | 11 breakpoints, or a breakpoint outside `[-200, 200]`, is 400. |
+| Simulate bounds | controller test | Accept exactly 10 breakpoints that include `-200` and `200`. Reject `-200.5`, `200.5`, and 11 entries. A simulate whose config is `[-200, -100]` at 4 rings returns finite breakpoints `<= 200`, no `null` in the response JSON, and `highlight.ring <= rings`. |
 | Non-operator config | existing test lines 67–81 | A valid `config` from a non-operator stays 403. |
 | Impersonating operator | route test | PUT and DELETE `/api/internal/platform-settings` with `actingAsUserId` set are 403. |
 | MySQL seam | `tests/integration/` | PUT a chart and GET returns the same object. Plant an invalid row with SQL. `GET /api/bullseye/defaults` is 200 with the fallback, and the settings GET lists `database` in `rejectedSources`. |
 | Web init | web test | Operator panel and Simulator render a mocked non-fallback chart. They show the error state when the request fails. The smoke test awaits the defaults load and still expects `3 rings · breakpoints 5, 10, 15 dB` from the mock. |
 | Web pad | web test | Raising rings on `[3, 6, 10, 17]` produces `24`. |
-| Settings page | web test | The rejected-row badge renders. Raising rings uses the discriminating example. A non-increasing entry shows the inline error on that breakpoint input. A breakpoint above 200, and a repeated `200` after adding a ring at the cap, each show an inline error and do not save. A session breakpoint outside `[-200, 200]` shows "breakpoint out of range". Save posts every group, including `bullseye`. An env source still shows "Overridden by environment". |
+| Settings page | web test | The rejected-row badge renders. Raising rings uses the discriminating example. A non-increasing entry shows the inline error on that breakpoint input. A breakpoint above 200, and a repeated `200` after adding a ring at the cap, each show an inline error and do not save. A session breakpoint outside `[-200, 200]` shows the control's own "breakpoint out of range" message. An unrelated simulate or compute 400 does not use that message. Save posts every group, including `bullseye`. An env source still shows "Overridden by environment". |
 
 Coverage: the implementation PR reports `vitest --coverage` for `packages/types/src/bullseye/*` at or above 90% lines and 90% branches, and states the line and branch numbers for the changed `PlatformSettingsService` and `env.ts` paths. There is no repo coverage gate yet (**R9.3**, **R10.3**).
 
@@ -575,3 +576,21 @@ Reviewed tip: `b4484f9f`. Blackhat recheck: BH-24-2-1 through BH-24-2-6 and I-1 
 | Bob NB-8 | Section 11. A json catalog entry with no schema fails to compile, asserted with `@ts-expect-error` or `expectTypeOf`. |
 | I-7 | Section 8, note only. A stale audit `before` from the 60-second cache is pre-existing. Not a gate. |
 | I-8 | Section 10. One engineering-doc sentence: rolling the API back past this slice after a chart is saved drops that row on the next settings save, and the audit will not name it. |
+
+## 16. Review fold round 3 (2026-10-06)
+
+Reviewed tip: `1242826f`. Blackhat: CLEAR WITH NITS. Implementation is acceptable from a security standpoint. Bob: one blocking item (RB1). This branch includes `master` @ `eafaaa1f` by merge. Round 2's engine-row wording is strengthened here. No open questions.
+
+| ID | Where it landed |
+| --- | --- |
+| Bob RB1 | Section 11 engine row. Pin `totalError` at `toBeCloseTo(20.26881, 5)`. Keep the two past-the-end cases (rings `3` and `2`). Add `[10, 25, 40]` → ring `1` and `[1, 2, 30, 50]` → ring `2`. Boundary: `[5, T, 40]` → ring `1` and `[5, T − ε, 40]` → ring `2`. Expected values are the `09239db1` engine. Each list has `length === rings`, so nothing pads. |
+| Bob N1 | Baseline and the `App.tsx` citations. After the merge, `RequirePhiAccess` for Bullseye is lines 188–195, `AdminGate` is line 346, and `platform-settings` is line 450. Other cited files are unchanged from `09239db1`. |
+| Bob N2 | Sections 9 and 10. The engineering doc records the accepted deploy window and the revisit trigger: once Bullseye has production users, a web/API contract change needs a compatibility path, or the SPA-after-ECS pipeline order. A stale tab that already loaded settings can Save and get 400 until refresh. |
+| Bob N3 | Section 11 service rows. `rejectedSources` is exact: no entry when unset, `['database']` only for an invalid row with unset env, `['env']` only for an invalid env. |
+| Bob N4 | Section 4. `readJsonEnvOverride<T>` so `ok.value` is `T`. |
+| Bob N5 | Section 5 and the settings-page test. "Breakpoint out of range" is the control's own range check, not every simulate or compute 400. |
+| BH-24-2-10 | Section 11. Settings schema accepts `[200]` and `[0.5, 200]` and rejects `[0]`, `[-0.5]`, and `[200.5]`. Simulate accepts 10 entries including `-200` and `200`, and rejects `-200.5`, `200.5`, and 11 entries. `[-200, -100]` at 4 rings stays finite and `<= 200`, with no `null` in the simulate JSON and `highlight.ring <= rings`. |
+| BH-24-2-11 | Section 11 PUT validation and Required group rows. On 400, `replaceAll` is not called and no `platform_setting.updated` row is written. |
+| I-9 | Acknowledged. Rejected settings saves are not audited. That is pre-existing. BH-24-2-11 pins it. No new audit action. |
+| I-10 | Section 9. A stale tab's Reset still succeeds and clears every catalog row, audited as today. Intended. |
+| I-11 | Same as Bob N1. `App.tsx` citations are from `eafaaa1f`. |
