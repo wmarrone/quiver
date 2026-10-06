@@ -13,6 +13,7 @@ import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships
 import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
 import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
 import AdminOrgNoahEsRoute from '@/routes/admin/orgs/[slug]/noah-es'
+import AdminOrgNoahEsActivityRoute from '@/routes/admin/orgs/[slug]/noah-es/activity'
 import AdminOrgFilePipelineRoute from '@/routes/admin/orgs/[slug]/file-pipeline'
 import AdminOrgEhrListsRoute from '@/routes/admin/orgs/[slug]/ehr-lists'
 import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
@@ -353,6 +354,7 @@ export default function App() {
                     <Route path="auth-domains" element={<AdminOrgAuthDomainsRoute />} />
                     <Route path="ehr" element={<AdminOrgEhrRoute />} />
                     <Route path="noah-es" element={<AdminOrgNoahEsRoute />} />
+                    <Route path="noah-es/activity" element={<AdminOrgNoahEsActivityRoute />} />
                     <Route path="file-pipeline" element={<AdminOrgFilePipelineRoute />} />
                     <Route path="ehr-lists" element={<AdminOrgEhrListsRoute />} />
                     <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />

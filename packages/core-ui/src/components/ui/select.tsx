@@ -73,10 +73,10 @@ function SelectContent({
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           data-position={position}
-          className={cn(
-            'data-[position=popper]:h-(--radix-select-trigger-height) data-[position=popper]:min-w-(--radix-select-trigger-width) data-[position=popper]:w-full',
-            position === 'popper' && '',
-          )}
+          className={
+            // Trigger height would clip every option to one row. Width follows the trigger.
+            'data-[position=popper]:min-w-(--radix-select-trigger-width) data-[position=popper]:w-full'
+          }
         >
           {children}
         </SelectPrimitive.Viewport>

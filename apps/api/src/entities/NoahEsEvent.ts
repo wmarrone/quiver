@@ -22,6 +22,7 @@ export type NoahEsEventStatus = (typeof NOAH_ES_EVENT_STATUSES)[number]
 @Index('UQ_noah_es_event_delivery', ['connectionId', 'notificationEventId'], { unique: true })
 @Index('IX_noah_es_event_pending', ['connectionId', 'status', 'availableAt'])
 @Index('IX_noah_es_event_status', ['status', 'availableAt'])
+@Index('IX_noah_es_event_connection_created', ['connectionId', 'createdAt'])
 export class NoahEsEvent {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string
