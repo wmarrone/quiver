@@ -413,6 +413,7 @@ describe('PlatformSettingsService', () => {
     ['array', [1, 2]],
     ['large array', Array.from({ length: 10_000 }, (_, i) => i)],
   ])('falls back when the stored chart is %s', async (_name, valueJson) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const svc = new PlatformSettingsService(
       mockDataSource({ rows: [{ settingKey: 'bullseye.defaultChart', valueJson }] }),
     )
@@ -421,6 +422,9 @@ describe('PlatformSettingsService', () => {
     expect(await svc.getBullseyeDefaultChart()).toEqual(fallbackChart)
     expect(effective.rejectedSources['bullseye.defaultChart']).toEqual(['database'])
     expect(platformSettingsMetaPayloadSchema.safeParse(effective).success).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('bullseye.defaultChart ignored: schema')
+    warn.mockRestore()
   })
 
   it('lists exactly env when the environment chart is longer than 1024 characters', async () => {
@@ -459,11 +463,7 @@ describe('PlatformSettingsService', () => {
       invalid: true,
       reason: 'schema',
     })
-    expect(
-      warn.mock.calls.every(
-        (call) => call.length === 1 && call[0] === 'bullseye.defaultChart ignored: schema',
-      ),
-    ).toBe(true)
+    expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
   })
 

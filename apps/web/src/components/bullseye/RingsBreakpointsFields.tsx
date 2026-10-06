@@ -2,6 +2,8 @@ import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   BULLSEYE_BREAKPOINT_MAX,
+  BULLSEYE_RING_MAX,
+  BULLSEYE_RING_MIN,
   bullseyeDefaultChartSchema,
   resizeBreakpoints,
   type BullseyeDefaultChart,
@@ -56,10 +58,11 @@ export function RingsBreakpointsFields({
     if (raw.trim() === '') return
     const parsed = Number.parseInt(raw, 10)
     if (!Number.isFinite(parsed)) return
+    const nextRings = Math.min(BULLSEYE_RING_MAX, Math.max(BULLSEYE_RING_MIN, parsed))
     setRangeError(null)
     onChange({
-      rings: parsed,
-      breakpoints: resizeBreakpoints(breakpoints, parsed, seed),
+      rings: nextRings,
+      breakpoints: resizeBreakpoints(breakpoints, nextRings, seed),
     })
   }
 
@@ -87,8 +90,8 @@ export function RingsBreakpointsFields({
           <Input
             id={ringsId}
             type="number"
-            min={1}
-            max={10}
+            min={BULLSEYE_RING_MIN}
+            max={BULLSEYE_RING_MAX}
             className="w-24"
             value={rings}
             disabled={disabled}

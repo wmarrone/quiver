@@ -3,6 +3,8 @@ import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import {
   BULLSEYE_BREAKPOINT_MAX,
+  BULLSEYE_RING_MAX,
+  BULLSEYE_RING_MIN,
   type BullseyeComputeResponse,
   type BullseyeDefaultChart,
 } from '@quiver/types'
@@ -19,10 +21,10 @@ export const AUDIT_ACTION_FITTING_DATA_VIEW = 'FITTING_DATA_VIEWED'
 
 const configSchema = z
   .object({
-    rings: z.number().int().min(1).max(10).optional(),
+    rings: z.number().int().min(BULLSEYE_RING_MIN).max(BULLSEYE_RING_MAX).optional(),
     breakpoints: z
       .array(z.number().min(-BULLSEYE_BREAKPOINT_MAX).max(BULLSEYE_BREAKPOINT_MAX))
-      .max(10)
+      .max(BULLSEYE_RING_MAX)
       .optional(),
     weights: z.record(z.string(), z.number()).optional(),
   })

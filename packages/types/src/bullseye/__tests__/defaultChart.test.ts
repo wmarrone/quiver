@@ -7,6 +7,7 @@ import {
 import {
   BULLSEYE_BREAKPOINT_MAX,
   BULLSEYE_FALLBACK_CHART,
+  BULLSEYE_RING_MAX,
   bullseyeDefaultChartSchema,
   resizeBreakpoints,
 } from '../defaultChart.js'
@@ -90,6 +91,15 @@ describe('resizeBreakpoints', () => {
     expect(resizeBreakpoints([], 1, { rings: 1, breakpoints: [] })).toEqual([
       BULLSEYE_BREAKPOINT_MAX,
     ])
+  })
+
+  it('clamps a huge, non-finite, or fractional ring count', () => {
+    const padded = resizeBreakpoints([5], 1e9, seed)
+    expect(padded).toHaveLength(BULLSEYE_RING_MAX)
+    expect(padded[0]).toBe(5)
+    expect(resizeBreakpoints([5, 10, 15, 20], 3.7, seed)).toEqual([5, 10, 15])
+    expect(resizeBreakpoints([5], Number.POSITIVE_INFINITY, seed)).toEqual([])
+    expect(resizeBreakpoints([5], Number.NaN, seed)).toEqual([])
   })
 })
 

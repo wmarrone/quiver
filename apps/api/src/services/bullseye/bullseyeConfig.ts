@@ -1,5 +1,7 @@
 import {
   BULLSEYE_FALLBACK_CHART,
+  BULLSEYE_RING_MAX,
+  BULLSEYE_RING_MIN,
   resizeBreakpoints,
   type BullseyeBandId,
   type BullseyeDefaultChart,
@@ -51,7 +53,7 @@ export function resolveBullseyeConfig(
   base?: BullseyeDefaultChart,
 ): ResolvedBullseyeConfig {
   const seed = base ?? BULLSEYE_FALLBACK_CHART
-  const rings = clampInt(overrides?.rings ?? seed.rings, 1, 10)
+  const rings = clampInt(overrides?.rings ?? seed.rings, BULLSEYE_RING_MIN, BULLSEYE_RING_MAX)
   const breakpoints = resizeBreakpoints(
     overrides?.breakpoints ?? [...seed.breakpoints],
     rings,

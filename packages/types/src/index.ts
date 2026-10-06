@@ -1124,6 +1124,8 @@ export { gainDb, reigDb, reigFromSplComponents } from './bullseye/remGainMath.js
 export {
   BULLSEYE_BREAKPOINT_MAX,
   BULLSEYE_FALLBACK_CHART,
+  BULLSEYE_RING_MAX,
+  BULLSEYE_RING_MIN,
   bullseyeDefaultChartSchema,
   bullseyeDefaultsResponseSchema,
   resizeBreakpoints,

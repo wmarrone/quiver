@@ -3,6 +3,10 @@ import { z } from 'zod'
 /** Inclusive upper bound for a stored or appended breakpoint, in dB. */
 export const BULLSEYE_BREAKPOINT_MAX = 200
 
+/** Inclusive ring count accepted by the chart schema and the shared control. */
+export const BULLSEYE_RING_MIN = 1
+export const BULLSEYE_RING_MAX = 10
+
 /**
  * Catalog fallback. Deeply readonly so callers cannot mutate the shared chart.
  * `resolveBullseyeConfig` spreads a copy before returning it.
@@ -19,7 +23,7 @@ export type BullseyeDefaultChart = {
 
 export const bullseyeDefaultChartSchema = z
   .object({
-    rings: z.number().int().min(1).max(10),
+    rings: z.number().int().min(BULLSEYE_RING_MIN).max(BULLSEYE_RING_MAX),
     breakpoints: z.array(z.number().gt(0).lte(BULLSEYE_BREAKPOINT_MAX)),
   })
   .strict()
@@ -78,10 +82,7 @@ function appendOne(working: number[], seed: BullseyeDefaultChart): void {
     working.push(candidate)
     return
   }
-  if (Number.isFinite(last) && last < BULLSEYE_BREAKPOINT_MAX) {
-    working.push(BULLSEYE_BREAKPOINT_MAX)
-    return
-  }
+  // The step would pass the cap, or the last value is already at or above it.
   working.push(BULLSEYE_BREAKPOINT_MAX)
 }
 
@@ -102,7 +103,11 @@ export function resizeBreakpoints(
   rings: number,
   seed: BullseyeDefaultChart,
 ): number[] {
-  const target = rings < 0 ? 0 : rings
+  // 0 stays legal here: a negative or non-finite count returns an empty list.
+  // Callers that accept input clamp to BULLSEYE_RING_MIN before they call this.
+  const target = Number.isFinite(rings)
+    ? Math.min(BULLSEYE_RING_MAX, Math.max(0, Math.trunc(rings)))
+    : 0
   const source = list.length === 0 ? [...seed.breakpoints] : [...list]
   if (source.length >= target) return source.slice(0, target)
   const working = source

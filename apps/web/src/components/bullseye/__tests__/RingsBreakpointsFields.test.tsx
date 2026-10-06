@@ -1,7 +1,7 @@
 import { BullseyeConfigControls } from '@/components/bullseye/BullseyeConfigControls'
 import { chartToConfig } from '@/components/bullseye/bullseyeConfigState'
 import { RingsBreakpointsFields } from '@/components/bullseye/RingsBreakpointsFields'
-import { BULLSEYE_FALLBACK_CHART } from '@quiver/types'
+import { BULLSEYE_FALLBACK_CHART, BULLSEYE_RING_MAX, BULLSEYE_RING_MIN } from '@quiver/types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -54,6 +54,29 @@ describe('RingsBreakpointsFields', () => {
     expect(onChange).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('breakpoint out of range')
     expect(screen.queryByText('Invalid request')).not.toBeInTheDocument()
+  })
+
+  it('clamps a typed ring count into the shared range', () => {
+    const onChange = vi.fn()
+    render(
+      <RingsBreakpointsFields
+        mode="session"
+        rings={3}
+        breakpoints={[5, 10, 15]}
+        seed={BULLSEYE_FALLBACK_CHART}
+        onChange={onChange}
+      />,
+    )
+    const rings = screen.getByRole('spinbutton', { name: 'Rings' })
+    for (const typed of ['0', '11', '100000']) {
+      fireEvent.change(rings, { target: { value: typed } })
+    }
+    expect(onChange.mock.calls.length).toBeGreaterThan(0)
+    for (const [next] of onChange.mock.calls) {
+      expect(next.rings).toBeGreaterThanOrEqual(BULLSEYE_RING_MIN)
+      expect(next.rings).toBeLessThanOrEqual(BULLSEYE_RING_MAX)
+      expect(next.breakpoints).toHaveLength(next.rings)
+    }
   })
 
   it('ignores an empty rings value', () => {

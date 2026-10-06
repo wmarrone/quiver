@@ -934,7 +934,7 @@ Non-secret **global operational tunables** live in the `platform_setting` table 
 
 All three routes require `requireOperator()`. Audit actions: `platform_setting.updated`, `platform_setting.cleared` (`resourceType: platform_setting`, `resourceId: 0`). Audit `details` carry `{ mode, changes, envOverriddenKeys }`. `changes` is the **stored** (DB or catalog-default) before/after per key, so a write that environment is currently shadowing is still recorded. `envOverriddenKeys` lists keys that remain env-sourced after the write.
 
-**Resolution precedence per key:** (1) environment variable when it is set and, for a json key, schema-valid, (2) a schema-valid DB row, (3) catalog default in `@quiver/types`. An invalid json environment value is not an override. Env access goes through `config/env.ts` override helpers; the service does not read `process.env` directly.
+**Resolution precedence per key:** (1) environment variable when it is set and, for a json key, schema-valid, (2) a schema-valid DB row, (3) catalog default in `@quiver/types`. An invalid json environment value is not an override. Suno and json overrides are read in `config/env.ts`. The NOAH ES integer readers still read `process.env` inside the settings service. That is existing debt; new keys use `config/env.ts`.
 
 **Cache:** in-process, default **60 seconds**, busted on successful PUT/DELETE in the writing task. With more than one ECS task, other tasks converge within the TTL — accepted tradeoff. An in-flight CDR harvest finishes on the values it started with.
 
