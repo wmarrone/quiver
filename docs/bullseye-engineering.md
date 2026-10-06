@@ -230,10 +230,10 @@ Only **over** and **under** signs add to band accumulators; **perfect** contribu
 
 Source: `BULLSEYE_DEFAULT_WEIGHTS` in [`bullseyeConfig.ts`](../apps/api/src/services/bullseye/bullseyeConfig.ts).
 
-| Route                         | `config` overrides (`rings`, `breakpoints`, `weights`)                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `POST /api/bullseye/simulate` | Any principal with **`bullseye.simulator`**                                                 |
-| `POST /api/bullseye/compute`  | **`isOperator`** only (platform home admin, not impersonating); practice users get defaults |
+| Route                         | `config` overrides (`rings`, `breakpoints`, `weights`)                                                                                                                                                                           |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/bullseye/simulate` | Any principal with **`bullseye.simulator`**                                                                                                                                                                                      |
+| `POST /api/bullseye/compute`  | **`isOperator`** only (platform home admin, not impersonating). Practice users are scored on the platform default chart. A request `config` is bounded (at most 10 breakpoints, each in [-200, 200]) before that operator check. |
 
 **Planned:** replace or augment with **SII-based** weighting (**Proprietary (planned)**)—not in v1.
 
@@ -271,7 +271,7 @@ highlightBandId = null when totalError == 0
 
 ### Proprietary (Arrow) — ring index and chart mapping
 
-Defaults: `rings = 3`, `breakpoints = [5, 10, 15]`.
+Catalog fallback, used only when no valid platform setting or environment override is present: `rings = 3`, `breakpoints = [5, 10, 15]`. `BULLSEYE_DEFAULT_RINGS` and `BULLSEYE_DEFAULT_BREAKPOINTS` are that fallback. Scoring (`calcEar`, `ringForError`, highlight-band selection, weight normalization, and `BULLSEYE_DEFAULT_WEIGHTS`) does not change when the chart changes. Given the same breakpoints, the ring index and weighted errors stay the same.
 
 ```text
 function ringForError(totalError, breakpoints):
@@ -294,7 +294,15 @@ Examples with default breakpoints:
 
 **UI:** `BullseyeChartsPanel` passes highlight to the chart only when `bandId` and `sign` are set. The chart sets `activeHighlight = highlight` only when **`highlight.ring > 0`**, so **`ring === 0` does not light band wedges** even when `totalError` is small but non-zero. The center circle can still reflect ring 0.
 
-`resolveBullseyeConfig` pads or truncates breakpoints to match `rings`.
+`resolveBullseyeConfig` resizes the breakpoint list to `rings` without rewriting carried values. An empty override list starts from the base chart. The step is the last finite positive gap, otherwise the seed chart's step. An appended value that would pass 200 dB is capped at 200, and a further ring at the cap repeats 200. Appended values stay finite. The platform default is `GET /api/bullseye/defaults` (`bullseye.viewer` or `bullseye.simulator`, no PHI guard of its own, `Cache-Control: private, no-store`, no success audit). `canAccessPhi === false` still fails the feature check because both keys are PHI features. Preview includes that `chart` and does not score. Compute and simulate without `config` score on the same chart.
+
+`PUT /api/internal/platform-settings` requires the `bullseye` group. A body that omits it, sends null, or fails the chart schema is 400 and does not replace stored rows.
+
+A future Care Report snapshot should record the rings, the breakpoints, and the setting `updated_at` with the score. This increment does not store a score row.
+
+Web is published before the API task in the release pipelines. For a short window the new web can call an API that does not know `bullseye` yet: defaults 404, preview has no `chart`, and the strict settings response fails to parse, so the settings page shows its load error and cannot save or reset. A tab that already has the form open can still submit and receive 400 until refresh, because `bullseye` is required. Once Bullseye has production users, a later web/API contract change needs a compatibility path, or the pipelines need to publish the SPA after the API. This increment does not reorder the pipelines.
+
+Rolling the API back past this slice after a chart has been saved drops that chart row on the next settings save, and the audit will not name it.
 
 **Wedge angles** (`BAND_SECTORS` in `bullseye-chart.tsx`): each band has upper (over) and lower (under) sectors—low 180°–240° / 120°–180°, mid 240°–300° / 60°–120°, high 300°–360° / 0°–60°.
 
@@ -362,6 +370,7 @@ not duplicate that event.
 | Field              | Meaning                                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------------- |
 | `measurements`     | Same shape as compute response `measurements` (audiogram, target/actual REIG, REUG, REAG, REUR, REAR) |
+| `chart`            | Platform default `{ rings, breakpoints }` used to draw the ring scale before a score exists           |
 | `issues`           | `BullseyeIssue[]` — `code`, `severity` (`error` \| `warning`), `message`                              |
 | `canCompute`       | `true` when no error-level issues and at least one frequency has both target and actual REIG          |
 | `targetProvenance` | Optional prior-session target merge metadata                                                          |
@@ -429,18 +438,18 @@ in the same debounced cycle. Both endpoints require `bullseye.simulator`.
 
 ## Proprietary vs standard summary
 
-| Concept                           | Classification            | Notes                                                             |
-| --------------------------------- | ------------------------- | ----------------------------------------------------------------- |
-| `gainDb`, `reigDb`, REIG from I/O | **Standard**              | [`remGainMath.ts`](../packages/types/src/bullseye/remGainMath.ts) |
-| NAL `targetGains` as REIG         | **Standard**              | Noah `TargetGain`                                                 |
-| 65 dB curve/target selection      | **Standard**              | Quiver convention                                                 |
-| Nearest-frequency 15% tolerance   | **Quiver ingest**         | Not audiology standard                                            |
-| Frequency weight table            | **Proprietary (Arrow)**   | § above                                                           |
-| Band Hz boundaries                | **Proprietary (Arrow)**   | § above                                                           |
-| Pooled over/under band sums       | **Proprietary (Arrow)**   | Both ears                                                         |
-| Highlight = max `band.total`      | **Proprietary (Arrow)**   | Ties → low &gt; mid &gt; high                                     |
-| Ring breakpoints                  | **Proprietary (Arrow)**   | Default 5, 10, 15; chart wedge highlight when `ring > 0`          |
-| SII weighting                     | **Proprietary (planned)** | Not in v1                                                         |
+| Concept                           | Classification            | Notes                                                                         |
+| --------------------------------- | ------------------------- | ----------------------------------------------------------------------------- |
+| `gainDb`, `reigDb`, REIG from I/O | **Standard**              | [`remGainMath.ts`](../packages/types/src/bullseye/remGainMath.ts)             |
+| NAL `targetGains` as REIG         | **Standard**              | Noah `TargetGain`                                                             |
+| 65 dB curve/target selection      | **Standard**              | Quiver convention                                                             |
+| Nearest-frequency 15% tolerance   | **Quiver ingest**         | Not audiology standard                                                        |
+| Frequency weight table            | **Proprietary (Arrow)**   | § above                                                                       |
+| Band Hz boundaries                | **Proprietary (Arrow)**   | § above                                                                       |
+| Pooled over/under band sums       | **Proprietary (Arrow)**   | Both ears                                                                     |
+| Highlight = max `band.total`      | **Proprietary (Arrow)**   | Ties → low &gt; mid &gt; high                                                 |
+| Ring breakpoints                  | **Proprietary (Arrow)**   | Platform setting; catalog fallback 5, 10, 15; wedge highlight when `ring > 0` |
+| SII weighting                     | **Proprietary (planned)** | Not in v1                                                                     |
 
 ---
 

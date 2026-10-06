@@ -18,14 +18,21 @@ vi.mock('../../services/audit/recordAuditEvent', () => ({
   recordAuditEvent: (...args: unknown[]) => recordAuditEventMock(...args),
 }))
 
-function makeRes(): { res: Response; bag: { body?: unknown; status?: number } } {
-  const bag: { body?: unknown; status?: number } = {}
+function makeRes(): {
+  res: Response
+  bag: { body?: unknown; status?: number; headers: Record<string, string> }
+} {
+  const bag: { body?: unknown; status?: number; headers: Record<string, string> } = { headers: {} }
   const res = {
     status(c: number) {
       bag.status = c
       return this
     },
     type() {
+      return this
+    },
+    setHeader(name: string, value: string) {
+      bag.headers[name] = value
       return this
     },
     json(b: unknown) {
@@ -57,10 +64,14 @@ describe('bullseyeController', () => {
     }),
   } as unknown as DataSource
 
-  const controller = createBullseyeController(dataSource)
+  const defaultsPort = {
+    getBullseyeDefaultChart: vi.fn().mockResolvedValue({ rings: 3, breakpoints: [5, 10, 15] }),
+  }
+  const controller = createBullseyeController(dataSource, defaultsPort)
 
   beforeEach(() => {
     vi.clearAllMocks()
+    defaultsPort.getBullseyeDefaultChart.mockResolvedValue({ rings: 3, breakpoints: [5, 10, 15] })
     measureRepo.find = vi.fn().mockResolvedValue([])
   })
 
@@ -141,7 +152,12 @@ describe('bullseyeController', () => {
       config: { rings: 2, breakpoints: [3, 8] },
     }
 
+    defaultsPort.getBullseyeDefaultChart.mockResolvedValue({
+      rings: 4,
+      breakpoints: [3, 6, 10, 15],
+    })
     await controller.preview(makeReq(p, requestBody), res, vi.fn())
+    expect(bag.body).toMatchObject({ chart: { rings: 4, breakpoints: [3, 6, 10, 15] } })
     expect(recordAuditEventMock).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -157,6 +173,18 @@ describe('bullseyeController', () => {
     expect(bag.body).toMatchObject({
       chart: { rings: 2, breakpoints: [3, 8] },
     })
+
+    const bare = makeRes()
+    await controller.compute(
+      makeReq(p, {
+        patientSlug: 'patient-1',
+        audgMeasureSlug: 'audg-1',
+        remsMeasureSlug: 'rems-1',
+      }),
+      bare.res,
+      vi.fn(),
+    )
+    expect(bare.bag.body).toMatchObject({ chart: { rings: 4, breakpoints: [3, 6, 10, 15] } })
   })
 
   it('simulates bullseye from manual measurements', async () => {
@@ -174,6 +202,86 @@ describe('bullseyeController', () => {
     expect(bag.status).toBeUndefined()
     expect(bag.body).toMatchObject({
       highlight: { bandId: 'high', sign: 'under' },
+      chart: { rings: 3, breakpoints: [5, 10, 15] },
     })
+  })
+
+  it('scores simulate and compute without config from the platform chart', async () => {
+    defaultsPort.getBullseyeDefaultChart.mockResolvedValue({
+      rings: 4,
+      breakpoints: [3, 6, 10, 15],
+    })
+    const proto = prototypeBullseyeMeasurements()
+    const measurements = {
+      audiogram: toEarFreqMap(proto.audiogram),
+      targetRem: toEarFreqMap(proto.targetRem),
+      actualRem: toEarFreqMap(proto.actualRem),
+    }
+    const { res, bag } = makeRes()
+    const p = testPrincipal({ userId: 1, orgId: 10, canAccessPhi: true })
+    await controller.simulate(makeReq(p, { measurements }), res, vi.fn())
+    expect(bag.body).toMatchObject({ chart: { rings: 4, breakpoints: [3, 6, 10, 15] } })
+  })
+
+  it('accepts ten breakpoints at the inclusive bounds and rejects the neighbors', async () => {
+    const proto = prototypeBullseyeMeasurements()
+    const measurements = {
+      audiogram: toEarFreqMap(proto.audiogram),
+      targetRem: toEarFreqMap(proto.targetRem),
+      actualRem: toEarFreqMap(proto.actualRem),
+    }
+    const p = testPrincipal({ userId: 1, orgId: 10 })
+    const ten = [-200, -100, -50, -10, -1, 1, 10, 50, 100, 200]
+    const ok = makeRes()
+    await controller.simulate(
+      makeReq(p, { measurements, config: { rings: 10, breakpoints: ten } }),
+      ok.res,
+      vi.fn(),
+    )
+    expect(ok.bag.status).toBeUndefined()
+    expect(ok.bag.body).toMatchObject({ chart: { breakpoints: ten } })
+
+    for (const breakpoints of [[-200.5], [200.5], [...ten, 0]]) {
+      const bad = makeRes()
+      await controller.simulate(
+        makeReq(p, { measurements, config: { breakpoints } }),
+        bad.res,
+        vi.fn(),
+      )
+      expect(bad.bag.status).toBe(400)
+    }
+  })
+
+  it('returns the platform chart with a private no-store cache header', async () => {
+    defaultsPort.getBullseyeDefaultChart.mockResolvedValue({ rings: 2, breakpoints: [4, 9] })
+    const { res, bag } = makeRes()
+    await controller.defaults({} as Request, res, vi.fn())
+    expect(bag.body).toEqual({ chart: { rings: 2, breakpoints: [4, 9] } })
+    expect(bag.headers['Cache-Control']).toBe('private, no-store')
+  })
+
+  it('keeps simulated breakpoints finite when the list starts below zero', async () => {
+    const proto = prototypeBullseyeMeasurements()
+    const measurements = {
+      audiogram: toEarFreqMap(proto.audiogram),
+      targetRem: toEarFreqMap(proto.targetRem),
+      actualRem: toEarFreqMap(proto.actualRem),
+    }
+    const { res, bag } = makeRes()
+    await controller.simulate(
+      makeReq(testPrincipal({ userId: 1, orgId: 10 }), {
+        measurements,
+        config: { rings: 4, breakpoints: [-200, -100] },
+      }),
+      res,
+      vi.fn(),
+    )
+    const body = bag.body as {
+      chart: { rings: number; breakpoints: number[] }
+      highlight: { ring: number }
+    }
+    expect(body.chart.breakpoints.every((n) => Number.isFinite(n) && n <= 200)).toBe(true)
+    expect(JSON.stringify(body.chart.breakpoints)).not.toContain('null')
+    expect(body.highlight.ring).toBeLessThanOrEqual(body.chart.rings)
   })
 })

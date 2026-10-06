@@ -26,7 +26,10 @@ describe('computeBullseye', () => {
   it('maps total error to ring via breakpoints', () => {
     const result = computeBullseye({ measurements: prototypeBullseyeMeasurements() })
     expect(result.chart.breakpoints).toEqual([5, 10, 15])
-    expect(result.highlight.ring).toBeGreaterThan(0)
+    expect(result.highlight.totalError).toBeCloseTo(20.26881, 5)
+    expect(result.highlight.bandId).toBe('high')
+    expect(result.highlight.sign).toBe('under')
+    expect(result.highlight.ring).toBe(3)
   })
 
   it('returns center ring when all errors are zero', () => {
@@ -56,5 +59,34 @@ describe('computeBullseye', () => {
     })
     expect(result.chart.rings).toBe(2)
     expect(result.chart.breakpoints).toEqual([3, 8])
+    expect(result.highlight.ring).toBe(2)
+  })
+
+  it('keeps the same ring index for the same breakpoints as the 09239db1 engine', () => {
+    const base = computeBullseye({ measurements: prototypeBullseyeMeasurements() })
+    const interior = computeBullseye({
+      measurements: prototypeBullseyeMeasurements(),
+      configOverrides: { rings: 3, breakpoints: [10, 25, 40] },
+    })
+    const wider = computeBullseye({
+      measurements: prototypeBullseyeMeasurements(),
+      configOverrides: { rings: 4, breakpoints: [1, 2, 30, 50] },
+    })
+    expect(interior.highlight.ring).toBe(1)
+    expect(wider.highlight.ring).toBe(2)
+    expect(interior.chart.breakpoints).toHaveLength(interior.chart.rings)
+    expect(wider.chart.breakpoints).toHaveLength(wider.chart.rings)
+
+    const T = base.highlight.totalError
+    const onBreakpoint = computeBullseye({
+      measurements: prototypeBullseyeMeasurements(),
+      configOverrides: { rings: 3, breakpoints: [5, T, 40] },
+    })
+    const justUnder = computeBullseye({
+      measurements: prototypeBullseyeMeasurements(),
+      configOverrides: { rings: 3, breakpoints: [5, T - 1e-6, 40] },
+    })
+    expect(onBreakpoint.highlight.ring).toBe(1)
+    expect(justUnder.highlight.ring).toBe(2)
   })
 })

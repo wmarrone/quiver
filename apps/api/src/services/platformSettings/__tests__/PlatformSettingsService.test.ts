@@ -1,7 +1,12 @@
+import { platformSettingsMetaPayloadSchema, type PutPlatformSettingsRequest } from '@quiver/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
-import { PlatformSettingsService } from '../PlatformSettingsService'
+import { resetJsonEnvOverrideForTests } from '../../../config/env'
 import { PlatformSetting } from '../../../entities/PlatformSetting'
+import {
+  PlatformSettingsService,
+  resetPlatformSettingReadWarningsForTests,
+} from '../PlatformSettingsService'
 
 const ENV_KEYS = [
   'SUNO_API_BASE_URL',
@@ -18,10 +23,13 @@ function clearSunoEnv(): void {
   for (const k of ENV_KEYS) {
     delete process.env[k]
   }
+  delete process.env.BULLSEYE_DEFAULT_CHART
+  resetJsonEnvOverrideForTests()
+  resetPlatformSettingReadWarningsForTests()
 }
 
 function mockDataSource(opts: {
-  rows?: Array<{ settingKey: string; valueJson: string | number | boolean }>
+  rows?: Array<{ settingKey: string; valueJson: unknown }>
   onDelete?: ReturnType<typeof vi.fn>
   onInsert?: ReturnType<typeof vi.fn>
 }): DataSource {
@@ -246,11 +254,13 @@ describe('PlatformSettingsService', () => {
         eventBacklogAlarmSeconds: 3600,
         subscriptionCheckIntervalMinutes: 360,
       },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
     })
     expect(onDelete).toHaveBeenCalled()
     expect(onInsert).toHaveBeenCalled()
     const inserted = onInsert.mock.calls[0][0] as Array<{ settingKey: string; valueJson: unknown }>
     expect(inserted.map((r) => r.settingKey).sort()).toEqual([
+      'bullseye.defaultChart',
       'noahEs.eventBacklogAlarmSeconds',
       'noahEs.eventBurstCollapseThreshold',
       'noahEs.eventCatchUpOrgBatch',
@@ -304,6 +314,7 @@ describe('PlatformSettingsService', () => {
         eventBacklogAlarmSeconds: 3600,
         subscriptionCheckIntervalMinutes: 360,
       },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
     expect(result.envOverriddenKeys).toEqual(['suno.pageDelayMs'])
@@ -338,5 +349,263 @@ describe('PlatformSettingsService', () => {
     expect(result.changes['suno.pageDelayMs']?.before).toBe(1500)
     expect(result.changes['suno.pageDelayMs']?.after).toBe(1000)
     expect(result.envOverriddenKeys).toEqual([])
+  })
+
+  const fallbackChart = { rings: 3, breakpoints: [5, 10, 15] }
+
+  const validPut: PutPlatformSettingsRequest = {
+    suno: {
+      apiBaseUrl: 'https://prod.suno.tech',
+      appBaseUrl: 'https://app.suno.tech',
+      pageDelayMs: 1000,
+      maxRetries: 5,
+      rateLimitMaxRetries: 12,
+      autoSyncIntervalMinutes: 240,
+      scheduledHarvestMaxConcurrent: 2,
+      scheduledHarvestMaxConcurrentHeavy: 1,
+      fileFeedMissingTypeGraceHours: 6,
+    },
+    workQueue: { maxConcurrentHeavy: 1 },
+    noahEs: {
+      maxConcurrentEventDrains: 2,
+      eventCatchUpOrgBatch: 8,
+      maxConcurrentCollapses: 1,
+      eventBurstCollapseThreshold: 200,
+      eventDrainClaimBatch: 25,
+      webhookMaxPerConnectionHour: 300,
+      eventBacklogAlarmSeconds: 3600,
+      subscriptionCheckIntervalMinutes: 360,
+    },
+    bullseye: { defaultChart: { rings: 2, breakpoints: [4, 9] } },
+  }
+
+  it('uses the catalog chart when env is unset and no row is stored', async () => {
+    const svc = new PlatformSettingsService(mockDataSource({ rows: [] }))
+    const effective = await svc.getEffective()
+    expect(effective.bullseye.defaultChart).toEqual(fallbackChart)
+    expect(effective.sources['bullseye.defaultChart']).toBe('default')
+    expect(effective.rejectedSources).toEqual({})
+  })
+
+  it('lists exactly database when the stored chart fails the schema', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const svc = new PlatformSettingsService(
+      mockDataSource({
+        rows: [{ settingKey: 'bullseye.defaultChart', valueJson: { rings: 1, breakpoints: [0] } }],
+      }),
+    )
+    const effective = await svc.getEffective()
+    expect(effective.bullseye.defaultChart).toEqual(fallbackChart)
+    expect(effective.sources['bullseye.defaultChart']).toBe('default')
+    expect(effective.rejectedSources['bullseye.defaultChart']).toEqual(['database'])
+    expect(warn).toHaveBeenCalledWith('bullseye.defaultChart ignored: schema')
+    warn.mockRestore()
+  })
+
+  it.each([
+    ['length mismatch', { rings: 2, breakpoints: [5] }],
+    ['non-increasing', { rings: 2, breakpoints: [5, 5] }],
+    ['non-positive', { rings: 1, breakpoints: [0] }],
+    ['scalar', 4],
+    ['string', 'x'],
+    ['extra key', { rings: 1, breakpoints: [8], weights: true }],
+    ['null', null],
+    ['array', [1, 2]],
+    ['large array', Array.from({ length: 10_000 }, (_, i) => i)],
+  ])('falls back when the stored chart is %s', async (_name, valueJson) => {
+    const svc = new PlatformSettingsService(
+      mockDataSource({ rows: [{ settingKey: 'bullseye.defaultChart', valueJson }] }),
+    )
+    const effective = await svc.getEffective()
+    expect(effective.bullseye.defaultChart).toEqual(fallbackChart)
+    expect(await svc.getBullseyeDefaultChart()).toEqual(fallbackChart)
+    expect(effective.rejectedSources['bullseye.defaultChart']).toEqual(['database'])
+    expect(platformSettingsMetaPayloadSchema.safeParse(effective).success).toBe(true)
+  })
+
+  it('lists exactly env when the environment chart is longer than 1024 characters', async () => {
+    const raw = `{"rings":1,"breakpoints":[${'1,'.repeat(500)}1]}`
+    expect(raw.length).toBeGreaterThan(1024)
+    process.env.BULLSEYE_DEFAULT_CHART = raw
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const svc = new PlatformSettingsService(mockDataSource({ rows: [] }))
+    const effective = await svc.getEffective()
+    expect(effective.bullseye.defaultChart).toEqual(fallbackChart)
+    expect(effective.rejectedSources['bullseye.defaultChart']).toEqual(['env'])
+    expect(warn).toHaveBeenCalledWith('BULLSEYE_DEFAULT_CHART ignored: too_long')
+    expect(warn.mock.calls.some((call) => String(call[0]).includes(raw))).toBe(false)
+    warn.mockRestore()
+  })
+
+  it.each([
+    ['null', null],
+    ['string', 'x'],
+    ['array', [1, 2]],
+    ['short object', { rings: 3 }],
+    ['extra nested key', { rings: 3, breakpoints: [5, 10, 15], extra: true }],
+    ['large array', Array.from({ length: 10_000 }, (_, i) => i)],
+  ])('audits a stored %s as the schema marker on save and clear', async (_name, valueJson) => {
+    const rows = [{ settingKey: 'bullseye.defaultChart', valueJson }]
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const cleared = await new PlatformSettingsService(mockDataSource({ rows })).clearAll()
+    expect(cleared.changes['bullseye.defaultChart']).toEqual({
+      before: { invalid: true, reason: 'schema' },
+      after: fallbackChart,
+    })
+    const replaced = await new PlatformSettingsService(mockDataSource({ rows })).replaceAll(
+      validPut,
+    )
+    expect(replaced.changes['bullseye.defaultChart']?.before).toEqual({
+      invalid: true,
+      reason: 'schema',
+    })
+    expect(
+      warn.mock.calls.every(
+        (call) => call.length === 1 && call[0] === 'bullseye.defaultChart ignored: schema',
+      ),
+    ).toBe(true)
+    warn.mockRestore()
+  })
+
+  it('lists exactly env when the environment chart is invalid and no row is stored', async () => {
+    process.env.BULLSEYE_DEFAULT_CHART = '{not-json'
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const svc = new PlatformSettingsService(mockDataSource({ rows: [] }))
+    const effective = await svc.getEffective()
+    expect(effective.rejectedSources['bullseye.defaultChart']).toEqual(['env'])
+    expect(effective.sources['bullseye.defaultChart']).toBe('default')
+    expect(warn).toHaveBeenCalledWith('BULLSEYE_DEFAULT_CHART ignored: parse')
+    warn.mockRestore()
+  })
+
+  it('lists exactly env when the environment chart is invalid and the database row is valid', async () => {
+    process.env.BULLSEYE_DEFAULT_CHART = '{"rings":1,"breakpoints":[0]}'
+    const svc = new PlatformSettingsService(
+      mockDataSource({
+        rows: [
+          { settingKey: 'bullseye.defaultChart', valueJson: { rings: 2, breakpoints: [4, 9] } },
+        ],
+      }),
+    )
+    const effective = await svc.getEffective()
+    expect(effective.bullseye.defaultChart).toEqual({ rings: 2, breakpoints: [4, 9] })
+    expect(effective.sources['bullseye.defaultChart']).toBe('database')
+    expect(effective.rejectedSources['bullseye.defaultChart']).toEqual(['env'])
+  })
+
+  it('lists exactly database when env is valid and the stored row is invalid', async () => {
+    process.env.BULLSEYE_DEFAULT_CHART = '{"rings":2,"breakpoints":[4,9]}'
+    const svc = new PlatformSettingsService(
+      mockDataSource({
+        rows: [{ settingKey: 'bullseye.defaultChart', valueJson: { rings: 1, weights: true } }],
+      }),
+    )
+    const effective = await svc.getEffective()
+    expect(effective.bullseye.defaultChart).toEqual({ rings: 2, breakpoints: [4, 9] })
+    expect(effective.sources['bullseye.defaultChart']).toBe('env')
+    expect(effective.rejectedSources['bullseye.defaultChart']).toEqual(['database'])
+    expect(effective.rejectedSources['bullseye.defaultChart']).not.toContain('env')
+  })
+
+  it('omits rejectedSources when both env and the database row are valid', async () => {
+    process.env.BULLSEYE_DEFAULT_CHART = '{"rings":2,"breakpoints":[4,9]}'
+    const svc = new PlatformSettingsService(
+      mockDataSource({
+        rows: [{ settingKey: 'bullseye.defaultChart', valueJson: { rings: 1, breakpoints: [8] } }],
+      }),
+    )
+    const effective = await svc.getEffective()
+    expect(effective.bullseye.defaultChart).toEqual({ rings: 2, breakpoints: [4, 9] })
+    expect(effective.sources['bullseye.defaultChart']).toBe('env')
+    expect(effective.rejectedSources['bullseye.defaultChart']).toBeUndefined()
+  })
+
+  it('propagates a database error instead of serving the fallback chart', async () => {
+    const ds = mockDataSource({ rows: [] })
+    const find = (
+      ds as unknown as { getRepository: (c: unknown) => { find: ReturnType<typeof vi.fn> } }
+    ).getRepository(PlatformSetting).find
+    find.mockRejectedValue(new Error('aurora blip'))
+    const svc = new PlatformSettingsService(ds)
+    await expect(svc.getEffective()).rejects.toThrow('aurora blip')
+    await expect(svc.getBullseyeDefaultChart()).rejects.toThrow('aurora blip')
+  })
+
+  it('audits a real chart change and omits the key when the stored chart is unchanged', async () => {
+    const chart = { rings: 2, breakpoints: [4, 9] }
+    const ds = mockDataSource({
+      rows: [{ settingKey: 'bullseye.defaultChart', valueJson: fallbackChart }],
+    })
+    const svc = new PlatformSettingsService(ds)
+    const changed = await svc.replaceAll({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
+      },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: chart },
+    })
+    expect(changed.changes['bullseye.defaultChart']).toEqual({
+      before: fallbackChart,
+      after: chart,
+    })
+
+    const same = mockDataSource({
+      rows: [{ settingKey: 'bullseye.defaultChart', valueJson: chart }],
+    })
+    const unchanged = await new PlatformSettingsService(same).replaceAll({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
+      },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: chart },
+    })
+    expect(unchanged.changes['bullseye.defaultChart']).toBeUndefined()
+  })
+
+  it('audits an invalid stored chart as the schema marker when the row is cleared', async () => {
+    const ds = mockDataSource({
+      rows: [{ settingKey: 'bullseye.defaultChart', valueJson: { rings: 1, breakpoints: [0] } }],
+    })
+    const result = await new PlatformSettingsService(ds).clearAll()
+    expect(result.changes['bullseye.defaultChart']).toEqual({
+      before: { invalid: true, reason: 'schema' },
+      after: fallbackChart,
+    })
   })
 })

@@ -926,21 +926,21 @@ Reference policy fragment: [../docs/iam/api-task-role.policy.json](iam/api-task-
 
 Non-secret **global operational tunables** live in the `platform_setting` table (`setting_key` PK, plaintext `value_json`). Operators administer them at **Platform admin → Platform settings** via:
 
-| Method   | Path                              | Effect                                                                     |
-| -------- | --------------------------------- | -------------------------------------------------------------------------- |
-| `GET`    | `/api/internal/platform-settings` | Effective values plus per-key `sources` (`env` \| `database` \| `default`) |
-| `PUT`    | `/api/internal/platform-settings` | Replace every catalog key in the DB                                        |
-| `DELETE` | `/api/internal/platform-settings` | Clear all rows (revert to env / catalog defaults)                          |
+| Method   | Path                              | Effect                                                                                        |
+| -------- | --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/internal/platform-settings` | Effective values, per-key `sources` (`env` \| `database` \| `default`), and `rejectedSources` |
+| `PUT`    | `/api/internal/platform-settings` | Replace every catalog key in the DB                                                           |
+| `DELETE` | `/api/internal/platform-settings` | Clear all rows (revert to env / catalog defaults)                                             |
 
 All three routes require `requireOperator()`. Audit actions: `platform_setting.updated`, `platform_setting.cleared` (`resourceType: platform_setting`, `resourceId: 0`). Audit `details` carry `{ mode, changes, envOverriddenKeys }`. `changes` is the **stored** (DB or catalog-default) before/after per key, so a write that environment is currently shadowing is still recorded. `envOverriddenKeys` lists keys that remain env-sourced after the write.
 
-**Resolution precedence per key:** (1) environment variable if explicitly set, (2) DB row, (3) catalog default in `@quiver/types`. Env access goes through `config/env.ts` override helpers; the service does not read `process.env` directly.
+**Resolution precedence per key:** (1) environment variable when it is set and, for a json key, schema-valid, (2) a schema-valid DB row, (3) catalog default in `@quiver/types`. An invalid json environment value is not an override. Env access goes through `config/env.ts` override helpers; the service does not read `process.env` directly.
 
 **Cache:** in-process, default **60 seconds**, busted on successful PUT/DELETE in the writing task. With more than one ECS task, other tasks converge within the TTL — accepted tradeoff. An in-flight CDR harvest finishes on the values it started with.
 
-**Storage boundary:** `value_json` is plaintext and operator-visible on purpose. Secrets never belong here — system-wide secrets stay in Secrets Manager (§10.2); org-scoped secrets stay in KMS-encrypted columns (ADR-0005 / [Secrets and encryption](secrets-and-encryption.md)).
+**Storage boundary:** `value_json` is plaintext and operator-visible on purpose. Secrets never belong here — system-wide secrets stay in Secrets Manager (§10.2); org-scoped secrets stay in KMS-encrypted columns (ADR-0005 / [Secrets and encryption](secrets-and-encryption.md)). Scalar keys are strings, numbers, or booleans. Json keys are closed, non-secret objects. Each json key names a Zod schema used for the write, the environment override, and the database read. `bullseye.defaultChart` is `{ rings, breakpoints }`. A row or environment value that fails that schema is rejected: the effective value falls back, `rejectedSources` lists `database` and/or `env`, and the raw rejected value is neither returned nor copied into audit details. Audit `before` for a rejected row is `{ invalid: true, reason: 'schema' }`.
 
-v1 catalog keys are the four Suno API client tunables (`suno.apiBaseUrl`, `suno.pageDelayMs`, `suno.maxRetries`, `suno.rateLimitMaxRetries`).
+The catalog includes the Suno API client tunables, background-work and NOAH ES tunables, and `bullseye.defaultChart`. Scalar keys stay schema-less on read. A json catalog entry requires a schema.
 
 ---
 

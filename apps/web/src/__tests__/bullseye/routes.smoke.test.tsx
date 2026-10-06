@@ -70,10 +70,17 @@ vi.mock('@/hooks/useCdrPatients', () => ({
 }))
 
 vi.mock('@/hooks/useBullseyeCompute', () => ({
+  useBullseyeDefaultsQuery: () => ({
+    data: { chart: { rings: 4, breakpoints: [3, 6, 10, 17] } },
+    isLoading: false,
+    isError: false,
+    isFetching: false,
+  }),
   useBullseyePreviewQuery: () => ({
     data: null,
     isLoading: false,
     isError: false,
+    isFetching: false,
   }),
   useBullseyeComputeMutation: () => ({
     mutateAsync: vi.fn(),

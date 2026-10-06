@@ -1,16 +1,23 @@
+import type { ZodType } from 'zod'
+import {
+  bullseyeDefaultChartSchema,
+  BULLSEYE_FALLBACK_CHART,
+  type BullseyeDefaultChart,
+} from './bullseye/defaultChart.js'
+
 /**
  * Catalog of non-secret global operational tunables stored in `platform_setting`.
  *
- * **Storage boundary:** this catalog admits only non-secret scalars (string | number |
- * boolean). A secret-bearing key is not expressible without widening this type —
- * do that deliberately, and prefer a Secrets Manager pointer rather than putting
- * ciphertext or plaintext secrets in `value_json`. See docs/secrets-and-encryption.md
- * and docs/identity-and-auth-architecture.md §10.5.
+ * **Storage boundary:** scalar keys are `string | number | boolean`. Json keys are
+ * closed, schema-validated, non-secret structures: strict objects of numbers,
+ * booleans, or enums. Credentials, tokens, and URLs that carry secrets are never
+ * json settings. See docs/secrets-and-encryption.md and
+ * docs/identity-and-auth-architecture.md §10.5.
  */
 
-export type PlatformSettingValueKind = 'string' | 'number' | 'boolean'
+export type PlatformSettingValueKind = 'string' | 'number' | 'boolean' | 'json'
 
-export type PlatformSettingDefinition = {
+type PlatformSettingDefinitionBase = {
   readonly key: string
   /** Nested group used in the operator payload (e.g. `suno`). */
   readonly group: string
@@ -18,12 +25,27 @@ export type PlatformSettingDefinition = {
   readonly field: string
   readonly label: string
   readonly helpText: string
-  readonly valueKind: PlatformSettingValueKind
-  /** Catalog default — must match the `env.ts` fallback for the same tunable. */
-  readonly defaultValue: string | number | boolean
-  /** Environment variable that wins over the DB when explicitly set. */
+  /** Environment variable that wins over the DB when explicitly set and valid. */
   readonly envVar: string
 }
+
+export type PlatformSettingScalarDefinition = PlatformSettingDefinitionBase & {
+  readonly valueKind: 'string' | 'number' | 'boolean'
+  /** Catalog default — must match the `env.ts` fallback for the same tunable. */
+  readonly defaultValue: string | number | boolean
+}
+
+export type PlatformSettingJsonDefinition<T> = PlatformSettingDefinitionBase & {
+  readonly valueKind: 'json'
+  readonly schema: ZodType<T>
+  readonly defaultValue: T
+}
+
+export type PlatformSettingDefinition =
+  | PlatformSettingScalarDefinition
+  | PlatformSettingJsonDefinition<BullseyeDefaultChart>
+
+export type PlatformSettingInvalidMarker = { readonly invalid: true; readonly reason: 'schema' }
 
 /**
  * v1 keys. Defaults must stay in lockstep with `apps/api/src/config/env.ts`
@@ -221,6 +243,18 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 360,
     envVar: 'NOAH_ES_SUBSCRIPTION_CHECK_INTERVAL_MINUTES',
   },
+  {
+    key: 'bullseye.defaultChart',
+    group: 'bullseye',
+    field: 'defaultChart',
+    label: 'Default chart',
+    helpText:
+      'Platform-wide ring count and strictly increasing dB breakpoints. Simulator session edits and operator per-compute overrides are not saved here.',
+    valueKind: 'json',
+    schema: bullseyeDefaultChartSchema,
+    defaultValue: BULLSEYE_FALLBACK_CHART,
+    envVar: 'BULLSEYE_DEFAULT_CHART',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -242,6 +276,7 @@ export const PLATFORM_SETTING_KEYS = [
   'noahEs.webhookMaxPerConnectionHour',
   'noahEs.eventBacklogAlarmSeconds',
   'noahEs.subscriptionCheckIntervalMinutes',
+  'bullseye.defaultChart',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]
@@ -254,6 +289,8 @@ export function isPlatformSettingKey(value: string): value is PlatformSettingKey
   return PLATFORM_SETTING_BY_KEY.has(value)
 }
 
-export function platformSettingCatalogDefault(key: PlatformSettingKey): string | number | boolean {
+export function platformSettingCatalogDefault(
+  key: PlatformSettingKey,
+): PlatformSettingDefinition['defaultValue'] {
   return PLATFORM_SETTING_BY_KEY.get(key)!.defaultValue
 }

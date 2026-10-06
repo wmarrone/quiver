@@ -64,6 +64,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       eventBacklogAlarmSeconds: 3600,
       subscriptionCheckIntervalMinutes: 360,
     },
+    bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
   }
 
   it('accepts a valid full payload', () => {
@@ -173,6 +174,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         eventBacklogAlarmSeconds: 3600,
         subscriptionCheckIntervalMinutes: 360,
       },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -192,7 +194,9 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'noahEs.webhookMaxPerConnectionHour': 'default',
         'noahEs.eventBacklogAlarmSeconds': 'default',
         'noahEs.subscriptionCheckIntervalMinutes': 'default',
+        'bullseye.defaultChart': 'default',
       },
+      rejectedSources: {},
     })
     expect(r.success).toBe(true)
   })
@@ -221,6 +225,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         eventBacklogAlarmSeconds: 3600,
         subscriptionCheckIntervalMinutes: 360,
       },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -240,7 +245,9 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'noahEs.webhookMaxPerConnectionHour': 'default',
         'noahEs.eventBacklogAlarmSeconds': 'default',
         'noahEs.subscriptionCheckIntervalMinutes': 'default',
+        'bullseye.defaultChart': 'default',
       },
+      rejectedSources: {},
     })
     expect(r.success).toBe(true)
   })
@@ -269,6 +276,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         eventBacklogAlarmSeconds: 3600,
         subscriptionCheckIntervalMinutes: 360,
       },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'terraform',
         'suno.pageDelayMs': 'default',

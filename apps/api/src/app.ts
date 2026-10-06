@@ -347,7 +347,7 @@ export async function createApp(
     createExternalCredentialsRouter({ dataSource, encryptedFields }),
   )
   app.use('/api/cdr', createCdrRouter({ dataSource, encryptedFields, platformSettings }))
-  app.use('/api/bullseye', createBullseyeRouter(dataSource))
+  app.use('/api/bullseye', createBullseyeRouter(dataSource, platformSettings))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
   app.use('/api/vcp', createVcpRouter(dataSource))
   app.use('/api/financial', createFinancialDashboardRouter(dataSource, platformSettings))

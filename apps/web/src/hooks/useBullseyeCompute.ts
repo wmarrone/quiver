@@ -3,6 +3,7 @@ import {
   useClinicalPracticeKey,
 } from '@/hooks/useClinicalPhiQueryEnabled'
 import { useOrgContext } from '@/hooks/useOrgContext'
+import { bullseyeQueryKeys } from '@/lib/bullseye/queryKeys'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type {
   BullseyeComputeRequest,
@@ -10,6 +11,16 @@ import type {
   BullseyeSimulateRequest,
 } from '@quiver/types'
 import { useMutation, useQuery } from '@tanstack/react-query'
+
+export function useBullseyeDefaultsQuery() {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: bullseyeQueryKeys.defaults,
+    queryFn: () => client.bullseye.defaults(xOrgContext),
+    staleTime: 60_000,
+  })
+}
 
 export function useBullseyePreviewQuery(body: BullseyePreviewRequest | null, enabled: boolean) {
   const client = useApiClient()

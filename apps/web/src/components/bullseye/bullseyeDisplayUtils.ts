@@ -37,8 +37,8 @@ export function previewToDisplayResult(preview: BullseyePreviewResponse): Bullse
       totalError: 0,
     },
     chart: {
-      rings: 3,
-      breakpoints: [5, 10, 15],
+      rings: preview.chart.rings,
+      breakpoints: [...preview.chart.breakpoints],
     },
   }
 }
