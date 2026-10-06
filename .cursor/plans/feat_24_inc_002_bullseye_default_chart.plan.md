@@ -1,25 +1,22 @@
 ---
 name: FEAT-24 Increment-002 Bullseye default chart
-overview: Plan only, reviews folded 2026-10-06. One platform-wide Bullseye default chart. API slice ships before the web slice. Three questions remain for Mark.
+overview: Plan only. Reviews folded through round 2 on 2026-10-06. One platform-wide Bullseye default chart, shipped in one release. No open questions for Mark.
 todos:
   - id: types-json-kind
-    content: Discriminated json catalog kind with a required strict Zod schema, BULLSEYE_BREAKPOINT_MAX, readonly fallback, and resizeBreakpoints in @quiver/types.
+    content: Discriminated json catalog kind with a required strict Zod schema, BULLSEYE_BREAKPOINT_MAX of 200, readonly fallback, and resizeBreakpoints in @quiver/types.
     status: pending
-  - id: api-slice
-    content: API-first slice. One parse-on-read path, optional bullseye on PUT, audit marker for junk rows, preview.chart, and GET /api/bullseye/defaults. No web changes.
-    status: pending
-  - id: web-slice
-    content: After the API slice is released, remove web hardcodes, add the settings group and shared resize control, and invalidate the defaults query.
+  - id: implementation
+    content: One release. Required bullseye group on PUT, tri-state env reader, one parse-on-read path, audit marker, preview.chart, GET /api/bullseye/defaults, settings group, shared resize control, and removal of web hardcodes. Engine scoring math stays unchanged.
     status: pending
   - id: docs-tests
-    content: Update bullseye and identity docs, run pnpm updocs, and add the tests in section 11 including the MySQL seam and the discriminating pad.
+    content: Update bullseye and identity docs, run pnpm updocs, and add the tests in section 11 including the MySQL seam, the discriminating pad, the tri-state env reader, and the engine ring-index regression.
     status: pending
 isProject: false
 ---
 
 # FEAT-24 Increment-002 — Bullseye configurable default chart (implementation plan)
 
-**Status:** Plan only. Ford, Blackhat, and Bob reviewed tip `ded47702` on 2026-10-06. Their folds are in the sections below and mapped in [Review fold](#14-review-fold-2026-10-06). Three questions stay with Mark. No application code until this revised plan is cleared. Mark Gidman merges. This pull request stays draft.
+**Status:** Plan only. Round 1 folded reviews of tip `ded47702` ([Review fold](#14-review-fold-2026-10-06)). Round 2 folds the recheck of tip `b4484f9f` and Mark's decisions M1–M4 ([Review fold round 2](#15-review-fold-round-2-2026-10-06)). No open questions remain for Mark. No application code until this revised plan is cleared. Mark Gidman merges. This pull request stays draft.
 
 **Baseline:** `master` @ `09239db1` (2026-10-05, `Merge branch 'feature/feat-50-noah-es-inc-001'`). The spec was written against `f92fd76` (2026-09-23). Line numbers below are from `09239db1`. NOAH ES has since added scalar `noahEs.*` keys to the platform-setting catalog (`packages/types/src/platformSettingsCatalog.ts` lines 140–223).
 
@@ -32,8 +29,9 @@ isProject: false
 5. The API is the only source of the default. Remove the web hardcodes.
 6. When a user adds a ring, pad by the last gap between breakpoints, not +5.
 7. The Care Report (FEAT-28) handoff is a note only. Do not build it here.
+8. Ring and score calculation stays as it is (M4, 2026-10-06). This increment changes how many rings there are and how their dB breakpoints are spaced. It does not change `bullseyeEngine` scoring, weighted error, `ringForError`, band selection, or the weight tables. Given the same breakpoints, the engine returns the same ring index as on this baseline.
 
-Spec Open/Confirm rows 3–8 are closed by those locks. Row 9 (clinical sign-off) stays open. The 2026-10-06 reviews closed the earlier builder questions on invalid env, the invalid-row badge, empty seeds, and last-gap padding. See [Open questions](#13-open-questions).
+Spec Open/Confirm rows 3–8 are closed by locks 1–7. Row 9 (clinical sign-off) is closed by Mark's decision M3. The 2026-10-06 reviews closed the earlier builder questions on invalid env, the invalid-row badge, empty seeds, and last-gap padding. [Open questions](#13-open-questions) lists what Mark closed. Nothing there is still open.
 
 ## Rules this implementation exercises
 
@@ -47,7 +45,7 @@ Cite these in the implementation PR (**R9.11**).
 - **R6.1.** `BULLSEYE_DEFAULT_CHART` is read only in `apps/api/src/config/env.ts`. Do not copy the `process.env` read at `PlatformSettingsService.ts` lines 302–307 (`readBoundedIntEnv` for `noahEs.*`). That read already drifts from identity §10.5 ("the service does not read `process.env` directly"). This increment does not move the NOAH readers.
 - **R6.5.** Add a commented `BULLSEYE_DEFAULT_CHART` placeholder to `apps/api/.env.example`. Leave the missing `NOAH_ES_*` lines as pre-existing debt.
 - **R7.1, R7.2.** There is no structured logger in `apps/api/src`. Log `BULLSEYE_DEFAULT_CHART ignored: <reason>` with `console.warn`. Reason is `too_long`, `parse`, or `schema`. Dedupe by `(key, reason)` for the process lifetime, with a test reset (**R10.7**). The warn arguments do not contain the raw env string.
-- **R0.4, R0.5.** Only invalid content falls back. A database or connection error still fails the request. The optional `bullseye` PUT group is an accepted compatibility tradeoff, recorded in the engineering doc and at `replaceAll`, not a new ADR.
+- **R0.4, R0.5.** Only invalid content falls back. A database or connection error still fails the request. The brief fail-closed deploy window in section 9 is an accepted risk, recorded in the engineering doc, not a new ADR.
 - **R9.10.** No migration. `value_json` is already a MySQL `json` column (`apps/api/src/migrations/1745645100075-PlatformSetting.ts` lines 8–14). `setting_key` is `varchar(64)`. `bullseye.defaultChart` is 21 characters.
 - **R10.1, R10.2, R10.3, R10.7.** Tests assert outcomes, including a pad example that `+5` cannot fake. The implementation PR reports coverage. Warning tests reset dedupe state so they do not depend on order.
 
@@ -156,15 +154,14 @@ The catalog header says json values are closed, schema-validated, non-secret str
 
 What leaves the loader:
 
-- A schema success becomes the typed chart on the effective payload.
-- A schema failure does not enter `values`, `storedValues`, or `diffStored`. The audit before-image for that key is the fixed marker `{ invalid: true, reason: 'schema' }`. The raw row is never copied into the audit and never deep-compared.
-- The entity column and the raw map use a generic JSON type for values that have already been accepted as JSON for scalar keys. Domain chart types appear only after `safeParse`. The driver value itself stays `unknown` until that check.
+- A schema success becomes the typed chart on the effective payload and in `storedValues`.
+- A schema failure maps that key in `storedValues` to `{ invalid: true, reason: 'schema' }`. `diffStored` compares that marker to the validated after-value. The raw row is never copied into the audit and never deep-compared. The driver value stays `unknown` until `safeParse`. Domain chart types appear only after that check.
 
 `diffStored` keeps `!==` for scalars. Json keys use one generic deep-equal (`node:util` `isDeepStrictEqual`) on validated values only. A no-op save of the same chart records no `changes` entry for that key.
 
 Only invalid content falls back to the catalog default. A thrown database or connection error propagates. Compute, simulate, preview, and the defaults route do not serve the fallback because Aurora blipped (**R0.4**).
 
-`rejectedSources` on the GET meta payload records sources that were present and failed the key schema. Shape: `Partial<Record<PlatformSettingKey, ('database' | 'env')[]>>`. `sources` stays the place the effective value came from (`env`, `database`, or `default`). The GET meta schema and the PUT schema both compose `bullseyeDefaultChartSchema`. PUT makes the `bullseye` group optional (section 9). GET always includes `bullseye`.
+`rejectedSources` on the GET meta payload records sources that were present and failed the key schema. Shape: `Partial<Record<PlatformSettingKey, ('database' | 'env')[]>>`. `sources` stays the place the effective value came from (`env`, `database`, or `default`). The GET meta schema and the PUT schema both compose `bullseyeDefaultChartSchema`. PUT requires the `bullseye` group: `z.object({ defaultChart: bullseyeDefaultChartSchema }).strict()` (section 9). GET always includes `bullseye` and `rejectedSources`. Both are required on the meta schema. Do not make that schema `.passthrough()`.
 
 ### Where the pieces live
 
@@ -173,7 +170,7 @@ New module `packages/types/src/bullseye/defaultChart.ts`, next to `remGainMath.t
 Exports:
 
 - `bullseyeDefaultChartSchema` (`.strict()`)
-- `BULLSEYE_BREAKPOINT_MAX` (proposed `200`; see open questions)
+- `BULLSEYE_BREAKPOINT_MAX`, which is `200` (Mark, 2026-10-06)
 - `BULLSEYE_FALLBACK_CHART` and the derived breakpoint tuple, deeply readonly (`as const` and `readonly number[]`)
 - `resizeBreakpoints`
 
@@ -181,7 +178,7 @@ Exports:
 
 The settings page does not grow a JSON textarea. One shared rings-and-breakpoints control (section 5) renders this key. The source badge and the rejected-source badge sit on `bullseye.defaultChart`.
 
-Files that change together on the API slice: catalog, payload types, both settings schemas, the new chart module, `PlatformSetting.ts`, `PlatformSettingsService.ts`, `env.ts`, the bullseye controller and router, `app.ts` wiring, api-client, and the fixtures in section 11. The web slice is separate (section 9).
+One release changes these together: catalog, payload types, both settings schemas, the new chart module, `PlatformSetting.ts`, `PlatformSettingsService.ts`, `env.ts`, the bullseye controller and router, `app.ts` wiring, api-client, the web hardcodes and settings group in section 5, and the fixtures in section 11.
 
 ### Canonical fallback
 
@@ -195,7 +192,7 @@ Files that change together on the API slice: catalog, payload types, both settin
 - `rings`: integer, minimum 1, maximum 10.
 - `breakpoints`: length === `rings`, every value a finite number `> 0` and `<= BULLSEYE_BREAKPOINT_MAX`, strictly increasing (`>`). Integers are not required. Zod 4 `z.number()` already rejects `NaN` and `Infinity`.
 
-`BULLSEYE_BREAKPOINT_MAX` is `200` until Mark picks another number. Settings save, env parse, and DB read all use this schema, so the cap applies to all three. The constant lives in `@quiver/types` so a later change is one edit.
+`BULLSEYE_BREAKPOINT_MAX` is `200`. Mark confirmed that number on 2026-10-06. Operators will set lower charts in practice. Settings save, env parse, and DB read all use this schema, so the cap applies to all three. The constant lives in `@quiver/types` so a later change is one edit.
 
 Save rejection is HTTP 400 problem+json and the stored row is unchanged on the next read:
 
@@ -229,13 +226,23 @@ Name: `BULLSEYE_DEFAULT_CHART`.
 
 Shape: `{"rings":4,"breakpoints":[3,6,10,15]}`. Not wrapped in another key.
 
-`readJsonEnvOverride(envVar, schema)` in `apps/api/src/config/env.ts` is the only reader. The `bullseye.defaultChart` switch case passes `def.envVar` and `def.schema`. Memoize the parse on the raw string so repeated `getEffective` calls do not reparse.
+`readJsonEnvOverride(envVar, schema)` in `apps/api/src/config/env.ts` is the only reader. It returns a tri-state:
 
-- Unset or empty → `undefined` (not an override). No warning.
-- Length greater than 1024 characters → `undefined` before `JSON.parse`. Reason `too_long`.
-- `JSON.parse` failure → `undefined`. Reason `parse`.
-- Schema failure, including a breakpoint above `BULLSEYE_BREAKPOINT_MAX` → `undefined`. Reason `schema`.
-- Valid object → that object. Source is `env` even when it equals the catalog default.
+```ts
+{ kind: 'unset' }
+  | { kind: 'ok'; value: unknown }
+  | { kind: 'rejected'; reason: 'too_long' | 'parse' | 'schema' }
+```
+
+`value` on `ok` is the schema output. The `bullseye.defaultChart` switch case passes `def.envVar` and `def.schema`. Memoize the parse on the raw string so repeated `getEffective` calls do not reparse.
+
+- Unset or empty → `{ kind: 'unset' }`. No warning.
+- Length greater than 1024 characters → `{ kind: 'rejected', reason: 'too_long' }` before `JSON.parse`.
+- `JSON.parse` failure → `{ kind: 'rejected', reason: 'parse' }`.
+- Schema failure, including a breakpoint above `BULLSEYE_BREAKPOINT_MAX` → `{ kind: 'rejected', reason: 'schema' }`.
+- Valid object → `{ kind: 'ok', value }`. Source is `env` even when the value equals the catalog default.
+
+The generic `readEnvOverride` json case maps `ok` to `value` and every other kind to `undefined`. Precedence and `envOverriddenKeys` stay on that collapsed result, so an invalid env var is still not an override. `getEffective` lists `env` in `rejectedSources` from `kind: 'rejected'` on the same tri-state. It does not read `process.env` (**R6.1**). The warning fires from that rejected result.
 
 Warning text is `BULLSEYE_DEFAULT_CHART ignored: <reason>`. The arguments do not include the raw value. Dedupe and the test reset are in the rules section.
 
@@ -260,6 +267,8 @@ Document the variable as a comment in `apps/api/.env.example` with the fallback 
 
 `computeBullseye` stays sync and receives the base from the controller. The controller loads the chart once per request through the narrow port `{ getBullseyeDefaultChart(): Promise<BullseyeDefaultChart> }`. `createBullseyeRouter` takes that port. `app.ts` passes the existing `PlatformSettingsService` instance, which already has the method. Tests pass a plain object.
 
+**Ring calculation is unchanged (M4).** Do not edit `calcEar`, `ringForError`, highlight-band selection, weight normalization, `BULLSEYE_DEFAULT_WEIGHTS`, or the band tables. `ringForError` (`bullseyeEngine.ts` lines 51–57) stays: a non-positive total error returns `0`; otherwise the first index whose breakpoint is greater than or equal to the error; otherwise `breakpoints.length`. The caller (lines 134–135) still forces ring `0` when `totalError` is `0` or there is no highlight band. `resolveBullseyeConfig` may change only the breakpoint list it returns: the platform default, and last-gap padding when a list is shorter than the ring count. Given the same breakpoints, `computeBullseye` returns the same `highlight.ring` and the same weighted errors as on `09239db1`. The per-request length and magnitude checks in section 3 reject a body before the engine runs. They do not change the math for a body that still passes.
+
 `POST /api/bullseye/simulate` and `POST /api/bullseye/compute` with no `config` resolve against `getBullseyeDefaultChart()`. A present `config` still overrides, subject to section 3. Simulate continues to allow any `bullseye.simulator` user to send `config`. Compute still rejects non-operator `config` with 403.
 
 ### Preview and defaults
@@ -280,12 +289,13 @@ No success audit. The value is global and has no org or patient identifiers. A m
 
 Response header: `Cache-Control: private, no-store`.
 
-### Web (second slice)
+### Web
 
-Release A leaves the web on its current hardcodes, which match the fallback until an operator saves another chart. Release B:
+The same release removes the web hardcodes:
 
 - Delete `DEFAULT_BULLSEYE_CONFIG` and the unused deprecated aliases. Weights still come from `BULLSEYE_DEFAULT_UI_WEIGHTS`.
-- One controlled rings-and-breakpoints component, used by `BullseyeConfigControls`, `BullseyeSimulatorConfigDialog`, and the Platform settings group. It takes value and `onChange`. Empty or NaN rings keep the previous rings value. That removes both `|| 3` sites. `resizeBreakpoints` runs in the rings change handler, not in a `useEffect`.
+- One controlled rings-and-breakpoints component, used by `BullseyeConfigControls`, `BullseyeSimulatorConfigDialog`, and the Platform settings group. It takes value and `onChange`. Empty or NaN rings keep the previous rings value. A non-finite breakpoint keeps the previous breakpoint. That removes both `|| 3` sites. `resizeBreakpoints` runs in the rings change handler, not in a `useEffect`.
+- The control sets `min` and `max` and shows an inline "breakpoint out of range" message. Settings inputs accept `(0, BULLSEYE_BREAKPOINT_MAX]`. Simulator and operator session edits accept `[-BULLSEYE_BREAKPOINT_MAX, BULLSEYE_BREAKPOINT_MAX]`. A value outside that range does not update the draft. Breakpoints outside the simulate and compute bound are HTTP 400 (section 3), and the client shows that same out-of-range message rather than a generic failure.
 - Query key `['bullseye', 'defaults']`, in a small key factory following `apps/web/src/lib/financial/queryKeys.ts`. `staleTime` about 60 seconds. Settings save and reset invalidate it in addition to `['platformSettings']`. Org switch already clears the cache through `resetAllQueries`.
 - The operator panel and the Simulator initialize from that query. Loading shows a loading state and does not paint a ring scale. Error shows a short message and React Query retry. No client copy of 3 / 5 / 10 / 15.
 - `previewToDisplayResult` copies `preview.chart`.
@@ -323,7 +333,7 @@ Append rule. This is Bob's overflow case reconciled with the cap. Appended value
 
 1. If `candidate` is finite, `candidate > last`, and `candidate <= BULLSEYE_BREAKPOINT_MAX`, append `candidate`.
 2. Otherwise, if `last` is finite and `last < BULLSEYE_BREAKPOINT_MAX`, append `BULLSEYE_BREAKPOINT_MAX`. The result is still strictly above `last`.
-3. Otherwise append `BULLSEYE_BREAKPOINT_MAX`. This is the cap guard. It replaces "append `last`" so a huge or non-finite `last` is not copied into the appended slot. The appended value can be less than or equal to a carried `last` only in this case (the carried value is already at or above the cap, or is not a finite number below the cap).
+3. Otherwise append `BULLSEYE_BREAKPOINT_MAX`. This is the cap guard. It replaces "append `last`" so a huge or non-finite `last` is not copied into the appended slot. The appended value can equal `last` when the carried value is already at or above the cap, or when the working list already ends at the cap, including a cap that rule 2 just appended. A second append after `[190, 199]` therefore repeats `200`.
 
 Examples with seed `[5, 10, 15]` (seed step 5), extending by one ring:
 
@@ -336,18 +346,17 @@ Examples with seed `[5, 10, 15]` (seed step 5), extending by one ring:
 | `[5, 10, 0]` | `5` | `[5, 10, 0, 5]` |
 | `[0]` | `5` | `[0, 5]` |
 | `[190, 199]` | `200` (208 would exceed the cap, and 199 is below it) | `[190, 199, 200]` |
-| `[200]` | `200` | `[200, 200]` |
 | `[1e308]` | `200` | `[1e308, 200]` |
 
-`[3, 6, 10, 17] → 24` is the case a hardcoded `+5` cannot fake (`+5` yields 22, `(n+1)*5` yields 25). JSON serialization of every result contains no `null`.
+`[190, 199]` at 4 rings → `[190, 199, 200, 200]`. The second append hits rule 3 because the working list already ends at an appended `200`.
 
-Session edits do not gain the settings schema. The Simulator can still hold a non-increasing draft. The helper defines the pad for that draft. The settings form still rejects it on save.
+`[3, 6, 10, 17] → 24` is the case a hardcoded `+5` cannot fake (`+5` yields 22, `(n+1)*5` yields 25). Every appended value is finite, so its JSON is never `null`. Callers pass finite breakpoints: Zod 4 at the API, and the shared control keeps the previous breakpoint when the input is not finite. Carried values are still not rewritten.
+
+Session edits do not gain the settings schema. The Simulator can still hold a non-increasing draft. The helper defines the pad for that draft. The settings form still rejects that draft on save. Duplicates at the cap are rejected inline on the settings page. Raising rings on a chart that already ends at `200` produces `[200, 200]` (or a longer run of `200`), and the form will not save it until the operator edits the repeated value. That rejection is intended. The `[200] → [200, 200]` case is pinned in section 11.
 
 ## 7. Existing saved charts and historical data
 
-There is no stored Bullseye score and no stored per-compute config (section 1.5). Changing `bullseye.defaultChart` changes the next preview, compute, or simulate that does not send an override, once that API task's settings cache has the new value. An operator panel or Simulator session that already holds edits keeps those edits until the page loads again.
-
-Between release A and release B, the web still shows the hardcoded 3 / 5 / 10 / 15 even after an operator saves another chart. A reload after release B shows the saved chart. That gap is accepted. See section 9.
+There is no stored Bullseye score and no stored per-compute config (section 1.5). Changing `bullseye.defaultChart` changes the next preview, compute, or simulate that does not send an override, once that API task's settings cache has the new value. An operator panel or Simulator session that already holds edits keeps those edits until the page loads again. The ring index for a given breakpoint list does not change (M4).
 
 **FEAT-28 handoff (note only, not built here).** A Care Report per-visit snapshot has to record the ring config used (`rings`, `breakpoints`, and the setting `updated_at` or another version) beside the Bullseye score, so a later change to the platform default does not rewrite old reports. No Care Report code, table, or snapshot writer in this increment.
 
@@ -357,7 +366,9 @@ No new action. Saves and resets go through `platform_setting.updated` and `platf
 
 When the stored chart is schema-valid, `changes['bullseye.defaultChart']` is `{ before, after }` and each side is `{ rings, breakpoints }`. `redactDetails` keeps that object.
 
-When the stored row fails the schema, `before` is `{ invalid: true, reason: 'schema' }`. PUT and DELETE both use that marker. They do not write the raw JSON into `audit_log`. `diffStored` and `storedValues` are total over `null`, a string, an array, a short object, extra nested keys, and a large array: none of those throw, and none of them are deep-compared as charts.
+When the stored row fails the schema, `storedValues` holds `{ invalid: true, reason: 'schema' }` and that marker is `before`. PUT and DELETE both use it. They do not write the raw JSON into `audit_log`. `diffStored` compares the marker to the validated after-value. `null`, a string, an array, a short object, extra nested keys, and a large array do not throw, and none of them are deep-compared as charts.
+
+The `before` image can be up to 60 seconds stale. `replaceAll` and `clearAll` take it from `loadDbRows()`, which serves the 60-second cache and is read outside the write transaction (`PlatformSettingsService.ts` lines 257, 275, 285–289). That is pre-existing. This increment does not change it, and it is not a gate.
 
 A no-op PUT of the current valid chart omits `bullseye.defaultChart` from `changes`.
 
@@ -367,40 +378,40 @@ A no-op PUT of the current valid chart omits `bullseye.defaultChart` from `chang
 
 ## 9. Replace-all PUT and deploy
 
-`PUT /api/internal/platform-settings` stays a full replace for the groups that are present.
+`PUT /api/internal/platform-settings` stays one replace-all. `bullseye` is required again, the same as `suno`, `workQueue`, and `noahEs`.
 
-`bullseye` is optional on the write schema. When the body omits it, `replaceAll` does not delete and does not rewrite that row. The stored JSON stays byte for byte, including a row that fails the schema. When the body includes `bullseye`, the schema validates it and the row is replaced. GET always returns the effective `bullseye` chart plus `sources` and `rejectedSources`.
+The group schema is `z.object({ defaultChart: bullseyeDefaultChartSchema }).strict()`. It is not `.optional()`, `.nullish()`, or `.partial()`. `defaultChart` is required inside the group. These bodies are each HTTP 400, and the stored row is unchanged:
 
-`suno`, `workQueue`, and `noahEs` stay required. A body that omits one of those is still 400. A body that omits only `bullseye` succeeds and leaves the chart row alone.
+- the body has no `bullseye` key
+- `bullseye: null`
+- `bullseye: {}`
+- `bullseye: { defaultChart: null }`
+- an extra key inside the group
+- an unknown top-level key
+
+`replaceAll` still deletes every row and inserts one row per catalog key inside the existing transaction (`PlatformSettingsService.ts` lines 252–272). `value_json` is `NOT NULL`. Every inserted value is present, because the body includes every group. There is no omitted-key path: no `DELETE … WHERE setting_key NOT IN (…)`, and no `changes` scope that skips a key. An omitted `bullseye` never reaches `replaceAll`, because the schema rejects it first.
 
 `DELETE` still deletes every row, including an invalid chart row, and audits the marker as `before` and the catalog fallback as `after`.
 
-This optional group is the **R0.5** tradeoff. A save of the other groups still writes their effective values, including env-shadowed ones. That existing behavior is unchanged. Per-group PATCH, or writing only dirty groups, is future work. Revisit when a fifth group lands or when two operators clobber each other. The optional `bullseye` group stays optional. It is not tightened to required after release B.
+A save of the other groups still writes their effective values, including env-shadowed ones. That existing behavior is unchanged. Per-group PATCH, or writing only dirty groups, is future work. Revisit when a fifth group lands or when two operators clobber each other.
 
-### Two releases
+### One release
 
-Both pipelines deploy the web bundle before ECS (section 1.6). One SHA that changes the web and the API therefore serves the new web against the old API for several minutes. That breaks `GET /api/bullseye/defaults` (404), `preview.chart` (missing), and a settings save that sends `bullseye` (400) on every such release.
+API and web ship in one pull request and one release (M1, Mark, 2026-10-06). There is no API-then-web split.
 
-The plan avoids that window:
-
-1. **API slice, merged and released first.** Types, catalog, service, env reader, optional PUT group, `preview.chart`, `GET /api/bullseye/defaults` with `Cache-Control: private, no-store`, api-client method, API tests, and the doc updates. No web edits. The web bundle in that release matches production, so publishing it before ECS changes nothing. Old tabs omit `bullseye` and the new API keeps the stored row.
-2. **Web slice, a later merge and a later release.** Shared control, defaults query, removal of hardcodes, settings group, query invalidation, web tests. During that release the new web talks to the API slice, which already has the endpoint, `preview.chart`, and the optional group, until ECS rolls forward.
-
-Operators may save a non-fallback chart after the API release. Until the web release, and until a stale pre-web-release tab reloads, those browsers keep showing 3 / 5 / 10 / 15. That is accepted.
-
-How those two slices sit on this branch is an open question for Mark (section 13). The plan's rule is that the two slices do not ship in one release SHA.
+Both pipelines still publish the web bundle before ECS is stable (section 1.6). During that roll the new web talks to the previous API. `GET /api/bullseye/defaults` is 404, preview has no `chart`, and the new strict settings GET parse fails, so the Platform settings page shows its load error and cannot save or reset (`apps/web/src/routes/admin/platform-settings/index.tsx` lines 209–216). After the new API is up, a tab still on the previous bundle fails that same strict GET, because the response now includes `bullseye` and `rejectedSources`, until the operator refreshes. Mark accepts this. The window is short, and nobody uses Bullseye in production yet. Do not loosen the server PUT. Do not make the GET meta schema `.passthrough()`. Publishing the web bundle before ECS does change what that bundle can load until the new API is serving.
 
 ## 10. Docs to update (implementation run, not this PR)
 
-This plan PR does not edit these files and does not run `pnpm updocs`. The API slice updates them, because operators read `/admin/docs` and the API behavior will be live before the web group is.
+This plan PR does not edit these files and does not run `pnpm updocs`. The implementation updates them in the same release. Operators read `/admin/docs`, and the settings group ships with the API.
 
-- `docs/bullseye-clinical.md` — lines 83, 113, 117, and 194. The default is `bullseye.defaultChart`. Operators edit it on Platform settings. Fallback remains 3 / 5 / 10 / 15. Simulator session edits and operator per-compute overrides start from that default and are not saved.
-- `docs/bullseye-engineering.md` — lines 233–236, 274, 297, the API section from line 345, and line 442. Add `GET /api/bullseye/defaults`, `chart` on preview, the resize rule, the breakpoint cap, the optional PUT group, the two-release note, and the FEAT-28 sentence. State that `bullseyeConfig.ts` constants are the fallback only.
+- `docs/bullseye-clinical.md` — lines 83, 113, 117, and 194. The default is `bullseye.defaultChart`. Operators edit it on Platform settings. Fallback remains 3 / 5 / 10 / 15. Simulator session edits and operator per-compute overrides start from that default and are not saved. Ring and score calculation is unchanged. No clinical sign-off step.
+- `docs/bullseye-engineering.md` — lines 233–236, 274, 297, the API section from line 345, and line 442. Add `GET /api/bullseye/defaults`, `chart` on preview, the resize rule, the breakpoint cap of 200, the required PUT group, and the FEAT-28 sentence. State that `bullseyeConfig.ts` constants are the fallback only, and that scoring (`calcEar`, `ringForError`, bands, weights) is unchanged. One rollback line: rolling the API back past this slice after a chart is saved drops that row on the next settings save, and the audit row will not name it.
 - `docs/identity-and-auth-architecture.md` §10.5 — the non-secret json boundary and the catalog sentence at lines 941–943.
 
 Operator-doc pages do not link to `AGENTS.md`, `planning/*`, or `.cursor/*`.
 
-`SHIPPED.md` waits until the web slice has shipped. It is not part of the plan PR.
+`SHIPPED.md` waits until this increment has shipped. It is not part of the plan PR.
 
 ## 11. Tests
 
@@ -409,20 +420,22 @@ Operator-doc pages do not link to `AGENTS.md`, `planning/*`, or `.cursor/*`.
 | Requirement | Where | Outcome that fails before the change |
 | --- | --- | --- |
 | Zod accept and reject | `packages/types` schema test | Rings 0 and 11, length mismatch, non-increasing, `<= 0`, above the cap, non-numeric, and an extra key are rejected. `{ rings: 4, breakpoints: [3, 6, 10, 15] }` is accepted. Issue paths hit `breakpoints[i]`. Zod 4 rejects `NaN` and `Infinity`. |
-| Catalog json contract | catalog test | Every json key has a schema, `.strict()` rejects an unknown key, `JSON.stringify(defaultValue).length <= 1024`, and no field name matches the audit sensitive-key pattern (`password`, `token`, `secret`). A missing schema is a type error, asserted by the entry's construction. |
+| Catalog json contract | catalog test | Every json key has a schema, `.strict()` rejects an unknown key, `JSON.stringify(defaultValue).length <= 1024`, and no field name matches the audit sensitive-key pattern (`password`, `token`, `secret`). A json catalog entry with no `schema` fails to compile. Assert that with `// @ts-expect-error` or `expectTypeOf`, not by constructing a valid entry. |
 | Catalog lockstep | types or api test | Catalog `defaultValue` deep-equals the readonly fallback and the `bullseyeConfig.ts` constants. |
 | Invalid stored row | service test | Each of length mismatch, non-increasing, `<= 0`, a scalar, a string, an extra key, `null`, an array, and a large array: effective chart is the fallback when no valid env is set, `rejectedSources` includes `database`, GET satisfies the meta schema, and the defaults route is 200 with the fallback. |
 | Junk on write | controller or service test | With a stored row of `null`, `"x"`, `[1, 2]`, `{ rings: 3 }`, extra nested keys, or a 10k-element array, PUT of a valid chart and DELETE return 204, the audit `before` is `{ invalid: true, reason: 'schema' }`, and the warning has only the key and the reason. |
-| Invalid env | service test | `BULLSEYE_DEFAULT_CHART` longer than 1024 characters, or not JSON, with no DB row: effective fallback, `rejectedSources` includes `env`, and `console.warn` arguments do not contain the raw string. |
+| Env tri-state | `env.ts` unit test | Unset or empty returns `{ kind: 'unset' }`. A valid object returns `{ kind: 'ok', value }`. Over 1024 characters, invalid JSON, and a schema failure each return `{ kind: 'rejected', reason }` with `too_long`, `parse`, or `schema`. `readEnvOverride` maps `ok` to the value and the other two kinds to `undefined`. The service test does not read `process.env`. |
+| Invalid env | service test | `BULLSEYE_DEFAULT_CHART` longer than 1024 characters, or not JSON, with no DB row: effective fallback, `rejectedSources` includes `env` because the reader returned `rejected`, and `console.warn` arguments do not contain the raw string. |
 | Invalid env plus valid DB | service test | Effective chart is the DB chart, `sources` is `database`, `rejectedSources` includes `env`. |
 | Valid env plus invalid DB | service test | `sources` is `env`, `rejectedSources` includes `database`. |
 | Env wins | service test | Valid env JSON beats a different valid DB row. |
 | DB error | service test | A thrown query error rejects `getEffective` and `getBullseyeDefaultChart`. It does not return the fallback. |
-| Resize | types unit test | `[3, 6, 10, 15]` → next `20`. `[3, 6, 10, 17]` → next `24`. Seed `[5, 10, 15]`: `[5, 10, 10]` → `15`, `[10, 20, 5]` → `10`, `[0]` → `[0, 5]`. Empty list uses the seed, then trims or pads. Trim keeps the leading values. Equal length is a copy. Output length is always `rings`. `[190, 199]` appends `200`. `[1e308]` appends `200` and the JSON has no `null`. |
+| Resize | types unit test | `[3, 6, 10, 15]` → next `20`. `[3, 6, 10, 17]` → next `24`. Seed `[5, 10, 15]`: `[5, 10, 10]` → `15`, `[10, 20, 5]` → `10`, `[0]` → `[0, 5]`. Empty list uses the seed, then trims or pads. Trim keeps the leading values. Equal length is a copy. Output length is always `rings`. `[190, 199]` appends `200`. `[190, 199]` at 4 rings → `[190, 199, 200, 200]`. `[200]` → `[200, 200]`. `[1e308]` appends `200`. Appended values are finite, so their JSON is never `null`. |
 | `resolveBullseyeConfig` | config or engine test | A passed base `{ rings: 4, breakpoints: [3, 6, 10, 15] }` is the chart when no override is passed. An override replaces it. A short override pads with the last gap (`[3, 6, 10, 17]` plus one ring → `24`). An empty override breakpoint list seeds from the base, not from a hardcoded 5, unless the base is absent. Omitting the base still yields 3 / [5, 10, 15] so `bullseyeEngine.test.ts` line 28 stays green. |
-| PUT validation | controller test | Rings 11, an extra chart key, and a breakpoint above the cap return 400, and a following read still shows the previous stored chart. |
+| Engine ring index | `bullseyeEngine.test.ts` | The prototype fixture and `{ rings: 2, breakpoints: [3, 8] }` assert the current `highlight.ring` exactly, not only `> 0` (line 29 today). The same fixtures keep the weighted errors they produce on `09239db1`. Same breakpoints yield the same ring index. The test fails if `calcEar`, `ringForError`, band accumulation, or weight normalization changes. |
+| PUT validation | controller test | Rings 11, an extra key on the chart object, and a breakpoint above the cap return 400, and a following read still shows the previous stored chart. |
 | No-op save | controller or service test | PUT of the current chart omits `bullseye.defaultChart` from `changes`. |
-| Optional group | service test | A body without `bullseye` leaves a valid row and an invalid row unchanged. A body with `bullseye` replaces the row. |
+| Required group | controller test | Each of these is 400 and the stored row is unchanged: missing `bullseye`, `bullseye: null`, `bullseye: {}`, `{ defaultChart: null }`, an extra key inside the group, and an unknown top-level key. |
 | Audit | controller test | A real change logs `platform_setting.updated` with chart objects. Clear logs `platform_setting.cleared`. |
 | Defaults guard | route test | No session → 401. Neither feature → 403 and an `AUTHZ_FORBIDDEN` audit row. `canAccessPhi: false` with either grant named → 403 and that audit. Viewer only, with PHI → 200. Simulator only, with PHI → 200. Body matches the strict `{ chart }` schema. Response header includes `Cache-Control: private, no-store`. |
 | Simulate and compute without config | controller test | Both return the chart from the port, not the hardcoded 3 / [5, 10, 15], when the port returns 4 / [3, 6, 10, 15]. |
@@ -430,15 +443,15 @@ Operator-doc pages do not link to `AGENTS.md`, `planning/*`, or `.cursor/*`.
 | Non-operator config | existing test lines 67–81 | A valid `config` from a non-operator stays 403. |
 | Impersonating operator | route test | PUT and DELETE `/api/internal/platform-settings` with `actingAsUserId` set are 403. |
 | MySQL seam | `tests/integration/` | PUT a chart and GET returns the same object. Plant an invalid row with SQL. `GET /api/bullseye/defaults` is 200 with the fallback, and the settings GET lists `database` in `rejectedSources`. |
-| Web init | web slice | Operator panel and Simulator render a mocked non-fallback chart. They show the error state when the request fails. The smoke test awaits the defaults load and still expects `3 rings · breakpoints 5, 10, 15 dB` from the mock. |
-| Web pad | web slice | Raising rings on `[3, 6, 10, 17]` produces `24`. |
-| Settings page | web slice | The rejected-row badge renders. Raising rings uses the discriminating example. A non-increasing entry shows the inline error on that breakpoint input. Save posts the other groups. An env source still shows "Overridden by environment". |
+| Web init | web test | Operator panel and Simulator render a mocked non-fallback chart. They show the error state when the request fails. The smoke test awaits the defaults load and still expects `3 rings · breakpoints 5, 10, 15 dB` from the mock. |
+| Web pad | web test | Raising rings on `[3, 6, 10, 17]` produces `24`. |
+| Settings page | web test | The rejected-row badge renders. Raising rings uses the discriminating example. A non-increasing entry shows the inline error on that breakpoint input. A breakpoint above 200, and a repeated `200` after adding a ring at the cap, each show an inline error and do not save. A session breakpoint outside `[-200, 200]` shows "breakpoint out of range". Save posts every group, including `bullseye`. An env source still shows "Overridden by environment". |
 
 Coverage: the implementation PR reports `vitest --coverage` for `packages/types/src/bullseye/*` at or above 90% lines and 90% branches, and states the line and branch numbers for the changed `PlatformSettingsService` and `env.ts` paths. There is no repo coverage gate yet (**R9.3**, **R10.3**).
 
-Fixtures that embed a full settings body and must learn the optional `bullseye` group when they assert a full payload: `packages/types/src/__tests__/platformSettings.schema.test.ts`, `PlatformSettingsService.test.ts`, `platformSettingsInternalController.test.ts`, and `apps/web/src/__tests__/admin/platform-settings/PlatformSettingsRoute.test.tsx`. A body that still omits `bullseye` must keep parsing.
+Fixtures that embed a full settings body must include the required `bullseye` group: `packages/types/src/__tests__/platformSettings.schema.test.ts`, `PlatformSettingsService.test.ts`, `platformSettingsInternalController.test.ts`, and `apps/web/src/__tests__/admin/platform-settings/PlatformSettingsRoute.test.tsx`. A body that omits `bullseye` is one of the 400 cases above.
 
-After the web slice, `rg` for `[5, 10, 15]` and `(breakpoints.length + 1) * 5` under `apps/web/src/components/bullseye/` finds no product source. Tests under that tree may still mention the numbers as expected values. The API slice does not make that `rg` check pass, because the web hardcodes stay until release B.
+After this release, `rg` for `[5, 10, 15]` and `(breakpoints.length + 1) * 5` under `apps/web/src/components/bullseye/` finds no product source. Tests under that tree may still mention the numbers as expected values.
 
 Existing Bullseye engine, diagnostics, and measure-extract tests stay green. Synthetic fixtures only. No `_sandbox` or `_localdata` (**R9.9**).
 
@@ -446,6 +459,8 @@ Existing Bullseye engine, diagnostics, and measure-extract tests stay green. Syn
 
 - Tests for org, practice, or user overrides.
 - Tests that `radiusStep` or the ring-0 highlight changed.
+- A test that expects `calcEar`, `ringForError`, band selection, or the weight tables to change.
+- A test that a settings GET from before this slice (no `bullseye`, no `rejectedSources`) still parses.
 - Tests that frequency weights moved into settings, or that the open `weights` record grew a bound.
 - A test that a score row stored `rings`.
 - A FEAT-28 snapshot test.
@@ -459,6 +474,7 @@ Existing Bullseye engine, diagnostics, and measure-extract tests stay green. Syn
 - Org, practice, or user defaults or overrides.
 - Ring geometry. Equal-radius `radiusStep = maxR / (rings + 1)` at `bullseye-chart.tsx` lines 93–94 stays.
 - The ring-0 highlight gap (`bullseye-chart.tsx` line 96).
+- Bullseye scoring math (M4). `calcEar`, `ringForError`, highlight-band selection, weight normalization, `BULLSEYE_DEFAULT_WEIGHTS`, and the band tables stay as they are on `09239db1`. Only the number of rings and the breakpoint spacing become configurable.
 - Frequency weights and band ranges as settings. The open per-request `weights` record stays as it is.
 - Persisting per-compute config or scores.
 - A new feature flag or permission. Any edit to `PHI_FEATURE_KEYS`, `resolveEffectiveFeatures`, or the feature guard.
@@ -469,38 +485,34 @@ Existing Bullseye engine, diagnostics, and measure-extract tests stay green. Syn
 - Per-group PATCH.
 - Reordering `release-prod.yml` or `deploy-test.yml` so the SPA syncs after ECS.
 - Care and Apex.
-- `SHIPPED.md` until the web slice has shipped.
+- `SHIPPED.md` until this increment has shipped.
+- A clinical sign-off workflow. Mark closed that on 2026-10-06 (M3).
 - Marking this pull request ready, merging, squashing, or pushing to `master`.
 
 ## 13. Open questions
 
-These three stay with Mark. Everything else from the first plan and from the 2026-10-06 reviews is folded above. Nothing else is unresolved.
+None. Mark closed the remaining questions on 2026-10-06. Nothing else in this plan is unresolved.
 
-1. **Clinical sign-off (Open — Mark).** Does Arrow clinical need to sign off before an operator changes the proprietary thresholds? This plan does not add a sign-off workflow. Operators save on the existing Platform settings page. A yes would add a gate this plan does not contain. Audit already records the actor and the before/after chart.
+- **M1. One release.** API and web ship together (section 9). The short fail-closed deploy window is accepted. There is no API-then-web split.
+- **M2. Cap.** `BULLSEYE_BREAKPOINT_MAX` is 200. Operators will set lower charts in practice.
+- **M3. Clinical sign-off.** Not required. The default is configurable, so there is no clinical validation step and no sign-off workflow. Operators save on the existing Platform settings page. Audit still records the actor and the before/after chart.
+- **M4. Ring calculation.** Unchanged (section 5 and section 12). Only the number of rings and the breakpoint spacing become configurable.
 
-2. **`BULLSEYE_BREAKPOINT_MAX` (Open — Mark).** The plan uses `200` dB so settings, env, DB reads, and appended pad values share one cap. Blackhat proposed 200 as a sanity bound. Mark can replace the number. The constant is the only place to change. The append rule in section 6 does not depend on 200 specifically. It depends on whatever the constant is.
+## Implementation done bar (for the later run)
 
-3. **API-then-web split on this branch (Open — Mark).** He merges, and the pipelines cannot ship a new web bundle and a new API from one SHA without a mixed-version window (section 9). Proposed sequence:
-   - Keep this pull request as the plan until it is cleared.
-   - First implementation PR: the API slice only. Mark merges it. That SHA is released before any web Bullseye change.
-   - Second implementation PR: the web slice, opened after the API slice is on `master` and released to the environment that will serve the new bundle. Mark merges it. That release's web bundle talks to the API slice during the ECS window.
-   - The alternative, one merge of both slices, accepts several minutes of Simulator and operator-panel errors and settings-save 400s on every release of that SHA.
+Not claimed by this pull request. One implementation covers all seven items.
 
-## Implementation done bar (for the later runs)
-
-Not claimed by this pull request. The API slice covers items 1, 2, 3, 5, 6, and the API half of 7. The web slice covers item 4 and the web half of 7. Item 4 is explicitly deferred until the web release.
-
-1. `@quiver/types` holds the chart type, the strict schema, the readonly fallback, the cap, and `resizeBreakpoints`. No numeric id is the public handle.
+1. `@quiver/types` holds the chart type, the strict schema, the readonly fallback, the cap of 200, and `resizeBreakpoints`. No numeric id is the public handle.
 2. `GET /api/bullseye/defaults` uses `requireAnyFeature` as in section 5. Settings writes stay on `requireOperator`.
-3. `packages/api-client` `bullseye.defaults()` is what the web slice imports.
-4. Operator panel, Simulator, and preview chart load, empty, and error from the API. No ring/breakpoint literal under `apps/web/src/components/bullseye/` product source. This is the web slice.
-5. Clinical, engineering, and identity §10.5 updated, then `pnpm updocs`, with the API slice.
+3. `packages/api-client` `bullseye.defaults()` is what the web imports.
+4. Operator panel, Simulator, and preview chart load, empty, and error from the API. No ring/breakpoint literal under `apps/web/src/components/bullseye/` product source.
+5. Clinical, engineering, and identity §10.5 updated, then `pnpm updocs`, in the same change. The engineering page includes the rollback sentence in section 10.
 6. Settings changes audit `platform_setting.updated` / `platform_setting.cleared`. Invalid stored rows audit the marker, not the raw value. Preview and compute keep the existing fitting-data audit. Defaults GET does not add a success audit.
-7. The tests in section 11 fail if the guard, the PHI denial, the client parse, the fallback, the optional group, or the resize rule is missing.
+7. The tests in section 11 fail if the guard, the PHI denial, the client parse, the fallback, the required `bullseye` group, the env tri-state, the resize rule, or the unchanged ring index is missing.
 
 ## 14. Review fold (2026-10-06)
 
-Reviewed tip: `ded47702`. Ford PASS with gaps. Blackhat CHANGES NEEDED (0 critical, 0 high). Bob changes-needed. All of the following are in this document. No item is left unresolved except the three Mark questions in section 13.
+Reviewed tip: `ded47702`. Ford PASS with gaps. Blackhat CHANGES NEEDED (0 critical, 0 high). Bob changes-needed. The table below is the round-1 record. Round 2 (section 15) supersedes the two-release and optional-group rows (G5, B4) and closes the three questions this section left with Mark: clinical sign-off, the cap of 200, and the API-then-web split.
 
 | ID | Where it landed |
 | --- | --- |
@@ -537,3 +549,29 @@ Reviewed tip: `ded47702`. Ford PASS with gaps. Blackhat CHANGES NEEDED (0 critic
 | N9 | Rules list and section 1's R9.10 note. The key is 21 characters. |
 
 Bob's "if `last + step` is not finite, append `last`" and Blackhat's "clamp appended values to the cap" are one rule in section 6: appended values stay finite and at or below `BULLSEYE_BREAKPOINT_MAX`. A carried value is not rewritten. The helper does not append `1e308` or `Infinity`.
+
+## 15. Review fold round 2 (2026-10-06)
+
+Reviewed tip: `b4484f9f`. Blackhat recheck: BH-24-2-1 through BH-24-2-6 and I-1 stay closed. Bob re-ack: B1–B5 and N1–N9 stay where section 14 says they landed. Mark's M1–M4 win where they differ from those reviews. Bob's second-round notes are numbered NB-1 through NB-8 here so they do not collide with round-1 N1–N9.
+
+| ID | Where it landed |
+| --- | --- |
+| M1 | Section 9. One pull request, one release, API and web together. The API-then-web split is removed from section 9 and from section 13. The brief fail-closed window (new web against the previous API during the ECS roll, and a stale tab failing the strict settings GET until refresh) is an accepted risk. The plan does not say that publishing the web bundle before ECS changes nothing. |
+| M2 | Sections 2, 3, and 6. `BULLSEYE_BREAKPOINT_MAX` is 200, confirmed. Removed from section 13. Operators will set lower charts in practice. |
+| M3 | Section 13. Clinical sign-off is closed. No validation step and no workflow. |
+| M4 | Lock 8, section 5, section 11, and section 12. Scoring math is unchanged. The engine test pins the current ring index for the same breakpoints. |
+| BH-24-2-7 | Moot. M1 makes `bullseye` required, so there is no omitted-group path. `replaceAll` stays one delete-all and insert-all transaction. The optional-group delete scope, insert list, and `changes` scope are not implemented. |
+| BH-24-2-8 | Sections 3, 9, and 11, adapted. The group is required `z.object({ defaultChart }).strict()`. Missing `bullseye`, `bullseye: null`, `bullseye: {}`, `{ defaultChart: null }`, an extra key inside the group, and an unknown top-level key are each 400 with the stored row unchanged. |
+| BH-24-2-9 | Section 9. The "changes nothing" sentence is replaced with the fail-closed window Mark accepted. The server PUT stays strict. The GET meta schema is not `.passthrough()`. |
+| Bob NB1 | Moot under M1. `bullseye` and `rejectedSources` may be required on the meta schema. The stale-tab parse failure is the accepted window in section 9. No pre-slice GET parse test. |
+| Bob NB2 | Section 4 and section 11. `readJsonEnvOverride` returns `{ kind: 'unset' }`, `{ kind: 'ok', value }`, or `{ kind: 'rejected', reason }`. The service fills `rejectedSources` from that result and does not read `process.env`. The generic `readEnvOverride` json case maps `ok` to the value and the other kinds to `undefined`. Tests cover all three kinds. |
+| Bob NB-1 | Section 6 rule 3, and the 4-ring example `[190, 199]` → `[190, 199, 200, 200]` in sections 6 and 11. `[200]` → `[200, 200]` is in section 11. |
+| Bob NB-2 | Section 6. Duplicates at the cap are rejected inline on the settings page. That is intended. |
+| Bob NB-3 | Section 6. The no-`null` claim covers appended values. Callers pass finite breakpoints. |
+| Bob NB-4 | Section 5. The shared control has `min` and `max` and an inline "breakpoint out of range" message. Settings use `(0, 200]`. Session edits use `[-200, 200]`. |
+| Bob NB-5 | Moot under M1. Docs ship with the single release. There is no API-first window in which the settings group is missing. |
+| Bob NB-6 | Sections 2 and 8. `storedValues` maps a rejected row to the marker, and `diffStored` compares that marker. The garbled generic-JSON sentence is removed. |
+| Bob NB-7 | Moot under M1. There is no API-first window for a later additive field on `GET /api/bullseye/defaults`. |
+| Bob NB-8 | Section 11. A json catalog entry with no schema fails to compile, asserted with `@ts-expect-error` or `expectTypeOf`. |
+| I-7 | Section 8, note only. A stale audit `before` from the 60-second cache is pre-existing. Not a gate. |
+| I-8 | Section 10. One engineering-doc sentence: rolling the API back past this slice after a chart is saved drops that row on the next settings save, and the audit will not name it. |
