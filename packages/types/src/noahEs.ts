@@ -113,6 +113,186 @@ export type NoahEsHarvestStopReason =
   | 'list_failed'
   | 'failure_cap'
 
+export const NOAH_ES_ACTIVITY_WINDOWS = ['1d', '7d', '30d'] as const
+export type NoahEsActivityWindow = (typeof NOAH_ES_ACTIVITY_WINDOWS)[number]
+
+export const NOAH_ES_ACTIVITY_NOTICE_KINDS = [
+  'patient_created',
+  'patient_updated',
+  'action_created',
+  'action_updated',
+  'permissions',
+  'other',
+] as const
+export type NoahEsActivityNoticeKind = (typeof NOAH_ES_ACTIVITY_NOTICE_KINDS)[number]
+
+export const NOAH_ES_ACTIVITY_EFFECTS = [
+  'patient_added',
+  'chart_refreshed',
+  'measure',
+  'capture_only',
+  'collapsed',
+  'self_echo',
+  'grant_refresh',
+  'failed',
+  'waiting',
+  'ignored',
+] as const
+export type NoahEsActivityEffect = (typeof NOAH_ES_ACTIVITY_EFFECTS)[number]
+
+export const NOAH_ES_ACTIVITY_MATCHES = ['guid', 'name', 'patient_no'] as const
+export type NoahEsActivityMatchBy = (typeof NOAH_ES_ACTIVITY_MATCHES)[number]
+
+/** Closed failure codes stored on `noah_es_event.outcome`. Anything else is `other`. */
+export const NOAH_ES_ACTIVITY_FAILURES = [
+  'ambiguous',
+  'patient_missing',
+  'guid_missing',
+  'forbidden',
+  'fetch_rejected',
+  'project_failed',
+  'tenant_mismatch',
+  'grant_refresh_failed',
+  'other',
+] as const
+export type NoahEsActivityFailure = (typeof NOAH_ES_ACTIVITY_FAILURES)[number]
+
+export type NoahEsActivityPatient = {
+  slug: string
+  displayName: string
+}
+
+/** One notice. Not addressable. No HIMSA id, href, or session GUID. */
+export type NoahEsActivityNotice = {
+  receivedAt: string
+  kind: NoahEsActivityNoticeKind
+  kindLabel: string
+  effect: NoahEsActivityEffect
+  label: string
+  matchBy: NoahEsActivityMatchBy | null
+  failure: NoahEsActivityFailure | null
+  patient: NoahEsActivityPatient | null
+  dataTypeLabel: string | null
+  firstSessionFromNotice: boolean
+}
+
+export type NoahEsActivityFailureCount = {
+  outcome: NoahEsActivityFailure
+  label: string
+  count: number
+}
+
+export type NoahEsActivitySummary = {
+  patientsAdded: number
+  chartsRefreshed: number
+  sessionsFirstStored: number
+  measureNotices: number
+  captureOnlyNotices: number
+  collapsedNotices: number
+  selfEchoNotices: number
+  grantRefreshes: number
+  failed: NoahEsActivityFailureCount[]
+  /** Pending or running for the practice, including notices older than the window. */
+  waiting: number
+}
+
+export type NoahEsActivityCollapse = {
+  startedAt: string
+  harvest: NoahEsHarvestRunSummary
+}
+
+export type NoahEsActivityResponse = {
+  window: NoahEsActivityWindow
+  summary: NoahEsActivitySummary
+  collapses: NoahEsActivityCollapse[]
+  notices: NoahEsActivityNotice[]
+  nextCursor: string | null
+}
+
+export function noahEsActivityKindLabel(kind: NoahEsActivityNoticeKind): string {
+  switch (kind) {
+    case 'patient_created':
+      return 'Patient created'
+    case 'patient_updated':
+      return 'Patient updated'
+    case 'action_created':
+      return 'Action created'
+    case 'action_updated':
+      return 'Action updated'
+    case 'permissions':
+      return 'Permissions'
+    case 'other':
+      return 'Notice'
+    default: {
+      const _exhaustive: never = kind
+      return _exhaustive
+    }
+  }
+}
+
+export function noahEsActivityFailureLabel(failure: NoahEsActivityFailure): string {
+  switch (failure) {
+    case 'ambiguous':
+      return 'Patient not matched'
+    case 'patient_missing':
+      return 'Patient not in CDR'
+    case 'guid_missing':
+      return 'Patient id missing'
+    case 'forbidden':
+      return 'NOAH refused the read'
+    case 'fetch_rejected':
+      return 'NOAH rejected the read'
+    case 'project_failed':
+      return 'CDR write failed'
+    case 'tenant_mismatch':
+      return 'Tenant did not match'
+    case 'grant_refresh_failed':
+      return 'Grant refresh failed'
+    case 'other':
+      return 'Failed'
+    default: {
+      const _exhaustive: never = failure
+      return _exhaustive
+    }
+  }
+}
+
+export function noahEsActivityEffectLabel(
+  effect: NoahEsActivityEffect,
+  matchBy: NoahEsActivityMatchBy | null,
+  failure: NoahEsActivityFailure | null,
+): string {
+  switch (effect) {
+    case 'patient_added':
+      return 'Patient added'
+    case 'chart_refreshed':
+      if (matchBy === 'guid') return 'Chart refreshed, matched by Noah id'
+      if (matchBy === 'name') return 'Chart refreshed, matched by name'
+      if (matchBy === 'patient_no') return 'Chart refreshed, matched by chart number'
+      return 'Chart refreshed'
+    case 'measure':
+      return 'Measure written'
+    case 'capture_only':
+      return 'Stored, not a measure'
+    case 'collapsed':
+      return 'Folded into a harvest'
+    case 'self_echo':
+      return 'Ignored as our own write'
+    case 'grant_refresh':
+      return 'Grant refreshed'
+    case 'failed':
+      return failure == null ? 'Failed' : noahEsActivityFailureLabel(failure)
+    case 'waiting':
+      return 'Waiting'
+    case 'ignored':
+      return 'Ignored'
+    default: {
+      const _exhaustive: never = effect
+      return _exhaustive
+    }
+  }
+}
+
 /** Operator harvest card. Statuses match `cdr_ingestion_run`. */
 export type NoahEsHarvestRunSummary = {
   status: 'running' | 'succeeded' | 'partial' | 'failed' | 'interrupted'

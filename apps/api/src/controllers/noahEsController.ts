@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
-import { noahEsStartBodySchema } from '@quiver/types'
+import { noahEsStartBodySchema, type NoahEsActivityWindow } from '@quiver/types'
+import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { sendIngestLaunchProblem } from './ingestLaunchProblem'
 import { IngestAcceptingClosedError, OrgIngestBusyError } from '../services/cdr/ingestRunRegistry'
@@ -10,6 +11,10 @@ import {
 } from '../services/noahEs/NoahEsApiClient'
 import type { NoahEsHarvestService } from '../services/noahEs/NoahEsHarvestService'
 import { NoahEsClientSecretInvalid } from '../services/noahEs/NoahEsPlatformSecret'
+import {
+  NoahEsActivityCursorError,
+  readNoahEsEventActivity,
+} from '../services/noahEs/noahEsEventActivity'
 import {
   NoahEsHimsaRejectedError,
   NoahEsInvalidTenantError,
@@ -54,6 +59,7 @@ function operatorAudit(req: Request): NoahEsAuditFn {
 export function createNoahEsOperatorController(
   service: NoahEsConnectionService,
   harvest?: NoahEsHarvestService,
+  dataSource?: DataSource,
 ) {
   return {
     get: async (req: Request, res: Response): Promise<void> => {
@@ -134,6 +140,42 @@ export function createNoahEsOperatorController(
         sendOperatorError(res, err)
       }
     },
+    activity: async (req: Request, res: Response): Promise<void> => {
+      try {
+        if (dataSource == null) {
+          sendProblem(res, 500, PROBLEM_TYPES.internalError, 'NOAH ES activity is not configured')
+          return
+        }
+        const window = activityWindow(req)
+        if (window == null) {
+          sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Choose 24 hours, 7 days, or 30 days.')
+          return
+        }
+        const dto = await readNoahEsEventActivity({
+          dataSource,
+          orgSlug: paramSlug(req),
+          window,
+          cursor: activityCursor(req),
+          audit: async (event) => {
+            if (req.audit == null) return
+            await req.audit.log(
+              {
+                action: 'noah_es.event_activity.view',
+                resourceType: 'org',
+                resourceId: event.orgId,
+                actorUserId: req.principal?.homeUserId ?? null,
+                actorOrgId: event.orgId,
+                details: { window: event.window },
+              },
+              req.principal,
+            )
+          },
+        })
+        res.json(dto)
+      } catch (err) {
+        sendOperatorError(res, err)
+      }
+    },
   }
 }
 
@@ -142,7 +184,25 @@ function paramSlug(req: Request): string {
   return typeof slug === 'string' ? slug : ''
 }
 
+function activityWindow(req: Request): NoahEsActivityWindow | null {
+  const raw = req.query.window
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (value == null || value === '') return '7d'
+  if (value === '1d' || value === '7d' || value === '30d') return value
+  return null
+}
+
+function activityCursor(req: Request): string | null {
+  const raw = req.query.cursor
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
 function sendOperatorError(res: Response, err: unknown): void {
+  if (err instanceof NoahEsActivityCursorError) {
+    sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'That history page is no longer valid.')
+    return
+  }
   if (err instanceof NoahEsOrgNotFoundError) {
     sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
     return

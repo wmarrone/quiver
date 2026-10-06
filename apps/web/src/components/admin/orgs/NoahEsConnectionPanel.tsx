@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import {
   NOAH_ES_PATIENT_FIELDS,
@@ -13,6 +14,13 @@ import {
 } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@quiver/core-ui/components/ui/card'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import {
@@ -183,148 +191,158 @@ export function NoahEsConnectionPanel({
   const showUpdate = connection.tenantId != null && !showReconnect && status !== 'pending_approval'
   const showRefresh = status !== 'not_started'
   const refusalStillListed = hasGrant(connection.grantSummary)
+  const connected = status === 'connected_full' || status === 'connected_partial'
   return (
-    <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Badge variant={statusBadgeVariant(status)}>{STATUS_LABEL[status]}</Badge>
-        {connection.tenantId != null ? (
+    <div className="grid w-full items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="min-w-0 space-y-4" data-testid="noah-es-connection-main">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Badge variant={statusBadgeVariant(status)}>{STATUS_LABEL[status]}</Badge>
+          {connection.tenantId != null ? (
+            <p className="text-sm">
+              Tenant ID{' '}
+              <span className="font-mono" data-testid="noah-es-tenant-id">
+                {connection.tenantId}
+              </span>
+            </p>
+          ) : null}
+          {connection.source != null ? (
+            <p className="text-muted-foreground text-sm">Source {connection.source}</p>
+          ) : null}
+        </div>
+        {connection.portalUrl != null || showUpdate || showRefresh ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {connection.portalUrl != null ? (
+              <Button asChild>
+                <a
+                  href={connection.portalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="noah-es-portal-url"
+                >
+                  Open Noah portal
+                </a>
+              </Button>
+            ) : null}
+            {showReconnect ? (
+              <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
+                Reconnect
+              </Button>
+            ) : null}
+            {showUpdate ? (
+              <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
+                Update request
+              </Button>
+            ) : null}
+            {showRefresh ? (
+              <Button type="button" variant="outline" onClick={onRefresh} disabled={refreshing}>
+                Refresh grant
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {status === 'connected_partial' ? (
+          <p className="text-sm" role="status">
+            Connected — partial. Quiver will not use what was denied, is still pending, or was not
+            returned. Update request is how to ask again.
+          </p>
+        ) : null}
+        {connection.grantUpdatePending ? (
+          <p className="text-sm" role="status">
+            A wider request is waiting for approval in the Noah portal. Approve it, then refresh the
+            grant.
+          </p>
+        ) : null}
+        {connection.readProbe != null ? (
+          <p className="text-muted-foreground text-sm">{readProbeText(connection.readProbe)}</p>
+        ) : null}
+        {status === 'connected_full' ? (
+          <p className="text-sm">Every requested field and data type is granted.</p>
+        ) : null}
+        {status === 'denied' || (status === 'revoked' && refusalStillListed) ? (
+          <p className="text-sm" role="status">
+            Nothing requested is approved. Approve the connection again, then refresh the grant.
+          </p>
+        ) : null}
+        {status === 'revoked' && !refusalStillListed ? (
+          <p className="text-sm" role="status">
+            This practice is not connected. Approve the connection again, then refresh the grant.
+          </p>
+        ) : null}
+        {status === 'pending_approval' ? (
           <p className="text-sm">
-            Tenant ID{' '}
-            <span className="font-mono" data-testid="noah-es-tenant-id">
-              {connection.tenantId}
+            Approve the connection in the Noah portal, then refresh the grant.
+          </p>
+        ) : null}
+      </div>
+      {connected ? (
+        <NoahEsEventIngestCard
+          ingest={connection.eventIngest}
+          practiceSlug={connection.practiceSlug}
+        />
+      ) : null}
+      <div className="min-w-0 space-y-4 lg:col-span-2">
+        {onHarvest != null && connected ? (
+          <HarvestStatus
+            harvest={connection.latestHarvest}
+            harvesting={harvesting}
+            harvestError={harvestError}
+            onHarvest={onHarvest}
+          />
+        ) : null}
+        {connection.lastFailure === 'client_credentials_rejected' ? (
+          <p className="text-destructive text-sm">HIMSA rejected the app credentials.</p>
+        ) : null}
+        {retryTenantId != null ? (
+          <p className="text-sm">
+            The last attempt did not finish. Submit this tenant ID again:{' '}
+            <span className="font-mono" data-testid="noah-es-retry-tenant-id">
+              {retryTenantId}
             </span>
           </p>
         ) : null}
-        {connection.source != null ? (
-          <p className="text-muted-foreground text-sm">Source {connection.source}</p>
-        ) : null}
-      </div>
-      {connection.portalUrl != null || showUpdate || showRefresh ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {connection.portalUrl != null ? (
-            <Button asChild>
+        {startError != null ? <p className="text-destructive text-sm">{startError}</p> : null}
+        {updateError != null ? <p className="text-destructive text-sm">{updateError}</p> : null}
+        {refreshError != null ? <p className="text-destructive text-sm">{refreshError}</p> : null}
+        {showForm ? (
+          <form
+            className="max-w-md space-y-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              onStart(tenantDraft)
+            }}
+          >
+            <label className="block space-y-1 text-sm" htmlFor="noah-es-tenant-id-input">
+              Tenant ID
+              <Input
+                id="noah-es-tenant-id-input"
+                name="tenantId"
+                value={tenantDraft}
+                autoComplete="off"
+                onChange={(event) => {
+                  setTenantDraft(event.target.value)
+                }}
+              />
+            </label>
+            <p className="text-muted-foreground text-sm">
+              Find this in the Noah ES portal under My Account.{' '}
               <a
-                href={connection.portalUrl}
+                className="text-primary underline underline-offset-4"
+                href="https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3814457376/How+to+find+my+Tenant+ID"
                 target="_blank"
                 rel="noopener noreferrer"
-                data-testid="noah-es-portal-url"
               >
-                Open Noah portal
+                How to find my Tenant ID
               </a>
+            </p>
+            <Button type="submit" disabled={starting || tenantDraft.trim().length === 0}>
+              Start connection
             </Button>
-          ) : null}
-          {showReconnect ? (
-            <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
-              Reconnect
-            </Button>
-          ) : null}
-          {showUpdate ? (
-            <Button type="button" variant="outline" onClick={onUpdate} disabled={updating}>
-              Update request
-            </Button>
-          ) : null}
-          {showRefresh ? (
-            <Button type="button" variant="outline" onClick={onRefresh} disabled={refreshing}>
-              Refresh grant
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {status === 'connected_partial' ? (
-        <p className="text-sm" role="status">
-          Connected — partial. Quiver will not use what was denied, is still pending, or was not
-          returned. Update request is how to ask again.
-        </p>
-      ) : null}
-      {connection.grantUpdatePending ? (
-        <p className="text-sm" role="status">
-          A wider request is waiting for approval in the Noah portal. Approve it, then refresh the
-          grant.
-        </p>
-      ) : null}
-      {connection.readProbe != null ? (
-        <p className="text-muted-foreground text-sm">{readProbeText(connection.readProbe)}</p>
-      ) : null}
-      {status === 'connected_full' ? (
-        <p className="text-sm">Every requested field and data type is granted.</p>
-      ) : null}
-      {status === 'denied' || (status === 'revoked' && refusalStillListed) ? (
-        <p className="text-sm" role="status">
-          Nothing requested is approved. Approve the connection again, then refresh the grant.
-        </p>
-      ) : null}
-      {status === 'revoked' && !refusalStillListed ? (
-        <p className="text-sm" role="status">
-          This practice is not connected. Approve the connection again, then refresh the grant.
-        </p>
-      ) : null}
-      {status === 'pending_approval' ? (
-        <p className="text-sm">
-          Approve the connection in the Noah portal, then refresh the grant.
-        </p>
-      ) : null}
-      {status === 'connected_full' || status === 'connected_partial' ? (
-        <EventIngestStatus ingest={connection.eventIngest} />
-      ) : null}
-      {onHarvest != null && (status === 'connected_full' || status === 'connected_partial') ? (
-        <HarvestStatus
-          harvest={connection.latestHarvest}
-          harvesting={harvesting}
-          harvestError={harvestError}
-          onHarvest={onHarvest}
-        />
-      ) : null}
-      {connection.lastFailure === 'client_credentials_rejected' ? (
-        <p className="text-destructive text-sm">HIMSA rejected the app credentials.</p>
-      ) : null}
-      {retryTenantId != null ? (
-        <p className="text-sm">
-          The last attempt did not finish. Submit this tenant ID again:{' '}
-          <span className="font-mono" data-testid="noah-es-retry-tenant-id">
-            {retryTenantId}
-          </span>
-        </p>
-      ) : null}
-      {startError != null ? <p className="text-destructive text-sm">{startError}</p> : null}
-      {updateError != null ? <p className="text-destructive text-sm">{updateError}</p> : null}
-      {refreshError != null ? <p className="text-destructive text-sm">{refreshError}</p> : null}
-      {showForm ? (
-        <form
-          className="max-w-md space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            onStart(tenantDraft)
-          }}
-        >
-          <label className="block space-y-1 text-sm" htmlFor="noah-es-tenant-id-input">
-            Tenant ID
-            <Input
-              id="noah-es-tenant-id-input"
-              name="tenantId"
-              value={tenantDraft}
-              autoComplete="off"
-              onChange={(event) => {
-                setTenantDraft(event.target.value)
-              }}
-            />
-          </label>
-          <p className="text-muted-foreground text-sm">
-            Find this in the Noah ES portal under My Account.{' '}
-            <a
-              className="text-primary underline underline-offset-4"
-              href="https://himsanoah.atlassian.net/wiki/spaces/AD/pages/3814457376/How+to+find+my+Tenant+ID"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              How to find my Tenant ID
-            </a>
-          </p>
-          <Button type="submit" disabled={starting || tenantDraft.trim().length === 0}>
-            Start connection
-          </Button>
-        </form>
-      ) : null}
-      {hasGrant(connection.grantSummary) ? <GrantTable summary={connection.grantSummary} /> : null}
+          </form>
+        ) : null}
+        {hasGrant(connection.grantSummary) ? (
+          <GrantTable summary={connection.grantSummary} />
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -513,16 +531,18 @@ function stopReasonLabel(reason: NonNullable<NoahEsHarvestRunSummary['stopReason
 }
 
 function formatNoticeTime(value: string | null): string {
-  if (value == null) return 'has not arrived.'
+  if (value == null) return 'has not arrived'
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return 'has not arrived.'
-  return `arrived ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.`
+  if (Number.isNaN(date.getTime())) return 'has not arrived'
+  return `arrived ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
 }
 
-function EventIngestStatus({
+function NoahEsEventIngestCard({
   ingest,
+  practiceSlug,
 }: {
   ingest: NoahEsConnectionResponse['eventIngest']
+  practiceSlug: string
 }): ReactNode {
   const stateLabel =
     ingest.subscriptionState === 'active'
@@ -537,16 +557,29 @@ function EventIngestStatus({
       ? 'No notices are waiting.'
       : `Oldest waiting notice is ${ingest.oldestPendingAgeSeconds} seconds old.`
   return (
-    <div className="space-y-1 text-sm" data-testid="noah-es-event-ingest">
-      <p>{stateLabel}</p>
-      <p>
-        {ingest.pendingCount} waiting. {age} Zero waiting is not a sign that notices are healthy.
-      </p>
-      <p>
-        Last notice {formatNoticeTime(ingest.lastEventReceivedAt)}. A change usually appears in
-        seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up.
-      </p>
-    </div>
+    <Card className="w-full lg:col-start-2 lg:row-start-1" data-testid="noah-es-event-ingest">
+      <CardHeader>
+        <CardTitle>Change notices</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-1">
+        <p>{stateLabel}</p>
+        <p>
+          {ingest.pendingCount} waiting. {age} Zero waiting is not a sign that notices are healthy.
+        </p>
+        <p>
+          Last notice {formatNoticeTime(ingest.lastEventReceivedAt)}. A change usually appears in
+          seconds. It can wait out a deploy, a full harvest, or the 30-minute catch-up.
+        </p>
+      </CardContent>
+      <CardFooter>
+        <Link
+          className="text-primary underline underline-offset-4"
+          to={`/admin/orgs/${encodeURIComponent(practiceSlug)}/noah-es/activity`}
+        >
+          Webhook history
+        </Link>
+      </CardFooter>
+    </Card>
   )
 }
 

@@ -190,6 +190,7 @@ import { NoahEsDropApprovalLink1745645100110 } from '../migrations/1745645100110
 import { NoahEsClearIssuedRequestState1745645100111 } from '../migrations/1745645100111-NoahEsClearIssuedRequestState'
 import { NoahEsWebhooks1745645100112 } from '../migrations/1745645100112-NoahEsWebhooks'
 import { NoahEsActionLocator1745645100113 } from '../migrations/1745645100113-NoahEsActionLocator'
+import { NoahEsEventCreatedIndex1745645100114 } from '../migrations/1745645100114-NoahEsEventCreatedIndex'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -465,6 +466,7 @@ export const AppDataSource = new DataSource({
     NoahEsClearIssuedRequestState1745645100111,
     NoahEsWebhooks1745645100112,
     NoahEsActionLocator1745645100113,
+    NoahEsEventCreatedIndex1745645100114,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -1,15 +1,33 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render as rtlRender, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ORG_TYPES } from '@quiver/types'
-import type { NoahEsConnectionResponse, SessionPrincipal } from '@quiver/types'
+import type {
+  NoahEsActivityNotice,
+  NoahEsActivitySummary,
+  NoahEsConnectionResponse,
+  SessionPrincipal,
+} from '@quiver/types'
 import { resetAllQueries } from '@/lib/resetAppState'
 import { buildOrgDetailNav } from '@/shells/buildOrgDetailNav'
 import { buildFeatureNavGroups } from '@/shells/buildFeatureNavGroups'
 import { NoahEsConnectionPanel } from '@/components/admin/orgs/NoahEsConnectionPanel'
+import { NoahEsEventActivityPanel } from '@/components/admin/orgs/NoahEsEventActivityPanel'
+
+function render(ui: ReactElement) {
+  const view = rtlRender(<MemoryRouter>{ui}</MemoryRouter>)
+  return {
+    ...view,
+    rerender(next: ReactElement) {
+      view.rerender(<MemoryRouter>{next}</MemoryRouter>)
+    },
+  }
+}
 
 const AUD = ORG_TYPES.find((t) => t.key === 'aud_practice')!.code
 const NETWORK = ORG_TYPES.find((t) => t.key === 'network')!.code
@@ -103,6 +121,20 @@ describe('NOAH ES web', () => {
     )
     expect(page).toContain('client.noahEs.startConnection')
     expect(page).toContain('client.noahEs.updateConnection')
+    const activityHook = readFileSync(
+      path.resolve(__dirname, '../../hooks/useNoahEsEventActivity.ts'),
+      'utf8',
+    )
+    expect(activityHook).toContain('client.noahEs.getEventActivity')
+    expect(activityHook).toContain("['noahEsEventActivity', orgSlug, window]")
+    const activityPage = readFileSync(
+      path.resolve(__dirname, '../../routes/admin/orgs/[slug]/noah-es/activity.tsx'),
+      'utf8',
+    )
+    expect(activityPage).toContain('useNoahEsEventActivity')
+    qc.setQueryData(['noahEsEventActivity', 'acme', '7d'], { pages: [] })
+    await resetAllQueries(qc)
+    expect(qc.getQueryData(['noahEsEventActivity', 'acme', '7d'])).toBeUndefined()
   })
 
   it('tells the operator when HIMSA rejects the system credentials', () => {
@@ -178,7 +210,15 @@ describe('NOAH ES web', () => {
     expect(quiet).toHaveTextContent('Registration is active')
     expect(quiet).toHaveTextContent('No notices are waiting')
     expect(quiet).toHaveTextContent('arrived')
+    expect(quiet.textContent).not.toMatch(/\.\./)
     expect(quiet.textContent).not.toContain('2026-10-01T15:04:00.000Z')
+    expect(
+      within(screen.getByTestId('noah-es-connection-main')).queryByTestId('noah-es-event-ingest'),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Webhook history' })).toHaveAttribute(
+      'href',
+      '/admin/orgs/acme/noah-es/activity',
+    )
     expect(quiet.textContent?.toLowerCase()).not.toContain('failed')
     expect(quiet.textContent?.toLowerCase()).not.toContain('real time')
 
@@ -501,5 +541,70 @@ describe('NOAH ES web', () => {
     expect(screen.queryByRole('button', { name: 'Update request' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Harvest' })).not.toBeInTheDocument()
+  })
+
+  it('shows a patient and the CDR effect without a HIMSA id', () => {
+    const summary: NoahEsActivitySummary = {
+      patientsAdded: 0,
+      chartsRefreshed: 1,
+      sessionsFirstStored: 1,
+      measureNotices: 0,
+      captureOnlyNotices: 0,
+      collapsedNotices: 0,
+      selfEchoNotices: 0,
+      grantRefreshes: 0,
+      failed: [],
+      waiting: 2,
+    }
+    const notice: NoahEsActivityNotice = {
+      receivedAt: '2026-10-05T19:56:00.000Z',
+      kind: 'patient_created',
+      kindLabel: 'Patient created',
+      effect: 'chart_refreshed',
+      label: 'Chart refreshed, matched by Noah id',
+      matchBy: 'guid',
+      failure: null,
+      patient: { slug: 'pat-ada', displayName: 'Ada Lovelace' },
+      dataTypeLabel: null,
+      firstSessionFromNotice: false,
+    }
+    const { rerender } = render(
+      <NoahEsEventActivityPanel
+        loading={false}
+        error={false}
+        window="7d"
+        onWindow={() => {}}
+        summary={summary}
+        collapses={[]}
+        notices={[notice]}
+        hasMore={false}
+        loadingMore={false}
+        onMore={() => {}}
+        canOpenChart
+        practiceSlug="acme"
+      />,
+    )
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
+    expect(screen.getByText('Chart refreshed, matched by Noah id')).toBeInTheDocument()
+    expect(screen.getByText('Still waiting').parentElement).toHaveTextContent('2')
+    expect(document.body.textContent).not.toContain('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+    expect(document.body.textContent).not.toContain('href')
+    rerender(
+      <NoahEsEventActivityPanel
+        loading={false}
+        error={false}
+        window="7d"
+        onWindow={() => {}}
+        summary={{ ...summary, waiting: 0 }}
+        collapses={[]}
+        notices={[]}
+        hasMore={false}
+        loadingMore={false}
+        onMore={() => {}}
+        canOpenChart={false}
+        practiceSlug="acme"
+      />,
+    )
+    expect(screen.getByText('No notices in this window.')).toBeInTheDocument()
   })
 })

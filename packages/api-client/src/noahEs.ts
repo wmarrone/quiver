@@ -1,4 +1,8 @@
-import type { NoahEsConnectionResponse } from '@quiver/types'
+import type {
+  NoahEsActivityResponse,
+  NoahEsActivityWindow,
+  NoahEsConnectionResponse,
+} from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 export type NoahEsApi = {
@@ -7,6 +11,10 @@ export type NoahEsApi = {
   updateConnection(orgSlug: string): Promise<NoahEsConnectionResponse>
   refreshGrant(orgSlug: string): Promise<NoahEsConnectionResponse>
   startHarvest(orgSlug: string): Promise<{ runSlug: string }>
+  getEventActivity(
+    orgSlug: string,
+    query?: { window?: NoahEsActivityWindow; cursor?: string },
+  ): Promise<NoahEsActivityResponse>
 }
 
 export function createNoahEsApi(client: ApiRequester): NoahEsApi {
@@ -31,6 +39,14 @@ export function createNoahEsApi(client: ApiRequester): NoahEsApi {
     },
     startHarvest(orgSlug) {
       return client.request<{ runSlug: string }>('POST', `${base(orgSlug)}/harvest`)
+    },
+    getEventActivity(orgSlug, query) {
+      return client.request<NoahEsActivityResponse>('GET', `${base(orgSlug)}/activity`, {
+        query: {
+          window: query?.window,
+          cursor: query?.cursor,
+        },
+      })
     },
   }
 }

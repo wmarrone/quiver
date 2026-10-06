@@ -282,4 +282,67 @@ describe('NOAH ES operator routes', () => {
     expect(notConnected.status).toBe(409)
     expect(JSON.stringify(notConnected.body)).not.toMatch(/patientId|ssnumber/i)
   })
+
+  it('denies webhook history without an operator or PHI access, and audits an empty read', async () => {
+    const ds = dataSource({ orgType: AUD })
+    const operator = testPrincipal({
+      userId: 1,
+      orgId: 9,
+      isAdmin: true,
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      canAccessPhi: true,
+    })
+    const nonOperator = await request(
+      appFor(
+        ds,
+        testPrincipal({
+          userId: 2,
+          orgId: 2,
+          isAdmin: false,
+          orgType: AUD,
+          homeIsAdmin: false,
+          homeOrgType: AUD,
+        }),
+      ),
+    ).get('/api/orgs/acme/noah-es-connection/activity')
+    expect(nonOperator.status).toBe(403)
+    const noPhi = await request(appFor(ds, { ...operator, canAccessPhi: false })).get(
+      '/api/orgs/acme/noah-es-connection/activity',
+    )
+    expect(noPhi.status).toBe(403)
+    expect(JSON.stringify(noPhi.body)).not.toMatch(/patient|resource_id|href/)
+    const network = await request(appFor(dataSource({ orgType: NETWORK }), operator)).get(
+      '/api/orgs/acme/noah-es-connection/activity',
+    )
+    expect(network.status).toBe(422)
+    const audit = vi.fn().mockResolvedValue(undefined)
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = operator
+      req.audit = { log: audit } as never
+      next()
+    })
+    app.use('/api/orgs', createOrgsRouter(mount(ds)))
+    const ok = await request(app).get('/api/orgs/acme/noah-es-connection/activity')
+    expect(ok.status).toBe(200)
+    expect(ok.body.summary.patientsAdded).toBe(0)
+    expect(ok.body.notices).toEqual([])
+    expect(JSON.stringify(ok.body)).not.toMatch(/resource_id|href/)
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'noah_es.event_activity.view',
+        resourceType: 'org',
+        resourceId: 2,
+        details: { window: '7d' },
+      }),
+      operator,
+    )
+    const badWindow = await request(app).get(
+      '/api/orgs/acme/noah-es-connection/activity?window=year',
+    )
+    expect(badWindow.status).toBe(400)
+  })
 })
