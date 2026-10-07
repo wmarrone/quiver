@@ -1,6 +1,6 @@
 ---
 name: FEAT-51 Increment-001 Agent OAuth and get_practice
-overview: Plan only, reviews of tip 2409269d folded. One open question remains for Mark (platform-org users on the Bearer path). No application code until he picks.
+overview: Plan only. Round-2 re-ack of tip 2f93466a is folded. One open question remains for Mark (platform-org users on the Bearer path). No application code until he picks.
 todos:
   - id: cognito-broker
     content: Broker services, grant state machine, consent POST, origin_jti binding, refresh reuse revoke, split encryption purposes.
@@ -19,7 +19,7 @@ isProject: false
 
 # FEAT-51 Increment-001 — Agent OAuth + `get_practice` (implementation plan)
 
-**Status:** Plan only. Craft and Blackhat reviews of tip `2409269d` are folded below. No application code, infra, migrations, tests, or docs in this pull request. One question is still open for Mark (§13). Implementation stays on this branch after he picks. Mark Gidman merges. Mark applies Terraform and populates the assistant client secret himself. This pull request stays draft.
+**Status:** Plan only. Craft and Blackhat reviews of tip `2409269d`, and the round-2 re-ack of tip `2f93466a`, are folded below. No application code, infra, migrations, tests, or docs in this pull request. One question is still open for Mark (§13). Implementation stays on this branch after he picks. Mark Gidman merges. Mark applies Terraform and populates the assistant client secret himself. This pull request stays draft.
 
 **Baseline:** `master` @ `c4f09a15` (2026-10-07, `Merge remote-tracking branch 'origin/feature/feat-24-bullseye-inc-002'`). The brief's `c4f09a1` is this commit. Line numbers below are from that tip.
 
@@ -36,6 +36,22 @@ Direction from both reviews stands: in-process MCP, Quiver brokers Cognito, gran
 **Still open.** BH-51-1-4, platform-org users on the Bearer path. Both options are in §13. Blackhat recommends (a). Do not implement either until Mark picks.
 
 **Locks (do not reopen):** Scope is A (Quiver Assistant OAuth client) plus exactly one read-only MCP tool, `get_practice`. Nothing in the brief's Do-not-build list. Authorization code + PKCE. No `client_credentials` and no other machine grant. Bearer access token only on the assistant path. `sub` maps to an existing DB principal. No trusted authz claims in the token. Audit on existing `audit_log` as the human. Org context is only what that human can already do in the SPA. The tool composes the four existing endpoints in the brief's table. Flag `platform.assistant_mcp`, default off. No PHI in this increment.
+
+## Review fold round 2 (2026-10-07, tip `2f93466a`)
+
+Blackhat is clear with nits. Bob's remaining items need no restructure. BH-51-1-4 stays open until Mark picks. Both options in §13 stay fully specified.
+
+- The transaction service calls `AssistantGrantService.revoke`. It never updates `assistant_oauth_grant` itself.
+- **B5.** The Cognito refresh waits on the transaction until Approve. Deny and expiry revoke it. `/assistant/oauth/token` mints access tokens from the stored refresh.
+- **B6.** `via:'mcp'` is `isComposedRequest()` on a private `WeakSet`. Inner requests copy the outer IP and are exempt from the four-GET limiter (120/min/IP).
+- **B7 / Blackhat N-2.** Under (a), the authenticator also returns `operator_not_allowed` on every call. The home org can change after connect.
+- **Blackhat N-1.** The loser of a concurrent refresh is reuse and revokes the grant. No grace window.
+- **N9.** Cognito revoke runs after the database commit, including on refresh reuse.
+- **N10.** Each transition writes at most one audit row.
+- **N11.** Replaying an old code after reconnect, which revokes the new grant, is accepted.
+- **N12.** `POST /assistant/oauth/revoke` has a spec and a test.
+- **N13.** Code replay is one test row.
+- **Blackhat N-3.** A stuck `cognitoRevoke=failed` ciphertext emits the log counter `assistant_cognito_revoke_pending`.
 
 ## Rules this implementation exercises
 
@@ -165,7 +181,7 @@ The connector holds an opaque refresh. Quiver holds the Cognito refresh, encrypt
 
 `UPDATE assistant_oauth_grant SET connector_refresh_hash = :new, previous_connector_refresh_hash = :old, refresh_generation = refresh_generation + 1, connector_refresh_idle_expires_at = :idle WHERE id = :id AND status = 'active' AND connector_refresh_hash = :old`
 
-Affected row count 1 is success. Affected 0 is not success. If the presented hash equals `previous_connector_refresh_hash`, revoke the whole grant in that same transaction (status, hash clear, Cognito revoke) and audit `assistant.disconnect` with `details.reason = 'refresh_reuse'`. Any other miss is `invalid_grant` and does not revoke. Two concurrent refreshes therefore yield exactly one success. Reuse detection covers the immediately previous opaque refresh, not older ones. A retired-hash table is not in this increment.
+Affected row count 1 is success. Affected 0 is not success. If the presented hash equals `previous_connector_refresh_hash`, revoke the whole grant (status and hash clear in one database transaction) and audit `assistant.disconnect` with `details.reason = 'refresh_reuse'`. The Cognito revoke runs after that commit, never inside the database transaction (N9). The loser of two concurrent refreshes presents the hash that just became `previous_connector_refresh_hash`. That is reuse. It revokes the grant. There is no grace window (Blackhat N-1). Any other miss is `invalid_grant` and does not revoke. Reuse detection covers the immediately previous opaque refresh, not older ones. A retired-hash table is not in this increment.
 
 The opaque refresh's absolute lifetime is 30 days from issue, not longer than the Cognito refresh. Idle lifetime is 14 days, bumped on use but never past the absolute expiry. An expired opaque refresh is `invalid_grant` and is not treated as reuse.
 
@@ -173,9 +189,9 @@ The opaque refresh's absolute lifetime is 30 days from issue, not longer than th
 
 Mechanism:
 
-1. `AssistantGrantService` is the only writer of `assistant_oauth_grant`. Each transition below is one conditional write plus one audit row.
+1. `AssistantGrantService` is the only writer of `assistant_oauth_grant`. `AssistantOAuthTransactionService` calls `AssistantGrantService.revoke` for code replay and does not update the grant row itself. Each transition below is one conditional write plus at most one audit row. Rotate, and a revoked→revoked retry that has nothing left to do, write none.
 2. Disconnect and connector `/revoke` both run active→revoked.
-3. After the revoke commit, decrypt and call `revokeRefreshToken` with the assistant client credentials (`tokenExchange.ts` lines 94–117). On success, null the ciphertext. On failure, keep it and set `details.cognitoRevoke = 'failed'`. A later Disconnect on an already-revoked row is 204 and retries Cognito revoke while ciphertext remains.
+3. After the revoke commit, decrypt and call `revokeRefreshToken` with the assistant client credentials (`tokenExchange.ts` lines 94–117). This includes refresh reuse. The Cognito call is never inside the database transaction. On success, null the ciphertext. On failure, keep it, set `details.cognitoRevoke = 'failed'`, and emit one log line named `assistant_cognito_revoke_pending` with no token and no ciphertext. That line is the counter for a grant that still holds ciphertext. A later Disconnect on an already-revoked row is 204 and retries Cognito revoke while ciphertext remains.
 4. Do not call `AdminUserGlobalSignOut`. That would revoke the SPA client's refresh token too.
 
 | Transition | When | Write | Audit |
@@ -223,8 +239,8 @@ Owners:
 
 | Piece | Module | Owns |
 | --- | --- | --- |
-| `AssistantOAuthTransactionService` | `apps/api/src/services/assistant/AssistantOAuthTransactionService.ts` | Authorize, callback, consent, code issue and consume. Not the grant row. |
-| `AssistantGrantService` | `apps/api/src/services/assistant/AssistantGrantService.ts` | The only writer of `assistant_oauth_grant`. Transitions in §2.2. |
+| `AssistantOAuthTransactionService` | `apps/api/src/services/assistant/AssistantOAuthTransactionService.ts` | Authorize, callback, consent, code issue and consume. Calls `AssistantGrantService.revoke` for code replay. Never updates `assistant_oauth_grant` itself. |
+| `AssistantGrantService` | `apps/api/src/services/assistant/AssistantGrantService.ts` | The only writer of `assistant_oauth_grant`. Transitions in §2.2, including every revoke. |
 | `tokenExchange.ts` | existing | Code exchange and `/oauth2/revoke`, called with the assistant `cred`. `refreshWithRefreshToken` also gets `cognito_username` from the grant. |
 | Routers | `apps/api/src/routes/assistantAuth.ts`, `assistantOauthToken.ts` | HTTP only (**R3.1**, **R3.2**). |
 | `buildPrincipalForUser` | extracted from `principal.ts` lines 82–107 | Session branch and Bearer branch both call it. |
@@ -244,12 +260,12 @@ sequenceDiagram
     Browser->>API: GET authorize (read quiver.sid, no Set-Cookie)
     API->>Browser: redirect to Cognito code plus PKCE and nonce
     Cognito->>API: GET /auth/assistant/callback
-    API->>API: verify ID token aud and nonce, store refresh encrypted
+    API->>API: verify ID token aud and nonce, store pending refresh on the transaction
     API->>Browser: consent page, no code yet
     Browser->>API: POST consent Approve (CSRF, same origin)
     API->>Browser: redirect to connector with Quiver code
     Connector->>API: POST /assistant/oauth/token (no session)
-    API-->>Connector: Cognito access token plus opaque refresh
+    API-->>Connector: access token minted from the stored refresh, plus opaque refresh
 ```
 
 ### 4.1 Browser routes (under `/auth`, so session middleware runs)
@@ -261,7 +277,7 @@ Do not widen the session mount past `['/auth', '/api']` (`app.ts` line 240). Tok
 | `GET /auth/assistant/authorize` | Connector browser leg. Validates `response_type=code`, `code_challenge_method=S256`, scope set exactly `{openid, quiver/api.read}`, and an allowlisted `redirect_uri`. Inserts a `connector` transaction (10-minute row, code TTL 60 seconds once issued). Binds `redirect_uri`, connector `state` (echoed later), S256 challenge, Cognito `state` hash, and `nonce`. Redirects to Cognito. Does not issue a Quiver code and does not write the grant. |
 | `GET /auth/assistant/connect` | Render only. Does not create a grant, does not redirect to Cognito, does not set a cookie. The SPA links here. The page explains the next step and links to the consent POST only after a `settings` transaction exists. Starting that transaction is `POST /auth/assistant/connect`. |
 | `POST /auth/assistant/connect` | SPA cannot POST same-origin to the API host. The rendered page is on the API host, so its form POST is same-origin. Creates a `settings` transaction and redirects to Cognito. CSRF token bound to that transaction. |
-| `GET /auth/assistant/callback` | Cognito returns here. Check Cognito `state` against `cognito_state_hash`. Verify the assistant **ID token** (`aud` = assistant client id, `nonce` = the transaction nonce, `token_use=id`) and verify the access token with `CognitoAccessTokenVerifier` before trusting `sub`. `sub` must already equal `user.cognito_sub`. Unknown or deactivated user: no insert, no `cognito_sub` bind. Settings path: `sub` must equal the session user. Then render consent. Still no Quiver code. |
+| `GET /auth/assistant/callback` | Cognito returns here. Check Cognito `state` against `cognito_state_hash`. Verify the assistant **ID token** (`aud` = assistant client id, `nonce` = the transaction nonce, `token_use=id`) and verify the access token with `CognitoAccessTokenVerifier` before trusting `sub`. `sub` must already equal `user.cognito_sub`. Unknown or deactivated user: no insert, no `cognito_sub` bind, and revoke the Cognito refresh from memory. Settings path: `sub` must equal the session user. Store the pending refresh on the transaction (§ below). Then render consent. Still no Quiver code and no grant row. |
 | `GET /auth/assistant/consent` | Renders the consent page for the transaction. |
 | `POST /auth/assistant/consent` | Approve or Deny. |
 
@@ -275,16 +291,31 @@ There is no existing CSRF middleware. Consent and the connect POST use this one:
 - Scope text: "read practice, location, and operating-unit data as you."
 - The signed-in user's name and email.
 - When the grant is already `active`, a warning that Approve replaces the existing connector.
-- Approve is the POST above. Deny redirects to the bound `redirect_uri` with `error=access_denied` and the echoed `state`, or back to the SPA settings page for a `settings` transaction. Deny does not change the grant and does not issue a code.
+- Approve is the POST above. It hands the pending refresh to `AssistantGrantService` and does not write the grant row from the transaction service. Deny redirects to the bound `redirect_uri` with `error=access_denied` and the echoed `state`, or back to the SPA settings page for a `settings` transaction. Deny revokes the pending Cognito refresh, nulls that column, does not change the grant, and does not issue a code.
 - No silent approval.
+
+**Pending Cognito refresh (B5).** Between callback and Approve the refresh has nowhere on the grant, because the grant is written only at Approve. The callback stores it on the transaction: `cognito_refresh_ciphertext` (purpose `assistant_oauth_transaction.cognito_refresh`, subject `assistant_oauth_transaction:<slug>`), `cognito_username`, and `cognito_origin_jti`. Over the 3072-byte cap: revoke that refresh from memory, store nothing, return 502, and leave no grant.
+
+Approve decrypts the transaction purpose and passes the refresh, username, and `origin_jti` to `AssistantGrantService`, which encrypts under `assistant_oauth_grant.cognito_refresh`. After that write commits, the transaction column is nulled. If the grant write fails, the transaction column stays so Deny or expiry can still revoke it.
+
+Deny calls `revokeRefreshToken` on the pending refresh and nulls the column. If that revoke fails, the ciphertext stays for the cleanup below.
+
+Expired-row cleanup, which runs on insert, deletes rows with `expires_at < now`. A row that still holds a pending refresh is revoked first. Success nulls and deletes. Failure leaves that row so the next insert retries. Rows with no pending refresh are deleted. No new job. An abandoned consent page is this path.
 
 Already logged in: when `req.user` is present, the Cognito authorize URL sets `identity_provider` the way `AuthDomainResolver` does. That is why Entra often does not prompt. The code exchange still happens. Tokens are not minted from the session alone.
 
 **Login CSRF.** The Cognito `state` hash is checked on callback before consent is shown. The Settings path also requires `sub` to match the session user. The connector path issues a code only from the consent POST for that transaction.
 
-**Code consume.** Quiver's code TTL is at most 60 seconds (`code_expires_at`, set at Approve). Consume is one update: `SET consumed_at = now WHERE authorization_code_hash = :hash AND consumed_at IS NULL AND code_expires_at > now AND expires_at > now`. Affected 0 on a row that exists with `consumed_at` set revokes the grant that code produced (RFC 6749 §4.1.2) and returns `invalid_grant`. PKCE S256 mismatch, `redirect_uri` mismatch, an expired code, and an expired transaction are `invalid_grant` and do not revoke. Opportunistic `DELETE` of transaction rows with `expires_at < now` runs on insert, same idea as `auth_otp_attempt` (`auth.ts` around line 166). No new job. Code-reuse detection applies while the row is still there.
+**Code consume.** Quiver's code TTL is at most 60 seconds (`code_expires_at`, set at Approve). Consume is one update: `SET consumed_at = now WHERE authorization_code_hash = :hash AND consumed_at IS NULL AND code_expires_at > now AND expires_at > now`. Affected 0 on a row that exists with `consumed_at` set calls `AssistantGrantService.revoke` for the grant that code produced (RFC 6749 §4.1.2) and returns `invalid_grant`. The transaction service does not update the grant row itself. PKCE S256 mismatch, `redirect_uri` mismatch, an expired code, and an expired transaction are `invalid_grant` and do not revoke. The code is found through (`user_id`, `oauth_client_id`). Replaying a code from before a reconnect therefore revokes the new grant. RFC 6749 says the authorization server SHOULD revoke in that case. That outcome is accepted (N11). Opportunistic cleanup of expired transaction rows is the pending-refresh cleanup above, same idea as `auth_otp_attempt` (`auth.ts` around line 166). No new job. Code-reuse detection applies while the row is still there.
 
-**Token response** (`POST /assistant/oauth/token`, no session): `access_token` (Cognito access token), `token_type`, `expires_in`, `refresh_token` (opaque), `scope`. Never a Cognito `id_token` and never the Cognito refresh. `Cache-Control: no-store` on the token response, authorize errors, and the callback. `grant_type=client_credentials` and any other unknown `grant_type` return `unsupported_grant_type`.
+**Token response** (`POST /assistant/oauth/token`, no session): `access_token`, `token_type`, `expires_in`, `refresh_token` (opaque), `scope`. The access token is minted with `refreshWithRefreshToken` from the grant's stored Cognito refresh and `cognito_username`. No access token is stored at rest. Never a Cognito `id_token` and never the Cognito refresh. `Cache-Control: no-store` on the token response, authorize errors, and the callback. `grant_type=client_credentials` and any other unknown `grant_type` return `unsupported_grant_type`.
+
+**`POST /assistant/oauth/revoke`** (N12, session-less, RFC 7009). Flag off is 404. Flag on always returns 200, including for an unknown token, so the status does not reveal whether the token existed. Body is `token` (the opaque refresh). `token_type_hint=refresh_token` is optional and ignored if absent. The connector is public, so there is no client secret on this call.
+
+- Current `connector_refresh_hash` on an active grant: active→revoked, then Cognito revoke after commit, one `assistant.disconnect`.
+- `previous_connector_refresh_hash`: reuse. Revoke the whole grant, audit `details.reason = 'refresh_reuse'`. Same rule as token refresh, no grace window.
+- Unknown token: 200 and no grant write.
+- Already revoked: 200. Retry Cognito revoke while ciphertext remains (revoked→revoked). Do not write a second `assistant.disconnect` when there is nothing to retry.
 
 ### 4.2 Cognito assistant client
 
@@ -327,9 +358,9 @@ Then `AssistantBearerAuthenticator`:
 - Load `user` by `cognito_sub`. Missing or deactivated → 401. No JIT. No `cognito_sub` write.
 - Home org via `buildPrincipalForUser(ds, user)` with **no** `activeOrgId` (default / home org). Deactivated org → 401, same as `principal.ts` lines 48–57, on every call.
 - `actingAsUserId` null. `canAccessPhi` is the home-org value, then `attachNonclinicalScope`.
-- Set `principal.authn = { method: 'assistant_bearer', grantId, oauthClientId, via: 'direct' }`. `via: 'mcp'` is set only inside `createComposedRequest` (§4.4). No header or body can set it.
+- Set `principal.authn = { method: 'assistant_bearer', grantId, oauthClientId, via: 'direct' }`. Set `via: 'mcp'` only when `isComposedRequest(req)` is true (§4.4). No header or body can set it, and nothing outside `composeRequest.ts` can add a request to that set.
 - Impersonation middleware returns immediately when `authn.method === 'assistant_bearer'`.
-- `X-Org-Context`, if the caller sent it, still runs through `createOrgContextMiddleware`. The tool does not invent the header. Whether a platform-org user may be an operator on this path is §13. Until Mark picks, do not ship the authenticator's operator behavior.
+- `X-Org-Context`, if the caller sent it, still runs through `createOrgContextMiddleware`. The tool does not invent the header. Whether a platform-org user may be an operator on this path is §13. Both options are specified there. Do not ship either until Mark picks. Under (a) this authenticator also returns 401 `operator_not_allowed` on every call when the home org is the platform type, because that default org can change after connect.
 - Bearer present and invalid → 401. Ignore `req.user` and do not run the session branch's `activeOrgId` clear or `session.save`.
 - Bearer on any route that is not an exact allowlist hit → 401. That includes writes, HEAD, a trailing slash, and a different case. Match `req.method === 'GET'` and `req.baseUrl + req.path` against `ASSISTANT_BEARER_READ_ROUTES` with no normalization. Express will not be asked to fold these.
 
@@ -350,13 +381,16 @@ Input schema in `@quiver/types`: optional `practiceSlug` using the slug rule (`p
 
 Composition stays in-process `app.handle`. The controllers mix repositories and `res` (for example `resolveProfileTargetOrgIdForRead(..., res)`), so a direct service call would fork the gates. That extraction is debt (§14), not this increment.
 
-`createComposedRequest()` in `apps/api/src/mcp/composeRequest.ts` builds a Node `http.IncomingMessage` and a capturing `http.ServerResponse`. No new dependency and no `fetch` of `127.0.0.1` or of `API_PUBLIC_BASE_URL`. The request carries:
+`createComposedRequest()` in `apps/api/src/mcp/composeRequest.ts` builds a Node `http.IncomingMessage` and a capturing `http.ServerResponse`. No new dependency and no `fetch` of `127.0.0.1` or of `API_PUBLIC_BASE_URL`. The module keeps a private `WeakSet` of the requests it builds and exports `isComposedRequest(req)`. Nothing outside the module can add to the set. The authenticator sets `via: 'mcp'` only when that function returns true. A header or body cannot.
+
+The request carries:
 
 - `Authorization: Bearer` copied from the MCP request.
 - `X-Org-Context` only when the MCP request included it.
+- The outer request's remote IP, copied onto the inner request so it is not an undefined address.
 - No `Cookie`. Paths are the four constants from `ASSISTANT_BEARER_READ_ROUTES`. `practiceSlug` is copied into `ownerPracticeSlug` only after the slug schema accepts it.
 
-The helper authenticates a principal with `AssistantBearerAuthenticator`, then sets `authn.via = 'mcp'` on that object. It does not read a header named via, mcp, or similar. One function, `assistantAuditAction(principal)`, returns `assistant.mcp` when `via === 'mcp'` and `assistant.api` otherwise. Inner calls therefore write no `assistant.api` row.
+One function, `assistantAuditAction(principal)`, returns `assistant.mcp` when `via === 'mcp'` and `assistant.api` otherwise. Inner calls therefore write no `assistant.api` row. One `get_practice` call writes exactly one `assistant.mcp` row.
 
 Each inner call re-runs JWT, flag, grant, and user load (about four times per tool call). That is accepted. A mid-call revoke surfaces as per-part 401s and the tool returns 401 for the whole call.
 
@@ -386,7 +420,7 @@ Use `req.audit.log`. Success actions are all `assistant.*` (the brief's connect 
 
 Never put access tokens, refresh tokens, authorization codes, PKCE verifiers, ciphertext, `jti`, `kid`, or a claim dump in `details`. Do not log `Authorization`.
 
-**Denial audit (bounded).** A per-IP limit runs on every Bearer request (the four GETs and `/mcp`) before verification and before any audit write. Over the limit: 429 `/problems/rate-limited` and no new row.
+**Denial audit (bounded).** A per-IP limit runs before verification and before any audit write. The four allowlisted GETs are 120 requests per minute per IP. `POST /mcp` is 120 per minute per IP and 60 per minute per user. `isComposedRequest` calls are exempt from the four-GET limit, because that call was already counted at `POST /mcp`. Over the limit: 429 `/problems/rate-limited` and no new row.
 
 - `bad_token` (signature not verifiable): at most one `LOGIN_FAILURE` per (IP, `bad_token`) per minute. Further hits in that minute are a log counter, not a row.
 - Verified-but-denied reasons are always audited: `wrong_client`, `wrong_scope`, `grant_revoked`, `stale_token`, `user_unknown`, `user_deactivated`, `flag_off`, and `operator_not_allowed` if Mark picks §13 (a).
@@ -436,6 +470,9 @@ Ephemeral, same class as `auth_otp_attempt`. Identity §2.8 gains a named except
 | `connector_state` | echoed. Null for `settings`. |
 | `connector_code_challenge` | required for `connector`, null for `settings`. |
 | `cognito_pkce_verifier_ciphertext` | purpose `assistant_oauth_transaction.pkce_verifier`. Subject `assistant_oauth_transaction:<slug>`. |
+| `cognito_refresh_ciphertext` | nullable. Purpose `assistant_oauth_transaction.cognito_refresh`. Subject `assistant_oauth_transaction:<slug>`. Pending until Approve. Nulled after Approve, or after a successful Deny or expiry revoke. |
+| `cognito_username` | nullable until callback. Handed to `AssistantGrantService` on Approve. Not audited. |
+| `cognito_origin_jti` | nullable until callback. Handed to `AssistantGrantService` on Approve. |
 | `cognito_state_hash` | char(64), unique. |
 | `nonce_hash` | char(64). |
 | `csrf_token_hash` | char(64). |
@@ -443,7 +480,7 @@ Ephemeral, same class as `auth_otp_attempt`. Identity §2.8 gains a named except
 | `expires_at` | indexed. Row TTL 10 minutes. Code, once issued, is valid for at most 60 seconds (store `code_expires_at`). |
 | `consumed_at` | nullable. Single-use update in §4.1. |
 
-Two purposes are added to the `FieldPurpose` union (`EncryptedFieldService.ts` lines 3–9). They are not interchangeable. A slug collision cannot decrypt one table's ciphertext under the other purpose, and the subject is prefixed with the table name anyway.
+Three purposes are added to the `FieldPurpose` union (`EncryptedFieldService.ts` lines 3–9): `assistant_oauth_grant.cognito_refresh`, `assistant_oauth_transaction.pkce_verifier`, and `assistant_oauth_transaction.cognito_refresh`. They are not interchangeable. A slug collision cannot decrypt one table's ciphertext under another purpose, and the subject is prefixed with the table name anyway. The 3072-byte cap applies to the pending refresh as well as the grant refresh.
 
 ## 7. Flag and Settings UX
 
@@ -476,7 +513,7 @@ Page states: loading skeleton; error with the problem text and retry; flag off w
 | Cookie and Bearer mixed, or impersonation on the assistant | Bearer present → ignore the cookie and skip session side effects. Impersonation no-ops on `authn.method === 'assistant_bearer'`. `acting_as_user_id` is null. |
 | Replay after Disconnect | Grant status checked every call. No cache. |
 | Reconnect replay | `origin_jti` plus `generation` / `iat`. Old access tokens stay 401 after Approve. Previous Cognito refresh is revoked before overwrite. |
-| Refresh theft / reuse | Conditional hash swap. Presenting `previous_connector_refresh_hash` revokes the grant. |
+| Refresh theft / reuse | Conditional hash swap. Presenting `previous_connector_refresh_hash` revokes the grant. The loser of a concurrent refresh is that case. No grace window. Cognito revoke runs after commit. |
 | Confused deputy / consent phishing | No code without the consent POST. Page names the connector and warns on replace. No silent approval. |
 | CSRF on connect and consent | POST, transaction-bound token, `Origin` must be the API origin. `GET /auth/assistant/connect` is render-only. |
 | Login CSRF on the callback | Cognito `state` hash bound to the transaction. Settings path also matches `sub` to the session user. |
@@ -487,12 +524,12 @@ Page states: loading skeleton; error with the problem text and retry; flag off w
 | Error leakage | `sendProblem` only. No stack, SQL, token, or jose `error.message`. |
 | Token leakage | Bearer is header-only. Audit strips the query (`AuditLogWriter.ts` line 96). No request logger logs headers. ALB logs may record `?code=`. Codes are single-use, ≤60 seconds, and PKCE-bound. That residual is accepted. `Cache-Control: no-store` on token and callback responses. |
 | Prompt injection via returned fields | Read-only, one tool, `structuredContent`, description says the fields are untrusted. Residual recorded in ADR-0018. |
-| Rate limit and audit flooding | Pre-verification per-IP limit before the audit write. `bad_token` deduped to one row per IP per minute. Authorize 10/min/IP, token 20/min/IP, MCP 60/min/user and 120/min/IP. 429 `/problems/rate-limited`. Integration uses the same raised ceiling as `authInitiateRateLimitMax`. |
+| Rate limit and audit flooding | Pre-verification per-IP limit before the audit write. `bad_token` deduped to one row per IP per minute. Authorize 10/min/IP, token 20/min/IP, allowlisted GETs 120/min/IP, MCP 60/min/user and 120/min/IP. Composed inner calls are exempt from the GET limit. 429 `/problems/rate-limited`. Integration uses the same raised ceiling as `authInitiateRateLimitMax`. |
 | Flag stuck on the 60s settings cache | Assistant flag read bypasses that cache. |
-| Cross-table ciphertext swap | Two purposes and `subject = <table>:<slug>`. Cap is 3072 bytes. |
+| Cross-table ciphertext swap | Three purposes and `subject = <table>:<slug>`. Cap is 3072 bytes. The pending refresh uses its own purpose. |
 | Org deactivated mid-grant | `resolveHomeOrgForUser` null → 401 on every call. |
 | DNS rebinding / browser origin on `/mcp` | `Origin`, when present, must be an allowlisted connector origin. 401 carries `WWW-Authenticate`. |
-| Revocation latency | Quiver acceptance ends at the revoke commit. Cognito revoke failure keeps the ciphertext and retries on the next Disconnect. A background sweeper is debt (§14). |
+| Revocation latency | Quiver acceptance ends at the revoke commit. Cognito revoke failure keeps the ciphertext, retries on the next Disconnect, and emits `assistant_cognito_revoke_pending`. A background sweeper is debt (§14). |
 
 ## 9. What the implementation ships (after Mark picks §13)
 
@@ -510,7 +547,7 @@ Update these, then `pnpm updocs`:
 | --- | --- |
 | `docs/identity-and-auth-architecture.md` | §2 entities and the transaction hard-delete exception. §4 Bearer branch and `authn` (server-only, not in the session JSON). §5 assistant broker. §8.4 `assistant.*` and the bounded `LOGIN_FAILURE`. §9 routes. §10.1 env vars. §10.2 the new secret. |
 | `docs/identity-and-auth-operations.md` | Flag, Connect / Disconnect, SPA login unaffected, tax IDs leave for the assistant host. |
-| `docs/secrets-and-encryption.md` | New secret and the two purposes. Ciphertext never in list/get. 3072-byte cap. |
+| `docs/secrets-and-encryption.md` | New secret and the three purposes. Ciphertext never in list/get. 3072-byte cap. |
 | `docs/assistant-mcp-architecture.md` | New. Broker, consent, Bearer rules, `get_practice`. |
 | `docs/assistant-mcp-operations.md` | New. MCP URLs, empty allowlist, how Mark adds one exact URI, tax-ID note. |
 | `docs/iam/api-task-role.policy.json` and `docs/iam/README.md` | `GetSecretValue` on `quiver/<env>/cognito-assistant-app-client-*`. |
@@ -540,9 +577,9 @@ New modules at or above 90% line and branch coverage, reported in the PR: `Assis
 | Out-of-scope practice | Integration | 404, detail `Practice not found: <slug>`. No location payload. |
 | Malformed slug | API test | 400. Compose helper is not invoked. |
 | Disconnect | Integration | Same access token is 401 on `POST /mcp` and on `GET /api/org-profile`. Old opaque refresh is `invalid_grant`. Grant `status` is `revoked`. |
-| Disconnect audit | Integration | `assistant.disconnect` with `cognitoRevoke=ok`. A forced revoke failure leaves `status=revoked`, ciphertext kept, `cognitoRevoke=failed`. A second Disconnect retries and can clear it. |
+| Disconnect audit | Integration | `assistant.disconnect` with `cognitoRevoke=ok`. A forced revoke failure leaves `status=revoked`, ciphertext kept, `cognitoRevoke=failed`, and one `assistant_cognito_revoke_pending` log line with no token. A second Disconnect retries and can clear it. |
 | SPA still works | Same test | `GET /auth/session` with `quiver.sid` is 200. A cookie GET the user can call is 200. `express_session` remains. The UI test shows "Disconnected" and the signed-in shell, not a call-count mock. |
-| Tool audit | Integration | Exactly one `assistant.mcp` row and zero `assistant.api` rows. `mcpTool=get_practice`. A direct allowlisted GET writes exactly one `assistant.api` and zero `assistant.mcp`. |
+| Tool audit | Integration | One `get_practice` call, including its four inner dispatches, writes exactly one `assistant.mcp` row and zero `assistant.api` rows. `mcpTool=get_practice`. A direct allowlisted GET writes exactly one `assistant.api` and zero `assistant.mcp`. |
 | Flag off | Integration | Connect URL 404. `POST /mcp` 404. Bearer `GET /api/org-profile` 401. Status `{ enabled: false }`. Cookie call still 200. |
 | Flag kill is immediate | API test | Stored value flipped with no `clearCache`. The next Bearer call follows the new value. |
 | Flag default | Platform settings test | Catalog default false. `PLATFORM_ASSISTANT_MCP=true` wins. Garbage env does not. A PUT body missing `platform` is 400. |
@@ -555,18 +592,20 @@ New modules at or above 90% line and branch coverage, reported in the PR: `Assis
 | Org header | Integration | `X-Org-Context` for an org the user cannot access is 403 `/problems/cross-org-denied`. An allowed org matches the cookie call with that header. |
 | Deactivated org | API test | Home org deactivated after connect → 401 on the next Bearer call. |
 | Open redirect | API test | `redirect_uri` off the list, one with `*`, and a token-request `redirect_uri` that differs from authorize are rejected. The browser is not sent to the bad URI. |
-| Code and PKCE | API test | Code replay returns `invalid_grant` and revokes the grant. PKCE mismatch, expired transaction, and a second consume are `invalid_grant`. |
-| Rotation | API test | Conditional swap: two concurrent refreshes, exactly one succeeds. The previous opaque refresh revokes the grant and the next Bearer call is 401. |
+| Pending refresh | API test | Approve hands the pending refresh to `AssistantGrantService`, nulls the transaction column, and writes the grant only through that service. Deny passes the pending refresh to revoke and writes no grant. An expired abandoned transaction does the same on the next insert's cleanup. |
+| Code and PKCE | API test | A second consume of a consumed code returns `invalid_grant` and revokes the grant that code produced. PKCE mismatch and an expired code or transaction are `invalid_grant` and do not revoke. A replay after reconnect revokes the new grant. That is the accepted N11 outcome. |
+| Rotation | API test | Two concurrent refreshes: exactly one succeeds. The loser is reuse, the grant is revoked, and the next Bearer call is 401. No grace window. A later replay of `previous_connector_refresh_hash` does the same. |
+| Connector revoke | API test | `POST /assistant/oauth/revoke` with the current opaque refresh returns 200 and revokes the grant. The previous hash returns 200 and revokes the grant as reuse. An unknown token returns 200 and does not change a grant. |
 | Reconnect | Integration | After Disconnect, Approve works. The pre-reconnect access token is 401 `stale_token`. The previous Cognito refresh was passed to revoke before the ciphertext changed. |
 | `client_credentials` | API test | `client_credentials` and an unknown `grant_type` are `unsupported_grant_type`. |
-| Rate limit and audit cap | API test | Token endpoint over the ceiling is 429. Eleven `bad_token` Bearers from one IP in one minute write one `LOGIN_FAILURE`. A `wrong_client` token still writes a row. Unmapped `sub` uses `getAuthSystemAuditOrgId()`. |
+| Rate limit and audit cap | API test | Token endpoint over the ceiling is 429. The four GETs are 120/min/IP. Eleven `bad_token` Bearers from one IP in one minute write one `LOGIN_FAILURE`. A `wrong_client` token still writes a row. Unmapped `sub` uses `getAuthSystemAuditOrgId()`. Several `get_practice` calls from different IPs do not 429 each other on the four-GET limit, because the inner calls are exempt. |
 | IdP attach | `CognitoProvisioningService` test | Both client ids are updated. The assistant update still carries its callback URLs and `quiver/api.read`. |
 | SPA scopes | Terraform assertion or plan test | SPA `allowed_oauth_scopes` does not include `quiver/api.read`. Assistant `write_attributes` is empty. |
 | Origin on `/mcp` | API test | A foreign `Origin` is rejected. A request with no `Origin` is not rejected for that reason. |
-| `via` cannot be injected | API test | A header or body field named `via` or `mcp` does not set `authn.via`. Only `createComposedRequest` does. |
+| `via` cannot be injected | API test | A header or body field named `via` or `mcp` does not set `authn.via`. `via` is `mcp` only when `isComposedRequest` is true. |
 | UI | `apps/web` test | Flag off: no Connect link. After Disconnect the page says Disconnected and the session shell is still there. Error and loading states render. |
 
-§13 chooses one more test. Write that one and not the other.
+§13 chooses the operator tests. If Mark picks (a), write both (a) tests and not the (b) test. If he picks (b), write only the (b) test.
 
 ## 12. Out of scope
 
@@ -589,13 +628,13 @@ New modules at or above 90% line and branch coverage, reported in the PR: `Assis
 
 Pick one before implementation. Blackhat recommends (a).
 
-- **(a) Recommended.** Callback fails closed when the user's home org is the platform type. `LOGIN_FAILURE` reason `operator_not_allowed`. No grant row. Inc-001 connects customer users only. Test: a platform-org admin's Approve does not create a grant and does not issue a code.
-- **(b)** `isOperator()` returns false when `principal.authn.method === 'assistant_bearer'`. Operator cross-org reach is off on the assistant path. The user can still connect. Test: Bearer plus `X-Org-Context` for another org is 403 `/problems/cross-org-denied`, including for a platform-org admin.
+- **(a) Recommended.** Callback fails closed when the user's home org is the platform type. `LOGIN_FAILURE` reason `operator_not_allowed`. No grant row. Inc-001 connects customer users only. The authenticator also returns 401 `operator_not_allowed` on every Bearer call when the home org is the platform type. The home org is `resolveHomeOrgForUser` (the default org), which can change after connect, so the callback check alone is not enough. Tests: a platform-org admin's Approve does not create a grant and does not issue a code. A user's default org switched to the platform type after connect makes the next Bearer call 401 `operator_not_allowed`.
+- **(b)** `isOperator()` returns false when `principal.authn.method === 'assistant_bearer'`. Operator cross-org reach is off on the assistant path. The user can still connect. Nothing further is required in the authenticator. Test: Bearer plus `X-Org-Context` for another org is 403 `/problems/cross-org-denied`, including for a platform-org admin.
 
 Q1, Q2, and Q3 are closed in the review fold. They are not open.
 
 ## 14. Debt (not this increment)
 
 - **N6.** Before a second MCP tool, extract read services from the four controllers so a tool can call them with an explicit audit context. `get_practice` stays on `app.handle` until then.
-- **I-3.** A sweeper that retries Cognito revoke while `status=revoked` and ciphertext remains. This increment retries on the next Disconnect and revokes the previous refresh on replace. No new job.
+- **I-3.** A sweeper that retries Cognito revoke while `status=revoked` and ciphertext remains. This increment retries on the next Disconnect and revokes the previous refresh on replace. A failed revoke that still holds ciphertext emits `assistant_cognito_revoke_pending` so the stuck refresh is visible inside 30 days. No new job.
 - Repo-wide coverage threshold (**R10.3**) stays off. Only the new modules are held to 90%.
