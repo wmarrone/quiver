@@ -1,4 +1,4 @@
-import express from 'express'
+import express, { type NextFunction, type Request, type Response } from 'express'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
@@ -26,7 +26,7 @@ vi.mock('../../services/auth/tokenExchange', () => ({
   revokeRefreshToken: vi.fn(async () => undefined),
 }))
 
-import { appendAuditEvent } from '../../services/audit/AuditLogWriter'
+import { appendAuditEvent, type AuditLogEvent } from '../../services/audit/AuditLogWriter'
 
 class MapCipher {
   readonly plain = new Map<string, string>()
@@ -195,9 +195,9 @@ describe('POST /mcp audit', () => {
     const audits: Array<{ action: string; details: Record<string, unknown> }> = []
     const app = express()
     app.use(express.json())
-    app.use((req, _res, next) => {
+    app.use((req: Request, _res: Response, next: NextFunction) => {
       req.audit = {
-        log: async (event) => {
+        log: async (event: AuditLogEvent) => {
           audits.push({ action: event.action, details: event.details ?? {} })
         },
       } as never
@@ -208,7 +208,7 @@ describe('POST /mcp audit', () => {
       createAssistantMcpRouter({
         flagOn: async () => true,
         bearer: {
-          authenticate: async (req, _res, next) => {
+          authenticate: async (req: Request, _res: Response, next: NextFunction) => {
             req.principal = {
               actingAsUserId: null,
               authn: {
