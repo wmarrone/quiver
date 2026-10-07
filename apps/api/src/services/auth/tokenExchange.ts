@@ -20,6 +20,7 @@ export async function exchangeAuthorizationCode(
   code: string,
   redirectUri: string,
   cred: CognitoAppClientCredentials,
+  codeVerifier?: string,
 ): Promise<TokenEndpointSuccess> {
   const base = getCognitoOAuthBaseUrl()
   const u = new URL(`${base}/oauth2/token`)
@@ -30,6 +31,9 @@ export async function exchangeAuthorizationCode(
   body.set('redirect_uri', redirectUri)
   if (cred.clientSecret) {
     body.set('client_secret', cred.clientSecret)
+  }
+  if (codeVerifier != null && codeVerifier.length > 0) {
+    body.set('code_verifier', codeVerifier)
   }
   const res = await fetch(u, {
     method: 'POST',

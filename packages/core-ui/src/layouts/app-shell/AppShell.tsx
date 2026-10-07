@@ -21,6 +21,8 @@ export interface AppShellProps {
   onSignOut?: () => void | Promise<void>
   /** Active-org context for the account menu (“Working as”; switcher when >1 membership). */
   orgSwitcher?: OrgSwitcherConfig
+  /** Account-menu entries shown with sign-out. Placeholder Account and Billing items stay hidden. */
+  extraMenuItems?: ReactNode
   /** Merged with defaults on the main content region (`min-h-0`, padding, outlet fill). */
   sidebarInsetClassName?: string
   /** Operator remaps sidebar tokens to night-500. Practice / portfolio stay Nightfall. */
@@ -35,6 +37,7 @@ export function AppShell({
   onThemeToggle,
   onSignOut,
   orgSwitcher,
+  extraMenuItems,
   sidebarInsetClassName,
   tone = 'default',
 }: AppShellProps) {
@@ -59,6 +62,7 @@ export function AppShell({
             user={config.user}
             onSignOut={onSignOut}
             orgSwitcher={orgSwitcher}
+            extraMenuItems={extraMenuItems}
           />
           <div className="flex min-h-0 min-w-0 flex-1">
             <AppSidebar config={config} tone={tone} />

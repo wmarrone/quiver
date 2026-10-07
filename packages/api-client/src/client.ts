@@ -12,6 +12,7 @@ import {
   type InternalPlatformSettingsApi,
 } from './internalPlatformSettings.js'
 import { createMeApi, type MeApi } from './me.js'
+import { createAssistantGrantApi, type AssistantGrantApi } from './assistantGrant.js'
 import { createUsersApi, type UsersApi } from './users.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
 import { createOperatingUnitsApi, type OperatingUnitsApi } from './operatingUnits.js'
@@ -163,6 +164,7 @@ export class ApiClient implements ApiRequester {
 
   readonly auth: AuthApi
   readonly me: MeApi
+  readonly assistantGrant: AssistantGrantApi
   readonly internalFeatureAccess: InternalFeatureAccessApi
   readonly internalPlatformSettings: InternalPlatformSettingsApi
   readonly orgs: OrgsApi
@@ -206,6 +208,7 @@ export class ApiClient implements ApiRequester {
       typeof config.defaultTimeoutMs === 'number' ? config.defaultTimeoutMs : DEFAULT_TIMEOUT_MS
     this.auth = createAuthApi(this)
     this.me = createMeApi(this)
+    this.assistantGrant = createAssistantGrantApi(this)
     this.internalFeatureAccess = createInternalFeatureAccessApi(this)
     this.internalPlatformSettings = createInternalPlatformSettingsApi(this)
     this.orgs = createOrgsApi(this)

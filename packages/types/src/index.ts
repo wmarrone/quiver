@@ -300,6 +300,12 @@ export {
   type PlatformSettingValueKind,
 } from './platformSettingsCatalog.js'
 export {
+  assistantGrantResponseSchema,
+  getPracticeInputSchema,
+  type AssistantGrantResponse,
+  type GetPracticeInput,
+} from './assistantGrant.js'
+export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,
   EHR_SYSTEM_BY_KEY,

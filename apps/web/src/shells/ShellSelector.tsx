@@ -9,10 +9,12 @@ import { useSessionQuery } from '@/hooks/useSession'
 import { useTheme } from '@/hooks/use-theme'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { resetAllQueries } from '@/lib/resetAppState'
+import { useAssistantGrantQuery } from '@/hooks/useAssistantGrant'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { AppShell, BrandWordmark, resolveNavTitle } from '@quiver/core-ui/layouts'
 import type { AppShellConfig, OrgSwitcherConfig } from '@quiver/core-ui/layouts'
 import { Button } from '@quiver/core-ui/components/ui/button'
+import { DropdownMenuItem } from '@quiver/core-ui/components/ui/dropdown-menu'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
@@ -25,7 +27,8 @@ import {
 } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { useMemo, useCallback, useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { SparklesIcon } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { buildOrgDetailNav, orgDetailNavHasVcpPlans } from './buildOrgDetailNav'
 import { buildShellNav } from './buildShellNav'
 import { pickShell } from './pickShell'
@@ -58,6 +61,19 @@ export function ShellSelector() {
   const qc = useQueryClient()
   const { theme, toggleTheme } = useTheme()
   const [actAsOpen, setActAsOpen] = useState(false)
+  const navigate = useNavigate()
+  const assistantGrant = useAssistantGrantQuery()
+  const assistantMenu =
+    assistantGrant.data?.enabled === true ? (
+      <DropdownMenuItem
+        onSelect={() => {
+          navigate('/settings/assistant')
+        }}
+      >
+        <SparklesIcon />
+        Assistant
+      </DropdownMenuItem>
+    ) : undefined
 
   const principal: SessionPrincipal | undefined = session?.principal
   const impersonation: SessionImpersonation | null = session?.impersonation ?? null
@@ -157,7 +173,11 @@ export function ShellSelector() {
     const fromList = myOrgs?.orgs?.find((o) => o.orgSlug === slug)
     const label = formatOrgNameWithEhrBinding(
       fromList != null
-        ? { name: fromList.orgName, ehrSystem: fromList.ehrSystem, ehrPracticeId: fromList.ehrPracticeId }
+        ? {
+            name: fromList.orgName,
+            ehrSystem: fromList.ehrSystem,
+            ehrPracticeId: fromList.ehrPracticeId,
+          }
         : null,
     )
     return label === MISSING_ORG_NAME ? undefined : label
@@ -232,6 +252,7 @@ export function ShellSelector() {
         theme={theme}
         onThemeToggle={toggleTheme}
         onSignOut={onSignOut}
+        extraMenuItems={assistantMenu}
         orgSwitcher={orgSwitcher}
         tone={shell === 'operator' ? 'operator' : 'default'}
       />

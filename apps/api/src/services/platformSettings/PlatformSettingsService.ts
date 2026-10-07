@@ -26,6 +26,7 @@ import {
   readSunoScheduledHarvestMaxConcurrentOverride,
   readSunoFileFeedMissingTypeGraceHoursOverride,
   readWorkQueueMaxConcurrentHeavyOverride,
+  readPlatformAssistantMcpOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -137,6 +138,8 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       const result = readBullseyeDefaultChartOverride()
       return result.kind === 'ok' ? copyChart(result.value) : undefined
     }
+    case 'platform.assistant_mcp':
+      return readPlatformAssistantMcpOverride()
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -176,6 +179,7 @@ function payloadToFlat(
     'noahEs.eventBacklogAlarmSeconds': payload.noahEs.eventBacklogAlarmSeconds,
     'noahEs.subscriptionCheckIntervalMinutes': payload.noahEs.subscriptionCheckIntervalMinutes,
     'bullseye.defaultChart': copyChart(payload.bullseye.defaultChart),
+    'platform.assistant_mcp': payload.platform.assistantMcp,
   }
 }
 
@@ -211,6 +215,9 @@ function flatToPayload(
     bullseye: {
       defaultChart: copyChart(chart),
     },
+    platform: {
+      assistantMcp: values['platform.assistant_mcp'] === true,
+    },
   }
 }
 
@@ -232,6 +239,20 @@ export class PlatformSettingsService {
 
   clearCache(): void {
     this.cache = null
+  }
+
+  /**
+   * Assistant flag. Env wins, then a direct row read. The 60s cache is not used,
+   * so a stored flip applies on the next call.
+   */
+  async getAssistantMcp(): Promise<boolean> {
+    const env = readPlatformAssistantMcpOverride()
+    if (env !== undefined) return env
+    const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+      where: { settingKey: 'platform.assistant_mcp' },
+    })
+    if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
+    return false
   }
 
   async getEffective(): Promise<PlatformSettingsMetaPayload> {
@@ -379,6 +400,10 @@ export class PlatformSettingsService {
       if (def.valueKind === 'json') {
         const parsed = def.schema.safeParse(row.valueJson)
         map.set(key, parsed.success ? copyChart(parsed.data) : INVALID_STORED)
+        continue
+      }
+      if (def.valueKind === 'boolean') {
+        map.set(key, typeof row.valueJson === 'boolean' ? row.valueJson : INVALID_STORED)
         continue
       }
       map.set(key, row.valueJson as ScalarValue)

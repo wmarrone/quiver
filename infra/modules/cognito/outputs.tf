@@ -24,6 +24,17 @@ output "app_client_secret" {
   sensitive   = true
 }
 
+output "assistant_app_client_id" {
+  description = "Assistant app client id. Set as COGNITO_ASSISTANT_APP_CLIENT_ID on the API task. Do not set PLATFORM_ASSISTANT_MCP here."
+  value       = aws_cognito_user_pool_client.assistant.id
+}
+
+output "assistant_app_client_secret" {
+  description = "Assistant app client secret. Sensitive — pipe to aws secretsmanager put-secret-value for quiver/<env>/cognito-assistant-app-client after apply. JSON { clientId, clientSecret }."
+  value       = aws_cognito_user_pool_client.assistant.client_secret
+  sensitive   = true
+}
+
 output "domain" {
   description = "Cognito-issued domain prefix (the <prefix> in <prefix>.auth.<region>.amazoncognito.com)."
   value       = aws_cognito_user_pool_domain.this.domain

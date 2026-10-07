@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { KMSClient } from '@aws-sdk/client-kms'
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { S3Client } from '@aws-sdk/client-s3'
@@ -14,6 +15,8 @@ import {
   getAppFieldsKmsKeyArn,
   getAppVersion,
   getCognitoAppClientId,
+  getCognitoAssistantAppClientId,
+  getAssistantOauthRedirectAllowlist,
   getCognitoUserPoolId,
   getEnvName,
   getAwsRegion,
@@ -75,6 +78,12 @@ import { runNoahEsEventPass } from './services/noahEs/noahEsEventDrain'
 import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
 import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
+import { loadCognitoAssistantAppClientCredentials } from './services/auth/loadCognitoAssistantAppClient'
+import { createAssistantRuntime, bindAssistantRequest } from './services/assistant/assistantRuntime'
+import { createAssistantAuthRouter } from './routes/assistantAuth'
+import { createAssistantOauthRouter } from './routes/assistantOauthToken'
+import { createAssistantDiscoveryRouter, createAssistantMcpRouter } from './routes/assistantMcp'
+import { createAssistantGrantRouter } from './routes/assistantGrant'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
 import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
 import { AppDataSource } from './db/data-source'
@@ -154,6 +163,8 @@ export async function createApp(
       getAwsRegion(),
       getCognitoUserPoolId(),
       getCognitoAppClientId(),
+      undefined,
+      getCognitoAssistantAppClientId(),
     )
   const authDomainSync = new AuthDomainSyncService(dataSource, prov, encryptedFields)
   try {
@@ -257,7 +268,15 @@ export async function createApp(
     },
   }) as RequestHandler
 
+  getAssistantOauthRedirectAllowlist()
   const platformSettings = new PlatformSettingsService(dataSource)
+  const assistantCredentials = await loadCognitoAssistantAppClientCredentials(secrets, envName)
+  const assistant = createAssistantRuntime({
+    dataSource,
+    encryptedFields,
+    platformSettings,
+    credentials: assistantCredentials,
+  })
   const noahStack = createProductionNoahEsStack({
     dataSource,
     secrets,
@@ -309,7 +328,7 @@ export async function createApp(
   app.use(express.json())
   app.use(createAuditContextMiddleware(dataSource))
   const apiPrincipalStack = [
-    createPrincipalMiddleware(dataSource),
+    createPrincipalMiddleware(dataSource, assistant.bearer),
     createImpersonationMiddleware(dataSource),
     createOrgContextMiddleware(dataSource),
   ]
@@ -322,6 +341,15 @@ export async function createApp(
     platformSettings,
   }
   app.use('/api', ...apiPrincipalStack)
+  app.use(
+    '/api/me',
+    createAssistantGrantRouter({
+      dataSource,
+      grants: assistant.grants,
+      platformSettings,
+      oauthClientId: assistant.credentials.clientId,
+    }),
+  )
   app.use('/api/me', createMeRouter(dataSource))
   app.use('/api/orgs', createOrgsRouter(authDomainRouteDeps))
   app.use('/api/auth-domains', createAuthDomainsApiRouter(authDomainRouteDeps))
@@ -369,6 +397,52 @@ export async function createApp(
     spaBaseUrl: getSpaBaseUrl(),
   }
   app.use(healthRouter)
+  app.use(
+    '/auth/assistant',
+    bindAssistantRequest,
+    createAssistantAuthRouter({
+      dataSource,
+      transactions: assistant.transactions,
+      grants: assistant.grants,
+      idVerifier: assistant.idVerifier,
+      accessVerifier: assistant.accessVerifier,
+      credentials: assistant.credentials,
+      limiter: assistant.limiter,
+      sessionSecret,
+      flagOn: () => platformSettings.getAssistantMcp(),
+    }),
+  )
+  app.use(
+    '/assistant/oauth',
+    bindAssistantRequest,
+    createAssistantOauthRouter({
+      dataSource,
+      transactions: assistant.transactions,
+      grants: assistant.grants,
+      credentials: assistant.credentials,
+      limiter: assistant.limiter,
+      flagOn: () => platformSettings.getAssistantMcp(),
+    }),
+  )
+  app.use(
+    '/.well-known',
+    createAssistantDiscoveryRouter({ flagOn: () => platformSettings.getAssistantMcp() }),
+  )
+  app.use(
+    '/mcp',
+    createAssistantMcpRouter({
+      handle: (req, res, next) => {
+        const dispatch = app as unknown as (
+          innerReq: IncomingMessage,
+          innerRes: ServerResponse,
+          innerNext: (err?: unknown) => void,
+        ) => void
+        dispatch(req, res, next)
+      },
+      bearer: assistant.bearer,
+      flagOn: () => platformSettings.getAssistantMcp(),
+    }),
+  )
   app.use('/auth', createAuthRouter(authDeps))
   app.use('/guest', guestSessionMw, createGuestRouter(dataSource))
 

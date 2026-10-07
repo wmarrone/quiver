@@ -72,6 +72,11 @@ const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }
     description:
       'Platform-wide default ring count and dB breakpoints. Simulator session edits and operator per-compute overrides are not saved here.',
   },
+  platform: {
+    title: 'Assistant',
+    description:
+      'Quiver Assistant connection. Off until an operator turns it on. Practice and location tax IDs are business data sent to the assistant host.',
+  },
 }
 
 function settingGroups(): Array<{
@@ -131,6 +136,9 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
         rings: data.bullseye.defaultChart.rings,
         breakpoints: [...data.bullseye.defaultChart.breakpoints],
       },
+    },
+    platform: {
+      assistantMcp: data.platform.assistantMcp === true,
     },
   }
 }
@@ -205,6 +213,7 @@ export default function AdminPlatformSettingsRoute() {
         ),
       },
       bullseye: { defaultChart: catalogDefaultChart() },
+      platform: { assistantMcp: false },
     },
   })
 
@@ -345,6 +354,17 @@ export default function AdminPlatformSettingsRoute() {
                                   disabled={saveMutation.isPending}
                                   onValidityChange={setChartValid}
                                   onChange={(next) => field.onChange(next)}
+                                />
+                              ) : catalog.valueKind === 'boolean' ? (
+                                <input
+                                  id={fieldName}
+                                  type="checkbox"
+                                  checked={field.value === true}
+                                  disabled={saveMutation.isPending}
+                                  onChange={(e) => field.onChange(e.target.checked)}
+                                  onBlur={field.onBlur}
+                                  name={field.name}
+                                  ref={field.ref}
                                 />
                               ) : (
                                 <FieldInput

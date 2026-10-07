@@ -261,6 +261,18 @@ What a customer's user actually sees:
 - Their domain's identity-provider name in Cognito — the SPA only ever has the rendered redirect URL.
 - Whether their email is or is not provisioned — login failures look the same regardless of cause.
 
+### 5.1 Assistant connection
+
+This is separate from the SPA login above. Turning `platform.assistant_mcp` on does not change sign-in, the session cookie, or logout. The setting defaults to off. While it is off, the account menu has no Assistant item and `/settings/assistant` has no Connect link.
+
+When it is on, **Assistant** in the account menu opens `/settings/assistant`. Connect starts at the API. Disconnect revokes only the assistant grant. The user stays signed in to Quiver.
+
+Practice and location tax IDs are business data. Connecting sends them to the assistant host. The connector addresses, the empty redirect allowlist, and how to add one exact URI are in [Assistant MCP — operations](assistant-mcp-operations.md).
+
+There is no grace window on the connector's refresh token. A refresh that is retried after a timeout revokes the grant. The user connects again.
+
+A person whose home organization is the platform organization cannot connect.
+
 ---
 
 ## 6. Just-in-time user provisioning
@@ -659,11 +671,12 @@ This section is for the engineer setting up a new environment (dev, staging, pro
 
 All three are read by the API at runtime, and all three are **system-wide** — one per environment, not one per customer:
 
-| Path                              | Contents                                                      |
-| --------------------------------- | ------------------------------------------------------------- |
-| `quiver/{env}/db-credentials`     | DB user / password JSON. Read at startup.                     |
-| `quiver/{env}/session-secret`     | Express session signing secret. Read at startup; cached.      |
-| `quiver/{env}/cognito-app-client` | `{ clientId, clientSecret }` JSON for the central app client. |
+| Path                                        | Contents                                                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `quiver/{env}/db-credentials`               | DB user / password JSON. Read at startup.                                                                                     |
+| `quiver/{env}/session-secret`               | Express session signing secret. Read at startup; cached.                                                                      |
+| `quiver/{env}/cognito-app-client`           | `{ clientId, clientSecret }` JSON for the central app client.                                                                 |
+| `quiver/{env}/cognito-assistant-app-client` | `{ clientId, clientSecret }` JSON for the assistant app client. Central CMK. Written after Terraform apply, not by Terraform. |
 
 Per-auth-domain OIDC client secrets used to live here, one Secrets Manager entry per domain. They are now encrypted columns on the auth-domain row, so there is nothing per-customer to find in Secrets Manager and nothing to clean up when a domain is deleted. See [Secrets and encryption](secrets-and-encryption.md).
 
@@ -676,6 +689,7 @@ Before the API can finish handling any login, the user pool must:
 - Allow the OAuth scopes: `openid email profile`.
 - Have a callback URL of `${API_PUBLIC_BASE_URL}/auth/callback`.
 - Have signed-out URL configured to the SPA's logged-out screen if you want a clean Cognito sign-out experience.
+- For the assistant, a second app client whose callback is `${API_PUBLIC_BASE_URL}/auth/assistant/callback`, whose scopes are `openid` and `quiver/api.read`, and whose secret lives at `quiver/{env}/cognito-assistant-app-client`. The SPA client does not gain that scope. Leave `PLATFORM_ASSISTANT_MCP` unset; the catalog default is off.
 
 The API does **not** create the user pool or its app client; those are infrastructure-as-code concerns and are described in [../AWS_ARCHITECTURE.md](../AWS_ARCHITECTURE.md). The API does manage **identity providers within** the pool — that is, the per-customer rows under "Sign-in experience → Federated identity provider sign-in".
 

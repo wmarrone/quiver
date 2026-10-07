@@ -37,5 +37,6 @@ export function testPrincipal(
     homeRoleKeys: partial.homeRoleKeys ?? roleKeys,
     actingAsUserId: partial.actingAsUserId ?? null,
     nonclinicalScope: partial.nonclinicalScope ?? { kind: 'unrestricted' },
+    authn: partial.authn ?? { method: 'session' },
   }
 }

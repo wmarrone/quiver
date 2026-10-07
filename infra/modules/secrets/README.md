@@ -1,6 +1,6 @@
 # modules/secrets
 
-The three static Secrets Manager entries the API reads on boot, KMS-encrypted with the central CMK. **Values are not managed here** — they're populated out-of-band by an operator with `aws secretsmanager put-secret-value` after `terraform apply`.
+The four static Secrets Manager entries the API reads, KMS-encrypted with the central CMK. **Values are not managed here** — they're populated out-of-band by an operator with `aws secretsmanager put-secret-value` after `terraform apply`.
 
 ## What it builds
 
@@ -9,6 +9,7 @@ For env `<env>`:
 - `quiver/<env>/db-credentials` — Aurora master credentials, JSON `{ username, password, host, port, dbname }`
 - `quiver/<env>/session-secret` — Express session secret string
 - `quiver/<env>/cognito-app-client` — Cognito app-client info, JSON `{ client_id, client_secret }`
+- `quiver/<env>/cognito-assistant-app-client` — assistant app client, JSON `{ clientId, clientSecret }`
 
 Plus an output (`auth_domain_secret_arn_pattern`) for the wildcard `quiver/<env>/auth-domain/*` — those per-IdP secrets are created at runtime by the API when an org configures an IdP, not by Terraform.
 
@@ -24,7 +25,7 @@ The names and JSON shapes match `apps/api/src/services/secrets/SecretsLoader.ts`
 
 ## Outputs
 
-`name_prefix`, the three secret `*_arn`/`*_name` pairs, `auth_domain_secret_arn_pattern`, and `all_secret_arns_for_iam` (a ready-to-use list with the AWS-required `-*` suffix for IAM `Resource` lists).
+`name_prefix`, the secret `*_arn`/`*_name` pairs, `auth_domain_secret_arn_pattern`, and `all_secret_arns_for_iam` (exact static ARNs plus the auth-domain wildcard).
 
 ## Why no values?
 

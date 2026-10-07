@@ -33,6 +33,10 @@ export class SecretsLoader {
     return `quiver/${env}/cognito-app-client`
   }
 
+  static secretNameCognitoAssistantAppClient(env: string): string {
+    return `quiver/${env}/cognito-assistant-app-client`
+  }
+
   static secretNameHimsaNoahEsClient(env: string): string {
     return `quiver/${env}/himsa-noah-es-client`
   }

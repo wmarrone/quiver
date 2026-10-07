@@ -68,6 +68,10 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
         next()
         return
       }
+      if (p.authn?.method === 'assistant_bearer') {
+        next()
+        return
+      }
       const aid = sessionActingAs(req)
       if (aid == null) {
         p.actingAsUserId = null

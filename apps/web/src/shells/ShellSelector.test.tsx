@@ -177,6 +177,10 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
         getMeta: archimedesMocks.getMeta,
         simulate: archimedesMocks.simulate,
       },
+      assistantGrant: {
+        get: vi.fn().mockResolvedValue({ enabled: false }),
+        disconnect: vi.fn(),
+      },
       auth: {
         logout: vi.fn(),
         currentSession: vi.fn().mockResolvedValue({

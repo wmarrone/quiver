@@ -1,0 +1,53 @@
+# Assistant MCP — operations
+
+The assistant connection is off until an operator turns on the platform setting `platform.assistant_mcp`. The catalog default is off. An environment value overrides the database only when `PLATFORM_ASSISTANT_MCP` is exactly `true` or exactly `false`. Deployed tasks leave that variable unset. Turning the setting on does not sign anyone in and does not change the SPA login at `/auth/initiate`.
+
+## What a signed-in user sees
+
+When the setting is on, the account menu shows **Assistant**. The page is `/settings/assistant`.
+
+- **Turned off.** The page says assistant connections are turned off. There is no Connect link.
+- **Not connected.** Connect opens the API at `/auth/assistant/connect`. The user signs in at Cognito if needed, then approves on the consent page.
+- **Connected.** The page shows the connection time and a Disconnect button. Disconnect revokes the assistant grant. It does not log the user out of Quiver and it does not clear the rest of the app.
+- **Disconnected.** The page says Disconnected and offers Connect again.
+
+Practice and location tax IDs are business data. Connecting sends them to the assistant host. These reads are not patient records.
+
+A user whose home organization is the platform organization cannot connect. The consent step refuses with `operator_not_allowed`, and a later API call with an assistant token refuses the same way if that user's home organization becomes the platform organization after they connected.
+
+## MCP addresses
+
+| Environment | MCP                           |
+| ----------- | ----------------------------- |
+| Test        | `https://api.arwaud.com/mcp`  |
+| Production  | `https://api.arrowaud.io/mcp` |
+
+The only tool is `get_practice`. It returns the practice profile, locations, and operating units the signed-in user can already read.
+
+## Connector redirect allowlist
+
+`ASSISTANT_OAUTH_REDIRECT_URIS` ships empty. With an empty list, no connector can finish authorize, and any `Origin` header on `POST /mcp` is rejected. A missing `Origin` is allowed.
+
+To allow one connector, set the variable to a single exact entry:
+
+`https://host/path|Display Name`
+
+Rules:
+
+- `https` only. No wildcard, no userinfo, no query, and no fragment.
+- The display name cannot contain a comma or a pipe.
+- Several entries are comma-separated.
+- The value is matched with exact string equality against the `redirect_uri` the connector sends.
+- Settings → Connect does not need an allowlist entry. That path returns to the SPA settings page.
+
+Add the URI in the task environment and redeploy. Do not put a secret in this variable.
+
+## Refresh retry
+
+There is no grace window on the connector refresh. If a refresh request times out and the connector retries with the same refresh token, Quiver treats the retry as reuse and revokes the grant. The first request may already have rotated the token. The user connects again from Settings or from the connector.
+
+## What an operator applies
+
+Terraform creates the assistant Cognito app client, the `quiver` resource server (`api.read`), and an empty secret named `quiver/<env>/cognito-assistant-app-client` under the central CMK. After apply, write the client id and secret into that secret as JSON `{ "clientId", "clientSecret" }`. The API task also needs `COGNITO_ASSISTANT_APP_CLIENT_ID`. Leave `PLATFORM_ASSISTANT_MCP` unset until you choose to turn the setting on in Platform settings.
+
+The SPA app client is unchanged. Its scopes stay `openid`, `email`, and `profile`.

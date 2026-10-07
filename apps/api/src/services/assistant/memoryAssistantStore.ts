@@ -1,0 +1,170 @@
+import type {
+  AssistantGrantRow,
+  AssistantStoreScope,
+  AssistantTxRow,
+  AssistantUnitOfWork,
+  CodeConsumeResult,
+  GrantStore,
+  TxStore,
+} from './assistantStore'
+
+function cloneGrant(row: AssistantGrantRow): AssistantGrantRow {
+  return { ...row }
+}
+
+function cloneTx(row: AssistantTxRow): AssistantTxRow {
+  return { ...row }
+}
+
+export class MemoryGrantStore implements GrantStore {
+  private nextId = 1
+  readonly rows = new Map<number, AssistantGrantRow>()
+
+  async findByUserClient(userId: number, oauthClientId: string): Promise<AssistantGrantRow | null> {
+    for (const row of this.rows.values()) {
+      if (row.userId === userId && row.oauthClientId === oauthClientId) return cloneGrant(row)
+    }
+    return null
+  }
+
+  async findByConnectorHash(hash: string): Promise<AssistantGrantRow | null> {
+    for (const row of this.rows.values()) {
+      if (row.connectorRefreshHash === hash) return cloneGrant(row)
+    }
+    return null
+  }
+
+  async findByPreviousHash(hash: string): Promise<AssistantGrantRow | null> {
+    for (const row of this.rows.values()) {
+      if (row.previousConnectorRefreshHash === hash) return cloneGrant(row)
+    }
+    return null
+  }
+
+  async findById(id: number): Promise<AssistantGrantRow | null> {
+    const row = this.rows.get(id)
+    return row == null ? null : cloneGrant(row)
+  }
+
+  async insert(row: Omit<AssistantGrantRow, 'id'>): Promise<AssistantGrantRow> {
+    const stored: AssistantGrantRow = { ...row, id: this.nextId++ }
+    this.rows.set(stored.id, stored)
+    return cloneGrant(stored)
+  }
+
+  async replace(row: AssistantGrantRow): Promise<void> {
+    if (!this.rows.has(row.id)) throw new Error('grant missing')
+    this.rows.set(row.id, { ...row })
+  }
+
+  async compareAndSwapRefresh(args: {
+    id: number
+    expectedHash: string
+    newHash: string
+    idleExpiresAt: Date
+  }): Promise<boolean> {
+    const row = this.rows.get(args.id)
+    if (row == null || row.status !== 'active' || row.connectorRefreshHash !== args.expectedHash) {
+      return false
+    }
+    row.previousConnectorRefreshHash = args.expectedHash
+    row.connectorRefreshHash = args.newHash
+    row.refreshGeneration += 1
+    row.connectorRefreshIdleExpiresAt = args.idleExpiresAt
+    return true
+  }
+
+  async revokeActive(id: number, revokedAt: Date): Promise<AssistantGrantRow | null> {
+    const row = this.rows.get(id)
+    if (row == null || row.status !== 'active') return null
+    row.status = 'revoked'
+    row.revokedAt = revokedAt
+    row.previousConnectorRefreshHash = null
+    return cloneGrant(row)
+  }
+
+  async setCiphertext(id: number, ciphertext: string | null): Promise<void> {
+    const row = this.rows.get(id)
+    if (row == null) return
+    row.cognitoRefreshCiphertext = ciphertext
+  }
+}
+
+export class MemoryTxStore implements TxStore {
+  private nextId = 1
+  readonly rows = new Map<number, AssistantTxRow>()
+
+  async insert(row: Omit<AssistantTxRow, 'id'>): Promise<AssistantTxRow> {
+    const stored: AssistantTxRow = { ...row, id: this.nextId++ }
+    this.rows.set(stored.id, stored)
+    return cloneTx(stored)
+  }
+
+  async findBySlug(slug: string): Promise<AssistantTxRow | null> {
+    for (const row of this.rows.values()) {
+      if (row.slug === slug) return cloneTx(row)
+    }
+    return null
+  }
+
+  async findByStateHash(hash: string): Promise<AssistantTxRow | null> {
+    for (const row of this.rows.values()) {
+      if (row.cognitoStateHash === hash) return cloneTx(row)
+    }
+    return null
+  }
+
+  async findByCodeHash(hash: string): Promise<AssistantTxRow | null> {
+    for (const row of this.rows.values()) {
+      if (row.authorizationCodeHash === hash) return cloneTx(row)
+    }
+    return null
+  }
+
+  async update(row: AssistantTxRow): Promise<void> {
+    if (!this.rows.has(row.id)) throw new Error('transaction missing')
+    this.rows.set(row.id, { ...row })
+  }
+
+  async deleteById(id: number): Promise<void> {
+    this.rows.delete(id)
+  }
+
+  async listExpiredWithoutCode(now: Date, limit: number): Promise<AssistantTxRow[]> {
+    const out: AssistantTxRow[] = []
+    for (const row of this.rows.values()) {
+      if (row.expiresAt < now && row.authorizationCodeHash == null) {
+        out.push(cloneTx(row))
+        if (out.length >= limit) break
+      }
+    }
+    return out
+  }
+
+  async consumeCode(hash: string, now: Date): Promise<CodeConsumeResult> {
+    for (const row of this.rows.values()) {
+      if (row.authorizationCodeHash !== hash) continue
+      if (row.consumedAt != null) return 'replay'
+      if (row.codeExpiresAt == null || row.codeExpiresAt <= now || row.expiresAt <= now) {
+        return 'expired'
+      }
+      row.consumedAt = now
+      return 'consumed'
+    }
+    return 'missing'
+  }
+}
+
+export class MemoryAssistantUnitOfWork implements AssistantUnitOfWork {
+  readonly grants: MemoryGrantStore
+  readonly txs: MemoryTxStore
+
+  constructor(grants?: MemoryGrantStore, txs?: MemoryTxStore) {
+    this.grants = grants ?? new MemoryGrantStore()
+    this.txs = txs ?? new MemoryTxStore()
+  }
+
+  async run<T>(fn: (scope: AssistantStoreScope) => Promise<T>): Promise<T> {
+    return fn({ grants: this.grants, txs: this.txs })
+  }
+}

@@ -1,15 +1,14 @@
 import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
 import { User } from '../entities/User'
-import { roleKeysForUser } from '@quiver/types'
 import type { Principal } from '../types/principal'
 import {
-  resolveHomeOrgForUser,
   sessionActiveOrgId,
   setSessionActiveOrgId,
 } from '../services/users/UserOrgMembershipService'
-import { attachNonclinicalScope } from '../services/authz/resolveNonclinicalScope'
+import { buildPrincipalForUser } from '../services/assistant/buildPrincipalForUser'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
+import type { AssistantBearerAuthenticator } from './assistantBearer'
 
 /**
  * After Passport session: reload `User` + active home org from the DB; attach `req.principal`
@@ -17,8 +16,26 @@ import { PROBLEM_TYPES, sendProblem } from './problemJson'
  * Responds 401 for missing session, deactivated user, or deactivated org.
  * Impersonation is applied by `createImpersonationMiddleware` (runs after this).
  */
-export function createPrincipalMiddleware(dataSource: DataSource): RequestHandler {
+export function createPrincipalMiddleware(
+  dataSource: DataSource,
+  bearer?: AssistantBearerAuthenticator,
+): RequestHandler {
   return async (req, res, next) => {
+    const authorization = req.headers?.authorization
+    if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+      if (bearer == null) {
+        sendProblem(
+          res,
+          401,
+          PROBLEM_TYPES.authRequired,
+          'Authentication required',
+          'A valid session is required to access this resource.',
+        )
+        return
+      }
+      await bearer.authenticate(req, res, next, { surface: 'read' })
+      return
+    }
     if (typeof req.isAuthenticated !== 'function' || !req.isAuthenticated() || !req.user) {
       sendProblem(
         res,
@@ -45,8 +62,10 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
       )
       return
     }
-    const home = await resolveHomeOrgForUser(dataSource, u, sessionActiveOrgId(req))
-    if (home == null) {
+    const sessionHome = await buildPrincipalForUser(dataSource, u, {
+      activeOrgId: sessionActiveOrgId(req),
+    })
+    if (sessionHome == null) {
       sendProblem(
         res,
         401,
@@ -61,7 +80,11 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
     const actingAs = (req.session as { actingAsUserId?: number } | null | undefined)?.actingAsUserId
     const isImpersonating = typeof actingAs === 'number' && Number.isFinite(actingAs)
     const requestedActiveOrgId = sessionActiveOrgId(req)
-    if (!isImpersonating && requestedActiveOrgId != null && requestedActiveOrgId !== home.orgId) {
+    if (
+      !isImpersonating &&
+      requestedActiveOrgId != null &&
+      requestedActiveOrgId !== sessionHome.orgId
+    ) {
       setSessionActiveOrgId(req, null)
       if (typeof req.session.save === 'function') {
         try {
@@ -78,31 +101,7 @@ export function createPrincipalMiddleware(dataSource: DataSource): RequestHandle
         }
       }
     }
-    const roleKeys = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
-    const p: Principal = {
-      userId: u.id,
-      orgId: home.orgId,
-      orgSlug: home.orgSlug,
-      isAdmin: home.isAdmin,
-      isProvider: home.isProvider,
-      roleKeys,
-      orgType: home.orgType,
-      effectiveOrgId: home.orgId,
-      effectiveOrgSlug: home.orgSlug,
-      effectiveOrgType: home.orgType,
-      isCrossOrg: false,
-      canAccessPhi: true,
-      homeUserId: u.id,
-      homeOrgId: home.orgId,
-      homeOrgSlug: home.orgSlug,
-      homeOrgType: home.orgType,
-      homeIsAdmin: home.isAdmin,
-      homeIsProvider: home.isProvider,
-      homeRoleKeys: roleKeys,
-      actingAsUserId: null,
-      nonclinicalScope: { kind: 'unrestricted' },
-    }
-    await attachNonclinicalScope(dataSource, p)
+    const p: Principal = sessionHome
     ;(req as Express.Request & { principal: Principal }).principal = p
     next()
   }

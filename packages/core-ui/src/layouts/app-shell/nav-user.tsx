@@ -27,16 +27,19 @@ import {
   SparklesIcon,
 } from 'lucide-react'
 import { cn } from '@quiver/core-ui/lib/utils'
+import type { ReactNode } from 'react'
 import type { OrgSwitcherConfig, UserItem } from './types'
 
 function UserDropdownContent({
   user,
   onSignOut,
   orgSwitcher,
+  extraMenuItems,
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
   orgSwitcher?: OrgSwitcherConfig
+  extraMenuItems?: ReactNode
 }) {
   const minimal = onSignOut != null
   const showOrgSwitcher = orgSwitcher != null && orgSwitcher.options.length > 1
@@ -141,6 +144,12 @@ function UserDropdownContent({
       ) : (
         <DropdownMenuSeparator />
       )}
+      {extraMenuItems != null ? (
+        <>
+          {extraMenuItems}
+          <DropdownMenuSeparator />
+        </>
+      ) : null}
       <DropdownMenuItem
         onSelect={() => {
           if (onSignOut) void onSignOut()
@@ -157,10 +166,12 @@ export function NavUser({
   user,
   onSignOut,
   orgSwitcher,
+  extraMenuItems,
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
   orgSwitcher?: OrgSwitcherConfig
+  extraMenuItems?: ReactNode
 }) {
   const { isMobile } = useSidebar()
 
@@ -192,7 +203,12 @@ export function NavUser({
             align="end"
             sideOffset={4}
           >
-            <UserDropdownContent user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} />
+            <UserDropdownContent
+              user={user}
+              onSignOut={onSignOut}
+              orgSwitcher={orgSwitcher}
+              extraMenuItems={extraMenuItems}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
@@ -204,11 +220,13 @@ export function HeaderUser({
   user,
   onSignOut,
   orgSwitcher,
+  extraMenuItems,
   tone = 'default',
 }: {
   user: UserItem
   onSignOut?: () => void | Promise<void>
   orgSwitcher?: OrgSwitcherConfig
+  extraMenuItems?: ReactNode
   tone?: 'default' | 'header'
 }) {
   const onDarkHeader = tone === 'header'
@@ -262,7 +280,12 @@ export function HeaderUser({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-56 rounded-lg" side="bottom" align="end" sideOffset={4}>
-        <UserDropdownContent user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} />
+        <UserDropdownContent
+          user={user}
+          onSignOut={onSignOut}
+          orgSwitcher={orgSwitcher}
+          extraMenuItems={extraMenuItems}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   )

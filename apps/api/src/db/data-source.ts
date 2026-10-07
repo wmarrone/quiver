@@ -52,6 +52,8 @@ import {
   Document,
   ExternalCredential,
   ExternalCredentialRotation,
+  AssistantOauthGrant,
+  AssistantOauthTransaction,
   Equipment,
   EquipmentLocation,
   OpsLicense,
@@ -191,6 +193,7 @@ import { NoahEsClearIssuedRequestState1745645100111 } from '../migrations/174564
 import { NoahEsWebhooks1745645100112 } from '../migrations/1745645100112-NoahEsWebhooks'
 import { NoahEsActionLocator1745645100113 } from '../migrations/1745645100113-NoahEsActionLocator'
 import { NoahEsEventCreatedIndex1745645100114 } from '../migrations/1745645100114-NoahEsEventCreatedIndex'
+import { AssistantOauthGrant1745645100115 } from '../migrations/1745645100115-AssistantOauthGrant'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -287,6 +290,8 @@ export const AppDataSource = new DataSource({
     VendorContract,
     VendorContractLocation,
     VendorContractPractice,
+    AssistantOauthGrant,
+    AssistantOauthTransaction,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -467,6 +472,7 @@ export const AppDataSource = new DataSource({
     NoahEsWebhooks1745645100112,
     NoahEsActionLocator1745645100113,
     NoahEsEventCreatedIndex1745645100114,
+    AssistantOauthGrant1745645100115,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
