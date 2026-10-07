@@ -63,7 +63,10 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Build workspace packages the integration suite imports
-        run: pnpm --filter @quiver/api-client... build
+        # Coverage mode resolves workspace packages from dist. The old turbo
+        # test:integration task built every dependency of @quiver/api first
+        # (`^build`). api-client alone misses @quiver/email-branding.
+        run: pnpm exec turbo run build --filter=@quiver/api^...
       - name: Combined unit and MySQL coverage for the assistant modules
         working-directory: apps/api
         env:
