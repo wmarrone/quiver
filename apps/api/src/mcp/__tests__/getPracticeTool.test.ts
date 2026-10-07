@@ -184,6 +184,15 @@ describe('executeGetPractice', () => {
       }),
     })
     expect(unauthorized).toEqual({ status: 401 })
+    const scopeDenied = await executeGetPractice({
+      ...base,
+      input: {},
+      handle: respond({
+        '/api/org-profile': { status: 400, body: { type: '/problems/bad-request' } },
+        '/api/ops-scope/practices': { status: 401, body: {} },
+      }),
+    })
+    expect(scopeDenied).toEqual({ status: 401 })
     const profileDenied = await executeGetPractice({
       ...base,
       input: {},

@@ -59,8 +59,15 @@ export interface GrantStore {
    * against the next grant.
    */
   revokeActive(id: number, revokedAt: Date): Promise<AssistantGrantRow | null>
-  /** Null ciphertext after a Cognito revoke, including on an already-revoked row. */
-  setCiphertext(id: number, ciphertext: string | null): Promise<void>
+  /**
+   * Null the ciphertext only while this exact revoked generation still holds it.
+   * A reconnect reuses the row id and must keep the new refresh.
+   */
+  clearRevokedCiphertext(args: {
+    id: number
+    expectedCiphertext: string
+    generation: number
+  }): Promise<boolean>
   /** Cognito refresh rotation. Writes only while the grant is still active. */
   setActiveCiphertext(id: number, ciphertext: string): Promise<boolean>
   /**

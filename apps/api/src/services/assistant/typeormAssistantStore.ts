@@ -143,8 +143,26 @@ class TypeOrmGrantStore implements GrantStore {
     return this.findById(id)
   }
 
-  async setCiphertext(id: number, ciphertext: string | null): Promise<void> {
-    await this.repo().update({ id }, { cognitoRefreshCiphertext: ciphertext })
+  async clearRevokedCiphertext(args: {
+    id: number
+    expectedCiphertext: string
+    generation: number
+  }): Promise<boolean> {
+    const result = await this.repo()
+      .createQueryBuilder()
+      .update(AssistantOauthGrant)
+      .set({ cognitoRefreshCiphertext: null })
+      .where(
+        'id = :id AND status = :status AND generation = :generation AND cognito_refresh_ciphertext = :ciphertext',
+        {
+          id: args.id,
+          status: 'revoked',
+          generation: args.generation,
+          ciphertext: args.expectedCiphertext,
+        },
+      )
+      .execute()
+    return (result.affected ?? 0) > 0
   }
 
   async setActiveCiphertext(id: number, ciphertext: string): Promise<boolean> {

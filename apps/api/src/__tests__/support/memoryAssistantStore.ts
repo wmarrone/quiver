@@ -84,10 +84,22 @@ export class MemoryGrantStore implements GrantStore {
     return cloneGrant(row)
   }
 
-  async setCiphertext(id: number, ciphertext: string | null): Promise<void> {
-    const row = this.rows.get(id)
-    if (row == null) return
-    row.cognitoRefreshCiphertext = ciphertext
+  async clearRevokedCiphertext(args: {
+    id: number
+    expectedCiphertext: string
+    generation: number
+  }): Promise<boolean> {
+    const row = this.rows.get(args.id)
+    if (
+      row == null ||
+      row.status !== 'revoked' ||
+      row.generation !== args.generation ||
+      row.cognitoRefreshCiphertext !== args.expectedCiphertext
+    ) {
+      return false
+    }
+    row.cognitoRefreshCiphertext = null
+    return true
   }
 
   async setActiveCiphertext(id: number, ciphertext: string): Promise<boolean> {

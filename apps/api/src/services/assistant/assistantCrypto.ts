@@ -19,43 +19,6 @@ export function pkceS256Challenge(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url')
 }
 
-export type GrantSecretEnvelope = {
-  cognitoRefresh: string
-  /** Present only until the authorization code is consumed. */
-  connectorRefresh: string | null
-}
-
-export function encodeGrantSecret(secret: GrantSecretEnvelope): string {
-  return JSON.stringify({
-    v: 1,
-    cognitoRefresh: secret.cognitoRefresh,
-    connectorRefresh: secret.connectorRefresh,
-  })
-}
-
-export function decodeGrantSecret(plaintext: string): GrantSecretEnvelope {
-  if (plaintext.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(plaintext) as {
-        cognitoRefresh?: unknown
-        connectorRefresh?: unknown
-      }
-      if (typeof parsed.cognitoRefresh === 'string' && parsed.cognitoRefresh.length > 0) {
-        return {
-          cognitoRefresh: parsed.cognitoRefresh,
-          connectorRefresh:
-            typeof parsed.connectorRefresh === 'string' && parsed.connectorRefresh.length > 0
-              ? parsed.connectorRefresh
-              : null,
-        }
-      }
-    } catch {
-      // Fall through to a raw refresh string.
-    }
-  }
-  return { cognitoRefresh: plaintext, connectorRefresh: null }
-}
-
 export function htmlEscape(value: string): string {
   return value
     .replaceAll('&', '&amp;')

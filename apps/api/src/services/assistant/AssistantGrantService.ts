@@ -3,7 +3,6 @@ import type { FieldPurpose } from '../crypto/EncryptedFieldService'
 import {
   ASSISTANT_OPAQUE_ABSOLUTE_MS,
   ASSISTANT_OPAQUE_IDLE_MS,
-  decodeGrantSecret,
   randomToken,
   sha256Hex,
 } from './assistantCrypto'
@@ -103,13 +102,16 @@ export class AssistantGrantService {
       subject(row.slug),
       row.cognitoRefreshCiphertext,
     )
-    return decodeGrantSecret(plain).cognitoRefresh
+    return plain
   }
 
   /**
    * Revoke the Cognito refresh on the current grant before a replacement is written.
    * Throws {@link PreviousGrantRevokeError} when Cognito refuses, and does not
-   * change the row.
+   * change the row. The call stays outside the install transaction so a database
+   * transaction is not held open across Cognito. If install then fails, the old
+   * row stays active with a refresh Cognito has already revoked; the next reconnect
+   * retries. This method does not clear ciphertext, so it cannot wipe a newer grant.
    */
   async revokePreviousCognito(userId: number, oauthClientId: string): Promise<void> {
     const refresh = await this.peekCognitoRefresh(userId, oauthClientId)
@@ -309,7 +311,7 @@ export class AssistantGrantService {
       subject(row.slug),
       row.cognitoRefreshCiphertext,
     )
-    return decodeGrantSecret(plain).cognitoRefresh
+    return plain
   }
 
   /** Replace ciphertext when Cognito rotates the refresh token. Active grants only. */
@@ -322,12 +324,17 @@ export class AssistantGrantService {
   }
 
   private async retryCognito(row: AssistantGrantRow): Promise<'ok' | 'failed' | 'none'> {
-    if (row.cognitoRefreshCiphertext == null) return 'none'
+    const expectedCiphertext = row.cognitoRefreshCiphertext
+    if (expectedCiphertext == null) return 'none'
     try {
       const refresh = await this.readCognitoRefresh(row)
       if (refresh == null || refresh.length === 0) return 'none'
       await this.revokeCognito(refresh)
-      await this.uow.grants.setCiphertext(row.id, null)
+      await this.uow.grants.clearRevokedCiphertext({
+        id: row.id,
+        expectedCiphertext,
+        generation: row.generation,
+      })
       return 'ok'
     } catch {
       console.info(

@@ -31,7 +31,7 @@ jobs:
   integration:
     name: API integration tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       mysql:
         image: mysql:8.4
@@ -62,7 +62,21 @@ jobs:
           node-version: '24'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:integration
+      - name: Build workspace packages the integration suite imports
+        run: pnpm --filter @quiver/api-client... build
+      - name: Combined unit and MySQL coverage for the assistant modules
+        working-directory: apps/api
+        env:
+          ASSISTANT_COVERAGE: '1'
+          ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/assistant
+        run: pnpm exec vitest run --config vitest.integration.config.ts
+      - name: Enforce the 90% branch floor
+        run: pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts apps/api/coverage/assistant/coverage-final.json apps/api/coverage/assistant-coverage.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: assistant-coverage
+          path: apps/api/coverage/assistant-coverage.md
 
   migration-lint:
     name: migration contract lint

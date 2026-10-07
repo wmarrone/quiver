@@ -11,6 +11,7 @@ import { clientIpFromRequest } from '../util/request'
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18'] as const
 export const MCP_LATEST_PROTOCOL = '2025-06-18'
+export const MCP_MAX_BATCH = 10
 
 const rpcId = z.union([z.string(), z.number(), z.null()])
 
@@ -112,6 +113,11 @@ function isNotification(message: RpcRequest): boolean {
   return message.id === undefined
 }
 
+type RpcOutcome =
+  | { kind: 'notification' }
+  | { kind: 'unauthorized' }
+  | { kind: 'reply'; body: Record<string, unknown> }
+
 export function createAssistantDiscoveryRouter(deps: Pick<AssistantMcpDeps, 'flagOn'>): Router {
   const r = Router()
   const send = async (res: Response, body: unknown, enabled: () => Promise<boolean>) => {
@@ -166,8 +172,9 @@ async function handleRpc(
   deps: AssistantMcpDeps,
   req: Request,
   message: RpcRequest,
-): Promise<Record<string, unknown> | null> {
-  if (isNotification(message)) return null
+  inBatch: boolean,
+): Promise<RpcOutcome> {
+  if (isNotification(message)) return { kind: 'notification' }
   const id = requestId(message)
   if (message.method === 'initialize') {
     const params = message.params
@@ -176,36 +183,49 @@ async function handleRpc(
         ? (params as { protocolVersion?: unknown }).protocolVersion
         : undefined
     return {
-      jsonrpc: '2.0',
-      id,
-      result: {
-        protocolVersion: negotiateProtocol(requested),
-        capabilities: { tools: {} },
-        serverInfo: { name: 'quiver-assistant', version: '1' },
+      kind: 'reply',
+      body: {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: negotiateProtocol(requested),
+          capabilities: { tools: {} },
+          serverInfo: { name: 'quiver-assistant', version: '1' },
+        },
       },
     }
   }
   if (message.method === 'tools/list') {
     return {
-      jsonrpc: '2.0',
-      id,
-      result: {
-        tools: [
-          {
-            name: 'get_practice',
-            description: GET_PRACTICE_DESCRIPTION,
-            inputSchema: z.toJSONSchema(getPracticeInputSchema),
-          },
-        ],
+      kind: 'reply',
+      body: {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          tools: [
+            {
+              name: 'get_practice',
+              description: GET_PRACTICE_DESCRIPTION,
+              inputSchema: z.toJSONSchema(getPracticeInputSchema),
+            },
+          ],
+        },
       },
     }
   }
   if (message.method !== 'tools/call') {
-    return rpcError(id, -32601, 'Method not found')
+    return { kind: 'reply', body: rpcError(id, -32601, 'Method not found') }
+  }
+  if (inBatch) {
+    const userId = req.principal?.homeUserId
+    const allowed = userId != null && (await deps.bearer.consumeUserMcp(userId))
+    if (!allowed) {
+      return { kind: 'reply', body: rpcError(id, -32603, 'Rate limit exceeded') }
+    }
   }
   const params = message.params as { name?: string; arguments?: unknown } | undefined
   if (params?.name !== 'get_practice') {
-    return rpcError(id, -32602, 'Unknown tool')
+    return { kind: 'reply', body: rpcError(id, -32602, 'Unknown tool') }
   }
   const authorization =
     typeof req.headers.authorization === 'string' ? req.headers.authorization : ''
@@ -223,13 +243,16 @@ async function handleRpc(
       input: params.arguments ?? {},
     })
   } catch {
-    return toolResult(id, { error: 'The practice read did not finish.' }, true)
+    return {
+      kind: 'reply',
+      body: toolResult(id, { error: 'The practice read did not finish.' }, true),
+    }
   }
   if (outcome.status === 401) {
-    return { __http401: true }
+    return { kind: 'unauthorized' }
   }
   if (outcome.status === 400 || outcome.status === 404) {
-    return toolResult(id, { error: outcome.detail }, true)
+    return { kind: 'reply', body: toolResult(id, { error: outcome.detail }, true) }
   }
   const grantId =
     req.principal?.authn?.method === 'assistant_bearer' ? req.principal.authn.grantId : 0
@@ -251,7 +274,7 @@ async function handleRpc(
     },
     req.principal,
   )
-  return toolResult(id, outcome.body, false)
+  return { kind: 'reply', body: toolResult(id, outcome.body, false) }
 }
 
 export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
@@ -270,14 +293,17 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
       return
     }
     if (!originAllowed(req)) {
-      wwwAuthenticate(res)
-      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Origin rejected')
+      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Origin rejected')
       return
     }
     const ok = await authenticateOrStop(deps, req, res)
     if (!ok) return
     const body: unknown = req.body
     if (Array.isArray(body)) {
+      if (body.length === 0 || body.length > MCP_MAX_BATCH) {
+        res.status(200).json(rpcError(null, -32600, 'Invalid Request'))
+        return
+      }
       const responses: Record<string, unknown>[] = []
       for (const entry of body) {
         const parsed = rpcRequestSchema.safeParse(entry)
@@ -289,13 +315,14 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
           responses.push(rpcError(id, -32600, 'Invalid Request'))
           continue
         }
-        const result = await handleRpc(deps, req, parsed.data)
-        if (result != null) responses.push(result)
-      }
-      if (responses.some((row) => row['__http401'] === true)) {
-        wwwAuthenticate(res)
-        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
-        return
+        const result = await handleRpc(deps, req, parsed.data, true)
+        if (result.kind === 'notification') continue
+        if (result.kind === 'unauthorized') {
+          wwwAuthenticate(res)
+          sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+          return
+        }
+        responses.push(result.body)
       }
       if (responses.length === 0) {
         res.status(202).end()
@@ -317,13 +344,17 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
       res.status(202).end()
       return
     }
-    const result = await handleRpc(deps, req, parsed.data)
-    if (result != null && result['__http401'] === true) {
+    const result = await handleRpc(deps, req, parsed.data, false)
+    if (result.kind === 'notification') {
+      res.status(202).end()
+      return
+    }
+    if (result.kind === 'unauthorized') {
       wwwAuthenticate(res)
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
     }
-    res.status(200).json(result)
+    res.status(200).json(result.body)
   })
   return r
 }

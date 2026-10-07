@@ -26,7 +26,7 @@ The only tool is `get_practice`. It returns the practice profile, locations, and
 
 ## Connector redirect allowlist
 
-`ASSISTANT_OAUTH_REDIRECT_URIS` ships empty. With an empty list, no connector can finish authorize, and any `Origin` header on `POST /mcp` is rejected. A missing `Origin` is allowed.
+`ASSISTANT_OAUTH_REDIRECT_URIS` ships empty. With an empty list, no connector can finish authorize, and any `Origin` header on `POST /mcp` is rejected with 403. A missing `Origin` is allowed. A batch on `POST /mcp` is at most 10 messages. An empty batch is rejected. Each `tools/call` in a batch counts toward the per-user limit.
 
 To allow one connector, set the variable to a single exact entry:
 

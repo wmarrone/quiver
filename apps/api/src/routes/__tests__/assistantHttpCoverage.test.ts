@@ -81,7 +81,7 @@ function withAudit(app: express.Express, user?: { id: number }): void {
   })
 }
 
-describe('assistant HTTP coverage', () => {
+describe('assistant connect, consent, and token routes', () => {
   beforeEach(() => {
     process.env.COGNITO_OAUTH_BASE_URL = 'https://pool.example.com'
     process.env.API_PUBLIC_BASE_URL = ORIGIN
@@ -94,7 +94,7 @@ describe('assistant HTTP coverage', () => {
     vi.mocked(revokeRefreshToken).mockResolvedValue(undefined)
   })
 
-  it('covers connect, consent deny, and the settings redirect', async () => {
+  it('sends an unsigned visitor to sign in, and a Settings denial back to the SPA', async () => {
     const env = harness()
     const app = express()
     withAudit(app, { id: 7 })
@@ -267,7 +267,7 @@ describe('assistant HTTP coverage', () => {
     expect(approved.headers.location).toContain('/settings/assistant')
   })
 
-  it('returns 502 when the previous refresh cannot be revoked and 429 when authorize is limited', async () => {
+  it('leaves the existing grant active when Cognito will not revoke it, and limits authorize', async () => {
     const env = harness(true)
     await env.grants.installOn(env.uow.grants, {
       userId: 7,
@@ -330,7 +330,7 @@ describe('assistant HTTP coverage', () => {
     expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('active')
   })
 
-  it('covers token mint, refresh, revoke, and the grant status route', async () => {
+  it('rotates a refresh, revokes the previous token, and reports a missing grant as none', async () => {
     const env = harness()
     const installed = await env.grants.installOn(env.uow.grants, {
       userId: 7,
@@ -482,7 +482,7 @@ describe('assistant HTTP coverage', () => {
     expect((await request(anon).post('/api/me/assistant-grant/disconnect')).status).toBe(401)
   })
 
-  it('covers token flag-off, a missing org, and an authorization code that cannot mint', async () => {
+  it('hides revoke when the flag is off and refuses a code whose grant cannot mint', async () => {
     const env = harness()
     const installed = await env.grants.installOn(env.uow.grants, {
       userId: 7,
@@ -624,7 +624,7 @@ describe('assistant HTTP coverage', () => {
     expect(minted.status).toBe(400)
   })
 
-  it('covers connect CSRF edges, callback rejections, and consent failures', async () => {
+  it('refuses a platform Connect, a bad callback token, and a consent error that is not a revoke failure', async () => {
     const setHeader = vi.fn()
     const appendHeader = vi.fn()
     const headerRes = { setHeader, appendHeader } as unknown as Response

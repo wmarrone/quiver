@@ -78,6 +78,9 @@ export function createAssistantRuntime(options: {
   idVerifier?: CognitoIdTokenVerifier
   accessVerifier?: CognitoAccessTokenVerifier
 }): AssistantRuntime {
+  // Boot refuses to start when the flag is already on and the secret is missing.
+  // If the setting is turned on after this process started, token calls fail
+  // closed on this placeholder client id instead of borrowing the SPA client.
   const credentials = options.credentials ?? {
     clientId: getCognitoAssistantAppClientId() ?? 'assistant-client-unset',
     clientSecret: null,

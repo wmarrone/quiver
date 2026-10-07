@@ -1,39 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import {
-  connectCsrfToken,
-  decodeGrantSecret,
-  encodeGrantSecret,
-  htmlEscape,
-  verifyConnectCsrf,
-} from '../assistantCrypto'
+import { connectCsrfToken, htmlEscape, verifyConnectCsrf } from '../assistantCrypto'
 
 const SECRET = 'session-secret-session-secret-session'
 const USER = 7
 const SESSION = 'sid-aaa.bbb'
 const NOW = 1_700_000_000_000
 
-describe('grant secret envelope', () => {
-  it('round-trips a legacy envelope and accepts a raw refresh', () => {
-    const encoded = encodeGrantSecret({ cognitoRefresh: 'cog', connectorRefresh: 'opaque' })
-    expect(decodeGrantSecret(encoded)).toEqual({
-      cognitoRefresh: 'cog',
-      connectorRefresh: 'opaque',
-    })
-    expect(decodeGrantSecret('{"cognitoRefresh":"cog"}')).toEqual({
-      cognitoRefresh: 'cog',
-      connectorRefresh: null,
-    })
-    expect(decodeGrantSecret('{"nope":1}')).toEqual({
-      cognitoRefresh: '{"nope":1}',
-      connectorRefresh: null,
-    })
-    expect(decodeGrantSecret('{')).toEqual({ cognitoRefresh: '{', connectorRefresh: null })
-    expect(decodeGrantSecret('raw-refresh')).toEqual({
-      cognitoRefresh: 'raw-refresh',
-      connectorRefresh: null,
-    })
-  })
-
+describe('htmlEscape', () => {
   it('escapes HTML', () => {
     expect(htmlEscape(`a&b<c>d"e'f`)).toBe('a&amp;b&lt;c&gt;d&quot;e&#39;f')
   })
@@ -53,6 +26,9 @@ describe('connect CSRF', () => {
     const tampered = `${token.slice(0, -1)}${token.endsWith('a') ? 'b' : 'a'}`
     expect(verifyConnectCsrf(SECRET, USER, SESSION, tampered, NOW)).toBe(false)
     expect(verifyConnectCsrf(SECRET, USER, SESSION, 'not-a-token', NOW)).toBe(false)
+    expect(verifyConnectCsrf(SECRET, USER, SESSION, 'bm9kb3Rz.abcd', NOW)).toBe(false)
+    const [payload, mac] = token.split('.')
+    expect(verifyConnectCsrf(SECRET, USER, SESSION, `${payload}x.${mac}`, NOW)).toBe(false)
     expect(verifyConnectCsrf('other-secret-other-secret-other', USER, SESSION, token, NOW)).toBe(
       false,
     )

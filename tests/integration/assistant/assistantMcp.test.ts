@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import request from 'supertest'
 import { SignJWT, type KeyLike } from 'jose'
 import { afterEach, expect, it, vi } from 'vitest'
-import { generateSlug, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { generateSlug, PLATFORM_ORG_TYPE_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { AssistantOauthGrant } from '../../../apps/api/src/entities/AssistantOauthGrant'
@@ -13,6 +13,10 @@ import { User } from '../../../apps/api/src/entities/User'
 import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
 import { buildCognitoIssuerIdToken } from '../../../apps/api/src/services/cognito/tokenVerifier'
 import { pkceS256Challenge } from '../../../apps/api/src/services/assistant/assistantCrypto'
+import {
+  AssistantGrantService,
+  silentAssistantAudit,
+} from '../../../apps/api/src/services/assistant/AssistantGrantService'
 import { TypeOrmAssistantLimiter } from '../../../apps/api/src/services/assistant/assistantLimiter'
 import { TypeOrmAssistantUnitOfWork } from '../../../apps/api/src/services/assistant/typeormAssistantStore'
 import {
@@ -21,7 +25,7 @@ import {
 } from '../helpers/createIntegrationApp'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
-import { seedAuthDomain, seedOrg, seedUser } from '../seed'
+import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
 import { describeDb } from '../setup'
 
 const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
@@ -162,7 +166,7 @@ describeDb('integration: assistant MCP over createApp', () => {
     expect(bearer.status).toBe(401)
     expect((await agent.get('/auth/session')).status).toBe(200)
     const cookie = await agent.get('/api/org-profile')
-    expect(cookie.status).not.toBe(401)
+    expect(cookie.status).toBe(200)
 
     await setAssistantFlag(true)
     const on = await request(app).get('/.well-known/oauth-authorization-server')
@@ -198,6 +202,12 @@ describeDb('integration: assistant MCP over createApp', () => {
     const email = `ada@${domain}`
     const org = await seedOrg(AppDataSource, { name: 'Practice', type: 2 })
     const other = await seedOrg(AppDataSource, { name: 'Other', type: 2 })
+    const member = await seedOrg(AppDataSource, { name: 'Member practice', type: 2 })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: org.id,
+      targetOrgId: member.id,
+      context: RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code,
+    })
     const sub = `sub-${generateSlug()}`
     const user = await seedUser(AppDataSource, {
       orgId: org.id,
@@ -295,6 +305,9 @@ describeDb('integration: assistant MCP over createApp', () => {
     const cookieProfile = await agent.get('/api/org-profile')
     const cookieLocations = await agent.get('/api/locations')
     const cookieUnits = await agent.get('/api/operating-units')
+    expect(cookieProfile.status).toBe(200)
+    expect(cookieLocations.status).toBe(200)
+    expect(cookieUnits.status).toBe(200)
     const bearerProfile = await request(app)
       .get('/api/org-profile')
       .set('Authorization', `Bearer ${access}`)
@@ -344,7 +357,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       apiBefore,
     )
 
-    const direct = await request(app)
+    const direct = await agent
       .get('/api/org-profile')
       .set('Authorization', `Bearer ${access}`)
       .set('via', 'mcp')
@@ -363,7 +376,8 @@ describeDb('integration: assistant MCP over createApp', () => {
       .set('Authorization', `Bearer ${access}`)
       .set('Origin', 'https://evil.example')
       .send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-    expect(foreign.status).toBe(401)
+    expect(foreign.status).toBe(403)
+    expect(foreign.body.type).toBe('/problems/forbidden')
     const allowedOrigin = await request(app)
       .post('/mcp')
       .set('Authorization', `Bearer ${access}`)
@@ -381,8 +395,16 @@ describeDb('integration: assistant MCP over createApp', () => {
       .get('/api/org-profile')
       .set('Authorization', `Bearer ${access}`)
       .set('X-Org-Context', org.slug)
-    expect(home.status).toBe(cookieProfile.status)
+    expect(home.status).toBe(200)
     expect(home.body).toEqual(cookieProfile.body)
+    const cookieMember = await agent.get('/api/org-profile').set('X-Org-Context', member.slug)
+    expect(cookieMember.status).toBe(200)
+    const bearerMember = await request(app)
+      .get('/api/org-profile')
+      .set('Authorization', `Bearer ${access}`)
+      .set('X-Org-Context', member.slug)
+    expect(bearerMember.status).toBe(200)
+    expect(bearerMember.body).toEqual(cookieMember.body)
 
     for (const call of [
       () => request(app).post('/api/org-profile').set('Authorization', `Bearer ${access}`),
@@ -411,6 +433,34 @@ describeDb('integration: assistant MCP over createApp', () => {
     ).toBe(401)
     await AppDataSource.getRepository(Org).update({ id: org.id }, { deactivatedAt: null })
 
+    const grants = AppDataSource.getRepository(AssistantOauthGrant)
+    const beforeDisconnect = await grants.findOneOrFail({ where: { userId: user.id } })
+    expect(beforeDisconnect.cognitoRefreshCiphertext).toEqual(expect.any(String))
+    revokeRefreshToken.mockRejectedValueOnce(new Error('cognito down'))
+    const failedDisconnect = await agent.post('/api/me/assistant-grant/disconnect')
+    expect(failedDisconnect.status).toBe(204)
+    const failedRow = await grants.findOneOrFail({ where: { userId: user.id } })
+    expect(failedRow.status).toBe('revoked')
+    expect(failedRow.cognitoRefreshCiphertext).toBe(beforeDisconnect.cognitoRefreshCiphertext)
+    const failedAudit = await audits.findOne({
+      where: { action: 'assistant.disconnect', actorUserId: user.id },
+      order: { id: 'DESC' },
+    })
+    expect(failedAudit?.details).toMatchObject({ cognitoRevoke: 'failed' })
+    const disconnects = await audits.count({
+      where: { action: 'assistant.disconnect', actorUserId: user.id },
+    })
+    revokeRefreshToken.mockResolvedValue(undefined)
+    const retriedDisconnect = await agent.post('/api/me/assistant-grant/disconnect')
+    expect(retriedDisconnect.status).toBe(204)
+    const cleared = await grants.findOneOrFail({ where: { userId: user.id } })
+    expect(cleared.cognitoRefreshCiphertext).toBeNull()
+    expect(
+      await audits.count({
+        where: { action: 'assistant.disconnect', actorUserId: user.id },
+      }),
+    ).toBe(disconnects)
+
     const revoked = await request(app)
       .post('/assistant/oauth/revoke')
       .type('form')
@@ -433,7 +483,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       ).status,
     ).toBe(401)
     expect((await agent.get('/auth/session')).status).toBe(200)
-    expect((await agent.get('/api/org-profile')).status).not.toBe(401)
+    expect((await agent.get('/api/org-profile')).status).toBe(200)
     const grant = await AppDataSource.getRepository(AssistantOauthGrant).findOne({
       where: { userId: user.id },
     })
@@ -1246,9 +1296,80 @@ describeDb('integration: assistant MCP over createApp', () => {
     expect(revoked?.connectorRefreshHash).toBeNull()
     expect(await uow.grants.revokeActive(inserted.grant.id, now)).toBeNull()
     expect(await uow.grants.setActiveCiphertext(inserted.grant.id, 'after')).toBe(false)
-    await uow.grants.setCiphertext(inserted.grant.id, null)
+    const beforeClear = await uow.grants.findById(inserted.grant.id)
+    expect(
+      await uow.grants.clearRevokedCiphertext({
+        id: inserted.grant.id,
+        expectedCiphertext: 'not-the-value',
+        generation: beforeClear?.generation ?? 0,
+      }),
+    ).toBe(false)
+    expect((await uow.grants.findById(inserted.grant.id))?.cognitoRefreshCiphertext).toBe(
+      beforeClear?.cognitoRefreshCiphertext,
+    )
+    expect(
+      await uow.grants.clearRevokedCiphertext({
+        id: inserted.grant.id,
+        expectedCiphertext: beforeClear?.cognitoRefreshCiphertext ?? '',
+        generation: beforeClear?.generation ?? 0,
+      }),
+    ).toBe(true)
     expect((await uow.grants.findById(inserted.grant.id))?.cognitoRefreshCiphertext).toBeNull()
     await uow.txs.deleteById(inserted.stale.id)
     expect(await uow.txs.findBySlug(inserted.stale.slug)).toBeNull()
+  })
+
+  it('keeps a reinstalled Cognito refresh when a revoke is still in flight', async () => {
+    const org = await seedOrg(AppDataSource, { name: 'Race practice', type: 2 })
+    const user = await seedUser(AppDataSource, {
+      orgId: org.id,
+      email: `race@${generateSlug()}.test`,
+      isAdmin: true,
+    })
+    const cipher = {
+      async encrypt(_purpose: string, subject: string, plaintext: string) {
+        return `${subject}:${plaintext}`
+      },
+      async decrypt(_purpose: string, subject: string, ciphertext: string) {
+        const prefix = `${subject}:`
+        if (!ciphertext.startsWith(prefix)) throw new Error('cipher subject')
+        return ciphertext.slice(prefix.length)
+      },
+    }
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let entered!: () => void
+    const started = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const uow = new TypeOrmAssistantUnitOfWork(AppDataSource)
+    const clientId = `client-${generateSlug()}`
+    const service = new AssistantGrantService(uow, cipher, async () => {
+      entered()
+      await blocked
+    })
+    const input = {
+      userId: user.id,
+      actorOrgId: org.id,
+      oauthClientId: clientId,
+      cognitoUsername: 'ada',
+      cognitoOriginJti: 'origin-old',
+    }
+    await service.installOn(uow.grants, { ...input, cognitoRefresh: 'old-refresh' })
+    const pending = service.disconnect(user.id, clientId, org.id, silentAssistantAudit)
+    await started
+    const replaced = await service.installOn(uow.grants, {
+      ...input,
+      cognitoRefresh: 'new-refresh',
+      cognitoOriginJti: 'origin-new',
+    })
+    release()
+    await pending
+    const row = await uow.grants.findById(replaced.grant.id)
+    expect(row?.status).toBe('active')
+    expect(row?.generation).toBe(2)
+    expect(await service.readCognitoRefresh(row!)).toBe('new-refresh')
   })
 })

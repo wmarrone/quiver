@@ -186,10 +186,7 @@ export class AssistantBearerAuthenticator {
       return
     }
     if (options.surface === 'mcp') {
-      const userAllowed = await this.deps.limiter.allow(
-        `user:mcp:${user.id}`,
-        assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE),
-      )
+      const userAllowed = await this.consumeUserMcp(user.id)
       if (!userAllowed) {
         sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
         return
@@ -219,6 +216,14 @@ export class AssistantBearerAuthenticator {
       })
     }
     next()
+  }
+
+  /** One per-user MCP slot. A batch calls this again for every tools/call. */
+  async consumeUserMcp(userId: number): Promise<boolean> {
+    return this.deps.limiter.allow(
+      `user:mcp:${userId}`,
+      assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE),
+    )
   }
 
   private async auditDenial(

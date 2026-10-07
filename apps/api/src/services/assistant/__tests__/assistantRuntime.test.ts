@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CognitoAccessTokenVerifier } from '../../cognito/CognitoAccessTokenVerifier'
 import { CognitoIdTokenVerifier } from '../../cognito/tokenVerifier'
-import { createAssistantRuntime } from '../assistantRuntime'
+import { auditWriterFromRequest, createAssistantRuntime } from '../assistantRuntime'
 
 describe('createAssistantRuntime', () => {
   it('builds pool verifiers when the test overrides are absent', () => {
@@ -17,5 +17,28 @@ describe('createAssistantRuntime', () => {
     expect(runtime.credentials.clientId).toBe('assistant-from-env')
     expect(runtime.accessVerifier).toBeInstanceOf(CognitoAccessTokenVerifier)
     expect(runtime.idVerifier).toBeInstanceOf(CognitoIdTokenVerifier)
+  })
+
+  it('uses a placeholder client id when the assistant client is unset after boot', () => {
+    delete process.env.COGNITO_ASSISTANT_APP_CLIENT_ID
+    const runtime = createAssistantRuntime({
+      dataSource: {} as never,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+      credentials: null,
+    })
+    expect(runtime.credentials.clientId).toBe('assistant-client-unset')
+    expect(runtime.credentials.clientSecret).toBeNull()
+  })
+
+  it('skips the audit row when the request has no writer', async () => {
+    const writer = auditWriterFromRequest({} as never)
+    await writer.record({
+      action: 'assistant.disconnect',
+      resourceId: 1,
+      actorUserId: 2,
+      actorOrgId: 3,
+      details: { authMethod: 'oauth_bearer_assistant' },
+    })
   })
 })

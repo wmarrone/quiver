@@ -243,7 +243,10 @@ describe('POST /mcp audit', () => {
     expect(res.body.result.structuredContent.practice).toMatchObject({ id: 1 })
   })
 
-  function protocolApp(authenticate: (req: Request, res: Response, next: NextFunction) => unknown) {
+  function protocolApp(
+    authenticate: (req: Request, res: Response, next: NextFunction) => unknown,
+    consumeUserMcp: (userId: number) => Promise<boolean> = async () => true,
+  ) {
     const app = express()
     app.use(express.json())
     app.use((req: Request, _res: Response, next: NextFunction) => {
@@ -254,7 +257,7 @@ describe('POST /mcp audit', () => {
       '/mcp',
       createAssistantMcpRouter({
         flagOn: async () => true,
-        bearer: { authenticate } as never,
+        bearer: { authenticate, consumeUserMcp } as never,
         handle: (_req, res) => {
           res.statusCode = 200
           res.end(JSON.stringify({ id: 1 }))
@@ -271,6 +274,7 @@ describe('POST /mcp audit', () => {
       return
     }
     req.principal = {
+      homeUserId: 7,
       actingAsUserId: null,
       effectiveOrgSlug: 'home',
       authn: {
@@ -389,6 +393,54 @@ describe('POST /mcp audit', () => {
       .set('Authorization', 'Bearer good')
       .send([{ jsonrpc: '2.0', method: 'notifications/initialized' }])
     expect(onlyNote.status).toBe(202)
+    const empty = await request(app).post('/mcp').set('Authorization', 'Bearer good').send([])
+    expect(empty.status).toBe(200)
+    expect(Array.isArray(empty.body)).toBe(false)
+    expect(empty.body.error.code).toBe(-32600)
+    const oversized = Array.from({ length: 11 }, (_, index) => ({
+      jsonrpc: '2.0',
+      id: index,
+      method: 'tools/list',
+    }))
+    const capped = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send(oversized)
+    expect(capped.status).toBe(200)
+    expect(Array.isArray(capped.body)).toBe(false)
+    expect(capped.body.error.code).toBe(-32600)
+    let slots = 0
+    const limited = protocolApp(acceptBearer, async () => {
+      slots += 1
+      return slots < 2
+    })
+    const calls = await request(limited)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'get_practice', arguments: {} },
+        },
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'get_practice', arguments: {} },
+        },
+      ])
+    expect(calls.status).toBe(200)
+    expect(calls.body[0].result.isError).toBe(false)
+    expect(calls.body[1].error.code).toBe(-32603)
+    const foreign = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .set('Origin', 'https://evil.example')
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    expect(foreign.status).toBe(403)
+    expect(foreign.body.type).toBe('/problems/forbidden')
     const get = await request(app).get('/mcp')
     expect(get.status).toBe(405)
     expect(get.headers['allow']).toBe('POST')
@@ -511,7 +563,7 @@ describe('POST /mcp audit', () => {
       '/mcp',
       createAssistantMcpRouter({
         flagOn: async () => true,
-        bearer: { authenticate: acceptBearer } as never,
+        bearer: { authenticate: acceptBearer, consumeUserMcp: async () => true } as never,
         handle: (_req, res) => {
           res.statusCode = 401
           res.end(JSON.stringify({ status: 401 }))

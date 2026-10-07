@@ -28,7 +28,7 @@ Bearer is accepted only on an exact allowlist:
 - `GET /api/operating-units`
 - `GET /api/ops-scope/practices`
 
-and on `POST /mcp`. A miss (wrong method, trailing slash, different case, or any other path) is 401 before the token is verified and writes no audit row. A Bearer header never falls through to the session cookie.
+and on `POST /mcp`. A miss (wrong method, trailing slash, different case, or any other path) is 401 before the token is verified and writes no audit row. A Bearer header never falls through to the session cookie. An `Origin` that is not on the redirect allowlist is 403. A batch is at most 10 messages, and each `tools/call` in a batch counts toward the per-user limit.
 
 `get_practice` is the only tool. It reads those four routes inside the API process. The composition helper is the only code that marks a request as coming from MCP. An inner composed request writes no audit row. A direct allowlisted GET writes `assistant.api`. One successful `get_practice` call writes exactly one `assistant.mcp` and zero `assistant.api`.
 
