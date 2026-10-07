@@ -1,32 +1,14 @@
-# GitHub Actions OIDC provider (singleton in this account) plus the two roles
-# that drive PR plans and test deploys. The first apply creates these from a
-# developer SSO session — CI cannot bootstrap its own role.
+# GitHub Actions OIDC provider (singleton in this account) plus the deploy-test
+# role. The first apply creates these from a developer SSO session — CI cannot
+# bootstrap its own role.
+#
+# There is no pull-request plan role. ci-pr.yml never assumed one, and a role
+# trusted for `pull_request` with ReadOnlyAccess could be assumed from a
+# same-repo pull request before review. The next apply of this composition
+# destroys github-actions-pr-plan if it is still in state.
 
 module "iam_oidc_github" {
   source = "../../modules/iam_oidc_github"
-}
-
-# PR plan role: read-only against state, no ECR, no apply.
-module "iam_pr_plan_role" {
-  source = "../../modules/iam_github_role"
-
-  role_name        = "github-actions-pr-plan"
-  role_description = "GitHub Actions OIDC role for ci-pr.yml: terraform plan against the test env, no apply, no ECR push."
-
-  oidc_provider_arn = module.iam_oidc_github.provider_arn
-
-  sub_claims = ["repo:${var.github_org}/${var.github_repo}:pull_request"]
-
-  # ReadOnlyAccess is the day-1 baseline for plan; tighten when we know the
-  # exact set of read calls Terraform actually issues.
-  managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
-
-  state_bucket_arn  = local.state_bucket_arn
-  state_key_prefix  = "envs/${local.env}/"
-  state_kms_key_arn = local.central_cmk_arn
-  state_read_only   = true
-
-  ecr_repo_arns = []
 }
 
 # Deploy-test role: full deploy + ECR push + state read/write.
@@ -38,13 +20,14 @@ module "iam_deploy_test_role" {
 
   oidc_provider_arn = module.iam_oidc_github.provider_arn
 
-  # GitHub OIDC: when a job declares `environment: test`, the `sub` claim
-  # becomes `repo:<org>/<repo>:environment:<name>` regardless of branch.
-  # Binding the role to the environment (rather than to the master ref)
-  # makes the GitHub Environment the security boundary — required-reviewer
-  # gates on the environment then become real authorization controls.
-  # The workflow itself still pushes only on master via its `on:` filter.
-  sub_claims = ["repo:${var.github_org}/${var.github_repo}:environment:test"]
+  # The environment-only subject is temporary. Remove it in a follow-up after
+  # the repo OIDC subject customization includes ["repo","context","ref"].
+  # Until then GitHub still issues `repo:<org>/<repo>:environment:test`, so
+  # the ref-scoped subject would not match a token from today's provider.
+  sub_claims = [
+    "repo:${var.github_org}/${var.github_repo}:environment:test",
+    "repo:${var.github_org}/${var.github_repo}:environment:test:ref:refs/heads/master",
+  ]
 
   # AdministratorAccess until we tighten (plan §8.5 acknowledges the temporary
   # broad grant; the role is scoped by sub_claim so only the `test`

@@ -14,17 +14,17 @@ One IAM role assumable by a GitHub Actions workflow via the OIDC provider built 
 
 ## Inputs (highlights)
 
-| Variable              | Notes                                                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `role_name`           | Must be unique in the account                                                                                                         |
-| `oidc_provider_arn`   | From `modules/iam_oidc_github` or `aws_iam_openid_connect_provider` data source                                                       |
-| `sub_claims`          | At least one (validated). Use exact strings for branches/PRs, wildcards for tag patterns                                              |
-| `managed_policy_arns` | `["arn:aws:iam::aws:policy/ReadOnlyAccess"]` for PR plan; `["arn:aws:iam::aws:policy/AdministratorAccess"]` for deploy (TBD: tighten) |
-| `state_bucket_arn`    | The bootstrap state bucket                                                                                                            |
-| `state_key_prefix`    | e.g. `envs/test/` (trailing slash required, validated)                                                                                |
-| `state_kms_key_arn`   | Central CMK                                                                                                                           |
-| `state_read_only`     | `true` for PR plan, `false` for deploy                                                                                                |
-| `ecr_repo_arns`       | Pass `[ecr.repository_arn]` for deploy; `[]` otherwise                                                                                |
+| Variable              | Notes                                                                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role_name`           | Must be unique in the account                                                                                                                  |
+| `oidc_provider_arn`   | From `modules/iam_oidc_github` or `aws_iam_openid_connect_provider` data source                                                                |
+| `sub_claims`          | At least one (validated). Use exact strings for branches/PRs, wildcards for tag patterns                                                       |
+| `managed_policy_arns` | `["arn:aws:iam::aws:policy/ReadOnlyAccess"]` for a read-only role; `["arn:aws:iam::aws:policy/AdministratorAccess"]` for deploy (TBD: tighten) |
+| `state_bucket_arn`    | The bootstrap state bucket                                                                                                                     |
+| `state_key_prefix`    | e.g. `envs/test/` (trailing slash required, validated)                                                                                         |
+| `state_kms_key_arn`   | Central CMK                                                                                                                                    |
+| `state_read_only`     | `true` for a read-only role, `false` for deploy                                                                                                |
+| `ecr_repo_arns`       | Pass `[ecr.repository_arn]` for deploy; `[]` otherwise                                                                                         |
 
 ## Outputs
 
@@ -37,24 +37,16 @@ module "github_oidc" {
   source = "../../modules/iam_oidc_github"
 }
 
-module "github_role_pr_plan" {
-  source              = "../../modules/iam_github_role"
-  role_name           = "github-actions-pr-plan"
-  role_description    = "Read-only terraform plan for PRs to arrow-audiology/quiver"
-  oidc_provider_arn   = module.github_oidc.provider_arn
-  sub_claims          = ["repo:arrow-audiology/quiver:pull_request"]
-  managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
-  state_bucket_arn    = "arn:aws:s3:::quiver-tfstate-mgmt-us-east-2"
-  state_key_prefix    = "envs/test/"
-  state_kms_key_arn   = local.central_cmk
-  state_read_only     = true
-}
-
 module "github_role_deploy_test" {
   source              = "../../modules/iam_github_role"
   role_name           = "github-actions-deploy-test"
   oidc_provider_arn   = module.github_oidc.provider_arn
-  sub_claims          = ["repo:arrow-audiology/quiver:ref:refs/heads/master"]
+  # Environment-only subject is temporary. Drop it after OIDC subject
+  # customization includes ["repo","context","ref"].
+  sub_claims = [
+    "repo:arrow-audiology/quiver:environment:test",
+    "repo:arrow-audiology/quiver:environment:test:ref:refs/heads/master",
+  ]
   managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
   state_bucket_arn    = "arn:aws:s3:::quiver-tfstate-mgmt-us-east-2"
   state_key_prefix    = "envs/test/"
@@ -70,7 +62,7 @@ The deploy role legitimately needs to manage VPC, ALB, ECS, Aurora, Cognito, ACM
 Mitigations in place today:
 
 - **SCPs** lock the HIPAA-Production account to `us-east-2` / `us-west-2` (plus `us-east-1` for CloudFront ACM via the org region-deny exception).
-- **OIDC trust** is pinned to the specific repo + ref pattern — only that GitHub workflow can assume the role at all.
+- **OIDC trust** is pinned to the role's `sub_claims` — only a token whose subject matches one of those patterns can assume the role.
 - **State bucket** access is scoped by prefix (this module).
 - **ECR push** is scoped to the specific repo ARN (this module).
 - **CloudTrail** captures every action (org-wide trail to AA-Security-Audit).

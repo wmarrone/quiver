@@ -15,7 +15,7 @@ A single S3 bucket in the **Management account (`183992491952`) `us-east-2`**:
 - `BucketOwnerEnforced` (ACLs disabled)
 - Bucket policy denies non-TLS access, plain `PutObject` without `aws:kms`, and `PutObject` with the wrong KMS key
 
-Cross-account access for the GitHub Actions roles (`github-actions-pr-plan`, `github-actions-deploy-test`, `github-actions-deploy-prod` — all in AA-HIPAA-Production `419022575367`) is wired in via the `cross_account_principal_arns` variable. On first apply that list is empty (the roles don't exist yet, since they're created by `infra/envs/*/iam_github.tf`); after the workload envs have been stood up, **re-apply this bootstrap** with the role ARNs populated. Per-environment scoping (`envs/test/*` vs `envs/prod/*`) is enforced by each role's own inline IAM policy via `s3:prefix` conditions; the bucket policy stays permissive at the bucket level.
+Cross-account access for the GitHub Actions deploy roles (`github-actions-deploy-test`, `github-actions-deploy-prod` — both in AA-HIPAA-Production `419022575367`) is wired in via the `cross_account_principal_arns` variable. On first apply that list is empty (the roles don't exist yet, since they're created by `infra/envs/*/iam_github.tf`); after the workload envs have been stood up, **re-apply this bootstrap** with the role ARNs populated. Per-environment scoping (`envs/test/*` vs `envs/prod/*`) is enforced by each role's own inline IAM policy via `s3:prefix` conditions; the bucket policy stays permissive at the bucket level.
 
 Cross-account use of the **central CMK** (which encrypts everything written to this bucket) is similarly out of scope here. That's owned by `infra/security-audit/`, which has to be applied **after** `infra/bootstrap/` and **before** any downstream env's first `terraform plan`/`apply` against this bucket — otherwise state-lock writes get a `kms:GenerateDataKey` AccessDenied.
 
@@ -58,8 +58,7 @@ inputs populated:
 ```bash
 terraform apply \
   -var 'cross_account_principal_arns=[
-    "arn:aws:iam::419022575367:role/github-actions-deploy-test",
-    "arn:aws:iam::419022575367:role/github-actions-pr-plan"
+    "arn:aws:iam::419022575367:role/github-actions-deploy-test"
   ]' \
   -var 'deploy_management_role_principals=[
     "arn:aws:iam::419022575367:role/github-actions-deploy-test"

@@ -1,0 +1,15 @@
+# Last matching pattern wins. A directory pattern covers everything under it.
+# Owner on every line: @mark-arrowaud.
+
+/.github/ @mark-arrowaud
+/.cursor/ @mark-arrowaud
+/apps/ @mark-arrowaud
+/infra/ @mark-arrowaud
+/packages/ @mark-arrowaud
+/scripts/ @mark-arrowaud
+
+/AGENTS.md @mark-arrowaud
+/package.json @mark-arrowaud
+/pnpm-lock.yaml @mark-arrowaud
+/pnpm-workspace.yaml @mark-arrowaud
+/turbo.json @mark-arrowaud

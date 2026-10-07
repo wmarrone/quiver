@@ -5,18 +5,17 @@
 # data source instead of declaring it a second time (which would fail with
 # EntityAlreadyExists). See infra/modules/iam_oidc_github/README.md.
 #
-# Only one role here: github-actions-deploy-prod. PR CI plans against test only
-# (the github-actions-pr-plan role lives in envs/test), so we don't need a
-# read-only equivalent in this composition.
+# Only one role here: github-actions-deploy-prod. PR CI does not assume an
+# AWS role, and envs/test does not define a pull-request plan role.
 #
-# Trust is bound to the GitHub `production` environment, NOT a tag pattern.
-# When a workflow job declares `environment: production`, GitHub overrides the
-# OIDC `sub` claim to `repo:<org>/<repo>:environment:production` regardless of
-# which ref triggered the run. A trust pinned to `refs/tags/v*` would never
-# match because that's not what the token actually carries. "Only `v*` tags
-# can deploy to prod" is enforced by release-prod.yml's `on: push: tags: ['v*']`
-# filter (layer 1) plus the required-reviewer rule on the `production` env
-# (layer 2) — OIDC trust (layer 4) just matches what the token sends.
+# The production GitHub Environment has no required reviewers and no wait
+# timer. The real gate is: only Mark can create v* tags (tag ruleset
+# "release-tags"), release-prod.yml requires the tagged commit to be on
+# master, and this role trusts refs/tags/v* once the token carries a ref.
+# GitHub's default subject for an environment job is
+# `repo:<org>/<repo>:environment:production` and drops the ref. Both subjects
+# stay until a follow-up removes the environment-only one, after the repo
+# OIDC subject customization includes ["repo","context","ref"].
 
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
@@ -26,16 +25,21 @@ module "iam_deploy_prod_role" {
   source = "../../modules/iam_github_role"
 
   role_name        = "github-actions-deploy-prod"
-  role_description = "GitHub Actions OIDC role for release-prod.yml: ECR pull/promote, ECS deploy, Route53/ACM/Secrets writes against the prod env. Gated by the GitHub `production` environment (required reviewers)."
+  role_description = "GitHub Actions OIDC role for release-prod.yml: ECR pull/promote, ECS deploy, Route53/ACM/Secrets writes against the prod env. Trust is the production environment subject and refs/tags/v*."
 
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
-  sub_claims = ["repo:${var.github_org}/${var.github_repo}:environment:production"]
+  # The environment-only subject is temporary. Remove it in a follow-up after
+  # the repo OIDC subject customization includes ["repo","context","ref"].
+  # Until then GitHub still issues `repo:<org>/<repo>:environment:production`,
+  # so the ref-scoped subject would not match a token from today's provider.
+  sub_claims = [
+    "repo:${var.github_org}/${var.github_repo}:environment:production",
+    "repo:${var.github_org}/${var.github_repo}:environment:production:ref:refs/tags/v*",
+  ]
 
   # AdministratorAccess until we tighten (plan §8.5 acknowledges the temporary
-  # broad grant; the role is scoped by sub_claim so only the `production`
-  # GitHub Environment — itself protected by required reviewers — can assume
-  # it).
+  # broad grant; the role is scoped by sub_claim to the subjects above).
   managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
 
   state_bucket_arn  = local.state_bucket_arn

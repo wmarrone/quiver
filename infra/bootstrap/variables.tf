@@ -46,7 +46,7 @@ variable "cross_account_principal_arns" {
     Typical content for this repo:
       [
         "arn:aws:iam::419022575367:role/github-actions-deploy-test",
-        "arn:aws:iam::419022575367:role/github-actions-pr-plan",
+        "arn:aws:iam::419022575367:role/github-actions-deploy-prod",
       ]
   EOT
   type        = list(string)
