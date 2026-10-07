@@ -4,7 +4,6 @@ import {
   ASSISTANT_OPAQUE_ABSOLUTE_MS,
   ASSISTANT_OPAQUE_IDLE_MS,
   decodeGrantSecret,
-  encodeGrantSecret,
   randomToken,
   sha256Hex,
 } from './assistantCrypto'
@@ -21,6 +20,16 @@ export type AssistantAuditEvent = {
   details: Record<string, unknown>
 }
 
+export type AssistantAuditWriter = {
+  record(event: AssistantAuditEvent): Promise<void>
+}
+
+export const silentAssistantAudit: AssistantAuditWriter = {
+  async record() {
+    return undefined
+  },
+}
+
 export type AssistantCipher = {
   encrypt(purpose: FieldPurpose, subject: string, plaintext: string): Promise<string>
   decrypt(purpose: FieldPurpose, subject: string, ciphertext: string): Promise<string>
@@ -33,18 +42,15 @@ export type GrantInstallInput = {
   cognitoUsername: string
   cognitoRefresh: string
   cognitoOriginJti: string | null
-  /** Connector Approve issues an opaque refresh. Settings Approve does not. */
-  issueOpaque: boolean
 }
 
 export type GrantInstallResult = {
   grant: AssistantGrantRow
-  opaqueRefresh: string | null
   replaced: boolean
 }
 
 export type RotateResult =
-  | { ok: true; opaqueRefresh: string; grant: AssistantGrantRow }
+  | { ok: true; opaqueRefresh: string; accessToken: string; grant: AssistantGrantRow }
   | { ok: false; error: 'invalid_grant'; revoked: boolean }
 
 export type PresentedTokenResult =
@@ -52,6 +58,11 @@ export type PresentedTokenResult =
   | { kind: 'active'; grant: AssistantGrantRow }
   | { kind: 'previous'; grant: AssistantGrantRow }
   | { kind: 'revoked'; grant: AssistantGrantRow }
+
+/** Cognito rejected the previous refresh. The live grant row is unchanged. */
+export class PreviousGrantRevokeError extends Error {
+  override readonly name = 'PreviousGrantRevokeError'
+}
 
 function subject(slug: string): string {
   return `assistant_oauth_grant:${slug}`
@@ -73,7 +84,6 @@ export class AssistantGrantService {
     private readonly uow: AssistantUnitOfWork,
     private readonly cipher: AssistantCipher,
     private readonly revokeCognito: (refreshToken: string) => Promise<void>,
-    private readonly audit: (event: AssistantAuditEvent) => Promise<void>,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -96,18 +106,30 @@ export class AssistantGrantService {
     return decodeGrantSecret(plain).cognitoRefresh
   }
 
+  /**
+   * Revoke the Cognito refresh on the current grant before a replacement is written.
+   * Throws {@link PreviousGrantRevokeError} when Cognito refuses, and does not
+   * change the row.
+   */
+  async revokePreviousCognito(userId: number, oauthClientId: string): Promise<void> {
+    const refresh = await this.peekCognitoRefresh(userId, oauthClientId)
+    if (refresh == null || refresh.length === 0) return
+    try {
+      await this.revokeCognito(refresh)
+    } catch {
+      throw new PreviousGrantRevokeError('previous assistant refresh could not be revoked')
+    }
+  }
+
   async installOn(store: GrantStore, input: GrantInstallInput): Promise<GrantInstallResult> {
     const now = this.now()
     const existing = await store.findByUserClient(input.userId, input.oauthClientId)
     const slug = existing?.slug ?? generateSlug()
-    const opaque = input.issueOpaque ? randomToken() : null
     const ciphertext = await this.cipher.encrypt(
       GRANT_REFRESH_PURPOSE,
       subject(slug),
-      encodeGrantSecret({ cognitoRefresh: input.cognitoRefresh, connectorRefresh: opaque }),
+      input.cognitoRefresh,
     )
-    const absolute = opaque == null ? null : new Date(now.getTime() + ASSISTANT_OPAQUE_ABSOLUTE_MS)
-    const idle = absolute == null ? null : idleExpiry(now, absolute)
     const replaced = existing?.status === 'active'
     const base: Omit<AssistantGrantRow, 'id'> = {
       slug,
@@ -118,12 +140,11 @@ export class AssistantGrantService {
       generation: existing == null ? 1 : existing.generation + 1,
       cognitoOriginJti: input.cognitoOriginJti,
       cognitoRefreshCiphertext: ciphertext,
-      connectorRefreshHash: opaque == null ? null : sha256Hex(opaque),
-      previousConnectorRefreshHash:
-        existing?.connectorRefreshHash != null ? existing.connectorRefreshHash : null,
+      connectorRefreshHash: null,
+      previousConnectorRefreshHash: null,
       refreshGeneration: 0,
-      connectorRefreshExpiresAt: absolute,
-      connectorRefreshIdleExpiresAt: idle,
+      connectorRefreshExpiresAt: null,
+      connectorRefreshIdleExpiresAt: null,
       connectedAt: now,
       revokedAt: null,
     }
@@ -135,7 +156,16 @@ export class AssistantGrantService {
             await store.replace(next)
             return next
           })()
-    await this.audit({
+    return { grant, replaced }
+  }
+
+  async recordConnect(
+    audit: AssistantAuditWriter,
+    input: GrantInstallInput,
+    grant: AssistantGrantRow,
+    replaced: boolean,
+  ): Promise<void> {
+    await audit.record({
       action: 'assistant.connect',
       resourceId: grant.id,
       actorUserId: input.userId,
@@ -147,15 +177,29 @@ export class AssistantGrantService {
         ...(replaced ? { replaced: true } : {}),
       },
     })
-    return { grant, opaqueRefresh: opaque, replaced }
   }
 
-  async rotate(presented: string, actorOrgId: number): Promise<RotateResult> {
+  /**
+   * Mint the access token first. The opaque refresh moves only after Cognito
+   * returns. A mint failure leaves the presented token current.
+   */
+  async rotate(
+    presented: string,
+    actorOrgId: number,
+    audit: AssistantAuditWriter,
+    mintAccess: (grant: AssistantGrantRow) => Promise<string>,
+  ): Promise<RotateResult> {
     const hash = sha256Hex(presented)
     const current = await this.uow.grants.findByConnectorHash(hash)
     if (current != null && current.status === 'active') {
       const now = this.now()
       if (opaqueExpired(current, now) || current.connectorRefreshExpiresAt == null) {
+        return { ok: false, error: 'invalid_grant', revoked: false }
+      }
+      let accessToken: string
+      try {
+        accessToken = await mintAccess(current)
+      } catch {
         return { ok: false, error: 'invalid_grant', revoked: false }
       }
       const opaque = randomToken()
@@ -167,13 +211,15 @@ export class AssistantGrantService {
       })
       if (won) {
         const grant = await this.uow.grants.findById(current.id)
-        if (grant == null) return { ok: false, error: 'invalid_grant', revoked: false }
-        return { ok: true, opaqueRefresh: opaque, grant }
+        if (grant == null || grant.status !== 'active') {
+          return { ok: false, error: 'invalid_grant', revoked: false }
+        }
+        return { ok: true, opaqueRefresh: opaque, accessToken, grant }
       }
     }
     const previous = await this.uow.grants.findByPreviousHash(hash)
     if (previous != null && previous.status === 'active') {
-      await this.revokeRow(previous, actorOrgId, 'refresh_reuse')
+      await this.revokeRow(previous, actorOrgId, 'refresh_reuse', audit)
       return { ok: false, error: 'invalid_grant', revoked: true }
     }
     if (current != null && current.status === 'revoked') {
@@ -199,13 +245,14 @@ export class AssistantGrantService {
     row: AssistantGrantRow,
     actorOrgId: number,
     reason: 'disconnect' | 'refresh_reuse' | 'code_replay' | 'connector_revoke',
+    audit: AssistantAuditWriter,
   ): Promise<'ok' | 'failed' | 'none'> {
     const now = this.now()
     const revoked = await this.uow.grants.revokeActive(row.id, now)
     const target = revoked ?? row
     const cognito = await this.retryCognito(target)
     if (revoked == null) return cognito
-    await this.audit({
+    await audit.record({
       action: 'assistant.disconnect',
       resourceId: target.id,
       actorUserId: target.userId,
@@ -222,39 +269,37 @@ export class AssistantGrantService {
   }
 
   /** Revoke by the user who owns the grant. Already-revoked retries Cognito and writes no second row. */
-  async disconnect(userId: number, oauthClientId: string, actorOrgId: number): Promise<void> {
+  async disconnect(
+    userId: number,
+    oauthClientId: string,
+    actorOrgId: number,
+    audit: AssistantAuditWriter,
+  ): Promise<void> {
     const row = await this.uow.grants.findByUserClient(userId, oauthClientId)
     if (row == null) return
     if (row.status === 'revoked') {
       await this.retryCognito(row)
       return
     }
-    await this.revokeRow(row, actorOrgId, 'disconnect')
+    await this.revokeRow(row, actorOrgId, 'disconnect', audit)
   }
 
   /**
-   * Pull the opaque refresh out of the grant envelope after a code is consumed.
-   * Returns null when this grant was not waiting on a code.
+   * Mint the opaque connector refresh at code-consume time. The hash is written
+   * only while the grant is active and no hash is stored yet.
    */
-  async takeConnectorRefresh(userId: number, oauthClientId: string): Promise<string | null> {
-    const row = await this.uow.grants.findByUserClient(userId, oauthClientId)
-    if (row?.cognitoRefreshCiphertext == null) return null
-    const plain = decodeGrantSecret(
-      await this.cipher.decrypt(
-        GRANT_REFRESH_PURPOSE,
-        subject(row.slug),
-        row.cognitoRefreshCiphertext,
-      ),
-    )
-    if (plain.connectorRefresh == null) return null
-    if (row.connectorRefreshHash !== sha256Hex(plain.connectorRefresh)) return null
-    const next = await this.cipher.encrypt(
-      GRANT_REFRESH_PURPOSE,
-      subject(row.slug),
-      encodeGrantSecret({ cognitoRefresh: plain.cognitoRefresh, connectorRefresh: null }),
-    )
-    await this.uow.grants.setCiphertext(row.id, next)
-    return plain.connectorRefresh
+  async claimOpaqueRefresh(row: AssistantGrantRow): Promise<string | null> {
+    if (row.status !== 'active') return null
+    const opaque = randomToken()
+    const now = this.now()
+    const absolute = new Date(now.getTime() + ASSISTANT_OPAQUE_ABSOLUTE_MS)
+    const won = await this.uow.grants.claimOpaqueRefresh({
+      id: row.id,
+      newHash: sha256Hex(opaque),
+      absoluteExpiresAt: absolute,
+      idleExpiresAt: idleExpiry(now, absolute),
+    })
+    return won ? opaque : null
   }
 
   async readCognitoRefresh(row: AssistantGrantRow): Promise<string | null> {
@@ -267,25 +312,13 @@ export class AssistantGrantService {
     return decodeGrantSecret(plain).cognitoRefresh
   }
 
-  /** Replace ciphertext when Cognito rotates the refresh token. Keeps a pending connector refresh. */
+  /** Replace ciphertext when Cognito rotates the refresh token. Active grants only. */
   async noteRotatedCognitoRefresh(row: AssistantGrantRow, cognitoRefresh: string): Promise<void> {
-    const current =
-      row.cognitoRefreshCiphertext == null
-        ? { cognitoRefresh, connectorRefresh: null }
-        : decodeGrantSecret(
-            await this.cipher.decrypt(
-              GRANT_REFRESH_PURPOSE,
-              subject(row.slug),
-              row.cognitoRefreshCiphertext,
-            ),
-          )
-    if (current.cognitoRefresh === cognitoRefresh) return
-    const next = await this.cipher.encrypt(
-      GRANT_REFRESH_PURPOSE,
-      subject(row.slug),
-      encodeGrantSecret({ cognitoRefresh, connectorRefresh: current.connectorRefresh }),
-    )
-    await this.uow.grants.setCiphertext(row.id, next)
+    if (row.status !== 'active') return
+    const current = await this.readCognitoRefresh(row)
+    if (current === cognitoRefresh) return
+    const next = await this.cipher.encrypt(GRANT_REFRESH_PURPOSE, subject(row.slug), cognitoRefresh)
+    await this.uow.grants.setActiveCiphertext(row.id, next)
   }
 
   private async retryCognito(row: AssistantGrantRow): Promise<'ok' | 'failed' | 'none'> {

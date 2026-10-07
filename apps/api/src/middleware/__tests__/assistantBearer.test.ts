@@ -4,7 +4,7 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AccessTokenVerificationError } from '../../services/cognito/CognitoAccessTokenVerifier'
 import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
-import { MemoryAssistantUnitOfWork } from '../../services/assistant/memoryAssistantStore'
+import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
 import { createComposedRequest } from '../../mcp/composeRequest'
 import { AssistantBearerAuthenticator } from '../assistantBearer'
 
@@ -96,14 +96,7 @@ describe('AssistantBearerAuthenticator', () => {
         return ciphertext.slice(idx + 1)
       },
     }
-    grants = new AssistantGrantService(
-      uow,
-      cipher,
-      async () => undefined,
-      async (event) => {
-        audits.push({ action: event.action, details: event.details })
-      },
-    )
+    grants = new AssistantGrantService(uow, cipher, async () => undefined)
     await grants.installOn(uow.grants, {
       userId: 7,
       actorOrgId: 3,
@@ -111,7 +104,6 @@ describe('AssistantBearerAuthenticator', () => {
       cognitoUsername: 'ada',
       cognitoRefresh: 'cog',
       cognitoOriginJti: 'origin-1',
-      issueOpaque: true,
     })
     const dataSource = {
       getRepository: () => ({
@@ -181,7 +173,7 @@ describe('AssistantBearerAuthenticator', () => {
     const direct = await run(mockReq())
     expect(direct.nexted).toBe(true)
     expect(direct.res.statusCode).toBe(200)
-    expect(audits.map((row) => row.action)).toEqual(['assistant.connect', 'assistant.api'])
+    expect(audits.map((row) => row.action)).toEqual(['assistant.api'])
     const principal = (mockReq() as Request).principal
     void principal
     const composed = createComposedRequest({

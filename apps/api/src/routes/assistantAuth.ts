@@ -21,8 +21,12 @@ import {
   sha256Hex,
   verifyConnectCsrf,
 } from '../services/assistant/assistantCrypto'
-import type { AssistantGrantService } from '../services/assistant/AssistantGrantService'
+import {
+  PreviousGrantRevokeError,
+  type AssistantGrantService,
+} from '../services/assistant/AssistantGrantService'
 import type { AssistantOAuthTransactionService } from '../services/assistant/AssistantOAuthTransactionService'
+import { auditWriterFromRequest } from '../services/assistant/assistantRuntime'
 import { exactAssistantScope } from '../services/cognito/CognitoAccessTokenVerifier'
 import type { CognitoAccessTokenVerifier } from '../services/cognito/CognitoAccessTokenVerifier'
 import type { CognitoIdTokenVerifier } from '../services/cognito/tokenVerifier'
@@ -67,6 +71,11 @@ export function stripAssistantSetCookie(_req: Request, res: Response, next: () =
     return appendHeader(name, value as never)
   }) as typeof res.appendHeader
   next()
+}
+
+function sessionId(req: Request): string {
+  const id = (req as Request & { sessionID?: string }).sessionID
+  return typeof id === 'string' ? id : ''
 }
 
 function originMatches(req: Request): boolean {
@@ -212,7 +221,7 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
     const user = req.user
     const csrf =
       user != null
-        ? connectCsrfToken(deps.sessionSecret, user.id, Date.now() + 10 * 60 * 1000)
+        ? connectCsrfToken(deps.sessionSecret, user.id, sessionId(req), Date.now() + 10 * 60 * 1000)
         : null
     html(
       res,
@@ -239,7 +248,15 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
     }
-    if (!verifyConnectCsrf(deps.sessionSecret, user.id, formValue(req, 'csrf'), Date.now())) {
+    if (
+      !verifyConnectCsrf(
+        deps.sessionSecret,
+        user.id,
+        sessionId(req),
+        formValue(req, 'csrf'),
+        Date.now(),
+      )
+    ) {
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Request rejected')
       return
     }
@@ -402,40 +419,6 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
     }
   })
 
-  r.get('/consent', async (req, res) => {
-    if (!(await deps.flagOn())) {
-      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
-      return
-    }
-    const slug = typeof req.query['slug'] === 'string' ? req.query['slug'] : ''
-    const row = slug.length > 0 ? await deps.transactions.findBySlug(slug) : null
-    if (row?.userId == null) {
-      html(res, 400, messagePage('Connection expired', 'Start the connection again.'))
-      return
-    }
-    const csrf = await deps.transactions.rotateCsrf(slug)
-    if (csrf == null) {
-      html(res, 400, messagePage('Connection expired', 'Start the connection again.'))
-      return
-    }
-    const user = await deps.dataSource.getRepository(User).findOne({ where: { id: row.userId } })
-    const grant = await deps.grants.findForUser(row.userId, deps.credentials.clientId)
-    const entry = row.connectorRedirectUri != null ? allowlistHit(row.connectorRedirectUri) : null
-    html(
-      res,
-      200,
-      consentPage({
-        connectorName: entry?.displayName ?? 'Quiver settings',
-        redirectHost: entry != null ? new URL(entry.uri).host : 'Quiver settings',
-        userLabel: user != null ? `${user.firstName} ${user.lastName}`.trim() : 'Signed-in user',
-        email: user?.email ?? '',
-        csrfToken: csrf,
-        slug,
-        replacing: grant?.status === 'active',
-      }),
-    )
-  })
-
   r.post('/consent', async (req, res) => {
     if (!(await deps.flagOn())) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
@@ -487,28 +470,29 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
       )
       return
     }
+    let approved: Awaited<ReturnType<AssistantOAuthTransactionService['approve']>>
     try {
-      const previous = await deps.grants.peekCognitoRefresh(user.id, deps.credentials.clientId)
-      if (previous != null) await revokeRefreshToken(previous, deps.credentials)
-    } catch {
-      html(
-        res,
-        502,
-        messagePage('Connection failed', 'The previous connection could not be revoked.'),
+      approved = await deps.transactions.approve(
+        {
+          slug,
+          csrfToken: csrf,
+          userId: user.id,
+          actorOrgId: user.orgId,
+          oauthClientId: deps.credentials.clientId,
+        },
+        auditWriterFromRequest(req),
       )
-      return
+    } catch (err) {
+      if (err instanceof PreviousGrantRevokeError) {
+        html(
+          res,
+          502,
+          messagePage('Connection failed', 'The previous connection could not be revoked.'),
+        )
+        return
+      }
+      throw err
     }
-    const approved = await deps.transactions.approve({
-      slug,
-      csrfToken: csrf,
-      userId: user.id,
-      actorOrgId: user.orgId,
-      oauthClientId: deps.credentials.clientId,
-      cognitoUsername: '',
-      cognitoRefresh: '',
-      cognitoOriginJti: null,
-      issueOpaque: row.kind === 'connector',
-    })
     if (approved === 'csrf' || approved === 'missing' || approved === 'expired') {
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Request rejected')
       return

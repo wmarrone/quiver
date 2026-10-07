@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Request } from 'express'
 import type { DataSource } from 'typeorm'
 import {
@@ -24,16 +23,32 @@ import {
 import {
   AssistantGrantService,
   type AssistantAuditEvent,
+  type AssistantAuditWriter,
   type AssistantCipher,
 } from './AssistantGrantService'
 import { AssistantOAuthTransactionService } from './AssistantOAuthTransactionService'
 import { TypeOrmAssistantLimiter } from './assistantLimiter'
 import { TypeOrmAssistantUnitOfWork } from './typeormAssistantStore'
 
-export const assistantHttpContext = new AsyncLocalStorage<Request>()
-
-export function bindAssistantRequest(req: Request, _res: unknown, next: () => void): void {
-  assistantHttpContext.run(req, () => next())
+/** Audit through the request's writer. Connect is recorded by the caller after commit. */
+export function auditWriterFromRequest(req: Request): AssistantAuditWriter {
+  return {
+    async record(event: AssistantAuditEvent) {
+      if (req.audit == null) return
+      await req.audit.log(
+        {
+          action: event.action,
+          resourceType: 'assistant_oauth_grant',
+          resourceId: event.resourceId,
+          details: event.details,
+          actorUserId: event.actorUserId,
+          actorOrgId: event.actorOrgId,
+          actingAsUserId: null,
+        },
+        null,
+      )
+    },
+  }
 }
 
 function cipherFrom(encryptedFields: EncryptedFieldService): AssistantCipher {
@@ -72,23 +87,7 @@ export function createAssistantRuntime(options: {
   const revokeCognito = async (refreshToken: string) => {
     await revokeRefreshToken(refreshToken, credentials)
   }
-  const audit = async (event: AssistantAuditEvent) => {
-    const req = assistantHttpContext.getStore()
-    await appendAuditEvent(options.dataSource, {
-      action: event.action,
-      actorUserId: event.actorUserId,
-      actorOrgId: event.actorOrgId,
-      resourceType: 'assistant_oauth_grant',
-      resourceId: event.resourceId,
-      details: event.details,
-      ipAddress: req != null ? clientIpFromRequest(req) : '0.0.0.0',
-      requestPath: req?.path ?? null,
-      requestMethod: req?.method ?? null,
-      userAgent: typeof req?.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
-      effectiveOrgId: event.actorOrgId,
-    })
-  }
-  const grants = new AssistantGrantService(uow, cipher, revokeCognito, audit)
+  const grants = new AssistantGrantService(uow, cipher, revokeCognito)
   const transactions = new AssistantOAuthTransactionService(
     uow,
     grants,

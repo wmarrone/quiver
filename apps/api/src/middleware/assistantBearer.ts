@@ -9,7 +9,7 @@ import {
   accessTokenBinding,
   type AssistantGrantService,
 } from '../services/assistant/AssistantGrantService'
-import { buildPrincipalForUser } from '../services/assistant/buildPrincipalForUser'
+import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
 import {
   ASSISTANT_MCP_IP_PER_MINUTE,
   ASSISTANT_MCP_USER_PER_MINUTE,
@@ -48,13 +48,12 @@ export type AssistantBearerDeps = {
   resourceMetadataUrl: string
 }
 
-const badTokenLog = new Map<string, number>()
-
 function bearerToken(req: Request): string | null {
-  const header = req.headers.authorization
-  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null
-  const token = header.slice('Bearer '.length).trim()
-  return token.length > 0 ? token : null
+  const header = req.headers?.authorization
+  if (typeof header !== 'string') return null
+  const match = /^Bearer\s+(\S+)/i.exec(header)
+  const token = match?.[1]
+  return token != null && token.length > 0 ? token : null
 }
 
 function wwwAuthenticate(res: Response, url: string, surface: BearerSurface): void {
@@ -235,9 +234,6 @@ export class AssistantBearerAuthenticator {
       const bucket = `${ip}:bad_token`
       const allowed = await this.deps.limiter.allow(`audit:${bucket}`, 1)
       if (!allowed) {
-        const minute = Math.floor(Date.now() / 60_000)
-        const prev = badTokenLog.get(bucket) ?? 0
-        if (prev !== minute) badTokenLog.set(bucket, minute)
         console.info(JSON.stringify({ event: 'assistant_bearer_bad_token_suppressed' }))
         return
       }

@@ -6,7 +6,7 @@ import {
   sessionActiveOrgId,
   setSessionActiveOrgId,
 } from '../services/users/UserOrgMembershipService'
-import { buildPrincipalForUser } from '../services/assistant/buildPrincipalForUser'
+import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 import type { AssistantBearerAuthenticator } from './assistantBearer'
 
@@ -22,7 +22,7 @@ export function createPrincipalMiddleware(
 ): RequestHandler {
   return async (req, res, next) => {
     const authorization = req.headers?.authorization
-    if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+    if (typeof authorization === 'string' && /^Bearer\s/i.test(authorization)) {
       if (bearer == null) {
         sendProblem(
           res,

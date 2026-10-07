@@ -1,8 +1,11 @@
 import type { DataSource } from 'typeorm'
+import type { Options } from 'express-rate-limit'
 import { authInitiateRateLimitMax } from '../../middleware/authRateLimit'
+import { TypeOrmRateLimitStore } from '../rateLimit/TypeOrmRateLimitStore'
 
 export const ASSISTANT_AUTHORIZE_PER_MINUTE = 10
 export const ASSISTANT_TOKEN_PER_MINUTE = 20
+export const ASSISTANT_REVOKE_PER_MINUTE = 20
 export const ASSISTANT_READ_PER_MINUTE = 120
 export const ASSISTANT_MCP_IP_PER_MINUTE = 120
 export const ASSISTANT_MCP_USER_PER_MINUTE = 60
@@ -33,26 +36,20 @@ export class MemoryAssistantLimiter implements AssistantLimiter {
   }
 }
 
-/** Shared MySQL window so ECS tasks count the same buckets. */
+/**
+ * Shared MySQL window so ECS tasks count the same buckets.
+ * Uses {@link TypeOrmRateLimitStore} so the UTC comparison stays in one place.
+ */
 export class TypeOrmAssistantLimiter implements AssistantLimiter {
-  constructor(private readonly dataSource: DataSource) {}
+  private readonly store: TypeOrmRateLimitStore
+
+  constructor(dataSource: DataSource) {
+    this.store = new TypeOrmRateLimitStore(dataSource)
+    this.store.init({ windowMs: 60_000 } as Options)
+  }
 
   async allow(bucket: string, max: number): Promise<boolean> {
-    const key = `asst:${bucket}`
-    const expiresAt = new Date(Date.now() + 60_000)
-    await this.dataSource.query(
-      `INSERT INTO \`rate_limit_hit\` (\`limit_key\`, \`hits\`, \`expires_at\`)
-       VALUES (?, 1, ?)
-       ON DUPLICATE KEY UPDATE
-         \`hits\` = IF(\`expires_at\` <= UTC_TIMESTAMP(3), 1, \`hits\` + 1),
-         \`expires_at\` = IF(\`expires_at\` <= UTC_TIMESTAMP(3), VALUES(\`expires_at\`), \`expires_at\`)`,
-      [key, expiresAt],
-    )
-    const rows = (await this.dataSource.query(
-      `SELECT \`hits\` AS hits FROM \`rate_limit_hit\` WHERE \`limit_key\` = ?`,
-      [key],
-    )) as Array<{ hits: number }>
-    const hits = Number(rows[0]?.hits ?? 1)
-    return hits <= max
+    const result = await this.store.increment(`asst:${bucket}`)
+    return result.totalHits <= max
   }
 }

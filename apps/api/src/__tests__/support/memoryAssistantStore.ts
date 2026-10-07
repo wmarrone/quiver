@@ -6,7 +6,7 @@ import type {
   CodeConsumeResult,
   GrantStore,
   TxStore,
-} from './assistantStore'
+} from '../../services/assistant/assistantStore'
 
 function cloneGrant(row: AssistantGrantRow): AssistantGrantRow {
   return { ...row }
@@ -79,6 +79,7 @@ export class MemoryGrantStore implements GrantStore {
     if (row == null || row.status !== 'active') return null
     row.status = 'revoked'
     row.revokedAt = revokedAt
+    row.connectorRefreshHash = null
     row.previousConnectorRefreshHash = null
     return cloneGrant(row)
   }
@@ -87,6 +88,27 @@ export class MemoryGrantStore implements GrantStore {
     const row = this.rows.get(id)
     if (row == null) return
     row.cognitoRefreshCiphertext = ciphertext
+  }
+
+  async setActiveCiphertext(id: number, ciphertext: string): Promise<boolean> {
+    const row = this.rows.get(id)
+    if (row == null || row.status !== 'active') return false
+    row.cognitoRefreshCiphertext = ciphertext
+    return true
+  }
+
+  async claimOpaqueRefresh(args: {
+    id: number
+    newHash: string
+    absoluteExpiresAt: Date
+    idleExpiresAt: Date
+  }): Promise<boolean> {
+    const row = this.rows.get(args.id)
+    if (row == null || row.status !== 'active' || row.connectorRefreshHash != null) return false
+    row.connectorRefreshHash = args.newHash
+    row.connectorRefreshExpiresAt = args.absoluteExpiresAt
+    row.connectorRefreshIdleExpiresAt = args.idleExpiresAt
+    return true
   }
 }
 
@@ -139,6 +161,39 @@ export class MemoryTxStore implements TxStore {
       }
     }
     return out
+  }
+
+  async listExpiredCodes(now: Date, limit: number): Promise<AssistantTxRow[]> {
+    const out: AssistantTxRow[] = []
+    for (const row of this.rows.values()) {
+      if (
+        row.authorizationCodeHash != null &&
+        row.consumedAt == null &&
+        row.codeExpiresAt != null &&
+        row.codeExpiresAt < now
+      ) {
+        out.push(cloneTx(row))
+        if (out.length >= limit) break
+      }
+    }
+    return out
+  }
+
+  async claimApprove(
+    slug: string,
+    expectedCsrfHash: string,
+    consumedHash: string,
+    now: Date,
+  ): Promise<boolean> {
+    for (const row of this.rows.values()) {
+      if (row.slug !== slug) continue
+      if (row.csrfTokenHash !== expectedCsrfHash) return false
+      if (row.expiresAt <= now) return false
+      if (row.cognitoRefreshCiphertext == null || row.cognitoUsername == null) return false
+      row.csrfTokenHash = consumedHash
+      return true
+    }
+    return false
   }
 
   async consumeCode(hash: string, now: Date): Promise<CodeConsumeResult> {

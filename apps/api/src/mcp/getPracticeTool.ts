@@ -32,6 +32,23 @@ const ORG_PROFILE = routePath(ASSISTANT_BEARER_READ_ROUTES[0])
 const LOCATIONS = routePath(ASSISTANT_BEARER_READ_ROUTES[1])
 const OPERATING_UNITS = routePath(ASSISTANT_BEARER_READ_ROUTES[2])
 const PRACTICES = routePath(ASSISTANT_BEARER_READ_ROUTES[3])
+const DEFAULT_COMPOSE_TIMEOUT_MS = 8_000
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('compose timeout')), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (err: unknown) => {
+        clearTimeout(timer)
+        reject(err instanceof Error ? err : new Error('compose failed'))
+      },
+    )
+  })
+}
 
 function withSlug(path: string, slug: string | undefined): string {
   if (slug == null) return path
@@ -67,6 +84,7 @@ export async function executeGetPractice(options: {
   xOrgContext?: string
   effectiveOrgSlug: string
   input: unknown
+  timeoutMs?: number
 }): Promise<GetPracticeOutcome> {
   const parsed = getPracticeInputSchema.safeParse(options.input ?? {})
   if (!parsed.success) {
@@ -85,7 +103,12 @@ export async function executeGetPractice(options: {
     } catch (err) {
       throw err instanceof Error ? err : new Error('compose failed')
     }
-    return composed.done
+    try {
+      return await withTimeout(composed.done, options.timeoutMs ?? DEFAULT_COMPOSE_TIMEOUT_MS)
+    } catch (err) {
+      composed.res.destroy()
+      throw err instanceof Error ? err : new Error('compose failed')
+    }
   }
   if (slug != null) {
     const scope = await call(PRACTICES)

@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const ASSISTANT_TX_TTL_MS = 10 * 60 * 1000
 export const ASSISTANT_CODE_TTL_MS = 60 * 1000
@@ -65,24 +65,52 @@ export function htmlEscape(value: string): string {
     .replaceAll("'", '&#39;')
 }
 
-export function connectCsrfToken(sessionSecret: string, userId: number, expMs: number): string {
-  const payload = `${userId}.${expMs}`
-  const mac = createHmac('sha256', sessionSecret).update(`connect.${payload}`).digest('base64url')
+/** Purpose-separated key. The session secret is not used as the HMAC key directly. */
+export function connectCsrfKey(sessionSecret: string): Buffer {
+  return createHmac('sha256', sessionSecret).update('quiver.assistant.connect-csrf.v1').digest()
+}
+
+export function connectCsrfToken(
+  sessionSecret: string,
+  userId: number,
+  sessionId: string,
+  expMs: number,
+): string {
+  const payload = Buffer.from(`${userId}.${expMs}.${sessionId}`, 'utf8').toString('base64url')
+  const mac = createHmac('sha256', connectCsrfKey(sessionSecret))
+    .update(payload)
+    .digest('base64url')
   return `${payload}.${mac}`
 }
 
 export function verifyConnectCsrf(
   sessionSecret: string,
   userId: number,
+  sessionId: string,
   token: string,
   nowMs: number,
 ): boolean {
-  const parts = token.split('.')
-  if (parts.length !== 3) return false
-  const uid = Number(parts[0])
-  const exp = Number(parts[1])
+  const dot = token.lastIndexOf('.')
+  if (dot <= 0) return false
+  const payload = token.slice(0, dot)
+  let decoded: string
+  try {
+    decoded = Buffer.from(payload, 'base64url').toString('utf8')
+  } catch {
+    return false
+  }
+  const first = decoded.indexOf('.')
+  const second = decoded.indexOf('.', first + 1)
+  if (first <= 0 || second <= first) return false
+  const uid = Number(decoded.slice(0, first))
+  const exp = Number(decoded.slice(first + 1, second))
+  const boundSession = decoded.slice(second + 1)
   if (!Number.isFinite(uid) || uid !== userId) return false
+  if (boundSession !== sessionId) return false
   if (!Number.isFinite(exp) || exp < nowMs) return false
-  const expected = connectCsrfToken(sessionSecret, userId, exp)
-  return expected === token
+  const expected = connectCsrfToken(sessionSecret, userId, sessionId, exp)
+  const left = Buffer.from(token)
+  const right = Buffer.from(expected)
+  if (left.length !== right.length) return false
+  return timingSafeEqual(left, right)
 }

@@ -33,6 +33,35 @@ resource "aws_cloudwatch_metric_alarm" "noah_es_app_connection_ceiling" {
   ok_actions    = [aws_sns_topic.oncall.arn]
 }
 
+resource "aws_cloudwatch_log_metric_filter" "assistant_cognito_revoke_pending" {
+  name           = "${var.name_prefix}-assistant-cognito-revoke-pending"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "assistant_cognito_revoke_pending"
+
+  metric_transformation {
+    name      = "AssistantCognitoRevokePending"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "assistant_cognito_revoke_pending" {
+  alarm_name          = "${var.name_prefix}-assistant-cognito-revoke-pending"
+  alarm_description   = "Disconnect or refresh reuse could not revoke the Cognito refresh. The grant row is already revoked; Cognito may still accept that refresh until a later retry succeeds."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "AssistantCognitoRevokePending"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 resource "aws_cloudwatch_log_metric_filter" "noah_es_event_ingest_unhealthy" {
   name           = "${var.name_prefix}-noah-es-event-ingest-unhealthy"
   log_group_name = aws_cloudwatch_log_group.api.name

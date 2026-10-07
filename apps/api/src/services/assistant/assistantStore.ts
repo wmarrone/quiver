@@ -54,9 +54,25 @@ export interface GrantStore {
     newHash: string
     idleExpiresAt: Date
   }): Promise<boolean>
-  /** Active → revoked. Keeps `connectorRefreshHash` so a later revoke can find the row. Clears previous. */
+  /**
+   * Active → revoked. Nulls both connector hashes so a dead token is not reuse
+   * against the next grant.
+   */
   revokeActive(id: number, revokedAt: Date): Promise<AssistantGrantRow | null>
+  /** Null ciphertext after a Cognito revoke, including on an already-revoked row. */
   setCiphertext(id: number, ciphertext: string | null): Promise<void>
+  /** Cognito refresh rotation. Writes only while the grant is still active. */
+  setActiveCiphertext(id: number, ciphertext: string): Promise<boolean>
+  /**
+   * First opaque refresh for a grant. Wins only when the row is active and the
+   * hash is still null.
+   */
+  claimOpaqueRefresh(args: {
+    id: number
+    newHash: string
+    absoluteExpiresAt: Date
+    idleExpiresAt: Date
+  }): Promise<boolean>
 }
 
 export type CodeConsumeResult = 'consumed' | 'missing' | 'replay' | 'expired'
@@ -69,6 +85,18 @@ export interface TxStore {
   update(row: AssistantTxRow): Promise<void>
   deleteById(id: number): Promise<void>
   listExpiredWithoutCode(now: Date, limit: number): Promise<AssistantTxRow[]>
+  /** Unconsumed authorization codes whose code TTL has passed. */
+  listExpiredCodes(now: Date, limit: number): Promise<AssistantTxRow[]>
+  /**
+   * Single-use CSRF. Returns true only when the hash matches, the row is unexpired,
+   * and a pending Cognito refresh is present. A second call loses.
+   */
+  claimApprove(
+    slug: string,
+    expectedCsrfHash: string,
+    consumedHash: string,
+    now: Date,
+  ): Promise<boolean>
   consumeCode(hash: string, now: Date): Promise<CodeConsumeResult>
 }
 

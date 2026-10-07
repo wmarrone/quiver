@@ -5,7 +5,7 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
 import { AssistantOAuthTransactionService } from '../../services/assistant/AssistantOAuthTransactionService'
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
-import { MemoryAssistantUnitOfWork } from '../../services/assistant/memoryAssistantStore'
+import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
 import { pkceS256Challenge } from '../../services/assistant/assistantCrypto'
 import { createAssistantAuthRouter } from '../assistantAuth'
 import { createAssistantMcpRouter } from '../assistantMcp'
@@ -49,14 +49,9 @@ function world(orgType: number) {
   const uow = new MemoryAssistantUnitOfWork()
   const cipher = new MapCipher()
   const revoked: string[] = []
-  const grants = new AssistantGrantService(
-    uow,
-    cipher,
-    async (token) => {
-      revoked.push(token)
-    },
-    async () => undefined,
-  )
+  const grants = new AssistantGrantService(uow, cipher, async (token) => {
+    revoked.push(token)
+  })
   const txs = new AssistantOAuthTransactionService(
     uow,
     grants,
@@ -246,5 +241,305 @@ describe('POST /mcp audit', () => {
     expect(audits.map((row) => row.action)).toEqual(['assistant.mcp'])
     expect(audits[0]?.details).toMatchObject({ mcpTool: 'get_practice', grantSlug: 'grantslug' })
     expect(res.body.result.structuredContent.practice).toMatchObject({ id: 1 })
+  })
+
+  function protocolApp(authenticate: (req: Request, res: Response, next: NextFunction) => unknown) {
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate } as never,
+        handle: (_req, res) => {
+          res.statusCode = 200
+          res.end(JSON.stringify({ id: 1 }))
+        },
+      }),
+    )
+    return app
+  }
+
+  function acceptBearer(req: Request, res: Response, next: NextFunction) {
+    const authorization = req.headers.authorization
+    if (typeof authorization !== 'string' || !/^Bearer\s+\S+/i.test(authorization)) {
+      res.status(401).setHeader('WWW-Authenticate', 'Bearer').json({ status: 401 })
+      return
+    }
+    req.principal = {
+      actingAsUserId: null,
+      effectiveOrgSlug: 'home',
+      authn: {
+        method: 'assistant_bearer',
+        via: 'direct',
+        grantId: 11,
+        grantSlug: 'grantslug',
+        oauthClientId: CLIENT,
+      },
+    } as never
+    next()
+  }
+
+  it('requires a bearer on initialize and negotiates the protocol', async () => {
+    const app = protocolApp(acceptBearer)
+    const missing = await request(app)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26' },
+      })
+    expect(missing.status).toBe(401)
+    expect(String(missing.headers['www-authenticate'])).toContain('Bearer')
+    const init = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26' },
+      })
+    expect(init.status).toBe(200)
+    expect(init.body.result.protocolVersion).toBe('2025-03-26')
+    const latest = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'initialize',
+        params: { protocolVersion: '1999-01-01' },
+      })
+    expect(latest.body.result.protocolVersion).toBe('2025-06-18')
+  })
+
+  it('returns 202 for notifications, 200 JSON-RPC errors, and tool isError', async () => {
+    const app = protocolApp(acceptBearer)
+    const note = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    expect(note.status).toBe(202)
+    expect(note.text).toBe('')
+    const invalid = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ id: 3, method: 'initialize' })
+    expect(invalid.status).toBe(200)
+    expect(invalid.body.error.code).toBe(-32600)
+    const missingMethod = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 4, method: 'resources/list' })
+    expect(missingMethod.status).toBe(200)
+    expect(missingMethod.body.error.code).toBe(-32601)
+    const badTool = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: 'other_tool' },
+      })
+    expect(badTool.status).toBe(200)
+    expect(badTool.body.error.code).toBe(-32602)
+    const badArgs = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: { practiceSlug: '!!!' } },
+      })
+    expect(badArgs.status).toBe(200)
+    expect(badArgs.body.result.isError).toBe(true)
+    const listed = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
+    expect(listed.status).toBe(200)
+    expect(listed.body.result.tools[0].name).toBe('get_practice')
+    expect(listed.body.result.tools[0].inputSchema).toEqual(expect.any(Object))
+  })
+
+  it('supports a batch and answers GET with 405', async () => {
+    const app = protocolApp(acceptBearer)
+    const batch = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        { jsonrpc: '2.0', id: 8, method: 'tools/list' },
+        { id: 9 },
+      ])
+    expect(batch.status).toBe(200)
+    expect(batch.body).toHaveLength(2)
+    expect(batch.body[0].result.tools[0].name).toBe('get_practice')
+    expect(batch.body[1].error.code).toBe(-32600)
+    const onlyNote = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([{ jsonrpc: '2.0', method: 'notifications/initialized' }])
+    expect(onlyNote.status).toBe(202)
+    const get = await request(app).get('/mcp')
+    expect(get.status).toBe(405)
+    expect(get.headers['allow']).toBe('POST')
+  })
+
+  it('returns no tool data when authenticate throws or leaves the principal unset', async () => {
+    let handled = false
+    const throwing = express()
+    throwing.use(express.json())
+    throwing.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async () => {
+            throw new Error('verifier down')
+          },
+        } as never,
+        handle: (_req, res) => {
+          handled = true
+          res.statusCode = 200
+          res.end(JSON.stringify({ practice: 'secret' }))
+        },
+      }),
+    )
+    const blown = await request(throwing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(blown.status).toBe(500)
+    expect(blown.body.type).toBe('/problems/internal-error')
+    expect(handled).toBe(false)
+    expect(JSON.stringify(blown.body)).not.toContain('secret')
+
+    const unset = protocolApp((_req, _res, next) => {
+      next()
+    })
+    const empty = await request(unset)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    expect(empty.status).toBe(500)
+    expect(empty.body.result).toBeUndefined()
+  })
+
+  it('covers protocol edges, tool failures, and a batch 401', async () => {
+    const app = protocolApp(acceptBearer)
+    const init = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    expect(init.body.result.protocolVersion).toBe('2025-06-18')
+    const bare = await request(app).post('/mcp').set('Authorization', 'Bearer good').send({})
+    expect(bare.status).toBe(200)
+    expect(bare.body.error.code).toBe(-32600)
+    expect(bare.body.id).toBeNull()
+    const batchJunk = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([null, 'nope'])
+    expect(batchJunk.status).toBe(200)
+    expect(batchJunk.body[0].id).toBeNull()
+
+    const off = express()
+    off.use(express.json())
+    off.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => false,
+        bearer: { authenticate: acceptBearer } as never,
+        handle: () => undefined,
+      }),
+    )
+    expect((await request(off).get('/mcp')).status).toBe(404)
+    expect(
+      (await request(off).post('/mcp').send({ jsonrpc: '2.0', id: 1, method: 'initialize' }))
+        .status,
+    ).toBe(404)
+
+    const blowing = express()
+    blowing.use(express.json())
+    blowing.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    blowing.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate: acceptBearer } as never,
+        handle: () => {
+          throw new Error('compose down')
+        },
+      }),
+    )
+    const blew = await request(blowing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(blew.status).toBe(200)
+    expect(blew.body.result.isError).toBe(true)
+
+    const unauthorized = express()
+    unauthorized.use(express.json())
+    unauthorized.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    unauthorized.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate: acceptBearer } as never,
+        handle: (_req, res) => {
+          res.statusCode = 401
+          res.end(JSON.stringify({ status: 401 }))
+        },
+      }),
+    )
+    const one = await request(unauthorized)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(one.status).toBe(401)
+    expect(String(one.headers['www-authenticate'])).toContain('Bearer')
+    const batched = await request(unauthorized)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([
+        {
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: { name: 'get_practice', arguments: {} },
+        },
+      ])
+    expect(batched.status).toBe(401)
   })
 })

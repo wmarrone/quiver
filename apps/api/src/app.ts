@@ -62,6 +62,7 @@ import { createOperatorDocsRouter } from './routes/operatorDocs'
 import { createMarketingRouter } from './routes/marketing'
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
+import type { CognitoAccessTokenVerifier } from './services/cognito/CognitoAccessTokenVerifier'
 import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
 import {
   createCognitoProvisioningService,
@@ -79,7 +80,7 @@ import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
 import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { loadCognitoAssistantAppClientCredentials } from './services/auth/loadCognitoAssistantAppClient'
-import { createAssistantRuntime, bindAssistantRequest } from './services/assistant/assistantRuntime'
+import { createAssistantRuntime } from './services/assistant/assistantRuntime'
 import { createAssistantAuthRouter } from './routes/assistantAuth'
 import { createAssistantOauthRouter } from './routes/assistantOauthToken'
 import { createAssistantDiscoveryRouter, createAssistantMcpRouter } from './routes/assistantMcp'
@@ -121,6 +122,9 @@ export type CreateAppOptions = {
   cognitoTestOverrides?: {
     idTokenVerifier: CognitoIdTokenVerifier
     cognitoProvisioning: CognitoProvisioningService
+    accessVerifier?: CognitoAccessTokenVerifier
+    /** Assistant ID tokens use the assistant client as audience, not the SPA client. */
+    assistantIdVerifier?: CognitoIdTokenVerifier
   }
   /** Optional override for tests; otherwise constructed from AWS default credential chain. */
   documentStorage?: ReturnType<typeof createDocumentStorageService>
@@ -271,11 +275,22 @@ export async function createApp(
   getAssistantOauthRedirectAllowlist()
   const platformSettings = new PlatformSettingsService(dataSource)
   const assistantCredentials = await loadCognitoAssistantAppClientCredentials(secrets, envName)
+  if (assistantCredentials == null && (await platformSettings.getAssistantMcp())) {
+    throw new Error(
+      'platform.assistant_mcp is enabled but the assistant Cognito client secret is missing',
+    )
+  }
   const assistant = createAssistantRuntime({
     dataSource,
     encryptedFields,
     platformSettings,
     credentials: assistantCredentials,
+    ...(opts.cognitoTestOverrides?.accessVerifier != null
+      ? { accessVerifier: opts.cognitoTestOverrides.accessVerifier }
+      : {}),
+    ...(opts.cognitoTestOverrides?.assistantIdVerifier != null
+      ? { idVerifier: opts.cognitoTestOverrides.assistantIdVerifier }
+      : {}),
   })
   const noahStack = createProductionNoahEsStack({
     dataSource,
@@ -399,7 +414,6 @@ export async function createApp(
   app.use(healthRouter)
   app.use(
     '/auth/assistant',
-    bindAssistantRequest,
     createAssistantAuthRouter({
       dataSource,
       transactions: assistant.transactions,
@@ -414,7 +428,6 @@ export async function createApp(
   )
   app.use(
     '/assistant/oauth',
-    bindAssistantRequest,
     createAssistantOauthRouter({
       dataSource,
       transactions: assistant.transactions,

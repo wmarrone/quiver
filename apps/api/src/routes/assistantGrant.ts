@@ -2,7 +2,7 @@ import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import type { AssistantGrantService } from '../services/assistant/AssistantGrantService'
-import { bindAssistantRequest } from '../services/assistant/assistantRuntime'
+import { auditWriterFromRequest } from '../services/assistant/assistantRuntime'
 import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 
 export function createAssistantGrantRouter(deps: {
@@ -12,7 +12,6 @@ export function createAssistantGrantRouter(deps: {
   oauthClientId: string
 }): Router {
   const r = Router()
-  r.use(bindAssistantRequest)
   r.get('/assistant-grant', async (req, res) => {
     const enabled = await deps.platformSettings.getAssistantMcp()
     if (!enabled) {
@@ -44,7 +43,12 @@ export function createAssistantGrantRouter(deps: {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
     }
-    await deps.grants.disconnect(principal.homeUserId, deps.oauthClientId, principal.homeOrgId)
+    await deps.grants.disconnect(
+      principal.homeUserId,
+      deps.oauthClientId,
+      principal.homeOrgId,
+      auditWriterFromRequest(req),
+    )
     res.status(204).end()
   })
   return r

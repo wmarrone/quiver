@@ -24,5 +24,11 @@ describe('assistant Cognito client terraform', () => {
       'utf8',
     )
     expect(policy).toContain('cognito-assistant-app-client-*')
+    const observability = fs.readFileSync(
+      path.join(repoRoot, 'infra/modules/observability/main.tf'),
+      'utf8',
+    )
+    expect(observability).toContain('assistant_cognito_revoke_pending')
+    expect(observability).toContain('AssistantCognitoRevokePending')
   })
 })

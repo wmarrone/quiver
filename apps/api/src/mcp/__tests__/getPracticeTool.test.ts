@@ -228,4 +228,15 @@ describe('executeGetPractice', () => {
       problem: { type: '/problems/upstream-error' },
     })
   })
+
+  it('destroys the composed response when an inner call exceeds the timeout', async () => {
+    await expect(
+      executeGetPractice({
+        ...base,
+        input: {},
+        timeoutMs: 20,
+        handle: () => undefined,
+      }),
+    ).rejects.toThrow('compose timeout')
+  })
 })

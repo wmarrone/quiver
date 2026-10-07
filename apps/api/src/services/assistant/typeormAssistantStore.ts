@@ -1,4 +1,4 @@
-import { IsNull, LessThan, type DataSource, type EntityManager } from 'typeorm'
+import { IsNull, LessThan, Not, type DataSource, type EntityManager } from 'typeorm'
 import { AssistantOauthGrant } from '../../entities/AssistantOauthGrant'
 import { AssistantOauthTransaction } from '../../entities/AssistantOauthTransaction'
 import type {
@@ -10,6 +10,18 @@ import type {
   GrantStore,
   TxStore,
 } from './assistantStore'
+
+/** mysql2 returns either a header object or a one-element header array. */
+export function queryAffectedRows(result: unknown): number {
+  const header = (
+    result != null && typeof result === 'object' && 'affectedRows' in result
+      ? result
+      : Array.isArray(result)
+        ? result[0]
+        : null
+  ) as { affectedRows?: number } | null
+  return Number(header?.affectedRows ?? 0)
+}
 
 function toGrant(row: AssistantOauthGrant): AssistantGrantRow {
   return {
@@ -119,7 +131,12 @@ class TypeOrmGrantStore implements GrantStore {
     const result = await this.repo()
       .createQueryBuilder()
       .update(AssistantOauthGrant)
-      .set({ status: 'revoked', revokedAt, previousConnectorRefreshHash: null })
+      .set({
+        status: 'revoked',
+        revokedAt,
+        connectorRefreshHash: null,
+        previousConnectorRefreshHash: null,
+      })
       .where('id = :id AND status = :status', { id, status: 'active' })
       .execute()
     if ((result.affected ?? 0) < 1) return null
@@ -128,6 +145,38 @@ class TypeOrmGrantStore implements GrantStore {
 
   async setCiphertext(id: number, ciphertext: string | null): Promise<void> {
     await this.repo().update({ id }, { cognitoRefreshCiphertext: ciphertext })
+  }
+
+  async setActiveCiphertext(id: number, ciphertext: string): Promise<boolean> {
+    const result = await this.repo()
+      .createQueryBuilder()
+      .update(AssistantOauthGrant)
+      .set({ cognitoRefreshCiphertext: ciphertext })
+      .where('id = :id AND status = :status', { id, status: 'active' })
+      .execute()
+    return (result.affected ?? 0) > 0
+  }
+
+  async claimOpaqueRefresh(args: {
+    id: number
+    newHash: string
+    absoluteExpiresAt: Date
+    idleExpiresAt: Date
+  }): Promise<boolean> {
+    const result = await this.repo()
+      .createQueryBuilder()
+      .update(AssistantOauthGrant)
+      .set({
+        connectorRefreshHash: args.newHash,
+        connectorRefreshExpiresAt: args.absoluteExpiresAt,
+        connectorRefreshIdleExpiresAt: args.idleExpiresAt,
+      })
+      .where('id = :id AND status = :status AND connector_refresh_hash IS NULL', {
+        id: args.id,
+        status: 'active',
+      })
+      .execute()
+    return (result.affected ?? 0) > 0
   }
 }
 
@@ -175,6 +224,37 @@ class TypeOrmTxStore implements TxStore {
     return rows.map(toTx)
   }
 
+  async listExpiredCodes(now: Date, limit: number): Promise<AssistantTxRow[]> {
+    const rows = await this.repo().find({
+      where: {
+        codeExpiresAt: LessThan(now),
+        consumedAt: IsNull(),
+        authorizationCodeHash: Not(IsNull()),
+      },
+      order: { codeExpiresAt: 'ASC' },
+      take: limit,
+    })
+    return rows.map(toTx)
+  }
+
+  async claimApprove(
+    slug: string,
+    expectedCsrfHash: string,
+    consumedHash: string,
+    now: Date,
+  ): Promise<boolean> {
+    const result = await this.repo()
+      .createQueryBuilder()
+      .update(AssistantOauthTransaction)
+      .set({ csrfTokenHash: consumedHash })
+      .where(
+        'slug = :slug AND csrf_token_hash = :expected AND expires_at > :now AND cognito_refresh_ciphertext IS NOT NULL AND cognito_username IS NOT NULL',
+        { slug, expected: expectedCsrfHash, now },
+      )
+      .execute()
+    return (result.affected ?? 0) > 0
+  }
+
   async consumeCode(hash: string, now: Date): Promise<CodeConsumeResult> {
     const result = await this.em.query(
       `UPDATE \`assistant_oauth_transaction\`
@@ -185,7 +265,7 @@ class TypeOrmTxStore implements TxStore {
          AND \`expires_at\` > ?`,
       [now, hash, now, now],
     )
-    const affected = Number((result as { affectedRows?: number }).affectedRows ?? 0)
+    const affected = queryAffectedRows(result)
     if (affected > 0) return 'consumed'
     const row = await this.findByCodeHash(hash)
     if (row == null) return 'missing'

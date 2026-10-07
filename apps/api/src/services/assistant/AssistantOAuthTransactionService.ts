@@ -8,8 +8,12 @@ import {
   randomToken,
   sha256Hex,
 } from './assistantCrypto'
-import type { AssistantGrantService, GrantInstallInput } from './AssistantGrantService'
-import type { AssistantCipher } from './AssistantGrantService'
+import type {
+  AssistantAuditWriter,
+  AssistantCipher,
+  AssistantGrantService,
+} from './AssistantGrantService'
+import { silentAssistantAudit } from './AssistantGrantService'
 import type { AssistantTxKind, AssistantTxRow, AssistantUnitOfWork } from './assistantStore'
 
 const PKCE_PURPOSE = 'assistant_oauth_transaction.pkce_verifier' as const satisfies FieldPurpose
@@ -43,9 +47,12 @@ export type CallbackBindInput = {
   nonce: string
 }
 
-export type ApproveInput = GrantInstallInput & {
+export type ApproveInput = {
   slug: string
   csrfToken: string
+  userId: number
+  actorOrgId: number
+  oauthClientId: string
 }
 
 export type ApproveResult = {
@@ -57,9 +64,6 @@ export type ApproveResult = {
 }
 
 export class AssistantOAuthTransactionService {
-  /** Best-effort Cognito revokes started by cleanup. Tests await these. */
-  readonly pendingCleanups: Promise<void>[] = []
-
   constructor(
     private readonly uow: AssistantUnitOfWork,
     private readonly grants: AssistantGrantService,
@@ -67,6 +71,8 @@ export class AssistantOAuthTransactionService {
     private readonly revokeCognito: (refreshToken: string) => Promise<void>,
     private readonly now: () => Date = () => new Date(),
     private readonly orgIdForUser: (userId: number) => Promise<number> = async () => 0,
+    /** Tests observe cleanup. Production does not retain the promise. */
+    private readonly onCleanup: (job: Promise<void>) => void = () => undefined,
   ) {}
 
   async insertConnector(input: InsertConnectorInput): Promise<InsertResult> {
@@ -127,30 +133,43 @@ export class AssistantOAuthTransactionService {
     return csrf
   }
 
-  async approve(input: ApproveInput): Promise<ApproveResult | 'csrf' | 'expired' | 'missing'> {
+  async approve(
+    input: ApproveInput,
+    audit: AssistantAuditWriter = silentAssistantAudit,
+  ): Promise<ApproveResult | 'csrf' | 'expired' | 'missing'> {
     const loaded = await this.uow.txs.findBySlug(input.slug)
     if (loaded == null) return 'missing'
     if (loaded.expiresAt <= this.now()) return 'expired'
     if (loaded.csrfTokenHash !== sha256Hex(input.csrfToken)) return 'csrf'
     if (loaded.cognitoRefreshCiphertext == null || loaded.cognitoUsername == null) return 'missing'
+    const claimed = await this.uow.txs.claimApprove(
+      input.slug,
+      sha256Hex(input.csrfToken),
+      sha256Hex(`consumed:${randomToken()}`),
+      this.now(),
+    )
+    if (!claimed) return 'csrf'
     const refresh = await this.cipher.decrypt(
       PENDING_PURPOSE,
       txSubject(loaded.slug),
       loaded.cognitoRefreshCiphertext,
     )
-    return this.uow.run(async (scope) => {
-      const installed = await this.grants.installOn(scope.grants, {
-        ...input,
+    await this.grants.revokePreviousCognito(input.userId, input.oauthClientId)
+    const installed = await this.uow.run(async (scope) => {
+      const written = await this.grants.installOn(scope.grants, {
+        userId: input.userId,
+        actorOrgId: input.actorOrgId,
+        oauthClientId: input.oauthClientId,
         cognitoRefresh: refresh,
-        cognitoUsername: loaded.cognitoUsername ?? input.cognitoUsername,
+        cognitoUsername: loaded.cognitoUsername ?? '',
         cognitoOriginJti: loaded.cognitoOriginJti,
-        issueOpaque: loaded.kind === 'connector',
       })
       let code: string | null = null
       const next: AssistantTxRow = {
         ...loaded,
         cognitoRefreshCiphertext: null,
         userId: input.userId,
+        csrfTokenHash: sha256Hex(`consumed:${loaded.slug}`),
       }
       if (loaded.kind === 'connector') {
         code = randomToken()
@@ -158,14 +177,28 @@ export class AssistantOAuthTransactionService {
         next.codeExpiresAt = new Date(this.now().getTime() + ASSISTANT_CODE_TTL_MS)
       }
       await scope.txs.update(next)
-      return {
-        kind: loaded.kind,
-        code,
-        redirectUri: loaded.connectorRedirectUri,
-        connectorState: loaded.connectorState,
-        grantId: installed.grant.id,
-      }
+      return { written, code }
     })
+    await this.grants.recordConnect(
+      audit,
+      {
+        userId: input.userId,
+        actorOrgId: input.actorOrgId,
+        oauthClientId: input.oauthClientId,
+        cognitoUsername: loaded.cognitoUsername ?? '',
+        cognitoRefresh: refresh,
+        cognitoOriginJti: loaded.cognitoOriginJti,
+      },
+      installed.written.grant,
+      installed.written.replaced,
+    )
+    return {
+      kind: loaded.kind,
+      code: installed.code,
+      redirectUri: loaded.connectorRedirectUri,
+      connectorState: loaded.connectorState,
+      grantId: installed.written.grant.id,
+    }
   }
 
   async deny(
@@ -200,12 +233,15 @@ export class AssistantOAuthTransactionService {
     }
   }
 
-  async consumeCode(args: {
-    code: string
-    redirectUri: string
-    codeVerifier: string
-    oauthClientId: string
-  }): Promise<
+  async consumeCode(
+    args: {
+      code: string
+      redirectUri: string
+      codeVerifier: string
+      oauthClientId: string
+    },
+    audit: AssistantAuditWriter = silentAssistantAudit,
+  ): Promise<
     { ok: true; userId: number; connectorRefresh: string } | { ok: false; error: 'invalid_grant' }
   > {
     const hash = sha256Hex(args.code)
@@ -219,14 +255,16 @@ export class AssistantOAuthTransactionService {
     const consumed = await this.uow.txs.consumeCode(hash, this.now())
     if (consumed === 'replay') {
       const grant = await this.grants.findForUser(row.userId, args.oauthClientId)
-      if (grant != null) {
+      if (grant != null && grant.status === 'active') {
         const actorOrgId = await this.orgIdForUser(row.userId)
-        await this.grants.revokeRow(grant, actorOrgId, 'code_replay')
+        await this.grants.revokeRow(grant, actorOrgId, 'code_replay', audit)
       }
       return { ok: false, error: 'invalid_grant' }
     }
     if (consumed !== 'consumed') return { ok: false, error: 'invalid_grant' }
-    const connectorRefresh = await this.grants.takeConnectorRefresh(row.userId, args.oauthClientId)
+    const grant = await this.grants.findForUser(row.userId, args.oauthClientId)
+    if (grant == null || grant.status !== 'active') return { ok: false, error: 'invalid_grant' }
+    const connectorRefresh = await this.grants.claimOpaqueRefresh(grant)
     if (connectorRefresh == null) return { ok: false, error: 'invalid_grant' }
     return { ok: true, userId: row.userId, connectorRefresh }
   }
@@ -235,7 +273,7 @@ export class AssistantOAuthTransactionService {
     const job = this.cleanupExpired().catch(() => {
       // A cleanup failure must not fail the insert that scheduled it.
     })
-    this.pendingCleanups.push(job)
+    this.onCleanup(job)
   }
 
   private async cleanupExpired(): Promise<void> {
@@ -247,6 +285,29 @@ export class AssistantOAuthTransactionService {
     }
     const pending = rows.filter((row) => row.cognitoRefreshCiphertext != null)
     await Promise.all(pending.map((row) => this.revokeExpired(row)))
+    await this.clearExpiredCodes()
+  }
+
+  /** A code that was never redeemed cannot be presented later, and its hash is cleared. */
+  private async clearExpiredCodes(): Promise<void> {
+    const rows = await this.uow.txs.listExpiredCodes(this.now(), ASSISTANT_EXPIRY_CLEANUP_CAP)
+    for (const row of rows) {
+      const current = await this.uow.txs.findBySlug(row.slug)
+      if (
+        current == null ||
+        current.consumedAt != null ||
+        current.authorizationCodeHash == null ||
+        current.codeExpiresAt == null ||
+        current.codeExpiresAt > this.now()
+      ) {
+        continue
+      }
+      await this.uow.txs.update({
+        ...current,
+        authorizationCodeHash: null,
+        codeExpiresAt: null,
+      })
+    }
   }
 
   private async revokeExpired(row: AssistantTxRow): Promise<void> {

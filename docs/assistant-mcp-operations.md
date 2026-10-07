@@ -46,6 +46,8 @@ Add the URI in the task environment and redeploy. Do not put a secret in this va
 
 There is no grace window on the connector refresh. If a refresh request times out and the connector retries with the same refresh token, Quiver treats the retry as reuse and revokes the grant. The first request may already have rotated the token. The user connects again from Settings or from the connector.
 
+A failed access-token mint does not rotate the opaque token. Cognito is called before the hash swap. If that call fails, the presented refresh stays current and the connector can retry it.
+
 ## What an operator applies
 
 Terraform creates the assistant Cognito app client, the `quiver` resource server (`api.read`), and an empty secret named `quiver/<env>/cognito-assistant-app-client` under the central CMK. After apply, write the client id and secret into that secret as JSON `{ "clientId", "clientSecret" }`. The API task also needs `COGNITO_ASSISTANT_APP_CLIENT_ID`. Leave `PLATFORM_ASSISTANT_MCP` unset until you choose to turn the setting on in Platform settings.
