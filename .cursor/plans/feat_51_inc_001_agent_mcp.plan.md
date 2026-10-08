@@ -15,7 +15,7 @@ todos:
     content: Docs, ADR-0018, pnpm updocs, and the section 11 tests including 90% on the new modules. Mark's operator choice first.
     status: completed
   - id: practice-switching
-    content: Delta only. list_practices and per-call practiceSlug. No application code until Bob and Blackhat clear it.
+    content: Delta only. list_practices, per-call practiceSlug, and the 716597fb follow-ups. No application code this round.
     status: pending
 isProject: false
 ---
@@ -24,7 +24,7 @@ isProject: false
 
 **Status:** Implemented on this branch. Craft passed tip `80bd89b9`. Blackhat cleared it with nits. Mark closed BH-51-1-4 as option (a) on 2026-10-07 (§13). Mark Gidman merges. Mark applies Terraform and populates the assistant client secret himself. This pull request stays draft.
 
-**Delta (2026-10-08).** Mark added practice switching, with the ruling from Blackhat and LeBron. The section **Delta: practice switching** at the end of this file is the proposal. It is not implemented. No application code until Bob and Blackhat clear it.
+**Delta (2026-10-08).** Mark added practice switching, with the ruling from Blackhat and LeBron. Bob passed and Blackhat cleared the code at `716597fb`. The section **Delta: practice switching** at the end of this file is the proposal, including the follow-ups from that review. It is not implemented. No application code in this round.
 
 **Baseline:** `master` @ `c4f09a15` (2026-10-07, `Merge remote-tracking branch 'origin/feature/feat-24-bullseye-inc-002'`). The brief's `c4f09a1` is this commit. Line numbers below are from that tip.
 
@@ -652,7 +652,7 @@ Q1, Q2, and Q3 are closed in the review fold. They are not open.
 
 ## Delta: practice switching
 
-**Plan only (2026-10-08).** Mark's scope addition for Increment-001, with the ruling from Blackhat and LeBron. This section is the proposal. Write no application code, no tests, and no doc edits until Bob and Blackhat clear it. `ci-pr` on the implemented tip `716597fb` (run `37654435111`) is green. This delta sits on top of that tip.
+**Plan only (2026-10-08).** Mark's scope addition for Increment-001, with the ruling from Blackhat and LeBron. Bob passed and Blackhat cleared the code at `716597fb`. `ci-pr` run `37654435111` on that tip is green. This section is the proposal for the next implementation, including the follow-ups from that review. Write no application code, tests, or doc edits in this round.
 
 This section amends only the sentences it names. Operator rule (a) in §13 is unchanged. Q1 and Q2 are unchanged. Omitted `practiceSlug` still means the home org (Q3).
 
@@ -716,9 +716,9 @@ A 403 from org-context keeps that middleware's `ACCESS_DENIED` or `CROSS_ORG_DEN
 
 ### Rate limit
 
-Every `tools/call` counts toward the per-user MCP limit (`user:mcp:<userId>`, 60 per minute), including `list_practices` and including each `tools/call` inside a batch. The batch cap stays 10. An empty batch or a batch over 10 stays one JSON-RPC `-32600`.
+Every known `tools/call` counts once toward the per-user MCP limit (`user:mcp:<userId>`, 60 per minute), including `list_practices` and including each known `tools/call` inside a batch. The batch cap stays 10. An empty batch or a batch over 10 stays one JSON-RPC `-32600`.
 
-The request authenticator already consumes one slot for `POST /mcp`. A single `tools/call` is that one slot. Do not consume a second slot on the non-batch path. Inside a batch, each `tools/call` consumes its own additional slot, which is the rule already shipped for `get_practice`. A batch of N tool calls therefore costs N user slots plus the request slot. Over the limit, that call is JSON-RPC `-32603` "Rate limit exceeded". `initialize` and `tools/list` do not add a per-call slot. A 403 or 401 still costs the slot, because the check runs before the tool body.
+A batch of N known tool calls costs N slots. The `POST /mcp` authenticator slot and a second per-call slot are the same call counted twice. That extra slot is Bob N16 in the follow-ups, and the implementation removes it. Check the tool name before taking a slot. An unknown tool returns the unknown-tool error and does not consume a slot. A throttled `tools/call` returns a JSON-RPC error whose code is in the `-32099` through `-32000` range (Bob N17), including a throttled call inside a batch. The shipped `-32603` is the code this replaces. `initialize` and `tools/list` do not add a per-call slot. A 403 or 401 on a known tool still costs that tool's one slot, because the check runs after the name is known and before the tool body. The MySQL proof uses the real limiter (Blackhat nit A).
 
 ### Tests
 
@@ -733,6 +733,27 @@ Add these to the MySQL integration suite `tests/integration/assistant/assistantM
 
 Keep the existing §11 rows. The new allowed-org row is the tool argument. The existing header row (a caller-supplied `X-Org-Context` on the HTTP request) stays.
 
+### Follow-ups from the `716597fb` review
+
+Bob passed and Blackhat cleared that tip. Fold these during the practice-switching implementation. They are not a separate change, and they are not done in this plan-only round. The N-numbers here are Bob's on the 716597fb craft re-review. They are not the plan's earlier N14–N17.
+
+**Blackhat BH-51-R-2 (Low).** `revokeActive` (`typeormAssistantStore.ts` lines 130–144) and `setActiveCiphertext` (lines 168–176) update a grant by `id` and `status` only. `clearRevokedCiphertext` already requires `generation`. Add that same generation check to both updates, and to the memory store. The caller passes the generation it read with the row. A reconnect reuses the row id and increments `generation`, so a refresh that still holds the old generation must match zero rows. One MySQL test overlaps a refresh with a reconnect and shows the new generation stays active with its own ciphertext. The test fails if either update can still match on `id` and `status` alone. Cover both the revoke path and the ciphertext-rotation path.
+
+**Blackhat nits.**
+
+- **A.** Add a MySQL case for the per-call batch limit that uses the real limiter, not a mock of `consumeUserMcp`. A batch of known `tools/call`s trips `user:mcp:<userId>` at one slot per call. The batch itself does not add another slot. A throttled entry uses the `-32000`-range code from Bob N17.
+- **B.** The impersonation-plus-Bearer test in `tests/integration/assistant/assistantMcp.test.ts` writes `actingAsUserId = 42` onto the session row. Drive a real active impersonation through `POST /api/me/impersonate` so the cookie is an operator session that is actually acting as a real user. Send that cookie with the Bearer. The audit row's `acting_as_user_id` stays null, and the principal stays the token's human. Operator rule (a) is unchanged: a platform-org home still cannot connect.
+- **C.** Fill the PR section "Coverage from CI" from the green `ci-pr` integration job for the implementation commit (the log between `ASSISTANT_COVERAGE_BEGIN` and `ASSISTANT_COVERAGE_END`). The table from run `37654435111` on `716597fb` is the cleared baseline and omits `assistantBearerRoutes.ts`, so it is not the table to publish. Add `apps/api/src/mcp/assistantBearerRoutes.ts` to the 90% branch gate. Keep one covered-file list (Bob N19) and point the vitest coverage include and `checkAssistantCoverage.ts` at it.
+
+**Bob N15–N20.**
+
+- **N15.** Rename the leftover `covers…` test (`assistantRoutes.test.ts`, the case titled `covers protocol edges, tool failures, and a batch 401`) to the behaviour it proves. Rename `assistantHttpCoverage.test.ts` to match its describe, the connect, consent, and token routes. Add an assertion at `assistantRuntime.test.ts` line 34. That test calls `auditWriterFromRequest` with no `req.audit` and has no `expect`. Assert that `record` resolves and does not write a row.
+- **N16.** A batch must not take an extra rate slot on top of its `tools/call`s. Each known `tools/call` counts once. Today `POST /mcp` consumes a slot in the authenticator, and `assistantMcp.ts` lines 219–224 consume another slot for every batched `tools/call` before the name check at line 227. An unknown tool must not burn a slot. Resolve the name first.
+- **N17.** A throttled call in a batch returns a JSON-RPC code in the `-32099` through `-32000` range. Replace the `-32603` at line 223.
+- **N18.** Remove the dead notification check at `assistantMcp.ts` lines 343–350. Lines 343–346 already return 202 for a notification, so `handleRpc` on the single-message path never returns `kind: 'notification'`.
+- **N19.** Keep a single covered-file list. The same paths are copied in `apps/api/vitest.config.ts` (`assistantSources`), `apps/api/vitest.integration.config.ts` (the coverage `include`), and `apps/api/scripts/checkAssistantCoverage.ts` (`required`). One list feeds the coverage include and the 90% gate. `assistantBearerRoutes.ts` is on the vitest.config list and missing from the other two.
+- **N20.** Restore `pnpm test:integration` in the API integration job, or explain the parity in the PR. The repo script is `turbo run test:integration --filter=@quiver/api`, which depends on `^build` and runs `vitest.integration.config.ts` without `ASSISTANT_COVERAGE`. The job on `716597fb` instead builds with `turbo run build --filter=@quiver/api^...` and runs that config under `ASSISTANT_COVERAGE=1`, which adds the assistant unit tests to `include`. A restored script must still run the MySQL suite and the branch floor. An explanation must cover the turbo dependency build, the same integration config and MySQL env, and the extra assistant unit files the floor needs.
+
 ### Later, after review clears
 
-Types in `@quiver/types`, then the MCP handler and the audit field, then the MySQL tests above. Update `docs/assistant-mcp-architecture.md`, `docs/assistant-mcp-operations.md`, and the tool-list sentence in ADR-0018, then `pnpm updocs`. Hold the touched assistant modules at the existing 90% branch floor. No Terraform, no feature key, and no SPA change.
+Types in `@quiver/types`, then the MCP handler and the audit field, then the MySQL tests above, together with the `716597fb` follow-ups in the previous section. Update `docs/assistant-mcp-architecture.md`, `docs/assistant-mcp-operations.md`, and the tool-list sentence in ADR-0018, then `pnpm updocs`. Hold the touched assistant modules, including `assistantBearerRoutes.ts`, at the existing 90% branch floor. No Terraform, no feature key, and no SPA change.
