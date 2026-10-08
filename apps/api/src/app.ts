@@ -453,6 +453,7 @@ export async function createApp(
         dispatch(req, res, next)
       },
       bearer: assistant.bearer,
+      limiter: assistant.limiter,
       flagOn: () => platformSettings.getAssistantMcp(),
     }),
   )

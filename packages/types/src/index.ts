@@ -302,8 +302,12 @@ export {
 export {
   assistantGrantResponseSchema,
   getPracticeInputSchema,
+  listPracticesInputSchema,
+  listPracticesOutputSchema,
   type AssistantGrantResponse,
   type GetPracticeInput,
+  type ListPracticesInput,
+  type ListPracticesOutput,
 } from './assistantGrant.js'
 export {
   EHR_SYSTEMS,

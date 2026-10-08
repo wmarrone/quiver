@@ -127,7 +127,11 @@ class TypeOrmGrantStore implements GrantStore {
     return (result.affected ?? 0) > 0
   }
 
-  async revokeActive(id: number, revokedAt: Date): Promise<AssistantGrantRow | null> {
+  async revokeActive(
+    id: number,
+    generation: number,
+    revokedAt: Date,
+  ): Promise<AssistantGrantRow | null> {
     const result = await this.repo()
       .createQueryBuilder()
       .update(AssistantOauthGrant)
@@ -137,7 +141,11 @@ class TypeOrmGrantStore implements GrantStore {
         connectorRefreshHash: null,
         previousConnectorRefreshHash: null,
       })
-      .where('id = :id AND status = :status', { id, status: 'active' })
+      .where('id = :id AND status = :status AND generation = :generation', {
+        id,
+        status: 'active',
+        generation,
+      })
       .execute()
     if ((result.affected ?? 0) < 1) return null
     return this.findById(id)
@@ -165,12 +173,16 @@ class TypeOrmGrantStore implements GrantStore {
     return (result.affected ?? 0) > 0
   }
 
-  async setActiveCiphertext(id: number, ciphertext: string): Promise<boolean> {
+  async setActiveCiphertext(id: number, generation: number, ciphertext: string): Promise<boolean> {
     const result = await this.repo()
       .createQueryBuilder()
       .update(AssistantOauthGrant)
       .set({ cognitoRefreshCiphertext: ciphertext })
-      .where('id = :id AND status = :status', { id, status: 'active' })
+      .where('id = :id AND status = :status AND generation = :generation', {
+        id,
+        status: 'active',
+        generation,
+      })
       .execute()
     return (result.affected ?? 0) > 0
   }

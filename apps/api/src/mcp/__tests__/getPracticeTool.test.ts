@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Principal } from '../../types/principal'
 import { describe, expect, it } from 'vitest'
+import { getPracticeInputSchema } from '@quiver/types'
 import { createComposedRequest, isComposedRequest } from '../composeRequest'
 import { executeGetPractice } from '../getPracticeTool'
 
@@ -110,28 +112,29 @@ describe('executeGetPractice', () => {
     ).rejects.toThrow('handler failed')
   })
 
-  it('returns 404 when the slug is outside the caller scope and does not read locations', async () => {
+  it('stops on a cross-org denial and does not read locations', async () => {
     const urls: string[] = []
     const again = await executeGetPractice({
       ...base,
-      input: { practiceSlug: 'other' },
+      input: { practiceSlug: 'Other' },
       handle: (req, res) => {
         urls.push(req.url ?? '')
+        expect(req.headers['x-org-context']).toBe('other')
         respond({
-          '/api/ops-scope/practices': {
-            body: { practices: [{ orgSlug: 'home' }], selfOrgSlug: 'home' },
+          '/api/org-profile?ownerPracticeSlug=other': {
+            status: 403,
+            body: { type: '/problems/cross-org-denied', detail: 'hidden' },
           },
         })(req, res)
       },
     })
-    expect(again).toEqual({ status: 404, detail: 'Practice not found: other' })
-    expect(urls).toEqual(['/api/ops-scope/practices'])
+    expect(again).toEqual({ status: 403 })
+    expect(urls).toEqual(['/api/org-profile?ownerPracticeSlug=other'])
   })
 
   it('filters owned rows and keeps a non-200 part', async () => {
     const outcome = await executeGetPractice({
       ...base,
-      xOrgContext: 'home',
       input: { practiceSlug: 'home' },
       handle: respond({
         '/api/ops-scope/practices': {
@@ -180,7 +183,10 @@ describe('executeGetPractice', () => {
       ...base,
       input: { practiceSlug: 'home' },
       handle: respond({
-        '/api/ops-scope/practices': { status: 401, body: { type: '/problems/auth-required' } },
+        '/api/org-profile?ownerPracticeSlug=home': {
+          status: 401,
+          body: { type: '/problems/auth-required' },
+        },
       }),
     })
     expect(unauthorized).toEqual({ status: 401 })
@@ -213,28 +219,125 @@ describe('executeGetPractice', () => {
     expect(locationsDenied).toEqual({ status: 401 })
   })
 
-  it('accepts the caller self practice when the list marks isSelf', async () => {
+  it('reads a slug without an ops-scope pre-check and keeps the first principal', async () => {
     const outcome = await executeGetPractice({
       ...base,
-      input: { practiceSlug: 'home' },
-      handle: respond({
-        '/api/ops-scope/practices': {
-          body: { practices: [{ orgSlug: 'other', isSelf: true }], selfOrgSlug: 'home' },
-        },
-        '/api/org-profile?ownerPracticeSlug=home': {
-          status: 500,
-          body: { type: '/problems/upstream-error' },
-        },
-        '/api/locations?ownerPracticeSlug=home': { body: { not: 'an array' } },
-        '/api/operating-units?ownerPracticeSlug=home': { body: [] },
-      }),
+      input: { practiceSlug: 'HOME' },
+      handle: (req, res) => {
+        const profile = (req.url ?? '').startsWith('/api/org-profile')
+        ;(req as IncomingMessage & { principal?: Principal }).principal = {
+          effectiveOrgId: profile ? 4 : 9,
+          effectiveOrgSlug: profile ? 'home' : 'later',
+        } as Principal
+        respond({
+          '/api/org-profile?ownerPracticeSlug=home': {
+            status: 500,
+            body: { type: '/problems/upstream-error' },
+          },
+          '/api/locations?ownerPracticeSlug=home': { body: { not: 'an array' } },
+          '/api/operating-units?ownerPracticeSlug=home': { body: [] },
+        })(req, res)
+      },
     })
     expect(outcome.status).toBe(200)
     if (outcome.status !== 200) return
+    expect(outcome.principal?.effectiveOrgId).toBe(4)
+    expect(outcome.principal?.effectiveOrgSlug).toBe('home')
     expect(outcome.body.locations).toEqual({ not: 'an array' })
     expect(outcome.body.practice).toEqual({
       status: 500,
       problem: { type: '/problems/upstream-error' },
+    })
+    expect(getPracticeInputSchema.parse({ practiceSlug: 'AbC' })).toEqual({ practiceSlug: 'abc' })
+  })
+
+  it('uses the org-profile principal when the slug is omitted and denies a later cross-org part', async () => {
+    const owned = await executeGetPractice({
+      ...base,
+      input: {},
+      handle: (req, res) => {
+        ;(req as IncomingMessage & { principal?: Principal }).principal = {
+          effectiveOrgSlug: 'home',
+          effectiveOrgId: 4,
+        } as Principal
+        respond({
+          '/api/org-profile': { body: { id: 4 } },
+          '/api/locations': { body: [{ ownerOrgSlug: 'home', name: 'HQ' }] },
+          '/api/operating-units': { body: [] },
+        })(req, res)
+      },
+    })
+    expect(owned.status).toBe(200)
+    if (owned.status !== 200) return
+    expect(owned.principal?.effectiveOrgId).toBe(4)
+    expect(owned.body.locations).toEqual([{ ownerOrgSlug: 'home', name: 'HQ' }])
+    const deniedLater = await executeGetPractice({
+      ...base,
+      input: { practiceSlug: 'home' },
+      handle: respond({
+        '/api/org-profile?ownerPracticeSlug=home': { body: { id: 4 } },
+        '/api/locations?ownerPracticeSlug=home': { body: [] },
+        '/api/operating-units?ownerPracticeSlug=home': {
+          status: 403,
+          body: { type: '/problems/cross-org-denied' },
+        },
+      }),
+    })
+    expect(deniedLater).toEqual({ status: 403 })
+  })
+
+  it('embeds a denied practice list, a failed locations read, and an omitted input', async () => {
+    const omittedInput = await executeGetPractice({
+      ...base,
+      input: undefined,
+      handle: respond({
+        '/api/org-profile': { status: 401, body: {} },
+      }),
+    })
+    expect(omittedInput).toEqual({ status: 401 })
+    const scopeCrossOrg = await executeGetPractice({
+      ...base,
+      input: {},
+      handle: respond({
+        '/api/org-profile': { status: 400, body: { type: '/problems/bad-request' } },
+        '/api/ops-scope/practices': {
+          status: 403,
+          body: { type: '/problems/cross-org-denied' },
+        },
+      }),
+    })
+    expect(scopeCrossOrg).toEqual({ status: 403 })
+    const scopeFailed = await executeGetPractice({
+      ...base,
+      input: {},
+      handle: respond({
+        '/api/org-profile': { status: 400, body: { type: '/problems/bad-request' } },
+        '/api/ops-scope/practices': { status: 404, body: { type: '/problems/not-found' } },
+      }),
+    })
+    expect(scopeFailed).toMatchObject({
+      status: 200,
+      body: {
+        practices: { status: 404, problem: { type: '/problems/not-found' } },
+      },
+    })
+    const locationsFailed = await executeGetPractice({
+      ...base,
+      input: { practiceSlug: 'home' },
+      handle: respond({
+        '/api/org-profile?ownerPracticeSlug=home': { body: { id: 4 } },
+        '/api/locations?ownerPracticeSlug=home': {
+          status: 500,
+          body: { type: '/problems/upstream' },
+        },
+        '/api/operating-units?ownerPracticeSlug=home': { body: [] },
+      }),
+    })
+    expect(locationsFailed.status).toBe(200)
+    if (locationsFailed.status !== 200) return
+    expect(locationsFailed.body.locations).toEqual({
+      status: 500,
+      problem: { type: '/problems/upstream' },
     })
   })
 

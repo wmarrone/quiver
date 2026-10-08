@@ -32,13 +32,15 @@ describe('createAssistantRuntime', () => {
   })
 
   it('skips the audit row when the request has no writer', async () => {
-    const writer = auditWriterFromRequest({} as never)
-    await writer.record({
-      action: 'assistant.disconnect',
-      resourceId: 1,
-      actorUserId: 2,
-      actorOrgId: 3,
-      details: { authMethod: 'oauth_bearer_assistant' },
-    })
+    const writer = auditWriterFromRequest({ audit: null } as never)
+    await expect(
+      writer.record({
+        action: 'assistant.disconnect',
+        resourceId: 1,
+        actorUserId: 2,
+        actorOrgId: 3,
+        details: { authMethod: 'oauth_bearer_assistant' },
+      }),
+    ).resolves.toBeUndefined()
   })
 })

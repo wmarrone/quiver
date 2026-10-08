@@ -72,7 +72,11 @@ jobs:
         env:
           ASSISTANT_COVERAGE: '1'
           ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/assistant
-        run: pnpm exec vitest run --config vitest.integration.config.ts
+        # `pnpm test:integration` is the repo script (`vitest.integration.config.ts`
+        # and the MySQL env above). ASSISTANT_COVERAGE=1 adds the assistant unit
+        # files the 90% floor needs. The turbo `^build` step above is the
+        # dependency build that `turbo run test:integration` would run first.
+        run: pnpm test:integration
       - name: Enforce the 90% branch floor
         run: pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts apps/api/coverage/assistant/coverage-final.json apps/api/coverage/assistant-coverage.md
       - uses: actions/upload-artifact@v4

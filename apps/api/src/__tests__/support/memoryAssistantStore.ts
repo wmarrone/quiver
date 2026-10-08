@@ -74,9 +74,13 @@ export class MemoryGrantStore implements GrantStore {
     return true
   }
 
-  async revokeActive(id: number, revokedAt: Date): Promise<AssistantGrantRow | null> {
+  async revokeActive(
+    id: number,
+    generation: number,
+    revokedAt: Date,
+  ): Promise<AssistantGrantRow | null> {
     const row = this.rows.get(id)
-    if (row == null || row.status !== 'active') return null
+    if (row == null || row.status !== 'active' || row.generation !== generation) return null
     row.status = 'revoked'
     row.revokedAt = revokedAt
     row.connectorRefreshHash = null
@@ -102,9 +106,9 @@ export class MemoryGrantStore implements GrantStore {
     return true
   }
 
-  async setActiveCiphertext(id: number, ciphertext: string): Promise<boolean> {
+  async setActiveCiphertext(id: number, generation: number, ciphertext: string): Promise<boolean> {
     const row = this.rows.get(id)
-    if (row == null || row.status !== 'active') return false
+    if (row == null || row.status !== 'active' || row.generation !== generation) return false
     row.cognitoRefreshCiphertext = ciphertext
     return true
   }

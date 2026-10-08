@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { ASSISTANT_COVERAGE_FILES } from '../src/mcp/assistantCoverageFiles'
 
 type FileCoverage = {
   s: Record<string, number>
@@ -9,25 +10,7 @@ type FileCoverage = {
 
 type CoverageJson = Record<string, FileCoverage>
 
-const required = [
-  'apps/api/src/routes/assistantAuth.ts',
-  'apps/api/src/routes/assistantGrant.ts',
-  'apps/api/src/routes/assistantMcp.ts',
-  'apps/api/src/routes/assistantOauthToken.ts',
-  'apps/api/src/routes/assistantPages.ts',
-  'apps/api/src/services/assistant/typeormAssistantStore.ts',
-  'apps/api/src/services/assistant/AssistantGrantService.ts',
-  'apps/api/src/services/assistant/AssistantOAuthTransactionService.ts',
-  'apps/api/src/services/assistant/assistantCrypto.ts',
-  'apps/api/src/services/assistant/assistantLimiter.ts',
-  'apps/api/src/services/assistant/assistantRuntime.ts',
-  'apps/api/src/services/assistant/assistantStore.ts',
-  'apps/api/src/middleware/assistantBearer.ts',
-  'apps/api/src/services/cognito/CognitoAccessTokenVerifier.ts',
-  'apps/api/src/services/cognito/cognitoJwks.ts',
-  'apps/api/src/mcp/composeRequest.ts',
-  'apps/api/src/mcp/getPracticeTool.ts',
-]
+const required: readonly string[] = ASSISTANT_COVERAGE_FILES
 
 function load(file: string): CoverageJson {
   return JSON.parse(readFileSync(file, 'utf8')) as CoverageJson

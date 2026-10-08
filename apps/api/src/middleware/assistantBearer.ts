@@ -12,7 +12,6 @@ import {
 import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
 import {
   ASSISTANT_MCP_IP_PER_MINUTE,
-  ASSISTANT_MCP_USER_PER_MINUTE,
   ASSISTANT_READ_PER_MINUTE,
   assistantLimit,
   type AssistantLimiter,
@@ -185,13 +184,6 @@ export class AssistantBearerAuthenticator {
       await deny('operator_not_allowed', user.id, user.orgId, grant.id)
       return
     }
-    if (options.surface === 'mcp') {
-      const userAllowed = await this.consumeUserMcp(user.id)
-      if (!userAllowed) {
-        sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
-        return
-      }
-    }
     principal.authn = {
       method: 'assistant_bearer',
       grantId: grant.id,
@@ -216,14 +208,6 @@ export class AssistantBearerAuthenticator {
       })
     }
     next()
-  }
-
-  /** One per-user MCP slot. A batch calls this again for every tools/call. */
-  async consumeUserMcp(userId: number): Promise<boolean> {
-    return this.deps.limiter.allow(
-      `user:mcp:${userId}`,
-      assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE),
-    )
   }
 
   private async auditDenial(

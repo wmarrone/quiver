@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
 import { AssistantOAuthTransactionService } from '../../services/assistant/AssistantOAuthTransactionService'
-import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
+import {
+  MemoryAssistantLimiter,
+  type AssistantLimiter,
+} from '../../services/assistant/assistantLimiter'
 import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
 import { pkceS256Challenge } from '../../services/assistant/assistantCrypto'
 import { createAssistantAuthRouter } from '../assistantAuth'
@@ -205,6 +208,7 @@ describe('POST /mcp audit', () => {
         bearer: {
           authenticate: async (req: Request, _res: Response, next: NextFunction) => {
             req.principal = {
+              homeUserId: 7,
               actingAsUserId: null,
               authn: {
                 method: 'assistant_bearer',
@@ -217,6 +221,7 @@ describe('POST /mcp audit', () => {
             next()
           },
         } as never,
+        limiter: new MemoryAssistantLimiter(),
         handle: (_req, res) => {
           res.statusCode = 200
           res.end(
@@ -245,7 +250,7 @@ describe('POST /mcp audit', () => {
 
   function protocolApp(
     authenticate: (req: Request, res: Response, next: NextFunction) => unknown,
-    consumeUserMcp: (userId: number) => Promise<boolean> = async () => true,
+    limiter: AssistantLimiter = new MemoryAssistantLimiter(),
   ) {
     const app = express()
     app.use(express.json())
@@ -257,7 +262,8 @@ describe('POST /mcp audit', () => {
       '/mcp',
       createAssistantMcpRouter({
         flagOn: async () => true,
-        bearer: { authenticate, consumeUserMcp } as never,
+        bearer: { authenticate } as never,
+        limiter,
         handle: (_req, res) => {
           res.statusCode = 200
           res.end(JSON.stringify({ id: 1 }))
@@ -370,8 +376,17 @@ describe('POST /mcp audit', () => {
       .set('Authorization', 'Bearer good')
       .send({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
     expect(listed.status).toBe(200)
-    expect(listed.body.result.tools[0].name).toBe('get_practice')
-    expect(listed.body.result.tools[0].inputSchema).toEqual(expect.any(Object))
+    expect(listed.body.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+      'get_practice',
+      'list_practices',
+    ])
+    const practiceTool = listed.body.result.tools[0] as {
+      description: string
+      inputSchema: { properties?: { practiceSlug?: unknown } }
+    }
+    expect(practiceTool.description).toContain('networks and stakeholders')
+    expect(practiceTool.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
+    expect(listed.body.result.tools[1].inputSchema.properties?.practiceSlug).toBeUndefined()
   })
 
   it('supports a batch and answers GET with 405', async () => {
@@ -410,9 +425,11 @@ describe('POST /mcp audit', () => {
     expect(Array.isArray(capped.body)).toBe(false)
     expect(capped.body.error.code).toBe(-32600)
     let slots = 0
-    const limited = protocolApp(acceptBearer, async () => {
-      slots += 1
-      return slots < 2
+    const limited = protocolApp(acceptBearer, {
+      allow: async () => {
+        slots += 1
+        return slots < 2
+      },
     })
     const calls = await request(limited)
       .post('/mcp')
@@ -433,7 +450,7 @@ describe('POST /mcp audit', () => {
       ])
     expect(calls.status).toBe(200)
     expect(calls.body[0].result.isError).toBe(false)
-    expect(calls.body[1].error.code).toBe(-32603)
+    expect(calls.body[1].error.code).toBe(-32000)
     const foreign = await request(app)
       .post('/mcp')
       .set('Authorization', 'Bearer good')
@@ -459,6 +476,7 @@ describe('POST /mcp audit', () => {
             throw new Error('verifier down')
           },
         } as never,
+        limiter: new MemoryAssistantLimiter(),
         handle: (_req, res) => {
           handled = true
           res.statusCode = 200
@@ -491,7 +509,7 @@ describe('POST /mcp audit', () => {
     expect(empty.body.result).toBeUndefined()
   })
 
-  it('covers protocol edges, tool failures, and a batch 401', async () => {
+  it('rejects a bare body, a junk batch, a flag-off router, a thrown compose, and a tools/call 401', async () => {
     const app = protocolApp(acceptBearer)
     const init = await request(app)
       .post('/mcp')
@@ -516,6 +534,7 @@ describe('POST /mcp audit', () => {
       createAssistantMcpRouter({
         flagOn: async () => false,
         bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(),
         handle: () => undefined,
       }),
     )
@@ -536,6 +555,7 @@ describe('POST /mcp audit', () => {
       createAssistantMcpRouter({
         flagOn: async () => true,
         bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(),
         handle: () => {
           throw new Error('compose down')
         },
@@ -563,7 +583,8 @@ describe('POST /mcp audit', () => {
       '/mcp',
       createAssistantMcpRouter({
         flagOn: async () => true,
-        bearer: { authenticate: acceptBearer, consumeUserMcp: async () => true } as never,
+        bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(),
         handle: (_req, res) => {
           res.statusCode = 401
           res.end(JSON.stringify({ status: 401 }))
@@ -593,5 +614,73 @@ describe('POST /mcp audit', () => {
         },
       ])
     expect(batched.status).toBe(401)
+  })
+
+  it('rejects an outer org header before the user charge and throttles with -32000', async () => {
+    const buckets: string[] = []
+    const app = protocolApp(acceptBearer, {
+      allow: async (bucket) => {
+        buckets.push(bucket)
+        return true
+      },
+    })
+    const rejected = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .set('X-Org-Context', '')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: { practiceSlug: 'home' } },
+      })
+    expect(rejected.status).toBe(400)
+    expect(rejected.body).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: -32600,
+        message: 'X-Org-Context not supported on /mcp; use practiceSlug',
+      },
+    })
+    expect(buckets).toEqual([])
+    const blocked = protocolApp(acceptBearer, { allow: async () => false })
+    const initialize = await request(blocked)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    expect(initialize.status).toBe(429)
+    expect(initialize.body.type).toBe('/problems/rate-limited')
+    const known = await request(blocked)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: { practiceSlug: 'nope!' } },
+      })
+    expect(known.status).toBe(200)
+    expect(known.body.error.code).toBe(-32000)
+    const emptyBatch = await request(blocked)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([])
+    expect(emptyBatch.status).toBe(429)
+    expect(emptyBatch.body.type).toBe('/problems/rate-limited')
+    const list = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'list_practices', arguments: { practiceSlug: 'home' } },
+      })
+    expect(list.status).toBe(200)
+    expect(list.body.result.isError).toBe(true)
+    expect(list.body.result.structuredContent.error).toBe(
+      'list_practices does not accept arguments',
+    )
   })
 })

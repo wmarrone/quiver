@@ -18,7 +18,21 @@ The opaque connector token is minted when the authorization code is consumed, an
 
 `POST /mcp` speaks JSON-RPC 2.0 with a hand-rolled handler. This increment does not take an MCP SDK dependency. The envelope is validated with Zod, including `jsonrpc: "2.0"`. Bearer is required on every method, including `initialize` and `tools/list`. A notification (no `id`) is HTTP 202 with an empty body. Protocol errors are HTTP 200 JSON-RPC errors. Tool failures are `result.isError`. `initialize` echoes a supported `protocolVersion` (`2025-03-26` or `2025-06-18`) or the latest. `GET /mcp` is 405. An `Origin` that is not on the redirect allowlist is 403. A missing `Origin` is allowed.
 
-Batches are accepted and capped at 10, including while the server advertises protocol version `2025-06-18`, which dropped JSON-RPC batching. An empty batch is one `-32600` Invalid Request. Each `tools/call` inside a batch takes its own slot on the per-user MCP limit. The previous Cognito refresh is revoked before the new grant is written, and that call stays outside the database transaction so the transaction is not held open across Cognito. The revoke does not clear ciphertext. If the install then fails, the old row stays active with a refresh Cognito has already revoked, and the next reconnect retries. A successful revoke clears ciphertext only when the row is still that revoked generation and still holds the ciphertext that was revoked, so a reconnect that reused the row id keeps the new refresh.
+Batches are accepted and capped at 10, including while the server advertises protocol version `2025-06-18`, which dropped JSON-RPC batching. An empty batch is one `-32600` Invalid Request. The previous Cognito refresh is revoked before the new grant is written, and that call stays outside the database transaction so the transaction is not held open across Cognito. The revoke does not clear ciphertext. If the install then fails, the old row stays active with a refresh Cognito has already revoked, and the next reconnect retries. A successful revoke clears ciphertext only when the row is still that revoked generation and still holds the ciphertext that was revoked. `revokeActive` and `setActiveCiphertext` match that same generation, so a reconnect that reused the row id keeps the new refresh and the new ciphertext.
+
+Protocol errors stay HTTP 200, except one case. `X-Org-Context` on `POST /mcp` is HTTP 400 JSON-RPC `-32600` with message `X-Org-Context not supported on /mcp; use practiceSlug`. The per-IP limit stays first, before the token is parsed. The header check is presence of the header, including empty and repeated values, after Bearer verification and before batch parsing and before the per-user charge. A rejected header costs the per-IP slot and never a per-user slot.
+
+`chargeMcpPost` charges `max(1, known tools/calls)` per `POST /mcp` and returns how many slots were granted. Slots go to known calls in batch order. A POST with no known call still costs 1. Zero granted slots on that floor-only POST is HTTP 429. Zero granted slots for a known call, and each known call past the grant, is HTTP 200 JSON-RPC `-32000`.
+
+Tools never use the outer `/mcp` principal for data or PHI decisions. Org-context re-evaluates `canAccessPhi` on each composed request. `assistant.mcp` records the principal from the first composed call in that tool call that completes. For `get_practice` that call is org-profile, because it is awaited before the later reads. `list_practices` has one call. Composed calls in one tool send the same `X-Org-Context`, so they resolve the same org.
+
+`get_practice` and `list_practices` compose existing allowlisted GETs. Extracting those reads out of the controllers is due before the next tool merges, at the first of these triggers, not for `list_practices`:
+
+- A tool needs data no existing allowlisted GET returns, or it would add a fifth allowlisted route, or it needs its own repository query.
+- A write tool, or any tool with side effects.
+- MCP-side code filters, joins, or aggregates across composed responses beyond field projection.
+- A third tool.
+- A tool call needs more than four composed requests, or composed-call timeouts or latency show up in operations.
 
 This is an accepted tradeoff under **R0.5**. The cost is a broker, a second app client, and a secret in Secrets Manager. The gain is a Disconnect that can revoke a refresh the connector does not hold.
 

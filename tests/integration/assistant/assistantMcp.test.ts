@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { generateSlug, PLATFORM_ORG_TYPE_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { RateLimitHit } from '../../../apps/api/src/entities/RateLimitHit'
 import { AssistantOauthGrant } from '../../../apps/api/src/entities/AssistantOauthGrant'
 import { AssistantOauthTransaction } from '../../../apps/api/src/entities/AssistantOauthTransaction'
 import { ExpressSession } from '../../../apps/api/src/entities/ExpressSession'
@@ -17,7 +18,11 @@ import {
   AssistantGrantService,
   silentAssistantAudit,
 } from '../../../apps/api/src/services/assistant/AssistantGrantService'
-import { TypeOrmAssistantLimiter } from '../../../apps/api/src/services/assistant/assistantLimiter'
+import {
+  ASSISTANT_MCP_USER_PER_MINUTE,
+  assistantLimit,
+  TypeOrmAssistantLimiter,
+} from '../../../apps/api/src/services/assistant/assistantLimiter'
 import { TypeOrmAssistantUnitOfWork } from '../../../apps/api/src/services/assistant/typeormAssistantStore'
 import {
   createIntegrationApp,
@@ -51,6 +56,20 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 
 const REDIRECT = 'https://connector.example/cb'
 const ALLOW = `${REDIRECT}|Example Connector`
+
+async function setLimitHits(limitKey: string, hits: number): Promise<void> {
+  await AppDataSource.query(
+    `INSERT INTO \`rate_limit_hit\` (\`limit_key\`, \`hits\`, \`expires_at\`)
+     VALUES (?, ?, ?)
+     ON DUPLICATE KEY UPDATE \`hits\` = VALUES(\`hits\`), \`expires_at\` = VALUES(\`expires_at\`)`,
+    [limitKey, hits, new Date(Date.now() + 10 * 60_000)],
+  )
+}
+
+async function limitHits(limitKey: string): Promise<number> {
+  const row = await AppDataSource.getRepository(RateLimitHit).findOne({ where: { limitKey } })
+  return row?.hits ?? 0
+}
 
 function issuer(): string {
   return buildCognitoIssuerIdToken(
@@ -246,12 +265,6 @@ describeDb('integration: assistant MCP over createApp', () => {
       (row) => !sidsBefore.has(row.sid),
     )
     expect(created.length).toBeGreaterThan(0)
-    const sessionRow = created[0]!
-    const parsed = JSON.parse(sessionRow.data) as { actingAsUserId?: number }
-    parsed.actingAsUserId = 42
-    sessionRow.data = JSON.stringify(parsed)
-    await AppDataSource.getRepository(ExpressSession).save(sessionRow)
-
     const verifier = `verifier-${generateSlug()}-0123456789`
     const started = await request(app)
       .get('/auth/assistant/authorize')
@@ -651,6 +664,25 @@ describeDb('integration: assistant MCP over createApp', () => {
       .get('/api/org-profile')
       .set('Authorization', `Bearer ${practiceToken.body.access_token as string}`)
     expect(denied.status).toBe(401)
+    const customer = await seedOrg(AppDataSource, { name: 'Customer practice', type: 2 })
+    const mcpBefore = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'assistant.mcp', actorUserId: practiceUser.id },
+    })
+    const mcpDenied = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${practiceToken.body.access_token as string}`)
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: { practiceSlug: customer.slug } },
+      })
+    expect(mcpDenied.status).toBe(401)
+    expect(
+      await AppDataSource.getRepository(AuditLog).count({
+        where: { action: 'assistant.mcp', actorUserId: practiceUser.id },
+      }),
+    ).toBe(mcpBefore)
     const failure = await AppDataSource.getRepository(AuditLog).findOne({
       where: { action: 'LOGIN_FAILURE', actorUserId: practiceUser.id },
       order: { id: 'DESC' },
@@ -1128,8 +1160,8 @@ describeDb('integration: assistant MCP over createApp', () => {
         idleExpiresAt: new Date(),
       }),
     ).toBe(false)
-    expect(await uow.grants.revokeActive(-1, new Date())).toBeNull()
-    expect(await uow.grants.setActiveCiphertext(-1, 'cipher')).toBe(false)
+    expect(await uow.grants.revokeActive(-1, 1, new Date())).toBeNull()
+    expect(await uow.grants.setActiveCiphertext(-1, 1, 'cipher')).toBe(false)
     expect(
       await uow.grants.claimOpaqueRefresh({
         id: -1,
@@ -1288,14 +1320,24 @@ describeDb('integration: assistant MCP over createApp', () => {
         idleExpiresAt: later,
       }),
     ).toBe(false)
-    expect(await uow.grants.setActiveCiphertext(inserted.grant.id, 'next-cipher')).toBe(true)
+    expect(
+      await uow.grants.setActiveCiphertext(
+        inserted.grant.id,
+        inserted.grant.generation,
+        'next-cipher',
+      ),
+    ).toBe(true)
     await uow.grants.replace({ ...inserted.grant, cognitoUsername: 'renamed' })
     expect((await uow.grants.findById(inserted.grant.id))?.cognitoUsername).toBe('renamed')
-    const revoked = await uow.grants.revokeActive(inserted.grant.id, now)
+    const revoked = await uow.grants.revokeActive(inserted.grant.id, inserted.grant.generation, now)
     expect(revoked?.status).toBe('revoked')
     expect(revoked?.connectorRefreshHash).toBeNull()
-    expect(await uow.grants.revokeActive(inserted.grant.id, now)).toBeNull()
-    expect(await uow.grants.setActiveCiphertext(inserted.grant.id, 'after')).toBe(false)
+    expect(
+      await uow.grants.revokeActive(inserted.grant.id, inserted.grant.generation, now),
+    ).toBeNull()
+    expect(
+      await uow.grants.setActiveCiphertext(inserted.grant.id, inserted.grant.generation, 'after'),
+    ).toBe(false)
     const beforeClear = await uow.grants.findById(inserted.grant.id)
     expect(
       await uow.grants.clearRevokedCiphertext({
@@ -1371,5 +1413,446 @@ describeDb('integration: assistant MCP over createApp', () => {
     expect(row?.status).toBe('active')
     expect(row?.generation).toBe(2)
     expect(await service.readCognitoRefresh(row!)).toBe('new-refresh')
+  })
+
+  it('switches practice by slug, lists the downward scope, and charges known calls', async () => {
+    applyIntegrationAuthEnv()
+    process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ALLOW
+    const sys = await seedOrg(AppDataSource, { name: 'Audit system', type: 0 })
+    process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
+    await setAssistantFlag(true)
+    const { app, idTokenSigningKey } = await createIntegrationApp(AppDataSource)
+    const domain = `${generateSlug()}.switch.test`
+    const email = `ada@${domain}`
+    const org = await seedOrg(AppDataSource, { name: 'Home practice', type: 2 })
+    const member = await seedOrg(AppDataSource, { name: 'Member practice', type: 2 })
+    const network = await seedOrg(AppDataSource, { name: 'Reached network', type: 1 })
+    const stakeholder = await seedOrg(AppDataSource, { name: 'Stakeholder target', type: 2 })
+    const unreachable = await seedOrg(AppDataSource, { name: 'Unreachable', type: 2 })
+    const platform = await seedOrg(AppDataSource, {
+      name: 'Platform',
+      type: PLATFORM_ORG_TYPE_CODE,
+    })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: org.id,
+      targetOrgId: member.id,
+      context: RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code,
+    })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: org.id,
+      targetOrgId: network.id,
+      context: RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code,
+    })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: org.id,
+      targetOrgId: stakeholder.id,
+      context: RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code,
+    })
+    const sub = `sub-${generateSlug()}`
+    const user = await seedUser(AppDataSource, {
+      orgId: org.id,
+      email,
+      isAdmin: true,
+      cognitoSub: sub,
+    })
+    const impersonated = await seedUser(AppDataSource, {
+      orgId: member.id,
+      email: `imp@${generateSlug()}.test`,
+      isAdmin: false,
+    })
+    await seedAuthDomain(AppDataSource, {
+      orgId: org.id,
+      domain,
+      providerType: 'cognito_native',
+      syncStatus: 'active',
+    })
+    const originJti = `origin-${generateSlug()}`
+    const username = `user-${sub}`
+    refreshWithRefreshToken.mockImplementation(async () => ({
+      idToken: 'id',
+      accessToken: await signAccess(idTokenSigningKey, sub, originJti, username),
+      refreshToken: 'cog-rotated',
+    }))
+    const agent = request.agent(app)
+    await loginWithMockJwtCallback(agent, {
+      app,
+      email,
+      idTokenSigningKey,
+      exchangeAuthorizationCode,
+      cognitoSub: sub,
+      cognitoUsername: username,
+    })
+    const verifier = `verifier-${generateSlug()}-0123456789`
+    const started = await request(app)
+      .get('/auth/assistant/authorize')
+      .query({
+        response_type: 'code',
+        redirect_uri: REDIRECT,
+        code_challenge: pkceS256Challenge(verifier),
+        code_challenge_method: 'S256',
+        scope: 'openid quiver/api.read',
+        state: 'switch',
+      })
+    const authorizeUrl = new URL(started.headers.location as string)
+    exchangeAuthorizationCode.mockResolvedValueOnce({
+      idToken: await signId(idTokenSigningKey, sub, email, authorizeUrl.searchParams.get('nonce')!),
+      accessToken: await signAccess(idTokenSigningKey, sub, originJti, username),
+      refreshToken: 'cog-switch',
+    })
+    const callback = await request(app)
+      .get('/auth/assistant/callback')
+      .query({ code: 'cognito-code', state: authorizeUrl.searchParams.get('state') })
+    const approved = await request(app)
+      .post('/auth/assistant/consent')
+      .set('Origin', process.env.API_PUBLIC_BASE_URL!)
+      .type('form')
+      .send({
+        slug: hidden(callback.text, 'slug'),
+        csrf: hidden(callback.text, 'csrf'),
+        decision: 'approve',
+      })
+    const code = new URL(approved.headers.location as string).searchParams.get('code')
+    const token = await request(app).post('/assistant/oauth/token').type('form').send({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: REDIRECT,
+      code_verifier: verifier,
+    })
+    expect(token.status).toBe(200)
+    const access = token.body.access_token as string
+    const refresh = token.body.refresh_token as string
+    const audits = AppDataSource.getRepository(AuditLog)
+    const deniedBody = { type: '/problems/cross-org-denied', status: 403 }
+    const asTool = (status: number, payload: unknown) =>
+      status === 200 ? payload : { status, problem: payload }
+    const call = (body: unknown) =>
+      request(app).post('/mcp').set('Authorization', `Bearer ${access}`).send(body)
+    const toolCall = (id: number, name: string, args: unknown) => ({
+      jsonrpc: '2.0',
+      id,
+      method: 'tools/call',
+      params: { name, arguments: args },
+    })
+
+    const listed = await call({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    expect(listed.status).toBe(200)
+    const toolNames = (listed.body.result.tools as { name: string }[]).map((tool) => tool.name)
+    expect(toolNames).toEqual(['get_practice', 'list_practices'])
+    const practiceSchema = (
+      listed.body.result.tools as { inputSchema: { properties?: { practiceSlug?: unknown } } }[]
+    )[0]
+    expect(practiceSchema?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
+    expect(listed.body.result.tools[0].description).toContain('networks and stakeholders')
+
+    const cookieHome = await agent.get('/api/org-profile')
+    const homeTool = await call(toolCall(2, 'get_practice', {}))
+    expect(homeTool.status).toBe(200)
+    expect(homeTool.body.result.isError).toBe(false)
+    expect(homeTool.body.result.structuredContent.practice).toEqual(
+      asTool(cookieHome.status, cookieHome.body),
+    )
+
+    const cookieMember = await agent.get('/api/org-profile').set('X-Org-Context', member.slug)
+    expect(cookieMember.status).toBe(200)
+    const memberTool = await call(toolCall(3, 'get_practice', { practiceSlug: member.slug }))
+    expect(memberTool.body.result.isError).toBe(false)
+    expect(memberTool.body.result.structuredContent.practice).toEqual(cookieMember.body)
+    expect(memberTool.body.result.structuredContent.practice).not.toEqual(cookieHome.body)
+    const upper = await call(
+      toolCall(4, 'get_practice', { practiceSlug: member.slug.toUpperCase() }),
+    )
+    expect(upper.body.result.structuredContent.practice).toEqual(cookieMember.body)
+    const upperAudit = await audits.findOne({
+      where: { action: 'assistant.mcp', actorUserId: user.id },
+      order: { id: 'DESC' },
+    })
+    expect(upperAudit?.effectiveOrgId).toBe(member.id)
+    expect(upperAudit?.details).toMatchObject({ effectiveOrgSlug: member.slug })
+    expect(JSON.stringify(upperAudit?.details ?? {})).not.toContain(member.slug.toUpperCase())
+
+    const cookieNetwork = await agent
+      .get('/api/org-profile')
+      .query({ ownerPracticeSlug: network.slug })
+      .set('X-Org-Context', network.slug)
+    expect(cookieNetwork.status).not.toBe(403)
+    const networkTool = await call(toolCall(5, 'get_practice', { practiceSlug: network.slug }))
+    expect(networkTool.body.result.isError).toBe(false)
+    expect(networkTool.body.result.structuredContent.practice).toEqual(
+      asTool(cookieNetwork.status, cookieNetwork.body),
+    )
+    const cookieStake = await agent.get('/api/org-profile').set('X-Org-Context', stakeholder.slug)
+    expect(cookieStake.status).toBe(200)
+    const stakeTool = await call(toolCall(6, 'get_practice', { practiceSlug: stakeholder.slug }))
+    expect(stakeTool.body.result.structuredContent.practice).toEqual(cookieStake.body)
+
+    const unknown = await call(toolCall(7, 'get_practice', { practiceSlug: 'missingorg' }))
+    const blocked = await call(toolCall(8, 'get_practice', { practiceSlug: unreachable.slug }))
+    const platformSlug = await call(toolCall(9, 'get_practice', { practiceSlug: platform.slug }))
+    for (const denied of [unknown, blocked, platformSlug]) {
+      expect(denied.status).toBe(200)
+      expect(denied.body.result.isError).toBe(true)
+      expect(denied.body.result.structuredContent).toEqual(deniedBody)
+      expect(Object.keys(denied.body.result.structuredContent as object).sort()).toEqual([
+        'status',
+        'type',
+      ])
+    }
+    expect(
+      await audits.count({
+        where: { action: 'assistant.mcp', actorUserId: user.id, resourceId: 0 },
+      }),
+    ).toBe(0)
+    const denialRows = await audits.find({
+      where: { actorUserId: user.id },
+      order: { id: 'DESC' },
+      take: 6,
+    })
+    expect(denialRows.map((row) => row.action)).toEqual(
+      expect.arrayContaining(['ACCESS_DENIED', 'CROSS_ORG_DENIED']),
+    )
+
+    const mcpBeforeMix = await audits.count({
+      where: { action: 'assistant.mcp', actorUserId: user.id },
+    })
+    const mixed = await call([
+      toolCall(10, 'get_practice', { practiceSlug: member.slug }),
+      toolCall(11, 'get_practice', { practiceSlug: unreachable.slug }),
+      toolCall(12, 'get_practice', {}),
+    ])
+    expect(mixed.status).toBe(200)
+    expect(mixed.body[0].result.isError).toBe(false)
+    expect(mixed.body[0].result.structuredContent.practice).toEqual(cookieMember.body)
+    expect(mixed.body[1].result).toEqual({
+      content: [{ type: 'text', text: JSON.stringify(deniedBody) }],
+      structuredContent: deniedBody,
+      isError: true,
+    })
+    expect(mixed.body[2].result.isError).toBe(false)
+    expect(mixed.body[2].result.structuredContent.practice).toEqual(
+      asTool(cookieHome.status, cookieHome.body),
+    )
+    const mixedRows = await audits.find({
+      where: { action: 'assistant.mcp', actorUserId: user.id },
+      order: { id: 'DESC' },
+      take: 2,
+    })
+    expect(await audits.count({ where: { action: 'assistant.mcp', actorUserId: user.id } })).toBe(
+      mcpBeforeMix + 2,
+    )
+    const mixedOrgs = mixedRows.map((row) => ({
+      orgId: row.effectiveOrgId,
+      slug: row.details['effectiveOrgSlug'],
+    }))
+    expect(mixedOrgs).toEqual(
+      expect.arrayContaining([
+        { orgId: member.id, slug: member.slug },
+        { orgId: org.id, slug: org.slug },
+      ]),
+    )
+
+    const cookieList = await agent.get('/api/ops-scope/practices')
+    expect(cookieList.status).toBe(200)
+    const project = (body: { practices: { orgId: number; orgSlug: string; name: string }[] }) => ({
+      practices: body.practices.map((row) => ({
+        slug: row.orgSlug,
+        name: row.name,
+        id: row.orgId,
+      })),
+    })
+    const listTool = await call(toolCall(13, 'list_practices', {}))
+    expect(listTool.body.result.isError).toBe(false)
+    expect(listTool.body.result.structuredContent).toEqual(project(cookieList.body))
+    expect(Object.keys(listTool.body.result.structuredContent.practices[0] ?? {}).sort()).toEqual([
+      'id',
+      'name',
+      'slug',
+    ])
+    const listAgain = await call(toolCall(14, 'list_practices', {}))
+    expect(listAgain.body.result.structuredContent).toEqual(project(cookieList.body))
+
+    const opDomain = `${generateSlug()}.opswitch.test`
+    const opEmail = `op@${opDomain}`
+    const opSub = `sub-${generateSlug()}`
+    await seedUser(AppDataSource, {
+      orgId: platform.id,
+      email: opEmail,
+      isAdmin: true,
+      cognitoSub: opSub,
+    })
+    await seedAuthDomain(AppDataSource, {
+      orgId: platform.id,
+      domain: opDomain,
+      providerType: 'cognito_native',
+      syncStatus: 'active',
+    })
+    const opAgent = request.agent(app)
+    await loginWithMockJwtCallback(opAgent, {
+      app,
+      email: opEmail,
+      idTokenSigningKey,
+      exchangeAuthorizationCode,
+      cognitoSub: opSub,
+    })
+    const impersonation = await opAgent
+      .post('/api/me/impersonate')
+      .send({ userId: impersonated.id })
+    expect(impersonation.status).toBe(204)
+    const bearerWithCookie = await opAgent
+      .post('/mcp')
+      .set('Authorization', `Bearer ${access}`)
+      .send(toolCall(15, 'get_practice', {}))
+    expect(bearerWithCookie.status).toBe(200)
+    expect(bearerWithCookie.body.result.structuredContent.practice).toEqual(
+      asTool(cookieHome.status, cookieHome.body),
+    )
+    const impersonatedAudit = await audits.findOne({
+      where: { action: 'assistant.mcp', actorUserId: user.id },
+      order: { id: 'DESC' },
+    })
+    expect(impersonatedAudit?.actingAsUserId).toBeNull()
+    expect(impersonatedAudit?.effectiveOrgId).toBe(org.id)
+
+    const userKey = `asst:user:mcp:${user.id}`
+    const ceiling = assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE)
+    const headerIp = '203.0.113.77'
+    const ipKey = `asst:ip:mcp:${headerIp}`
+    await AppDataSource.getRepository(RateLimitHit).delete({ limitKey: ipKey })
+    const userBeforeHeader = await limitHits(userKey)
+    const header = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${access}`)
+      .set('X-Forwarded-For', headerIp)
+      .set('X-Org-Context', ' ')
+      .send(toolCall(16, 'get_practice', { practiceSlug: member.slug }))
+    expect(header.status).toBe(400)
+    expect(header.body.error).toEqual({
+      code: -32600,
+      message: 'X-Org-Context not supported on /mcp; use practiceSlug',
+    })
+    expect(await limitHits(ipKey)).toBe(1)
+    expect(await limitHits(userKey)).toBe(userBeforeHeader)
+    const repeated = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${access}`)
+      .set('X-Org-Context', 'a')
+      .set('X-Org-Context', 'b')
+      .send([toolCall(17, 'get_practice', {})])
+    expect(repeated.status).toBe(400)
+    expect(repeated.body.error.code).toBe(-32600)
+
+    await setLimitHits(userKey, 0)
+    const one = await call(toolCall(18, 'get_practice', {}))
+    expect(one.body.result.isError).toBe(false)
+    expect(await limitHits(userKey)).toBe(1)
+    const mcpBeforeBad = await audits.count({
+      where: { action: 'assistant.mcp', actorUserId: user.id },
+    })
+    await setLimitHits(userKey, 0)
+    const badArgs = await call(toolCall(19, 'get_practice', { practiceSlug: 'has space' }))
+    expect(badArgs.body.result.isError).toBe(true)
+    expect(await limitHits(userKey)).toBe(1)
+    await setLimitHits(userKey, 0)
+    const badList = await call(toolCall(20, 'list_practices', { practiceSlug: member.slug }))
+    expect(badList.body.result.isError).toBe(true)
+    expect(badList.body.result.structuredContent.error).toBe(
+      'list_practices does not accept arguments',
+    )
+    expect(await limitHits(userKey)).toBe(1)
+    expect(await audits.count({ where: { action: 'assistant.mcp', actorUserId: user.id } })).toBe(
+      mcpBeforeBad,
+    )
+    await setLimitHits(userKey, 0)
+    const unknownBatch = await call([
+      toolCall(21, 'not_a_tool', {}),
+      toolCall(22, 'also_missing', {}),
+    ])
+    expect(unknownBatch.status).toBe(200)
+    expect(await limitHits(userKey)).toBe(1)
+    await setLimitHits(userKey, 0)
+    expect((await call({ jsonrpc: '2.0', id: 23, method: 'initialize' })).status).toBe(200)
+    expect(await limitHits(userKey)).toBe(1)
+    await setLimitHits(userKey, 1)
+    expect((await call({ jsonrpc: '2.0', id: 24, method: 'tools/list' })).status).toBe(200)
+    expect(await limitHits(userKey)).toBe(2)
+
+    await setLimitHits(userKey, ceiling - 1)
+    const partial = await call([
+      toolCall(25, 'get_practice', {}),
+      toolCall(26, 'get_practice', { practiceSlug: member.slug }),
+      toolCall(27, 'list_practices', {}),
+    ])
+    expect(partial.status).toBe(200)
+    expect(partial.body[0].result.isError).toBe(false)
+    expect(partial.body[1].error.code).toBe(-32000)
+    expect(partial.body[2].error.code).toBe(-32000)
+    await setLimitHits(userKey, ceiling)
+    const floor = await call({ jsonrpc: '2.0', id: 28, method: 'initialize' })
+    expect(floor.status).toBe(429)
+    expect(floor.body.type).toBe('/problems/rate-limited')
+    const throttled = await call(toolCall(29, 'get_practice', {}))
+    expect(throttled.status).toBe(200)
+    expect(throttled.body.error.code).toBe(-32000)
+
+    await setLimitHits(userKey, 0)
+    const revoked = await request(app)
+      .post('/assistant/oauth/revoke')
+      .type('form')
+      .send({ token: refresh })
+    expect(revoked.status).toBe(200)
+    expect((await call(toolCall(30, 'list_practices', {}))).status).toBe(401)
+    expect((await call(toolCall(31, 'get_practice', { practiceSlug: member.slug }))).status).toBe(
+      401,
+    )
+  })
+
+  it('leaves a newer generation active when revoke or ciphertext rotation still holds the old one', async () => {
+    const org = await seedOrg(AppDataSource, { name: 'Generation practice', type: 2 })
+    const user = await seedUser(AppDataSource, {
+      orgId: org.id,
+      email: `gen@${generateSlug()}.test`,
+      isAdmin: true,
+    })
+    const cipher = {
+      async encrypt(_purpose: string, subject: string, plaintext: string) {
+        return `${subject}:${plaintext}`
+      },
+      async decrypt(_purpose: string, subject: string, ciphertext: string) {
+        const prefix = `${subject}:`
+        if (!ciphertext.startsWith(prefix)) throw new Error('cipher subject')
+        return ciphertext.slice(prefix.length)
+      },
+    }
+    const uow = new TypeOrmAssistantUnitOfWork(AppDataSource)
+    const clientId = `client-${generateSlug()}`
+    const service = new AssistantGrantService(uow, cipher, async () => undefined)
+    const input = {
+      userId: user.id,
+      actorOrgId: org.id,
+      oauthClientId: clientId,
+      cognitoUsername: 'ada',
+      cognitoOriginJti: 'origin-old',
+    }
+    const first = await service.installOn(uow.grants, { ...input, cognitoRefresh: 'old-refresh' })
+    const stale = await uow.grants.findById(first.grant.id)
+    if (stale == null) throw new Error('missing first grant')
+    const replaced = await service.installOn(uow.grants, {
+      ...input,
+      cognitoRefresh: 'new-refresh',
+      cognitoOriginJti: 'origin-new',
+    })
+    expect(await uow.grants.revokeActive(stale.id, stale.generation, new Date())).toBeNull()
+    expect(await uow.grants.setActiveCiphertext(stale.id, stale.generation, 'stale-cipher')).toBe(
+      false,
+    )
+    const row = await uow.grants.findById(replaced.grant.id)
+    expect(row?.status).toBe('active')
+    expect(row?.generation).toBe(stale.generation + 1)
+    expect(await service.readCognitoRefresh(row!)).toBe('new-refresh')
+    await service.noteRotatedCognitoRefresh(stale, 'rotated-old')
+    await service.revokeRow(stale, org.id, 'disconnect', silentAssistantAudit)
+    const afterService = await uow.grants.findById(replaced.grant.id)
+    expect(afterService?.status).toBe('active')
+    expect(afterService?.generation).toBe(stale.generation + 1)
+    expect(await service.readCognitoRefresh(afterService!)).toBe('new-refresh')
   })
 })

@@ -55,10 +55,11 @@ export interface GrantStore {
     idleExpiresAt: Date
   }): Promise<boolean>
   /**
-   * Active → revoked. Nulls both connector hashes so a dead token is not reuse
-   * against the next grant.
+   * Active → revoked for the generation the caller read. Nulls both connector
+   * hashes so a dead token is not reuse against the next grant. A reconnect
+   * that reused the row id and moved generation does not match.
    */
-  revokeActive(id: number, revokedAt: Date): Promise<AssistantGrantRow | null>
+  revokeActive(id: number, generation: number, revokedAt: Date): Promise<AssistantGrantRow | null>
   /**
    * Null the ciphertext only while this exact revoked generation still holds it.
    * A reconnect reuses the row id and must keep the new refresh.
@@ -68,8 +69,11 @@ export interface GrantStore {
     expectedCiphertext: string
     generation: number
   }): Promise<boolean>
-  /** Cognito refresh rotation. Writes only while the grant is still active. */
-  setActiveCiphertext(id: number, ciphertext: string): Promise<boolean>
+  /**
+   * Cognito refresh rotation. Writes only while this generation is still active.
+   * A reconnect reuses the row id and increments generation.
+   */
+  setActiveCiphertext(id: number, generation: number, ciphertext: string): Promise<boolean>
   /**
    * First opaque refresh for a grant. Wins only when the row is active and the
    * hash is still null.

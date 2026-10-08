@@ -22,11 +22,15 @@ A user whose home organization is the platform organization cannot connect. The 
 | Test        | `https://api.arwaud.com/mcp`  |
 | Production  | `https://api.arrowaud.io/mcp` |
 
-The only tool is `get_practice`. It returns the practice profile, locations, and operating units the signed-in user can already read.
+Two tools are available. `get_practice` returns the practice profile, locations, and operating units for one organization the signed-in user can already reach. Pass `practiceSlug` to read another organization that same person can open in the web app, including a network or a stakeholder organization. Omit `practiceSlug` to read the home organization. `list_practices` returns the downward operations-scope list the practice picker shows: each entry has a slug, a name, and a numeric id. It does not take `practiceSlug`.
+
+Do not send `X-Org-Context` on `POST /mcp`. Quiver rejects that header with HTTP 400. Put the organization on `practiceSlug` instead.
+
+A batch is at most 10 messages. Each known tool call in the batch uses one per-user slot, in order. A call that does not name a known tool still uses one slot for the whole POST. When the slots run out, a known call comes back as a rate-limit error and does not run. A POST that is only a listing or a handshake and is over the limit is HTTP 429.
 
 ## Connector redirect allowlist
 
-`ASSISTANT_OAUTH_REDIRECT_URIS` ships empty. With an empty list, no connector can finish authorize, and any `Origin` header on `POST /mcp` is rejected with 403. A missing `Origin` is allowed. A batch on `POST /mcp` is at most 10 messages. An empty batch is rejected. Each `tools/call` in a batch counts toward the per-user limit.
+`ASSISTANT_OAUTH_REDIRECT_URIS` ships empty. With an empty list, no connector can finish authorize, and any `Origin` header on `POST /mcp` is rejected with 403. A missing `Origin` is allowed. An empty batch is rejected. A POST with no known tool call still counts as one per-user slot.
 
 To allow one connector, set the variable to a single exact entry:
 

@@ -323,7 +323,7 @@ describe('AssistantBearerAuthenticator', () => {
       },
       { surface: 'mcp' },
     )
-    expect(limited.statusCode).toBe(429)
-    expect(nexted).toBe(false)
+    expect(nexted).toBe(true)
+    expect(limited.statusCode).not.toBe(429)
   })
 })

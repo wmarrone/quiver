@@ -250,7 +250,7 @@ export class AssistantGrantService {
     audit: AssistantAuditWriter,
   ): Promise<'ok' | 'failed' | 'none'> {
     const now = this.now()
-    const revoked = await this.uow.grants.revokeActive(row.id, now)
+    const revoked = await this.uow.grants.revokeActive(row.id, row.generation, now)
     const target = revoked ?? row
     const cognito = await this.retryCognito(target)
     if (revoked == null) return cognito
@@ -320,7 +320,7 @@ export class AssistantGrantService {
     const current = await this.readCognitoRefresh(row)
     if (current === cognitoRefresh) return
     const next = await this.cipher.encrypt(GRANT_REFRESH_PURPOSE, subject(row.slug), cognitoRefresh)
-    await this.uow.grants.setActiveCiphertext(row.id, next)
+    await this.uow.grants.setActiveCiphertext(row.id, row.generation, next)
   }
 
   private async retryCognito(row: AssistantGrantRow): Promise<'ok' | 'failed' | 'none'> {
