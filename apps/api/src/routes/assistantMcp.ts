@@ -124,10 +124,7 @@ function isNotification(message: RpcRequest): boolean {
   return message.id === undefined
 }
 
-type RpcOutcome =
-  | { kind: 'notification' }
-  | { kind: 'unauthorized' }
-  | { kind: 'reply'; body: Record<string, unknown> }
+type RpcOutcome = { kind: 'unauthorized' } | { kind: 'reply'; body: Record<string, unknown> }
 
 type Prepared =
   | { kind: 'invalid'; id: string | number | null }
