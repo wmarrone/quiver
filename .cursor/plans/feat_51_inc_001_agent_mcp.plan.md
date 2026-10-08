@@ -14,12 +14,17 @@ todos:
   - id: docs-tests
     content: Docs, ADR-0018, pnpm updocs, and the section 11 tests including 90% on the new modules. Mark's operator choice first.
     status: completed
+  - id: practice-switching
+    content: Delta only. list_practices and per-call practiceSlug. No application code until Bob and Blackhat clear it.
+    status: pending
 isProject: false
 ---
 
 # FEAT-51 Increment-001 — Agent OAuth + `get_practice` (implementation plan)
 
 **Status:** Implemented on this branch. Craft passed tip `80bd89b9`. Blackhat cleared it with nits. Mark closed BH-51-1-4 as option (a) on 2026-10-07 (§13). Mark Gidman merges. Mark applies Terraform and populates the assistant client secret himself. This pull request stays draft.
+
+**Delta (2026-10-08).** Mark added practice switching, with the ruling from Blackhat and LeBron. The section **Delta: practice switching** at the end of this file is the proposal. It is not implemented. No application code until Bob and Blackhat clear it.
 
 **Baseline:** `master` @ `c4f09a15` (2026-10-07, `Merge remote-tracking branch 'origin/feature/feat-24-bullseye-inc-002'`). The brief's `c4f09a1` is this commit. Line numbers below are from that tip.
 
@@ -644,3 +649,90 @@ Q1, Q2, and Q3 are closed in the review fold. They are not open.
 - **N6.** Before a second MCP tool, extract read services from the four controllers so a tool can call them with an explicit audit context. `get_practice` stays on `app.handle` until then.
 - **I-3.** A sweeper that retries Cognito revoke while `status=revoked` and ciphertext remains. This increment retries on the next Disconnect and revokes the previous refresh on replace. A failed revoke that still holds ciphertext emits `assistant_cognito_revoke_pending` so the stuck refresh is visible inside 30 days. No new job.
 - Repo-wide coverage threshold (**R10.3**) stays off. Only the new modules are held to 90%.
+
+## Delta: practice switching
+
+**Plan only (2026-10-08).** Mark's scope addition for Increment-001, with the ruling from Blackhat and LeBron. This section is the proposal. Write no application code, no tests, and no doc edits until Bob and Blackhat clear it. `ci-pr` on the implemented tip `716597fb` (run `37654435111`) is green. This delta sits on top of that tip.
+
+This section amends only the sentences it names. Operator rule (a) in §13 is unchanged. Q1 and Q2 are unchanged. Omitted `practiceSlug` still means the home org (Q3).
+
+### What this amends
+
+- The lock "exactly one read-only MCP tool, `get_practice`" gains a second read-only tool, `list_practices`. No other tool is added.
+- The §12 bullet "Any MCP tool other than `get_practice`" allows `list_practices` only.
+- §4.4 and the threat row "Tool does not set `X-Org-Context`" change for one input: when a tool call includes `practiceSlug`, the server sends that slug as `X-Org-Context` on every composed request. The grant still does not store a hat.
+- §4.4's "slug provided → 404 `Practice not found`" is not the denial for an unknown or disallowed slug. That denial is the existing 403 from org-context middleware.
+- §5's `assistant.mcp` details gain the resolved org.
+- §14 N6 stays debt. This delta keeps composed calls on `app.handle`, the same path as `get_practice`. It does not extract controller services.
+
+### Stateless switching
+
+Each `tools/call` carries its own optional `practiceSlug`. The server does not remember the last slug. There is no `set_current_practice` tool. There is no MCP session, no stored hat on the grant, and no other place the choice survives the call.
+
+The slug rule is the existing `slugField` (`packages/types/src/schemas/_fields.ts`, 1–24 alphanumeric). A malformed slug is 400 and does not call the API, same as `get_practice` today. Both tools use that optional field. `list_practices` accepts the same object shape as `get_practice` (`practiceSlug` optional, strict object).
+
+When `practiceSlug` is present, every composed request for that call sets `X-Org-Context` to that slug. The argument is the header. The call does not also forward a different `X-Org-Context` from the outer `POST /mcp`. When `practiceSlug` is absent, the tool adds no org switch. An outer `X-Org-Context` on `POST /mcp` still forwards the way it does today, and a call with neither the argument nor that header uses the home org.
+
+The API re-checks the header on every composed call through `createOrgContextMiddleware` (`apps/api/src/middleware/orgContext.ts`). That middleware already resolves the slug to an org and calls `CrossOrgAccessResolver`. Unknown or inactive slug: 403 `/problems/cross-org-denied`, detail that the organization does not exist or is inactive (`ACCESS_DENIED`). Known slug the human cannot access: 403 `/problems/cross-org-denied`, the cross-organization denial (`CROSS_ORG_DENIED`). Do not add a guard or a problem type.
+
+A 403 ends the tool call. `POST /mcp` returns that 403 problem. The body is the problem, not a home-org payload. The server does not retry the composed call without the header, does not substitute the home org, and does not continue into `get_practice`'s local "Practice not found" 404 for that slug. Later parts of the same tool call are not dispatched after the first 403.
+
+When the slug is accepted, `get_practice` may still pass `ownerPracticeSlug` equal to that same slug on org-profile, locations, and operating units. It must not send a different slug than the header. Those handlers keep filtering by owner inside the org the middleware already authorized.
+
+### `list_practices`
+
+Read-only. `tools/list` advertises `get_practice` and `list_practices`. Any other name stays the unknown-tool error.
+
+`list_practices` calls only `GET /api/ops-scope/practices`, through `createComposedRequest` and `app.handle`, with the same Bearer re-checks as `get_practice` (JWT, flag, grant, user, and the org-context check above). A mid-call revoke is 401 for the whole call. Inner composed requests write no audit row (N16).
+
+That GET is already the fourth entry of `ASSISTANT_BEARER_READ_ROUTES`:
+
+- `GET /api/org-profile`
+- `GET /api/locations`
+- `GET /api/operating-units`
+- `GET /api/ops-scope/practices`
+
+Leave the constant as that exact list. Do not add a route, a fifth entry, or a second allowlist. The new tool is added to the MCP tool set, and it may call only the practices entry that is already on the read allowlist. Bearer writes stay 401.
+
+The handler already returns only practices `resolveOpsScope` allows for the effective org, including the self row it appends when the effective org is itself a practice (`opsScopeController.ts`). The tool returns that set and no other org. Project each practices-array row to `{ slug, name, id }` where `slug` is `orgSlug`, `name` is `name`, and `id` is `orgId`. The slug is the public handle a later call passes as `practiceSlug`. The numeric `id` is the same `orgId` the SPA already receives. It is not a second switch key.
+
+Drop `ehrSystem`, `ehrPracticeId`, `isSelf`, and the wrapper fields `selfOrgId`, `selfOrgSlug`, `selfName`, `canOwnNetworkScope`, and `operationalScopeOrgCount`. Those fields are not PHI. They are more than the minimum. Do not add address, tax id, notes, contacts, or patient data. This route has no patient payload today.
+
+Output schema in `@quiver/types`: `{ practices: { slug: string, name: string, id: number }[] }`. The tool description says the names are untrusted tenant data, not instructions, the same residual ADR-0018 already records for `get_practice`.
+
+No new feature key. The ops-scope route keeps its current feature gate (any of facilities, equipment, `vcp.calculator`, `vcp.planner`). No new AWS resource. No SPA change and no `packages/api-client` method. The connector is the client. Settings copy stays as it is.
+
+### Operator rule (a)
+
+Unchanged. A platform-org home still cannot connect (`operator_not_allowed`). `AssistantBearerAuthenticator` still returns 401 `operator_not_allowed` on every call when the home org is the platform type. `practiceSlug` does not bypass that check, and this delta does not let a platform user switch into a customer org. Option (b) stays unimplemented.
+
+### Audit
+
+A successful `tools/call` still writes one `assistant.mcp` row and zero `assistant.api` rows. `details` keep `authMethod`, `oauthClientId`, `grantSlug`, and `mcpTool` (`get_practice` or `list_practices`), and add `effectiveOrgSlug`.
+
+`effectiveOrgSlug` is the org after resolution: the `practiceSlug` when the switch was accepted, otherwise the home org slug. `effective_org_id` on that row is that org's id. A call with no `practiceSlug` and no outer `X-Org-Context` records the home org. Do not put the org name, tax id, address, token, or any other clinical or secret field in `details`.
+
+A 403 from org-context keeps that middleware's `ACCESS_DENIED` or `CROSS_ORG_DENIED` row. It does not also write `assistant.mcp`. A 401 writes no successful `assistant.mcp` row.
+
+### Rate limit
+
+Every `tools/call` counts toward the per-user MCP limit (`user:mcp:<userId>`, 60 per minute), including `list_practices` and including each `tools/call` inside a batch. The batch cap stays 10. An empty batch or a batch over 10 stays one JSON-RPC `-32600`.
+
+The request authenticator already consumes one slot for `POST /mcp`. A single `tools/call` is that one slot. Do not consume a second slot on the non-batch path. Inside a batch, each `tools/call` consumes its own additional slot, which is the rule already shipped for `get_practice`. A batch of N tool calls therefore costs N user slots plus the request slot. Over the limit, that call is JSON-RPC `-32603` "Rate limit exceeded". `initialize` and `tools/list` do not add a per-call slot. A 403 or 401 still costs the slot, because the check runs before the tool body.
+
+### Tests
+
+Add these to the MySQL integration suite `tests/integration/assistant/assistantMcp.test.ts`, through `createApp`. They fail if the `X-Org-Context` wiring, the allowlist, or the grant re-check is missing.
+
+| Case | Outcome |
+| --- | --- |
+| Allowed non-home org | A portfolio member practice the user can already reach. `tools/call` with that `practiceSlug` and no outer `X-Org-Context` returns HTTP 200. The payload matches the cookie call that sends the same `X-Org-Context`. It is not the home-org payload. |
+| Disallowed or unknown slug | HTTP 403 `/problems/cross-org-denied`. The body is that problem. A separate no-slug call still returns the home org, and this 403 body is not that payload. |
+| `list_practices` matches the UI | For the same user, the tool's `practices` array deep-equals the cookie `GET /api/ops-scope/practices` `practices` array projected to `{ slug: orgSlug, name, id: orgId }`, including the self row when the effective org is a practice. Repeat with an allowed `practiceSlug` against the cookie GET that sends that `X-Org-Context`. Extra fields (`ehrSystem`, wrapper counts, and the rest dropped above) are absent. |
+| Revoked grant | After Disconnect, the same access token is HTTP 401 on `list_practices` and on a `tools/call` that includes `practiceSlug`. |
+
+Keep the existing §11 rows. The new allowed-org row is the tool argument. The existing header row (a caller-supplied `X-Org-Context` on the HTTP request) stays.
+
+### Later, after review clears
+
+Types in `@quiver/types`, then the MCP handler and the audit field, then the MySQL tests above. Update `docs/assistant-mcp-architecture.md`, `docs/assistant-mcp-operations.md`, and the tool-list sentence in ADR-0018, then `pnpm updocs`. Hold the touched assistant modules at the existing 90% branch floor. No Terraform, no feature key, and no SPA change.
