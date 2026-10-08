@@ -5,6 +5,7 @@ import { type McpTool } from './mcpToolContract'
 
 export {
   CROSS_ORG_DENIED_TOOL_BODY,
+  INTERNAL_TOOL_BODY,
   type McpTool,
   type McpToolContext,
   type McpToolOutcome,
@@ -14,13 +15,7 @@ const getPracticeTool: McpTool = {
   name: 'get_practice',
   description: GET_PRACTICE_DESCRIPTION,
   inputSchema: getPracticeInputSchema,
-  execute: async (ctx) => {
-    const outcome = await executeGetPractice(ctx)
-    if (outcome.status === 401) return { kind: 'unauthorized' }
-    if (outcome.status === 400) return { kind: 'invalid', detail: outcome.detail }
-    if (outcome.status === 403) return { kind: 'denied' }
-    return { kind: 'ok', body: outcome.body, principal: outcome.principal }
-  },
+  execute: executeGetPractice,
 }
 
 const listPracticesTool: McpTool = {

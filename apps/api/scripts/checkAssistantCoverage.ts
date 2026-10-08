@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { ASSISTANT_COVERAGE_FILES } from '../src/mcp/assistantCoverageFiles'
+import { ASSISTANT_COVERAGE_FILES } from './assistantCoverageFiles'
 
 type FileCoverage = {
   s: Record<string, number>

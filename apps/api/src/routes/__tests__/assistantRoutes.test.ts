@@ -190,13 +190,24 @@ describe('assistant consent and token routes', () => {
 
 describe('POST /mcp audit', () => {
   it('writes one assistant.mcp row when get_practice succeeds', async () => {
-    const audits: Array<{ action: string; details: Record<string, unknown> }> = []
+    const audits: Array<{
+      action: string
+      details: Record<string, unknown>
+      orgId: number | null
+    }> = []
     const app = express()
     app.use(express.json())
     app.use((req: Request, _res: Response, next: NextFunction) => {
       req.audit = {
-        log: async (event: AuditLogEvent) => {
-          audits.push({ action: event.action, details: event.details ?? {} })
+        log: async (
+          event: AuditLogEvent,
+          principal?: { effectiveOrgId?: number; effectiveOrgSlug?: string } | null,
+        ) => {
+          audits.push({
+            action: event.action,
+            details: event.details ?? {},
+            orgId: principal?.effectiveOrgId ?? null,
+          })
         },
       } as never
       next()
@@ -222,7 +233,12 @@ describe('POST /mcp audit', () => {
           },
         } as never,
         limiter: new MemoryAssistantLimiter(),
-        handle: (_req, res) => {
+        handle: (req, res) => {
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            {
+              effectiveOrgId: 9,
+              effectiveOrgSlug: 'composed',
+            }
           res.statusCode = 200
           res.end(
             JSON.stringify({
@@ -244,8 +260,72 @@ describe('POST /mcp audit', () => {
       })
     expect(res.status).toBe(200)
     expect(audits.map((row) => row.action)).toEqual(['assistant.mcp'])
-    expect(audits[0]?.details).toMatchObject({ mcpTool: 'get_practice', grantSlug: 'grantslug' })
+    expect(audits[0]?.details).toMatchObject({
+      mcpTool: 'get_practice',
+      grantSlug: 'grantslug',
+      effectiveOrgSlug: 'composed',
+    })
+    expect(audits[0]?.orgId).toBe(9)
     expect(res.body.result.structuredContent.practice).toMatchObject({ id: 1 })
+  })
+
+  it('returns an internal error and writes no assistant.mcp row when the composed principal is missing', async () => {
+    const audits: string[] = []
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = {
+        log: async (event: AuditLogEvent) => {
+          audits.push(event.action)
+        },
+      } as never
+      req.principal = {
+        homeUserId: 7,
+        effectiveOrgId: 1,
+        effectiveOrgSlug: 'home',
+        authn: {
+          method: 'assistant_bearer',
+          via: 'direct',
+          grantId: 11,
+          grantSlug: 'grantslug',
+          oauthClientId: CLIENT,
+        },
+      } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async (_req: Request, _res: Response, next: NextFunction) => {
+            next()
+          },
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (_req, res) => {
+          res.statusCode = 200
+          res.end(JSON.stringify({ id: 4, name: 'Hidden' }))
+        },
+      }),
+    )
+    const res = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(true)
+    expect(res.body.result.structuredContent).toEqual({
+      type: '/problems/internal-error',
+      status: 500,
+    })
+    expect(JSON.stringify(res.body)).not.toContain('Hidden')
+    expect(audits).toEqual([])
   })
 
   function protocolApp(
@@ -264,9 +344,14 @@ describe('POST /mcp audit', () => {
         flagOn: async () => true,
         bearer: { authenticate } as never,
         limiter,
-        handle: (_req, res) => {
+        handle: (req, res) => {
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            {
+              effectiveOrgId: 4,
+              effectiveOrgSlug: 'home',
+            }
           res.statusCode = 200
-          res.end(JSON.stringify({ id: 1 }))
+          res.end(JSON.stringify({ id: 1, practices: [] }))
         },
       }),
     )
@@ -572,6 +657,17 @@ describe('POST /mcp audit', () => {
       })
     expect(blew.status).toBe(200)
     expect(blew.body.result.isError).toBe(true)
+    expect(blew.body.result.structuredContent.error).toBe('The practice read did not finish.')
+    const listBlew = await request(blowing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'list_practices', arguments: {} },
+      })
+    expect(listBlew.body.result.structuredContent.error).toBe('The practice list did not finish.')
 
     const unauthorized = express()
     unauthorized.use(express.json())

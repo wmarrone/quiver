@@ -1,6 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
-import { executeListPractices } from '../listPracticesTool'
+import type { Principal } from '../../types/principal'
+import { executeListPractices, LIST_PRACTICES_UNREADABLE } from '../listPracticesTool'
+
+function stamp(req: IncomingMessage, slug = 'home'): void {
+  ;(req as IncomingMessage & { principal?: Principal }).principal = {
+    effectiveOrgId: 4,
+    effectiveOrgSlug: slug,
+  } as Principal
+}
 
 function respond(body: unknown, status = 200) {
   return (req: IncomingMessage, res: ServerResponse) => {
@@ -14,7 +22,6 @@ describe('executeListPractices', () => {
   const base = {
     authorization: 'Bearer tok',
     remoteAddress: '203.0.113.8',
-    effectiveOrgSlug: 'home',
   }
 
   it('rejects practiceSlug before any composed call', async () => {
@@ -39,6 +46,7 @@ describe('executeListPractices', () => {
       ...base,
       input: {},
       handle: (req, res) => {
+        stamp(req)
         header = req.headers['x-org-context']
         expect(req.url).toBe('/api/ops-scope/practices')
         respond({
@@ -87,41 +95,89 @@ describe('executeListPractices', () => {
     const bad = await executeListPractices({
       ...base,
       input: {},
-      handle: respond({ practices: [{ orgSlug: 'home' }] }),
+      handle: (req, res) => {
+        stamp(req)
+        respond({ practices: [{ orgSlug: 'home' }] })(req, res)
+      },
     })
-    expect(bad).toEqual({ kind: 'invalid', detail: 'The practice list could not be read.' })
+    expect(bad).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const down = await executeListPractices({
       ...base,
       input: {},
-      handle: respond({ type: '/problems/not-found' }, 404),
+      handle: (req, res) => {
+        stamp(req)
+        respond({ type: '/problems/not-found' }, 404)(req, res)
+      },
     })
-    expect(down).toEqual({ kind: 'invalid', detail: 'The practice list could not be read.' })
+    expect(down).toEqual({
+      kind: 'ok',
+      principal: expect.objectContaining({ effectiveOrgSlug: 'home' }),
+      body: { status: 404, problem: { type: '/problems/not-found' } },
+    })
   })
 
   it('reads an omitted input and rejects a body that is not a practice list', async () => {
     const omitted = await executeListPractices({
       ...base,
       input: undefined,
+      handle: (req, res) => {
+        stamp(req)
+        respond({ practices: [] })(req, res)
+      },
+    })
+    expect(omitted.kind).toBe('ok')
+    if (omitted.kind !== 'ok') return
+    expect(omitted.body).toEqual({ practices: [] })
+    const noPrincipal = await executeListPractices({
+      ...base,
+      input: {},
       handle: respond({ practices: [] }),
     })
-    expect(omitted).toEqual({ kind: 'ok', body: { practices: [] }, principal: null })
+    expect(noPrincipal).toEqual({ kind: 'internal' })
+    const blankSlug = await executeListPractices({
+      ...base,
+      input: {},
+      handle: (req, res) => {
+        stamp(req, '')
+        respond({ practices: [{ orgSlug: 'home', name: 'Home', orgId: 4 }] })(req, res)
+      },
+    })
+    expect(blankSlug).toEqual({ kind: 'internal' })
+    const primitive = await executeListPractices({
+      ...base,
+      input: {},
+      handle: (req, res) => {
+        stamp(req)
+        respond('nope')(req, res)
+      },
+    })
+    expect(primitive).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const notRecord = await executeListPractices({
       ...base,
       input: {},
-      handle: respond(['nope']),
+      handle: (req, res) => {
+        stamp(req)
+        respond(['nope'])(req, res)
+      },
     })
-    expect(notRecord).toEqual({ kind: 'invalid', detail: 'The practice list could not be read.' })
+    expect(notRecord).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const notArray = await executeListPractices({
       ...base,
       input: {},
-      handle: respond({ practices: { slug: 'home' } }),
+      handle: (req, res) => {
+        stamp(req)
+        respond({ practices: { slug: 'home' } })(req, res)
+      },
     })
-    expect(notArray).toEqual({ kind: 'invalid', detail: 'The practice list could not be read.' })
+    expect(notArray).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const badRow = await executeListPractices({
       ...base,
       input: {},
-      handle: respond({ practices: [null] }),
+      handle: (req, res) => {
+        stamp(req)
+        respond({ practices: [null] })(req, res)
+      },
     })
-    expect(badRow).toEqual({ kind: 'invalid', detail: 'The practice list could not be read.' })
+    expect(badRow).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
   })
 })

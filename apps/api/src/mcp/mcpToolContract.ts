@@ -8,16 +8,32 @@ export type McpToolContext = {
   handle: Handle
   authorization: string
   remoteAddress: string
-  effectiveOrgSlug: string
   input: unknown
   timeoutMs?: number
 }
+
+/** Path after the method in an allowlisted route, such as `GET /api/org-profile`. */
+export function bearerRoutePath(methodAndPath: string): string {
+  const space = methodAndPath.indexOf(' ')
+  return methodAndPath.slice(space + 1)
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Composed org is missing. No practice payload. */
+export const INTERNAL_TOOL_BODY = {
+  type: '/problems/internal-error',
+  status: 500,
+} as const
 
 export type McpToolOutcome =
   | { kind: 'unauthorized' }
   | { kind: 'invalid'; detail: string }
   | { kind: 'denied' }
-  | { kind: 'ok'; body: unknown; principal: Principal | null }
+  | { kind: 'internal' }
+  | { kind: 'ok'; body: unknown; principal: Principal }
 
 export type McpTool = {
   name: string

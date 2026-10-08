@@ -24,7 +24,7 @@ A user whose home organization is the platform organization cannot connect. The 
 
 Two tools are available. `get_practice` returns the practice profile, locations, and operating units for one organization the signed-in user can already reach. Pass `practiceSlug` to read another organization that same person can open in the web app, including a network or a stakeholder organization. Omit `practiceSlug` to read the home organization. `list_practices` returns the downward operations-scope list the practice picker shows: each entry has a slug, a name, and a numeric id. It does not take `practiceSlug`.
 
-Do not send `X-Org-Context` on `POST /mcp`. Quiver rejects that header with HTTP 400. Put the organization on `practiceSlug` instead.
+Do not send `X-Org-Context` on `POST /mcp`. Quiver rejects that header with HTTP 400. Put the organization on `practiceSlug` instead. If a tool call cannot resolve the composed organization, the result is an internal error and contains no practice data.
 
 A batch is at most 10 messages. Each known tool call in the batch uses one per-user slot, in order. A call that does not name a known tool still uses one slot for the whole POST. When the slots run out, a known call comes back as a rate-limit error and does not run. A POST that is only a listing or a handshake and is over the limit is HTTP 429.
 

@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
-import { ASSISTANT_COVERAGE_FILES } from './src/mcp/assistantCoverageFiles'
+import { ASSISTANT_COVERAGE_FILES } from './scripts/assistantCoverageFiles'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')

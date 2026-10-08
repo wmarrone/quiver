@@ -9,7 +9,9 @@ import { chargeMcpPost } from '../mcp/mcpRateCharge'
 import {
   CROSS_ORG_DENIED_TOOL_BODY,
   findMcpTool,
+  INTERNAL_TOOL_BODY,
   MCP_TOOLS,
+  type McpTool,
   type McpToolOutcome,
 } from '../mcp/tools'
 import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
@@ -129,7 +131,7 @@ type RpcOutcome = { kind: 'unauthorized' } | { kind: 'reply'; body: Record<strin
 type Prepared =
   | { kind: 'invalid'; id: string | number | null }
   | { kind: 'notification' }
-  | { kind: 'message'; message: RpcRequest; toolName: string | null }
+  | { kind: 'message'; message: RpcRequest; tool: McpTool | null }
 
 export function createAssistantDiscoveryRouter(deps: Pick<AssistantMcpDeps, 'flagOn'>): Router {
   const r = Router()
@@ -181,13 +183,13 @@ async function authenticateOrStop(
   return true
 }
 
-function knownToolName(message: RpcRequest): string | null {
+function knownTool(message: RpcRequest): McpTool | null {
   if (message.method !== 'tools/call') return null
   const params = message.params
   if (params == null || typeof params !== 'object') return null
   const name = (params as { name?: unknown }).name
-  if (typeof name !== 'string' || findMcpTool(name) == null) return null
-  return name
+  if (typeof name !== 'string') return null
+  return findMcpTool(name) ?? null
 }
 
 function prepareEntry(entry: unknown): Prepared {
@@ -200,7 +202,7 @@ function prepareEntry(entry: unknown): Prepared {
     return { kind: 'invalid', id }
   }
   if (isNotification(parsed.data)) return { kind: 'notification' }
-  return { kind: 'message', message: parsed.data, toolName: knownToolName(parsed.data) }
+  return { kind: 'message', message: parsed.data, tool: knownTool(parsed.data) }
 }
 
 function toolArguments(message: RpcRequest): unknown {
@@ -222,8 +224,11 @@ async function finishTool(
   if (outcome.kind === 'denied') {
     return { kind: 'reply', body: toolResult(id, CROSS_ORG_DENIED_TOOL_BODY, true) }
   }
+  if (outcome.kind === 'internal') {
+    return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
+  }
   const authn = req.principal?.authn?.method === 'assistant_bearer' ? req.principal.authn : null
-  const recorded: Principal | null = outcome.principal
+  const recorded: Principal = outcome.principal
   await req.audit!.log(
     {
       action: 'assistant.mcp',
@@ -234,7 +239,7 @@ async function finishTool(
         oauthClientId: authn?.oauthClientId ?? '',
         grantSlug: authn?.grantSlug ?? '',
         mcpTool: toolName,
-        ...(recorded != null ? { effectiveOrgSlug: recorded.effectiveOrgSlug } : {}),
+        effectiveOrgSlug: recorded.effectiveOrgSlug,
       },
     },
     recorded,
@@ -242,10 +247,16 @@ async function finishTool(
   return { kind: 'reply', body: toolResult(id, outcome.body, false) }
 }
 
+function toolFailureMessage(tool: McpTool | null): string {
+  if (tool?.name === 'list_practices') return 'The practice list did not finish.'
+  return 'The practice read did not finish.'
+}
+
 async function handleMessage(
   deps: AssistantMcpDeps,
   req: Request,
   message: RpcRequest,
+  tool: McpTool | null,
 ): Promise<RpcOutcome> {
   const id = requestId(message)
   if (message.method === 'initialize') {
@@ -286,11 +297,9 @@ async function handleMessage(
   if (message.method !== 'tools/call') {
     return { kind: 'reply', body: rpcError(id, -32601, 'Method not found') }
   }
-  const name = knownToolName(message)
-  if (name == null) {
+  if (tool == null) {
     return { kind: 'reply', body: rpcError(id, -32602, 'Unknown tool') }
   }
-  const tool = findMcpTool(name)!
   const authorization =
     typeof req.headers.authorization === 'string' ? req.headers.authorization : ''
   let outcome: McpToolOutcome
@@ -301,16 +310,15 @@ async function handleMessage(
       },
       authorization,
       remoteAddress: clientIpFromRequest(req),
-      effectiveOrgSlug: req.principal?.effectiveOrgSlug ?? '',
       input: toolArguments(message),
     })
   } catch {
     return {
       kind: 'reply',
-      body: toolResult(id, { error: 'The practice read did not finish.' }, true),
+      body: toolResult(id, { error: toolFailureMessage(tool) }, true),
     }
   }
-  return finishTool(req, id, name, outcome)
+  return finishTool(req, id, tool.name, outcome)
 }
 
 function orgHeaderPresent(req: Request): boolean {
@@ -360,7 +368,7 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
     const entries = Array.isArray(body) ? body : [body]
     const prepared = entries.map(prepareEntry)
     const knownIndexes = prepared.flatMap((entry, index) =>
-      entry.kind === 'message' && entry.toolName != null ? [index] : [],
+      entry.kind === 'message' && entry.tool != null ? [index] : [],
     )
     const granted = await chargeMcpPost(deps.limiter, userId, knownIndexes.length)
     if (knownIndexes.length === 0 && granted === 0) {
@@ -380,11 +388,11 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
         responses.push(rpcError(entry.id, -32600, 'Invalid Request'))
         continue
       }
-      if (entry.toolName != null && !grantedKnown.has(index)) {
+      if (entry.tool != null && !grantedKnown.has(index)) {
         responses.push(rpcError(requestId(entry.message), -32000, RATE_LIMIT_MESSAGE))
         continue
       }
-      const result = await handleMessage(deps, req, entry.message)
+      const result = await handleMessage(deps, req, entry.message, entry.tool)
       if (result.kind === 'unauthorized') {
         wwwAuthenticate(res)
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
