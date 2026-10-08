@@ -671,7 +671,7 @@ Reject the header. This replaces the earlier sentence that forwarded an outer `X
 
 `/mcp` is outside the `/api` org-context stack. The only reader of the header on this route is `orgHeader` in `assistantMcp.ts` (line 232). Delete that read. Composed calls take `X-Org-Context` only from the zod-validated, lowercased `practiceSlug`. They never copy `req.headers`.
 
-Reject when `req.headers['x-org-context'] !== undefined`. That includes an empty value, a whitespace-only value, and a repeated value. The check runs after the flag, Origin, and Bearer identity checks, and before batch parsing and before any rate slot (per-user or per-IP). A rejected header costs neither slot.
+Reject when `req.headers['x-org-context'] !== undefined`. That includes an empty value, a whitespace-only value, and a repeated value. The per-IP limit stays first and unchanged, inside `authenticate`, before the token is parsed (`assistantBearer.ts`). The header reject runs after Bearer verification, before batch parsing, and before the per-user charge. A rejected header costs that per-IP slot and never a per-user slot.
 
 The response is HTTP 400 with this JSON-RPC body and no other keys in `error`:
 
@@ -699,7 +699,7 @@ This table is the post-delta resolution. It replaces §4.4's "slug provided → 
 
 | Case | Composed calls | `ownerPracticeSlug` | Result |
 | --- | --- | --- | --- |
-| Outer `X-Org-Context` on `POST /mcp`, including empty or repeated, with or without `practiceSlug` | None. Rejected before parse and before any rate slot. | None | HTTP 400, JSON-RPC `-32600`, message `X-Org-Context not supported on /mcp; use practiceSlug`. No `assistant.mcp` row. |
+| Outer `X-Org-Context` on `POST /mcp`, including empty or repeated, with or without `practiceSlug` | None. The per-IP slot is taken first, during Bearer. The reject then runs before batch parsing and before the per-user charge. | None | HTTP 400, JSON-RPC `-32600`, message `X-Org-Context not supported on /mcp; use practiceSlug`. No `assistant.mcp` row. The per-user counter is unchanged. |
 | Malformed `practiceSlug` | None | None | HTTP 200 tool result, `isError: true`, a 400-style error. The name matched, so the call counts as a known tool. |
 | Slug omitted, no header | Home org. Today's Q3 path: org-profile, then locations and operating units, or the practices list when org-profile is 400. | Omitted | Home-org payload, deep-equal to the cookie calls with no header. |
 | Accepted practice | Org-context on every composed call with the lowercased slug, then org-profile, locations, and operating units. | That lowercase slug | HTTP 200 for that practice. Not the home payload. |
@@ -755,15 +755,17 @@ Do not put the org name, tax id, address, token, or the raw slug argument in `de
 
 ### Rate limit
 
-Blackhat P-4 wins, reconciled with Bob S4. Charge `max(1, known tools/calls)` per `POST /mcp` through one function, used by both the single-message path and the batch path. Remove the authenticator's per-user consume for `POST /mcp` and remove the separate per-call consume at `assistantMcp.ts` lines 219–225. Merging either one into the other is the same outcome: one function, no second charge.
+Blackhat P-4 wins, reconciled with Bob S4. One function, `chargeMcpPost(userId, knownCount): Promise<number>` in `apps/api/src/mcp/mcpRateCharge.ts`, charges `max(1, knownCount)` per `POST /mcp`. It returns `grantedCount`. Both the single-message path and the batch path call it. Delete `consumeUserMcp`. Remove the authenticator's per-user consume for `POST /mcp` and the per-call consume at `assistantMcp.ts` lines 219–225.
 
-The name check against the registry happens before the known-call count. A known tool is a registry name. A known tool with bad arguments counts. Recommend that, and adopt it: a malformed `practiceSlug` costs its slot and still performs no composed call.
+`chargeMcpPost` drives the existing `AssistantLimiter.allow('user:mcp:'+userId, assistantLimit(60))` once per slot and stops at the first `false`. It does not ask the store for a multi-hit increment. `grantedCount` is how many of those `allow` calls returned true. The MySQL test writes `rate_limit_hit` for key `asst:user:mcp:<userId>` with `hits = ceiling - K` and a future `expires_at`. `ceiling` is `assistantLimit(60)` (1000 when `QUIVER_INTEGRATION_DB=1`). The next POST then grants exactly K.
 
-`initialize`, `tools/list`, notifications, unknown tools, and bad bodies have zero known calls, so they cost the floor of 1. They keep a per-user limit. An unknown tool does not add to the known count. The per-IP limit still applies to a request that gets past the header check. The header reject above costs neither limit.
+The name check against the registry happens before `knownCount`. A known tool is a registry name. A known tool with bad arguments counts: a malformed `practiceSlug` costs its slot and still performs no composed call. Slots are granted to known calls in batch-array order. The first `grantedCount` known calls run. Each later known call is throttled and does not run.
 
-The batch cap stays 10. An empty batch or a batch over 10 stays one JSON-RPC `-32600`. A batch of N known calls costs N slots, not N+1. When fewer than N slots remain, the calls that fit run and each call that does not fit is throttled and does not run.
+`initialize`, `tools/list`, notifications, unknown tools, and bad bodies have zero known calls, so `knownCount` is 0 and the function still requests the floor of 1. They keep a per-user limit. An unknown tool does not add to `knownCount`. The per-IP limit stays first, inside Bearer, before the token is parsed. The header reject costs that per-IP slot and never a per-user slot.
 
-A throttled known `tools/call`, single or in a batch, is HTTP 200 with JSON-RPC code `-32000` (in the `-32099` through `-32000` range) and a rate-limit message. That replaces `-32603`. A floor-only POST that misses its one slot stays HTTP 429 `/problems/rate-limited`, because it has no tool result.
+The batch cap stays 10. An empty batch or a batch over 10 stays one JSON-RPC `-32600`. A batch of N known calls costs N slots. With K slots left and N known calls, the first K run and the rest get `-32000`.
+
+`grantedCount` of 0 on a POST with no known calls is HTTP 429 `/problems/rate-limited`. `grantedCount` of 0 for a known call, and each known call past `grantedCount`, is HTTP 200 with JSON-RPC code `-32000` and a rate-limit message. That replaces `-32603`.
 
 ### Operator rule (a)
 
@@ -782,14 +784,14 @@ MySQL, `tests/integration/assistant/assistantMcp.test.ts`, through `createApp`, 
 | `list_practices` matches the UI | The `practices` array deep-equals the cookie GET with no header, projected to `{ slug, name, id }`, including the self row when the effective org is a practice. Each object has exactly those three keys. |
 | `list_practices` unchanged | After a switched `get_practice`, a new `list_practices` call still matches that no-header cookie GET. |
 | Revoked grant | After Disconnect, the same access token is HTTP 401 on `list_practices` and on `get_practice` with a `practiceSlug`. |
-| Outer header | Single call, batch, empty value, and header together with `practiceSlug`: HTTP 400 `-32600` and the message above. No composed call. No `assistant.mcp` row. |
+| Outer header | Single call, batch, empty value, and header together with `practiceSlug`: HTTP 400 `-32600` and the message above. No composed call. No `assistant.mcp` row. The per-IP `rate_limit_hit` for `asst:ip:mcp:<ip>` advances by one. The per-user key `asst:user:mcp:<userId>` is unchanged. |
 | Audit, switched and home | A switched call's `effective_org_id` column is the target org id and `details.effectiveOrgSlug` is that org's lowercase slug. A home call records the home org in both. An upper-case `practiceSlug` logs the lowercase slug. |
 | Denial audit | A denied slug writes one org-context denial row (`ACCESS_DENIED` or `CROSS_ORG_DENIED`) and no `assistant.mcp` row and no `assistant.api` row. |
 | Operator with `practiceSlug` | A platform-home token is HTTP 401 `operator_not_allowed` on `tools/call` with a customer `practiceSlug`. No composed call runs. |
 | Platform org slug | A practice user sending the platform org's slug gets the fixed denial body. It does not reveal that the org exists. |
 | Malformed slug | HTTP 200, `isError: true`, 400-style error. No composed call. |
 | Rate limit, single | One known `get_practice` costs one slot on the real limiter. A second charge is not taken. |
-| Rate limit, batch | N known calls cost N slots. A throttled entry is `-32000`. A batch with no known call (unknown tool names) costs 1. `initialize` and `tools/list` each cost 1 and no more. |
+| Rate limit, batch | N known calls cost N slots. A throttled entry is `-32000`. A batch with no known call (unknown tool names) costs 1. `initialize` and `tools/list` each cost 1 and no more. With K slots left and N known calls, the first K run and the rest are `-32000`. |
 
 ### Follow-ups from the `716597fb` review
 
@@ -801,7 +803,7 @@ Fold these in the same implementation. The N-numbers here are Bob's on the 71659
 
 - **A.** The rate-limit rows above, on the real limiter, for a single call and a batch. A batch with no known call still costs 1.
 - **B.** The impersonation-plus-Bearer test writes `actingAsUserId = 42` onto the session row. Drive a real impersonation through `POST /api/me/impersonate`: an operator session acting as a real user, that cookie sent with a practice user's Bearer. `acting_as_user_id` on the audit row stays null. The principal is the token's human. Operator rule (a) is unchanged.
-- **C.** Fill the PR section "Coverage from CI" from the green `ci-pr` integration job for the implementation commit (between `ASSISTANT_COVERAGE_BEGIN` and `ASSISTANT_COVERAGE_END`). The table from run `37654435111` omits `assistantBearerRoutes.ts`, so it is not the table to publish. Add that file, `tools.ts`, `composedGet.ts`, and `listPracticesTool.ts` to the 90% branch gate through the single list in Bob N19.
+- **C.** Fill the PR section "Coverage from CI" from the green `ci-pr` integration job for the implementation commit (between `ASSISTANT_COVERAGE_BEGIN` and `ASSISTANT_COVERAGE_END`). The table from run `37654435111` omits `assistantBearerRoutes.ts`, so it is not the table to publish. Add that file, `tools.ts`, `composedGet.ts`, `listPracticesTool.ts`, and `mcpRateCharge.ts` to the 90% branch gate through the single list in Bob N19.
 
 **Bob N15–N20.**
 
@@ -816,7 +818,7 @@ Fold these in the same implementation. The N-numbers here are Bob's on the 71659
 
 When this delta is implemented, ADR-0018 gains these paragraphs. This round does not edit the ADR.
 
-- **HTTP 400 on `/mcp`.** Protocol errors stay HTTP 200, except one case: `X-Org-Context` on `POST /mcp` is HTTP 400 JSON-RPC `-32600` with message `X-Org-Context not supported on /mcp; use practiceSlug`. The check is presence of the header, including empty and repeated values, after flag, Origin, and Bearer, and before parsing and before any rate slot.
+- **HTTP 400 on `/mcp`.** Protocol errors stay HTTP 200, except one case: `X-Org-Context` on `POST /mcp` is HTTP 400 JSON-RPC `-32600` with message `X-Org-Context not supported on /mcp; use practiceSlug`. The per-IP limit stays first, before the token is parsed. The header check is presence of the header, including empty and repeated values, after Bearer verification and before batch parsing and before the per-user charge. A rejected header costs the per-IP slot and never a per-user slot.
 - **Per-user charge.** One function charges `max(1, known tools/calls)` per `POST /mcp`. A POST with no known call still costs 1.
 - **PHI.** Tools never use the outer `/mcp` principal for data or PHI decisions. Org-context re-evaluates `canAccessPhi` on each composed request.
 - **N6 triggers.** The same T1–T5 text as §14. Extraction is due at the first of those triggers, not for `list_practices`.
