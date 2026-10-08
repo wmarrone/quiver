@@ -123,7 +123,7 @@ After the first apply, set one repo-level var (Settings → Environments → tes
 terraform output deploy_test_role_arn       # → AWS_DEPLOY_TEST_ROLE_ARN
 ```
 
-It is a **var**, not a secret. Every other per-env value the workflow needs (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside `deploy-test.yml` after the OIDC handshake — see the header comment at `.github/workflows/deploy-test.yml:22-24`. The role ARN is the only thing that _must_ be a repo var because it's needed _before_ AWS auth has happened; everything else can be sourced from Terraform state at run time so there's no second source of truth to drift. If `AWS_PR_PLAN_ROLE_ARN` is still set, delete it. The next apply of this composition destroys `github-actions-pr-plan`.
+It is a **var**, not a secret. Every other per-env value the workflow needs (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside `deploy-test.yml` after the OIDC handshake — see the header comment at `.github/workflows/deploy-test.yml:28-30`. The role ARN is the only thing that _must_ be a repo var because it's needed _before_ AWS auth has happened; everything else can be sourced from Terraform state at run time so there's no second source of truth to drift. If `AWS_PR_PLAN_ROLE_ARN` is still set, delete it. The next apply of this composition destroys `github-actions-pr-plan`.
 
 ## Deploy-time updates from CI
 

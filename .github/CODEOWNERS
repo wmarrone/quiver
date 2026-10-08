@@ -13,3 +13,11 @@
 /pnpm-lock.yaml @mark-arrowaud
 /pnpm-workspace.yaml @mark-arrowaud
 /turbo.json @mark-arrowaud
+
+# Root files the deploy job runs
+/eslint.config.mjs @mark-arrowaud
+/tests/ @mark-arrowaud
+/.nvmrc @mark-arrowaud
+/.node-version @mark-arrowaud
+/.dockerignore @mark-arrowaud
+/.prettierrc.json @mark-arrowaud

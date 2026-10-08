@@ -33,6 +33,8 @@ module "iam_deploy_prod_role" {
   # the repo OIDC subject customization includes ["repo","context","ref"].
   # Until then GitHub still issues `repo:<org>/<repo>:environment:production`,
   # so the ref-scoped subject would not match a token from today's provider.
+  # Do not opt this repo/org in to GitHub immutable OIDC subjects, or rename/transfer
+  # the repo, without updating these patterns (sub becomes repo:arrow-audiology@<id>/quiver@<id>:...).
   sub_claims = [
     "repo:${var.github_org}/${var.github_repo}:environment:production",
     "repo:${var.github_org}/${var.github_repo}:environment:production:ref:refs/tags/v*",

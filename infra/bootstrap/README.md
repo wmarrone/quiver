@@ -65,6 +65,8 @@ terraform apply \
   ]'
 ```
 
+After `github-actions-pr-plan` is destroyed, drop its ARN from your local bootstrap vars before the next bootstrap apply. S3 rejects a policy naming a deleted role (Invalid principal).
+
 Without `cross_account_principal_arns`, `terraform init` from any
 HIPAA-Production-side role fails with `403 HeadObject` against
 `envs/<env>/terraform.tfstate` — the role's IAM policy alone cannot grant

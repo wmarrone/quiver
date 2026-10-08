@@ -203,7 +203,7 @@ Under that environment's **Variables** tab (not Secrets — it isn't sensitive),
 terraform output deploy_prod_role_arn   # → AWS_DEPLOY_PROD_ROLE_ARN
 ```
 
-That's the only repo/env-level var `release-prod.yml` needs — same shape as `deploy-test.yml` (see the comment at `.github/workflows/deploy-test.yml:22-24`). Everything else (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside the workflow after the OIDC handshake. Two reasons:
+That's the only repo/env-level var `release-prod.yml` needs — same shape as `deploy-test.yml` (see the comment at `.github/workflows/deploy-test.yml:28-30`). Everything else (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside the workflow after the OIDC handshake. Two reasons:
 
 1. The role ARN has to exist as a repo var because you need it _before_ you can authenticate to AWS — there's no "look it up from state" path until OIDC has minted a session.
 2. Everything else can be sourced from state at run time, so there's no second source of truth to drift. Rename an ECR repo or recreate a CloudFront distribution and the next workflow run picks up the new value automatically; no GitHub-vars panel to update in lockstep.
