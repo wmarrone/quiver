@@ -16,7 +16,7 @@ Driven by [.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md](../../../.cu
 - **ACM**: two DNS-validated certs (`api.arwaud.com` in us-east-2, `app.arwaud.com` in us-east-1), validation records written cross-account into Management's `arwaud.com` zone.
 - **Route53**: `api.arwaud.com` A-alias → ALB; `app.arwaud.com` A-alias → CloudFront. Both written cross-account into Management's `arwaud.com` zone.
 - **Observability**: API + migration log groups (KMS-encrypted, 90d retention), on-call SNS topic with `quiveradminalerts@arrowaudiology.com` subscribed, baseline ALB / ECS / Aurora alarms.
-- **GitHub Actions OIDC**: provider (singleton in this account) plus `github-actions-pr-plan` (read-only, `pull_request` sub) and `github-actions-deploy-test` (full deploy, `master` ref sub). The state bucket is scoped to the `envs/test/` prefix.
+- **GitHub Actions OIDC**: provider (singleton in this account) plus `github-actions-deploy-test` (full deploy). The `test` environment allows that job only from `master`. Deploy-test trusts `environment:test` and `environment:test:ref:refs/heads/master`. The environment-only subject is temporary; remove it after the repository OIDC subject customization includes `repo`, `context`, and `ref`. There is no pull-request plan role. The state bucket is scoped to the `envs/test/` prefix.
 
 ## Providers
 
@@ -117,14 +117,13 @@ aws secretsmanager put-secret-value \
 
 ## Wiring the GitHub deploy workflow
 
-After the first apply, set exactly two repo-level vars (Settings → Environments → test → Variables; or the equivalent for `pr-plan`):
+After the first apply, set one repo-level var (Settings → Environments → test → Variables):
 
 ```bash
 terraform output deploy_test_role_arn       # → AWS_DEPLOY_TEST_ROLE_ARN
-terraform output pr_plan_role_arn           # → AWS_PR_PLAN_ROLE_ARN
 ```
 
-Both are **vars**, not secrets — neither is sensitive. Every other per-env value the workflow needs (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside `deploy-test.yml` after the OIDC handshake — see the header comment at `.github/workflows/deploy-test.yml:22-24`. The role ARN is the only thing that _must_ be a repo var because it's needed _before_ AWS auth has happened; everything else can be sourced from Terraform state at run time so there's no second source of truth to drift.
+It is a **var**, not a secret. Every other per-env value the workflow needs (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside `deploy-test.yml` after the OIDC handshake — see the header comment at `.github/workflows/deploy-test.yml:28-30`. The role ARN is the only thing that _must_ be a repo var because it's needed _before_ AWS auth has happened; everything else can be sourced from Terraform state at run time so there's no second source of truth to drift. If `AWS_PR_PLAN_ROLE_ARN` is still set, delete it. The next apply of this composition destroys `github-actions-pr-plan`.
 
 ## Deploy-time updates from CI
 

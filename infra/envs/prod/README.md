@@ -8,21 +8,21 @@ Driven by [.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md](../../../.cu
 
 A near-clone of envs/test, with these deliberate diffs:
 
-| Concern           | test                                                        | prod                                                                                                                |
-| ----------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| AWS account       | `419022575367` (HIPAA-Prod)                                 | `419022575367` (HIPAA-Prod) — same account, isolated everything else                                                |
-| Apex domain       | `arwaud.com`                                                | `arrowaud.io`                                                                                                       |
-| Public hostnames  | `api.arwaud.com`, `app.arwaud.com`                          | `api.arrowaud.io`, `app.arrowaud.io`                                                                                |
-| VPC CIDR          | `10.20.0.0/16`                                              | `10.30.0.0/16` (disjoint — must not overlap test)                                                                   |
-| NAT topology      | single shared NAT (~$32/mo)                                 | NAT per AZ (AZ-failure-tolerant egress, ~+$32/mo)                                                                   |
-| Aurora            | Serverless v2 0.5–4 ACU, 7d backups, no deletion protection | Provisioned 1 writer + 1 reader on `db.r6g.large`, 35d backups, **deletion protection on**, final snapshot required |
-| ECS desired count | 2                                                           | 3 (≥1 task per AZ + spare)                                                                                          |
-| ALB               | deletion protection off                                     | deletion protection on                                                                                              |
-| Log retention     | 90d (CloudWatch + Cognito OTP)                              | 365d                                                                                                                |
-| Aurora alarm cap  | 1000 connections (~80% alarm)                               | 2000 connections (~80% alarm) — matches db.r6g.large's ~1700 default                                                |
-| GitHub OIDC roles | `pr-plan` + `deploy-test`                                   | `deploy-prod` only (PR CI plans against test, never prod)                                                           |
-| OIDC provider     | declared (singleton owner)                                  | reused via data source (one provider per account)                                                                   |
-| Deploy trigger    | `push` to `master`                                          | `push` of a calver tag `vYYYY.MM.DD.N`, gated by `production` GitHub env reviewers                                  |
+| Concern           | test                                                        | prod                                                                                                                                                     |
+| ----------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AWS account       | `419022575367` (HIPAA-Prod)                                 | `419022575367` (HIPAA-Prod) — same account, isolated everything else                                                                                     |
+| Apex domain       | `arwaud.com`                                                | `arrowaud.io`                                                                                                                                            |
+| Public hostnames  | `api.arwaud.com`, `app.arwaud.com`                          | `api.arrowaud.io`, `app.arrowaud.io`                                                                                                                     |
+| VPC CIDR          | `10.20.0.0/16`                                              | `10.30.0.0/16` (disjoint — must not overlap test)                                                                                                        |
+| NAT topology      | single shared NAT (~$32/mo)                                 | NAT per AZ (AZ-failure-tolerant egress, ~+$32/mo)                                                                                                        |
+| Aurora            | Serverless v2 0.5–4 ACU, 7d backups, no deletion protection | Provisioned 1 writer + 1 reader on `db.r6g.large`, 35d backups, **deletion protection on**, final snapshot required                                      |
+| ECS desired count | 2                                                           | 3 (≥1 task per AZ + spare)                                                                                                                               |
+| ALB               | deletion protection off                                     | deletion protection on                                                                                                                                   |
+| Log retention     | 90d (CloudWatch + Cognito OTP)                              | 365d                                                                                                                                                     |
+| Aurora alarm cap  | 1000 connections (~80% alarm)                               | 2000 connections (~80% alarm) — matches db.r6g.large's ~1700 default                                                                                     |
+| GitHub OIDC roles | `deploy-test` only                                          | `deploy-prod` only (PR CI does not assume an AWS role)                                                                                                   |
+| OIDC provider     | declared (singleton owner)                                  | reused via data source (one provider per account)                                                                                                        |
+| Deploy trigger    | `push` to `master` (`test` env allows only that branch)     | `push` of a calver tag `vYYYY.MM.DD.N`. Gate: `release-tags`, `production` env allows only `v*` tags, tag commit on `master`, role trusts `refs/tags/v*` |
 
 Everything else (Cognito posture, Secrets Manager layout, SES wiring, CloudFront/S3 OAC, cross-account Route53, central CMK encryption, task role policy substitution) is exactly the same shape as test.
 
@@ -62,7 +62,6 @@ aws sso login --profile "$AWS_PROFILE"
 terraform apply \
   -var 'cross_account_principal_arns=[
     "arn:aws:iam::419022575367:role/github-actions-deploy-test",
-    "arn:aws:iam::419022575367:role/github-actions-pr-plan",
     "arn:aws:iam::419022575367:role/github-actions-deploy-prod"
   ]' \
   -var 'deploy_management_role_principals=[
@@ -180,20 +179,23 @@ Confirm migration `1745644800006-RealignPlatformDomainAfterEnvFix` resolved `QUI
 
 ### 6. Wire the GitHub Actions release workflow
 
-Configure the GitHub `production` environment itself (Settings → Environments → production):
+The `production` GitHub Environment has no required reviewers and no wait timer. It allows deployments only from tags matching `v*`. Repository admins can bypass that policy. Pushing a `v*` tag starts `release-prod.yml` immediately.
 
-- **Required reviewers**: yourself (single approver — solo-dev posture; see "Operating posture" below).
-- **Wait timer**: `0` (disabled — see "Operating posture" below).
-- **Deployment branches and tags**: restrict to tag pattern `v*` so the env can't accidentally be selected from a manual workflow_dispatch from master.
+What gates a prod deploy:
 
-#### Operating posture (revisit when the team grows)
+- Only `mark-arrowaud` can create, move, or delete `refs/tags/v*` (repository tag ruleset `release-tags`; he is the only bypass actor).
+- The `production` environment allows the job only for tags matching `v*`. An admin bypass of that policy does not change the OIDC subject.
+- `release-prod.yml` rejects the tag unless the tagged commit is on `master`.
+- `github-actions-deploy-prod` trusts both `repo:<org>/<repo>:environment:production` and `repo:<org>/<repo>:environment:production:ref:refs/tags/v*`. The environment-only subject is temporary. Remove it after the repository OIDC subject customization includes `repo`, `context`, and `ref`. Until that customization is on, GitHub still omits the ref, so the new subject matches nothing.
 
-Two protection levers are deliberately set to the minimum-friction position right now:
+#### Operating posture
 
-- **Wait timer = 0**, not 5 minutes. The wait timer is an abort window between "approve" and "AWS API calls start"; with a single approver releasing several times a day to a tiny prod user base, the friction outweighs the safety value. Bump to 5 min when a second developer joins (someone could approve on autopilot and need a window to abort) or when the user base grows enough that a half-applied release would meaningfully hurt people.
-- **No branch protection on `master`.** Direct-merge-to-master is the current workflow; `ci-pr.yml` only runs when a PR happens to be opened. The N-1 contract is still enforced because `deploy-test.yml` re-runs `pnpm migration:lint` on every push (added 2026-05-18 specifically as the belt-and-braces for this posture). When a second developer joins, turn on Settings → Branches → require pull request before merging, and `ci-pr.yml` becomes the actual gate.
+`master` is covered by two active rulesets, not by an open direct-push policy:
 
-Keep the single self-required-reviewer setting on the `production` env regardless of team size — it's a "yes I really meant to push that tag" confirmation that catches accidental `git push --tags` and costs nothing.
+- **`master-baseline`** blocks direct pushes, force-pushes, and deletion, and requires the `ci-pr.yml` checks. It has no bypass actors.
+- **`master-review`** requires one approval, code-owner review, approval of the latest push, and resolved review threads. `mark-arrowaud` can bypass this ruleset on pull requests. He still needs a pull request and green checks, because `master-baseline` has no bypass.
+
+`deploy-test.yml` still re-runs `pnpm migration:lint` on every test deploy, because the merge commit can differ from the pull request head.
 
 Under that environment's **Variables** tab (not Secrets — it isn't sensitive), set exactly one:
 
@@ -201,14 +203,14 @@ Under that environment's **Variables** tab (not Secrets — it isn't sensitive),
 terraform output deploy_prod_role_arn   # → AWS_DEPLOY_PROD_ROLE_ARN
 ```
 
-That's the only repo/env-level var `release-prod.yml` needs — same shape as `deploy-test.yml` (see the comment at `.github/workflows/deploy-test.yml:22-24`). Everything else (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside the workflow after the OIDC handshake. Two reasons:
+That's the only repo/env-level var `release-prod.yml` needs — same shape as `deploy-test.yml` (see the comment at `.github/workflows/deploy-test.yml:28-30`). Everything else (web bucket, CloudFront id, ECR url, ECS cluster/service names, task/execution role ARNs, subnets, task SG) is resolved live via `terraform output` inside the workflow after the OIDC handshake. Two reasons:
 
 1. The role ARN has to exist as a repo var because you need it _before_ you can authenticate to AWS — there's no "look it up from state" path until OIDC has minted a session.
 2. Everything else can be sourced from state at run time, so there's no second source of truth to drift. Rename an ECR repo or recreate a CloudFront distribution and the next workflow run picks up the new value automatically; no GitHub-vars panel to update in lockstep.
 
 ## Deploy-time updates from CI
 
-Subsequent applies are run by [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml) via the `github-actions-deploy-prod` role, triggered on `push` of a calver tag (`vYYYY.MM.DD.N`) and gated by the `production` GitHub Environment's required-reviewer rule.
+Subsequent applies are run by [.github/workflows/release-prod.yml](/Users/mark/code/quiver/.github/workflows/release-prod.yml) via the `github-actions-deploy-prod` role, triggered on `push` of a calver tag (`vYYYY.MM.DD.N`). The gate is the `release-tags` ruleset, the `production` environment's `v*` tag policy, the on-master check in that workflow, and the role's `refs/tags/v*` trust.
 
 Release contract:
 
@@ -219,7 +221,7 @@ are **rebuilt on purpose** so prod `VITE_*` values (`VITE_API_BASE_URL=https://a
 point at `api.arwaud.com` and cannot be reused.
 
 1. **Cut the tag from green master.** `pnpm release` runs `scripts/release/tag.sh`, which refuses to tag unless local master is up to date with origin/master, the working tree is clean, and HEAD isn't already tagged. It creates the annotated tag locally and prints the `git push origin <tag>` command — pushing is a separate operator step because that's what triggers the deploy. After `release-prod.yml` is green, run `pnpm tf:sync-prod-digests` before any local apply so gitignored `terraform.tfvars` tracks the new API digest (SFTP stays on the running relay pin until you rebuild that image).
-2. **Tag push fires `release-prod.yml`.** GitHub pauses the job at the reviewer gate. Approve.
+2. **Tag push fires `release-prod.yml`.** The job checks that the tag is calver and that the tagged commit is on `master`, then assumes `github-actions-deploy-prod`. There is no reviewer pause.
 3. **The workflow promotes the test image by digest** — `aws ecr describe-images --repository-name quiver-api-test` finds the image whose tag matches `sha-<tag-commit>-*`, captures its digest, then `docker pull` / `docker tag` / `docker push` re-tags it as `vYYYY.MM.DD.N` in `quiver-api-prod`. No rebuild.
 4. **Build SPA (prod-pinned)** — `pnpm --filter @quiver/web build` with `VITE_API_BASE_URL=https://api.arrowaud.io`, `VITE_APP_ENV=prod`, and `VITE_APP_VERSION=<tag>` baked in.
 5. **Build guest delivery apps + sync web bundle** — `pnpm --filter @quiver/care build` and `pnpm --filter @quiver/apex build` (same prod `VITE_*` pins), then `aws s3 sync apps/web/dist/` to the prod web bucket + CloudFront invalidation.

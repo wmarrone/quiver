@@ -97,11 +97,6 @@ output "deploy_test_role_arn" {
   value       = module.iam_deploy_test_role.role_arn
 }
 
-output "pr_plan_role_arn" {
-  description = "ARN to set as the AWS_PR_PLAN_ROLE_ARN repo var."
-  value       = module.iam_pr_plan_role.role_arn
-}
-
 # ---- Cognito --------------------------------------------------------------
 
 output "cognito_user_pool_id" {
