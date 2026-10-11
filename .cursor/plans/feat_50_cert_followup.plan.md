@@ -9,19 +9,19 @@ todos:
     content: Expand-only migration 1745645100115 for lifecycle columns, tombstones, transmission_at, and merge reference ids. Re-check the number before the implementation PR.
     status: pending
   - id: writer
-    content: noahEsLifecycleWriter is the only writer of deleted, merged, removed, and both tombstones. Conditional UPDATEs, fixed lock order, flatten aliases at write.
+    content: noahEsLifecycleWriter is the only writer of deleted, merged, removed, and both tombstones. Other saves omit those columns. Action and locator upserts never touch removed_at and resolve aliases to the survivor.
     status: pending
   - id: subscribe
     content: Add PatientDeleted, PatientMerged, and ActionDeleted. One handler module per event. Do not subscribe to PatientFieldRequirementsUpdated.
     status: pending
   - id: reads
-    content: One active-patient filter on every hide path in the read-path table. Detail is a Zod union. Old and new web fail safe across the deploy window.
+    content: One active-patient filter on every hide path. The read and write table includes Suno upserts, action and locator writes, visit and invoice slug reads, and the device readers. Detail is a Zod union. Old and new web fail safe across the deploy window.
     status: pending
   - id: marker
     content: Show "Patient deleted in Noah" on the clinical chart and Bullseye. Merged-away GET redirects only after the same PHI and org checks, and still audits the read.
     status: pending
   - id: tests
-    content: MySQL integration for chains, cycles, races, ordering, and replays. 90% branch coverage on the new lifecycle files.
+    content: MySQL integration for chains, cycles, races, ordering, replays, and outside upserts that must not undo a delete or merge. 90% branch coverage on the new lifecycle files.
     status: pending
   - id: docs
     content: Update the Noah ES architecture and connection operations pages, classify tombstone guids, and run pnpm updocs. Purge stays deferred to Increment-005 for Mark.
@@ -43,7 +43,7 @@ Mark Gidman locked the delete and merge behavior for this slice. He merges the i
 
 Two gaps HIMSA is likely to flag on the July 2026 worksheet:
 
-1. **Deprecation headers.** `NoahEsApiClient` never reads `Noah-Deprecated` or `Noah-Sunset-Date`. Read them on every Noah ES API response. When either header is present, emit one structured ops log and a CloudWatch alarm. Do not add an admin banner. After this, worksheet **1.1 #5** can be answered **Yes**.
+1. **Deprecation headers.** `NoahEsApiClient` never reads `Noah-Deprecated` or `Noah-Sunset-Date`. Read them on every Noah ES API response. When either header is present, emit one structured ops log and a CloudWatch alarm. Do not add an admin banner. Whether that alarm satisfies worksheet **1.1 #5** is §14 question 7, still open with LeBron.
 2. **Webhooks v2 delete and merge.** Subscribe to `PatientDeleted`, `PatientMerged`, and `ActionDeleted`, and apply them in Quiver. `PatientFieldRequirementsUpdated` is log only. Do not subscribe to it, and do not change grants or patients if a notice of that type arrives anyway.
 
 Signature verification, the `(connection_id, notification_event_id)` insert, and the in-process drain stay as [ADR-0015](../../docs/adr/0015-noah-es-webhook-event-receiver.md) built them. The drain's `switch` only dispatches. Each event has its own handler module. All writes to the lifecycle columns and both tombstone tables go through one module, `noahEsLifecycleWriter`.
@@ -173,7 +173,7 @@ Do **not** reuse `deactivated_at`. That column already means "hidden because the
 
 - `transmission_at` `DATETIME(3) NULL`. Set only when `TransmissionDate` matches ISO-8601 with a `Z` or a numeric offset (`2026-10-11T18:00:00Z`, `2026-10-11T18:00:00+00:00`). A no-offset string, a date-only string, or anything else stores null. Do not parse with the host's local zone. This is the BH-B1 constraint applied to event time. A null transmission does not override a tombstone that has one (§4).
 - `merge_survivor_guid` `VARCHAR(36) NULL`. Filled only after the payload shape is confirmed (§3). Until then it stays null.
-- `reference_ids_json` `TEXT NULL`. Bounded JSON, at most eight `{ rel, resourceId }` objects. `resourceId` is at most 36 characters. No href, no raw body. This is how a failed merge can be replayed after HIMSA confirms the shape, because the 200 response will not be delivered again.
+- `reference_ids_json` `TEXT NULL`. Bounded JSON, at most eight `{ rel, resourceId }` objects. `resourceId` is at most 36 characters. `rel` is one of the allowlist `self` and `selfLegacyId`, the rels [ADR-0015](../../docs/adr/0015-noah-es-webhook-event-receiver.md) already reads, compared case-sensitively, and it must also match `^[A-Za-z0-9]{1,32}$`. Any other `rel` is dropped and not stored. When §14 question 1 names the merge rels, those names are added to this same allowlist before any requeue. No href, no raw body. This is how a failed merge can be replayed after HIMSA confirms the shape, because the 200 response will not be delivered again.
 
 `noah_es_guid_tombstone` (new table). One row per guid per org. The unique key is the existing plan key `UQ (org_id, noah_guid)`. Insert-or-compare uses that key. There is no second unique key.
 
@@ -207,13 +207,13 @@ No column is `NOT NULL` without a default. No drop in `up()`.
 
 ### Retention
 
-`noah_guid`, `merged_into_guid`, and `action_id` on the tombstone tables are EHR identifiers, the same PHI-adjacent class ADR-0015 already gives `noah_es_event.resource_id`. Soft-deleted `cdr_patient` rows and `noah_es_action_locator` rows stay in that same class: they are the CDR copy, not a new store of clinical text.
+`noah_guid`, `merged_into_guid`, and `action_id` on the tombstone tables, and `noah_es_event.resource_id`, `merge_survivor_guid`, and `reference_ids_json`, are EHR identifiers, the same PHI-adjacent class ADR-0015 already gives `resource_id`. `reference_ids_json` holds those ids inside the allowlisted `rel` objects. Soft-deleted `cdr_patient` rows and `noah_es_action_locator` rows stay in that same class: they are the CDR copy, not a new store of clinical text.
 
-Retention period: the life of the practice's CDR record. This slice does not purge or anonymize them.
+Retention period for the tombstone tables, the soft-deleted rows, `merge_survivor_guid`, and `reference_ids_json`: the life of the practice's CDR record. This slice does not purge or anonymize them.
 
 **Purging is deferred to Increment-005. Mark accepts that deferral as privacy officer** before the implementation merges. Increment-005 is the removal-on-termination path already described in FEAT-50. It is not built here.
 
-Classification map: add those three columns to the identifier class next to `resource_id` in the ADR-0015 as-built note and in a short comment on `noahEsLifecycleWriter`. Sanitizer: extend `isSensitiveKey` in [`AuditLogWriter.ts`](../../apps/api/src/services/audit/AuditLogWriter.ts) so `noah_guid`, `noahGuid`, `merged_into_guid`, `mergedIntoGuid`, and `action_id` redact to `[REDACTED]`. Audit `details` for this slice still do not send those keys. The redaction is the backstop.
+Classification map: add `noah_guid`, `merged_into_guid`, `action_id`, `merge_survivor_guid`, and `reference_ids_json` to the identifier class next to `resource_id` in the ADR-0015 as-built note and in a short comment on `noahEsLifecycleWriter`. Sanitizer: extend `isSensitiveKey` in [`AuditLogWriter.ts`](../../apps/api/src/services/audit/AuditLogWriter.ts) so `noah_guid`, `noahGuid`, `merged_into_guid`, `mergedIntoGuid`, `action_id`, `merge_survivor_guid`, `mergeSurvivorGuid`, `reference_ids_json`, and `referenceIdsJson` redact to `[REDACTED]`. Audit `details` for this slice still do not send those keys. The redaction is the backstop.
 
 ## 3. Subscription and handlers
 
@@ -234,7 +234,19 @@ Do not fetch the `self` href for delete or merge. This slice does not write to H
 
 **Merge parties, until the shape is confirmed.** `normalizeEvent` still cannot see two parties. It stores `reference_ids_json` and leaves `merge_survivor_guid` null. The merge handler then finishes `failed` / `merge_parties_missing` and writes no tombstone and no alias. It does not guess which id survives. That interpretation stays in §14.
 
-**Replay once HIMSA confirms the shape.** A 200 is not delivered again, so the unique notification id will not arrive twice. The stored `reference_ids_json` is the replay input. A later parser, in a follow-up that only changes the parse rule, sets `merge_survivor_guid` from those stored ids and requeues rows where `event_type = 'PatientMerged'` and `outcome = 'merge_parties_missing'` by setting `status = 'pending'` and `attempt = 0`. The writer then runs. If the confirmed shape is not in `rel` + `resourceId`, those rows stay `failed`. Increment-005 reconciliation is the only other recovery. The raw body is not stored.
+**Replay once HIMSA confirms the shape.** A 200 is not delivered again, so the unique notification id will not arrive twice. The stored `reference_ids_json` is the replay input. A later parser, in a follow-up that only changes the parse rule, sets the survivor and requeues in one statement, and that statement is limited to one connection:
+
+```sql
+UPDATE noah_es_event
+SET merge_survivor_guid = ?, status = 'pending', attempt = 0
+WHERE connection_id = ?
+  AND status = 'failed'
+  AND outcome = 'merge_parties_missing'
+  AND event_type = 'PatientMerged'
+  AND merge_survivor_guid IS NULL
+```
+
+The `WHERE` is what stops a loop. After the statement the row is `pending` and already has a survivor guid, so a second pass changes zero rows. A parser run does not touch another connection in that statement. The writer then runs the requeued rows. If the confirmed shape is not in an allowlisted `rel` plus `resourceId`, those rows stay `failed`. Increment-005 reconciliation is the only other recovery. The raw body is not stored.
 
 Every merge and delete is scoped to the connection's org. The notice's `tenantId` must equal the connection's tenant, case-insensitive, which the drain already does for other types ([`noahEsEventDrain.ts`](../../apps/api/src/services/noahEs/noahEsEventDrain.ts) lines 263–274). A survivor guid that exists only on another org does not match. Outcome `merge_unknown` in this org, no write. A test covers that.
 
@@ -243,6 +255,14 @@ App Connection body is untouched. A test asserts `controlPatientManagement` is s
 ## 4. The lifecycle writer and the resolution table
 
 `noahEsLifecycleWriter` is the only writer of `cdr_patient.noah_deleted_at`, `cdr_patient.noah_merged_into_patient_id`, `noah_es_action_locator.removed_at`, and both tombstone tables. Harvest, patient create, and patient update only read tombstones. If they need a write, they call the writer.
+
+Saves outside that module must leave the lifecycle columns alone. A full `repository.save` of a patient entity can write a stale null back over a delete or a merge that committed after the entity was loaded.
+
+- [`stampPatientNoahGuidFromSessions`](../../apps/api/src/services/cdr/noahClinicalUpsert.ts) (line 612) stops calling `save(patient)`. The guid stamp is `UPDATE cdr_patient SET noah_patient_guid = ? WHERE id = ? AND noah_patient_guid IS NULL AND noah_deleted_at IS NULL AND noah_merged_into_patient_id IS NULL`. If a guid tombstone exists, it does not write.
+- [`upsertFact`](../../apps/api/src/services/cdr/CdrHarvestService.ts) (line 2355) applies [`projectCdrPatientFromSunoV1`](../../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts) (line 39) with `Object.assign` and `save`. [`importPatientFile.ts`](../../apps/api/src/services/cdr/sunoFeed/importPatientFile.ts) (line 98) applies [`projectCdrPatientFromSunoFeedRow`](../../apps/api/src/services/cdr/sunoFeed/projectPatientFeed.ts) (line 8) through `applyFeedRow`. Neither projection sets `noahDeletedAt` or `noahMergedIntoPatientId`. The patient update names its columns and omits both lifecycle columns, so a re-import cannot clear them.
+- [`upsertNoahEsActionLocator`](../../apps/api/src/services/noahEs/noahEsActionLocator.ts) (lines 27–31) keeps `removed_at` off the `ON DUPLICATE KEY UPDATE` list. The `patient_id` it writes is the survivor: if the looked-up patient is an alias, follow `noah_merged_into_patient_id` once and use that id. The chain is already flat.
+- [`writeNoahEsAction`](../../apps/api/src/services/noahEs/noahEsActionWrite.ts) (line 62) calls that locator upsert, then may insert a measure. It runs only after the alias resolve. It does not run when the survivor has `noah_deleted_at` set, and it does not run when an action tombstone exists. An action event never adds a `cdr_patient_measure` to a deleted patient. The capture may still be stored.
+- An action create that arrives after a tombstone goes through `noahEsLifecycleWriter` only (BH-50C-9). The writer inserts or keeps the locator with `removed_at` set. The locator upsert above does not run for that action.
 
 The API drain and the catch-up drain can run together. The writer does not assume a single process.
 
@@ -266,7 +286,7 @@ Transmission rule used by every row of the table: a notice with null `transmissi
 | Delete of A after A is already a merged alias | `merged_source_deleted`. Do not delete B and do not hide B's actions. | `merged` stays `merged`. Not `deleted`. | A later delete of the source does not switch kind. |
 | Delete of B after A was merged into B | `patient_deleted` on B. Hide B and the locators now on B, including ones moved from A. Aliases stay pointed at B. | B: none or existing → `deleted`. A's tombstone stays `merged`. | B's delete follows the delete row above. A's kind does not change. |
 | B is already deleted, then A is merged into B | `patient_merged`. Move A's locators and measures onto B. A becomes an alias of B. Do not clear B's `noah_deleted_at`. | A: none or `deleted` → `merged` into B. B stays `deleted`. | Allowed only when the merge is strictly newer than A's tombstone, or A has no tombstone. B is not undeleted. |
-| A is deleted, then A is merged into B | `patient_merged`. Switch A's tombstone to `merged` into B. Clear A's `noah_deleted_at` only as part of setting `noah_merged_into_patient_id` (A is hidden as an alias, not as a deleted live row). Move locators and measures to B. Clear `removed_at` on locators that were hidden only because A was deleted, and that have no action tombstone. | `deleted` → `merged`. This is the one allowed `deleted` → `merged` switch. | Allowed only when the merge `transmission_at` is strictly greater than the delete tombstone's. Otherwise the next row. |
+| A is deleted, then A is merged into B | `patient_merged`. One conditional statement clears the delete and sets the alias together: `UPDATE cdr_patient SET noah_deleted_at = NULL, noah_merged_into_patient_id = ? WHERE id = ? AND noah_deleted_at IS NOT NULL AND noah_merged_into_patient_id IS NULL`. Switch A's tombstone to `merged` into B in that same transaction. Move locators and measures to B. Clear `removed_at` on locators that were hidden only because A was deleted, and that have no action tombstone. Zero affected rows means the statement did not apply. Do not clear `noah_deleted_at` in a separate statement. | `deleted` → `merged`. This is the one allowed `deleted` → `merged` switch. | Allowed only when the merge `transmission_at` is strictly greater than the delete tombstone's. Otherwise the next row. |
 | Merge older than an existing delete tombstone on A | `stale_merge`. No write. | `deleted` stays `deleted`. | Merge time is null, earlier, or equal. Affected-row count stays 0. |
 | Merge, both rows live, same org | `patient_merged`. Flatten. Move locators and measures. | A → `merged` into the live survivor. | Newer than A's tombstone, or A has none. |
 | Merge A→B when B is an alias of C (B→C already flattened) | `patient_merged`. A points at C, not at B. | A → `merged` into C. | Same time rule against A's tombstone. |
@@ -279,7 +299,7 @@ Transmission rule used by every row of the table: a notice with null `transmissi
 | Neither patient exists | `merge_unknown` only when the parties are known and absent. `merge_parties_missing` when the survivor guid is not stored yet. No patient insert. | Tombstone A → B's guid with `patient_id` null, only when both guids are known. | Same time rule. |
 | `PatientUpdated` or harvest after a delete | `ignored` / `deleted`. No demographic write. Harvest reads the tombstone and returns. It does not call `persistPatient` for that guid. | `deleted` stays `deleted`. | A newer update does not clear the tombstone. |
 | Action delete, locator exists (including after a merge moved it) | `action_deleted`. Conditional `removed_at` on that locator, whichever `patient_id` it has now. Action tombstone. Do not delete the capture. Measure `deactivated_at` stays as §14 question 4 left it (not set in this plan). | Action tombstone inserted. | Older than an existing action tombstone is `already_removed`. |
-| Action delete, no locator yet | `action_delete_pending`. Action tombstone only. A later action create still stores the capture and writes the locator with `removed_at` set. | none → tombstone | The later create does not clear the tombstone. |
+| Action delete, no locator yet | `action_delete_pending`. Action tombstone only. A later action create stores the capture and calls the writer, which writes the locator with `removed_at` set (BH-50C-9). It does not call `upsertNoahEsActionLocator`, and it does not add a measure. | none → tombstone | The later create does not clear the tombstone. |
 | Action delete of an action that already moved to B | Same as the locator-exists row. The handler keys on action id, not on the old patient. | none | A merge does not clear an action tombstone. |
 
 Measure duplicates on a merge (the unique key will not fire): `(org_id, ehr_system, ehr_id)` does not include `patient_id`, so the `patient_id` update cannot raise that unique error. A clinical duplicate is a different `ehr_id`. Before moving a measure, if B already has an active measure with the same non-null `ehr_session_id` and the same `type_code`, leave A's measure on A and count `measure_kept_on_source`. Bullseye and ASI on B then see one session, not two. A's row is hidden, so the kept measure is not a second compute. Locators cannot duplicate: one row per `(org_id, action_id)`.
@@ -315,9 +335,9 @@ That merged response is produced only after the same `requirePhiAccess` and `eff
 
 Bullseye and ASI compute load one patient by slug ([`bullseyeComputeLoad.ts`](../../apps/api/src/services/bullseye/bullseyeComputeLoad.ts) line 89, [`asiComputeLoad.ts`](../../apps/api/src/services/arrowSpeechIndex/asiComputeLoad.ts) line 37). If the slug is a merged alias, they load the survivor once and do not also load A. A deleted patient's compute still runs when opened by slug (notice). They are not a second patient in any aggregate.
 
-### Read-path table
+### Read-path and write-path table
 
-Searched `CdrPatient`, `cdr_patient`, and `NoahEsActionLocator` under `apps/`. Disposition is hide, notice, or unchanged.
+Searched `CdrPatient`, `cdr_patient`, and `NoahEsActionLocator` under `apps/`. Disposition is hide, notice, or unchanged. Write rows say what the save is allowed to change.
 
 | Reader | Disposition | Why |
 | --- | --- | --- |
@@ -343,7 +363,16 @@ Searched `CdrPatient`, `cdr_patient`, and `NoahEsActionLocator` under `apps/`. D
 | [`noahEsEventActivity.ts`](../../apps/api/src/services/noahEs/noahEsEventActivity.ts) lines 247, 262, 422, 465 | unchanged | Practice-page delivery ledger, not patient search. It may still show a name for a notice. It does not add that name to logs. |
 | Operator-doc pages | unchanged | No patient-count query. The marketing ceiling above is the count this slice changes. |
 | Invoice, visit, and payment lists, [`LineItemList.tsx`](../../apps/web/src/components/clinicalReview/LineItemList.tsx) | unchanged | Financial rows stay. The marker is on the chart, not on every line. |
-| Suno feed and billing CSV match (`CdrHarvestService`, `importPatientFile`, `CdrBillingCsvImportService`) | unchanged | They match Suno `ehr_id` to post a feed row. They are not Noah retirement readers. They must not clear `noah_deleted_at` or `noah_merged_into_patient_id`. |
+| [`noahClinicalUpsert.ts`](../../apps/api/src/services/cdr/noahClinicalUpsert.ts) `stampPatientNoahGuidFromSessions` line 612 | hide | Column-scoped guid stamp only (§4). A full `save(patient)` is not used. A tombstone or a set lifecycle column means no write. |
+| [`noahEsActionWrite.ts`](../../apps/api/src/services/noahEs/noahEsActionWrite.ts) line 62 | hide | Resolves the patient through the alias to the survivor before any upsert. Does not add a measure when that patient is deleted or when an action tombstone exists. An action create after a tombstone goes through the writer (BH-50C-9). |
+| [`noahEsActionLocator.ts`](../../apps/api/src/services/noahEs/noahEsActionLocator.ts) lines 27–31 | hide | `ON DUPLICATE KEY UPDATE` never assigns `removed_at`. `patient_id` is the survivor, so `ActionUpdated` after a merge leaves the locator on B, and `ActionUpdated` after an action delete leaves `removed_at` set. |
+| [`sunoPatientProjections.ts`](../../apps/api/src/cdr/adapters/suno/sunoPatientProjections.ts) `projectCdrPatientFromSunoV1` line 39, applied by [`CdrHarvestService.ts`](../../apps/api/src/services/cdr/CdrHarvestService.ts) `upsertFact` line 2355 | hide | The projection does not set lifecycle columns. The patient `UPDATE` omits them. A clinical upsert after a delete keeps `noah_deleted_at`. |
+| [`projectPatientFeed.ts`](../../apps/api/src/services/cdr/sunoFeed/projectPatientFeed.ts) line 8, applied by [`importPatientFile.ts`](../../apps/api/src/services/cdr/sunoFeed/importPatientFile.ts) line 98 | hide | Same rule for a Suno patient re-import. `deactivated_at` may still change. `noah_deleted_at` and `noah_merged_into_patient_id` do not. |
+| [`cdrVisitController.ts`](../../apps/api/src/controllers/cdrVisitController.ts) list, `patient.slug` at line 133 | notice | Visit rows stay on the patient that holds them. A merged alias's slug can reach this list: the filter is the slug as sent, and it is not rewritten to the survivor. A deleted patient's slug can reach it the same way. `includeDeactivated` filters `visit.deactivatedAt` only. |
+| [`cdrInvoiceController.ts`](../../apps/api/src/controllers/cdrInvoiceController.ts) list line 79 and `listLineItems` line 318 | notice | A merged alias's slug can reach both the invoice list and the line-item list and returns the rows still on that patient. The slug is not rewritten to the survivor. A deleted patient's slug can reach them the same way. |
+| [`resolveDeviceForMeasure.ts`](../../apps/api/src/services/cdr/resolveDeviceForMeasure.ts) | unchanged | Matches a device the caller already loaded. It does not query `cdr_patient`. |
+| [`sunoNoahDeviceEnrichment.ts`](../../apps/api/src/cdr/adapters/suno/sunoNoahDeviceEnrichment.ts) | unchanged | Reads an action payload for serial and model. It does not query `cdr_patient`. `writeNoahEsAction` refuses a new measure on a deleted patient before these run. |
+| Billing CSV match (`CdrBillingCsvImportService`) | unchanged | Matches Suno `ehr_id` to post a billing row. It does not write `cdr_patient` lifecycle columns. |
 | MCP patient tool | unchanged | There is no MCP patient tool in this repo. A later one uses `activePatientSql`. |
 
 ## 8. Marker in the UI, and the deploy window
@@ -399,6 +428,11 @@ MySQL integration, gated like [`entity.integration.test.ts`](../../apps/api/src/
 - A survivor that exists only in another org, and a notice whose `tenantId` does not match the connection, write nothing in this org.
 - A measure on B with the same `type_code` and `ehr_session_id` is not duplicated; A's row stays and `measure_kept_on_source` is 1.
 - Marketing `forEachCandidatePage` and workflow `resolveSubjectPatientId` do not return or attach the deleted patient.
+- A Suno re-import (`projectPatientFeed` / `importPatientFile`) after a delete leaves `noah_deleted_at` set. A clinical upsert (`projectCdrPatientFromSunoV1` / `upsertFact`, and `stampPatientNoahGuidFromSessions`) after a delete does the same.
+- `ActionUpdated` after a merge keeps the locator's `patient_id` on B. `removed_at` stays null when the action itself was not deleted.
+- `ActionUpdated` after an action delete leaves `removed_at` set. The locator upsert does not clear it.
+- An action event for a deleted patient stores no new `cdr_patient_measure`. An action create after an action tombstone is written by `noahEsLifecycleWriter` with `removed_at` set.
+- The requeue statement changes a `failed` / `merge_parties_missing` row to `pending` and sets `merge_survivor_guid` together. A second run of that statement changes zero rows. A row on another connection is not updated.
 
 UI: the Noah list does not render a patient the API omitted. Patient detail shows the marker when the notice is set, and not when it is null. A `kind: 'merged'` payload does not flash an empty chart. An old-shaped payload with no `kind` still renders the chart. `canAccessPhi === false` shows neither chart nor marker.
 
@@ -427,13 +461,13 @@ Mark applies to test and prod himself after merge. No new topic, no new key, no 
 
 - [`docs/noah-es-architecture.md`](../../docs/noah-es-architecture.md) §6: the subscription list gains the three types. State the single writer, flatten-at-write, the tombstone retention class, and that purge waits for Increment-005. State that `PatientFieldRequirementsUpdated` is not subscribed. State that deprecation headers are logged and alarmed, and that there is no in-app banner. This page is not in the operator-docs manifest.
 - [`docs/noah-es-connection-operations.md`](../../docs/noah-es-connection-operations.md): operators do not see a banner. A deprecation alarm is the signal. Deleted Noah patients disappear from the Noah tab, from patient search, and from marketing candidates. Opening the clinical chart or Bullseye shows "Patient deleted in Noah." Merged-away patients are not listed; the surviving patient is. This page is in [`apps/api/src/operatorDocs/manifest.ts`](../../apps/api/src/operatorDocs/manifest.ts). Run `pnpm updocs`.
-- [ADR-0015](../../docs/adr/0015-noah-es-webhook-event-receiver.md) as-built: delete and merge are subscribed by this follow-up and applied through `noahEsLifecycleWriter`. The receiver and signature are unchanged. `reference_ids_json` stores identifier refs, not a clinical body. Tombstone guids are the same PHI-adjacent class as `resource_id`. Do not reopen the queue decision.
+- [ADR-0015](../../docs/adr/0015-noah-es-webhook-event-receiver.md) as-built: delete and merge are subscribed by this follow-up and applied through `noahEsLifecycleWriter`. The receiver and signature are unchanged. `reference_ids_json` stores allowlisted identifier refs, not a clinical body. `merge_survivor_guid` and `reference_ids_json` are the same PHI-adjacent class as `resource_id` and the tombstone guids. Do not reopen the queue decision.
 
 Do not edit the SharePoint requirements from this repo.
 
 ## 12. Worksheet answers this unlocks
 
-- **1.1 #5 — Yes.** The app reads `Noah-Deprecated` and `Noah-Sunset-Date` on every Noah ES API response and raises an operator signal (ops log and CloudWatch alarm). There is no end-user or admin banner. Today the honest answer is No.
+- **1.1 #5 — pending §14 question 7.** The app reads `Noah-Deprecated` and `Noah-Sunset-Date` on every Noah ES API response and raises an operator signal (ops log and CloudWatch alarm). There is no end-user or admin banner. Whether that alarm is a Yes on the worksheet is still open with LeBron. Today the honest answer is No.
 - **Delete, merge, and action-delete events — Yes, subscribed and applied**, once the merge parser is unblocked (§14 question 1). Until then, delete and action-delete are applied, and merge fails closed with the references kept for replay.
 - **`PatientFieldRequirementsUpdated` — not a Yes.** It is not subscribed and it changes nothing.
 - **Patient write — still No.** `DoNotRequest` stays. The July worksheet must not promise a demographics write.
@@ -445,7 +479,7 @@ The worksheet `.docx` is not in this repo. Do not invent other question numbers.
 1. Migration, entities, `activePatient.ts`, and `noahEsLifecycleWriter`, registered in `data-source.ts`.
 2. Header read inside `himsaFetch`, plus the `.tf` alarm.
 3. Subscription constant and the hash-driven PUT. Handler modules dispatch from the drain. Merge stays `merge_parties_missing` until §14 question 1 is answered, with `reference_ids_json` stored.
-4. Tombstone reads in harvest, KB resolve, and the create/update path, then the delete and action-delete handlers.
+4. Tombstone reads in harvest, KB resolve, and the create/update path, then the delete and action-delete handlers. Column-scoped Suno patient upserts, the locator `UPDATE` that omits `removed_at`, and the action-create path through the writer.
 5. Hide paths from the read-path table, the Zod union, api-client parse, and the UI marker.
 6. Docs, sanitizer keys, and `pnpm updocs`.
 7. Unit tests with the code they lock. MySQL integration for the resolution table. Coverage numbers in the PR.
@@ -462,4 +496,4 @@ LeBron's product answers are still pending. This revision does not close them.
 4. **Action delete and the projected measure.** This plan hides the action on the Noah tab and leaves `cdr_patient_measure.deactivated_at` null so REM and Bullseye still open. Confirm that, or say the measure should be deactivated too.
 5. **Resurrection.** A later `PatientCreated`, `PatientUpdated`, or harvest does not clear a delete tombstone. Confirm Noah guids are never reused. If they are, a strictly newer transmission would need a new rule, and this plan does not add one.
 6. **Migration number.** `1745645100115` is free on `master` at the time of this plan (`8fc48def`). Re-check before the implementation PR.
-7. **Worksheet 1.1 #5 exact prompt.** The `.docx` is not in the repo. If the official line asks for an in-product warning rather than an operator alarm, this slice does not meet it, because Mark ruled out an admin banner.
+7. **Does an operator alarm satisfy worksheet 1.1 #5?** Still open with LeBron. The worksheet `.docx` is not in the repo. This slice reads `Noah-Deprecated` and `Noah-Sunset-Date` and raises an ops log and a CloudWatch alarm. It does not add an in-product or admin banner. If the official line requires an in-product warning, the alarm does not satisfy it, and the worksheet answer stays No.
