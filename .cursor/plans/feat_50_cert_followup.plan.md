@@ -33,7 +33,7 @@ isProject: false
 
 Plan only. No application code in this change.
 
-Revised after Bob and Blackhat returned changes-needed on `faec5d5f`, and after Mark's decisions on 2026-10-11. Those decisions are in §14. The only item still open is the `PatientMerged` payload shape, which stays fail-closed.
+Revised after Bob's craft notes on `16c2fc08` (P1–P3, N16, N17), and after Mark's decisions on 2026-10-11. Those decisions are in §14. The only item still open is the `PatientMerged` payload shape, which stays fail-closed.
 
 This is the read path. It does not add a HIMSA patient create or update, and it does not change `controlPatientManagement`. The catalog stays `DoNotRequest` ([ADR-0017](../../docs/adr/0017-noah-es-ehr-safe-patient-write.md), [`packages/types/src/noahEsGrantCatalog.ts`](../../packages/types/src/noahEsGrantCatalog.ts)). `noahEsActionWrite` stays a local CDR write. The July worksheet must not promise a patient write.
 
@@ -168,6 +168,7 @@ Do **not** reuse `deactivated_at`. That column already means "hidden because the
 `noah_es_action_locator`:
 
 - `removed_at` `DATETIME(3) NULL`
+- `IX_noah_es_action_locator_org_removed (org_id, removed_at)` so the deleted-action branch of the practice list can filter one org and order by the event time without reading every locator (P2b). The writer sets `removed_at` to that action tombstone's event time, defined in §8a.
 
 `noah_es_event`:
 
@@ -182,15 +183,17 @@ Do **not** reuse `deactivated_at`. That column already means "hidden because the
 - `merged_into_guid` `VARCHAR(36) NULL`
 - `patient_id` `INT NULL`
 - `transmission_at` `DATETIME(3) NULL`
-- `created_at`
+- `created_at` `DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)`
 - `IX_noah_es_guid_tombstone_merged_into (org_id, merged_into_guid)` so a flatten update does not scan the table
+- `event_at` `DATETIME(3)` stored generated column, `COALESCE(transmission_at, created_at)`. `created_at` has a default, so this expression is never null. It is the merged-alias event time in §8a. It is not a third clock.
+- `IX_noah_es_guid_tombstone_org_kind_event (org_id, kind, event_at, id)` so the merged-alias branch filters one org and `kind = 'merged'` and orders by event time (P2b).
 - FKs to `org` and, when `patient_id` is set, `cdr_patient`, both `ON DELETE RESTRICT`
 
 `noah_es_action_tombstone` (new table):
 
 - `org_id`, `action_id` `VARCHAR(128)`, unique together
 - `transmission_at` `DATETIME(3) NULL`
-- `created_at`
+- `created_at` `DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)`
 
 The locator's `patient_id` is `NOT NULL`, so a delete that arrives before any locator cannot be stored there.
 
@@ -200,9 +203,9 @@ No column is `NOT NULL` without a default. No drop in `up()`.
 
 1. Drop `noah_es_guid_tombstone.patient_id` foreign key, then the `org_id` foreign key.
 2. Drop `noah_es_action_tombstone`.
-3. Drop `noah_es_guid_tombstone`.
+3. Drop `noah_es_guid_tombstone`, which also drops `IX_noah_es_guid_tombstone_org_kind_event` and the `event_at` generated column.
 4. Drop `cdr_patient.noah_merged_into_patient_id` foreign key, then that column, then `noah_deleted_at` and its index.
-5. Drop `noah_es_action_locator.removed_at`.
+5. Drop `IX_noah_es_action_locator_org_removed`, then `noah_es_action_locator.removed_at`.
 6. Drop `noah_es_event.reference_ids_json`, `merge_survivor_guid`, and `transmission_at`.
 
 ### Retention
@@ -255,6 +258,8 @@ App Connection body is untouched. A test asserts `controlPatientManagement` is s
 ## 4. The lifecycle writer and the resolution table
 
 `noahEsLifecycleWriter` is the only writer of `cdr_patient.noah_deleted_at`, `cdr_patient.noah_merged_into_patient_id`, `cdr_patient.noah_patient_guid`, `noah_es_action_locator.removed_at`, `cdr_patient_measure.deactivated_at` when that deactivation comes from a Noah delete, and both tombstone tables. Harvest, patient create, patient update, and measure upsert only read tombstones. If they need one of those columns changed, they call the writer.
+
+When the writer sets `noah_deleted_at` or `removed_at`, that value is the tombstone event time from §8a: `transmission_at` when the notice has one, otherwise the tombstone `created_at` it just wrote. The list indexes order on that same instant.
 
 Saves outside that module must leave the lifecycle columns alone. A full `repository.save` of a patient entity can write a stale null back over a delete or a merge that committed after the entity was loaded.
 
@@ -438,13 +443,25 @@ The flag is the feature key `cdr.noah-deleted.read` in `@quiver/types`. `default
 
 Two surfaces, both read-only, for the caller's own practice:
 
-- A **Deleted in Noah** section on [`PatientDetailView.tsx`](../../apps/web/src/components/clinicalReview/PatientDetailView.tsx), mounted only when the flag is granted. It lists that patient's deleted Noah actions and deactivated Noah-side measures, and any merged-away alias with the survivor slug and the event time (`noah_es_event.transmission_at`, or the tombstone `created_at` when transmission is null). Empty, loading, and error states. No restore control. The copy says Noah is the source of truth.
-- A practice list at `/clinical-review/deleted-in-noah`. Rows are deleted patients (Noah-only and Suno-matched), deleted actions and measures, and merged aliases with the survivor slug and that same event time.
+- A **Deleted in Noah** section on [`PatientDetailView.tsx`](../../apps/web/src/components/clinicalReview/PatientDetailView.tsx), mounted only when the flag is granted. It lists that patient's deleted Noah actions and deactivated Noah-side measures, and any merged-away alias with the survivor slug and the same `occurredAt` as the practice list. Empty, loading, and error states. No restore control. The copy says Noah is the source of truth.
+- A practice list at `/clinical-review/deleted-in-noah`. Rows are deleted patients (Noah-only and Suno-matched), deleted actions and measures, and merged aliases with the survivor slug.
 
 `@quiver/types` holds the schemas. Public handles are slugs. `measureSlug` is `CdrPatientMeasure.slug` (§4).
 
-- Practice list: `OffsetPageResponse` from [`packages/types/src/api/offsetPage.ts`](../../packages/types/src/api/offsetPage.ts), the existing page envelope (BH-50C-13). `page` is 1-based. `pageSize` defaults to 50 and is capped at 200 (`NOAH_DELETED_LIST_DEFAULT_PAGE_SIZE`, `NOAH_DELETED_LIST_MAX_PAGE_SIZE` in that file). Sort is stable: `occurredAt DESC, kind ASC, patientSlug ASC, measureSlug ASC`. `occurredAt` is `deletedAt`, `removedAt`, or `mergedAt`. `measureSlug` is empty on patient and alias rows. Items are a Zod union of `{ kind: 'deleted_patient', patientSlug, noahOnly, deletedAt }`, `{ kind: 'deleted_action', patientSlug, measureSlug, removedAt }`, and `{ kind: 'merged_alias', patientSlug, survivorPatientSlug, mergedAt }`.
-- Chart section: the action and alias fields for one patient slug. It is not paged.
+`occurredAt` is one expression per row kind. `occurredAtSource` says which clock that expression used. `noah` means Noah's `transmission_at`. `received` means `created_at`, the time Quiver recorded the tombstone, and it is used only when `transmission_at` is null.
+
+| Kind | `occurredAt` | `occurredAtSource` |
+| --- | --- | --- |
+| `deleted_patient` | `COALESCE(transmission_at, created_at)` on the `deleted` guid tombstone for that `(org_id, noah_guid)` | `noah` when `transmission_at` is not null, otherwise `received` |
+| `deleted_action` | `COALESCE(transmission_at, created_at)` on the action tombstone for that `(org_id, action_id)` | same rule |
+| `merged_alias` | `COALESCE(transmission_at, created_at)` on the `merged` guid tombstone, which is the stored `event_at` column | same rule |
+
+`deletedAt`, `removedAt`, and `mergedAt` on the item are that same instant. They are not a second clock. The chart section uses the action and alias rows of this table.
+
+- Practice list request query, in `@quiver/types`: `page` is `z.coerce.number().int().min(1).default(1)`, and `pageSize` is `z.coerce.number().int().min(1).max(NOAH_DELETED_LIST_MAX_PAGE_SIZE).default(NOAH_DELETED_LIST_DEFAULT_PAGE_SIZE)`. Those constants are 1-based page, default 50, and max 200, next to `OffsetPageResponse` in [`packages/types/src/api/offsetPage.ts`](../../packages/types/src/api/offsetPage.ts). A `pageSize` of 201, a `page` below 1, or a non-integer is **400**. The handler does not clamp. Rejection is the rule, not a silent cap (P2a).
+- Practice list response: `OffsetPageResponse`, the existing page envelope (BH-50C-13). Sort is `occurredAt DESC, kind ASC, patientSlug ASC, measureSlug ASC, sourceTable ASC, sourceId ASC`. `measureSlug` is `''` on patient rows, alias rows, and an action row with no projected measure, so it is not a unique key. `sourceTable` and `sourceId` are the final key: `cdr_patient` plus the patient id, `noah_es_action_locator` plus the locator id, or `noah_es_guid_tombstone` plus the tombstone id. That pair is unique, so the full tuple is unique (P1). Both stay server-side. They are not fields on the response. Items are a Zod union of `{ kind: 'deleted_patient', patientSlug, noahOnly, deletedAt, occurredAt, occurredAtSource }`, `{ kind: 'deleted_action', patientSlug, measureSlug, removedAt, occurredAt, occurredAtSource }`, and `{ kind: 'merged_alias', patientSlug, survivorPatientSlug, mergedAt, occurredAt, occurredAtSource }`. `occurredAtSource` is `'noah' | 'received'`.
+- The read loads three branches and no others. Deleted patients are `cdr_patient` rows with `noah_deleted_at` set, using `IX_cdr_patient_org_noah_deleted`. The writer set `noah_deleted_at` to the patient expression above. Deleted actions are locators with `removed_at` set, using `IX_noah_es_action_locator_org_removed`. An action tombstone with no locator yet is not a list row. Merged aliases are guid tombstones with `kind = 'merged'`, using `IX_noah_es_guid_tombstone_org_kind_event` on `event_at`. A `deleted` tombstone is not a second patient row. Each branch `ORDER BY` is the full sort tuple and `LIMIT offset + pageSize`, and that limit is applied before the three lists are merged. The merged slice is `[offset, offset + pageSize)`. Taking that many rows from each branch is enough, because the global page can include at most `offset + pageSize` rows from any one branch. The merge therefore does not hold the rest of an indefinite history (P2b).
+- Chart section: the action and alias fields for one patient slug, including `occurredAt` and `occurredAtSource`. It is not paged.
 
 API, mounted in [`apps/api/src/routes/cdr.ts`](../../apps/api/src/routes/cdr.ts):
 
@@ -453,7 +470,12 @@ API, mounted in [`apps/api/src/routes/cdr.ts`](../../apps/api/src/routes/cdr.ts)
 
 A missing grant or a missing route is 404 with the same problem document as an unknown path, so the web cannot tell "flag off" from "API not deployed." `canAccessPhi === false` is the same PHI failure as the live patient GET, and the body has no rows. Unknown slug or wrong org is the same 404 as the live GET, with no survivor slug. No POST, PUT, PATCH, or DELETE is mounted.
 
-Before the API deploys, a direct open of `/clinical-review/deleted-in-noah` that receives 404 renders the sentence "Deleted in Noah is not available yet." It does not throw and it does not render a blank chart. The nav link is absent unless the feature decision is granted, so the deploy window does not offer a link to that page.
+The HTTP status stays one 404 for a missing grant and for a missing route, so the response does not tell "flag off" from "API not deployed." The page copy is two sentences, chosen from the feature decision the shell already holds (N17):
+
+- The decision is false, including a grant that was revoked: the page does not call the API. The sentence is "Deleted in Noah is not available."
+- The decision is true and the GET returns 404: the sentence is "Deleted in Noah is not available yet." That is the web-first deploy window.
+
+Neither sentence throws or renders a blank chart. The nav link is absent unless the decision is true, so neither window offers a link. A session that still lists the key after a revoke shows the deploy sentence until that session refreshes. Org switch and logout already reset the cache.
 
 Query keys live in `apps/web/src/lib/clinicalReview/noahDeletedQueryKeys.ts`:
 
@@ -462,7 +484,7 @@ Query keys live in `apps/web/src/lib/clinicalReview/noahDeletedQueryKeys.ts`:
 
 They are not nested under `cdrPatient` or `cdrPatients`. Org switch and logout already call `resetAllQueries`, which drops both. This slice has no mutation, so nothing else calls `invalidateQueries` for these keys. The hooks are not mounted when the flag is off.
 
-Each granted view writes one `req.audit.log` row. Chart section: `action` `noah_es_deleted.read`, `resourceType` `cdr_patient`, `resourceId` the patient numeric id, `details` `{ view: 'chart_section' }`. Practice list: the same action, `resourceId` null, `details` `{ view: 'practice_list', page, pageSize }`. No name, date of birth, Noah guid, or action id in `details`.
+Each granted view writes one `req.audit.log` row. Chart section: `action` `noah_es_deleted.read`, `resourceType` `cdr_patient`, `resourceId` the patient numeric id, `details` `{ view: 'chart_section' }`. Practice list: the same action, `resourceId` null, `details` `{ view: 'practice_list', page, pageSize }`. `pageSize` is the value the schema accepted and the handler served, which is at most 200 (N16). A rejected query, including `pageSize` 201, is 400 and writes no list audit row. No name, date of birth, Noah guid, or action id in `details`.
 
 `packages/api-client` exposes `listNoahDeleted` and `getPatientNoahDeleted`. The practice page and the chart section import those methods. They do not call `fetch` themselves. The read service is `apps/api/src/services/cdr/noahDeletedRead.ts` and the controller is `apps/api/src/controllers/cdrNoahDeletedController.ts`.
 
@@ -478,6 +500,7 @@ Unit, no database:
 - Bad signature on a `PatientDeleted` body is 401 and inserts nothing. A good signature inserts `transmission_at` only for a `Z` or offset timestamp, and null for a no-offset string.
 - `PatientFieldRequirementsUpdated` finishes ignored and does not fetch.
 - A merge whose stored references do not yet identify a survivor finishes `merge_parties_missing` and writes no tombstone.
+- The deleted-list query schema rejects `pageSize` 201 and `page` 0 with the same 400 the route returns. It does not coerce either value into range.
 
 MySQL integration, gated like [`entity.integration.test.ts`](../../apps/api/src/__tests__/entities/entity.integration.test.ts) (`QUIVER_INTEGRATION_DB=1`, otherwise skipped). Chains, cycles, delete-before-create, rekeys, ordering, and replays live here, not in unit tests:
 
@@ -511,10 +534,10 @@ MySQL integration, gated like [`entity.integration.test.ts`](../../apps/api/src/
 - `ActionUpdated` after an action delete leaves `removed_at` set. The locator upsert does not clear it.
 - An action event for a deleted patient stores no new `cdr_patient_measure`. An action create after an action tombstone is written by `noahEsLifecycleWriter` with `removed_at` set.
 - The requeue statement changes a `failed` / `merge_parties_missing` row to `pending` and sets `merge_survivor_guid` together. A second run of that statement changes zero rows. A row on another connection is not updated.
-- `GET /noah/deleted` returns an `OffsetPageResponse` of at most 200 items, default 50, in the stable sort. Page 2 does not repeat page 1. `GET /patients/:slug/noah-deleted` returns that patient's deleted action, deactivated measure, and merged alias. A Noah-only deleted patient is on the practice list and absent from patient search. A Suno-matched deleted patient is on both. Each GET writes one audit row whose `details` have no guid and no name. A missing grant is 404. Wrong org and `canAccessPhi === false` return the same denial as the live patient GET and no rows. POST, PUT, PATCH, and DELETE on those paths are not mounted. With the flag off, delete, merge, search, the marker, and the redirect still succeed.
+- `GET /noah/deleted` returns an `OffsetPageResponse` of at most 200 items, default 50. `pageSize=201` and `page=0` are 400, the handler does not clamp, and no list audit row is written. A valid list audit row records the accepted `pageSize`. Page 2 does not repeat page 1 when the fixture includes several rows with one `occurredAt`, including a patient row, an alias row, and an action row whose `measureSlug` is empty. Each item's `occurredAtSource` is `noah` when the tombstone `transmission_at` is set and `received` when that column is null and `created_at` was used. `GET /patients/:slug/noah-deleted` returns that patient's deleted action, deactivated measure, and merged alias with the same clock. A Noah-only deleted patient is on the practice list and absent from patient search. A Suno-matched deleted patient is on both. Each granted GET writes one audit row whose `details` have no guid and no name. A missing grant is 404. Wrong org and `canAccessPhi === false` return the same denial as the live patient GET and no rows. POST, PUT, PATCH, and DELETE on those paths are not mounted. With the flag off, delete, merge, search, the marker, and the redirect still succeed.
 - The unit table in §7 is asserted for Noah-only and Suno-matched, each live, deleted, and merged: `activePatientSql`, `noahOnlyPatientSql`, and `noahLinkActiveSql` (D1).
 
-UI: the Noah list does not render a Noah link the API omitted. A Suno-matched patient still renders in clinical search. Patient detail shows the marker when the notice is set, and not when it is null. A `kind: 'merged'` payload redirects before visit and invoice cards mount, and does not flash an empty chart. An old-shaped payload with no `kind` still renders the chart. With the flag granted, the Deleted in Noah section and the practice list render their empty, loading, and error states, and they render no restore control. With the flag off, or when the GET returns 404, the practice route renders "Deleted in Noah is not available yet." and the nav has no Deleted in Noah link. `canAccessPhi === false` shows neither chart, marker, section, nor list.
+UI: the Noah list does not render a Noah link the API omitted. A Suno-matched patient still renders in clinical search. Patient detail shows the marker when the notice is set, and not when it is null. A `kind: 'merged'` payload redirects before visit and invoice cards mount, and does not flash an empty chart. An old-shaped payload with no `kind` still renders the chart. With the flag granted, the Deleted in Noah section and the practice list render their empty, loading, and error states, and they render no restore control. When the feature decision is false, including a revoked grant, the practice route renders "Deleted in Noah is not available." and does not call the API. When the decision is true and the GET returns 404, it renders "Deleted in Noah is not available yet." The nav has no Deleted in Noah link unless the decision is true. `canAccessPhi === false` shows neither chart, marker, section, nor list.
 
 Coverage: there is no repo-wide Vitest threshold today (**R9.3**). Add these files to the 90% branch include in `apps/api/vitest.config.ts`. If a FEAT-51 include list is already on `master` when this is implemented, append to that list. Do not lower any existing floor.
 
