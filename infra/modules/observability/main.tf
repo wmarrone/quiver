@@ -57,6 +57,18 @@ resource "aws_cloudwatch_log_metric_filter" "noah_es_guid_reuse" {
   }
 }
 
+resource "aws_cloudwatch_log_metric_filter" "noah_es_merge_disagreement" {
+  name           = "${var.name_prefix}-noah-es-merge-disagreement"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] merge disagreement\""
+
+  metric_transformation {
+    name      = "NoahEsMergeDisagreement"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
 resource "aws_cloudwatch_metric_alarm" "noah_es_api_deprecated" {
   alarm_name          = "${var.name_prefix}-noah-es-api-deprecated"
   alarm_description   = "A Noah ES API response carried Noah-Deprecated or Noah-Sunset-Date. There is no in-app warning."
@@ -79,6 +91,23 @@ resource "aws_cloudwatch_metric_alarm" "noah_es_guid_reuse" {
   alarm_description   = "Noah reused a guid that already has a delete tombstone. The tombstone holds and the patient is not revived."
   namespace           = "Quiver/${var.env}"
   metric_name         = "NoahEsGuidReuse"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_merge_disagreement" {
+  alarm_name          = "${var.name_prefix}-noah-es-merge-disagreement"
+  alarm_description   = "Noah sent another merge for a patient Quiver already merged. Quiver did not move the alias. There is no in-app warning."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsMergeDisagreement"
   statistic           = "Sum"
   period              = 3600
   evaluation_periods  = 1
@@ -170,6 +199,18 @@ resource "aws_cloudwatch_log_metric_filter" "noah_es_guid_reuse_work_queue" {
 
   metric_transformation {
     name      = "NoahEsGuidReuse"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_merge_disagreement_work_queue" {
+  name           = "${var.name_prefix}-noah-es-merge-disagreement-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[noah-es] merge disagreement\""
+
+  metric_transformation {
+    name      = "NoahEsMergeDisagreement"
     namespace = "Quiver/${var.env}"
     value     = "1"
   }

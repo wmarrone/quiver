@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { noahOnlyPatientColumnSql } from './activePatient'
+import { noahSideMeasureOnLocatorSql } from './activeMeasure'
 
 export type NoahDeletedClock = 'noah' | 'received'
 
@@ -51,8 +52,23 @@ function logMissingActionClock(orgId: number, locatorId: string): void {
   console.error(`[noah-es] deleted action clock missing orgId=${orgId} locatorId=${locatorId}`)
 }
 
-/** One log per org per process. A later page view does not query again. */
+/**
+ * Practice-list views only. A chart view does not mark the org, so other
+ * patients' missing clocks can still log. The set drops the oldest org past
+ * the cap.
+ */
+const UNCLOCKED_ORG_LOG_CAP = 256
 const loggedUnclockedOrgs = new Set<number>()
+
+function rememberUnclockedOrg(orgId: number): boolean {
+  if (loggedUnclockedOrgs.has(orgId)) return false
+  if (loggedUnclockedOrgs.size >= UNCLOCKED_ORG_LOG_CAP) {
+    const oldest = loggedUnclockedOrgs.values().next().value
+    if (oldest != null) loggedUnclockedOrgs.delete(oldest)
+  }
+  loggedUnclockedOrgs.add(orgId)
+  return true
+}
 
 export function resetUnclockedActionLog(): void {
   loggedUnclockedOrgs.clear()
@@ -94,8 +110,7 @@ function actionFrom(slug: string | null): string {
     LEFT JOIN cdr_patient_measure m
       ON m.org_id = l.org_id
      AND m.patient_id = l.patient_id
-     AND m.ehr_id = l.action_id
-     AND ${noahOnlyPatientColumnSql('m')}
+     AND ${noahSideMeasureOnLocatorSql('m', 'l')}
     WHERE l.org_id = ?
       AND l.removed_at IS NOT NULL
       AND (a.id IS NOT NULL OR g.id IS NOT NULL)${slugClause(slug, 'p')}
@@ -106,6 +121,7 @@ function aliasFrom(slug: string | null): string {
   return `
     FROM noah_es_guid_tombstone g
     JOIN cdr_patient p ON p.id = g.patient_id AND p.org_id = g.org_id
+    -- UQ_cdr_patient_org_noah_guid (migration 1745645100019) makes this one row per guid. Multiple NULLs stay allowed after a merge clears the guid.
     JOIN cdr_patient survivor
       ON survivor.org_id = g.org_id
      AND survivor.noah_patient_guid = g.merged_into_guid
@@ -192,8 +208,7 @@ async function logUnclockedActions(
   orgId: number,
   patientSlug: string | null,
 ): Promise<void> {
-  if (loggedUnclockedOrgs.has(orgId)) return
-  loggedUnclockedOrgs.add(orgId)
+  if (patientSlug == null && !rememberUnclockedOrg(orgId)) return
   const params: unknown[] = [orgId]
   if (patientSlug != null) params.push(patientSlug)
   const missing = (await dataSource.query(

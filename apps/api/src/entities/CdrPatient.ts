@@ -19,6 +19,8 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_patient_org_family_given', ['orgId', 'familyName', 'givenName'])
 @Index('IX_cdr_patient_org_ehr_id', ['orgId', 'ehrId'])
 @Index('UQ_cdr_patient_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
+/** Migration 1745645100019. Multiple NULLs stay allowed after a merge clears the guid. */
+@Index('UQ_cdr_patient_org_noah_guid', ['orgId', 'noahPatientGuid'], { unique: true })
 @Index('IX_cdr_patient_org_noah_deleted', ['orgId', 'noahDeletedAt'])
 @Index('IX_cdr_patient_noah_merged_into', ['noahMergedIntoPatientId'])
 export class CdrPatient {

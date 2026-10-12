@@ -14,6 +14,7 @@ import {
   noahLinkActiveSql,
   noahOnlyPatientColumnSql,
   noahOnlyPatientSql,
+  noahRetiredPatientColumnSql,
   noahRetiredPatientSql,
   NOAH_ES_EHR_CODE,
   resolveChartPatient,
@@ -31,11 +32,13 @@ import {
   applyPatientDeleted,
   applyPatientMerged,
   logNoahEsGuidReuse,
+  logNoahEsMergeDisagreement,
   noticeIsStrictlyNewer,
   readDeletedGuidTombstone,
   stampNoahPatientGuid,
 } from '../noahEsLifecycleWriter'
 import type { DataSource } from 'typeorm'
+import { noahEsEventPatientLookupSql } from '../noahEsEventPatientLookup'
 import { handleNoahEsPatientMerged } from '../noahEsPatientMerged'
 import { parseNoahReferenceIds, parseNoahTransmission } from '../noahEsReferenceIds'
 import type { NoahEsEvent } from '../../../entities/NoahEsEvent'
@@ -188,9 +191,13 @@ describe('active patient predicates', () => {
     expect(noahOnlyPatientSql('patient')).toContain(`ehrSystem = ${NOAH_ES_EHR_CODE}`)
     expect(noahOnlyPatientColumnSql('p')).toBe(`p.ehr_system = ${NOAH_ES_EHR_CODE}`)
     expect(noahRetiredPatientSql('patient')).toContain('noahDeletedAt IS NOT NULL')
+    expect(noahRetiredPatientColumnSql('cdr_patient')).toContain('noah_deleted_at IS NOT NULL')
+    expect(noahEsEventPatientLookupSql()).toContain(noahRetiredPatientColumnSql('cdr_patient'))
     expect(noahLinkActiveSql('patient')).toContain('noahPatientGuid IS NOT NULL')
     expect(noahLinkActiveSql('patient')).toContain('noah_es_guid_tombstone')
-    expect(activePatientSql('patient')).toContain('deactivatedAt IS NULL')
+    expect(activePatientSql('patient')).toBe(
+      `patient.deactivatedAt IS NULL AND ${noahRetiredPatientSql('patient')}`,
+    )
     expect(activeMeasureSql('measure')).toBe('measure.deactivatedAt IS NULL')
   })
 
@@ -256,6 +263,15 @@ describe('lifecycle handlers that do not guess', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     logNoahEsGuidReuse('harvest', 'run-1')
     expect(error.mock.calls[0]?.[0]).toBe('[noah-es] guid reuse target=harvest eventId=run-1')
+    error.mockRestore()
+  })
+
+  it('logs a second merge without a guid', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    logNoahEsMergeDisagreement('api', 'evt-ac')
+    expect(error.mock.calls[0]?.[0]).toBe('[noah-es] merge disagreement target=api eventId=evt-ac')
+    expect(String(error.mock.calls[0]?.[0])).not.toMatch(/[0-9a-f]{8}-/)
+    error.mockRestore()
   })
 
   it('treats a null or earlier notice as not newer', () => {
@@ -310,7 +326,6 @@ describe('lifecycle coercion and deleted-list clocks', () => {
       queuedDataSource([
         [],
         [],
-        [],
         [
           {
             id: '1',
@@ -326,21 +341,19 @@ describe('lifecycle coercion and deleted-list clocks', () => {
       { ...base, guid: '  AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA  ', transmissionAt: null },
     )
     expect(merged.outcome).toBe('merged_source_deleted')
+    const source = {
+      id: 4,
+      ehrSystem: 5,
+      ehrId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      noahDeletedAt: '2026-10-04T12:00:00+00:00',
+      noahMergedIntoPatientId: null,
+      sourceCaptureId: '9',
+    }
     const reuse = await applyPatientMerged(
       queuedDataSource([
-        [],
-        [
-          {
-            id: 4,
-            ehrSystem: 5,
-            ehrId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
-            noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
-            noahDeletedAt: '2026-10-04T12:00:00+00:00',
-            noahMergedIntoPatientId: null,
-            sourceCaptureId: '9',
-          },
-        ],
-        [],
+        [source],
+        [source],
         [
           {
             kind: 'deleted',
@@ -361,6 +374,69 @@ describe('lifecycle coercion and deleted-list clocks', () => {
       },
     )
     expect(reuse.outcome).toBe('guid_reuse')
+  })
+
+  it('logs a newer merge for an already-merged patient and writes nothing', async () => {
+    const source = {
+      id: 4,
+      ehrSystem: 5,
+      ehrId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      noahDeletedAt: null,
+      noahMergedIntoPatientId: null,
+      sourceCaptureId: '9',
+    }
+    const tomb = {
+      kind: 'merged',
+      noahGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      transmissionAt: '2026-10-04 12:00:00',
+      createdAt: '2026-10-04 12:00:00',
+      patientId: 4,
+      mergedIntoGuid: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      id: '2',
+    }
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const later = await applyPatientMerged(queuedDataSource([[source], [source], [tomb]]), {
+      ...base,
+      sourceGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      survivorGuid: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      transmissionAt: new Date('2026-10-05T00:00:00Z'),
+      target: 'api',
+    })
+    expect(later.outcome).toBe('already_merged')
+    expect(later.changed).toBe(false)
+    expect(error.mock.calls[0]?.[0]).toBe('[noah-es] merge disagreement target=api eventId=evt')
+    expect(String(error.mock.calls[0]?.[0])).not.toContain('aaaaaaaa-aaaa')
+    error.mockClear()
+    const equal = await applyPatientMerged(queuedDataSource([[source], [source], [tomb]]), {
+      ...base,
+      sourceGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      survivorGuid: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      transmissionAt: new Date('2026-10-04T12:00:00Z'),
+    })
+    expect(equal.outcome).toBe('stale_merge')
+    expect(error.mock.calls).toHaveLength(0)
+    error.mockRestore()
+  })
+
+  it('throws when a hop appears between the read and the lock', async () => {
+    const source = {
+      id: 4,
+      ehrSystem: 5,
+      ehrId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      noahPatientGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+      noahDeletedAt: null,
+      noahMergedIntoPatientId: 99,
+      sourceCaptureId: '9',
+    }
+    await expect(
+      applyPatientMerged(queuedDataSource([[source], [source]]), {
+        ...base,
+        sourceGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
+        survivorGuid: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        transmissionAt: new Date('2026-10-05T00:00:00Z'),
+      }),
+    ).rejects.toThrow('noah patient lock did not converge')
   })
 
   it('deletes an action from string clocks when the locator update reports no row count', async () => {
@@ -519,6 +595,38 @@ describe('lifecycle coercion and deleted-list clocks', () => {
       patientSlug: 'a',
     })
     expect(chart.total).toBeGreaterThanOrEqual(0)
+    expect(error.mock.calls.some((call) => String(call[0]).includes('locatorId=9'))).toBe(true)
+    error.mockRestore()
+  })
+
+  it('lets a chart call log without suppressing the later practice list, and evicts the oldest org', async () => {
+    resetUnclockedActionLog()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const dataSource = {
+      async query(sql: string) {
+        if (sql.includes('locatorId')) return [{ locatorId: '9' }]
+        if (sql.includes('COUNT(*)')) return [{ n: 0 }]
+        return []
+      },
+    } as unknown as DataSource
+    await listNoahDeletedRows(dataSource, {
+      orgId: 1,
+      offset: 0,
+      limit: 1,
+      patientSlug: 'chart',
+    })
+    expect(error.mock.calls.some((call) => String(call[0]).includes('locatorId=9'))).toBe(true)
+    error.mockClear()
+    await listNoahDeletedRows(dataSource, { orgId: 1, offset: 0, limit: 1 })
+    expect(error.mock.calls.some((call) => String(call[0]).includes('locatorId=9'))).toBe(true)
+    error.mockClear()
+    await listNoahDeletedRows(dataSource, { orgId: 1, offset: 0, limit: 1 })
+    expect(error.mock.calls).toHaveLength(0)
+    for (let orgId = 2; orgId <= 257; orgId += 1) {
+      await listNoahDeletedRows(dataSource, { orgId, offset: 0, limit: 1 })
+    }
+    error.mockClear()
+    await listNoahDeletedRows(dataSource, { orgId: 1, offset: 0, limit: 1 })
     expect(error.mock.calls.some((call) => String(call[0]).includes('locatorId=9'))).toBe(true)
     error.mockRestore()
   })

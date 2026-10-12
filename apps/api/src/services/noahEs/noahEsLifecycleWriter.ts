@@ -23,6 +23,7 @@ export const NOAH_LIFECYCLE_OUTCOMES = [
   'merge_parties_missing',
   'merge_cycle',
   'stale_merge',
+  'already_merged',
   'guid_reuse',
   'action_deleted',
   'action_delete_pending',
@@ -97,6 +98,11 @@ export function logNoahEsGuidReuse(target: string, eventId: string): void {
   console.error(`[noah-es] guid reuse target=${target} eventId=${eventId}`)
 }
 
+/** Noah sent another merge for a patient Quiver already merged. No guid. */
+export function logNoahEsMergeDisagreement(target: string, eventId: string): void {
+  console.error(`[noah-es] merge disagreement target=${target} eventId=${eventId}`)
+}
+
 async function withRunner<T>(
   dataSource: DataSource,
   body: (qr: QueryRunner) => Promise<T>,
@@ -155,50 +161,40 @@ function mapPatient(row: PatientRow): PatientRow {
 }
 
 /**
- * Lock every matching patient, including a one-hop survivor, in one statement
- * ordered by id. A hop discovered after the first lock is released and the
- * full id set is locked again, so two merges cannot take those rows in
- * opposite orders.
+ * Read hop ids without locking, then lock patients and those hops once,
+ * in ascending id order.
  */
 async function lockPatientSet(
   qr: QueryRunner,
   orgId: number,
   guids: string[],
 ): Promise<PatientRow[]> {
-  let hopIds: number[] = []
-  for (let pass = 0; pass < 4; pass++) {
-    await qr.query('SAVEPOINT noah_patient_lock')
-    const rows = await selectPatientsForUpdate(qr, orgId, guids, hopIds)
-    const held = new Set(rows.map((row) => row.id))
-    const missing = [
-      ...new Set(
-        rows
-          .map((row) => row.noahMergedIntoPatientId)
-          .filter((id): id is number => id != null && !held.has(id)),
-      ),
-    ].sort((a, b) => a - b)
-    if (missing.length === 0) {
-      await qr.query('RELEASE SAVEPOINT noah_patient_lock')
-      return rows
-    }
-    await qr.query('ROLLBACK TO SAVEPOINT noah_patient_lock')
-    hopIds = [...new Set([...hopIds, ...missing])].sort((a, b) => a - b)
-  }
-  throw new Error('noah patient lock did not converge')
+  const preview = await selectPatients(qr, orgId, guids, [], false)
+  const seen = new Set(preview.map((row) => row.id))
+  const hopIds = [
+    ...new Set(
+      preview
+        .map((row) => row.noahMergedIntoPatientId)
+        .filter((id): id is number => id != null && !seen.has(id)),
+    ),
+  ].sort((a, b) => a - b)
+  const rows = await selectPatients(qr, orgId, guids, hopIds, true)
+  const locked = new Set(rows.map((row) => row.id))
+  const missing = rows.some(
+    (row) => row.noahMergedIntoPatientId != null && !locked.has(row.noahMergedIntoPatientId),
+  )
+  if (missing) throw new Error('noah patient lock did not converge')
+  return rows
 }
 
-async function selectPatientsForUpdate(
+async function selectPatients(
   qr: QueryRunner,
   orgId: number,
   guids: string[],
   hopIds: number[],
+  lock: boolean,
 ): Promise<PatientRow[]> {
-  if (guids.length === 0 && hopIds.length === 0) return []
   const guidMarks = guids.map(() => '?').join(', ')
-  const guidClause =
-    guids.length === 0
-      ? '0'
-      : `(noah_patient_guid IN (${guidMarks}) OR (${noahOnlyPatientColumnSql('cdr_patient')} AND ehr_id IN (${guidMarks})))`
   const hopClause = hopIds.length === 0 ? '' : ` OR id IN (${hopIds.map(() => '?').join(', ')})`
   const rows = (await qr.query(
     `SELECT id, ehr_system AS ehrSystem, ehr_id AS ehrId, noah_patient_guid AS noahPatientGuid,
@@ -206,9 +202,8 @@ async function selectPatientsForUpdate(
             source_capture_id AS sourceCaptureId
        FROM cdr_patient
       WHERE org_id = ?
-        AND (${guidClause}${hopClause})
-      ORDER BY id
-      FOR UPDATE`,
+        AND (noah_patient_guid IN (${guidMarks}) OR (${noahOnlyPatientColumnSql('cdr_patient')} AND ehr_id IN (${guidMarks})))${hopClause}
+      ORDER BY id${lock ? ' FOR UPDATE' : ''}`,
     [orgId, ...guids, ...guids, ...hopIds],
   )) as PatientRow[]
   return rows.map(mapPatient)
@@ -488,6 +483,10 @@ export async function applyPatientMerged(
     ) {
       return empty('stale_merge')
     }
+    if (sourceTomb?.kind === 'merged') {
+      logNoahEsMergeDisagreement(input.target ?? 'api', input.eventId)
+      return empty('already_merged')
+    }
     if (source == null && survivor == null) {
       const changed = await storeSourceMergedTomb(
         qr,
@@ -607,22 +606,6 @@ async function mergeBoth(
       patientId: source.id,
       transmissionAt: input.transmissionAt,
     })
-  } else if (sourceTomb.kind === 'merged') {
-    const retargeted = (await qr.query(
-      `UPDATE noah_es_guid_tombstone
-          SET merged_into_guid = ?, patient_id = ?, transmission_at = ?
-        WHERE org_id = ? AND noah_guid = ? AND kind = 'merged'
-          AND (transmission_at IS NULL OR transmission_at < ?)`,
-      [
-        survivorGuidStored,
-        source.id,
-        input.transmissionAt,
-        input.orgId,
-        sourceGuid,
-        input.transmissionAt,
-      ],
-    )) as { affectedRows?: number }
-    if ((retargeted.affectedRows ?? 0) === 0) return empty('stale_merge')
   } else {
     await qr.query(
       `UPDATE noah_es_guid_tombstone
@@ -671,17 +654,6 @@ async function mergeBoth(
       WHERE noah_merged_into_patient_id = ? AND ${noahOnlyPatientColumnSql('cdr_patient')}`,
     [survivor.id, source.id],
   )
-  if (noahOnly) {
-    await qr.query(
-      `UPDATE cdr_patient
-          SET noah_merged_into_patient_id = ?
-        WHERE id = ?
-          AND ${noahOnlyPatientColumnSql('cdr_patient')}
-          AND noah_merged_into_patient_id IS NOT NULL
-          AND noah_merged_into_patient_id <> ?`,
-      [survivor.id, source.id, survivor.id],
-    )
-  }
   const sourceLocators = (await qr.query(
     `SELECT id FROM noah_es_action_locator WHERE org_id = ? AND patient_id = ?`,
     [input.orgId, source.id],

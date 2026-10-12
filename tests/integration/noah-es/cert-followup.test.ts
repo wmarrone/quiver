@@ -223,6 +223,28 @@ async function expectHiddenNoahSide(
   })
   expect(bullseye).toMatchObject({ ok: false, status: 404 })
   expect(asi).toMatchObject({ ok: false, status: 404 })
+  const bullseyeLoose = await loadBullseyeMeasureContext(AppDataSource, {
+    orgId,
+    patientSlug: patient.slug,
+    audgMeasureSlug: loose.slug,
+    remsMeasureSlug: loose.slug,
+  })
+  const asiLoose = await loadAsiMeasureContext(AppDataSource, {
+    orgId,
+    patientSlug: patient.slug,
+    audgMeasureSlug: loose.slug,
+    remsMeasureSlug: loose.slug,
+  })
+  expect(bullseyeLoose).toMatchObject({
+    ok: false,
+    status: 400,
+    title: 'Selected measure is not an audiogram',
+  })
+  expect(asiLoose).toMatchObject({
+    ok: false,
+    status: 400,
+    title: 'Selected measure is not an audiogram',
+  })
 }
 
 async function makeRun(orgId: number): Promise<CdrIngestionRun> {
@@ -1094,6 +1116,18 @@ describeDb('NOAH ES certification follow-up', () => {
       transmissionAt: WHEN,
     })
     await expectHiddenNoahSide(org.id, patient, linked, loose)
+    const chart = await listNoahDeletedRows(AppDataSource, {
+      orgId: org.id,
+      offset: 0,
+      limit: 200,
+      patientSlug: patient.slug,
+    })
+    const slugs = chart.rows
+      .filter((row) => row.kind === 'deleted_action')
+      .map((row) => row.measureSlug)
+    expect(slugs).toEqual(expect.arrayContaining(linked.map((row) => row.slug)))
+    expect(slugs).not.toContain(loose.slug)
+    expect(slugs).toHaveLength(linked.length)
   })
 
   it('returns both deleted actions on the chart', async () => {
@@ -1536,37 +1570,75 @@ describeDb('NOAH ES certification follow-up', () => {
     expect(survivor.noahDeletedAt).not.toBeNull()
   })
 
-  it('retargets an existing merged tombstone when a later notice names another survivor', async () => {
+  it('leaves an already-merged patient in place when a later notice names another survivor', async () => {
     const org = await makeOrg()
     const connection = await makeConnection(org.id)
     const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa46'
     const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb46'
     const cGuid = 'cccccccc-cccc-cccc-cccc-cccccccccc46'
     const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
-    await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
-    const c = await makePatient(org.id, { guid: cGuid, ehrSystem: NOAH, ehrId: cGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    await makePatient(org.id, { guid: cGuid, ehrSystem: NOAH, ehrId: cGuid })
+    const action = 'dddddddd-dddd-dddd-dddd-dddddddddd46'
+    await makeLocator(org.id, a.id, action)
+    const measure = await makeMeasure(org.id, a.id, {
+      ehrId: action,
+      source: 'noah_es_api',
+      sessionId: 'session-1',
+    })
     await applyPatientMerged(AppDataSource, {
       ...ids(org.id, connection.id, 'evt-ab'),
       sourceGuid: aGuid,
       survivorGuid: bGuid,
       transmissionAt: WHEN,
     })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const equal = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-ac-equal'),
+      sourceGuid: aGuid,
+      survivorGuid: cGuid,
+      transmissionAt: WHEN,
+      target: 'api',
+    })
+    expect(equal.outcome).toBe('stale_merge')
+    expect(equal.changed).toBe(false)
+    expect(error.mock.calls.some((call) => String(call[0]).includes('merge disagreement'))).toBe(
+      false,
+    )
     const later = await applyPatientMerged(AppDataSource, {
       ...ids(org.id, connection.id, 'evt-ac'),
       sourceGuid: aGuid,
       survivorGuid: cGuid,
       transmissionAt: LATER,
+      target: 'api',
     })
-    expect(later.outcome).toBe('patient_merged')
+    expect(later.outcome).toBe('already_merged')
+    expect(later.changed).toBe(false)
+    const line = error.mock.calls
+      .map((call) => String(call[0]))
+      .find((text) => text.includes('merge disagreement'))
+    expect(line).toContain('[noah-es] merge disagreement')
+    expect(line).toContain('eventId=evt-ac')
+    expect(line).not.toContain(aGuid)
+    error.mockRestore()
     const alias = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: a.id })
-    expect(alias.noahMergedIntoPatientId).toBe(c.id)
+    expect(alias.noahMergedIntoPatientId).toBe(b.id)
+    const locator = await AppDataSource.getRepository(NoahEsActionLocator).findOneByOrFail({
+      orgId: org.id,
+      actionId: action,
+    })
+    expect(locator.patientId).toBe(b.id)
+    const stored = await AppDataSource.getRepository(CdrPatientMeasure).findOneByOrFail({
+      id: measure.id,
+    })
+    expect(stored.patientId).toBe(b.id)
     const tombs = (await AppDataSource.query(
       `SELECT merged_into_guid AS mergedIntoGuid
          FROM noah_es_guid_tombstone
         WHERE org_id = ? AND noah_guid = ?`,
       [org.id, aGuid],
     )) as Array<{ mergedIntoGuid: string }>
-    expect(tombs[0]?.mergedIntoGuid).toBe(cGuid)
+    expect(tombs[0]?.mergedIntoGuid).toBe(bGuid)
   })
 
   it('locks the hop target with the other patients before it merges', async () => {
@@ -1620,25 +1692,63 @@ describeDb('NOAH ES certification follow-up', () => {
     expect(row.noahMergedIntoPatientId).toBeNull()
   })
 
-  it('rewrites an unknown merge tombstone when a later notice arrives', async () => {
+  it('does not rewrite an unknown merge, and still switches a delete tombstone', async () => {
     const org = await makeOrg()
     const connection = await makeConnection(org.id)
     const sourceGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa48'
     const survivorGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb48'
+    const otherSurvivor = 'cccccccc-cccc-cccc-cccc-cccccccccc48'
     await applyPatientMerged(AppDataSource, {
       ...ids(org.id, connection.id, 'evt-unknown-first'),
       sourceGuid,
       survivorGuid,
       transmissionAt: null,
     })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const later = await applyPatientMerged(AppDataSource, {
       ...ids(org.id, connection.id, 'evt-unknown-later'),
       sourceGuid,
-      survivorGuid,
+      survivorGuid: otherSurvivor,
+      transmissionAt: WHEN,
+      target: 'api',
+    })
+    expect(later.outcome).toBe('already_merged')
+    expect(later.changed).toBe(false)
+    expect(String(error.mock.calls[0]?.[0])).toContain('[noah-es] merge disagreement')
+    expect(String(error.mock.calls[0]?.[0])).not.toContain(sourceGuid)
+    error.mockRestore()
+    const kept = (await AppDataSource.query(
+      `SELECT kind, merged_into_guid AS mergedIntoGuid, transmission_at AS transmissionAt
+         FROM noah_es_guid_tombstone
+        WHERE org_id = ? AND noah_guid = ?`,
+      [org.id, sourceGuid],
+    )) as Array<{ kind: string; mergedIntoGuid: string; transmissionAt: Date | null }>
+    expect(kept[0]).toMatchObject({
+      kind: 'merged',
+      mergedIntoGuid: survivorGuid,
+      transmissionAt: null,
+    })
+    const deletedGuid = 'dddddddd-dddd-dddd-dddd-dddddddddd48'
+    await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-absent-del'),
+      guid: deletedGuid,
       transmissionAt: WHEN,
     })
-    expect(later.outcome).toBe('merge_unknown')
-    expect(later.changed).toBe(true)
+    const switched = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-absent-merge'),
+      sourceGuid: deletedGuid,
+      survivorGuid,
+      transmissionAt: LATER,
+    })
+    expect(switched.outcome).toBe('merge_unknown')
+    expect(switched.changed).toBe(true)
+    const row = (await AppDataSource.query(
+      `SELECT kind, merged_into_guid AS mergedIntoGuid
+         FROM noah_es_guid_tombstone
+        WHERE org_id = ? AND noah_guid = ?`,
+      [org.id, deletedGuid],
+    )) as Array<{ kind: string; mergedIntoGuid: string }>
+    expect(row[0]).toMatchObject({ kind: 'merged', mergedIntoGuid: survivorGuid })
   })
 
   it('hides locators when the survivor row is deleted and has no tombstone', async () => {

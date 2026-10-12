@@ -22,6 +22,11 @@ export function noahRetiredPatientSql(alias = 'patient'): string {
   return `NOT (${noahOnlyPatientSql(alias)} AND (${alias}.noahDeletedAt IS NOT NULL OR ${alias}.noahMergedIntoPatientId IS NOT NULL))`
 }
 
+/** Column form of `noahRetiredPatientSql` for raw SQL. */
+export function noahRetiredPatientColumnSql(alias: string): string {
+  return `NOT (${noahOnlyPatientColumnSql(alias)} AND (${alias}.noah_deleted_at IS NOT NULL OR ${alias}.noah_merged_into_patient_id IS NOT NULL))`
+}
+
 /**
  * The Noah link is live: a guid is stored, the lifecycle columns are clear,
  * and no deleted or merged tombstone exists for that guid.
@@ -43,7 +48,7 @@ export function noahLinkActiveSql(alias = 'patient'): string {
  * only source and Noah has deleted or merged them away.
  */
 export function activePatientSql(alias = 'patient'): string {
-  return `${alias}.deactivatedAt IS NULL AND NOT (${noahOnlyPatientSql(alias)} AND (${alias}.noahDeletedAt IS NOT NULL OR ${alias}.noahMergedIntoPatientId IS NOT NULL))`
+  return `${alias}.deactivatedAt IS NULL AND ${noahRetiredPatientSql(alias)}`
 }
 
 export function isNoahOnlyPatient(row: { ehrSystem: number | null }): boolean {
