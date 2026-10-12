@@ -5,6 +5,7 @@ import {
   useClinicalMeasuresSyncRun,
   useSyncPatientClinicalMeasuresMutation,
 } from '@/hooks/useCdrPatients'
+import { liveCdrPatientDetail } from '@/lib/clinicalReview/liveCdrPatientDetail'
 import {
   buildClinicalMeasureRows,
   extractRemEarSide,
@@ -133,7 +134,7 @@ type MeasuresCardProps = {
 
 export function MeasuresCard({ data, showSyncClinicalMeasures = false }: MeasuresCardProps) {
   const patientQuery = useCdrPatient(data.patient.slug)
-  const detail = patientQuery.data ?? data
+  const detail = liveCdrPatientDetail(patientQuery.data) ?? data
   const canPhi = detail.rawPayloadAccess === 'granted'
   const syncMutation = useSyncPatientClinicalMeasuresMutation(detail.patient.slug)
   const [activeRunSlug, setActiveRunSlug] = useState<string | null>(null)

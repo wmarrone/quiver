@@ -11,6 +11,7 @@ import {
   useClampLocalPage,
 } from '@/hooks/useCdrListPaging'
 import { useCdrPatient, useCdrPatientVisits } from '@/hooks/useCdrPatients'
+import { liveCdrPatientDetail } from '@/lib/clinicalReview/liveCdrPatientDetail'
 import { formatDateTime } from '@/lib/format'
 import type { CdrPatientVisitItem } from '@quiver/types'
 import {
@@ -46,8 +47,9 @@ export function VisitsCard({
     order,
   })
   useClampLocalPage(page, pageSize, listQuery.data?.total, setPage)
-  const canPhi = detailQuery.data?.rawPayloadAccess === 'granted'
-  const rawPayloadAccess = detailQuery.data?.rawPayloadAccess ?? 'denied'
+  const liveDetail = liveCdrPatientDetail(detailQuery.data)
+  const canPhi = liveDetail?.rawPayloadAccess === 'granted'
+  const rawPayloadAccess = liveDetail?.rawPayloadAccess ?? 'denied'
   const rows = listQuery.data?.items ?? []
   const total = listQuery.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
