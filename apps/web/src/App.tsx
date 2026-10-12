@@ -28,6 +28,7 @@ import AdminOrgLocationTagsRoute from '@/routes/admin/orgs/[slug]/location-tags'
 import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-tags/[tagSlug]'
 import AdminClinicalReviewNoahRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/index'
 import AdminClinicalReviewNoahPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/[patientSlug]'
+import AdminClinicalReviewDeletedInNoahRoute from '@/routes/admin/orgs/[slug]/clinical-review/deleted-in-noah'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
 import AdminClinicalReviewAppointmentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/appointments'
@@ -37,6 +38,7 @@ import AdminClinicalReviewLineItemsRoute from '@/routes/admin/orgs/[slug]/clinic
 import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOutlet'
 import ClinicalReviewNoahRoute from '@/routes/clinical-review/noah/index'
 import ClinicalReviewNoahPatientRoute from '@/routes/clinical-review/noah/[patientSlug]'
+import ClinicalReviewDeletedInNoahRoute from '@/routes/clinical-review/deleted-in-noah'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
 import ClinicalReviewAppointmentsRoute from '@/routes/clinical-review/appointments'
@@ -324,6 +326,10 @@ export default function App() {
                         path="payments/:paymentSlug"
                         element={<ClinicalReviewPaymentDetailRoute />}
                       />
+                      <Route
+                        path="deleted-in-noah"
+                        element={<ClinicalReviewDeletedInNoahRoute />}
+                      />
                       <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
                     </Route>
                   </Route>
@@ -417,6 +423,10 @@ export default function App() {
                           <Route
                             path="payments/:paymentSlug"
                             element={<AdminClinicalReviewPaymentDetailRoute />}
+                          />
+                          <Route
+                            path="deleted-in-noah"
+                            element={<AdminClinicalReviewDeletedInNoahRoute />}
                           />
                           <Route
                             path=":patientSlug"

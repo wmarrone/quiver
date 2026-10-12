@@ -1,0 +1,63 @@
+import { requireNoahEsEhrSystem } from '@quiver/types'
+import type { DataSource } from 'typeorm'
+import { CdrPatient } from '../../entities/CdrPatient'
+
+/** Catalog code for Noah ES. Not the string `noah_es`. */
+export const NOAH_ES_EHR_CODE = requireNoahEsEhrSystem().code
+
+export function noahOnlyPatientSql(alias = 'patient'): string {
+  return `${alias}.ehrSystem = ${NOAH_ES_EHR_CODE}`
+}
+
+/**
+ * The Noah link is live: a guid is stored, the lifecycle columns are clear,
+ * and no deleted or merged tombstone exists for that guid.
+ */
+export function noahLinkActiveSql(alias = 'patient'): string {
+  return `${alias}.noahPatientGuid IS NOT NULL
+    AND ${alias}.noahDeletedAt IS NULL
+    AND ${alias}.noahMergedIntoPatientId IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM noah_es_guid_tombstone tomb
+      WHERE tomb.org_id = ${alias}.orgId
+        AND tomb.noah_guid = ${alias}.noahPatientGuid
+        AND tomb.kind IN ('deleted', 'merged')
+    )`
+}
+
+/**
+ * A patient stays on search unless the EHR deactivated them, or Noah is their
+ * only source and Noah has deleted or merged them away.
+ */
+export function activePatientSql(alias = 'patient'): string {
+  return `${alias}.deactivatedAt IS NULL AND NOT (${noahOnlyPatientSql(alias)} AND (${alias}.noahDeletedAt IS NOT NULL OR ${alias}.noahMergedIntoPatientId IS NOT NULL))`
+}
+
+export function isNoahOnlyPatient(row: { ehrSystem: number | null }): boolean {
+  return row.ehrSystem === NOAH_ES_EHR_CODE
+}
+
+export function isActivePatient(row: {
+  ehrSystem: number | null
+  deactivatedAt: Date | null
+  noahDeletedAt: Date | null
+  noahMergedIntoPatientId: number | null
+}): boolean {
+  if (row.deactivatedAt != null) return false
+  if (!isNoahOnlyPatient(row)) return true
+  return row.noahDeletedAt == null && row.noahMergedIntoPatientId == null
+}
+
+/** A Noah-only merged alias loads the survivor once. Other slugs load themselves. */
+export async function resolveChartPatient(
+  dataSource: DataSource,
+  orgId: number,
+  slug: string,
+): Promise<CdrPatient | null> {
+  const patient = await dataSource.getRepository(CdrPatient).findOne({ where: { slug, orgId } })
+  if (patient == null) return null
+  if (!isNoahOnlyPatient(patient) || patient.noahMergedIntoPatientId == null) return patient
+  return dataSource.getRepository(CdrPatient).findOne({
+    where: { id: patient.noahMergedIntoPatientId, orgId },
+  })
+}

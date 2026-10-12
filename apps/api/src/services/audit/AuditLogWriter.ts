@@ -13,7 +13,7 @@ export type AuditLogEvent = {
    */
   action: string
   resourceType: string
-  resourceId: number
+  resourceId: number | null
   details?: Record<string, unknown> | null
   /** Override when the actor is not the session user (e.g. system / login failure). */
   actorUserId?: number | null
@@ -34,6 +34,19 @@ function isSensitiveKey(key: string): boolean {
     return true
   }
   const lower = key.toLowerCase()
+  if (
+    lower === 'noah_guid' ||
+    lower === 'noahguid' ||
+    lower === 'merged_into_guid' ||
+    lower === 'mergedintoguid' ||
+    lower === 'action_id' ||
+    lower === 'merge_survivor_guid' ||
+    lower === 'mergesurvivorguid' ||
+    lower === 'reference_ids_json' ||
+    lower === 'referenceidsjson'
+  ) {
+    return true
+  }
   return (
     lower.includes('password') ||
     lower.includes('token') ||
@@ -163,7 +176,7 @@ export async function appendAuditEvent(
     actorUserId: number | null
     actorOrgId: number
     resourceType: string
-    resourceId: number
+    resourceId: number | null
     details: Record<string, unknown>
     ipAddress: string
     effectiveOrgId?: number | null

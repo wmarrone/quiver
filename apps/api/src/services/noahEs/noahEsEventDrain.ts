@@ -30,6 +30,10 @@ import {
   NOAH_ES_RETRY_AFTER_CAP_MS,
   noahEsEventHandlerKind,
 } from './noahEsEventConstants'
+import { handleNoahEsActionDeleted } from './noahEsActionDeleted'
+import { handleNoahEsFieldRequirements } from './noahEsFieldRequirements'
+import { handleNoahEsPatientDeleted } from './noahEsPatientDeleted'
+import { handleNoahEsPatientMerged } from './noahEsPatientMerged'
 import {
   noahEsActionFetchUrl,
   noahEsActionSessionFromHref,
@@ -273,6 +277,50 @@ async function handleBatch(
       bump(input.counts, 'failed')
       continue
     }
+    if (
+      kind === 'patient_deleted' ||
+      kind === 'patient_merged' ||
+      kind === 'action_deleted' ||
+      kind === 'field_requirements'
+    ) {
+      const outcome =
+        kind === 'field_requirements'
+          ? handleNoahEsFieldRequirements(event.id)
+          : kind === 'patient_deleted'
+            ? await handleNoahEsPatientDeleted(deps.dataSource, {
+                orgId: input.org.id,
+                connectionId: input.connection.id,
+                event,
+              })
+            : kind === 'patient_merged'
+              ? await handleNoahEsPatientMerged(deps.dataSource, {
+                  orgId: input.org.id,
+                  connectionId: input.connection.id,
+                  event,
+                })
+              : await handleNoahEsActionDeleted(deps.dataSource, {
+                  orgId: input.org.id,
+                  connectionId: input.connection.id,
+                  event,
+                })
+      const failed = outcome === 'merge_parties_missing'
+      await finishOwned(
+        deps.dataSource,
+        event,
+        input.owner,
+        failed ? 'failed' : outcome === 'field_requirements_logged' ? 'ignored' : 'succeeded',
+        outcome,
+        null,
+        now,
+      )
+      bump(input.counts, failed ? 'failed' : 'succeeded')
+      continue
+    }
+    if (kind !== 'patient' && kind !== 'action' && kind !== 'permissions') {
+      await finishOwned(deps.dataSource, event, input.owner, 'ignored', 'ignored', null, now)
+      bump(input.counts, 'ignored')
+      continue
+    }
     if (await echoMatches(deps.dataSource, input.connection.id, event, now)) {
       await finishOwned(deps.dataSource, event, input.owner, 'ignored', 'self_echo', null, now)
       bump(input.counts, 'ignored')
@@ -450,17 +498,17 @@ async function applyFetch(
     if (outcome === 'failed') {
       return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
     }
-    if (outcome === 'guid_missing') {
+    if (outcome === 'guid_missing' || outcome === 'guid_reuse') {
       await finishOwned(
         deps.dataSource,
         row.event,
         input.owner,
-        'failed',
-        'guid_missing',
-        'guid_missing',
+        outcome === 'guid_reuse' ? 'succeeded' : 'failed',
+        outcome,
+        outcome === 'guid_reuse' ? null : 'guid_missing',
         now,
       )
-      return 'failed'
+      return outcome === 'guid_reuse' ? 'succeeded' : 'failed'
     }
     await finishOwned(
       deps.dataSource,
@@ -561,6 +609,18 @@ async function applyFetch(
     }
     const guid = readNoahEsPatientGuid(chart.body)
     patient = await findPatient(deps.dataSource, input.org.id, guid)
+    if (projected === 'guid_reuse' && patient == null) {
+      await finishOwned(
+        deps.dataSource,
+        row.event,
+        input.owner,
+        'succeeded',
+        'guid_reuse',
+        null,
+        now,
+      )
+      return 'succeeded'
+    }
   }
   if (patient == null) {
     await finishOwned(
@@ -620,6 +680,7 @@ async function projectPatient(
     patients: new Map(),
   })
   if (handling.kind === 'ambiguous') return 'ambiguous'
+  if (handling.kind === 'guid_reuse') return 'guid_reuse'
   if (handling.kind === 'failed') return 'failed'
   return handling.match
 }

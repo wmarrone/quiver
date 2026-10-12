@@ -33,6 +33,64 @@ resource "aws_cloudwatch_metric_alarm" "noah_es_app_connection_ceiling" {
   ok_actions    = [aws_sns_topic.oncall.arn]
 }
 
+resource "aws_cloudwatch_log_metric_filter" "noah_es_api_deprecated" {
+  name           = "${var.name_prefix}-noah-es-api-deprecated"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] api deprecated\""
+
+  metric_transformation {
+    name      = "NoahEsApiDeprecated"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_guid_reuse" {
+  name           = "${var.name_prefix}-noah-es-guid-reuse"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] guid reuse\""
+
+  metric_transformation {
+    name      = "NoahEsGuidReuse"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_api_deprecated" {
+  alarm_name          = "${var.name_prefix}-noah-es-api-deprecated"
+  alarm_description   = "A Noah ES API response carried Noah-Deprecated or Noah-Sunset-Date. There is no in-app warning."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsApiDeprecated"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_guid_reuse" {
+  alarm_name          = "${var.name_prefix}-noah-es-guid-reuse"
+  alarm_description   = "Noah reused a guid that already has a delete tombstone. The tombstone holds and the patient is not revived."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsGuidReuse"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 resource "aws_cloudwatch_log_metric_filter" "noah_es_event_ingest_unhealthy" {
   name           = "${var.name_prefix}-noah-es-event-ingest-unhealthy"
   log_group_name = aws_cloudwatch_log_group.api.name
@@ -93,6 +151,30 @@ resource "aws_cloudwatch_log_group" "work_queue" {
 }
 
 # Catch-up emits the unhealthy line from this process. Same metric as the API filter.
+resource "aws_cloudwatch_log_metric_filter" "noah_es_api_deprecated_work_queue" {
+  name           = "${var.name_prefix}-noah-es-api-deprecated-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[noah-es] api deprecated\""
+
+  metric_transformation {
+    name      = "NoahEsApiDeprecated"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_guid_reuse_work_queue" {
+  name           = "${var.name_prefix}-noah-es-guid-reuse-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[noah-es] guid reuse\""
+
+  metric_transformation {
+    name      = "NoahEsGuidReuse"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
 resource "aws_cloudwatch_log_metric_filter" "noah_es_event_ingest_unhealthy_work_queue" {
   name           = "${var.name_prefix}-noah-es-event-ingest-unhealthy-work-queue"
   log_group_name = aws_cloudwatch_log_group.work_queue.name

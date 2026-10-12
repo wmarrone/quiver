@@ -2,6 +2,7 @@ import type { EntityManager } from 'typeorm'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { normalizeDemographicsName } from '../../cdr/adapters/suno/noahKbExportParser'
 import { NoahKbExportPatientResolver } from '../../cdr/adapters/suno/noahKbExportPatientResolve'
+import { NOAH_ES_EHR_CODE } from '../cdr/activePatient'
 
 /**
  * Event-path lookup. The GUID compare and the birth-date compare are bare
@@ -18,6 +19,8 @@ export function noahEsEventPatientLookupSql(): string {
       ehr_system AS ehrSystem,
       ehr_id AS ehrId,
       noah_patient_guid AS noahPatientGuid,
+      noah_deleted_at AS noahDeletedAt,
+      noah_merged_into_patient_id AS noahMergedIntoPatientId,
       given_name AS givenName,
       family_name AS familyName,
       DATE_FORMAT(date_of_birth, '%Y-%m-%d') AS dateOfBirth,
@@ -29,6 +32,10 @@ export function noahEsEventPatientLookupSql(): string {
         OR (
           deactivated_at IS NULL
           AND noah_patient_guid IS NULL
+          AND NOT (
+            ehr_system = ${NOAH_ES_EHR_CODE}
+            AND (noah_deleted_at IS NOT NULL OR noah_merged_into_patient_id IS NOT NULL)
+          )
           AND (
             (? IS NOT NULL AND date_of_birth = ?)
             OR (? IS NULL AND CHAR_LENGTH(?) > 0 AND LOWER(TRIM(family_name)) = ?)
@@ -53,6 +60,8 @@ export async function loadNoahEsEventPatients(
     ehrSystem: number | null
     ehrId: string | null
     noahPatientGuid: string | null
+    noahDeletedAt: Date | string | null
+    noahMergedIntoPatientId: number | null
     givenName: string | null
     familyName: string | null
     dateOfBirth: string | null

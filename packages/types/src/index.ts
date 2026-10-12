@@ -725,7 +725,25 @@ export type {
   NoahEsPublicValue,
 } from './api/noahClinicalReview.js'
 export type {
+  NoahDeletedChartResponse,
+  NoahDeletedListItem,
+  NoahDeletedListQuery,
+  NoahDeletedListResponse,
+  NoahDeletedOccurredAtSource,
+} from './api/noahDeleted.js'
+export {
+  noahDeletedActionItemSchema,
+  noahDeletedAliasItemSchema,
+  noahDeletedChartResponseSchema,
+  noahDeletedListItemSchema,
+  noahDeletedListQuerySchema,
+  noahDeletedListResponseSchema,
+  noahDeletedPatientItemSchema,
+} from './api/noahDeleted.js'
+export type {
   CdrPatientDetailResponse,
+  CdrPatientLiveDetailResponse,
+  CdrPatientMergedDetailResponse,
   CdrPatientListItem,
   CdrPatientListResponse,
   CdrPatientPolicyItem,
@@ -762,6 +780,8 @@ export {
   CDR_INVOICE_LIST_SORT_KEYS,
   CDR_LINE_ITEM_LIST_SORT_KEYS,
   CDR_LIST_DEFAULT_PAGE_SIZE,
+  NOAH_DELETED_LIST_DEFAULT_PAGE_SIZE,
+  NOAH_DELETED_LIST_MAX_PAGE_SIZE,
   CDR_LIST_MAX_PAGE_SIZE,
   CDR_LIST_MIN_SEARCH_LENGTH,
   CDR_PATIENT_LIST_SORT_KEYS,

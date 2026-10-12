@@ -21,7 +21,7 @@ import {
   MEASURE_TYPE_BY_CODE,
   type CdrClinicalMeasuresSyncRunResponse,
   type CdrIngestionRunPatientMeasurePatient,
-  type CdrPatientDetailResponse,
+  type CdrPatientLiveDetailResponse,
   type CdrPatientMeasureItem,
 } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -126,7 +126,7 @@ function clinicalMeasuresSyncToastVariant(
 }
 
 type MeasuresCardProps = {
-  data: CdrPatientDetailResponse
+  data: CdrPatientLiveDetailResponse
   /** Platform operators can trigger a per-patient NOAH harvest. */
   showSyncClinicalMeasures?: boolean
 }
@@ -181,9 +181,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
       toast.success(`Clinical measures sync started for ${ehrLabel}`)
     } catch (e) {
       toast.error(
-        e instanceof ApiError
-          ? (e.detail ?? e.title)
-          : 'Failed to start clinical measures sync',
+        e instanceof ApiError ? (e.detail ?? e.title) : 'Failed to start clinical measures sync',
       )
     }
   }

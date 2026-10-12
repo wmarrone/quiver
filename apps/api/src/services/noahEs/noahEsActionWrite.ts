@@ -3,7 +3,7 @@ import type { DataSource, EntityManager } from 'typeorm'
 import { IsNull } from 'typeorm'
 import { projectNoahEsStoredAction } from '../../cdr/adapters/noahEs/noahEsActionProject'
 import type { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import type { CdrPatient } from '../../entities/CdrPatient'
+import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
 import { CdrVisit } from '../../entities/CdrVisit'
@@ -12,6 +12,7 @@ import { supersedePriorNoahEsCaptures, upsertCdrSourceCapture } from '../cdr/Cdr
 import { pickKbMeasureToMove } from '../cdr/noahEsKbMeasureMove'
 import { measureLookupEhrSystem, upsertMeasureRow } from '../cdr/noahClinicalUpsert'
 import { readNoahEsActionDataType, upsertNoahEsActionLocator } from './noahEsActionLocator'
+import { placeLocatorForTombstonedAction } from './noahEsLifecycleWriter'
 import { capNoahEsPayload, hashNoahEsCapture } from './noahEsCapturePayload'
 import type { NoahEsHarvestCounts } from './noahEsHarvestLoop'
 
@@ -57,15 +58,52 @@ export async function writeNoahEsAction(input: {
         runId: input.run.id,
         restoreCurrentPayload: true,
       })
-      await upsertNoahEsActionLocator(manager, {
+      const locked = (await manager.query(
+        `SELECT id, ehr_system AS ehrSystem, noah_deleted_at AS noahDeletedAt,
+                noah_merged_into_patient_id AS noahMergedIntoPatientId
+           FROM cdr_patient WHERE id = ? FOR SHARE`,
+        [patient.id],
+      )) as Array<{
+        id: number
+        ehrSystem: number | null
+        noahDeletedAt: Date | null
+        noahMergedIntoPatientId: number | null
+      }>
+      let holder = locked[0] ?? null
+      if (holder != null && holder.ehrSystem === noahEs && holder.noahMergedIntoPatientId != null) {
+        const hop = (await manager.query(
+          `SELECT id, ehr_system AS ehrSystem, noah_deleted_at AS noahDeletedAt,
+                  noah_merged_into_patient_id AS noahMergedIntoPatientId
+             FROM cdr_patient WHERE id = ? FOR SHARE`,
+          [holder.noahMergedIntoPatientId],
+        )) as typeof locked
+        if (hop[0] != null) holder = hop[0]
+      }
+      const targetId = holder?.id ?? patient.id
+      const dataType = readNoahEsActionDataType(capped.value)
+      const tombstoned = await placeLocatorForTombstonedAction(manager, {
         orgId: input.org.id,
         actionId,
-        patientId: patient.id,
+        patientId: targetId,
         sessionId,
-        dataType: readNoahEsActionDataType(capped.value),
+        dataType,
       })
+      if (!tombstoned) {
+        await upsertNoahEsActionLocator(manager, {
+          orgId: input.org.id,
+          actionId,
+          patientId: targetId,
+          sessionId,
+          dataType,
+        })
+      }
       const projected = projectNoahEsStoredAction(capped.value)
-      if (projected.kind !== 'measure') {
+      const targetPatient =
+        targetId === patient.id
+          ? patient
+          : await manager.getRepository(CdrPatient).findOneByOrFail({ id: targetId })
+      const noahOnlyDeleted = holder?.ehrSystem === noahEs && holder.noahDeletedAt != null
+      if (projected.kind !== 'measure' || tombstoned || noahOnlyDeleted) {
         await supersedePriorNoahEsCaptures(manager, {
           orgId: input.org.id,
           ehrSystem: noahEs,
@@ -78,22 +116,22 @@ export async function writeNoahEsAction(input: {
       if (input.moveKbMeasure) {
         await moveKbMeasureIfNeeded(manager, {
           org: input.org,
-          patient,
+          patient: targetPatient,
           projected,
         })
       }
       const visits = await manager.getRepository(CdrVisit).find({
-        where: { orgId: input.org.id, patientId: patient.id },
+        where: { orgId: input.org.id, patientId: targetPatient.id },
       })
       const devices = await manager.getRepository(CdrPatientDevice).find({
-        where: { orgId: input.org.id, patientId: patient.id },
+        where: { orgId: input.org.id, patientId: targetPatient.id },
       })
       await upsertMeasureRow({
         dataSource: input.dataSource,
         manager,
         org: input.org,
         run: input.run,
-        patient,
+        patient: targetPatient,
         measureResult: projected.measure,
         visits,
         devicesForMeasures: devices,
@@ -149,8 +187,7 @@ async function moveKbMeasureIfNeeded(
   if (picked == null || picked.ehrId == null || picked.ehrId === actionGuid) return
   const row = rows.find((candidate) => candidate.ehrId === picked.ehrId)
   if (row == null) return
-  row.ehrId = actionGuid
-  await manager.getRepository(CdrPatientMeasure).save(row)
+  await manager.getRepository(CdrPatientMeasure).update({ id: row.id }, { ehrId: actionGuid })
 }
 
 function noteOmitted(counts: NoahEsHarvestCounts, paths: readonly string[]): void {

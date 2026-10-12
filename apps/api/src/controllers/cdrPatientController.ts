@@ -24,6 +24,12 @@ import { CdrVisit } from '../entities/CdrVisit'
 import { OrgEhrConnection } from '../entities/OrgEhrConnection'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { isPatientCsvGateOpen } from '../services/cdr/ingestGraph'
+import { activeMeasureSql } from '../services/cdr/activeMeasure'
+import {
+  activePatientSql,
+  isNoahOnlyPatient,
+  noahOnlyPatientSql,
+} from '../services/cdr/activePatient'
 import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
@@ -88,7 +94,11 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         .where('patient.orgId = :orgId', { orgId: p.effectiveOrgId })
 
       if (!includeDeactivated) {
-        qb.andWhere('patient.deactivatedAt IS NULL')
+        qb.andWhere(activePatientSql('patient'))
+      } else {
+        qb.andWhere(
+          `NOT (${noahOnlyPatientSql('patient')} AND (patient.noahDeletedAt IS NOT NULL OR patient.noahMergedIntoPatientId IS NOT NULL))`,
+        )
       }
       if (q.length > 0) {
         qb.andWhere(
@@ -174,16 +184,44 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         return
       }
 
+      if (isNoahOnlyPatient(patient) && patient.noahMergedIntoPatientId != null) {
+        const survivor = await dataSource.getRepository(CdrPatient).findOne({
+          where: { id: patient.noahMergedIntoPatientId, orgId: p.effectiveOrgId },
+        })
+        if (survivor == null) {
+          sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient not found')
+          return
+        }
+        if (req.audit != null) {
+          await req.audit.log(
+            {
+              action: CDR_AUDIT_ACTIONS.patient.read,
+              resourceType: 'cdr_patient',
+              resourceId: patient.id,
+              details: { slug: patient.slug },
+            },
+            p,
+          )
+        }
+        res.json({ kind: 'merged', mergedIntoPatientSlug: survivor.slug })
+        return
+      }
+
       const policies = await dataSource.getRepository(CdrPatientPolicy).find({
         where: { patientId: patient.id, orgId: p.effectiveOrgId },
         order: { policyRank: 'ASC', createdAt: 'ASC' },
       })
 
-      const measures = await dataSource.getRepository(CdrPatientMeasure).find({
-        where: { patientId: patient.id, orgId: p.effectiveOrgId },
-        order: { observedAt: 'DESC', slug: 'DESC' },
-        take: CDR_PATIENT_DETAIL_MEASURES_LIMIT,
-      })
+      const measures = await dataSource
+        .getRepository(CdrPatientMeasure)
+        .createQueryBuilder('measure')
+        .where('measure.patientId = :patientId', { patientId: patient.id })
+        .andWhere('measure.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .andWhere(activeMeasureSql('measure'))
+        .orderBy('measure.observedAt', 'DESC')
+        .addOrderBy('measure.slug', 'DESC')
+        .take(CDR_PATIENT_DETAIL_MEASURES_LIMIT)
+        .getMany()
 
       const visitById = new Map<string, CdrVisit>()
       const linkedVisitIds = [
@@ -267,6 +305,9 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         patientCaptureId != null ? (captureById.get(patientCaptureId) ?? null) : null
 
       const payload: CdrPatientDetailResponse = {
+        kind: 'patient',
+        noahPatientNotice:
+          isNoahOnlyPatient(patient) && patient.noahDeletedAt != null ? 'deleted_in_noah' : null,
         patient: {
           ...patientListItem(patient),
           middleName: patient.middleName,
@@ -505,8 +546,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const items = devices.map((device) => {
         const deviceCapture =
           device.sourceCaptureId != null ? (captureById.get(device.sourceCaptureId) ?? null) : null
-        const latestCapture =
-          deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null
+        const latestCapture = deviceCapture != null ? toCaptureSummary(deviceCapture, canPhi) : null
         const observedAt = device.observedAt != null ? device.observedAt.toISOString() : null
         if (!canPhi) {
           return {
@@ -573,12 +613,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         return
       }
       if (!isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
-        sendProblem(
-          res,
-          422,
-          PROBLEM_TYPES.validationFailed,
-          'Patient CSV has not been imported',
-        )
+        sendProblem(res, 422, PROBLEM_TYPES.validationFailed, 'Patient CSV has not been imported')
         return
       }
 

@@ -1,5 +1,5 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
-import type { CdrPatientDetailResponse } from '@quiver/types'
+import type { CdrPatientLiveDetailResponse } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import {
   Table,
@@ -10,7 +10,7 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 
-export function PoliciesCard({ data }: { data: CdrPatientDetailResponse }) {
+export function PoliciesCard({ data }: { data: CdrPatientLiveDetailResponse }) {
   return (
     <Card>
       <CardHeader>

@@ -121,6 +121,7 @@ function policyAwareManager() {
             ...row,
             id: row.id ?? Number(row.ehrId),
           })),
+          update: vi.fn(),
         }
       }
       if (entity === CdrPatientPolicy) {
@@ -236,6 +237,7 @@ describe('practice-wide and nested patient policy harvest', () => {
             findOne: vi.fn().mockResolvedValue(null),
             create: (row: object) => row,
             save: patientSave,
+            update: vi.fn(),
           }
         }
         if (entity === CdrPatientPolicy) {
@@ -312,16 +314,19 @@ describe('practice-wide and nested patient policy harvest', () => {
       getRepository: (entity: unknown) => {
         if (entity === CdrPatient) {
           return {
-            findOne: vi.fn().mockImplementation(async ({ where }: { where: { ehrId: string } }) => ({
-              id: Number(where.ehrId),
-              ehrId: where.ehrId,
-            })),
+            findOne: vi
+              .fn()
+              .mockImplementation(async ({ where }: { where: { ehrId: string } }) => ({
+                id: Number(where.ehrId),
+                ehrId: where.ehrId,
+              })),
             findOneBy: vi.fn(),
             create: (row: object) => row,
             save: vi.fn(async (row: { ehrId?: string; id?: number }) => ({
               ...row,
               id: row.id ?? Number(row.ehrId),
             })),
+            update: vi.fn(),
           }
         }
         if (entity === CdrPatientPolicy) {
@@ -365,9 +370,7 @@ describe('practice-wide and nested patient policy harvest', () => {
     expect(listInsurancePolicies).toHaveBeenCalledTimes(2)
     expect(listInsurancePolicies).toHaveBeenNthCalledWith(1, { patientEhrId: '1803042' })
     expect(listInsurancePolicies).toHaveBeenNthCalledWith(2, { patientEhrId: '1803043' })
-    expect(listInsurancePolicies.mock.calls.some((c) => 'updatedSince' in (c[0] ?? {}))).toBe(
-      false,
-    )
+    expect(listInsurancePolicies.mock.calls.some((c) => 'updatedSince' in (c[0] ?? {}))).toBe(false)
     expect(savedPolicies.map((p) => p.patientId)).toEqual([1803042, 1803043])
     expect(counts.patient_policy.created).toBe(2)
 
@@ -404,7 +407,13 @@ describe('practice-wide and nested patient policy harvest', () => {
       platformSettings: {} as never,
     })
 
-    const result = await harvestKind(service, client, 'full', emptyKindCounts(), WATERMARKED_NEST_STATE)
+    const result = await harvestKind(
+      service,
+      client,
+      'full',
+      emptyKindCounts(),
+      WATERMARKED_NEST_STATE,
+    )
     expect(result.nestedPatientPolicies).toBe(false)
     expect(result.nestedPolicyFailedPatientEhrIds).toEqual([])
     expect(listInsurancePolicies).not.toHaveBeenCalled()
@@ -1441,7 +1450,12 @@ describe('practice-wide and nested patient policy harvest', () => {
     )
 
     const summary = runUpdate.mock.calls
-      .map((c) => c[1] as { errorsSummary?: { kind_errors?: { kind: string }[]; kinds_succeeded?: string[] } })
+      .map(
+        (c) =>
+          c[1] as {
+            errorsSummary?: { kind_errors?: { kind: string }[]; kinds_succeeded?: string[] }
+          },
+      )
       .find((patch) => patch.errorsSummary != null)?.errorsSummary
     expect(summary?.kind_errors?.some((e) => e.kind === 'patient_policy')).toBe(true)
     expect(summary?.kinds_succeeded).toContain('patient')

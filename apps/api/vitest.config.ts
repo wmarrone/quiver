@@ -4,11 +4,34 @@ import { defineConfig } from 'vitest/config'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 
+/** Certification follow-up files measured at 90% branch coverage. */
+export const noahEsCertCoverageInclude = [
+  'src/services/noahEs/noahEsLifecycleWriter.ts',
+  'src/services/noahEs/noahEsDeprecationHeaders.ts',
+  'src/services/noahEs/noahEsPatientDeleted.ts',
+  'src/services/noahEs/noahEsPatientMerged.ts',
+  'src/services/noahEs/noahEsActionDeleted.ts',
+  'src/services/cdr/activePatient.ts',
+  'src/services/cdr/activeMeasure.ts',
+  'src/services/cdr/noahDeletedRead.ts',
+  'src/controllers/cdrNoahDeletedController.ts',
+  'src/entities/NoahEsGuidTombstone.ts',
+  'src/entities/NoahEsActionTombstone.ts',
+]
+
 export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/__tests__/**/*.test.ts'],
     setupFiles: [path.join(dirname, 'src/__tests__/support/vitestSetup.ts')],
     testTimeout: 30_000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'text-summary'],
+      include: noahEsCertCoverageInclude,
+      thresholds: {
+        branches: 90,
+      },
+    },
   },
 })
