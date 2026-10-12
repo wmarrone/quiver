@@ -1,13 +1,21 @@
 import type { EntityManager, EntityTarget, ObjectLiteral } from 'typeorm'
 import { coerceRecordStamp, mergeEqualTrust } from './mergeEqualTrust'
-import type { DualWrittenEntity } from './ownershipMap'
-
-const PATIENT_LIFECYCLE_KEYS = new Set([
-  'noahDeletedAt',
-  'noahMergedIntoPatientId',
-  'noahPatientGuid',
-])
 import type { MergeChannel, MissingTPolicy } from './mergeEqualTrust'
+import { PATIENT_OWNERSHIP, type DualWrittenEntity } from './ownershipMap'
+
+/**
+ * Columns a Suno patient upsert must not write. EXCLUDE entries in
+ * `PATIENT_OWNERSHIP` are the source of truth. `noahPatientGuid` is API-class
+ * there and is still denied, because only the lifecycle writer stamps it.
+ */
+const PATIENT_LIFECYCLE_KEYS = new Set(
+  Object.entries(PATIENT_OWNERSHIP)
+    .filter(
+      ([key, entry]) =>
+        (entry.klass === 'exclude' && key.startsWith('noah')) || key === 'noahPatientGuid',
+    )
+    .map(([key]) => key),
+)
 
 export async function applyDualWrittenFact<T extends ObjectLiteral>(opts: {
   manager: EntityManager

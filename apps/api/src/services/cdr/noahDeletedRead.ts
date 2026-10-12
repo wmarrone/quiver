@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { NOAH_ES_EHR_CODE } from './activePatient'
+import { noahOnlyPatientColumnSql } from './activePatient'
 
 export type NoahDeletedClock = 'noah' | 'received'
 
@@ -51,6 +51,13 @@ function logMissingActionClock(orgId: number, locatorId: string): void {
   console.error(`[noah-es] deleted action clock missing orgId=${orgId} locatorId=${locatorId}`)
 }
 
+/** One log per org per process. A later page view does not query again. */
+const loggedUnclockedOrgs = new Set<number>()
+
+export function resetUnclockedActionLog(): void {
+  loggedUnclockedOrgs.clear()
+}
+
 const GUID_FALLBACK = `
   LEFT JOIN noah_es_guid_tombstone g
     ON g.id = (
@@ -64,48 +71,76 @@ const GUID_FALLBACK = `
     )
 `
 
-function patientSql(slug: string | null): string {
-  const slugClause = slug == null ? '' : ' AND p.slug = ?'
+function slugClause(slug: string | null, alias: string): string {
+  return slug == null ? '' : ` AND ${alias}.slug = ?`
+}
+
+function patientFrom(slug: string | null): string {
+  return `
+    FROM cdr_patient p
+    JOIN noah_es_guid_tombstone g
+      ON g.org_id = p.org_id AND g.patient_id = p.id AND g.kind = 'deleted'
+    WHERE p.org_id = ? AND p.noah_deleted_at IS NOT NULL${slugClause(slug, 'p')}
+  `
+}
+
+function actionFrom(slug: string | null): string {
+  return `
+    FROM noah_es_action_locator l
+    JOIN cdr_patient p ON p.id = l.patient_id AND p.org_id = l.org_id
+    LEFT JOIN noah_es_action_tombstone a
+      ON a.org_id = l.org_id AND a.action_id = l.action_id
+    ${GUID_FALLBACK}
+    LEFT JOIN cdr_patient_measure m
+      ON m.org_id = l.org_id
+     AND m.patient_id = l.patient_id
+     AND m.ehr_id = l.action_id
+     AND ${noahOnlyPatientColumnSql('m')}
+    WHERE l.org_id = ?
+      AND l.removed_at IS NOT NULL
+      AND (a.id IS NOT NULL OR g.id IS NOT NULL)${slugClause(slug, 'p')}
+  `
+}
+
+function aliasFrom(slug: string | null): string {
+  return `
+    FROM noah_es_guid_tombstone g
+    JOIN cdr_patient p ON p.id = g.patient_id AND p.org_id = g.org_id
+    JOIN cdr_patient survivor
+      ON survivor.org_id = g.org_id
+     AND survivor.noah_patient_guid = g.merged_into_guid
+    WHERE g.org_id = ? AND g.kind = 'merged' AND g.patient_id IS NOT NULL${slugClause(slug, 'p')}
+  `
+}
+
+function patientSql(slug: string | null, limited: boolean): string {
+  const limit = limited ? ' LIMIT ?' : ''
   return `
     SELECT p.slug AS patientSlug,
            p.id AS sourceId,
            '' AS measureSlug,
-           (p.ehr_system = ?) AS noahOnly,
-           COALESCE(g.transmission_at, g.created_at) AS occurredAt,
+           (${noahOnlyPatientColumnSql('p')}) AS noahOnly,
+           p.noah_deleted_at AS occurredAt,
            g.transmission_at AS transmissionAt
-      FROM cdr_patient p
-      JOIN noah_es_guid_tombstone g
-        ON g.org_id = p.org_id AND g.patient_id = p.id AND g.kind = 'deleted'
-     WHERE p.org_id = ? AND p.noah_deleted_at IS NOT NULL${slugClause}
-     ORDER BY occurredAt DESC, patientSlug ASC, sourceId ASC
+    ${patientFrom(slug)}
+    ORDER BY p.noah_deleted_at DESC, p.slug ASC, p.id ASC${limit}
   `
 }
 
 function actionSql(slug: string | null, limited: boolean): string {
-  const slugClause = slug == null ? '' : ' AND p.slug = ?'
   const limit = limited ? ' LIMIT ?' : ''
   return `
     SELECT l.id AS sourceId,
            p.slug AS patientSlug,
            COALESCE(m.slug, '') AS measureSlug,
-           COALESCE(a.transmission_at, a.created_at, g.transmission_at, g.created_at) AS occurredAt,
+           l.removed_at AS occurredAt,
            CASE WHEN a.id IS NOT NULL THEN a.transmission_at ELSE g.transmission_at END AS transmissionAt
-      FROM noah_es_action_locator l
-      JOIN cdr_patient p ON p.id = l.patient_id AND p.org_id = l.org_id
-      LEFT JOIN noah_es_action_tombstone a
-        ON a.org_id = l.org_id AND a.action_id = l.action_id
-      ${GUID_FALLBACK}
-      LEFT JOIN cdr_patient_measure m
-        ON m.org_id = l.org_id AND m.ehr_id = l.action_id AND m.patient_id = l.patient_id
-     WHERE l.org_id = ?
-       AND l.removed_at IS NOT NULL
-       AND (a.id IS NOT NULL OR g.id IS NOT NULL)${slugClause}
-     ORDER BY occurredAt DESC, patientSlug ASC, measureSlug ASC, sourceId ASC${limit}
+    ${actionFrom(slug)}
+    ORDER BY l.removed_at DESC, p.slug ASC, measureSlug ASC, l.id ASC${limit}
   `
 }
 
 function aliasSql(slug: string | null, limited: boolean): string {
-  const slugClause = slug == null ? '' : ' AND p.slug = ?'
   const limit = limited ? ' LIMIT ?' : ''
   return `
     SELECT g.id AS sourceId,
@@ -114,16 +149,8 @@ function aliasSql(slug: string | null, limited: boolean): string {
            survivor.slug AS survivorPatientSlug,
            g.event_at AS occurredAt,
            g.transmission_at AS transmissionAt
-      FROM noah_es_guid_tombstone g
-      JOIN cdr_patient p ON p.id = g.patient_id AND p.org_id = g.org_id
-      JOIN cdr_patient survivor
-        ON survivor.org_id = g.org_id
-       AND (
-         survivor.id = p.noah_merged_into_patient_id
-         OR survivor.noah_patient_guid = g.merged_into_guid
-       )
-     WHERE g.org_id = ? AND g.kind = 'merged' AND g.patient_id IS NOT NULL${slugClause}
-     ORDER BY occurredAt DESC, patientSlug ASC, sourceId ASC${limit}
+    ${aliasFrom(slug)}
+    ORDER BY g.event_at DESC, p.slug ASC, g.id ASC${limit}
   `
 }
 
@@ -165,7 +192,8 @@ async function logUnclockedActions(
   orgId: number,
   patientSlug: string | null,
 ): Promise<void> {
-  const slugClause = patientSlug == null ? '' : ' AND p.slug = ?'
+  if (loggedUnclockedOrgs.has(orgId)) return
+  loggedUnclockedOrgs.add(orgId)
   const params: unknown[] = [orgId]
   if (patientSlug != null) params.push(patientSlug)
   const missing = (await dataSource.query(
@@ -176,7 +204,7 @@ async function logUnclockedActions(
          ON a.org_id = l.org_id AND a.action_id = l.action_id
        ${GUID_FALLBACK}
       WHERE l.org_id = ? AND l.removed_at IS NOT NULL
-        AND a.id IS NULL AND g.id IS NULL${slugClause}
+        AND a.id IS NULL AND g.id IS NULL${slugClause(patientSlug, 'p')}
       LIMIT 32`,
     params,
   )) as Array<{ locatorId: number | string }>
@@ -192,7 +220,7 @@ export async function listNoahDeletedRows(
   const fetchLimit = input.offset + input.limit
   await logUnclockedActions(dataSource, input.orgId, slug)
 
-  const patientParams: unknown[] = [NOAH_ES_EHR_CODE, input.orgId]
+  const patientParams: unknown[] = [input.orgId]
   const actionParams: unknown[] = [input.orgId]
   const aliasParams: unknown[] = [input.orgId]
   if (slug != null) {
@@ -205,40 +233,21 @@ export async function listNoahDeletedRows(
     actionParams.push(fetchLimit)
     aliasParams.push(fetchLimit)
   }
+  const countParams = slug == null ? [input.orgId] : [input.orgId, slug]
 
-  const patientLimited = chart ? patientSql(slug) : `${patientSql(slug)} LIMIT ?`
   const [patients, actions, aliases, patientCount, actionCount, aliasCount] = await Promise.all([
-    dataSource.query(patientLimited, patientParams) as Promise<RawClock[]>,
+    dataSource.query(patientSql(slug, !chart), patientParams) as Promise<RawClock[]>,
     dataSource.query(actionSql(slug, !chart), actionParams) as Promise<RawClock[]>,
     dataSource.query(aliasSql(slug, !chart), aliasParams) as Promise<RawClock[]>,
-    dataSource.query(
-      `SELECT COUNT(*) AS n FROM cdr_patient p
-         JOIN noah_es_guid_tombstone g
-           ON g.org_id = p.org_id AND g.patient_id = p.id AND g.kind = 'deleted'
-        WHERE p.org_id = ? AND p.noah_deleted_at IS NOT NULL${slug == null ? '' : ' AND p.slug = ?'}`,
-      slug == null ? [input.orgId] : [input.orgId, slug],
-    ) as Promise<Array<{ n: number | string }>>,
-    dataSource.query(
-      `SELECT COUNT(*) AS n
-         FROM noah_es_action_locator l
-         JOIN cdr_patient p ON p.id = l.patient_id AND p.org_id = l.org_id
-         LEFT JOIN noah_es_action_tombstone a
-           ON a.org_id = l.org_id AND a.action_id = l.action_id
-         ${GUID_FALLBACK}
-        WHERE l.org_id = ? AND l.removed_at IS NOT NULL
-          AND (a.id IS NOT NULL OR g.id IS NOT NULL)${slug == null ? '' : ' AND p.slug = ?'}`,
-      slug == null ? [input.orgId] : [input.orgId, slug],
-    ) as Promise<Array<{ n: number | string }>>,
-    dataSource.query(
-      `SELECT COUNT(*) AS n
-         FROM noah_es_guid_tombstone g
-         JOIN cdr_patient p ON p.id = g.patient_id AND p.org_id = g.org_id
-         JOIN cdr_patient survivor
-           ON survivor.org_id = g.org_id
-          AND (survivor.id = p.noah_merged_into_patient_id OR survivor.noah_patient_guid = g.merged_into_guid)
-        WHERE g.org_id = ? AND g.kind = 'merged' AND g.patient_id IS NOT NULL${slug == null ? '' : ' AND p.slug = ?'}`,
-      slug == null ? [input.orgId] : [input.orgId, slug],
-    ) as Promise<Array<{ n: number | string }>>,
+    dataSource.query(`SELECT COUNT(*) AS n ${patientFrom(slug)}`, countParams) as Promise<
+      Array<{ n: number | string }>
+    >,
+    dataSource.query(`SELECT COUNT(*) AS n ${actionFrom(slug)}`, countParams) as Promise<
+      Array<{ n: number | string }>
+    >,
+    dataSource.query(`SELECT COUNT(*) AS n ${aliasFrom(slug)}`, countParams) as Promise<
+      Array<{ n: number | string }>
+    >,
   ])
 
   const rows: NoahDeletedRow[] = []
@@ -248,6 +257,8 @@ export async function listNoahDeletedRows(
   rows.sort(compareRows)
   const total =
     Number(patientCount[0]?.n ?? 0) + Number(actionCount[0]?.n ?? 0) + Number(aliasCount[0]?.n ?? 0)
-  if (chart) return { rows, total }
-  return { rows: rows.slice(input.offset, input.offset + input.limit), total }
+  const page = chart
+    ? rows.slice(0, input.limit)
+    : rows.slice(input.offset, input.offset + input.limit)
+  return { rows: page, total }
 }

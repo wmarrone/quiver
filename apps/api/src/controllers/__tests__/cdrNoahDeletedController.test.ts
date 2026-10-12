@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Request, Response } from 'express'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { NOAH_DELETED_LIST_MAX_PAGE_SIZE } from '@quiver/types'
 import { createCdrNoahDeletedController } from '../cdrNoahDeletedController'
 
 vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
@@ -102,6 +103,26 @@ describe('deleted-in-Noah controller', () => {
     expect(listNoahDeletedRows).not.toHaveBeenCalled()
   })
 
+  it('returns 400 when page times pageSize exceeds 10000', async () => {
+    vi.mocked(resolveEffectiveFeatures).mockResolvedValue({
+      features: ['cdr.noah-deleted.read'],
+    } as never)
+    const audit = vi.fn()
+    const { res, state } = response()
+    const controller = createCdrNoahDeletedController({ dataSource: {} } as never)
+    await controller.list(
+      {
+        principal: { effectiveOrgId: 4 },
+        query: { page: '201', pageSize: '50' },
+        audit: { log: audit },
+      } as unknown as Request,
+      res,
+    )
+    expect(state.status).toBe(400)
+    expect(audit).not.toHaveBeenCalled()
+    expect(listNoahDeletedRows).not.toHaveBeenCalled()
+  })
+
   it('audits an accepted pageSize and stores a null resource id', async () => {
     vi.mocked(resolveEffectiveFeatures).mockResolvedValue({
       features: ['cdr.noah-deleted.read'],
@@ -196,6 +217,14 @@ describe('deleted-in-Noah controller', () => {
     )
     const body = state.body as { items: Array<{ kind: string }> }
     expect(body.items.map((item) => item.kind)).toEqual(['deleted_action', 'merged_alias'])
+    expect(listNoahDeletedRows).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        limit: NOAH_DELETED_LIST_MAX_PAGE_SIZE,
+        offset: 0,
+        patientSlug: 'pat',
+      }),
+    )
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'noah_es_deleted.read',

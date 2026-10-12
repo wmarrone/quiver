@@ -28,7 +28,7 @@ import { activeMeasureSql } from '../services/cdr/activeMeasure'
 import {
   activePatientSql,
   isNoahOnlyPatient,
-  noahOnlyPatientSql,
+  noahRetiredPatientSql,
 } from '../services/cdr/activePatient'
 import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
@@ -96,9 +96,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       if (!includeDeactivated) {
         qb.andWhere(activePatientSql('patient'))
       } else {
-        qb.andWhere(
-          `NOT (${noahOnlyPatientSql('patient')} AND (patient.noahDeletedAt IS NOT NULL OR patient.noahMergedIntoPatientId IS NOT NULL))`,
-        )
+        qb.andWhere(noahRetiredPatientSql('patient'))
       }
       if (q.length > 0) {
         qb.andWhere(

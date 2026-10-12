@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   NOAH_DELETED_LIST_DEFAULT_PAGE_SIZE,
   NOAH_DELETED_LIST_MAX_PAGE_SIZE,
+  NOAH_DELETED_LIST_MAX_WINDOW,
   type OffsetPageResponse,
 } from './offsetPage.js'
 
@@ -59,14 +60,18 @@ export const noahDeletedChartResponseSchema = z.object({
 
 export type NoahDeletedChartResponse = z.infer<typeof noahDeletedChartResponseSchema>
 
-export const noahDeletedListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(NOAH_DELETED_LIST_MAX_PAGE_SIZE)
-    .default(NOAH_DELETED_LIST_DEFAULT_PAGE_SIZE),
-})
+export const noahDeletedListQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(NOAH_DELETED_LIST_MAX_PAGE_SIZE)
+      .default(NOAH_DELETED_LIST_DEFAULT_PAGE_SIZE),
+  })
+  .refine((query) => query.page * query.pageSize <= NOAH_DELETED_LIST_MAX_WINDOW, {
+    message: 'page window exceeds 10000',
+  })
 
 export type NoahDeletedListQuery = z.infer<typeof noahDeletedListQuerySchema>

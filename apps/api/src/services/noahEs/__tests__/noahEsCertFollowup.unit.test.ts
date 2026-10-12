@@ -12,11 +12,13 @@ import {
   isActivePatient,
   isNoahOnlyPatient,
   noahLinkActiveSql,
+  noahOnlyPatientColumnSql,
   noahOnlyPatientSql,
+  noahRetiredPatientSql,
   NOAH_ES_EHR_CODE,
   resolveChartPatient,
 } from '../../cdr/activePatient'
-import { listNoahDeletedRows } from '../../cdr/noahDeletedRead'
+import { listNoahDeletedRows, resetUnclockedActionLog } from '../../cdr/noahDeletedRead'
 import { activeMeasureSql } from '../../cdr/activeMeasure'
 import {
   noteNoahEsDeprecationHeaders,
@@ -31,7 +33,6 @@ import {
   logNoahEsGuidReuse,
   noticeIsStrictlyNewer,
   readDeletedGuidTombstone,
-  requeueMergePartiesMissing,
   stampNoahPatientGuid,
 } from '../noahEsLifecycleWriter'
 import type { DataSource } from 'typeorm'
@@ -146,20 +147,32 @@ describe('Noah reference ids and transmission', () => {
     expect(parseNoahTransmission('2026-10-04T12:00:00Z')).toBeInstanceOf(Date)
     expect(parseNoahTransmission('2026-10-04T12:00:00+00:00')).toBeInstanceOf(Date)
     expect(parseNoahTransmission('2026-10-04T12:00:00')).toBeNull()
+    expect(parseNoahTransmission('  2026-10-04T12:00:00.5Z  ')).toBeInstanceOf(Date)
+    expect(parseNoahTransmission('2026-13-01T12:00:00Z')).toBeNull()
     expect(parseNoahTransmission(12)).toBeNull()
   })
 
   it('keeps allowlisted rels and drops the rest', () => {
     const refs = parseNoahReferenceIds([
       { Rel: 'self', ResourceId: 'abc' },
-      { rel: 'selfLegacyId', resourceId: 'legacy' },
+      { rel: 'selfLegacyId', resourceId: ' legacy ' },
       { Rel: 'patient', ResourceId: 'nope' },
       { Rel: 'self', ResourceId: 'x'.repeat(37) },
+      { Rel: 'self', ResourceId: '   ' },
+      { Rel: 1, ResourceId: 'nope' },
+      null,
+      'row',
     ])
     expect(refs).toEqual([
       { rel: 'self', resourceId: 'abc' },
       { rel: 'selfLegacyId', resourceId: 'legacy' },
     ])
+    expect(parseNoahReferenceIds(null)).toEqual([])
+    const eight = Array.from({ length: 9 }, (_, index) => ({
+      rel: 'self',
+      resourceId: `id${index}`,
+    }))
+    expect(parseNoahReferenceIds(eight)).toHaveLength(8)
   })
 })
 
@@ -173,6 +186,8 @@ describe('active patient predicates', () => {
 
   it('builds the three SQL helpers with property names', () => {
     expect(noahOnlyPatientSql('patient')).toContain(`ehrSystem = ${NOAH_ES_EHR_CODE}`)
+    expect(noahOnlyPatientColumnSql('p')).toBe(`p.ehr_system = ${NOAH_ES_EHR_CODE}`)
+    expect(noahRetiredPatientSql('patient')).toContain('noahDeletedAt IS NOT NULL')
     expect(noahLinkActiveSql('patient')).toContain('noahPatientGuid IS NOT NULL')
     expect(noahLinkActiveSql('patient')).toContain('noah_es_guid_tombstone')
     expect(activePatientSql('patient')).toContain('deactivatedAt IS NULL')
@@ -200,6 +215,10 @@ describe('deleted-list query schema', () => {
   it('rejects pageSize 201 and page 0 without coercing them into range', () => {
     expect(noahDeletedListQuerySchema.safeParse({ page: '0', pageSize: '50' }).success).toBe(false)
     expect(noahDeletedListQuerySchema.safeParse({ page: '1', pageSize: '201' }).success).toBe(false)
+    expect(noahDeletedListQuerySchema.safeParse({ page: '201', pageSize: '50' }).success).toBe(
+      false,
+    )
+    expect(noahDeletedListQuerySchema.safeParse({ page: '50', pageSize: '200' }).success).toBe(true)
     expect(noahDeletedListQuerySchema.parse({})).toEqual({ page: 1, pageSize: 50 })
   })
 
@@ -289,9 +308,13 @@ describe('lifecycle coercion and deleted-list clocks', () => {
   it('reads string clocks and a merged tombstone without writing a patient', async () => {
     const merged = await applyPatientDeleted(
       queuedDataSource([
+        [],
+        [],
+        [],
         [
           {
             id: '1',
+            noahGuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
             kind: 'merged',
             mergedIntoGuid: null,
             patientId: null,
@@ -299,7 +322,6 @@ describe('lifecycle coercion and deleted-list clocks', () => {
             createdAt: '',
           },
         ],
-        [],
       ]),
       { ...base, guid: '  AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA  ', transmissionAt: null },
     )
@@ -309,16 +331,6 @@ describe('lifecycle coercion and deleted-list clocks', () => {
         [],
         [
           {
-            kind: 'deleted',
-            transmissionAt: 5,
-            createdAt: '   ',
-            patientId: null,
-            mergedIntoGuid: null,
-            id: '2',
-          },
-        ],
-        [
-          {
             id: 4,
             ehrSystem: 5,
             ehrId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab',
@@ -326,6 +338,18 @@ describe('lifecycle coercion and deleted-list clocks', () => {
             noahDeletedAt: '2026-10-04T12:00:00+00:00',
             noahMergedIntoPatientId: null,
             sourceCaptureId: '9',
+          },
+        ],
+        [],
+        [
+          {
+            kind: 'deleted',
+            noahGuid: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+            transmissionAt: 5,
+            createdAt: '   ',
+            patientId: null,
+            mergedIntoGuid: null,
+            id: '2',
           },
         ],
       ]),
@@ -372,7 +396,7 @@ describe('lifecycle coercion and deleted-list clocks', () => {
     expect(again.changed).toBe(false)
   })
 
-  it('treats a missing row count as zero on stamp and requeue', async () => {
+  it('treats a missing row count as zero on stamp', async () => {
     expect(
       await readDeletedGuidTombstone(
         queuedDataSource([[]]),
@@ -394,12 +418,6 @@ describe('lifecycle coercion and deleted-list clocks', () => {
         guid: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
       }),
     ).toBe(false)
-    expect(
-      await requeueMergePartiesMissing(queuedDataSource([{}]), {
-        connectionId: 2,
-        survivorGuid: 'Ff',
-      }),
-    ).toBe(0)
   })
 
   it('sorts mixed clocks and drops a row with no patient', async () => {
@@ -485,6 +503,7 @@ describe('lifecycle coercion and deleted-list clocks', () => {
         ]
       },
     } as unknown as DataSource
+    resetUnclockedActionLog()
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const listed = await listNoahDeletedRows(dataSource, { orgId: 1, offset: 0, limit: 2 })
     expect(listed.rows.length).toBeGreaterThan(0)

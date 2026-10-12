@@ -40,12 +40,18 @@ function nameKey(given: string, family: string): string {
   return `${given}\0${family}`
 }
 
+function asDate(value: Date | string | null | undefined): Date | null {
+  if (value == null) return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
 function isActive(patient: CdrPatient): boolean {
   return isActivePatient({
     ehrSystem: patient.ehrSystem,
-    deactivatedAt:
-      patient.deactivatedAt instanceof Date ? patient.deactivatedAt : patient.deactivatedAt,
-    noahDeletedAt: patient.noahDeletedAt ?? null,
+    deactivatedAt: asDate(patient.deactivatedAt),
+    noahDeletedAt: asDate(patient.noahDeletedAt),
     noahMergedIntoPatientId: patient.noahMergedIntoPatientId ?? null,
   })
 }

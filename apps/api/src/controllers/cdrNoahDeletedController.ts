@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
 import {
+  NOAH_DELETED_LIST_MAX_PAGE_SIZE,
   noahDeletedListQuerySchema,
   type NoahDeletedChartResponse,
   type NoahDeletedListItem,
@@ -140,7 +141,7 @@ export function createCdrNoahDeletedController(deps: MountCdrRoutesDeps) {
       const listed = await listNoahDeletedRows(dataSource, {
         orgId: principal.effectiveOrgId,
         offset: 0,
-        limit: 1,
+        limit: NOAH_DELETED_LIST_MAX_PAGE_SIZE,
         patientSlug: slug,
       })
       const items = listed.rows.flatMap((row) => {

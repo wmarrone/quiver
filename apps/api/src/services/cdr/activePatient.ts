@@ -9,6 +9,19 @@ export function noahOnlyPatientSql(alias = 'patient'): string {
   return `${alias}.ehrSystem = ${NOAH_ES_EHR_CODE}`
 }
 
+/** Same predicate as `noahOnlyPatientSql`, for SQL that names columns. */
+export function noahOnlyPatientColumnSql(alias: string): string {
+  return `${alias}.ehr_system = ${NOAH_ES_EHR_CODE}`
+}
+
+/**
+ * `includeDeactivated` still hides a Noah-only patient Noah has deleted or
+ * merged away. A Suno-matched patient stays.
+ */
+export function noahRetiredPatientSql(alias = 'patient'): string {
+  return `NOT (${noahOnlyPatientSql(alias)} AND (${alias}.noahDeletedAt IS NOT NULL OR ${alias}.noahMergedIntoPatientId IS NOT NULL))`
+}
+
 /**
  * The Noah link is live: a guid is stored, the lifecycle columns are clear,
  * and no deleted or merged tombstone exists for that guid.

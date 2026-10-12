@@ -11,6 +11,8 @@ export const noahEsCertCoverageInclude = [
   'src/services/noahEs/noahEsPatientDeleted.ts',
   'src/services/noahEs/noahEsPatientMerged.ts',
   'src/services/noahEs/noahEsActionDeleted.ts',
+  'src/services/noahEs/noahEsFieldRequirements.ts',
+  'src/services/noahEs/noahEsReferenceIds.ts',
   'src/services/cdr/activePatient.ts',
   'src/services/cdr/activeMeasure.ts',
   'src/services/cdr/noahDeletedRead.ts',
@@ -31,6 +33,7 @@ export default defineConfig({
       include: noahEsCertCoverageInclude,
       thresholds: {
         branches: 90,
+        perFile: true,
       },
     },
   },

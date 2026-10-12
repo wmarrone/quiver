@@ -1,4 +1,4 @@
-import { requireNoahEsEhrSystem } from '@quiver/types'
+import { isNoahOnlyPatient, NOAH_ES_EHR_CODE } from '../cdr/activePatient'
 import type { DataSource, EntityManager } from 'typeorm'
 import { IsNull } from 'typeorm'
 import { projectNoahEsStoredAction } from '../../cdr/adapters/noahEs/noahEsActionProject'
@@ -43,7 +43,7 @@ export async function writeNoahEsAction(input: {
   const capped = capNoahEsPayload(input.body)
   noteOmitted(input.counts, capped.omittedPaths)
   const hashed = hashNoahEsCapture(capped.value)
-  const noahEs = requireNoahEsEhrSystem().code
+  const noahEs = NOAH_ES_EHR_CODE
   try {
     return await input.dataSource.transaction(async (manager) => {
       const capture = await upsertCdrSourceCapture(manager, {
@@ -70,7 +70,7 @@ export async function writeNoahEsAction(input: {
         noahMergedIntoPatientId: number | null
       }>
       let holder = locked[0] ?? null
-      if (holder != null && holder.ehrSystem === noahEs && holder.noahMergedIntoPatientId != null) {
+      if (holder != null && isNoahOnlyPatient(holder) && holder.noahMergedIntoPatientId != null) {
         const hop = (await manager.query(
           `SELECT id, ehr_system AS ehrSystem, noah_deleted_at AS noahDeletedAt,
                   noah_merged_into_patient_id AS noahMergedIntoPatientId
@@ -102,7 +102,8 @@ export async function writeNoahEsAction(input: {
         targetId === patient.id
           ? patient
           : await manager.getRepository(CdrPatient).findOneByOrFail({ id: targetId })
-      const noahOnlyDeleted = holder?.ehrSystem === noahEs && holder.noahDeletedAt != null
+      const noahOnlyDeleted =
+        holder != null && isNoahOnlyPatient(holder) && holder.noahDeletedAt != null
       if (projected.kind !== 'measure' || tombstoned || noahOnlyDeleted) {
         await supersedePriorNoahEsCaptures(manager, {
           orgId: input.org.id,

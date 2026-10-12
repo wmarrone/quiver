@@ -32,6 +32,7 @@ export default defineConfig({
       include: noahEsCertCoverageInclude.map((file) => path.join('apps/api', file)),
       thresholds: {
         branches: 90,
+        perFile: true,
       },
     },
     server: {

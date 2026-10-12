@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { generateSlug, requireNoahEsEhrSystem } from '@quiver/types'
+import { defaultFeatureEnabled, generateSlug, requireNoahEsEhrSystem } from '@quiver/types'
 import { AppDataSource } from '@api-src/db/data-source'
 import { CdrIngestionRun } from '@api-src/entities/CdrIngestionRun'
 import { CdrPatient } from '@api-src/entities/CdrPatient'
@@ -7,10 +7,20 @@ import { CdrPatientMeasure } from '@api-src/entities/CdrPatientMeasure'
 import { CdrSourceCapture } from '@api-src/entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '@api-src/entities/NoahEsActionLocator'
 import { NoahEsConnection } from '@api-src/entities/NoahEsConnection'
-import { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
+import type { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
 import { Org } from '@api-src/entities/Org'
-import { activePatientSql, resolveChartPatient } from '@api-src/services/cdr/activePatient'
-import { listNoahDeletedRows } from '@api-src/services/cdr/noahDeletedRead'
+import {
+  activePatientSql,
+  noahRetiredPatientSql,
+  resolveChartPatient,
+} from '@api-src/services/cdr/activePatient'
+import { activeMeasureSql } from '@api-src/services/cdr/activeMeasure'
+import { listNoahDeletedRows, resetUnclockedActionLog } from '@api-src/services/cdr/noahDeletedRead'
+import { loadBullseyeMeasureContext } from '@api-src/services/bullseye/bullseyeComputeLoad'
+import { loadAsiMeasureContext } from '@api-src/services/arrowSpeechIndex/asiComputeLoad'
+import { applyDualWrittenFact } from '@api-src/services/cdr/ingestGraph/applyDualWrittenFact'
+import { applyFeedRow } from '@api-src/services/cdr/sunoFeed/applyFeedRow'
+import { AuditLog } from '@api-src/entities/AuditLog'
 import { forEachCandidatePage } from '@api-src/services/marketing/loadCandidateGraphs'
 import { NoahEsHarvestService } from '@api-src/services/noahEs/NoahEsHarvestService'
 import { emptyNoahEsHarvestCounts } from '@api-src/services/noahEs/noahEsHarvestLoop'
@@ -22,10 +32,8 @@ import {
   applyPatientDeleted,
   applyPatientMerged,
   placeLocatorForTombstonedAction,
-  requeueMergePartiesMissing,
   stampNoahPatientGuid,
 } from '@api-src/services/noahEs/noahEsLifecycleWriter'
-import type { NoahEsEvent } from '@api-src/entities/NoahEsEvent'
 import { writeNoahEsAction } from '@api-src/services/noahEs/noahEsActionWrite'
 import { NoahKbExportPatientResolver } from '@api-src/cdr/adapters/suno/noahKbExportPatientResolve'
 import { resolveSubjectPatientId } from '@api-src/services/workflows/workflowAssignmentService'
@@ -116,7 +124,7 @@ async function makeLocator(
 async function makeMeasure(
   orgId: number,
   patientId: number,
-  input: { ehrId: string; source: string; sessionId: string | null },
+  input: { ehrId: string; source: string; sessionId: string | null; typeCode?: string },
 ): Promise<CdrPatientMeasure> {
   const row = new CdrPatientMeasure()
   row.orgId = orgId
@@ -126,10 +134,107 @@ async function makeMeasure(
   row.ehrId = input.ehrId
   row.ehrSessionId = input.sessionId
   row.classCode = 'AUDG'
-  row.typeCode = 'PURE'
+  row.typeCode = input.typeCode ?? 'PURE'
   row.data = { ear: 'R' }
   row.deactivatedAt = null
   return AppDataSource.getRepository(CdrPatientMeasure).save(row)
+}
+
+async function attachNoahSideMeasures(
+  orgId: number,
+  patientId: number,
+  actionId: string,
+): Promise<{ linked: CdrPatientMeasure[]; loose: CdrPatientMeasure }> {
+  await makeLocator(orgId, patientId, actionId)
+  const es = await makeMeasure(orgId, patientId, {
+    ehrId: actionId,
+    source: 'noah_es_api',
+    sessionId: 'session-1',
+    typeCode: 'AUDG',
+  })
+  const kbCapture = await makeCapture(orgId, 'patient_action', actionId)
+  const kb = await makeMeasure(orgId, patientId, {
+    ehrId: `${actionId}-kb`,
+    source: 'noah_kb_export',
+    sessionId: 'session-1',
+    typeCode: 'REMS',
+  })
+  kb.sourceCaptureId = kbCapture.id
+  await AppDataSource.getRepository(CdrPatientMeasure).save(kb)
+  const sunoCapture = await makeCapture(orgId, 'patient_action', `${actionId}-suno`)
+  await AppDataSource.query(`UPDATE cdr_source_capture SET ehr_record_id = ? WHERE id = ?`, [
+    actionId,
+    sunoCapture.id,
+  ])
+  const suno = await makeMeasure(orgId, patientId, {
+    ehrId: `${actionId}-suno`,
+    source: 'suno_api',
+    sessionId: 'session-1',
+    typeCode: 'REMS',
+  })
+  suno.sourceCaptureId = sunoCapture.id
+  await AppDataSource.getRepository(CdrPatientMeasure).save(suno)
+  const loose = await makeMeasure(orgId, patientId, {
+    ehrId: `${actionId}-loose`,
+    source: 'suno_api',
+    sessionId: 'loose-session',
+  })
+  return { linked: [es, kb, suno], loose }
+}
+
+async function expectHiddenNoahSide(
+  orgId: number,
+  patient: CdrPatient,
+  linked: CdrPatientMeasure[],
+  loose: CdrPatientMeasure,
+): Promise<void> {
+  const measures = await AppDataSource.getRepository(CdrPatientMeasure).find({
+    where: { orgId, patientId: patient.id },
+  })
+  for (const row of linked) {
+    expect(measures.find((item) => item.id === row.id)?.deactivatedAt).not.toBeNull()
+  }
+  expect(measures.find((item) => item.id === loose.id)?.deactivatedAt).toBeNull()
+  const visible = await AppDataSource.getRepository(CdrPatientMeasure)
+    .createQueryBuilder('measure')
+    .where('measure.orgId = :orgId', { orgId })
+    .andWhere('measure.patientId = :patientId', { patientId: patient.id })
+    .andWhere(activeMeasureSql('measure'))
+    .getMany()
+  expect(visible.map((row) => row.id)).toEqual([loose.id])
+  const searched = await AppDataSource.getRepository(CdrPatient)
+    .createQueryBuilder('patient')
+    .where('patient.orgId = :orgId', { orgId })
+    .andWhere('patient.id = :id', { id: patient.id })
+    .andWhere(activePatientSql('patient'))
+    .getOne()
+  expect(searched?.id).toBe(patient.id)
+  const bullseye = await loadBullseyeMeasureContext(AppDataSource, {
+    orgId,
+    patientSlug: patient.slug,
+    audgMeasureSlug: linked[0]!.slug,
+    remsMeasureSlug: linked[1]!.slug,
+  })
+  const asi = await loadAsiMeasureContext(AppDataSource, {
+    orgId,
+    patientSlug: patient.slug,
+    audgMeasureSlug: linked[0]!.slug,
+    remsMeasureSlug: linked[2]!.slug,
+  })
+  expect(bullseye).toMatchObject({ ok: false, status: 404 })
+  expect(asi).toMatchObject({ ok: false, status: 404 })
+}
+
+async function makeRun(orgId: number): Promise<CdrIngestionRun> {
+  const run = new CdrIngestionRun()
+  run.orgId = orgId
+  run.slug = generateSlug()
+  run.ehrSystem = NOAH
+  run.importMechanism = 2
+  run.sourceRef = 'noah-es-event-drain'
+  run.startedAt = new Date()
+  run.status = 'running'
+  return AppDataSource.getRepository(CdrIngestionRun).save(run)
 }
 
 function ids(orgId: number, connectionId: number, eventId: string) {
@@ -304,6 +409,7 @@ describeDb('NOAH ES certification follow-up', () => {
   })
 
   it('omits an action whose clock matches neither tombstone and still joins a rekeyed patient', async () => {
+    resetUnclockedActionLog()
     const org = await makeOrg()
     const connection = await makeConnection(org.id)
     const guid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa4'
@@ -469,7 +575,7 @@ describeDb('NOAH ES certification follow-up', () => {
       survivorGuid: bGuid,
       transmissionAt: LATER,
     })
-    expect(again.outcome).toBe('patient_merged')
+    expect(again.outcome).toBe('stale_merge')
     expect(again.changed).toBe(false)
   })
 
@@ -585,7 +691,7 @@ describeDb('NOAH ES certification follow-up', () => {
         sessionId: 'sess',
         moveKbMeasure: false,
       }),
-    ).resolves.toBeTruthy()
+    ).resolves.toBe('capture_only')
     const measures = await AppDataSource.getRepository(CdrPatientMeasure).find({
       where: { orgId: org.id, ehrId: action },
     })
@@ -619,56 +725,6 @@ describeDb('NOAH ES certification follow-up', () => {
     expect(stamped).toBe(false)
     const row = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: source.id })
     expect(row.noahPatientGuid).toBeNull()
-  })
-
-  it('requeues a failed merge once and leaves another connection alone', async () => {
-    const org = await makeOrg()
-    const otherOrg = await makeOrg()
-    const connection = await makeConnection(org.id)
-    const other = await makeConnection(otherOrg.id)
-    const event = new NoahEsEvent()
-    event.connectionId = connection.id
-    event.notificationEventId = generateSlug()
-    event.eventType = 'PatientMerged'
-    event.status = 'failed'
-    event.outcome = 'merge_parties_missing'
-    event.attempt = 2
-    event.availableAt = WHEN
-    event.resourceId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa10'
-    event.mergeSurvivorGuid = null
-    await AppDataSource.getRepository(NoahEsEvent).save(event)
-    const foreign = new NoahEsEvent()
-    foreign.connectionId = other.id
-    foreign.notificationEventId = generateSlug()
-    foreign.eventType = 'PatientMerged'
-    foreign.status = 'failed'
-    foreign.outcome = 'merge_parties_missing'
-    foreign.attempt = 1
-    foreign.availableAt = WHEN
-    foreign.resourceId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb10'
-    foreign.mergeSurvivorGuid = null
-    await AppDataSource.getRepository(NoahEsEvent).save(foreign)
-    const survivor = 'cccccccc-cccc-cccc-cccc-cccccccccc10'
-    expect(
-      await requeueMergePartiesMissing(AppDataSource, {
-        connectionId: connection.id,
-        survivorGuid: survivor,
-      }),
-    ).toBe(1)
-    expect(
-      await requeueMergePartiesMissing(AppDataSource, {
-        connectionId: connection.id,
-        survivorGuid: survivor,
-      }),
-    ).toBe(0)
-    const updated = await AppDataSource.getRepository(NoahEsEvent).findOneByOrFail({ id: event.id })
-    expect(updated.status).toBe('pending')
-    expect(updated.mergeSurvivorGuid).toBe(survivor)
-    const untouched = await AppDataSource.getRepository(NoahEsEvent).findOneByOrFail({
-      id: foreign.id,
-    })
-    expect(untouched.status).toBe('failed')
-    expect(untouched.mergeSurvivorGuid).toBeNull()
   })
 
   it('covers merge outcomes that do not move a live pair', async () => {
@@ -1008,5 +1064,608 @@ describeDb('NOAH ES certification follow-up', () => {
       } as NoahEsEvent,
     })
     expect(removed).toBe('action_deleted')
+  })
+
+  it('deactivates linked Noah-side measures on a Suno-matched patient delete', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const guid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa31'
+    const patient = await makePatient(org.id, { guid, ehrSystem: 1, ehrId: 'suno-31' })
+    const action = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb31'
+    const { linked, loose } = await attachNoahSideMeasures(org.id, patient.id, action)
+    await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-suno-del'),
+      guid,
+      transmissionAt: WHEN,
+    })
+    await expectHiddenNoahSide(org.id, patient, linked, loose)
+  })
+
+  it('deactivates linked Noah-side measures on a Suno-matched action delete', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const guid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa32'
+    const patient = await makePatient(org.id, { guid, ehrSystem: 1, ehrId: 'suno-32' })
+    const action = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb32'
+    const { linked, loose } = await attachNoahSideMeasures(org.id, patient.id, action)
+    await applyActionDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-suno-act'),
+      actionId: action,
+      transmissionAt: WHEN,
+    })
+    await expectHiddenNoahSide(org.id, patient, linked, loose)
+  })
+
+  it('returns both deleted actions on the chart', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const guid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa33'
+    const patient = await makePatient(org.id, { guid, ehrSystem: NOAH, ehrId: guid })
+    const first = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb33'
+    const second = 'cccccccc-cccc-cccc-cccc-cccccccccc33'
+    await makeLocator(org.id, patient.id, first)
+    await makeLocator(org.id, patient.id, second)
+    await applyActionDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-a1'),
+      actionId: first,
+      transmissionAt: WHEN,
+    })
+    await applyActionDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-a2'),
+      actionId: second,
+      transmissionAt: LATER,
+    })
+    const chart = await listNoahDeletedRows(AppDataSource, {
+      orgId: org.id,
+      offset: 0,
+      limit: 200,
+      patientSlug: patient.slug,
+    })
+    expect(chart.rows.filter((row) => row.kind === 'deleted_action')).toHaveLength(2)
+  })
+
+  it('finishes opposite merges without a deadlock', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa34'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb34'
+    await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const settled = await Promise.allSettled([
+      applyPatientMerged(AppDataSource, {
+        ...ids(org.id, connection.id, 'evt-ab'),
+        sourceGuid: aGuid,
+        survivorGuid: bGuid,
+        transmissionAt: WHEN,
+      }),
+      applyPatientMerged(AppDataSource, {
+        ...ids(org.id, connection.id, 'evt-ba'),
+        sourceGuid: bGuid,
+        survivorGuid: aGuid,
+        transmissionAt: WHEN,
+      }),
+    ])
+    expect(settled.map((item) => item.status)).toEqual(['fulfilled', 'fulfilled'])
+    const outcomes = settled.map((item) =>
+      item.status === 'fulfilled' ? item.value.outcome : item.reason,
+    )
+    expect(outcomes.sort()).toEqual(['merge_cycle', 'patient_merged'])
+  })
+
+  it('records one effect and one audit row for concurrent identical deletes and merges', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const guid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa35'
+    await makePatient(org.id, { guid, ehrSystem: NOAH, ehrId: guid })
+    const deleted = await Promise.all([
+      applyPatientDeleted(AppDataSource, {
+        ...ids(org.id, connection.id, 'evt-d1'),
+        guid,
+        transmissionAt: WHEN,
+      }),
+      applyPatientDeleted(AppDataSource, {
+        ...ids(org.id, connection.id, 'evt-d2'),
+        guid,
+        transmissionAt: WHEN,
+      }),
+    ])
+    expect(deleted.map((row) => row.outcome).sort()).toEqual(['already_deleted', 'patient_deleted'])
+    const deleteAudits = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'noah_es.lifecycle.apply', resourceId: connection.id },
+    })
+    expect(deleteAudits).toBe(1)
+
+    const mergeOrg = await makeOrg()
+    const mergeConnection = await makeConnection(mergeOrg.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa36'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb36'
+    await makePatient(mergeOrg.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    await makePatient(mergeOrg.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const merged = await Promise.all([
+      applyPatientMerged(AppDataSource, {
+        ...ids(mergeOrg.id, mergeConnection.id, 'evt-m1'),
+        sourceGuid: aGuid,
+        survivorGuid: bGuid,
+        transmissionAt: WHEN,
+      }),
+      applyPatientMerged(AppDataSource, {
+        ...ids(mergeOrg.id, mergeConnection.id, 'evt-m2'),
+        sourceGuid: aGuid,
+        survivorGuid: bGuid,
+        transmissionAt: WHEN,
+      }),
+    ])
+    expect(merged.map((row) => row.outcome).sort()).toEqual(['patient_merged', 'stale_merge'])
+    expect(merged.filter((row) => row.changed)).toHaveLength(1)
+    const mergeAudits = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'noah_es.lifecycle.apply', resourceId: mergeConnection.id },
+    })
+    expect(mergeAudits).toBe(1)
+  })
+
+  it('leaves an action updated during a merge on the survivor', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa37'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb37'
+    const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const action = 'cccccccc-cccc-cccc-cccc-cccccccccc37'
+    await makeLocator(org.id, a.id, action)
+    const run = await makeRun(org.id)
+    const [merged, written] = await Promise.all([
+      applyPatientMerged(AppDataSource, {
+        ...ids(org.id, connection.id, 'evt-race'),
+        sourceGuid: aGuid,
+        survivorGuid: bGuid,
+        transmissionAt: WHEN,
+      }),
+      writeNoahEsAction({
+        dataSource: AppDataSource,
+        org,
+        run,
+        patient: a,
+        actionId: action,
+        body: { actionId: action, dataTypeCode: 1, description: 'Audiogram' },
+        counts: emptyNoahEsHarvestCounts(),
+        sessionId: 'sess',
+        moveKbMeasure: false,
+      }),
+    ])
+    expect(merged.outcome).toBe('patient_merged')
+    expect(written).toBe('capture_only')
+    const locator = await AppDataSource.getRepository(NoahEsActionLocator).findOneByOrFail({
+      orgId: org.id,
+      actionId: action,
+    })
+    expect(locator.patientId).toBe(b.id)
+    expect(locator.removedAt).toBeNull()
+  })
+
+  it('turns a rekey into a merge when the survivor row commits first', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const sourceGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa38'
+    const survivorGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb38'
+    const source = await makePatient(org.id, {
+      guid: sourceGuid,
+      ehrSystem: NOAH,
+      ehrId: sourceGuid,
+    })
+    const original = AppDataSource.createQueryRunner.bind(AppDataSource)
+    let inserted = false
+    AppDataSource.createQueryRunner = () => {
+      const qr = original()
+      const query = qr.query.bind(qr)
+      qr.query = (async (sql: string, params?: unknown[], useStructuredResult?: boolean) => {
+        const result = await query(sql, params, useStructuredResult)
+        if (!inserted && sql.includes('FROM cdr_patient') && sql.includes('FOR UPDATE')) {
+          inserted = true
+          const capture = await makeCapture(org.id, 'patient', survivorGuid)
+          await query(
+            `INSERT INTO cdr_patient
+               (org_id, slug, source_capture_id, ehr_system, ehr_id, noah_patient_guid, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+            [org.id, generateSlug(), capture.id, NOAH, survivorGuid, survivorGuid],
+          )
+        }
+        return result
+      }) as typeof qr.query
+      return qr
+    }
+    try {
+      const result = await applyPatientMerged(AppDataSource, {
+        ...ids(org.id, connection.id, 'evt-rekey-race'),
+        sourceGuid,
+        survivorGuid,
+        transmissionAt: WHEN,
+      })
+      expect(result.outcome).toBe('patient_merged')
+      const alias = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: source.id })
+      expect(alias.noahMergedIntoPatientId).not.toBeNull()
+      expect(alias.ehrId).toBe(sourceGuid)
+    } finally {
+      AppDataSource.createQueryRunner = original
+    }
+  })
+
+  it('flattens A to B to C and leaves a replay unchanged', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa39'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb39'
+    const cGuid = 'cccccccc-cccc-cccc-cccc-cccccccccc39'
+    const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const c = await makePatient(org.id, { guid: cGuid, ehrSystem: NOAH, ehrId: cGuid })
+    await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-ab'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: WHEN,
+    })
+    const flattened = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-bc'),
+      sourceGuid: bGuid,
+      survivorGuid: cGuid,
+      transmissionAt: LATER,
+    })
+    expect(flattened.outcome).toBe('patient_merged')
+    const alias = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: a.id })
+    const middle = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: b.id })
+    expect(alias.noahMergedIntoPatientId).toBe(c.id)
+    expect(middle.noahMergedIntoPatientId).toBe(c.id)
+    const replayA = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-ab-again'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: WHEN,
+    })
+    const replayB = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-bc-again'),
+      sourceGuid: bGuid,
+      survivorGuid: cGuid,
+      transmissionAt: LATER,
+    })
+    expect(replayA.outcome).toBe('stale_merge')
+    expect(replayA.changed).toBe(false)
+    expect(replayB.outcome).toBe('stale_merge')
+    expect(replayB.changed).toBe(false)
+  })
+
+  it('keeps a locator on the survivor after a later action update', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa40'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb40'
+    const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const action = 'cccccccc-cccc-cccc-cccc-cccccccccc40'
+    await makeLocator(org.id, a.id, action)
+    await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-move'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: WHEN,
+    })
+    const written = await writeNoahEsAction({
+      dataSource: AppDataSource,
+      org,
+      run: await makeRun(org.id),
+      patient: a,
+      actionId: action,
+      body: { actionId: action, dataTypeCode: 1, description: 'Audiogram' },
+      counts: emptyNoahEsHarvestCounts(),
+      sessionId: 'sess',
+      moveKbMeasure: false,
+    })
+    expect(written).toBe('capture_only')
+    const locator = await AppDataSource.getRepository(NoahEsActionLocator).findOneByOrFail({
+      orgId: org.id,
+      actionId: action,
+    })
+    expect(locator.patientId).toBe(b.id)
+    expect(locator.removedAt).toBeNull()
+  })
+
+  it('leaves noah_deleted_at set after a Suno re-import and a clinical upsert', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const guid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa41'
+    const patient = await makePatient(org.id, { guid, ehrSystem: 1, ehrId: 'suno-41' })
+    await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-keep'),
+      guid,
+      transmissionAt: WHEN,
+    })
+    const run = await makeRun(org.id)
+    await AppDataSource.transaction(async (manager) => {
+      await applyFeedRow({
+        manager,
+        entity: CdrPatient,
+        dual: 'patient',
+        captureKind: 'patient_feed',
+        orgId: org.id,
+        ehrSystem: 1,
+        runId: run.id,
+        ehrId: patient.ehrId!,
+        hash: { hex: 'a'.repeat(64), hashVersion: 1 },
+        rawPayload: { id: patient.ehrId! },
+        incoming: {
+          ehrId: patient.ehrId,
+          givenName: 'Ada',
+          ehrUpdatedAt: LATER,
+          noahDeletedAt: null,
+          noahPatientGuid: 'revive-me',
+        },
+      })
+    })
+    const existing = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({
+      id: patient.id,
+    })
+    await AppDataSource.transaction(async (manager) => {
+      await applyDualWrittenFact({
+        manager,
+        entity: CdrPatient,
+        dual: 'patient',
+        orgId: org.id,
+        ehrSystem: 1,
+        existing,
+        incoming: {
+          ehrId: patient.ehrId,
+          familyName: 'Lovelace',
+          ehrUpdatedAt: LATER,
+          noahDeletedAt: null,
+        },
+        captureId: existing.sourceCaptureId,
+        channel: 'api',
+      })
+    })
+    const row = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: patient.id })
+    expect(row.noahDeletedAt).not.toBeNull()
+    expect(row.givenName).toBe('Ada')
+    expect(row.familyName).toBe('Lovelace')
+    expect(row.noahPatientGuid).toBe(guid)
+  })
+
+  it('still deletes, merges, searches, marks, and redirects when the flag is off', async () => {
+    expect(defaultFeatureEnabled('org_admin', 'cdr.noah-deleted.read', 2)).toBe(false)
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const deletedGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa42'
+    const deleted = await makePatient(org.id, {
+      guid: deletedGuid,
+      ehrSystem: NOAH,
+      ehrId: deletedGuid,
+    })
+    await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-flag-del'),
+      guid: deletedGuid,
+      transmissionAt: WHEN,
+    })
+    const hidden = await AppDataSource.getRepository(CdrPatient)
+      .createQueryBuilder('patient')
+      .where('patient.id = :id', { id: deleted.id })
+      .andWhere(activePatientSql('patient'))
+      .getOne()
+    expect(hidden).toBeNull()
+    const marked = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: deleted.id })
+    expect(marked.noahDeletedAt).not.toBeNull()
+    expect(marked.noahMergedIntoPatientId).toBeNull()
+    const aGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb42'
+    const bGuid = 'cccccccc-cccc-cccc-cccc-cccccccccc42'
+    const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const merged = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-flag-merge'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: WHEN,
+    })
+    expect(merged.outcome).toBe('patient_merged')
+    expect((await resolveChartPatient(AppDataSource, org.id, a.slug))?.id).toBe(b.id)
+  })
+
+  it('keeps a Noah-only deleted patient out of includeDeactivated search', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const noahGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa43'
+    const sunoGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb43'
+    const liveGuid = 'cccccccc-cccc-cccc-cccc-cccccccccc43'
+    const noah = await makePatient(org.id, { guid: noahGuid, ehrSystem: NOAH, ehrId: noahGuid })
+    const suno = await makePatient(org.id, { guid: sunoGuid, ehrSystem: 1, ehrId: 'suno-43' })
+    const live = await makePatient(org.id, { guid: liveGuid, ehrSystem: NOAH, ehrId: liveGuid })
+    await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-noah'),
+      guid: noahGuid,
+      transmissionAt: WHEN,
+    })
+    await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-suno'),
+      guid: sunoGuid,
+      transmissionAt: WHEN,
+    })
+    const rows = await AppDataSource.getRepository(CdrPatient)
+      .createQueryBuilder('patient')
+      .where('patient.orgId = :orgId', { orgId: org.id })
+      .andWhere(noahRetiredPatientSql('patient'))
+      .getMany()
+    const idsFound = rows.map((row) => row.id)
+    expect(idsFound).not.toContain(noah.id)
+    expect(idsFound).toContain(suno.id)
+    expect(idsFound).toContain(live.id)
+  })
+
+  it('hides locators moved onto an already-deleted survivor', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa44'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb44'
+    const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const action = 'cccccccc-cccc-cccc-cccc-cccccccccc44'
+    await makeLocator(org.id, a.id, action)
+    const measure = await makeMeasure(org.id, a.id, {
+      ehrId: action,
+      source: 'noah_es_api',
+      sessionId: 'session-1',
+    })
+    await applyPatientDeleted(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-b-del'),
+      guid: bGuid,
+      transmissionAt: EARLIER,
+    })
+    const merged = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-into-deleted'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: LATER,
+    })
+    expect(merged.outcome).toBe('patient_merged')
+    const locator = await AppDataSource.getRepository(NoahEsActionLocator).findOneByOrFail({
+      orgId: org.id,
+      actionId: action,
+    })
+    expect(locator.patientId).toBe(b.id)
+    expect(locator.removedAt).not.toBeNull()
+    const stored = await AppDataSource.getRepository(CdrPatientMeasure).findOneByOrFail({
+      id: measure.id,
+    })
+    expect(stored.deactivatedAt).not.toBeNull()
+    const survivor = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: b.id })
+    expect(survivor.noahDeletedAt).not.toBeNull()
+  })
+
+  it('retargets an existing merged tombstone when a later notice names another survivor', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa46'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb46'
+    const cGuid = 'cccccccc-cccc-cccc-cccc-cccccccccc46'
+    const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const c = await makePatient(org.id, { guid: cGuid, ehrSystem: NOAH, ehrId: cGuid })
+    await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-ab'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: WHEN,
+    })
+    const later = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-ac'),
+      sourceGuid: aGuid,
+      survivorGuid: cGuid,
+      transmissionAt: LATER,
+    })
+    expect(later.outcome).toBe('patient_merged')
+    const alias = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: a.id })
+    expect(alias.noahMergedIntoPatientId).toBe(c.id)
+    const tombs = (await AppDataSource.query(
+      `SELECT merged_into_guid AS mergedIntoGuid
+         FROM noah_es_guid_tombstone
+        WHERE org_id = ? AND noah_guid = ?`,
+      [org.id, aGuid],
+    )) as Array<{ mergedIntoGuid: string }>
+    expect(tombs[0]?.mergedIntoGuid).toBe(cGuid)
+  })
+
+  it('locks the hop target with the other patients before it merges', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa45'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb45'
+    const cGuid = 'cccccccc-cccc-cccc-cccc-cccccccccc45'
+    await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const c = await makePatient(org.id, { guid: cGuid, ehrSystem: NOAH, ehrId: cGuid })
+    await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-ab'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: WHEN,
+    })
+    const hopped = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-ca'),
+      sourceGuid: cGuid,
+      survivorGuid: aGuid,
+      transmissionAt: LATER,
+    })
+    expect(hopped.outcome).toBe('patient_merged')
+    const moved = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: c.id })
+    expect(moved.noahMergedIntoPatientId).toBe(b.id)
+  })
+
+  it('does not rekey when the guid column no longer matches', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const sourceGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa47'
+    const storedGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb47'
+    const survivorGuid = 'cccccccc-cccc-cccc-cccc-cccccccccc47'
+    const source = await makePatient(org.id, {
+      guid: storedGuid,
+      ehrSystem: NOAH,
+      ehrId: sourceGuid,
+    })
+    const result = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-stale-rekey'),
+      sourceGuid,
+      survivorGuid,
+      transmissionAt: WHEN,
+    })
+    expect(result.outcome).toBe('stale_merge')
+    expect(result.changed).toBe(false)
+    const row = await AppDataSource.getRepository(CdrPatient).findOneByOrFail({ id: source.id })
+    expect(row.noahPatientGuid).toBe(storedGuid)
+    expect(row.ehrId).toBe(sourceGuid)
+    expect(row.noahMergedIntoPatientId).toBeNull()
+  })
+
+  it('rewrites an unknown merge tombstone when a later notice arrives', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const sourceGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa48'
+    const survivorGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb48'
+    await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-unknown-first'),
+      sourceGuid,
+      survivorGuid,
+      transmissionAt: null,
+    })
+    const later = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-unknown-later'),
+      sourceGuid,
+      survivorGuid,
+      transmissionAt: WHEN,
+    })
+    expect(later.outcome).toBe('merge_unknown')
+    expect(later.changed).toBe(true)
+  })
+
+  it('hides locators when the survivor row is deleted and has no tombstone', async () => {
+    const org = await makeOrg()
+    const connection = await makeConnection(org.id)
+    const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa49'
+    const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb49'
+    const a = await makePatient(org.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const b = await makePatient(org.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const action = 'cccccccc-cccc-cccc-cccc-cccccccccc49'
+    await makeLocator(org.id, a.id, action)
+    await AppDataSource.query(`UPDATE cdr_patient SET noah_deleted_at = ? WHERE id = ?`, [
+      EARLIER,
+      b.id,
+    ])
+    const merged = await applyPatientMerged(AppDataSource, {
+      ...ids(org.id, connection.id, 'evt-no-tomb'),
+      sourceGuid: aGuid,
+      survivorGuid: bGuid,
+      transmissionAt: LATER,
+    })
+    expect(merged.outcome).toBe('patient_merged')
+    const locator = await AppDataSource.getRepository(NoahEsActionLocator).findOneByOrFail({
+      orgId: org.id,
+      actionId: action,
+    })
+    expect(locator.patientId).toBe(b.id)
+    expect(locator.removedAt).not.toBeNull()
   })
 })
