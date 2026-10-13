@@ -6,7 +6,7 @@ Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and
 
 ## How to read an entry
 
-`classification-map.yaml` has `map_version` (integer `1` on first publication) and `entries`. Each entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`.
+`classification-map.yaml` has `map_version` (integer; first publication was `1`, and the re-inventory after the NOAH schema landed is `2`) and `entries`. Each entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`.
 
 `column` is the TypeORM physical name: the decorator `name` when set, otherwise the TypeScript property name. There is no snake-case naming strategy. `path` is a dot path whose first segment is that physical column. Array elements use `[]`. Notes explain the role. They do not contain SQL, sample names, sample dates of birth, sample record numbers, ciphertext, or secrets.
 
@@ -37,7 +37,9 @@ Parent `action` is only `keep` or `secrets_null`.
 
 A parent `scrub_fake` that still keeps child clinical paths is not a legal shape.
 
-`platform_setting.value_json` is a scalar. It is parent `keep` with no nested paths.
+`platform_setting.value_json` stays parent `keep`. Scalar catalog keys have no nested keys. `bullseye.defaultChart` is a closed object, and its `rings` and `breakpoints` paths are entries. An unknown key under that object aborts in Increment-002.
+
+NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is an open list of vendor key paths and is parent `secrets_null` with no path entries, the same rule as `raw_payload`. The schema on this tree has no tombstone-guid table and no `merge_survivor_guid`, `reference_ids_json`, or `merged_into_guid` column.
 
 ## Coverage fails closed
 

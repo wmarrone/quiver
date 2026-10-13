@@ -1,4 +1,4 @@
-map_version: 1
+map_version: 2
 entries:
   - table: audit_log
     column: acting_as_user_id
@@ -2617,6 +2617,12 @@ entries:
     identifies: patient
     notes: "External EHR id on a person-scoped row. D10."
   - table: cdr_patient_measure
+    column: ehr_session_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: "NOAH session id the measure was fetched under. Re-attaches the patient. D10."
+  - table: cdr_patient_measure
     column: ehr_system
     action: keep
     semantic_role: operational_metadata
@@ -3247,6 +3253,12 @@ entries:
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: cdr_source_capture
+    column: omitted_paths_json
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: "Vendor key-path list from the capture cap. Not a closed vocabulary, and a path can embed an identifier from the raw document. Parent secrets_null. No path entries. D19."
+  - table: cdr_source_capture
     column: org_id
     action: structural_remap
     semantic_role: quiver_surrogate
@@ -3276,6 +3288,12 @@ entries:
     semantic_role: quiver_surrogate
     identifies: none
     notes: "Opaque slug in the Quiver closed set. D1."
+  - table: cdr_source_capture
+    column: superseded_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "When a newer capture replaced this row. Not a visit time. D17."
   - table: cdr_source_capture
     column: updated_at
     action: keep
@@ -4705,7 +4723,25 @@ entries:
     identifies: none
     notes: "Closed list-criteria field. packages/types/src/schemas/marketingSupportLists.ts. D17. Does not store a person."
   - table: marketing_support_list
+    path: criteria_json.all[].domains[]
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed list-criteria field. Domain patterns are filters, not stored patient addresses. D17."
+  - table: marketing_support_list
     path: criteria_json.all[].event
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed list-criteria field. packages/types/src/schemas/marketingSupportLists.ts. D17. Does not store a person."
+  - table: marketing_support_list
+    path: criteria_json.all[].excludeMissingEmail
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed list-criteria flag. Does not store an address. D17."
+  - table: marketing_support_list
+    path: criteria_json.all[].maxDelayDays
     action: keep
     semantic_role: operational_metadata
     identifies: none
@@ -5172,6 +5208,444 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_action_locator
+    column: action_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: "NOAH action id for a patient chart action. D10."
+  - table: noah_es_action_locator
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_action_locator
+    column: data_type
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "HIMSA data type code. Not an identifier. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_action_locator
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Primary key. Quiver surrogate in the closed set. D1."
+  - table: noah_es_action_locator
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Foreign key to org.id. Quiver surrogate in the closed set. D1."
+  - table: noah_es_action_locator
+    column: patient_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: "Foreign key to cdr_patient.id. Constraint FK_noah_es_action_locator_patient. D1."
+  - table: noah_es_action_locator
+    column: session_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: "NOAH session id the action was fetched under. Re-attaches the patient. D10."
+  - table: noah_es_action_locator
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_authorization_request
+    column: app_portal_url
+    action: keep
+    semantic_role: env_bound_config
+    identifies: environment
+    notes: "Allowlisted Noah portal URL. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_authorization_request
+    column: completed_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "When the request finished. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_authorization_request
+    column: connection_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Foreign key to noah_es_connection.id. JoinColumn on NoahEsAuthorizationRequest. Quiver surrogate in the closed set. D1."
+  - table: noah_es_authorization_request
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_authorization_request
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Primary key. Quiver surrogate in the closed set. D1."
+  - table: noah_es_authorization_request
+    column: idempotency_key
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Embeds the connection slug and the HIMSA tenant id. Closed-set remap. D1."
+  - table: noah_es_authorization_request
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Foreign key to org.id. Quiver surrogate in the closed set. D1."
+  - table: noah_es_authorization_request
+    column: pending_himsa_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "When HIMSA accepted the post. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_authorization_request
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Opaque slug. Quiver surrogate in the closed set. D1."
+  - table: noah_es_authorization_request
+    column: source
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed source code. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_authorization_request
+    column: superseded_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "When a later request replaced this row. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_authorization_request
+    column: token_state
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed request state. Not a token secret. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_authorization_request
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_connection
+    column: api_base_url
+    action: keep
+    semantic_role: env_bound_config
+    identifies: environment
+    notes: "NOAH API origin for this connection. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_connection
+    column: app_connection_id
+    action: keep
+    semantic_role: env_bound_config
+    identifies: environment
+    notes: "HIMSA id of the app connection. Not a person. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_connection
+    column: claimed_tenant_id
+    action: keep
+    semantic_role: env_bound_config
+    identifies: organization
+    notes: "In-flight HIMSA tenant claim before acceptance. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_connection
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_connection
+    column: deactivated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Soft-delete stamp. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: event_notification_secret_ciphertext
+    action: secrets_null
+    semantic_role: secret
+    identifies: none
+    notes: "KMS ciphertext of the event notification secret. D13. Prod CMK stays out of sanitize."
+  - table: noah_es_connection
+    column: event_subscription_endpoint_url
+    action: keep
+    semantic_role: env_bound_config
+    identifies: environment
+    notes: "Registered webhook endpoint. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_connection
+    column: event_subscription_events_hash
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Hash of the subscribed event-type list. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: event_subscription_id
+    action: keep
+    semantic_role: env_bound_config
+    identifies: environment
+    notes: "HIMSA id of the event subscription. Not a person. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_connection
+    column: event_subscription_state
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed subscription state. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: grant_snapshot_ciphertext
+    action: secrets_null
+    semantic_role: secret
+    identifies: none
+    notes: "KMS ciphertext of the data-access grant. D13. Prod CMK stays out of sanitize."
+  - table: noah_es_connection
+    column: grant_snapshot_fetched_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "When the grant snapshot was fetched. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Primary key. Quiver surrogate in the closed set. D1."
+  - table: noah_es_connection
+    column: last_event_received_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "When a notice last arrived. Not a visit time. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: last_failure_code
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed failure code. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: operator_status
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed operator status. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Foreign key to org.id on NoahEsConnection. Quiver surrogate in the closed set. D1."
+  - table: noah_es_connection
+    column: read_probe_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed probe document. Paths are checkedAt, list, and detail. No patient id. NoahEsReadProbe in packages/types. D17."
+  - table: noah_es_connection
+    path: read_probe_json.checkedAt
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Probe clock. NoahEsReadProbe. No patient id. D17."
+  - table: noah_es_connection
+    path: read_probe_json.detail
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed chart-check outcome. NoahEsReadProbe. D17."
+  - table: noah_es_connection
+    path: read_probe_json.list
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed list outcome. NoahEsReadProbe. D17."
+  - table: noah_es_connection
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Opaque slug. Quiver surrogate in the closed set. D1."
+  - table: noah_es_connection
+    column: subscription_checked_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "When the subscription was last checked. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: subscription_last_error
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed subscription error code from subscriptionErrorCode. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_connection
+    column: tenant_id
+    action: keep
+    semantic_role: env_bound_config
+    identifies: organization
+    notes: "HIMSA tenant id of the practice. Same class as ehr_practice_id. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_connection
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_event
+    column: attempt
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Retry count. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: available_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Queue available clock. Not a visit time. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: claimed_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Claim clock. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: claimed_by
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Worker lease holder. Not a person. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: connection_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Foreign key to noah_es_connection.id. Quiver surrogate in the closed set. D1."
+  - table: noah_es_event
+    column: correlation_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "HIMSA delivery correlation token used to match a write echo. The patient resource id is a separate column and is scrubbed. D17."
+  - table: noah_es_event
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_event
+    column: event_type
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Notice type code. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: finished_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Finish clock. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: heartbeat_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Lease heartbeat. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: href
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: "Event URL embeds the patient id, the session id, and the action id. Identity unlink wins over the host. D10."
+  - table: noah_es_event
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Primary key. Quiver surrogate in the closed set. D1."
+  - table: noah_es_event
+    column: last_error
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed error code written by the event drain. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: notification_event_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "HIMSA delivery id. Does not name a patient. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: outcome
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed handler outcome code. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: resource_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: "HIMSA resource id. Patient notices store the patient GUID. Action notices store the action id. Both re-attach a person. D10."
+  - table: noah_es_event
+    column: run_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Stores cdr_ingestion_run.id. The drain writes the run primary key. D1."
+  - table: noah_es_event
+    column: status
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed queue status. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_event
+    column: tenant_id
+    action: keep
+    semantic_role: env_bound_config
+    identifies: organization
+    notes: "HIMSA tenant id copied onto the notice. Same class as the connection tenant id. Classified only. Identity unlink does not rewrite it. D23."
+  - table: noah_es_event
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_write_echo
+    column: connection_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Foreign key to noah_es_connection.id. Quiver surrogate in the closed set. D1."
+  - table: noah_es_write_echo
+    column: correlation_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "HIMSA correlation token on the echo row. The patient resource id is scrubbed separately. D17."
+  - table: noah_es_write_echo
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: noah_es_write_echo
+    column: expires_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Echo row expiry. Not clinical chronology. Code, count, flag, or non-identity stamp. D17."
+  - table: noah_es_write_echo
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Primary key. Quiver surrogate in the closed set. D1."
+  - table: noah_es_write_echo
+    column: patient_resource_id
+    action: scrub_fake
+    semantic_role: external_person_key
+    identifies: patient
+    notes: "Patient resource id used to suppress a write echo. D10."
   - table: operating_unit
     column: code
     action: keep
@@ -5879,7 +6353,19 @@ entries:
     action: keep
     semantic_role: env_bound_config
     identifies: environment
-    notes: "Scalar JSON value per platform setting key. No nested object keys. D23. Remap is a later concern."
+    notes: "Platform setting value. Scalar catalog keys have no nested keys. bullseye.defaultChart is a closed object. Paths below are that object. D23. Remap is a later concern."
+  - table: platform_setting
+    path: value_json.breakpoints[]
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed chart breakpoint list on bullseye.defaultChart. bullseyeDefaultChartSchema. D17."
+  - table: platform_setting
+    path: value_json.rings
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Closed chart ring count on bullseye.defaultChart. bullseyeDefaultChartSchema. D17."
   - table: rate_limit_hit
     column: expires_at
     action: keep
@@ -6727,11 +7213,47 @@ entries:
     identifies: none
     notes: "Handler count object. Known keys are path entries. D17."
   - table: scheduled_work_item
+    path: result_counts.ambiguous
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.capture_only
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
     path: result_counts.cohortMonths
     action: keep
     semantic_role: operational_metadata
     identifies: none
     notes: "Handler count key written by scheduledWorkHandlers or precomputeVcpPlanner. D17."
+  - table: scheduled_work_item
+    path: result_counts.created
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.created_without_birth_date
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.failed
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.guid
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
   - table: scheduled_work_item
     path: result_counts.hoursCells
     action: keep
@@ -6739,17 +7261,65 @@ entries:
     identifies: none
     notes: "Handler count key written by scheduledWorkHandlers or precomputeVcpPlanner. D17."
   - table: scheduled_work_item
+    path: result_counts.ignored
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
     path: result_counts.locations
     action: keep
     semantic_role: operational_metadata
     identifies: none
     notes: "Handler count key written by scheduledWorkHandlers or precomputeVcpPlanner. D17."
   - table: scheduled_work_item
+    path: result_counts.measure
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.name
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.patient_no
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.pending
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.project_failed
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
+    path: result_counts.retryable
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
+  - table: scheduled_work_item
     path: result_counts.snapshotCells
     action: keep
     semantic_role: operational_metadata
     identifies: none
     notes: "Handler count key written by scheduledWorkHandlers or precomputeVcpPlanner. D17."
+  - table: scheduled_work_item
+    path: result_counts.succeeded
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Handler count key written by the NOAH event drain. D17."
   - table: scheduled_work_item
     path: result_counts.visitAnchorDatesUpdated
     action: keep

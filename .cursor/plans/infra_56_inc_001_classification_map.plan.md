@@ -16,7 +16,7 @@ isProject: false
 
 # INFRA-56 Increment-001 — classification inventory plan
 
-**Status:** Blackhat cleared this plan on 2026-09-29, including the D18 and D24 overrides, and affirmed Bob B1–B3. Bob craft re-ack is PASS on plan tip `864ea647`. The map and README are written at `infra/ops/sanitize/classification-map.yaml` and `infra/ops/sanitize/README.md`. `map_version` is 1. The inventory was re-run from TypeORM entities and migrations on the commit that adds those files.
+**Status:** Blackhat cleared this plan on 2026-09-29, including the D18 and D24 overrides, and affirmed Bob B1–B3. Bob craft re-ack is PASS on plan tip `864ea647`. Mark approved the map on 2026-10-13. The map and README are at `infra/ops/sanitize/classification-map.yaml` and `infra/ops/sanitize/README.md`. After master was merged, the inventory was re-run against TypeORM. `map_version` is 2.
 
 **Work item:** Sanitized Prod DB for Eng/QA (INFRA-56). Increment-001 only.
 **Anchor commit for discovery:** `master` at `e25443a1` (re-inventory on the commit where the map is written; the map must match that tree).
