@@ -153,6 +153,41 @@ const projectPlan = vi.fn(async (_slug: string, query?: { months?: 12 | 24 | 36 
   projectionFor(query?.months ?? 36),
 )
 
+const getPlannerActuals = vi.fn(async () => ({
+  horizon: 'T12' as const,
+  computedAt: '2026-07-01T00:00:00.000Z',
+  periodStart: '2025-07-01',
+  periodEnd: '2026-06-30',
+  practiceOrgCount: 1,
+  practiceOrgSlugs: ['practice-a'],
+  scope: { kind: 'practice' as const, locationCount: 1, excludesUnattributed: false },
+  revenueMonthlySeries: [
+    {
+      periodStart: '2025-07-01',
+      periodEnd: '2025-07-31',
+      revenueCents: 10_000,
+      revenue: 100,
+    },
+  ],
+  newPatientChannelMonthlySeries: [
+    { periodStart: '2025-07-01', periodEnd: '2025-07-31', privateCount: 2, tpaCount: 1 },
+  ],
+  activeDatabaseMonthlySeries: [{ periodStart: '2025-07-01', periodEnd: '2025-07-31', count: 40 }],
+  activeDatabaseDeclineMonthlySeries: [
+    {
+      periodStart: '2025-07-01',
+      periodEnd: '2025-07-31',
+      fellOutCount: 1,
+      priorActiveCount: 40,
+      declineRatePercent: 2.5,
+    },
+  ],
+  hoursAvailableMonthlySeries: [{ periodStart: '2025-07-01', periodEnd: '2025-07-31', hours: 160 }],
+  usedProviderHoursMonthlySeries: [
+    { periodStart: '2025-07-01', periodEnd: '2025-07-31', hours: 120 },
+  ],
+}))
+
 vi.mock('@/providers/ApiClientProvider', async () => {
   const actual = await vi.importActual<typeof ApiClientProviderModule>(
     '@/providers/ApiClientProvider',
@@ -171,6 +206,7 @@ vi.mock('@/providers/ApiClientProvider', async () => {
         deletePlanGroup: vi.fn(async () => PLAN),
         deletePlanUnit: vi.fn(async () => PLAN),
         projectPlan,
+        getPlannerActuals,
         getPlanRevision: vi.fn(async () => projectionFor(60)),
         startPlanRevision: vi.fn(),
         discardPlanDraftRevision: vi.fn(),
@@ -203,6 +239,7 @@ function renderDetail() {
 
 describe('VcpPlanDetailView horizon', () => {
   beforeEach(() => {
+    getPlannerActuals.mockClear()
     projectPlan.mockReset()
     projectPlan.mockImplementation(async (_slug: string, query?: { months?: 12 | 24 | 36 | 60 }) =>
       projectionFor(query?.months ?? 36),
@@ -212,6 +249,12 @@ describe('VcpPlanDetailView horizon', () => {
     accessMocks.opsSuccess = true
     accessMocks.features = ['vcp.calculator', 'vcp.planner']
     accessMocks.nonclinicalScopeKind = 'unrestricted'
+  })
+
+  it('links a site to the plan unit calculator', async () => {
+    renderDetail()
+    const edit = await screen.findByRole('link', { name: 'Edit Main in Calculator' })
+    expect(edit).toHaveAttribute('href', '/vcp/plans/plan_demo/units/main')
   })
 
   it('seeds horizon from plan.projectionMonths and reprojects when horizon changes', async () => {
@@ -248,6 +291,34 @@ describe('VcpPlanDetailView horizon', () => {
       expect(screen.getByText('Projection')).toBeInTheDocument()
     })
     expect(screen.queryByRole('button', { name: /Refresh from actuals/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'View revenue trend' })).not.toBeInTheDocument()
+    expect(getPlannerActuals).not.toHaveBeenCalled()
+  })
+
+  it('shows trailing actuals charts on a from-actuals plan', async () => {
+    accessMocks.opsCount = 1
+    currentPlan = { ...PLAN, kind: 'planner' }
+    renderDetail()
+    expect(await screen.findByRole('button', { name: 'View revenue trend' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View active database trend' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View available hours trend' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View new patient trend' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View decline rate trend' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'View repurchase opportunity trend' }),
+    ).not.toBeInTheDocument()
+    expect(getPlannerActuals).toHaveBeenCalledWith({ horizon: 'T12' }, undefined)
+  })
+
+  it('does not show trailing actuals charts on a virtual plan', async () => {
+    accessMocks.opsCount = 1
+    currentPlan = PLAN
+    renderDetail()
+    await waitFor(() => {
+      expect(screen.getByText('Suggested actions')).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: 'View revenue trend' })).not.toBeInTheDocument()
+    expect(getPlannerActuals).not.toHaveBeenCalled()
   })
 
   it('shows Amend and freeze copy on an active plan, and hides refresh', async () => {
@@ -264,6 +335,8 @@ describe('VcpPlanDetailView horizon', () => {
       expect(screen.getByRole('button', { name: 'Amend' })).toBeInTheDocument()
     })
     expect(screen.getByText(/Frozen as revision 1/i)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'View revenue trend' })).toBeInTheDocument()
+    expect(getPlannerActuals).toHaveBeenCalledWith({ horizon: 'T12' }, undefined)
     expect(screen.queryByRole('button', { name: /Refresh from actuals/i })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Start month')).toBeDisabled()
     expect(projectPlan).not.toHaveBeenCalled()

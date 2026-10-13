@@ -4,6 +4,8 @@ export type FieldPurpose =
   | 'external_credential.password'
   | 'org_ehr_connection.bearer_token'
   | 'auth_domain.oidc_client_secret'
+  | 'noah_es_connection.grant_snapshot'
+  | 'noah_es_connection.event_notification_secret'
   | 'marketing_support_list.webhook_header'
 
 export type FieldRef = { purpose: FieldPurpose; subject: string }

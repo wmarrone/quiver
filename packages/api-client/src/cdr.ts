@@ -6,6 +6,7 @@ import {
   cdrPatientDeviceListResponseSchema,
   cdrPatientListResponseSchema,
   cdrPatientVisitListResponseSchema,
+  noahClinicalReviewDetailResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
   cdrVisitListResponseSchema,
@@ -35,6 +36,8 @@ import {
   type CdrPaymentListSortKey,
   type CdrPatientDetailResponse,
   type CdrPatientListResponse,
+  type NoahClinicalReviewDetailResponse,
+  type NoahClinicalReviewListResponse,
   type CdrVisitListResponse,
   type CdrVisitListSortKey,
   type ListSortOrder,
@@ -150,7 +153,18 @@ function listQueryParams(
   }
 }
 
+export type NoahPatientsListQuery = OffsetListQuery & {
+  q?: string
+  sort?: CdrPatientListSortKey
+  includeDeactivated?: boolean
+}
+
 export type CdrApi = {
+  listNoahPatients(
+    query?: NoahPatientsListQuery,
+    xOrgContext?: string,
+  ): Promise<NoahClinicalReviewListResponse>
+  getNoahPatient(slug: string, xOrgContext?: string): Promise<NoahClinicalReviewDetailResponse>
   listPatients(query?: CdrPatientsListQuery, xOrgContext?: string): Promise<CdrPatientListResponse>
   getPatient(slug: string, xOrgContext?: string): Promise<CdrPatientDetailResponse>
   listVisits(query?: CdrVisitsListQuery, xOrgContext?: string): Promise<CdrVisitListResponse>
@@ -204,6 +218,38 @@ export type CdrApi = {
 
 export function createCdrApi(client: ApiRequester): CdrApi {
   return {
+    async listNoahPatients(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/noah/patients', {
+        ...ctx(xOrgContext),
+        query: {
+          ...(query?.q != null ? { q: query.q } : {}),
+          ...(query?.page != null ? { page: query.page } : {}),
+          ...(query?.limit != null ? { limit: query.limit } : {}),
+          ...(query?.sort != null ? { sort: query.sort } : {}),
+          ...(query?.order != null ? { order: query.order } : {}),
+          ...(query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : {}),
+        },
+      })
+      return parseWithSchema(
+        cdrPatientListResponseSchema,
+        raw,
+        'NoahClinicalReviewListResponse',
+      ) as NoahClinicalReviewListResponse
+    },
+    async getNoahPatient(slug, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/noah/patients/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(
+        noahClinicalReviewDetailResponseSchema,
+        raw,
+        'NoahClinicalReviewDetailResponse',
+      ) as NoahClinicalReviewDetailResponse
+    },
     async listPatients(query, xOrgContext) {
       const raw = await client.request<unknown>('GET', '/api/cdr/patients', {
         ...ctx(xOrgContext),

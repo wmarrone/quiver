@@ -32,10 +32,13 @@ module "work_queue" {
   log_group_name = module.observability.work_queue_log_group_name
 
   environment = {
-    NODE_ENV       = "production"
-    QUIVER_ENV     = local.env
-    AWS_REGION     = local.aws_region
-    DB_SSL_CA_PATH = "/opt/aws-rds/global-bundle.pem"
+    NODE_ENV               = "production"
+    QUIVER_ENV             = local.env
+    AWS_REGION             = local.aws_region
+    DB_SSL_CA_PATH         = "/opt/aws-rds/global-bundle.pem"
+    APP_FIELDS_KMS_KEY_ARN = local.app_fields_kms_key_arn
+    API_PUBLIC_BASE_URL    = "https://${local.api_domain}"
+    HIMSA_NOAH_ES_TARGET   = local.himsa_noah_es_target
   }
 
   secret_env_mappings = {

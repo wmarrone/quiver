@@ -90,7 +90,7 @@ Items 2–5 below are **implemented**. Server-side response cache (#1) remains o
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Service          | [`precomputeVcpPlanner.ts`](../apps/api/src/services/vcp/precomputeVcpPlanner.ts)                                                                                  |
 | CLI              | [`apps/api/src/jobs/precompute/run.ts`](../apps/api/src/jobs/precompute/run.ts)                                                                                    |
-| Local            | `pnpm --filter @quiver/api precompute:run [-- --org <slug\|id> --trailing-months 13 --dry-run --recompute-visit-dates]`                                              |
+| Local            | `pnpm --filter @quiver/api precompute:run [-- --org <slug\|id> --trailing-months 13 --dry-run --recompute-visit-dates]`                                            |
 | ECS one-off      | [`scripts/cd/run-precompute-task.sh`](../scripts/cd/run-precompute-task.sh) + [`precompute-taskdef.template.json`](../scripts/cd/precompute-taskdef.template.json) |
 | Nightly schedule | EventBridge Scheduler → ECS Fargate (`infra/modules/ecs_scheduled_precompute`, wired in `infra/envs/{test,prod}/vcp_precompute.tf`)                                |
 
@@ -158,7 +158,7 @@ Paths (intentionally dual):
 | `stale`             | Row older than 36h relative to read time                                                                                                                                                                                                                         |
 | `monthKeysMismatch` | Stored month keys no longer match the trailing window                                                                                                                                                                                                            |
 | `schemaMismatch`    | Row exists but lacks required additive counters added after the first snapshot schema (test-appointment outcomes and opportunistic-testing counts). Coalescing to zero would silently under-report for up to 36h — treat as a miss and re-run precompute instead |
-| `versionMismatch`   | `computation_version` is not the current metric-definition version. The civil-date axis bumped this so a pre-fix slice is not served inside the 36h window. Re-run precompute. |
+| `versionMismatch`   | `computation_version` is not the current metric-definition version. The civil-date axis bumped this so a pre-fix slice is not served inside the 36h window. Re-run precompute.                                                                                   |
 
 The required counter keys are listed in [`REQUIRED_PRIMITIVE_COUNTER_KEYS`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts).
 
@@ -192,13 +192,13 @@ ArchimedesCalculatorView
        → simulate only — must stay free of getActuals / CDR reads
 ```
 
-| Request | Purpose | Who calls it |
-| ------- | ------- | ------------ |
-| **Calculator simulate POST** | Archimedes projection for `base` + scenario lever deltas. Payload omits scenario `name` / `color`. | Calculator. React Query `staleTime: Infinity`, debounced 300ms ([`useArchimedesSimulate`](../apps/web/src/hooks/useArchimedesSimulate.ts)). |
-| **Hydrate GET** | Build Archimedes inputs from planner actuals (including residual `existingSeenRate`). | Not called by current screens. The route remains. |
-| **Planner simulate POST** | Planner-only multi-entry simulate (`entries`, optional max utilization). Does not widen the calculator request. | Not called by current screens. The route remains. |
-| **Actuals GET** | Informational planning metrics (show rate, appointment outcomes, opportunistic testing). | Not called by current screens. The route remains. |
-| **Breakout GET** | The same tree from-breakout and refresh build in-process. | Not called by current screens. The route remains. |
+| Request                      | Purpose                                                                                                         | Who calls it                                                                                                                                |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Calculator simulate POST** | Archimedes projection for `base` + scenario lever deltas. Payload omits scenario `name` / `color`.              | Calculator. React Query `staleTime: Infinity`, debounced 300ms ([`useArchimedesSimulate`](../apps/web/src/hooks/useArchimedesSimulate.ts)). |
+| **Hydrate GET**              | Build Archimedes inputs from planner actuals (including residual `existingSeenRate`).                           | Not called by current screens. The route remains.                                                                                           |
+| **Planner simulate POST**    | Planner-only multi-entry simulate (`entries`, optional max utilization). Does not widen the calculator request. | Not called by current screens. The route remains.                                                                                           |
+| **Actuals GET**              | Informational planning metrics (show rate, appointment outcomes, opportunistic testing).                        | Not called by current screens. The route remains.                                                                                           |
+| **Breakout GET**             | The same tree from-breakout and refresh build in-process.                                                       | Not called by current screens. The route remains.                                                                                           |
 
 Simulate must remain a pure function of the posted inputs. Renaming or recoloring a scenario must not refetch simulate.
 

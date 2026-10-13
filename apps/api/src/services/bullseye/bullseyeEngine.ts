@@ -2,6 +2,7 @@ import type {
   BullseyeBandId,
   BullseyeBandSummary,
   BullseyeComputeResponse,
+  BullseyeDefaultChart,
   BullseyeEarCalc,
   BullseyeSign,
 } from '@quiver/types'
@@ -28,6 +29,8 @@ export type BullseyeEngineInput = {
     breakpoints?: number[]
     weights?: Record<string, number>
   }
+  /** Platform chart used when the request omits rings or breakpoints. */
+  baseChart?: BullseyeDefaultChart
 }
 
 function calcEar(
@@ -57,7 +60,10 @@ function ringForError(totalError: number, breakpoints: number[]): number {
 }
 
 export function computeBullseye(input: BullseyeEngineInput): BullseyeComputeResponse {
-  const config: ResolvedBullseyeConfig = resolveBullseyeConfig(input.configOverrides)
+  const config: ResolvedBullseyeConfig = resolveBullseyeConfig(
+    input.configOverrides,
+    input.baseChart,
+  )
   const { measurements } = input
 
   let totalWeight = 0

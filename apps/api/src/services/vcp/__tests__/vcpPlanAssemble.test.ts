@@ -196,7 +196,10 @@ describe('vcpPlanAssemble', () => {
           groupSlug: 'g',
           sim: {
             ...label(simulateArchimedes(DEFAULT_INPUTS, 1)),
-            series: [point(100, now.year, now.month), point(40, now.year, now.month === 12 ? 1 : now.month + 1)],
+            series: [
+              point(100, now.year, now.month),
+              point(40, now.year, now.month === 12 ? 1 : now.month + 1),
+            ],
           },
           baselineSim: label(simulateArchimedes(DEFAULT_INPUTS, 1)),
           topLevers: [],
@@ -207,7 +210,10 @@ describe('vcpPlanAssemble', () => {
           groupSlug: 'g',
           sim: {
             ...label(simulateArchimedes(DEFAULT_INPUTS, 1)),
-            series: [point(80, now.year, now.month), point(25, now.year, now.month === 12 ? 1 : now.month + 1)],
+            series: [
+              point(80, now.year, now.month),
+              point(25, now.year, now.month === 12 ? 1 : now.month + 1),
+            ],
           },
           baselineSim: label(simulateArchimedes(DEFAULT_INPUTS, 1)),
           topLevers: [],

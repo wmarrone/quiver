@@ -29,7 +29,10 @@ import type * as ResolveEffectiveFeaturesModule from '../../../services/featureA
 import { createMarketingHandoff } from '../marketingHandoff.js'
 import { startMarketingEmailOtp, verifyMarketingEmailOtp } from '../marketingGuestOtp.js'
 import { createMarketingSupportListService } from '../marketingSupportListService.js'
-import { MARKETING_CANDIDATE_SCAN_CEILING, MarketingScanCeilingError } from '../loadCandidateGraphs.js'
+import {
+  MARKETING_CANDIDATE_SCAN_CEILING,
+  MarketingScanCeilingError,
+} from '../loadCandidateGraphs.js'
 
 const guestAudits = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 const mockResolve = vi.hoisted(() => vi.fn())
@@ -64,7 +67,8 @@ function matchesClause(expected: unknown, actual: unknown): boolean {
     if (operatorType(expected) === 'isNull') return actual == null
     if (operatorType(expected) === 'moreThan') {
       const left = actual instanceof Date ? actual.getTime() : Number(actual)
-      const right = expected.value instanceof Date ? expected.value.getTime() : Number(expected.value)
+      const right =
+        expected.value instanceof Date ? expected.value.getTime() : Number(expected.value)
       return left > right
     }
     if (operatorType(expected) === 'in') {
@@ -114,7 +118,8 @@ function fakeDb(seed: {
     if (rows == null) throw new Error(`Unexpected repository: ${String(entity)}`)
     return {
       find: async (options?: FindManyOptions<ObjectLiteral>) => applyFind(rows, options),
-      findOne: async (options?: FindManyOptions<ObjectLiteral>) => applyFind(rows, options)[0] ?? null,
+      findOne: async (options?: FindManyOptions<ObjectLiteral>) =>
+        applyFind(rows, options)[0] ?? null,
       count: async (options?: FindManyOptions<ObjectLiteral>) => applyFind(rows, options).length,
       create: (row: Row) => ({ ...row }),
       delete: async (where: ObjectLiteral) => {
@@ -304,14 +309,16 @@ describe('webhook send', () => {
       memberships: [timedOut],
       patients: [patientRow()],
     })
-    const timeoutResult = await createMarketingHandoff(timeoutDb.dataSource, encrypted).sendWebhook({
-      orgId: 7,
-      slug: LIST_SLUG,
-      partnerFetch: async () => {
-        timeouts += 1
-        throw new Error('webhook_timeout')
+    const timeoutResult = await createMarketingHandoff(timeoutDb.dataSource, encrypted).sendWebhook(
+      {
+        orgId: 7,
+        slug: LIST_SLUG,
+        partnerFetch: async () => {
+          timeouts += 1
+          throw new Error('webhook_timeout')
+        },
       },
-    })
+    )
     expect(timeouts).toBe(1)
     expect(timeoutResult.failed).toBe(1)
     expect(timedOut.activatedAt).toBeNull()
@@ -399,14 +406,16 @@ describe('marketing guest csv invite', () => {
     }
   }
 
-  function harness(overrides: {
-    grant?: Row
-    grants?: Row[]
-    feature?: boolean
-    list?: Row
-    memberships?: Row[]
-    patients?: Row[]
-  } = {}) {
+  function harness(
+    overrides: {
+      grant?: Row
+      grants?: Row[]
+      feature?: boolean
+      list?: Row
+      memberships?: Row[]
+      patients?: Row[]
+    } = {},
+  ) {
     return fakeDb({
       lists: [overrides.list ?? listRow()],
       memberships: overrides.memberships ?? [memberRow()],
@@ -437,10 +446,12 @@ describe('marketing guest csv invite', () => {
     expect(issued.items).toHaveLength(1)
     expect(issued.items[0]?.maskedEmail).toBe('a***@example.com')
     expect(mailer.sent).toHaveLength(1)
-    expect(mailer.sent[0]?.linkUrl).toMatch(/\/m#[a-z0-9]+$/)
-    expect(mailer.sent[0]?.linkUrl).not.toContain('?')
-    expect(mailer.sent[0]?.linkUrl).not.toMatch(/[0-9]{6}/)
-    expect(tables.get(MarketingSupportListDownloadGrant)).toHaveLength(1)
+    const [grant] = tables.get(MarketingSupportListDownloadGrant) ?? []
+    expect(grant?.slug).toMatch(/^[a-z0-9]{24}$/)
+    const link = new URL(mailer.sent[0]?.linkUrl ?? '')
+    expect(link.origin + link.pathname).toBe('http://localhost:3003/m')
+    expect(link.search).toBe('')
+    expect(link.hash).toBe(`#${grant?.slug}`)
     await expect(
       handoff.issueDownload({
         orgId: 7,
@@ -639,8 +650,14 @@ describe('marketing guest csv invite', () => {
     })
     vi.spyOn(workflowEmailService, 'sendMarketingCsvInvite').mockResolvedValue()
 
-    await browserA.post('/guest/marketing/start').send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' }).expect(200)
-    await browserB.post('/guest/marketing/start').send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' }).expect(200)
+    await browserA
+      .post('/guest/marketing/start')
+      .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+      .expect(200)
+    await browserB
+      .post('/guest/marketing/start')
+      .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+      .expect(200)
     const otp = await browserB.post('/guest/marketing/verify/email/start').expect(200)
     expect(otp.body.devCode).toBeUndefined()
     expect(sent).toHaveLength(1)
@@ -680,7 +697,10 @@ describe('marketing guest csv invite', () => {
     try {
       const { dataSource } = harness()
       const browser = request.agent(guestApp(dataSource))
-      await browser.post('/guest/marketing/start').send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' }).expect(200)
+      await browser
+        .post('/guest/marketing/start')
+        .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+        .expect(200)
       const otp = await browser.post('/guest/marketing/verify/email/start')
       expect(otp.status).toBe(503)
       expect(otp.body.devCode).toBeUndefined()
@@ -790,8 +810,9 @@ describe('staff marketing invite guards', () => {
 
 describe('scan ceiling', () => {
   it('writes no run and no hits when the org is over the ceiling', async () => {
-    const patients = Array.from({ length: MARKETING_CANDIDATE_SCAN_CEILING + 1 }, (_, i) =>
-      patientRow() && { ...patientRow(), id: i + 1 },
+    const patients = Array.from(
+      { length: MARKETING_CANDIDATE_SCAN_CEILING + 1 },
+      (_, i) => patientRow() && { ...patientRow(), id: i + 1 },
     )
     const runsSaved: Row[] = []
     const { dataSource, tables } = fakeDb({

@@ -2,17 +2,20 @@ import { ARCHIMEDES_SCENARIO_COLORS } from '@/components/vcp/archimedesScenarioC
 import { ArchimedesWorkspace, type LeverEditKey } from '@/components/vcp/ArchimedesWorkspace'
 import type { ArchimedesChartMode } from '@/components/vcp/ArchimedesProjectionChart'
 import type { ArchimedesDifficulty } from '@/components/vcp/ArchimedesLeverRow'
-import {
-  improvedLeverScenarioName,
-  improvedLeverValue,
-} from '@/lib/archimedes/improvedLeverValue'
+import { improvedLeverScenarioName, improvedLeverValue } from '@/lib/archimedes/improvedLeverValue'
 import { toScenarioSimInputs } from '@/lib/archimedes/toScenarioSimInputs'
 import { useArchimedesMetaQuery } from '@/hooks/useArchimedesMeta'
+import {
+  useArchimedesPlannerActuals,
+  type ArchimedesPlannerActualsScope,
+} from '@/hooks/useArchimedesPlannerActuals'
 import { useArchimedesSimulate } from '@/hooks/useArchimedesSimulate'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVcpPlanDetailQuery, useVcpPlanMutations } from '@/hooks/useVcpPlans'
-import { canPersistVcpPlans } from '@/lib/vcpPlanAccess'
+import { canCreateVcpPlanFromActuals, canPersistVcpPlans } from '@/lib/vcpPlanAccess'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -45,24 +48,101 @@ import {
   type ArchimedesThroughputSource,
   type VcpMonthlyDriverKey,
   type VcpPlanUnitModel,
+  type VcpPlanUnitResponse,
 } from '@quiver/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { VcpMonthlyDriverModal } from '@/components/vcp/VcpMonthlyDriverModal'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+
+function trailingActualsScopeForUnit(
+  unit: Pick<VcpPlanUnitResponse, 'unattributed' | 'locationId' | 'operatingUnitSlug'>,
+): ArchimedesPlannerActualsScope | null {
+  if (unit.unattributed) return { locationId: 0 }
+  if (unit.locationId != null) return { locationId: unit.locationId }
+  if (unit.operatingUnitSlug != null && unit.operatingUnitSlug.length > 0) {
+    return { operatingUnitSlug: unit.operatingUnitSlug }
+  }
+  return null
+}
+
+function UnitRouteAlert({
+  title,
+  detail,
+  backHref,
+  backLabel,
+}: {
+  title: string
+  detail: string
+  backHref: string
+  backLabel: string
+}) {
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <span>{detail}</span>
+        <Link to={backHref}>{backLabel}</Link>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function trailingActualsScopeLabel(
+  unit: Pick<
+    VcpPlanUnitResponse,
+    | 'unattributed'
+    | 'locationId'
+    | 'locationName'
+    | 'operatingUnitSlug'
+    | 'operatingUnitName'
+    | 'label'
+  >,
+): string | undefined {
+  if (unit.locationId != null && !unit.unattributed) {
+    const name = unit.locationName?.trim()
+    return name != null && name.length > 0 ? name : unit.label
+  }
+  if (unit.operatingUnitSlug != null && unit.operatingUnitSlug.length > 0) {
+    const name = unit.operatingUnitName?.trim()
+    return name != null && name.length > 0 ? name : unit.label
+  }
+  return undefined
+}
 
 export function ArchimedesCalculatorView() {
   const metaQuery = useArchimedesMetaQuery()
   const meta = metaQuery.data
   const [searchParams] = useSearchParams()
+  const params = useParams<{ slug?: string; planSlug?: string; unitSlug?: string }>()
+  const { pathname } = useLocation()
   const navigate = useNavigate()
-
-  const planSlugParam = searchParams.get('planSlug') ?? undefined
-  const unitSlugParam = searchParams.get('unitSlug') ?? undefined
+  const routeUnitSlug = params.unitSlug
+  const onUnitRoute = routeUnitSlug != null && routeUnitSlug.length > 0
+  const planSlugParam = onUnitRoute
+    ? (params.planSlug ?? params.slug)
+    : (searchParams.get('planSlug') ?? undefined)
+  const unitSlugParam = onUnitRoute ? routeUnitSlug : (searchParams.get('unitSlug') ?? undefined)
   const planDetailQuery = useVcpPlanDetailQuery(planSlugParam)
   const planMutations = useVcpPlanMutations(planSlugParam)
   const createMutations = useVcpPlanMutations()
   const featureAccess = useFeatureAccessQuery()
   const session = useSessionQuery()
+  const opsScope = useOpsScopePracticesQuery(planSlugParam != null)
+  const editingUnitForActuals = planDetailQuery.data?.units.find((u) => u.slug === unitSlugParam)
+  const trailingActualsScope =
+    editingUnitForActuals != null ? trailingActualsScopeForUnit(editingUnitForActuals) : null
+  const canReadTrailingActuals = canCreateVcpPlanFromActuals({
+    features: featureAccess.data,
+    nonclinicalScopeKind: session.data?.principal.nonclinicalScopeKind,
+    operationalScopeOrgCount: opsScope.data?.operationalScopeOrgCount,
+    opsScopeReady: opsScope.isSuccess,
+  })
+  const trailingActualsQuery = useArchimedesPlannerActuals(
+    planDetailQuery.data?.kind === 'planner' &&
+      trailingActualsScope != null &&
+      canReadTrailingActuals,
+    trailingActualsScope ?? undefined,
+  )
   const canPersistPlans = canPersistVcpPlans(
     featureAccess.data,
     session.data?.principal.nonclinicalScopeKind,
@@ -93,11 +173,12 @@ export function ArchimedesCalculatorView() {
   const hydratedUnitKey = useRef<string | null>(null)
 
   useEffect(() => {
+    if (onUnitRoute) return
     if (meta == null || base != null) return
     // Calculator-specific starting values (Planner hydrates these from actuals).
     setBase({ ...meta.defaults, timeNewHelped: 120, tpaTimeHelped: 90, atp: 3650 })
     setDifficulty({ ...meta.defaultDifficulty })
-  }, [meta, base])
+  }, [onUnitRoute, meta, base])
 
   // Load unit model from plan when deep-linked.
   useEffect(() => {
@@ -111,9 +192,7 @@ export function ArchimedesCalculatorView() {
     setBase({ ...model.base })
     setScenarios(model.scenarios ?? [])
     setActiveId(normalizeVcpPlanActiveScenarioId(model.activeScenarioId) ?? 'base')
-    if (model.difficulty != null) {
-      setDifficulty({ ...meta.defaultDifficulty, ...model.difficulty })
-    }
+    setDifficulty({ ...meta.defaultDifficulty, ...model.difficulty })
     if (model.tornadoPct != null) setTornadoPct(model.tornadoPct)
     if (model.throughputSource != null) setThroughputSource(model.throughputSource)
     setSaveUnitLabel(unit.label)
@@ -368,7 +447,7 @@ export function ArchimedesCalculatorView() {
         },
       })
       setSaveMessage(`Saved plan “${detail.name}”.`)
-      void navigate(`/vcp/plans/${detail.slug}`)
+      void navigate(vcpPlansPaths(pathname).detailPath(detail.slug))
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save plan')
     }
@@ -403,7 +482,59 @@ export function ArchimedesCalculatorView() {
     }
   }
 
-  if (metaQuery.isLoading || (meta != null && base == null)) {
+  const unitMissing =
+    onUnitRoute &&
+    planDetailQuery.isSuccess &&
+    !planDetailQuery.data.units.some((u) => u.slug === unitSlugParam)
+  const planBack =
+    planSlugParam != null
+      ? {
+          href: vcpPlansPaths(pathname).detailPath(planSlugParam),
+          label: 'Back to plan',
+        }
+      : { href: vcpPlansPaths(pathname).listPath, label: 'Back to plans' }
+  if (onUnitRoute && !planDetailQuery.isLoading && planSlugParam == null) {
+    return (
+      <UnitRouteAlert
+        title="Could not open this plan"
+        detail="This address does not include a plan."
+        backHref={planBack.href}
+        backLabel={planBack.label}
+      />
+    )
+  }
+  if (onUnitRoute && planDetailQuery.isError) {
+    return (
+      <UnitRouteAlert
+        title="Could not open this plan"
+        detail={
+          planDetailQuery.error instanceof Error
+            ? planDetailQuery.error.message
+            : 'This plan could not be loaded.'
+        }
+        backHref={planBack.href}
+        backLabel={planBack.label}
+      />
+    )
+  }
+  if (unitMissing) {
+    return (
+      <UnitRouteAlert
+        title="Site not on this plan"
+        detail="This plan does not include that site."
+        backHref={planBack.href}
+        backLabel={planBack.label}
+      />
+    )
+  }
+
+  const unitRouteKey =
+    onUnitRoute && planSlugParam != null && unitSlugParam != null
+      ? `${planSlugParam}:${unitSlugParam}`
+      : null
+  const awaitingUnitHydration = unitRouteKey != null && hydratedUnitKey.current !== unitRouteKey
+
+  if (metaQuery.isLoading || awaitingUnitHydration || (meta != null && base == null)) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 py-16">
         <Spinner className="size-5" />
@@ -533,16 +664,12 @@ export function ArchimedesCalculatorView() {
               <Input
                 id="scenario-end-month"
                 type="month"
-                value={
-                  activeScenario.endMonth != null ? monthKey(activeScenario.endMonth) : ''
-                }
+                value={activeScenario.endMonth != null ? monthKey(activeScenario.endMonth) : ''}
                 onChange={(e) => {
                   const parsed = parseMonthKey(e.target.value)
                   setScenarios((prev) =>
                     prev.map((s) =>
-                      s.id === activeScenario.id
-                        ? { ...s, endMonth: parsed ?? undefined }
-                        : s,
+                      s.id === activeScenario.id ? { ...s, endMonth: parsed ?? undefined } : s,
                     ),
                   )
                 }}
@@ -597,7 +724,14 @@ export function ArchimedesCalculatorView() {
           editingExisting ? (
             <>
               Editing unit on plan{' '}
-              <Link to={`/vcp/plans/${planSlugParam}`} className="text-primary hover:underline">
+              <Link
+                to={
+                  planSlugParam != null
+                    ? vcpPlansPaths(pathname).detailPath(planSlugParam)
+                    : '/vcp/plans'
+                }
+                className="text-primary hover:underline"
+              >
                 {planDetailQuery.data?.name?.trim() || '—'}
               </Link>
               {isVirtualPlan ? (
@@ -692,6 +826,12 @@ export function ArchimedesCalculatorView() {
         simLoading={simQuery.isLoading}
         simFetching={simQuery.isFetching}
         simError={simQuery.error instanceof Error ? simQuery.error : null}
+        actuals={trailingActualsQuery.isSuccess ? trailingActualsQuery.data : null}
+        trendScopeLabel={
+          editingUnitForActuals != null
+            ? trailingActualsScopeLabel(editingUnitForActuals)
+            : undefined
+        }
         mode="calculator"
         throughputSource={throughputSource}
       />

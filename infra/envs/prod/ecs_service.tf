@@ -91,8 +91,9 @@ module "ecs_service" {
     COGNITO_APP_CLIENT_ID  = module.cognito.app_client_id
     COGNITO_OAUTH_BASE_URL = module.cognito.oauth_base_url
 
-    API_PUBLIC_BASE_URL = "https://${local.api_domain}"
-    SPA_BASE_URL        = "https://${local.app_domain}"
+    API_PUBLIC_BASE_URL  = "https://${local.api_domain}"
+    HIMSA_NOAH_ES_TARGET = local.himsa_noah_es_target
+    SPA_BASE_URL         = "https://${local.app_domain}"
 
     SESSION_COOKIE_SECURE        = "true"
     TRUST_PROXY                  = "1"

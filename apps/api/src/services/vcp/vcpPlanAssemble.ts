@@ -80,8 +80,7 @@ function rebuildSim(
   const first = rebuilt[0]
   const last = rebuilt[rebuilt.length - 1]
   const now = currentPlanMonth(asOf)
-  const currentPt =
-    rebuilt.find((p) => p.year === now.year && p.monthOfYear === now.month) ?? first
+  const currentPt = rebuilt.find((p) => p.year === now.year && p.monthOfYear === now.month) ?? first
   return {
     series: rebuilt,
     cumRev: last?.cumRev ?? 0,
@@ -193,8 +192,7 @@ export function stitchUnitSeries(args: {
       let committed: VcpCommittedOutputs
       if (completed && args.actuals != null) {
         committed =
-          args.actuals.outputs.get(completedMonthKey(args.unitSlug, cal)) ??
-          emptyOutputs()
+          args.actuals.outputs.get(completedMonthKey(args.unitSlug, cal)) ?? emptyOutputs()
         if (args.hoursFallback === null) committed = { ...committed, hoursAvailable: null }
       } else {
         committed = outputsFromEnginePoint(pt, args.hoursFallback)

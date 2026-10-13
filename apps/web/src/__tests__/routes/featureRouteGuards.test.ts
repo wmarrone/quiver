@@ -105,6 +105,8 @@ function guardsForPath(src: string, path: string): string[][] {
 
 const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
   { path: '/clinical-review', features: ['cdr.clinical-review.read'] },
+  { path: 'noah', features: ['cdr.clinical-review.read'] },
+  { path: 'noah/:patientSlug', features: ['cdr.clinical-review.read'] },
   { path: '/bullseye', features: ['bullseye.viewer'] },
   { path: '/bullseye/simulator', features: ['bullseye.simulator'] },
   { path: '/locations', features: ['org-admin.locations.manage'] },
@@ -132,6 +134,17 @@ const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
   },
   { path: 'reporting-hours', features: ['org-admin.locations.manage'] },
   { path: 'bullseye', features: ['bullseye.viewer'] },
+  { path: '/vcp', features: ['vcp.calculator'] },
+  { path: '/vcp/plans', features: ['vcp.calculator', 'vcp.planner'] },
+  { path: '/vcp/plans/:slug', features: ['vcp.calculator', 'vcp.planner'] },
+  {
+    path: '/vcp/plans/:slug/units/:unitSlug',
+    features: ['vcp.calculator', 'vcp.planner'],
+  },
+  {
+    path: 'vcp/plans/:planSlug/units/:unitSlug',
+    features: ['vcp.calculator', 'vcp.planner'],
+  },
   { path: '/marketing/lists', features: ['marketing.support_lists'] },
   { path: '/marketing/lists/:slug', features: ['marketing.support_lists'] },
 ]

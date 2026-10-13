@@ -270,6 +270,233 @@ describe('evaluateMatch List B (completed appointment review)', () => {
   })
 })
 
+function endedDaysBefore(days: number): Date {
+  const start = Date.UTC(T.getUTCFullYear(), T.getUTCMonth(), T.getUTCDate())
+  return new Date(start - days * 24 * 60 * 60 * 1000)
+}
+
+function fittingEndedDaysBefore(
+  days: number,
+  overrides: Partial<CandidateVisit> = {},
+): CandidateVisit {
+  const at = endedDaysBefore(days)
+  return visit({
+    scheduledAt: at,
+    endedAt: at,
+    visitAnchorAt: at,
+    ...overrides,
+  })
+}
+
+describe('evaluateMatch event delay ceiling', () => {
+  const windowed: MarketingSupportListCriteria = {
+    version: 1,
+    all: [{ type: 'event_delay', event: 'fitting_completed', delayDays: 45, maxDelayDays: 120 }],
+  }
+
+  it('matches a fitting inside 45 to 120 days', () => {
+    const result = evaluateMatch(graph({ visits: [fittingEndedDaysBefore(45)] }), windowed, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(true)
+    expect(result.trigger?.triggerKey).toBe('visit:10')
+  })
+
+  it('does not match a fitting about 200 days ago when the ceiling is 120', () => {
+    const result = evaluateMatch(graph({ visits: [fittingEndedDaysBefore(200)] }), windowed, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(false)
+  })
+
+  it('includes the 120th day and excludes the 121st', () => {
+    expect(
+      evaluateMatch(graph({ visits: [fittingEndedDaysBefore(120)] }), windowed, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(true)
+    expect(
+      evaluateMatch(graph({ visits: [fittingEndedDaysBefore(121)] }), windowed, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(false)
+  })
+
+  it('does not match a fitting newer than the minimum', () => {
+    const result = evaluateMatch(graph({ visits: [fittingEndedDaysBefore(10)] }), windowed, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(false)
+  })
+
+  it('still matches an old fitting when the ceiling is omitted', () => {
+    const open: MarketingSupportListCriteria = {
+      version: 1,
+      all: [{ type: 'event_delay', event: 'fitting_completed', delayDays: 45 }],
+    }
+    const result = evaluateMatch(graph({ visits: [fittingEndedDaysBefore(200)] }), open, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(true)
+  })
+
+  it('keeps an in-window fitting when an older fitting is outside the window', () => {
+    const oldFit = fittingEndedDaysBefore(200, {
+      id: '9',
+      slug: 'oldfittingslugaaaaaaaa',
+    })
+    const inWindow = fittingEndedDaysBefore(60, {
+      id: '10',
+      slug: 'newfittingslugaaaaaaaa',
+    })
+    const result = evaluateMatch(graph({ visits: [oldFit, inWindow] }), windowed, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(true)
+    expect(result.trigger).toEqual({
+      arm: 'visit',
+      visitId: '10',
+      triggerKey: 'visit:10',
+    })
+  })
+
+  it('drops a hearing-aid device older than the ceiling', () => {
+    const capped: MarketingSupportListCriteria = {
+      version: 1,
+      all: [{ type: 'event_delay', event: 'ha_fit', delayDays: 45, maxDelayDays: 120 }],
+    }
+    const oldDevice = device({
+      observedAt: endedDaysBefore(200),
+      lineDeliveredAt: endedDaysBefore(200),
+    })
+    expect(
+      evaluateMatch(graph({ visits: [], devices: [oldDevice] }), capped, T, { streamDedupe: false })
+        .matched,
+    ).toBe(false)
+
+    const inWindow = device({
+      observedAt: endedDaysBefore(60),
+      lineDeliveredAt: endedDaysBefore(60),
+    })
+    const result = evaluateMatch(graph({ visits: [], devices: [inWindow] }), capped, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(true)
+    expect(result.trigger).toEqual({
+      arm: 'device',
+      deviceId: 20,
+      triggerKey: 'device:20',
+    })
+  })
+})
+
+describe('evaluateMatch exclude email domains', () => {
+  const fitting: MarketingSupportListCriteria = {
+    version: 1,
+    all: [{ type: 'event_delay', event: 'fitting_completed', delayDays: 45 }],
+  }
+
+  function withExclusion(
+    domains: string[],
+    excludeMissingEmail: boolean,
+  ): MarketingSupportListCriteria {
+    return {
+      version: 1,
+      all: [...fitting.all, { type: 'exclude_email_domains', domains, excludeMissingEmail }],
+    }
+  }
+
+  it('drops an exact host and keeps a subdomain and another host', () => {
+    expect(
+      evaluateMatch(graph(), withExclusion(['example.com'], false), T, { streamDedupe: false })
+        .matched,
+    ).toBe(false)
+    expect(
+      evaluateMatch(
+        graph({ patient: patient({ email: 'Ada@Example.com' }) }),
+        withExclusion(['example.com'], false),
+        T,
+        { streamDedupe: false },
+      ).matched,
+    ).toBe(false)
+    expect(
+      evaluateMatch(
+        graph({ patient: patient({ email: 'person@mail.example.com' }) }),
+        withExclusion(['example.com'], false),
+        T,
+        { streamDedupe: false },
+      ).matched,
+    ).toBe(true)
+    expect(
+      evaluateMatch(
+        graph({ patient: patient({ email: 'other@clinic.test' }) }),
+        withExclusion(['example.com'], false),
+        T,
+        { streamDedupe: false },
+      ).matched,
+    ).toBe(true)
+  })
+
+  it('drops hosts under a wildcard and keeps the apex', () => {
+    const criteria = withExclusion(['*.example.com'], false)
+    expect(
+      evaluateMatch(
+        graph({ patient: patient({ email: 'person@mail.example.com' }) }),
+        criteria,
+        T,
+        { streamDedupe: false },
+      ).matched,
+    ).toBe(false)
+    expect(
+      evaluateMatch(graph({ patient: patient({ email: 'person@a.b.example.com' }) }), criteria, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(false)
+    expect(
+      evaluateMatch(graph({ patient: patient({ email: 'ada@example.com' }) }), criteria, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(true)
+  })
+
+  it('keeps a blank email until the checkbox is on', () => {
+    const blank = graph({ patient: patient({ email: null }) })
+    expect(
+      evaluateMatch(blank, withExclusion(['example.com'], false), T, { streamDedupe: false })
+        .matched,
+    ).toBe(true)
+    expect(evaluateMatch(blank, withExclusion([], true), T, { streamDedupe: false }).matched).toBe(
+      false,
+    )
+    expect(
+      evaluateMatch(graph({ patient: patient({ email: '   ' }) }), withExclusion([], true), T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(false)
+    expect(
+      evaluateMatch(
+        graph({ patient: patient({ email: 'not-an-email' }) }),
+        withExclusion([], true),
+        T,
+        { streamDedupe: false },
+      ).matched,
+    ).toBe(true)
+    expect(evaluateMatch(blank, fitting, T, { streamDedupe: false }).matched).toBe(true)
+  })
+
+  it('matches nobody when the domain rule is the only rule', () => {
+    const only: MarketingSupportListCriteria = {
+      version: 1,
+      all: [{ type: 'exclude_email_domains', domains: ['other.test'], excludeMissingEmail: false }],
+    }
+    expect(
+      evaluateMatch(graph({ patient: patient({ email: 'other@clinic.test' }) }), only, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(false)
+  })
+})
+
 describe('evaluateMatch exhaustive switch and D2 loud-fail (B3)', () => {
   it('throws not_implemented when haf_completed is selected', () => {
     const criteria: MarketingSupportListCriteria = {

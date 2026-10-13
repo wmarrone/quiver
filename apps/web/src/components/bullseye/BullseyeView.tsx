@@ -8,15 +8,19 @@ import { BullseyeMeasurePicker } from '@/components/bullseye/BullseyeMeasurePick
 import { BullseyeMeasurementsTable } from '@/components/bullseye/BullseyeMeasurementsTable'
 import {
   BullseyeConfigControls,
-  DEFAULT_BULLSEYE_CONFIG,
   type BullseyeConfig,
 } from '@/components/bullseye/BullseyeConfigControls'
+import { chartToConfig } from '@/components/bullseye/bullseyeConfigState'
 import { toApiWeights } from '@/components/bullseye/bullseyeWeightUtils'
 import { BullseyePatientPicker } from '@/components/bullseye/BullseyePatientPicker'
 import { ClinicalPracticeGate } from '@/components/clinical/ClinicalPracticeGate'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { useArrowSpeechIndexComputeMutation } from '@/hooks/useArrowSpeechIndexCompute'
-import { useBullseyeComputeMutation, useBullseyePreviewQuery } from '@/hooks/useBullseyeCompute'
+import {
+  useBullseyeComputeMutation,
+  useBullseyeDefaultsQuery,
+  useBullseyePreviewQuery,
+} from '@/hooks/useBullseyeCompute'
 import { useSessionQuery } from '@/hooks/useSession'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { ApiError } from '@quiver/api-client'
@@ -38,9 +42,10 @@ export function BullseyeView() {
   const [patientSlug, setPatientSlug] = useState<string | null>(null)
   const [audgMeasureSlug, setAudgMeasureSlug] = useState<string | null>(null)
   const [remsMeasureSlug, setRemsMeasureSlug] = useState<string | null>(null)
-  const [operatorConfig, setOperatorConfig] = useState<BullseyeConfig>(DEFAULT_BULLSEYE_CONFIG)
+  const [operatorConfig, setOperatorConfig] = useState<BullseyeConfig | null>(null)
   const { splitByEar, setSplitByEar } = useSplitByEar()
 
+  const defaultsQuery = useBullseyeDefaultsQuery()
   const sessionQuery = useSessionQuery()
   const showOperatorControls = isOperatorSession(
     sessionQuery.data?.principal,
@@ -94,17 +99,9 @@ export function BullseyeView() {
   }, [audgMeasureSlug, remsMeasureSlug])
 
   useEffect(() => {
-    if (operatorConfig.rings !== operatorConfig.breakpoints.length) {
-      const breakpoints = [...operatorConfig.breakpoints]
-      while (breakpoints.length < operatorConfig.rings) {
-        breakpoints.push((breakpoints.length + 1) * 5)
-      }
-      setOperatorConfig({
-        ...operatorConfig,
-        breakpoints: breakpoints.slice(0, operatorConfig.rings),
-      })
-    }
-  }, [operatorConfig.rings])
+    if (operatorConfig != null || defaultsQuery.data == null) return
+    setOperatorConfig(chartToConfig(defaultsQuery.data.chart))
+  }, [defaultsQuery.data, operatorConfig])
 
   async function handleCompute() {
     if (patientSlug == null || audgMeasureSlug == null || remsMeasureSlug == null) {
@@ -114,7 +111,7 @@ export function BullseyeView() {
       patientSlug,
       audgMeasureSlug,
       remsMeasureSlug,
-      ...(showOperatorControls
+      ...(showOperatorControls && operatorConfig != null
         ? {
             config: {
               rings: operatorConfig.rings,
@@ -156,164 +153,171 @@ export function BullseyeView() {
 
   return (
     <ClinicalPracticeGate>
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Bullseye Viewer</h1>
-          {showScore && computeResult != null ? (
-            <p className="text-muted-foreground text-sm">
-              REIG at <strong>{computeResult.inputLevelDbSpl} dB SPL</strong> presentation level
-            </p>
-          ) : preview != null ? (
-            <p className="text-muted-foreground text-sm">
-              REM data at <strong>{preview.inputLevelDbSpl} dB SPL</strong>
-              {preview.canCompute || asiCanCompute
-                ? ' — ready to compute'
-                : ' — score not available'}
-            </p>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              Select patient measures to load REM data and compute fitting accuracy.
-            </p>
-          )}
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Bullseye Viewer</h1>
+            {showScore && computeResult != null ? (
+              <p className="text-muted-foreground text-sm">
+                REIG at <strong>{computeResult.inputLevelDbSpl} dB SPL</strong> presentation level
+              </p>
+            ) : preview != null ? (
+              <p className="text-muted-foreground text-sm">
+                REM data at <strong>{preview.inputLevelDbSpl} dB SPL</strong>
+                {preview.canCompute || asiCanCompute
+                  ? ' — ready to compute'
+                  : ' — score not available'}
+              </p>
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                Select patient measures to load REM data and compute fitting accuracy.
+              </p>
+            )}
+          </div>
+          <Button
+            onClick={() => void handleCompute()}
+            disabled={
+              computeMutation.isPending ||
+              asiComputeMutation.isPending ||
+              previewQuery.isFetching ||
+              patientSlug == null ||
+              audgMeasureSlug == null ||
+              remsMeasureSlug == null ||
+              !canPhi ||
+              !(preview != null && (preview.canCompute || asiCanCompute))
+            }
+          >
+            {computeMutation.isPending || asiComputeMutation.isPending ? (
+              <Spinner className="mr-2 size-4" />
+            ) : null}
+            Compute score
+          </Button>
         </div>
-        <Button
-          onClick={() => void handleCompute()}
-          disabled={
-            computeMutation.isPending ||
-            asiComputeMutation.isPending ||
-            previewQuery.isFetching ||
-            patientSlug == null ||
-            audgMeasureSlug == null ||
-            remsMeasureSlug == null ||
-            !canPhi ||
-            !(preview != null && (preview.canCompute || asiCanCompute))
-          }
-        >
-          {computeMutation.isPending || asiComputeMutation.isPending ? (
-            <Spinner className="mr-2 size-4" />
-          ) : null}
-          Compute score
-        </Button>
-      </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Patient & measures</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <BullseyePatientPicker patientSlug={patientSlug} onPatientSlugChange={setPatientSlug} />
-          {patientSlug != null && patientQuery.isLoading ? (
-            <p className="text-muted-foreground text-sm">Loading patient…</p>
-          ) : null}
-          {patientSlug != null && !canPhi ? (
-            <p className="text-destructive text-sm">PHI access is required to view measures.</p>
-          ) : null}
-          {patientSlug != null && canPhi ? (
-            <>
-              <BullseyeMeasurePicker
-                measures={measures}
-                audgMeasureSlug={audgMeasureSlug}
-                remsMeasureSlug={remsMeasureSlug}
-                onAudgMeasureSlugChange={setAudgMeasureSlug}
-                onRemsMeasureSlugChange={setRemsMeasureSlug}
-              />
-              {measures.length >= CDR_PATIENT_DETAIL_MEASURES_LIMIT ? (
-                <p className="text-muted-foreground text-xs">
-                  {CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE}
-                </p>
-              ) : null}
-            </>
-          ) : null}
-          {previewQuery.isFetching && previewRequest != null ? (
-            <p className="text-muted-foreground text-sm">Loading REM measurements…</p>
-          ) : null}
-          {previewQuery.isError ? (
-            <p className="text-destructive text-sm">
-              {previewQuery.error instanceof ApiError
-                ? (previewQuery.error.detail ?? previewQuery.error.title)
-                : 'Could not load REM preview.'}
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Patient & measures</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <BullseyePatientPicker patientSlug={patientSlug} onPatientSlugChange={setPatientSlug} />
+            {patientSlug != null && patientQuery.isLoading ? (
+              <p className="text-muted-foreground text-sm">Loading patient…</p>
+            ) : null}
+            {patientSlug != null && !canPhi ? (
+              <p className="text-destructive text-sm">PHI access is required to view measures.</p>
+            ) : null}
+            {patientSlug != null && canPhi ? (
+              <>
+                <BullseyeMeasurePicker
+                  measures={measures}
+                  audgMeasureSlug={audgMeasureSlug}
+                  remsMeasureSlug={remsMeasureSlug}
+                  onAudgMeasureSlugChange={setAudgMeasureSlug}
+                  onRemsMeasureSlugChange={setRemsMeasureSlug}
+                />
+                {measures.length >= CDR_PATIENT_DETAIL_MEASURES_LIMIT ? (
+                  <p className="text-muted-foreground text-xs">
+                    {CDR_PATIENT_DETAIL_MEASURES_LIMIT_MESSAGE}
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+            {previewQuery.isFetching && previewRequest != null ? (
+              <p className="text-muted-foreground text-sm">Loading REM measurements…</p>
+            ) : null}
+            {previewQuery.isError ? (
+              <p className="text-destructive text-sm">
+                {previewQuery.error instanceof ApiError
+                  ? (previewQuery.error.detail ?? previewQuery.error.title)
+                  : 'Could not load REM preview.'}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
 
-      {showOperatorControls ? (
-        <BullseyeConfigControls
-          config={operatorConfig}
-          frequencies={
-            displayResult?.frequencies ?? [250, 500, 1000, 1500, 2000, 3000, 4000, 6000, 8000]
-          }
-          onChange={setOperatorConfig}
-          title="Operator configuration"
-        />
-      ) : null}
+        {showOperatorControls ? (
+          defaultsQuery.isError ? (
+            <p className="text-destructive text-sm">Could not load the default chart.</p>
+          ) : operatorConfig == null || defaultsQuery.data == null ? (
+            <p className="text-muted-foreground text-sm">Loading default chart…</p>
+          ) : (
+            <BullseyeConfigControls
+              config={operatorConfig}
+              seed={defaultsQuery.data.chart}
+              frequencies={
+                displayResult?.frequencies ?? [250, 500, 1000, 1500, 2000, 3000, 4000, 6000, 8000]
+              }
+              onChange={setOperatorConfig}
+              title="Operator configuration"
+            />
+          )
+        ) : null}
 
-      {showMeasurementPanel && displayResult != null && selectedAudgData != null ? (
-        <>
-          <BullseyeIssuesAlert
-            preview={preview}
-            computeError={computeFailed ? computeError : undefined}
-            computeTitle={computeFailed ? computeErrorTitle : undefined}
-          />
+        {showMeasurementPanel && displayResult != null && selectedAudgData != null ? (
+          <>
+            <BullseyeIssuesAlert
+              preview={preview}
+              computeError={computeFailed ? computeError : undefined}
+              computeTitle={computeFailed ? computeErrorTitle : undefined}
+            />
 
-          {!showScore ? (
-            <Alert>
-              <AlertTitle>Measurements preview</AlertTitle>
-              <AlertDescription>
-                Audiogram and REM values below are from the selected measures. Compute score when
-                NAL targets and actual REIG are complete enough to run the bullseye algorithm.
-              </AlertDescription>
-            </Alert>
-          ) : null}
+            {!showScore ? (
+              <Alert>
+                <AlertTitle>Measurements preview</AlertTitle>
+                <AlertDescription>
+                  Audiogram and REM values below are from the selected measures. Compute score when
+                  NAL targets and actual REIG are complete enough to run the bullseye algorithm.
+                </AlertDescription>
+              </Alert>
+            ) : null}
 
-          <BullseyeChartsPanel
-            audgData={selectedAudgData}
-            result={displayResult}
-            showBullseyeChart={showScore}
-          />
+            <BullseyeChartsPanel
+              audgData={selectedAudgData}
+              result={displayResult}
+              showBullseyeChart={showScore}
+            />
 
-          <Card>
-            <CardContent className="space-y-6 pt-6">
-              {displayResult.targetProvenance?.source === 'prior_session' ? (
-                <Alert>
-                  <AlertTitle>NAL-NL2 targets from prior REM session</AlertTitle>
-                  <AlertDescription>
-                    NAL-NL2 targets were taken from a prior REM session
-                    {displayResult.targetProvenance.priorMeasureDate != null
-                      ? ` on ${displayResult.targetProvenance.priorMeasureDate}`
-                      : ''}{' '}
-                    because the selected session has aided measurements but no target block at{' '}
-                    {displayResult.inputLevelDbSpl} dB SPL.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              <BullseyeMeasurementsTable
-                result={displayResult}
-                splitByEar={splitByEar}
-                onSplitByEarChange={setSplitByEar}
-              />
-              {showScore ? (
-                <BullseyeCalculationsTable
+            <Card>
+              <CardContent className="space-y-6 pt-6">
+                {displayResult.targetProvenance?.source === 'prior_session' ? (
+                  <Alert>
+                    <AlertTitle>NAL-NL2 targets from prior REM session</AlertTitle>
+                    <AlertDescription>
+                      NAL-NL2 targets were taken from a prior REM session
+                      {displayResult.targetProvenance.priorMeasureDate != null
+                        ? ` on ${displayResult.targetProvenance.priorMeasureDate}`
+                        : ''}{' '}
+                      because the selected session has aided measurements but no target block at{' '}
+                      {displayResult.inputLevelDbSpl} dB SPL.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <BullseyeMeasurementsTable
                   result={displayResult}
                   splitByEar={splitByEar}
-                  showHeader={false}
+                  onSplitByEarChange={setSplitByEar}
                 />
-              ) : null}
-            </CardContent>
-          </Card>
-        </>
-      ) : null}
+                {showScore ? (
+                  <BullseyeCalculationsTable
+                    result={displayResult}
+                    splitByEar={splitByEar}
+                    showHeader={false}
+                  />
+                ) : null}
+              </CardContent>
+            </Card>
+          </>
+        ) : null}
 
-      {selectedAudgData != null && (asiComputeResult != null || asiComputeMutation.isError) ? (
-        <BullseyeAsiResultsPanel
-          audgData={selectedAudgData}
-          result={asiComputeResult}
-          error={asiComputeMutation.isError ? asiComputeMutation.error : undefined}
-          isLoading={asiComputeMutation.isPending}
-        />
-      ) : null}
-    </div>
+        {selectedAudgData != null && (asiComputeResult != null || asiComputeMutation.isError) ? (
+          <BullseyeAsiResultsPanel
+            audgData={selectedAudgData}
+            result={asiComputeResult}
+            error={asiComputeMutation.isError ? asiComputeMutation.error : undefined}
+            isLoading={asiComputeMutation.isPending}
+          />
+        ) : null}
+      </div>
     </ClinicalPracticeGate>
   )
 }

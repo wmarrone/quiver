@@ -4,6 +4,64 @@ resource "aws_cloudwatch_log_group" "api" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_metric_filter" "noah_es_app_connection_ceiling" {
+  name           = "${var.name_prefix}-noah-es-app-connection-ceiling"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] app-connection ceiling\""
+
+  metric_transformation {
+    name      = "NoahEsAppConnectionCeiling"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_app_connection_ceiling" {
+  alarm_name          = "${var.name_prefix}-noah-es-app-connection-ceiling"
+  alarm_description   = "NOAH ES AppConnection posts hit the platform hourly ceiling."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsAppConnectionCeiling"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_event_ingest_unhealthy" {
+  name           = "${var.name_prefix}-noah-es-event-ingest-unhealthy"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] event ingest unhealthy\""
+
+  metric_transformation {
+    name      = "NoahEsEventIngestUnhealthy"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_event_ingest_unhealthy" {
+  alarm_name          = "${var.name_prefix}-noah-es-event-ingest-unhealthy"
+  alarm_description   = "A connected NOAH ES practice is not registered, its subscription is missing, or notices are waiting past the backlog alarm. A quiet registered practice does not emit this."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsEventIngestUnhealthy"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 resource "aws_cloudwatch_log_group" "migrations" {
   name              = "/aws/ecs/${var.name_prefix}/migrations"
   retention_in_days = var.log_retention_days
@@ -32,6 +90,19 @@ resource "aws_cloudwatch_log_group" "work_queue" {
   name              = "/aws/ecs/${var.name_prefix}/work-queue"
   retention_in_days = var.log_retention_days
   kms_key_id        = var.log_kms_key_arn
+}
+
+# Catch-up emits the unhealthy line from this process. Same metric as the API filter.
+resource "aws_cloudwatch_log_metric_filter" "noah_es_event_ingest_unhealthy_work_queue" {
+  name           = "${var.name_prefix}-noah-es-event-ingest-unhealthy-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[noah-es] event ingest unhealthy\""
+
+  metric_transformation {
+    name      = "NoahEsEventIngestUnhealthy"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
 }
 
 resource "aws_cloudwatch_log_metric_filter" "work_queue_failed" {

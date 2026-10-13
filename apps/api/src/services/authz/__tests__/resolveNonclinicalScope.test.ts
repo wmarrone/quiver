@@ -16,7 +16,13 @@ import {
 const AUD = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
 
-type MemRow = { userId: number; orgId: number; nonclinicalScope: number; deactivatedAt: Date | null }
+type MemRow = {
+  userId: number
+  orgId: number
+  nonclinicalScope: number
+  deactivatedAt: Date | null
+  isAdmin?: boolean
+}
 type GrantRow = { userId: number; orgId: number; operatingUnitId: number }
 type UnitRow = {
   id: number
@@ -59,13 +65,12 @@ function ds(opts: {
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : typeof where.id === 'number'
                   ? [where.id]
                   : null
             return orgs.filter(
-              (o) =>
-                o.deactivatedAt == null && (ids == null || ids.includes(o.id)),
+              (o) => o.deactivatedAt == null && (ids == null || ids.includes(o.id)),
             )
           },
         }
@@ -78,13 +83,11 @@ function ds(opts: {
               typeof where.groupUnitId === 'object' &&
               'value' in where.groupUnitId &&
               Array.isArray((where.groupUnitId as { value: unknown }).value)
-                ? ((where.groupUnitId as { value: number[] }).value)
+                ? (where.groupUnitId as { value: number[] }).value
                 : typeof where.groupUnitId === 'number'
                   ? [where.groupUnitId]
                   : null
-            return leafLinks.filter((r) =>
-              ids == null ? true : ids.includes(r.groupUnitId),
-            )
+            return leafLinks.filter((r) => (ids == null ? true : ids.includes(r.groupUnitId)))
           },
         }
       }
@@ -111,6 +114,10 @@ function ds(opts: {
       }
       if (e === OperatingUnit) {
         return {
+          count: async ({ where }: { where: { orgId?: number } }) =>
+            units.filter(
+              (u) => (where.orgId == null || u.orgId === where.orgId) && u.deactivatedAt == null,
+            ).length,
           findOne: async ({ where }: { where: { id: number } }) =>
             units.find((u) => u.id === where.id && u.deactivatedAt == null) ?? null,
           find: async ({ where }: { where: { id: unknown; orgId?: number } }) => {
@@ -119,7 +126,7 @@ function ds(opts: {
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : []
             return units.filter(
               (u) =>
@@ -142,7 +149,7 @@ function ds(opts: {
               typeof where.operatingUnitId === 'object' &&
               'value' in where.operatingUnitId &&
               Array.isArray((where.operatingUnitId as { value: unknown }).value)
-                ? ((where.operatingUnitId as { value: number[] }).value)
+                ? (where.operatingUnitId as { value: number[] }).value
                 : typeof where.operatingUnitId === 'number'
                   ? [where.operatingUnitId]
                   : []
@@ -151,13 +158,16 @@ function ds(opts: {
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : []
             return locations.filter((l) => {
               if (l.deactivatedAt != null) return false
               if (where.orgId != null && l.orgId !== where.orgId) return false
               if (locIds.length > 0 && !locIds.includes(l.id)) return false
-              if (ouIds.length > 0 && (l.operatingUnitId == null || !ouIds.includes(l.operatingUnitId))) {
+              if (
+                ouIds.length > 0 &&
+                (l.operatingUnitId == null || !ouIds.includes(l.operatingUnitId))
+              ) {
                 return false
               }
               return locIds.length > 0 || ouIds.length > 0 || where.orgId != null
@@ -224,6 +234,73 @@ describe('resolveNonclinicalScopeForIdentity', () => {
       },
     )
     expect(none).toEqual({ kind: 'none' })
+  })
+
+  it('practice admin with no operating units is unrestricted even when the grant is none', async () => {
+    const s = await resolveNonclinicalScopeForIdentity(
+      ds({
+        membership: {
+          userId: 1,
+          orgId: 10,
+          nonclinicalScope: 0,
+          isAdmin: true,
+          deactivatedAt: null,
+        },
+      }),
+      {
+        userId: 1,
+        orgId: 10,
+        orgType: AUD,
+        isCrossOrg: false,
+        operatorNotImpersonating: false,
+      },
+    )
+    expect(s).toEqual({ kind: 'unrestricted' })
+  })
+
+  it('practice admin stays none once the practice has an operating unit', async () => {
+    const s = await resolveNonclinicalScopeForIdentity(
+      ds({
+        membership: {
+          userId: 1,
+          orgId: 10,
+          nonclinicalScope: 0,
+          isAdmin: true,
+          deactivatedAt: null,
+        },
+        units: [{ id: 1, orgId: 10, slug: 'main', deactivatedAt: null }],
+      }),
+      {
+        userId: 1,
+        orgId: 10,
+        orgType: AUD,
+        isCrossOrg: false,
+        operatorNotImpersonating: false,
+      },
+    )
+    expect(s).toEqual({ kind: 'none' })
+  })
+
+  it('non-admin stays none when the practice has no operating units', async () => {
+    const s = await resolveNonclinicalScopeForIdentity(
+      ds({
+        membership: {
+          userId: 1,
+          orgId: 10,
+          nonclinicalScope: 0,
+          isAdmin: false,
+          deactivatedAt: null,
+        },
+      }),
+      {
+        userId: 1,
+        orgId: 10,
+        orgType: AUD,
+        isCrossOrg: false,
+        operatorNotImpersonating: false,
+      },
+    )
+    expect(s).toEqual({ kind: 'none' })
   })
 
   it('practice grant is unrestricted', async () => {

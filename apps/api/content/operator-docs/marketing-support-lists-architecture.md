@@ -21,6 +21,10 @@ Re-run keeps the original `hit_at` and never clears `activated_at`.
 
 `haf_completed` stays in the vocabulary and is rejected until a harvested HAF mapping exists. Pediatric in v1 is **age from date of birth** (there is no Pediatric appointment-type key). Not-returned is its own AND on the harvested device: `deactivated_at` and `discarded_at` null, and a linked HA line `returned_at` null. It is not tied to the triggering visit until CDR has that link. List A’s preset is a completed Fitting or Test and Fit visit, 45 civil UTC days after that visit, plus that device predicate, plus no non-canceled future visit before evaluation plus 3 months. Stream dedupe is off on that preset and on for the 5-day completed-visit preset.
 
+An event delay may also set `maxDelayDays`. The wait is then a closed civil-UTC window: at least `delayDays` old and at most `maxDelayDays` old, and both ends count. Omit `maxDelayDays` and the wait has no ceiling, which is how lists saved before the field, and both presets, still behave. The window filters visits or hearing-aid devices, and the newest record still inside it is the trigger. An older fitting outside the window does not remove a newer fitting that is inside it.
+
+`exclude_email_domains` is patient-level. `example.com` drops that host. `*.example.com` drops any host under it and leaves `example.com` itself. A checkbox on the same rule drops a null or blank email. A present address with no readable host stays unless a pattern matches it. The rule does not start a scan on its own.
+
 ## Columns and CSV
 
 CSV headers and webhook tokens share `MARKETING_SUPPORT_LIST_COLUMNS`. Stored column order is CSV order and token order. Denied: `ehr_id`, serials, notes/raw payloads, `secondary_phone`, and street lines. The default set is patient slug, name, date of birth, visit type and date, email, and phone. CSV responses send `Cache-Control: no-store`. `do_not_email` / `do_not_message` may appear as columns; they do not auto-drop CSV rows.

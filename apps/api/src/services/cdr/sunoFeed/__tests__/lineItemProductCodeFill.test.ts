@@ -5,10 +5,7 @@ import {
   sunoProductSubtypeLabelToCode,
   sunoProductTypeLabelToCode,
 } from '../../../../cdr/adapters/suno/sunoCodeSets'
-import {
-  lineItemSubtypeCodeFillSql,
-  lineItemTypeCodeFillSql,
-} from '../lineItemProductCodeFill'
+import { lineItemSubtypeCodeFillSql, lineItemTypeCodeFillSql } from '../lineItemProductCodeFill'
 
 /**
  * Reads WHEN branches out of the generated UPDATE. A dropped label fails here
@@ -34,9 +31,7 @@ function caseResult(
 
 function whereLabels(sql: string, labelColumn: 'item_type' | 'item_subtype'): string[] {
   const match = sql.match(
-    new RegExp(
-      `TRIM\\(\\\`${labelColumn}\\\`\\) COLLATE utf8mb4_bin IN \\(([^)]*)\\)`,
-    ),
+    new RegExp(`TRIM\\(\\\`${labelColumn}\\\`\\) COLLATE utf8mb4_bin IN \\(([^)]*)\\)`),
   )
   expect(match).not.toBeNull()
   return [...match![1]!.matchAll(/'((?:[^']|'')*)'/g)].map((part) => unescapeSql(part[1]!))

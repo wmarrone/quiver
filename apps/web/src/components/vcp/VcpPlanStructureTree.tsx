@@ -8,11 +8,7 @@ import {
 import { ApiError } from '@quiver/api-client'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
-import {
-  accumulateGroupDbTotals,
-  dbNowFromSim,
-  sumUnitDbTotals,
-} from '@/lib/archimedes/dbGrowth'
+import { accumulateGroupDbTotals, dbNowFromSim, sumUnitDbTotals } from '@/lib/archimedes/dbGrowth'
 import {
   accumulateGroupDriverRollups,
   unitDriverInputs,
@@ -47,10 +43,7 @@ import {
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
-import {
-  Table,
-  TableHeader,
-} from '@quiver/core-ui/components/ui/table'
+import { Table, TableHeader } from '@quiver/core-ui/components/ui/table'
 import {
   BlankBreakoutCells,
   BreakoutMetricsCells,
@@ -69,17 +62,10 @@ import type {
   VcpPlanUnitProjection,
   VcpPlanUnitResponse,
 } from '@quiver/types'
-import {
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  MapPin,
-  MapPinPlus,
-  Pencil,
-  Trash2,
-} from 'lucide-react'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
+import { Folder, FolderOpen, FolderPlus, MapPin, MapPinPlus, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 export const PLAN_TREE_ROOT_ID = 'root'
 
@@ -163,9 +149,10 @@ function mutationErrorText(err: unknown): string {
 }
 
 function removeSubtreeDescription(groups: number, sites: number): string {
-  const parts = [countPhrase(groups, 'group', 'groups'), countPhrase(sites, 'site', 'sites')].filter(
-    (part): part is string => part != null,
-  )
+  const parts = [
+    countPhrase(groups, 'group', 'groups'),
+    countPhrase(sites, 'site', 'sites'),
+  ].filter((part): part is string => part != null)
   const lead = `This removes the group and the ${parts.join(' and ')} under it.`
   if (sites === 0) return lead
   return `${lead} Those sites leave the plan and stop contributing to totals.`
@@ -249,6 +236,8 @@ export function VcpPlanStructureTree({
   deletePending = false,
   refreshPending = false,
 }: VcpPlanStructureTreeProps) {
+  const { pathname } = useLocation()
+  const { unitPath } = vcpPlansPaths(pathname)
   const tree = useMemo(() => buildPlanTree(plan), [plan])
   const [selectedId, setSelectedId] = useState<string | null>(PLAN_TREE_ROOT_ID)
   const [expandedIds, setExpandedIds] = useState<string[]>(() =>
@@ -288,8 +277,7 @@ export function VcpPlanStructureTree({
 
   const bindTargetReady =
     bindKind === 'none' ||
-    (bindKind === 'practice' &&
-      (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
+    (bindKind === 'practice' && (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
     (bindKind === 'unattributed' &&
       (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
     (bindKind === 'location' && bindLocationId !== '') ||
@@ -675,30 +663,30 @@ export function VcpPlanStructureTree({
               hideMetrics ? (
                 <BlankBreakoutCells showDeltaColumns />
               ) : (
-              <BreakoutMetricsCells
-                showDeltaColumns
-                metrics={
-                  projection != null &&
-                  planDbTotals != null &&
-                  planOpsTotals != null &&
-                  planBaselineOps != null &&
-                  planDriverMetrics != null
-                    ? {
-                        cumRev: projection.planTotal.cumRev,
-                        finalAnnual: projection.planTotal.finalAnnual,
-                        baselineFinalAnnual: projection.planBaseline.finalAnnual,
-                        revPerHourFinal: planOpsTotals.revPerHourFinal,
-                        baselineRevPerHourFinal: planBaselineOps.revPerHourFinal,
-                        utilFinal: planOpsTotals.utilFinal,
-                        dbNow: planDbTotals.dbNow,
-                        finalDB: planDbTotals.finalDB,
-                        wasteNow: planDriverMetrics.wasteNow,
-                        closeRate: planDriverMetrics.closeRate,
-                        declineRate: planDriverMetrics.declineRate,
-                      }
-                    : null
-                }
-              />
+                <BreakoutMetricsCells
+                  showDeltaColumns
+                  metrics={
+                    projection != null &&
+                    planDbTotals != null &&
+                    planOpsTotals != null &&
+                    planBaselineOps != null &&
+                    planDriverMetrics != null
+                      ? {
+                          cumRev: projection.planTotal.cumRev,
+                          finalAnnual: projection.planTotal.finalAnnual,
+                          baselineFinalAnnual: projection.planBaseline.finalAnnual,
+                          revPerHourFinal: planOpsTotals.revPerHourFinal,
+                          baselineRevPerHourFinal: planBaselineOps.revPerHourFinal,
+                          utilFinal: planOpsTotals.utilFinal,
+                          dbNow: planDbTotals.dbNow,
+                          finalDB: planDbTotals.finalDB,
+                          wasteNow: planDriverMetrics.wasteNow,
+                          closeRate: planDriverMetrics.closeRate,
+                          declineRate: planDriverMetrics.declineRate,
+                        }
+                      : null
+                  }
+                />
               )
             }
           >
@@ -713,7 +701,7 @@ export function VcpPlanStructureTree({
             {tree.rootUnits.map((u) => (
               <UnitTreeItem
                 key={u.slug}
-                planSlug={plan.slug}
+                unitPath={unitPath(plan.slug, u.slug)}
                 unit={u}
                 hideMetrics={hideMetrics}
                 projection={unitProjBySlug.get(u.slug) ?? null}
@@ -733,6 +721,7 @@ export function VcpPlanStructureTree({
                 key={g.slug}
                 node={g}
                 planSlug={plan.slug}
+                unitPath={unitPath}
                 expandedIds={expandedIds}
                 groupSubBySlug={groupSubBySlug}
                 groupDbBySlug={groupDbBySlug}
@@ -802,24 +791,24 @@ export function VcpPlanStructureTree({
                 : (boundLocation?.name ?? 'Select a location')}
             </p>
           ) : (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="add-node-name">
-              {addDialog?.kind === 'group' ? 'Group name' : 'Site label'}
-            </Label>
-            <Input
-              id="add-node-name"
-              autoFocus
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              placeholder={addDialog?.kind === 'group' ? 'Practice North' : 'Main / West / East'}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  void submitAdd()
-                }
-              }}
-            />
-          </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="add-node-name">
+                {addDialog?.kind === 'group' ? 'Group name' : 'Site label'}
+              </Label>
+              <Input
+                id="add-node-name"
+                autoFocus
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                placeholder={addDialog?.kind === 'group' ? 'Practice North' : 'Main / West / East'}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void submitAdd()
+                  }
+                }}
+              />
+            </div>
           )}
           {addDialog?.kind === 'site' ? (
             <div className="flex flex-col gap-3">
@@ -1071,7 +1060,9 @@ export function VcpPlanStructureTree({
             </p>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletePending || removeConfirming}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deletePending || removeConfirming}>
+              Cancel
+            </AlertDialogCancel>
             <Button
               type="button"
               variant="destructive"
@@ -1183,6 +1174,7 @@ function UnitScenarioSelect({
 function GroupTreeItem({
   node,
   planSlug,
+  unitPath,
   expandedIds,
   groupSubBySlug,
   groupDbBySlug,
@@ -1202,6 +1194,7 @@ function GroupTreeItem({
 }: {
   node: GroupNode
   planSlug: string
+  unitPath: (planSlug: string, unitSlug: string) => string
   expandedIds: readonly string[]
   groupSubBySlug: Map<string, VcpPlanGroupSubtotal>
   groupDbBySlug: Map<string, { dbNow: number; finalDB: number }>
@@ -1233,26 +1226,26 @@ function GroupTreeItem({
         hideMetrics ? (
           <BlankBreakoutCells showDeltaColumns />
         ) : (
-        <BreakoutMetricsCells
-          showDeltaColumns
-          metrics={
-            sub != null && db != null && rollup != null && drivers != null
-              ? {
-                  cumRev: sub.cumRev,
-                  finalAnnual: sub.finalAnnual,
-                  baselineFinalAnnual: rollup.baselineFinalAnnual,
-                  revPerHourFinal: rollup.ops.revPerHourFinal,
-                  baselineRevPerHourFinal: rollup.baselineRevPerHourFinal,
-                  utilFinal: rollup.ops.utilFinal,
-                  dbNow: db.dbNow,
-                  finalDB: db.finalDB,
-                  wasteNow: drivers.wasteNow,
-                  closeRate: drivers.closeRate,
-                  declineRate: drivers.declineRate,
-                }
-              : null
-          }
-        />
+          <BreakoutMetricsCells
+            showDeltaColumns
+            metrics={
+              sub != null && db != null && rollup != null && drivers != null
+                ? {
+                    cumRev: sub.cumRev,
+                    finalAnnual: sub.finalAnnual,
+                    baselineFinalAnnual: rollup.baselineFinalAnnual,
+                    revPerHourFinal: rollup.ops.revPerHourFinal,
+                    baselineRevPerHourFinal: rollup.baselineRevPerHourFinal,
+                    utilFinal: rollup.ops.utilFinal,
+                    dbNow: db.dbNow,
+                    finalDB: db.finalDB,
+                    wasteNow: drivers.wasteNow,
+                    closeRate: drivers.closeRate,
+                    declineRate: drivers.declineRate,
+                  }
+                : null
+            }
+          />
         )
       }
     >
@@ -1274,7 +1267,7 @@ function GroupTreeItem({
       {node.units.map((u) => (
         <UnitTreeItem
           key={u.slug}
-          planSlug={planSlug}
+          unitPath={unitPath(planSlug, u.slug)}
           unit={u}
           hideMetrics={hideMetrics}
           projection={unitProjBySlug.get(u.slug) ?? null}
@@ -1291,6 +1284,7 @@ function GroupTreeItem({
           key={child.slug}
           node={child}
           planSlug={planSlug}
+          unitPath={unitPath}
           expandedIds={expandedIds}
           groupSubBySlug={groupSubBySlug}
           groupDbBySlug={groupDbBySlug}
@@ -1314,7 +1308,7 @@ function GroupTreeItem({
 }
 
 function UnitTreeItem({
-  planSlug,
+  unitPath,
   unit,
   hideMetrics,
   projection,
@@ -1325,7 +1319,7 @@ function UnitTreeItem({
   onDelete,
   deleting,
 }: {
-  planSlug: string
+  unitPath: string
   unit: VcpPlanUnitResponse
   hideMetrics: boolean
   projection: VcpPlanUnitProjection | null
@@ -1369,30 +1363,30 @@ function UnitTreeItem({
         hideMetrics ? (
           <BlankBreakoutCells showDeltaColumns />
         ) : (
-        <BreakoutMetricsCells
-          showDeltaColumns
-          emphasize
-          metrics={
-            projection != null
-              ? (() => {
-                  const rates = unitDriverInputs(unit.model)
-                  return {
-                    cumRev: projection.sim.cumRev,
-                    finalAnnual: projection.sim.finalAnnual,
-                    baselineFinalAnnual: projection.baselineSim.finalAnnual,
-                    revPerHourFinal: opsFromSim(projection.sim).revPerHourFinal,
-                    baselineRevPerHourFinal: finalRevPerHourFromSim(projection.baselineSim),
-                    utilFinal: projection.sim.finalUtil,
-                    dbNow: dbNowFromSim(projection.sim),
-                    finalDB: projection.sim.finalDB,
-                    wasteNow: projection.sim.wastedNow,
-                    closeRate: rates.closeRate,
-                    declineRate: rates.declineRate,
-                  }
-                })()
-              : null
-          }
-        />
+          <BreakoutMetricsCells
+            showDeltaColumns
+            emphasize
+            metrics={
+              projection != null
+                ? (() => {
+                    const rates = unitDriverInputs(unit.model)
+                    return {
+                      cumRev: projection.sim.cumRev,
+                      finalAnnual: projection.sim.finalAnnual,
+                      baselineFinalAnnual: projection.baselineSim.finalAnnual,
+                      revPerHourFinal: opsFromSim(projection.sim).revPerHourFinal,
+                      baselineRevPerHourFinal: finalRevPerHourFromSim(projection.baselineSim),
+                      utilFinal: projection.sim.finalUtil,
+                      dbNow: dbNowFromSim(projection.sim),
+                      finalDB: projection.sim.finalDB,
+                      wasteNow: projection.sim.wastedNow,
+                      closeRate: rates.closeRate,
+                      declineRate: rates.declineRate,
+                    }
+                  })()
+                : null
+            }
+          />
         )
       }
     >
@@ -1409,7 +1403,7 @@ function UnitTreeItem({
         </Button>
         <Button type="button" size="icon-sm" variant="ghost" asChild>
           <Link
-            to={`/vcp?planSlug=${encodeURIComponent(planSlug)}&unitSlug=${encodeURIComponent(unit.slug)}`}
+            to={unitPath}
             aria-label={`Edit ${unit.label} in Calculator`}
             title="Edit in Calculator"
           >

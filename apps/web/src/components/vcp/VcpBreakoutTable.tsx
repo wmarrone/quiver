@@ -68,10 +68,7 @@ export function metricsFromSim(
   opts?: {
     closeRate?: number | null
     declineRate?: number | null
-    baseline?: Pick<
-      BreakoutDisplayMetrics,
-      'finalAnnual' | 'revPerHourFinal'
-    >
+    baseline?: Pick<BreakoutDisplayMetrics, 'finalAnnual' | 'revPerHourFinal'>
   },
 ): BreakoutDisplayMetrics {
   const ops = opsFromSim(sim)
@@ -164,9 +161,7 @@ export function BreakoutMetricsCells({
       ? relativeChange(metrics.baselineFinalAnnual, metrics.finalAnnual)
       : null
   const rphChange =
-    metrics != null &&
-    metrics.baselineRevPerHourFinal != null &&
-    metrics.revPerHourFinal != null
+    metrics != null && metrics.baselineRevPerHourFinal != null && metrics.revPerHourFinal != null
       ? relativeChange(metrics.baselineRevPerHourFinal, metrics.revPerHourFinal)
       : null
 
@@ -349,10 +344,7 @@ function BreakoutTreeBranch({
       isLeaf={isLeaf}
       icon={rowIcon(row.kind, open)}
       label={
-        <BreakoutNameLabel
-          name={row.name}
-          subtitle={row.subtitle ?? kindSubtitle(row.kind)}
-        />
+        <BreakoutNameLabel name={row.name} subtitle={row.subtitle ?? kindSubtitle(row.kind)} />
       }
       cells={
         <BreakoutMetricsCells
@@ -401,7 +393,12 @@ export function BreakoutTableHeader({
             {g.group}
           </TableGroupHead>
         ))}
-        <TableHead rowSpan={2} sticky="right" size="compact" className={`${actionsWidthClass} align-bottom`}>
+        <TableHead
+          rowSpan={2}
+          sticky="right"
+          size="compact"
+          className={`${actionsWidthClass} align-bottom`}
+        >
           {actionsLabel}
         </TableHead>
       </TableRow>

@@ -270,4 +270,4 @@ Reuses Bullseye REM helpers from [`remTargetSpl.ts`](../apps/api/src/cdr/adapter
 
 - [Arrow Speech Index — clinical overview](./arrow-speech-index-clinical.md)
 - [Bullseye — engineering specification](./bullseye-engineering.md)
-- [Noah / Suno data fidelity](./noah-suno-data-fidelity.md)
+- [NOAH clinical measures](./noah-clinical-measures.md)

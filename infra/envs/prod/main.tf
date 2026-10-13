@@ -38,6 +38,9 @@ locals {
 
   ecr_repository_name = "quiver-api-${local.env}"
 
+  # Shared by the API task and the work-queue task. US hosts are not confirmed.
+  himsa_noah_es_target = ""
+
   common_tags = {
     project     = "quiver"
     environment = local.env

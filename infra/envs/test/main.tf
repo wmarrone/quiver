@@ -31,6 +31,9 @@ locals {
 
   ecr_repository_name = "quiver-api-${local.env}"
 
+  # Shared by the API task and the work-queue task. Empty disables HIMSA calls.
+  himsa_noah_es_target = "qa"
+
   common_tags = {
     project     = "quiver"
     environment = local.env

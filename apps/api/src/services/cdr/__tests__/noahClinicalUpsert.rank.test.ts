@@ -154,7 +154,9 @@ function storeManager(store: { rows: CdrPatientMeasure[] }): EntityManager {
       if (windowStart != null && windowEnd != null) {
         return store.rows.filter(
           (row) =>
-            row.observedAt != null && row.observedAt >= windowStart! && row.observedAt <= windowEnd!,
+            row.observedAt != null &&
+            row.observedAt >= windowStart! &&
+            row.observedAt <= windowEnd!,
         )
       }
       return store.rows
@@ -294,6 +296,136 @@ describe('upsertMeasureRow rank merge', () => {
     expect(stored.current?.sourceCaptureId).toBe('10')
   })
 
+  it('keeps an existing visit and device when a higher-ranked ES row has no link', async () => {
+    const stored = {
+      current: existingMeasure({
+        noahSource: 'suno_api',
+        visitId: '77',
+        deviceId: 4,
+        data: { ears: thinEars },
+      }),
+    }
+    const seen: Array<{ ehrSystem?: number }> = []
+    const manager = {
+      getRepository: () => ({
+        findOne: async ({ where }: { where: { ehrSystem?: number } }) => {
+          seen.push(where)
+          return stored.current
+        },
+        save: async (row: CdrPatientMeasure) => {
+          stored.current = row
+          return row
+        },
+        create: (row: Partial<CdrPatientMeasure>) => ({ id: '2', ...row }) as CdrPatientMeasure,
+      }),
+    } as unknown as EntityManager
+
+    await upsertMeasureRow({
+      dataSource: {} as DataSource,
+      manager,
+      org: org(),
+      run: run(),
+      patient: { id: 486, ehrSystem: 5 } as CdrPatient,
+      measureResult: measureResult({ ears: richEars }),
+      visits: [],
+      devicesForMeasures: [],
+      auditSource: 'noah_es_harvest',
+      clinicalSource: 'noah_es_api',
+      prewrittenCapture: { captureId: '55', wasNew: true },
+    })
+
+    expect(seen[0]?.ehrSystem).toBe(5)
+    expect(stored.current?.visitId).toBe('77')
+    expect(stored.current?.deviceId).toBe(4)
+    expect(stored.current?.noahSource).toBe('noah_es_api')
+    expect(upsertCdrSourceCapture).not.toHaveBeenCalled()
+  })
+
+  it('a NOAH ES write over a Suno row replaces it', async () => {
+    const stored = {
+      current: existingMeasure({
+        noahSource: 'suno_api',
+        data: { ears: thinEars },
+        sourceCaptureId: 'suno-1',
+      }),
+    }
+    const result = await upsertMeasureRow({
+      dataSource: {} as DataSource,
+      manager: mockManager(stored),
+      org: org(),
+      run: run(),
+      patient: { id: 486, ehrSystem: 5 } as CdrPatient,
+      measureResult: measureResult({ ears: richEars }),
+      visits: [],
+      devicesForMeasures: [],
+      auditSource: 'noah_es_event',
+      clinicalSource: 'noah_es_api',
+      prewrittenCapture: { captureId: 'es-1', wasNew: true },
+    })
+    expect(result.applied).toBe('full')
+    expect(stored.current?.noahSource).toBe('noah_es_api')
+    expect(stored.current?.data.ears).toEqual(richEars)
+    expect(stored.current?.sourceCaptureId).toBe('es-1')
+  })
+
+  it('a Suno rewrite with a different capture id and the same data stays a skip', async () => {
+    const stored = {
+      current: existingMeasure({
+        noahSource: 'suno_api',
+        data: { ears: richEars },
+        sourceCaptureId: 'suno-old',
+      }),
+    }
+    const result = await upsertMeasureRow({
+      dataSource: {} as DataSource,
+      manager: mockManager(stored),
+      org: org(),
+      run: run(),
+      patient: patient(),
+      measureResult: measureResult({ ears: richEars }),
+      visits: [],
+      devicesForMeasures: [],
+      auditSource: 'suno_harvest',
+      clinicalSource: 'suno_api',
+      prewrittenCapture: { captureId: 'suno-new', wasNew: false },
+    })
+    expect(result.applied).toBe('skip')
+    expect(stored.current?.sourceCaptureId).toBe('suno-old')
+    expect(stored.current?.data.ears).toEqual(richEars)
+  })
+
+  it('restores capture A after B when the same NOAH ES record is written again', async () => {
+    const stored = {
+      current: existingMeasure({
+        noahSource: 'noah_es_api',
+        data: { ears: thinEars, label: 'A' },
+        sourceCaptureId: 'cap-a',
+      }),
+    }
+    const manager = mockManager(stored)
+    const write = (captureId: string, label: string) =>
+      upsertMeasureRow({
+        dataSource: {} as DataSource,
+        manager,
+        org: org(),
+        run: run(),
+        patient: { id: 486, ehrSystem: 5 } as CdrPatient,
+        measureResult: measureResult({ ears: richEars, label }),
+        visits: [],
+        devicesForMeasures: [],
+        auditSource: 'noah_es_event',
+        clinicalSource: 'noah_es_api',
+        prewrittenCapture: { captureId, wasNew: false },
+      })
+    await write('cap-b', 'B')
+    expect(stored.current?.sourceCaptureId).toBe('cap-b')
+    expect(stored.current?.data).toMatchObject({ label: 'B' })
+    const again = await write('cap-a', 'A')
+    expect(again.applied).toBe('full')
+    expect(stored.current?.sourceCaptureId).toBe('cap-a')
+    expect(stored.current?.data).toMatchObject({ label: 'A' })
+  })
+
   it('stamps noah_source from clinical.source on insert', async () => {
     const stored = { current: null as CdrPatientMeasure | null }
 
@@ -427,7 +559,11 @@ describe('FITG rank merge through upsertNoahClinicalAction', () => {
         ehrId: fitgEhrId,
         classCode: 'VERI',
         typeCode: 'FITG',
-        data: { payload: { gain: 1 }, noahStandardVersion: '500', privateBlobEnrichment: { format: 2 } },
+        data: {
+          payload: { gain: 1 },
+          noahStandardVersion: '500',
+          privateBlobEnrichment: { format: 2 },
+        },
         dataSchemaVersion: 1,
         observedAt,
       },

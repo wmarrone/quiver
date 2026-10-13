@@ -2,7 +2,7 @@
 
 > Audience: platform operators, engineers, and security reviewers.
 >
-> Related: [Suno CDR patient sync](suno-cdr-patient-sync.md), [CDR architecture](clinical-data-repository-architecture.md), [CDR ingest operations](cdr-ingest-and-clinical-review-operations.md), [CDR operations](clinical-data-repository-operations.md), [SFTP file relay](sftp-relay-operations.md), [NOAH KB export/import](noah-kb-export-import.md), [NOAH ↔ Suno data fidelity](noah-suno-data-fidelity.md).
+> Related: [Suno CDR patient sync](suno-cdr-patient-sync.md), [CDR architecture](clinical-data-repository-architecture.md), [CDR ingest operations](cdr-ingest-and-clinical-review-operations.md), [CDR operations](clinical-data-repository-operations.md), [SFTP file relay](sftp-relay-operations.md), [NOAH KB export/import](noah-kb-export-import.md), [NOAH clinical measures](noah-clinical-measures.md).
 
 This is the live contract for the nightly SFTP CSV feed. [Suno CDR patient sync](suno-cdr-patient-sync.md) is the HTTP harvest companion — field maps and watermarks, not a second contract. A code disagreement is a **defect against this page**.
 
@@ -274,7 +274,7 @@ API harvest already uses the helper.
 
 Do not reuse the triplet for measures.
 
-**Ranked trust — source rank decides** for clinical measures. Timestamp is actively wrong here: a newer Suno action carrying a thinner projection must not overwrite an older KB-export or future HIMSA record. Ranked best to worst: HIMSA NOAH ES (reserved, write path not live) > NOAH KB file upload > Suno pass-through. Lower rank may fill missing top-level data keys and null visit/device links; it never downgrades a populated key. Higher rank full-applies. Intra-rank revision is capture hash, not action date. See [NOAH ↔ Suno data fidelity](noah-suno-data-fidelity.md) and [NOAH KB export/import](noah-kb-export-import.md). Do not rebuild the mechanics here.
+**Ranked trust — source rank decides** for clinical measures. Timestamp is actively wrong here: a newer Suno action carrying a thinner projection must not overwrite an older KB-export or future HIMSA record. Ranked best to worst: HIMSA NOAH ES > NOAH KB file upload > Suno pass-through. Lower rank may fill missing top-level data keys and null visit/device links; it never downgrades a populated key. Higher rank full-applies. Intra-rank revision is capture hash, not action date. NOAH ES is the primary clinical source and Suno measure harvest is being retired, so for a practice connected to NOAH ES this rank is a one-time migration step, not steady state. See [NOAH clinical measures](noah-clinical-measures.md) and [NOAH KB export/import](noah-kb-export-import.md). Do not rebuild the mechanics here.
 
 ## 8. Dependency graph
 

@@ -3,10 +3,7 @@ import { ArchimedesDifficultyDialog } from '@/components/vcp/ArchimedesDifficult
 import { ArchimedesDriverPanels } from '@/components/vcp/ArchimedesDriverPanels'
 import { type ArchimedesDifficulty } from '@/components/vcp/ArchimedesLeverRow'
 import { ArchimedesLeverCompareMatrix } from '@/components/vcp/ArchimedesLeverCompareMatrix'
-import {
-  ArchimedesHelpPane,
-  ArchimedesHelpToggle,
-} from '@/components/vcp/ArchimedesHelpPane'
+import { ArchimedesHelpPane, ArchimedesHelpToggle } from '@/components/vcp/ArchimedesHelpPane'
 import {
   ArchimedesProjectionChart,
   type ArchimedesChartMode,
@@ -15,10 +12,7 @@ import { ArchimedesScenarioCompareTable } from '@/components/vcp/ArchimedesScena
 import { ArchimedesScenarioGrid } from '@/components/vcp/ArchimedesScenarioGrid'
 import { ArchimedesScenarioMetricCards } from '@/components/vcp/ArchimedesScenarioMetricCards'
 import { ArchimedesTrendDialog } from '@/components/vcp/ArchimedesTrendDialog'
-import {
-  getArchimedesTrendChart,
-  type ArchimedesTrendMetricKey,
-} from '@/lib/vcp/archimedesTrends'
+import { getArchimedesTrendChart, type ArchimedesTrendMetricKey } from '@/lib/vcp/archimedesTrends'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
@@ -64,7 +58,9 @@ export type LeverEditKey = ArchimedesLeverKey | 'tpaEnabled' | 'usedHours'
 
 const PLAN_HORIZONS = [12, 24, 36, 60] as const
 
-export type ArchimedesWorkspaceSimData = ArchimedesSimulateResponse | ArchimedesPlannerSimulateResponse
+export type ArchimedesWorkspaceSimData =
+  | ArchimedesSimulateResponse
+  | ArchimedesPlannerSimulateResponse
 
 export type ArchimedesWorkspaceProps = {
   title: string
@@ -103,8 +99,10 @@ export type ArchimedesWorkspaceProps = {
   simError: Error | null
   /** Measured levers (plus usedHours) locked on Current Actuals (Planner). */
   lockedKeys?: ArchimedesPulledKey[]
-  /** Org actuals for informational metrics + trend dialogs (Planner only). */
+  /** Org actuals for trend dialogs. Passed in calculator mode for a from-actuals unit. */
   actuals?: VcpPlannerActualsResponse | null
+  /** Clinic or unit name used in trend copy when actuals are not the practice rollup. */
+  trendScopeLabel?: string
   /** Planner shows Current Actuals + Max Utilization system rows. */
   mode?: 'calculator' | 'planner'
   throughputSource?: ArchimedesThroughputSource
@@ -146,6 +144,7 @@ export function ArchimedesWorkspace({
   simError,
   lockedKeys,
   actuals = null,
+  trendScopeLabel,
   mode = 'calculator',
   throughputSource: _throughputSource = 'hours',
 }: ArchimedesWorkspaceProps) {
@@ -176,10 +175,11 @@ export function ArchimedesWorkspace({
 
   const activeTrend =
     activeTrendKey != null && actuals != null
-      ? getArchimedesTrendChart(activeTrendKey, actuals)
+      ? getArchimedesTrendChart(activeTrendKey, actuals, {
+          surface: 'calculator',
+          scopeLabel: trendScopeLabel,
+        })
       : null
-
-  const plannerActuals = isPlanner ? actuals : null
 
   useEffect(() => {
     window.localStorage.setItem(DOCK_PINNED_KEY, dockPinned ? '1' : '0')
@@ -344,7 +344,7 @@ export function ArchimedesWorkspace({
               scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
-              actuals={plannerActuals}
+              actuals={actuals}
               onTrendOpen={setActiveTrendKey}
             />
 
@@ -353,7 +353,7 @@ export function ArchimedesWorkspace({
               scenarios={scenarios}
               horizonMonths={projectionMonths}
               mode={mode}
-              actuals={plannerActuals}
+              actuals={actuals}
               onTrendOpen={setActiveTrendKey}
             />
 
@@ -404,7 +404,7 @@ export function ArchimedesWorkspace({
             <div
               ref={scenarioDockRef}
               className={cn(
-                'bg-background/95 border-primary group fixed right-0 bottom-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm transition-[transform,right] duration-200 sm:px-6 sm:pb-6',
+                'bg-background/95 border-primary group fixed bottom-0 right-0 z-40 border-t-4 px-4 pb-4 pt-3 shadow-[0_-10px_28px_rgba(0,0,0,0.16)] backdrop-blur-sm transition-[transform,right] duration-200 sm:px-6 sm:pb-6',
                 !dockPinned &&
                   'translate-y-(--dock-hidden-offset) focus-within:translate-y-0 hover:translate-y-0',
               )}
@@ -425,7 +425,7 @@ export function ArchimedesWorkspace({
                 mode={mode}
                 lockedKeys={lockedKeys}
                 maxUtilizationInputs={maxUtilizationInputs}
-                actuals={plannerActuals}
+                actuals={actuals}
                 onTrendOpen={setActiveTrendKey}
                 headerRef={dockHeaderRef}
                 titleHelp={<ArchimedesHelpToggle pressed={helpOpen} onClick={toggleHelp} />}

@@ -54,6 +54,17 @@ describe('putPlatformSettingsRequestSchema', () => {
       fileFeedMissingTypeGraceHours: 6,
     },
     workQueue: { maxConcurrentHeavy: 1 },
+    noahEs: {
+      maxConcurrentEventDrains: 2,
+      eventCatchUpOrgBatch: 8,
+      maxConcurrentCollapses: 1,
+      eventBurstCollapseThreshold: 200,
+      eventDrainClaimBatch: 25,
+      webhookMaxPerConnectionHour: 300,
+      eventBacklogAlarmSeconds: 3600,
+      subscriptionCheckIntervalMinutes: 360,
+    },
+    bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
   }
 
   it('accepts a valid full payload', () => {
@@ -153,6 +164,17 @@ describe('platformSettingsMetaPayloadSchema', () => {
         fileFeedMissingTypeGraceHours: 6,
       },
       workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -164,7 +186,17 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
         'suno.fileFeedMissingTypeGraceHours': 'default',
         'workQueue.maxConcurrentHeavy': 'default',
+        'noahEs.maxConcurrentEventDrains': 'default',
+        'noahEs.eventCatchUpOrgBatch': 'default',
+        'noahEs.maxConcurrentCollapses': 'default',
+        'noahEs.eventBurstCollapseThreshold': 'default',
+        'noahEs.eventDrainClaimBatch': 'default',
+        'noahEs.webhookMaxPerConnectionHour': 'default',
+        'noahEs.eventBacklogAlarmSeconds': 'default',
+        'noahEs.subscriptionCheckIntervalMinutes': 'default',
+        'bullseye.defaultChart': 'default',
       },
+      rejectedSources: {},
     })
     expect(r.success).toBe(true)
   })
@@ -183,6 +215,17 @@ describe('platformSettingsMetaPayloadSchema', () => {
         fileFeedMissingTypeGraceHours: 6,
       },
       workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -194,7 +237,17 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
         'suno.fileFeedMissingTypeGraceHours': 'default',
         'workQueue.maxConcurrentHeavy': 'default',
+        'noahEs.maxConcurrentEventDrains': 'default',
+        'noahEs.eventCatchUpOrgBatch': 'default',
+        'noahEs.maxConcurrentCollapses': 'default',
+        'noahEs.eventBurstCollapseThreshold': 'default',
+        'noahEs.eventDrainClaimBatch': 'default',
+        'noahEs.webhookMaxPerConnectionHour': 'default',
+        'noahEs.eventBacklogAlarmSeconds': 'default',
+        'noahEs.subscriptionCheckIntervalMinutes': 'default',
+        'bullseye.defaultChart': 'default',
       },
+      rejectedSources: {},
     })
     expect(r.success).toBe(true)
   })
@@ -213,6 +266,17 @@ describe('platformSettingsMetaPayloadSchema', () => {
         fileFeedMissingTypeGraceHours: 6,
       },
       workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'terraform',
         'suno.pageDelayMs': 'default',

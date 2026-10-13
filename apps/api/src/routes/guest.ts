@@ -56,7 +56,10 @@ import {
   verifyMarketingEmailOtp,
 } from '../services/marketing/marketingGuestOtp'
 import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
-import { insertAppendOnlyAuditLogRow, buildAuditLogRowFromHttpRequest } from '../services/audit/AuditLogWriter'
+import {
+  insertAppendOnlyAuditLogRow,
+  buildAuditLogRowFromHttpRequest,
+} from '../services/audit/AuditLogWriter'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
 import { regenerateSession } from '../http/regenerateSession'
@@ -523,7 +526,10 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     await insertAppendOnlyAuditLogRow(dataSource, row)
   }
 
-  function requireMarketingSession(req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) {
+  function requireMarketingSession(
+    req: Parameters<RequestHandler>[0],
+    res: Parameters<RequestHandler>[1],
+  ) {
     const session = marketingGuestFromSession(req.session)
     if (session == null) {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')

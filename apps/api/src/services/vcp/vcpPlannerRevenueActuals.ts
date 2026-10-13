@@ -117,9 +117,7 @@ export async function queryRevenueMonthlySeries(
 
   const locationRows = await queryRevenueByLocationMonthly(dataSource, params)
   const idSet = params.locationIds != null ? new Set(params.locationIds) : null
-  const scopedRows = locationRows.filter(
-    (row) => idSet == null || idSet.has(row.locationId),
-  )
+  const scopedRows = locationRows.filter((row) => idSet == null || idSet.has(row.locationId))
 
   const byMonth = new Map<string, number>()
   for (const row of scopedRows) {

@@ -98,7 +98,9 @@ function headerNames(raw: string | null): string[] {
     if (!Array.isArray(parsed)) return []
     return parsed
       .map((row) =>
-        row != null && typeof row === 'object' && 'name' in row ? (row as { name: unknown }).name : null,
+        row != null && typeof row === 'object' && 'name' in row
+          ? (row as { name: unknown }).name
+          : null,
       )
       .filter((name): name is string => typeof name === 'string')
   } catch {
@@ -172,9 +174,7 @@ function sampleFromMatch(
     visitTypeName: visit?.typeName ?? null,
     visitScheduledAt: visit?.scheduledAt != null ? iso(visit.scheduledAt) : null,
     deviceTypeCode: device?.typeCode ?? null,
-    cells: Object.fromEntries(
-      columnKeys.map((key) => [key, columnCell(key, graph, trigger)]),
-    ),
+    cells: Object.fromEntries(columnKeys.map((key) => [key, columnCell(key, graph, trigger)])),
   }
 }
 
@@ -353,7 +353,11 @@ export function createMarketingSupportListService(
       )
     },
 
-    async duplicate(orgId: number, slug: string, userId: number): Promise<MarketingSupportListDetail> {
+    async duplicate(
+      orgId: number,
+      slug: string,
+      userId: number,
+    ): Promise<MarketingSupportListDetail> {
       const list = await requireList(orgId, slug)
       const nextSlug = generateSlug()
       const headers = await handoff.reencryptHeaders(list, nextSlug)
@@ -456,42 +460,51 @@ export function createMarketingSupportListService(
         let matchCount = 0
         let newHitCount = 0
         const sample: MarketingSupportListPreviewResponse['sample'] = []
-        await evaluateList(orgId, list.id, criteria, list.streamDedupe, clock, async (graph, trigger) => {
-          matchCount += 1
-          if (sample.length < PREVIEW_DEFAULT_SAMPLE) {
-            sample.push(sampleFromMatch(graph, trigger, parseColumnKeys(list.columnSelectionJson)))
-          }
-          const existing = await memberRepo.findOne({
-            where: {
-              orgId,
-              listId: list.id,
-              patientId: graph.patient.id,
-              triggerKey: trigger.triggerKey,
-            },
-          })
-          if (existing != null) {
-            if (existing.deactivatedAt == null) {
-              existing.lastRunId = savedRun.id
-              await memberRepo.save(existing)
+        await evaluateList(
+          orgId,
+          list.id,
+          criteria,
+          list.streamDedupe,
+          clock,
+          async (graph, trigger) => {
+            matchCount += 1
+            if (sample.length < PREVIEW_DEFAULT_SAMPLE) {
+              sample.push(
+                sampleFromMatch(graph, trigger, parseColumnKeys(list.columnSelectionJson)),
+              )
             }
-            return
-          }
-          if (trigger.arm !== 'visit' && trigger.arm !== 'device') return
-          await memberRepo.save(
-            memberRepo.create({
-              slug: generateSlug(),
-              orgId,
-              listId: list.id,
-              patientId: graph.patient.id,
-              triggeringVisitId: trigger.arm === 'visit' ? trigger.visitId : null,
-              triggeringDeviceId: trigger.arm === 'device' ? trigger.deviceId : null,
-              triggerKey: trigger.triggerKey,
-              hitAt: clock,
-              lastRunId: savedRun.id,
-            }),
-          )
-          newHitCount += 1
-        })
+            const existing = await memberRepo.findOne({
+              where: {
+                orgId,
+                listId: list.id,
+                patientId: graph.patient.id,
+                triggerKey: trigger.triggerKey,
+              },
+            })
+            if (existing != null) {
+              if (existing.deactivatedAt == null) {
+                existing.lastRunId = savedRun.id
+                await memberRepo.save(existing)
+              }
+              return
+            }
+            if (trigger.arm !== 'visit' && trigger.arm !== 'device') return
+            await memberRepo.save(
+              memberRepo.create({
+                slug: generateSlug(),
+                orgId,
+                listId: list.id,
+                patientId: graph.patient.id,
+                triggeringVisitId: trigger.arm === 'visit' ? trigger.visitId : null,
+                triggeringDeviceId: trigger.arm === 'device' ? trigger.deviceId : null,
+                triggerKey: trigger.triggerKey,
+                hitAt: clock,
+                lastRunId: savedRun.id,
+              }),
+            )
+            newHitCount += 1
+          },
+        )
         savedRun.matchCount = matchCount
         savedRun.newHitCount = newHitCount
         savedRun.finishedAt = new Date()

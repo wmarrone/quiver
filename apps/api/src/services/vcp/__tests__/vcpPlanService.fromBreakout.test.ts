@@ -165,10 +165,7 @@ function makeDataSource(seed: {
             async getOne() {
               return (
                 units.find(
-                  (u) =>
-                    u.deactivatedAt == null &&
-                    u.planId === planId &&
-                    u.scopeKey === scopeKey,
+                  (u) => u.deactivatedAt == null && u.planId === planId && u.scopeKey === scopeKey,
                 ) ?? null
               )
             },
@@ -431,9 +428,9 @@ describe('VcpPlanService createFromBreakout', () => {
     const locUnit = detail.units.find((u) => u.locationSlug === 'loc-a')
     expect(locUnit).toBeDefined()
     expect(locUnit!.targetOrgId).toBe(practiceId)
-    expect(detail.units.some((u) => u.unattributed && u.scopeKey === `org:${practiceId}:unattributed`)).toBe(
-      true,
-    )
+    expect(
+      detail.units.some((u) => u.unattributed && u.scopeKey === `org:${practiceId}:unattributed`),
+    ).toBe(true)
   })
 
   it('binds a Support Service client practice without a full CrossOrg grant', async () => {
@@ -462,9 +459,9 @@ describe('VcpPlanService createFromBreakout', () => {
       startDate: '2027-03-01',
     })
 
-    expect(detail.units.some((u) => u.targetOrgId === practiceId && u.locationSlug === 'loc-a')).toBe(
-      true,
-    )
+    expect(
+      detail.units.some((u) => u.targetOrgId === practiceId && u.locationSlug === 'loc-a'),
+    ).toBe(true)
   })
 
   it('skips undirected-rollup orphan leaves instead of 403ing', async () => {

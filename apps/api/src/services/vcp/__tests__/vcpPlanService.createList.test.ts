@@ -255,7 +255,8 @@ export function makeMemoryDataSource() {
     }
     if (entity === VcpPlanFrozenMonth) {
       return {
-        create: (data: Partial<VcpPlanFrozenMonth>) => Object.assign(new VcpPlanFrozenMonth(), data),
+        create: (data: Partial<VcpPlanFrozenMonth>) =>
+          Object.assign(new VcpPlanFrozenMonth(), data),
         save: async (row: VcpPlanFrozenMonth) => {
           if (row.id == null) {
             row.id = nextId++
@@ -291,7 +292,12 @@ export function makeMemoryDataSource() {
           return row
         },
         findOne: async (opts: {
-          where: { planId?: number; status?: string; revisionNumber?: number; deactivatedAt?: unknown }
+          where: {
+            planId?: number
+            status?: string
+            revisionNumber?: number
+            deactivatedAt?: unknown
+          }
         }) => {
           const w = opts.where
           return (
@@ -343,13 +349,15 @@ export function makeMemoryDataSource() {
         return (repoFor(VcpPlanUnit) as { save: (r: UnitRow) => Promise<UnitRow> }).save(row)
       }
       if (row instanceof VcpPlanRevision) {
-        return (repoFor(VcpPlanRevision) as { save: (r: VcpPlanRevision) => Promise<VcpPlanRevision> }).save(
-          row,
-        )
+        return (
+          repoFor(VcpPlanRevision) as { save: (r: VcpPlanRevision) => Promise<VcpPlanRevision> }
+        ).save(row)
       }
       if (row instanceof VcpPlanFrozenMonth) {
         return (
-          repoFor(VcpPlanFrozenMonth) as { save: (r: VcpPlanFrozenMonth) => Promise<VcpPlanFrozenMonth> }
+          repoFor(VcpPlanFrozenMonth) as {
+            save: (r: VcpPlanFrozenMonth) => Promise<VcpPlanFrozenMonth>
+          }
         ).save(row)
       }
       if (row instanceof VcpPlanGroup) {
@@ -715,9 +723,11 @@ describe('VcpPlanService create/list', () => {
     const principal = { effectiveOrgId: 42, isAdmin: false } as Parameters<
       typeof service.createUnit
     >[0]
-    await expect(service.patch(42, detail.slug, { startDate: '2027-04-01' })).rejects.toMatchObject({
-      name: 'VcpPlanConflictError',
-    })
+    await expect(service.patch(42, detail.slug, { startDate: '2027-04-01' })).rejects.toMatchObject(
+      {
+        name: 'VcpPlanConflictError',
+      },
+    )
     await expect(service.createGroup(42, detail.slug, { name: 'East' })).rejects.toMatchObject({
       name: 'VcpPlanConflictError',
     })
@@ -733,9 +743,9 @@ describe('VcpPlanService create/list', () => {
     await expect(
       service.patchUnit(principal, detail.slug, detail.units[0]!.slug, { label: 'Renamed' }),
     ).rejects.toMatchObject({ name: 'VcpPlanConflictError' })
-    await expect(
-      service.deleteUnit(42, detail.slug, detail.units[0]!.slug),
-    ).rejects.toMatchObject({ name: 'VcpPlanConflictError' })
+    await expect(service.deleteUnit(42, detail.slug, detail.units[0]!.slug)).rejects.toMatchObject({
+      name: 'VcpPlanConflictError',
+    })
     await expect(
       service.refreshFromActuals(principal, detail.slug, { actualsHorizon: 'T12' }),
     ).rejects.toMatchObject({ name: 'VcpPlanConflictError' })

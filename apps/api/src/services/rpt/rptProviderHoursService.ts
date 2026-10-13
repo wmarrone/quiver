@@ -227,7 +227,12 @@ export class RptProviderHoursService {
   ): Promise<void> {
     const year = asOf.getUTCFullYear()
     const month = asOf.getUTCMonth() + 1
-    await this.materializeMonthsInRange(orgId, locationId, { year, month }, addCalendarMonths({ year, month }, 23))
+    await this.materializeMonthsInRange(
+      orgId,
+      locationId,
+      { year, month },
+      addCalendarMonths({ year, month }, 23),
+    )
   }
 
   async materializeMonthsInRange(
@@ -467,7 +472,10 @@ export class RptProviderHoursService {
         )
       }
     }
-    const buckets = new Map<string, { locationId: number; year: number; month: number; values: number[] }>()
+    const buckets = new Map<
+      string,
+      { locationId: number; year: number; month: number; values: number[] }
+    >()
     for (const row of existingByCell.values()) {
       const key = `${row.locationId}:${calendarMonthKey(row.year, row.month)}`
       const bucket = buckets.get(key) ?? {

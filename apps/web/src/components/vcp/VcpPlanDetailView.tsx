@@ -41,6 +41,7 @@ import {
 import { Pencil, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useArchimedesPlannerActuals } from '@/hooks/useArchimedesPlannerActuals'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useSessionQuery } from '@/hooks/useSession'
@@ -150,12 +151,13 @@ export function VcpPlanDetailView() {
   const featureAccess = useFeatureAccessQuery()
   const session = useSessionQuery()
   const opsScope = useOpsScopePracticesQuery()
-  const canRefreshFromActuals = canCreateVcpPlanFromActuals({
+  const canReadTrailingActuals = canCreateVcpPlanFromActuals({
     features: featureAccess.data,
     nonclinicalScopeKind: session.data?.principal.nonclinicalScopeKind,
     operationalScopeOrgCount: opsScope.data?.operationalScopeOrgCount,
     opsScopeReady: opsScope.isSuccess,
   })
+  const canRefreshFromActuals = canReadTrailingActuals
   const navigate = useNavigate()
   const plan = detailQuery.data
   const [horizonOverride, setHorizonOverride] = useState<PlanHorizon | null>(null)
@@ -166,8 +168,10 @@ export function VcpPlanDetailView() {
   const horizon: PlanHorizon = horizonOverride ?? plan?.projectionMonths ?? 36
   const isFrozenStatus = plan?.status === 'active' || plan?.status === 'closed'
   const hasDraft = plan?.draftRevisionNumber != null
-  const showRefresh =
-    plan?.kind === 'planner' && canRefreshFromActuals && !isFrozenStatus
+  const showRefresh = plan?.kind === 'planner' && canRefreshFromActuals && !isFrozenStatus
+  const trailingActualsQuery = useArchimedesPlannerActuals(
+    plan?.kind === 'planner' && canReadTrailingActuals,
+  )
 
   const projectQuery = useVcpPlanProjectQuery(planKey, {
     updatedAt: plan?.updatedAt,
@@ -179,8 +183,8 @@ export function VcpPlanDetailView() {
     planKey,
     isFrozenStatus ? (plan?.publishedRevisionNumber ?? null) : null,
   )
-  const [startMonthDraft, setStartMonthDraft] = useState(() =>
-    monthKeyFromStartDate(plan?.startDate) ?? monthKey(currentPlanMonth()),
+  const [startMonthDraft, setStartMonthDraft] = useState(
+    () => monthKeyFromStartDate(plan?.startDate) ?? monthKey(currentPlanMonth()),
   )
   useEffect(() => {
     const stored = monthKeyFromStartDate(plan?.startDate)
@@ -481,8 +485,8 @@ export function VcpPlanDetailView() {
 
       {isFrozenStatus && plan.draftRevisionNumber == null ? (
         <p className="text-muted-foreground text-sm">
-          Frozen as revision {plan.publishedRevisionNumber}. Use Amend to unlock the working
-          model and structure.
+          Frozen as revision {plan.publishedRevisionNumber}. Use Amend to unlock the working model
+          and structure.
         </p>
       ) : null}
 
@@ -571,6 +575,7 @@ export function VcpPlanDetailView() {
               plan={plan}
               projection={projection}
               departedUnitSlugs={departedUnitSlugs}
+              trailingActuals={trailingActualsQuery.isSuccess ? trailingActualsQuery.data : null}
             />
           ) : null}
         </CardContent>
@@ -607,8 +612,7 @@ export function VcpPlanDetailView() {
             onDeleteUnit={(unitSlug) => void mutations.deleteUnit.mutateAsync(unitSlug)}
             onRefreshFromActuals={
               showRefresh
-                ? () =>
-                    mutations.refreshFromActuals.mutateAsync({ actualsHorizon: refreshHorizon })
+                ? () => mutations.refreshFromActuals.mutateAsync({ actualsHorizon: refreshHorizon })
                 : undefined
             }
             refreshPending={mutations.refreshFromActuals.isPending}

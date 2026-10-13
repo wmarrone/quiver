@@ -210,9 +210,7 @@ function startFromCalendarDay(year: number, month: number, day: number): string 
 }
 
 function modelHasMonthlySchedule(model: VcpPlanUnitModel): boolean {
-  return (model.scenarios ?? []).some(
-    (s) => s.monthly != null && Object.keys(s.monthly).length > 0,
-  )
+  return (model.scenarios ?? []).some((s) => s.monthly != null && Object.keys(s.monthly).length > 0)
 }
 
 function completedMonthlySlice(model: VcpPlanUnitModel): string {
@@ -235,9 +233,7 @@ function assertCompletedMonthsFrozen(
   const nextSlice = completedMonthlySlice(next)
   const prevSlice = prev != null ? completedMonthlySlice(prev) : '{}'
   if (nextSlice !== prevSlice) {
-    throw new VcpPlanConflictError(
-      'Completed months cannot be changed after a plan is activated',
-    )
+    throw new VcpPlanConflictError('Completed months cannot be changed after a plan is activated')
   }
 }
 
@@ -271,7 +267,9 @@ function unitCanStitchActuals(u: {
   operatingUnitId: number | null
   targetOrgId: number | null
 }): boolean {
-  return u.locationId != null || u.unattributed || u.operatingUnitId != null || u.targetOrgId != null
+  return (
+    u.locationId != null || u.unattributed || u.operatingUnitId != null || u.targetOrgId != null
+  )
 }
 
 function assertEndMonthNotRetroactive(model: VcpPlanUnitModel, asOf: Date = new Date()): void {
@@ -712,10 +710,7 @@ export class VcpPlanService {
       body.projectionMonths !== undefined ||
       body.defaultModel !== undefined
     ) {
-      await this.assertWorkingWritable(
-        plan,
-        body.defaultModel !== undefined ? 'model' : 'horizon',
-      )
+      await this.assertWorkingWritable(plan, body.defaultModel !== undefined ? 'model' : 'horizon')
     }
     if (body.name != null) {
       const name = body.name.trim()
@@ -1017,7 +1012,9 @@ export class VcpPlanService {
             ? body.operatingUnitId
             : unit.operatingUnitId
       const nextUnattributed =
-        body.unattributed !== undefined ? body.unattributed : isVcpPlanUnitUnattributed(unit.scopeKey)
+        body.unattributed !== undefined
+          ? body.unattributed
+          : isVcpPlanUnitUnattributed(unit.scopeKey)
       const binding = await this.resolveBinding(principal, {
         targetOrgId: nextOrg,
         locationId: nextLoc,
@@ -1293,10 +1290,7 @@ export class VcpPlanService {
     return false
   }
 
-  private async draftRevisionNumber(
-    planId: number,
-    em?: EntityManager,
-  ): Promise<number | null> {
+  private async draftRevisionNumber(planId: number, em?: EntityManager): Promise<number | null> {
     const draft = await (em ?? this.dataSource).getRepository(VcpPlanRevision).findOne({
       where: { planId, status: 'draft', deactivatedAt: IsNull() },
     })
@@ -1568,7 +1562,12 @@ export class VcpPlanService {
       targetOrgId: orgId,
       locationId: isUnattributed ? null : locId,
       operatingUnitId: isUnattributed ? null : ouId,
-      scopeKey: vcpPlanUnitScopeKey(orgId, isUnattributed ? null : locId, isUnattributed ? null : ouId, isUnattributed),
+      scopeKey: vcpPlanUnitScopeKey(
+        orgId,
+        isUnattributed ? null : locId,
+        isUnattributed ? null : ouId,
+        isUnattributed,
+      ),
     }
   }
 
@@ -1741,9 +1740,7 @@ export class VcpPlanService {
       body.actualsHorizon,
       grantedLocationIds,
     )
-    const hydratedByNodeId = new Map(
-      breakoutData.nodes.map((n) => [n.id, n.hydratedBase] as const),
-    )
+    const hydratedByNodeId = new Map(breakoutData.nodes.map((n) => [n.id, n.hydratedBase] as const))
 
     const detail = await this.getDetail(principal.effectiveOrgId, plan.slug)
     await this.dataSource.transaction(async (em) => {
@@ -1826,13 +1823,8 @@ export class VcpPlanService {
       const groupName = u.groupSlug != null ? (groupBySlug.get(u.groupSlug)?.name ?? null) : null
       for (const pt of u.sim.series) {
         const cal: VcpPlanMonth = { year: pt.year, month: pt.monthOfYear }
-        const afterFrom =
-          opts?.fromMonth == null || comparePlanMonths(cal, opts.fromMonth) >= 0
-        if (
-          endMonth != null &&
-          comparePlanMonths(cal, endMonth) > 0 &&
-          afterFrom
-        ) {
+        const afterFrom = opts?.fromMonth == null || comparePlanMonths(cal, opts.fromMonth) >= 0
+        if (endMonth != null && comparePlanMonths(cal, endMonth) > 0 && afterFrom) {
           continue
         }
         if (opts?.fromMonth != null && comparePlanMonths(cal, opts.fromMonth) < 0) {
@@ -1879,7 +1871,8 @@ export class VcpPlanService {
           newBuyersTpa: basePt?.fitsTpa ?? 0,
           hoursAvailable: committed.hoursAvailable,
         }
-        const engineHours = pt.engine?.hoursAvailable ?? (pt.completed ? null : committed.hoursAvailable)
+        const engineHours =
+          pt.engine?.hoursAvailable ?? (pt.completed ? null : committed.hoursAvailable)
         const payload: VcpPlanFrozenMonthPayload = {
           drivers: { ...(authoredDrivers.get(row.slug)?.[monthKey(cal)] ?? {}) },
           engine: {
@@ -1908,7 +1901,9 @@ export class VcpPlanService {
               newBuyers: basePt?.engine?.newBuyers ?? basePt?.newBuyers ?? 0,
               buyersPriv: basePt?.engine?.buyersPriv ?? basePt?.buyersPriv ?? 0,
               fitsTpa: basePt?.engine?.fitsTpa ?? basePt?.fitsTpa ?? 0,
-              hoursAvailable: basePt?.engine?.hoursAvailable ?? (pt.completed ? null : baseCommitted.hoursAvailable),
+              hoursAvailable:
+                basePt?.engine?.hoursAvailable ??
+                (pt.completed ? null : baseCommitted.hoursAvailable),
             },
             outputs: {
               ...baseCommitted,
@@ -1939,10 +1934,7 @@ export class VcpPlanService {
     }
   }
 
-  async startDraftRevision(
-    ownerOrgId: number,
-    planSlug: string,
-  ): Promise<VcpPlanDetailResponse> {
+  async startDraftRevision(ownerOrgId: number, planSlug: string): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
     if (plan.status === 'closed') {
       throw new VcpPlanConflictError('Closed plans cannot start a revision')
@@ -1976,10 +1968,7 @@ export class VcpPlanService {
     return this.getDetail(ownerOrgId, plan.slug)
   }
 
-  async discardDraftRevision(
-    ownerOrgId: number,
-    planSlug: string,
-  ): Promise<VcpPlanDetailResponse> {
+  async discardDraftRevision(ownerOrgId: number, planSlug: string): Promise<VcpPlanDetailResponse> {
     const plan = await this.requirePlan(ownerOrgId, planSlug)
     const draftNo = await this.draftRevisionNumber(plan.id)
     if (draftNo == null) throw new VcpPlanValidationError('No draft revision to discard')

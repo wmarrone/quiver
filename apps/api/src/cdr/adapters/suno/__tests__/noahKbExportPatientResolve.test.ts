@@ -72,6 +72,104 @@ describe('NoahKbExportPatientResolver', () => {
     expect(result.status).toBe('skipped_no_dob')
   })
 
+  it('treats duplicate GUIDs as ambiguous for KB import', () => {
+    const duplicated = new NoahKbExportPatientResolver([
+      patient({
+        id: 10,
+        givenName: 'Ann',
+        familyName: 'One',
+        dateOfBirth: '1981-01-01',
+        noahPatientGuid: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      }),
+      patient({
+        id: 11,
+        givenName: 'Ann',
+        familyName: 'Two',
+        dateOfBirth: '1982-02-02',
+        noahPatientGuid: 'BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB',
+      }),
+    ])
+    expect(
+      duplicated.resolve({
+        noahPatientGuid: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        firstName: 'Ann',
+        lastName: 'One',
+        dateOfBirth: '1981-01-01',
+      }).status,
+    ).toBe('skipped_ambiguous')
+  })
+
+  it('matches the active row when a deactivated row shares the name and birth date', () => {
+    const mixed = new NoahKbExportPatientResolver([
+      patient({
+        id: 20,
+        givenName: 'Pat',
+        familyName: 'Hidden',
+        dateOfBirth: '1970-04-04',
+        noahPatientGuid: null,
+        deactivatedAt: new Date('2020-01-01'),
+      }),
+      patient({
+        id: 21,
+        givenName: 'Pat',
+        familyName: 'Hidden',
+        dateOfBirth: '1970-04-04',
+        noahPatientGuid: null,
+      }),
+    ])
+    const result = mixed.resolve({
+      noahPatientGuid: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+      firstName: 'Pat',
+      lastName: 'Hidden',
+      dateOfBirth: '1970-04-04',
+    })
+    expect(result.status).toBe('matched')
+    if (result.status === 'matched') expect(result.patient.id).toBe(21)
+  })
+
+  it('creates an ES chart with no birth date unless an active null-GUID row has that name', () => {
+    const named = new NoahKbExportPatientResolver([
+      patient({
+        id: 30,
+        givenName: 'Sam',
+        familyName: 'NullDob',
+        dateOfBirth: null,
+        noahPatientGuid: null,
+      }),
+      patient({
+        id: 31,
+        givenName: 'Sam',
+        familyName: 'HasGuid',
+        dateOfBirth: null,
+        noahPatientGuid: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      }),
+    ])
+    expect(
+      named.resolveForEs({
+        noahPatientGuid: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+        firstName: 'Sam',
+        lastName: 'NullDob',
+        dateOfBirth: null,
+      }).status,
+    ).toBe('skipped_ambiguous')
+    expect(
+      named.resolveForEs({
+        noahPatientGuid: 'ffffffff-eeee-eeee-eeee-eeeeeeeeeeee',
+        firstName: 'Sam',
+        lastName: 'HasGuid',
+        dateOfBirth: null,
+      }).status,
+    ).toBe('create_without_dob')
+    expect(
+      named.resolve({
+        noahPatientGuid: 'ffffffff-eeee-eeee-eeee-eeeeeeeeeeee',
+        firstName: 'Sam',
+        lastName: 'NullDob',
+        dateOfBirth: null,
+      }).status,
+    ).toBe('skipped_no_dob')
+  })
+
   it('requires calendar DOB — TypeORM timezone-shifted date strings do not match export', () => {
     const shifted = new NoahKbExportPatientResolver([
       patient({

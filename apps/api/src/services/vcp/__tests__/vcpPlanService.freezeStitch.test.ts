@@ -4,7 +4,14 @@ import { VcpPlan } from '../../../entities/VcpPlan'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
 import type * as completedMonthOutputs from '../completedMonthOutputs'
 import { completedMonthKey } from '../completedMonthOutputs'
-import { lastCompletedPlanMonth, planMonthsFromStart } from '@quiver/types'
+import {
+  addPlanMonths,
+  currentPlanMonth,
+  lastCompletedPlanMonth,
+  monthKey,
+  planMonthsFromStart,
+  startDateFromPlanMonth,
+} from '@quiver/types'
 
 const queryCompletedMonthOutputs = vi.hoisted(() => vi.fn())
 
@@ -19,7 +26,12 @@ vi.mock('../completedMonthOutputs', async (importOriginal) => {
 import { createVcpPlanService } from '../vcpPlanService'
 import { makeMemoryDataSource, makeModel } from './vcpPlanService.createList.test'
 
-function bindLocation(ds: ReturnType<typeof makeMemoryDataSource>['ds'], slug: string, unitSlug: string, locationId: number) {
+function bindLocation(
+  ds: ReturnType<typeof makeMemoryDataSource>['ds'],
+  slug: string,
+  unitSlug: string,
+  locationId: number,
+) {
   return (async () => {
     const plan = await ds.getRepository(VcpPlan).findOne({ where: { slug, orgId: 42 } })
     const unit = await ds.getRepository(VcpPlanUnit).findOne({
@@ -74,14 +86,18 @@ describe('VcpPlanService freeze stitch', () => {
       dbByUnitMonth,
     })
     const before = await service.project(42, detail.slug, 12)
-    const beforeJan = before.units[0]!.sim.series.find((p) => p.year === 2026 && p.monthOfYear === 1)
+    const beforeJan = before.units[0]!.sim.series.find(
+      (p) => p.year === 2026 && p.monthOfYear === 1,
+    )
     expect(beforeJan?.committed?.revenuePriv).toBe(501)
     expect(beforeJan?.committed?.revenuePriv).not.toBe(beforeJan?.engine?.revPriv)
 
     await service.setStatus(42, detail.slug, 'approved')
     await service.setStatus(42, detail.slug, 'active')
     const frozen = await service.getRevision(42, detail.slug, 1)
-    const frozenJan = frozen.units[0]!.sim.series.find((p) => p.year === 2026 && p.monthOfYear === 1)
+    const frozenJan = frozen.units[0]!.sim.series.find(
+      (p) => p.year === 2026 && p.monthOfYear === 1,
+    )
     expect(frozenJan?.committed?.revenuePriv).toBe(501)
     expect(frozenJan?.DB).toBe(401)
     const afterProject = await service.project(42, detail.slug, 12)
@@ -89,12 +105,15 @@ describe('VcpPlanService freeze stitch', () => {
   })
 
   it('keeps holiday-month authored drivers and committed revenue through activate', async () => {
+    const now = currentPlanMonth()
+    const holiday = addPlanMonths(now, 2)
+    const start = addPlanMonths(now, -6)
     const { ds } = makeMemoryDataSource()
     const service = createVcpPlanService(ds)
     const detail = await service.create(42, {
       name: 'Holiday',
       kind: 'planner',
-      startDate: '2026-01-01',
+      startDate: startDateFromPlanMonth(start),
       projectionMonths: 12,
       initialUnit: {
         label: 'North',
@@ -108,7 +127,7 @@ describe('VcpPlanService freeze stitch', () => {
               color: '#047857',
               vals: { availNew: 20 },
               monthly: {
-                '2026-09': {
+                [monthKey(holiday)]: {
                   drivers: { availNew: 4 },
                   outputs: { revenuePriv: 100 },
                 },
@@ -127,9 +146,11 @@ describe('VcpPlanService freeze stitch', () => {
     await service.setStatus(42, detail.slug, 'approved')
     await service.setStatus(42, detail.slug, 'active')
     const frozen = await service.getRevision(42, detail.slug, 1)
-    const sept = frozen.units[0]!.sim.series.find((p) => p.year === 2026 && p.monthOfYear === 9)
-    expect(sept?.committed?.revenuePriv).toBe(100)
-    expect(sept?.engine?.revenue).toBeGreaterThan(100)
+    const holidayPoint = frozen.units[0]!.sim.series.find(
+      (p) => p.year === holiday.year && p.monthOfYear === holiday.month,
+    )
+    expect(holidayPoint?.committed?.revenuePriv).toBe(100)
+    expect(holidayPoint?.engine?.revenue).toBeGreaterThan(100)
   })
 
   it('assigns per-location hours, not the org sum, and keeps Unattributed hours null', async () => {

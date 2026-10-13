@@ -1,10 +1,9 @@
+import { RingsBreakpointsFields } from '@/components/bullseye/RingsBreakpointsFields'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import type { BullseyeDefaultChart } from '@quiver/types'
 
-import {
-  BULLSEYE_DEFAULT_UI_WEIGHTS,
-  parseUiWeight,
-} from '@/components/bullseye/bullseyeWeightUtils'
+import { parseUiWeight } from '@/components/bullseye/bullseyeWeightUtils'
 
 export type BullseyeConfig = {
   rings: number
@@ -15,6 +14,7 @@ export type BullseyeConfig = {
 
 type BullseyeConfigControlsProps = {
   config: BullseyeConfig
+  seed: BullseyeDefaultChart
   frequencies: number[]
   onChange: (config: BullseyeConfig) => void
   title?: string
@@ -22,16 +22,11 @@ type BullseyeConfigControlsProps = {
 
 export function BullseyeConfigControls({
   config,
+  seed,
   frequencies,
   onChange,
   title = 'Configuration',
 }: BullseyeConfigControlsProps) {
-  function updateBreakpoints(index: number, value: number) {
-    const breakpoints = [...config.breakpoints]
-    breakpoints[index] = value
-    onChange({ ...config, breakpoints })
-  }
-
   function updateWeight(freq: number, value: number) {
     onChange({
       ...config,
@@ -42,34 +37,13 @@ export function BullseyeConfigControls({
   return (
     <div className="border-border bg-muted/30 flex flex-col gap-4 rounded-lg border p-4">
       <p className="text-sm font-medium">{title}</p>
-      <div className="flex flex-wrap gap-4">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="bullseye-rings">Rings</Label>
-          <Input
-            id="bullseye-rings"
-            type="number"
-            min={1}
-            max={10}
-            className="w-24"
-            value={config.rings}
-            onChange={(e) => onChange({ ...config, rings: parseInt(e.target.value, 10) || 3 })}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label>Breakpoints (dB)</Label>
-          <div className="flex flex-wrap gap-2">
-            {config.breakpoints.slice(0, config.rings).map((bp, i) => (
-              <Input
-                key={i}
-                type="number"
-                className="w-20"
-                value={bp}
-                onChange={(e) => updateBreakpoints(i, parseFloat(e.target.value) || 0)}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
+      <RingsBreakpointsFields
+        mode="session"
+        rings={config.rings}
+        breakpoints={config.breakpoints}
+        seed={seed}
+        onChange={(next) => onChange({ ...config, ...next })}
+      />
       <div>
         <Label className="mb-2 block">Frequency weights</Label>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-9">
@@ -89,18 +63,3 @@ export function BullseyeConfigControls({
     </div>
   )
 }
-
-export const DEFAULT_BULLSEYE_CONFIG: BullseyeConfig = {
-  rings: 3,
-  breakpoints: [5, 10, 15],
-  weights: { ...BULLSEYE_DEFAULT_UI_WEIGHTS },
-}
-
-/** @deprecated Use BullseyeConfig */
-export type BullseyeOperatorConfig = BullseyeConfig
-
-/** @deprecated Use DEFAULT_BULLSEYE_CONFIG */
-export const DEFAULT_OPERATOR_CONFIG = DEFAULT_BULLSEYE_CONFIG
-
-/** @deprecated Use BullseyeConfigControls */
-export const BullseyeOperatorControls = BullseyeConfigControls

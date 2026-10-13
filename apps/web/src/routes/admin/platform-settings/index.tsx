@@ -1,11 +1,15 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { FieldInput } from '@/components/forms/fieldControls'
+import { RingsBreakpointsFields } from '@/components/bullseye/RingsBreakpointsFields'
 import { createNotifyFormErrors } from '@/lib/formErrors'
+import { bullseyeQueryKeys } from '@/lib/bullseye/queryKeys'
 import {
   PLATFORM_SETTING_BY_KEY,
   PLATFORM_SETTING_DEFINITIONS,
+  bullseyeDefaultChartSchema,
   platformSettingCatalogDefault,
   putPlatformSettingsRequestSchema,
+  type BullseyeDefaultChart,
   type PlatformSettingKey,
   type PlatformSettingsMetaPayload,
   type PlatformSettingsPayload,
@@ -58,6 +62,16 @@ const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }
     description:
       'Heavy jobs on the background work queue. This cap does not change scheduled harvest concurrency.',
   },
+  noahEs: {
+    title: 'NOAH ES events',
+    description:
+      'Change-notice drain, catch-up batch, and subscription check. Zero waiting notices is not a health signal.',
+  },
+  bullseye: {
+    title: 'Bullseye chart',
+    description:
+      'Platform-wide default ring count and dB breakpoints. Simulator session edits and operator per-compute overrides are not saved here.',
+  },
 }
 
 function settingGroups(): Array<{
@@ -81,6 +95,20 @@ function settingGroups(): Array<{
   return groups
 }
 
+function catalogDefaultChart(): { rings: number; breakpoints: number[] } {
+  const def = PLATFORM_SETTING_BY_KEY.get('bullseye.defaultChart')
+  if (def == null || def.valueKind !== 'json') {
+    throw new Error('bullseye.defaultChart catalog entry is missing')
+  }
+  return { rings: def.defaultValue.rings, breakpoints: [...def.defaultValue.breakpoints] }
+}
+
+function chartSeed(data: PlatformSettingsMetaPayload | undefined): BullseyeDefaultChart {
+  const chart = data?.bullseye.defaultChart
+  if (chart != null && bullseyeDefaultChartSchema.safeParse(chart).success) return chart
+  return catalogDefaultChart()
+}
+
 function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
   return {
     suno: {
@@ -97,6 +125,13 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
     workQueue: {
       maxConcurrentHeavy: data.workQueue.maxConcurrentHeavy,
     },
+    noahEs: { ...data.noahEs },
+    bullseye: {
+      defaultChart: {
+        rings: data.bullseye.defaultChart.rings,
+        breakpoints: [...data.bullseye.defaultChart.breakpoints],
+      },
+    },
   }
 }
 
@@ -111,6 +146,7 @@ export default function AdminPlatformSettingsRoute() {
   const client = useApiClient()
   const qc = useQueryClient()
   const [resetOpen, setResetOpen] = useState(false)
+  const [chartValid, setChartValid] = useState(true)
 
   const settingsQuery = useQuery({
     queryKey: QUERY_KEY,
@@ -146,6 +182,29 @@ export default function AdminPlatformSettingsRoute() {
       workQueue: {
         maxConcurrentHeavy: Number(platformSettingCatalogDefault('workQueue.maxConcurrentHeavy')),
       },
+      noahEs: {
+        maxConcurrentEventDrains: Number(
+          platformSettingCatalogDefault('noahEs.maxConcurrentEventDrains'),
+        ),
+        eventCatchUpOrgBatch: Number(platformSettingCatalogDefault('noahEs.eventCatchUpOrgBatch')),
+        maxConcurrentCollapses: Number(
+          platformSettingCatalogDefault('noahEs.maxConcurrentCollapses'),
+        ),
+        eventBurstCollapseThreshold: Number(
+          platformSettingCatalogDefault('noahEs.eventBurstCollapseThreshold'),
+        ),
+        eventDrainClaimBatch: Number(platformSettingCatalogDefault('noahEs.eventDrainClaimBatch')),
+        webhookMaxPerConnectionHour: Number(
+          platformSettingCatalogDefault('noahEs.webhookMaxPerConnectionHour'),
+        ),
+        eventBacklogAlarmSeconds: Number(
+          platformSettingCatalogDefault('noahEs.eventBacklogAlarmSeconds'),
+        ),
+        subscriptionCheckIntervalMinutes: Number(
+          platformSettingCatalogDefault('noahEs.subscriptionCheckIntervalMinutes'),
+        ),
+      },
+      bullseye: { defaultChart: catalogDefaultChart() },
     },
   })
 
@@ -162,6 +221,7 @@ export default function AdminPlatformSettingsRoute() {
     onSuccess: async () => {
       toast.success('Platform settings saved.')
       await qc.invalidateQueries({ queryKey: QUERY_KEY })
+      await qc.invalidateQueries({ queryKey: bullseyeQueryKeys.defaults })
     },
     onError: () => toast.error('Could not save platform settings.'),
   })
@@ -174,6 +234,7 @@ export default function AdminPlatformSettingsRoute() {
       toast.success('Platform settings reset to defaults.')
       setResetOpen(false)
       await qc.invalidateQueries({ queryKey: QUERY_KEY })
+      await qc.invalidateQueries({ queryKey: bullseyeQueryKeys.defaults })
     },
     onError: () => toast.error('Could not reset platform settings.'),
   })
@@ -229,7 +290,8 @@ export default function AdminPlatformSettingsRoute() {
                       const envOverridden = source === 'env'
                       const catalog = PLATFORM_SETTING_BY_KEY.get(key)!
                       const fieldName = `${def.group}.${def.field}` as FieldPath<FormInput>
-                      const wide = catalog.field === 'apiBaseUrl'
+                      const wide = catalog.field === 'apiBaseUrl' || catalog.valueKind === 'json'
+                      const rejected = settingsQuery.data?.rejectedSources?.[key] ?? []
 
                       return (
                         <Controller
@@ -258,23 +320,51 @@ export default function AdminPlatformSettingsRoute() {
                                   not take effect until the env var is cleared.
                                 </p>
                               ) : null}
-                              <FieldInput
-                                id={fieldName}
-                                type={catalog.valueKind === 'number' ? 'number' : 'text'}
-                                value={field.value == null ? '' : String(field.value)}
-                                disabled={saveMutation.isPending}
-                                onChange={(e) => {
-                                  if (catalog.valueKind === 'number') {
-                                    const n = e.target.value === '' ? 0 : Number(e.target.value)
-                                    field.onChange(Number.isFinite(n) ? n : 0)
-                                  } else {
-                                    field.onChange(e.target.value)
-                                  }
-                                }}
-                                onBlur={field.onBlur}
-                                name={field.name}
-                                ref={field.ref}
-                              />
+                              {rejected.includes('database') ? (
+                                <p className="text-xs text-amber-700 dark:text-amber-400">
+                                  Stored value invalid. Using default/environment
+                                </p>
+                              ) : null}
+                              {rejected.includes('env') ? (
+                                <p className="text-xs text-amber-700 dark:text-amber-400">
+                                  Environment value invalid. Using stored value/default
+                                </p>
+                              ) : null}
+                              {rejected.includes('database') ? (
+                                <p className="text-xs text-amber-700 dark:text-amber-400">
+                                  Saving this form replaces the stored value.
+                                </p>
+                              ) : null}
+                              {catalog.valueKind === 'json' ? (
+                                <RingsBreakpointsFields
+                                  mode="settings"
+                                  idPrefix={fieldName}
+                                  rings={(field.value as BullseyeDefaultChart).rings}
+                                  breakpoints={(field.value as BullseyeDefaultChart).breakpoints}
+                                  seed={chartSeed(settingsQuery.data)}
+                                  disabled={saveMutation.isPending}
+                                  onValidityChange={setChartValid}
+                                  onChange={(next) => field.onChange(next)}
+                                />
+                              ) : (
+                                <FieldInput
+                                  id={fieldName}
+                                  type={catalog.valueKind === 'number' ? 'number' : 'text'}
+                                  value={field.value == null ? '' : String(field.value)}
+                                  disabled={saveMutation.isPending}
+                                  onChange={(e) => {
+                                    if (catalog.valueKind === 'number') {
+                                      const n = e.target.value === '' ? 0 : Number(e.target.value)
+                                      field.onChange(Number.isFinite(n) ? n : 0)
+                                    } else {
+                                      field.onChange(e.target.value)
+                                    }
+                                  }}
+                                  onBlur={field.onBlur}
+                                  name={field.name}
+                                  ref={field.ref}
+                                />
+                              )}
                               <FieldError
                                 errors={fieldState.error ? [fieldState.error] : undefined}
                               />
@@ -290,7 +380,10 @@ export default function AdminPlatformSettingsRoute() {
           })}
 
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={saveMutation.isPending || settingsQuery.isLoading}>
+            <Button
+              type="submit"
+              disabled={saveMutation.isPending || settingsQuery.isLoading || !chartValid}
+            >
               {saveMutation.isPending ? 'Saving…' : 'Save settings'}
             </Button>
             <Button

@@ -8,6 +8,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { useEffect, useState } from 'react'
 
@@ -101,12 +102,14 @@ export function BullseyePatientPicker({
         onChange={(e) => setSearch(e.target.value)}
       />
       <Select value={patientSlug ?? ''} onValueChange={handlePatientChange}>
-        <SelectTrigger aria-label="Select patient">
-          <span className={triggerLabel == null ? 'text-muted-foreground' : undefined}>
-            {triggerLabel ?? 'Select patient'}
-          </span>
+        <SelectTrigger aria-label="Select patient" className="w-full">
+          <SelectValue placeholder="Select patient">{triggerLabel ?? undefined}</SelectValue>
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+          position="popper"
+          align="start"
+          className="w-(--radix-select-trigger-width) max-h-72"
+        >
           {selectedMissing && patientSlug != null ? (
             <SelectItem value={patientSlug} data-slug={patientSlug}>
               {orphanLabel}
@@ -117,6 +120,15 @@ export function BullseyePatientPicker({
               {displayName(p)}
             </SelectItem>
           ))}
+          {patients.length === 0 && !selectedMissing ? (
+            <div className="text-muted-foreground px-2 py-1.5 text-sm">
+              {listQuery.isError
+                ? 'Could not load patients.'
+                : listQuery.isFetching
+                  ? 'Searching…'
+                  : 'No patients found.'}
+            </div>
+          ) : null}
         </SelectContent>
       </Select>
       {total > CDR_LIST_DEFAULT_PAGE_SIZE ? (

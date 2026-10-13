@@ -65,7 +65,9 @@ describe('featureGuards', () => {
   it('requireFeature: 403 when granted is false', async () => {
     mockResolve.mockResolvedValue({
       features: [],
-      decisions: { 'org-admin.users.manage': { granted: false, visible: false, reason: 'not-granted' } },
+      decisions: {
+        'org-admin.users.manage': { granted: false, visible: false, reason: 'not-granted' },
+      },
     })
     const m = requireFeature(ds, 'org-admin.users.manage')
     const { res, state } = makeRes()

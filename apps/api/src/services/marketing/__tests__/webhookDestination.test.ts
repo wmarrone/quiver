@@ -41,9 +41,9 @@ describe('webhook destination', () => {
     await expect(
       assertPublicHttpsUrl('https://user:secret@partner.example/hook'),
     ).rejects.toBeInstanceOf(WebhookDestinationError)
-    await expect(assertPublicHttpsUrl('https://partner.example/hook?token=1')).rejects.toMatchObject(
-      { code: 'query_forbidden' },
-    )
+    await expect(
+      assertPublicHttpsUrl('https://partner.example/hook?token=1'),
+    ).rejects.toMatchObject({ code: 'query_forbidden' })
     await expect(
       assertPublicHttpsUrl('https://10.1.2.3/hook', async () => ['10.1.2.3']),
     ).rejects.toMatchObject({ code: 'private_host' })
@@ -79,7 +79,16 @@ describe('webhook destination', () => {
 
   it('connects with the pinned address and does not look the name up again', async () => {
     let seen: string | null = null
-    const request = ((options: { lookup?: (host: string, opts: object, cb: (err: null, address: string, family: number) => void) => void }, cb: (res: { statusCode: number; resume: () => void }) => void) => {
+    const request = ((
+      options: {
+        lookup?: (
+          host: string,
+          opts: object,
+          cb: (err: null, address: string, family: number) => void,
+        ) => void
+      },
+      cb: (res: { statusCode: number; resume: () => void }) => void,
+    ) => {
       options.lookup?.('partner.example', {}, (_err, address) => {
         seen = address
       })
