@@ -35,7 +35,7 @@ Parent `action` is only `keep` or `secrets_null`.
 
 - `keep` means the document stays. Apply each path entry’s action. A kept clinical document with path-level `scrub_fake`, `secrets_null`, or `non_phi` is the normal case. Increment-002 aborts when a stored document contains a path this map does not declare for that column.
 - `secrets_null` means the whole column is nulled. That column has no path entries. Open bags classified this way include `cdr_source_capture.raw_payload`, `audit_log.details`, and `org_ehr_connection.harvest_state`. `harvest_state` is not env-bound config.
-- `cdr_ingestion_run.errors_summary` is the exception. Its parent action is `keep` and it has no path entries. Increment-002 redacts identifiers and truncates the whole value. That guard replaces a path allowlist for this column.
+- `cdr_ingestion_run.errors_summary` is the exception. Its parent action is `keep` and it has no path entries. Increment-002 applies one rule to each value: keep a number or a boolean under a known key, and null text.
 
 A parent `scrub_fake` that still keeps child clinical paths is not a legal shape.
 
@@ -65,7 +65,7 @@ Sex, gender, marital status, and the patient title code stay (`keep`, `operation
 
 `cdr_patient.date_of_birth` is `keep` and `quasi_identifier`. This is the expert-determination posture. Increment-002 moves each date to the first of its month. Anyone 90 or older is set so they show as exactly 90. It does not emit a full fake date and it does not drop the year.
 
-`cdr_patient.state` and `cdr_patient.country` stay. Street address lines on the patient stay `scrub_fake`. `cdr_patient.postal_code` keeps only its first 3 digits, and Increment-002 nulls that value when the 3-digit area has fewer than 20,000 people. Location and org street addresses are unchanged.
+`cdr_patient.state` and `cdr_patient.country` stay `keep`, with `semantic_role` `quasi_identifier`. Street address lines on the patient stay `scrub_fake`. `cdr_patient.postal_code` keeps only its first 3 digits, and Increment-002 nulls that value when the 3-digit area has fewer than 20,000 people. Location and org street addresses are unchanged.
 
 ## Rows deleted instead of nulled
 
@@ -75,11 +75,11 @@ Sex, gender, marital status, and the patient title code stay (`keep`, `operation
 
 Measure `measurementConditions`, the `conditions` maps under `curves[]`, `ears[]`, `sections[]`, `speechDiscrimination[]`, `speechReception[]`, and `uncomfortableLevel[]`, plus `tympanogram` and `usage`, are `keep`. Increment-002 keeps only numbers, booleans, and short code strings. It nulls anything else.
 
-`scenarios[].monthly` on `vcp_plan`, `vcp_plan_unit`, and `vcp_plan_revision` stays, as does `workflow_definition` option weights. `workflow_response` `scores[].subscales` stays only for number values whose keys are names taken from the questionnaire definition.
+`scenarios[].monthly` on `vcp_plan`, `vcp_plan_unit`, and `vcp_plan_revision` stays only when each key matches `^\d{4}-\d{2}$` and each value is a number or a boolean. Increment-002 nulls anything else. `workflow_definition` option-weight values must be numbers; anything else is nulled. `workflow_response` `scores[].subscales` stays only for number values whose keys are names taken from the questionnaire definition.
 
 Catalog text stays when the same value appears at least 5 times. Increment-002 fakes the rest. That rule covers `cdr_line_item.description`, `cdr_fee_mapping.description`, `assigned_tags` on `cdr_line_item` and `cdr_visit`, `cdr_payment.refund_reason`, and `cdr_visit.outcome_reason`.
 
-Error text stays after Increment-002 redacts identifiers and truncates. That covers `scheduled_work_item.last_error`, `cdr_ingestion_run.errors_summary`, and `org_ehr_connection.last_test_error`.
+`cdr_ingestion_run.errors_summary` keeps a number or a boolean under a known key and nulls text, one value at a time. `scheduled_work_item.last_error` and `org_ehr_connection.last_test_error` keep the first line only, at most 200 characters, after redacting emails, URLs that have a query string, bearer-like tokens, runs of 6 or more digits, and GUIDs. If that cannot be done, Increment-002 nulls the value.
 
 Business phone, fax, and email are unchanged.
 

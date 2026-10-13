@@ -964,7 +964,7 @@ entries:
     action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Parent keep. No path entries. Redaction replaces a path allowlist. Error text. Increment-002 keeps it after redacting identifiers and truncating. Mark 2026-10-13."
+    notes: "Parent keep. No path entries. For each value, keep a number or a boolean under a known key, and null text. BH-56R-2."
   - table: cdr_ingestion_run
     column: finished_at
     action: keep
@@ -1628,7 +1628,7 @@ entries:
   - table: cdr_patient
     column: country
     action: keep
-    semantic_role: direct_identifier
+    semantic_role: quasi_identifier
     identifies: patient
     notes: "Patient state or country stays. Street address lines stay scrubbed. Mark 2026-10-13."
   - table: cdr_patient
@@ -1868,7 +1868,7 @@ entries:
   - table: cdr_patient
     column: state
     action: keep
-    semantic_role: direct_identifier
+    semantic_role: quasi_identifier
     identifies: patient
     notes: "Patient state or country stays. Street address lines stay scrubbed. Mark 2026-10-13."
   - table: cdr_patient
@@ -6061,7 +6061,7 @@ entries:
     action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Error text. Increment-002 keeps it after redacting identifiers and truncating. Mark 2026-10-13."
+    notes: "Keep the first line only, at most 200 characters, after redacting emails, URLs that have a query string, bearer-like tokens, runs of 6 or more digits, and GUIDs. If that cannot be done, null the value. BH-56R-2."
   - table: org_ehr_connection
     column: last_test_status
     action: keep
@@ -7194,7 +7194,7 @@ entries:
     action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Error text. Increment-002 keeps it after redacting identifiers and truncating. Mark 2026-10-13."
+    notes: "Keep the first line only, at most 200 characters, after redacting emails, URLs that have a query string, bearer-like tokens, runs of 6 or more digits, and GUIDs. If that cannot be done, null the value. BH-56R-2."
   - table: scheduled_work_item
     column: open_slot
     action: keep
@@ -7794,7 +7794,7 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Month-keyed scenario overrides stay. Mark 2026-10-13."
+    notes: "Keys must match ^\\d{4}-\\d{2}$. Values must be numbers or booleans. Increment-002 nulls anything else. BH-56R-1."
   - table: vcp_plan
     path: default_model.scenarios[].name
     action: keep
@@ -8784,7 +8784,7 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Month-keyed scenario overrides stay. Mark 2026-10-13."
+    notes: "Keys must match ^\\d{4}-\\d{2}$. Values must be numbers or booleans. Increment-002 nulls anything else. BH-56R-1."
   - table: vcp_plan_revision
     path: working_snapshot.units[].model.scenarios[].name
     action: keep
@@ -9222,7 +9222,7 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Month-keyed scenario overrides stay. Mark 2026-10-13."
+    notes: "Keys must match ^\\d{4}-\\d{2}$. Values must be numbers or booleans. Increment-002 nulls anything else. BH-56R-1."
   - table: vcp_plan_unit
     path: model.scenarios[].name
     action: keep
@@ -10254,7 +10254,7 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Option-code weights stay. Mark 2026-10-13."
+    notes: "Values must be numbers. Increment-002 nulls anything else. BH-56R-1."
   - table: workflow_definition
     path: schema.scoring[].terms[].questionId
     action: keep
