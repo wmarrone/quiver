@@ -11,11 +11,9 @@
 # The production GitHub Environment has no required reviewers and no wait
 # timer. The real gate is: only Mark can create v* tags (tag ruleset
 # "release-tags"), release-prod.yml requires the tagged commit to be on
-# master, and this role trusts refs/tags/v* once the token carries a ref.
-# GitHub's default subject for an environment job is
-# `repo:<org>/<repo>:environment:production` and drops the ref. Both subjects
-# stay until a follow-up removes the environment-only one, after the repo
-# OIDC subject customization includes ["repo","context","ref"].
+# master, and this role trusts refs/tags/v*. The repository OIDC subject
+# customization includes ["repo","context","ref"], so the token carries the
+# ref. The environment-only subject is removed.
 
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
@@ -25,18 +23,16 @@ module "iam_deploy_prod_role" {
   source = "../../modules/iam_github_role"
 
   role_name        = "github-actions-deploy-prod"
-  role_description = "GitHub Actions OIDC role for release-prod.yml: ECR pull/promote, ECS deploy, Route53/ACM/Secrets writes against the prod env. Trust is the production environment subject and refs/tags/v*."
+  role_description = "GitHub Actions OIDC role for release-prod.yml: ECR pull/promote, ECS deploy, Route53/ACM/Secrets writes against the prod env. Trust is environment:production:ref:refs/tags/v*."
 
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
 
-  # The environment-only subject is temporary. Remove it in a follow-up after
-  # the repo OIDC subject customization includes ["repo","context","ref"].
-  # Until then GitHub still issues `repo:<org>/<repo>:environment:production`,
-  # so the ref-scoped subject would not match a token from today's provider.
+  # The repository OIDC subject customization includes ["repo","context","ref"],
+  # so an environment job's token carries the ref. The environment-only subject
+  # is removed. This role trusts only environment:production:ref:refs/tags/v*.
   # Do not opt this repo/org in to GitHub immutable OIDC subjects, or rename/transfer
   # the repo, without updating these patterns (sub becomes repo:arrow-audiology@<id>/quiver@<id>:...).
   sub_claims = [
-    "repo:${var.github_org}/${var.github_repo}:environment:production",
     "repo:${var.github_org}/${var.github_repo}:environment:production:ref:refs/tags/v*",
   ]
 

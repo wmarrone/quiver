@@ -6,12 +6,12 @@ name: deploy-test
 #   1. Re-gate (lint/typecheck/test) — PR CI ran on the source commit but we
 #      verify the merged commit too. Cheap insurance against broken merges.
 #   2. Assume the deploy-test role via GitHub OIDC. This job sets
-#      `environment: test`, so today's token subject is
-#      `repo:arrow-audiology/quiver:environment:test`. The ref is not in
-#      that subject until the repo OIDC customization includes repo,
-#      context, and ref. The test environment allows the job only from
-#      master. The role also trusts
-#      `environment:test:ref:refs/heads/master` for after that customization.
+#      `environment: test`. The repository OIDC subject customization
+#      includes repo, context, and ref, so the token subject is
+#      `repo:arrow-audiology/quiver:environment:test:ref:refs/heads/master`.
+#      The environment-only subject is removed. The test environment
+#      allows the job only from master, and the role trusts only that
+#      ref-scoped subject.
 #   3. Build + push the API image (multi-stage Dockerfile in apps/api).
 #      Capture the immutable digest; everything downstream pins to it.
 #   4. Build the SPA pinned to https://api.arwaud.com, sync to the web
