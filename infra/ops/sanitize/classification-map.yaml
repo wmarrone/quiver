@@ -1,4 +1,4 @@
-map_version: 2
+map_version: 3
 entries:
   - table: audit_log
     column: acting_as_user_id
@@ -223,35 +223,40 @@ entries:
     identifies: organization
     notes: "Quiver foreign key in the closed set. D1."
   - table: auth_otp_attempt
-    column: cognito_session
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "OTP attempt rows. Delete every row. Column entries repeat delete_rows so coverage still names each physical column. Increment-002 does not null columns. Mark 2026-10-13."
+  - table: auth_otp_attempt
+    column: cognito_session
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: patient
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: auth_otp_attempt
     column: created_at
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: auth_otp_attempt
     column: email
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: auth_otp_attempt
     column: expires_at
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: auth_otp_attempt
     column: id
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: cdr_adjustment
     column: adjusted_at
     action: keep
@@ -638,10 +643,10 @@ entries:
     notes: "Row bookkeeping stamp. D5b."
   - table: cdr_fee_mapping
     column: description
-    action: scrub_fake
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Free text that can name a person. D15."
+    notes: "Catalog text. Increment-002 keeps a value that appears at least 5 times and fakes the rest. Mark 2026-10-13."
   - table: cdr_fee_mapping
     column: fee_role
     action: keep
@@ -956,10 +961,10 @@ entries:
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: cdr_ingestion_run
     column: errors_summary
-    action: secrets_null
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Open error object on the ingestion run. Parent secrets_null. No path entries. Same open-bag rule as D26."
+    notes: "Parent keep. No path entries. Redaction replaces a path allowlist. Error text. Increment-002 keeps it after redacting identifiers and truncating. Mark 2026-10-13."
   - table: cdr_ingestion_run
     column: finished_at
     action: keep
@@ -1214,10 +1219,10 @@ entries:
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: cdr_line_item
     column: assigned_tags
-    action: scrub_fake
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Unbounded tag text copied onto a sale line. Can carry a person label. D15."
+    notes: "Catalog text. Increment-002 keeps a value that appears at least 5 times and fakes the rest. Mark 2026-10-13."
   - table: cdr_line_item
     column: billable
     action: keep
@@ -1262,10 +1267,10 @@ entries:
     notes: "Event chronology kept after unlink. D5a."
   - table: cdr_line_item
     column: description
-    action: scrub_fake
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Line description can name a person. D15."
+    notes: "Catalog text. Increment-002 keeps a value that appears at least 5 times and fakes the rest. Mark 2026-10-13."
   - table: cdr_line_item
     column: ehr_created_at
     action: keep
@@ -1622,10 +1627,10 @@ entries:
     notes: "Street or postal address of a person. D2."
   - table: cdr_patient
     column: country
-    action: scrub_fake
+    action: keep
     semantic_role: direct_identifier
     identifies: patient
-    notes: "Street or postal address of a person. D2."
+    notes: "Patient state or country stays. Street address lines stay scrubbed. Mark 2026-10-13."
   - table: cdr_patient
     column: created_at
     action: keep
@@ -1646,10 +1651,10 @@ entries:
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: cdr_patient
     column: date_of_birth
-    action: scrub_fake
+    action: keep
     semantic_role: quasi_identifier
     identifies: patient
-    notes: "DOB. Full fake versus age band is still open. Action stays scrub_fake. D3."
+    notes: "Expert-determination generalization. Increment-002 moves the date to the first of its month. Anyone 90 or older is set so they show as exactly 90. Mark 2026-10-13."
   - table: cdr_patient
     column: deactivated_at
     action: keep
@@ -1772,10 +1777,10 @@ entries:
     notes: "Photo locator. D2."
   - table: cdr_patient
     column: postal_code
-    action: scrub_fake
-    semantic_role: direct_identifier
+    action: keep
+    semantic_role: quasi_identifier
     identifies: patient
-    notes: "Street or postal address of a person. D2."
+    notes: "Increment-002 keeps only the first 3 digits. It nulls the value when that 3-digit area has fewer than 20000 people. Mark 2026-10-13."
   - table: cdr_patient
     column: preferred_clinic_ehr_id
     action: keep
@@ -1862,10 +1867,10 @@ entries:
     notes: "Quiver foreign key in the closed set. D1."
   - table: cdr_patient
     column: state
-    action: scrub_fake
+    action: keep
     semantic_role: direct_identifier
     identifies: patient
-    notes: "Street or postal address of a person. D2."
+    notes: "Patient state or country stays. Street address lines stay scrubbed. Mark 2026-10-13."
   - table: cdr_patient
     column: sub_referral_source_ehr_id
     action: keep
@@ -2084,10 +2089,10 @@ entries:
     notes: "Real-ear measure field. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.curves[].measurementConditions
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open measurement-conditions map. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.curves[].points[].frequencyHz
     action: keep
@@ -2168,10 +2173,10 @@ entries:
     notes: "Closed measure field. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.ears[].conditions
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open conditions map on an audiogram ear. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.ears[].earSide
     action: keep
@@ -2246,10 +2251,10 @@ entries:
     notes: "Closed measure field. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.measurementConditions
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open measurement-conditions map. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.noahStandardVersion
     action: keep
@@ -2312,10 +2317,10 @@ entries:
     notes: "Closed measure field. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.sections[].conditions
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open conditions map. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.sections[].earSide
     action: keep
@@ -2360,10 +2365,10 @@ entries:
     notes: "Closed measure field. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.speechDiscrimination[].conditions
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open conditions map. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.speechDiscrimination[].earSide
     action: keep
@@ -2402,10 +2407,10 @@ entries:
     notes: "Speech section field. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.speechReception[].conditions
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open conditions map. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.speechReception[].earSide
     action: keep
@@ -2522,16 +2527,16 @@ entries:
     notes: "Real-ear measure field. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.tympanogram
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open tympanogram record. Reflex points stay. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.uncomfortableLevel[].conditions
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open conditions map. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     path: data.uncomfortableLevel[].earSide
     action: keep
@@ -2582,10 +2587,10 @@ entries:
     notes: "Audiogram threshold or ear metadata. sunoNoahHimsaProjections and sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
     path: data.usage
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open usage map on a usage-log document. D22."
+    notes: "Keep only numbers, booleans, and short code strings. Increment-002 nulls any other value. Mark 2026-10-13."
   - table: cdr_patient_measure
     column: data_schema_version
     action: keep
@@ -3014,10 +3019,10 @@ entries:
     notes: "Mark cleared this payment reference on 2026-09-10. D18. Not a member id."
   - table: cdr_payment
     column: refund_reason
-    action: scrub_fake
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Refund reason. D15. Stays scrubbed under the D18 lock."
+    notes: "Catalog text. Increment-002 keeps a value that appears at least 5 times and fakes the rest. Mark 2026-10-13."
   - table: cdr_payment
     column: refunded_to
     action: scrub_fake
@@ -3254,10 +3259,16 @@ entries:
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: cdr_source_capture
     column: omitted_paths_json
-    action: secrets_null
-    semantic_role: free_text
-    identifies: patient
-    notes: "Vendor key-path list from the capture cap. Not a closed vocabulary, and a path can embed an identifier from the raw document. Parent secrets_null. No path entries. D19."
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Parent keep. The array elements are the path entry. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits. Mark 2026-10-13."
+  - table: cdr_source_capture
+    path: omitted_paths_json[]
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "One omitted path string. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits. Mark 2026-10-13."
   - table: cdr_source_capture
     column: org_id
     action: structural_remap
@@ -3434,10 +3445,10 @@ entries:
     notes: "Quiver foreign key in the closed set. D1."
   - table: cdr_visit
     column: assigned_tags
-    action: scrub_fake
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Unbounded tag text copied onto a visit. Can carry a person label. D15."
+    notes: "Catalog text. Increment-002 keeps a value that appears at least 5 times and fakes the rest. Mark 2026-10-13."
   - table: cdr_visit
     column: companion_name
     action: scrub_fake
@@ -3584,10 +3595,10 @@ entries:
     notes: "Outcome notes. D15."
   - table: cdr_visit
     column: outcome_reason
-    action: scrub_fake
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Outcome reason text. D15."
+    notes: "Catalog text. Increment-002 keeps a value that appears at least 5 times and fakes the rest. Mark 2026-10-13."
   - table: cdr_visit
     column: patient_feedback_rating
     action: keep
@@ -4015,23 +4026,28 @@ entries:
     identifies: location
     notes: "Quiver foreign key in the closed set. D1."
   - table: express_session
-    column: data
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: staff_user
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Staff session rows. Delete every row. Column entries repeat delete_rows so coverage still names each physical column. Increment-002 does not null columns. Mark 2026-10-13."
+  - table: express_session
+    column: data
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: express_session
     column: expires_at
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: staff_user
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: express_session
     column: sid
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: staff_user
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: external_credential
     column: created_at
     action: keep
@@ -4207,53 +4223,58 @@ entries:
     identifies: none
     notes: "Row bookkeeping stamp. D5b."
   - table: guest_verification_attempt
-    column: attempt_count
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Guest verification rows. Delete every row. Column entries repeat delete_rows so coverage still names each physical column. Increment-002 does not null columns. Mark 2026-10-13."
+  - table: guest_verification_attempt
+    column: attempt_count
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: patient
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: guest_verification_attempt
     column: created_at
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: guest_verification_attempt
     column: expires_at
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: guest_verification_attempt
     column: grant_id
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: guest_verification_attempt
     column: id
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: guest_verification_attempt
     column: mode
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: guest_verification_attempt
     column: secret_hash
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: guest_verification_attempt
     column: workflow_assignment_id
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: location
     column: acquired_date
     action: keep
@@ -4651,41 +4672,46 @@ entries:
     identifies: location
     notes: "Quiver foreign key in the closed set. D1."
   - table: marketing_guest_otp_attempt
-    column: attempt_count
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Marketing guest OTP rows. Delete every row. Column entries repeat delete_rows so coverage still names each physical column. Increment-002 does not null columns. Mark 2026-10-13."
+  - table: marketing_guest_otp_attempt
+    column: attempt_count
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: patient
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: marketing_guest_otp_attempt
     column: created_at
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: marketing_guest_otp_attempt
     column: expires_at
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: marketing_guest_otp_attempt
     column: grant_id
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: marketing_guest_otp_attempt
     column: id
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: marketing_guest_otp_attempt
     column: secret_hash
-    action: secrets_null
+    action: delete_rows
     semantic_role: session_or_token
     identifies: patient
-    notes: "Session or OTP attempt material. D14. Inc-002 chooses null versus delete."
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: marketing_support_list
     column: column_selection_json
     action: keep
@@ -6032,10 +6058,10 @@ entries:
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: org_ehr_connection
     column: last_test_error
-    action: secrets_null
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Connection test error text can echo a token, a URL, or a record id."
+    notes: "Error text. Increment-002 keeps it after redacting identifiers and truncating. Mark 2026-10-13."
   - table: org_ehr_connection
     column: last_test_status
     action: keep
@@ -6367,23 +6393,28 @@ entries:
     identifies: none
     notes: "Closed chart ring count on bullseye.defaultChart. bullseyeDefaultChartSchema. D17."
   - table: rate_limit_hit
-    column: expires_at
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Code, count, amount, flag, or non-identity stamp. D17."
-  - table: rate_limit_hit
-    column: hits
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Code, count, amount, flag, or non-identity stamp. D17."
-  - table: rate_limit_hit
-    column: limit_key
-    action: scrub_fake
+    action: delete_rows
     semantic_role: direct_identifier
     identifies: staff_user
-    notes: "Rate-limit key can embed a client address. Not a Quiver surrogate."
+    notes: "Rate-limit rows. The key can embed a client address. Delete every row. Column entries repeat delete_rows so coverage still names each physical column. Increment-002 does not null columns. Mark 2026-10-13."
+  - table: rate_limit_hit
+    column: expires_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
+  - table: rate_limit_hit
+    column: hits
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
+  - table: rate_limit_hit
+    column: limit_key
+    action: delete_rows
+    semantic_role: direct_identifier
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the row and does not null this column. Mark 2026-10-13."
   - table: rpt_location_monthly_hours
     column: created_at
     action: keep
@@ -7160,10 +7191,10 @@ entries:
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: scheduled_work_item
     column: last_error
-    action: scrub_fake
+    action: keep
     semantic_role: free_text
     identifies: patient
-    notes: "Handler error text can carry a record reference. D15."
+    notes: "Error text. Increment-002 keeps it after redacting identifiers and truncating. Mark 2026-10-13."
   - table: scheduled_work_item
     column: open_slot
     action: keep
@@ -7760,10 +7791,10 @@ entries:
     notes: "Scenario id on VcpPlanUnitModel in packages/types. D17."
   - table: vcp_plan
     path: default_model.scenarios[].monthly
-    action: secrets_null
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Month-keyed open map on VcpPlanUnitModel in packages/types. D22. Path only."
+    notes: "Month-keyed scenario overrides stay. Mark 2026-10-13."
   - table: vcp_plan
     path: default_model.scenarios[].name
     action: keep
@@ -8750,10 +8781,10 @@ entries:
     notes: "Scenario id on VcpPlanWorkingSnapshot on VcpPlanRevision. D17."
   - table: vcp_plan_revision
     path: working_snapshot.units[].model.scenarios[].monthly
-    action: secrets_null
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Month-keyed open map on VcpPlanWorkingSnapshot on VcpPlanRevision. D22. Path only."
+    notes: "Month-keyed scenario overrides stay. Mark 2026-10-13."
   - table: vcp_plan_revision
     path: working_snapshot.units[].model.scenarios[].name
     action: keep
@@ -9188,10 +9219,10 @@ entries:
     notes: "Scenario id on VcpPlanUnitModel in packages/types. D17."
   - table: vcp_plan_unit
     path: model.scenarios[].monthly
-    action: secrets_null
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Month-keyed open map on VcpPlanUnitModel in packages/types. D22. Path only."
+    notes: "Month-keyed scenario overrides stay. Mark 2026-10-13."
   - table: vcp_plan_unit
     path: model.scenarios[].name
     action: keep
@@ -10220,10 +10251,10 @@ entries:
     notes: "Closed questionnaire-definition field. packages/types/src/schemas/questionnaires.ts. D25. Respondent answers are not this column."
   - table: workflow_definition
     path: schema.scoring[].terms[].optionWeights
-    action: secrets_null
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Open option-code map inside scoring terms. D22."
+    notes: "Option-code weights stay. Mark 2026-10-13."
   - table: workflow_definition
     path: schema.scoring[].terms[].questionId
     action: keep
@@ -10334,10 +10365,10 @@ entries:
     notes: "Score name. StoredScore and ScoringProvenance in packages/types questionnaires schema. D25."
   - table: workflow_response
     path: scores[].subscales
-    action: secrets_null
+    action: keep
     semantic_role: clinical_measurement
     identifies: none
-    notes: "Open subscale map. StoredScore and ScoringProvenance in packages/types questionnaires schema. D22."
+    notes: "Number values only. Keys must be names taken from the questionnaire definition. Increment-002 nulls any other value or key. Mark 2026-10-13."
   - table: workflow_response
     path: scores[].value
     action: keep

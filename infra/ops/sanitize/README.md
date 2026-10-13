@@ -6,7 +6,7 @@ Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and
 
 ## How to read an entry
 
-`classification-map.yaml` has `map_version` (integer; first publication was `1`, and the re-inventory after the NOAH schema landed is `2`) and `entries`. Each entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`.
+`classification-map.yaml` has `map_version` (integer; first publication was `1`, the NOAH re-inventory is `2`, and Mark’s 2026-10-13 relaxation is `3`) and `entries`. A column or path entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`. A `delete_rows` entry names the `table` and has neither `column` nor `path`.
 
 `column` is the TypeORM physical name: the decorator `name` when set, otherwise the TypeScript property name. There is no snake-case naming strategy. `path` is a dot path whose first segment is that physical column. Array elements use `[]`. Notes explain the role. They do not contain SQL, sample names, sample dates of birth, sample record numbers, ciphertext, or secrets.
 
@@ -14,11 +14,12 @@ Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and
 
 | Action | Meaning |
 | --- | --- |
-| `keep` | Leave the value. Used for measurements, clinical chronology, operational codes, env-bound config, and org or location labels the ledger keeps. |
-| `scrub_fake` | Replace with a deterministic fake in Increment-002. Used for direct identifiers, quasi-identifiers such as date of birth, external person keys, and free text that can name a person. |
+| `keep` | Leave the value, unless the notes name a guard Increment-002 must apply. Used for measurements, clinical chronology, operational codes, env-bound config, and labels the ledger keeps. |
+| `scrub_fake` | Replace with a deterministic fake in Increment-002. Used for direct identifiers, external person keys, and free text that can name a person. |
 | `structural_remap` | Replace with a new value from a closed set so joins still work and production identifiers do not leave with the dump. Quiver primary keys, foreign keys, and slugs. |
-| `secrets_null` | Null the value. Ciphertext, secret previews, sessions, tokens, and open bags that cannot be allowlisted. |
+| `secrets_null` | Null the value. Ciphertext, secret previews, and open bags that cannot be allowlisted. |
 | `non_phi` | Already cleared as non-PHI. Inventory serials on a non-patient path, and the payment reference and charge id Mark cleared. |
+| `delete_rows` | Delete every row of the table. Increment-002 does not null the columns one by one. |
 
 `semantic_role` is one of: `direct_identifier`, `quasi_identifier`, `external_person_key`, `external_catalog_key`, `quiver_surrogate`, `clinical_measurement`, `clinical_chronology`, `free_text`, `secret`, `session_or_token`, `env_bound_config`, `already_non_phi`, `operational_metadata`, `audit_metadata`.
 
@@ -34,12 +35,13 @@ Parent `action` is only `keep` or `secrets_null`.
 
 - `keep` means the document stays. Apply each path entry’s action. A kept clinical document with path-level `scrub_fake`, `secrets_null`, or `non_phi` is the normal case. Increment-002 aborts when a stored document contains a path this map does not declare for that column.
 - `secrets_null` means the whole column is nulled. That column has no path entries. Open bags classified this way include `cdr_source_capture.raw_payload`, `audit_log.details`, and `org_ehr_connection.harvest_state`. `harvest_state` is not env-bound config.
+- `cdr_ingestion_run.errors_summary` is the exception. Its parent action is `keep` and it has no path entries. Increment-002 redacts identifiers and truncates the whole value. That guard replaces a path allowlist for this column.
 
 A parent `scrub_fake` that still keeps child clinical paths is not a legal shape.
 
 `platform_setting.value_json` stays parent `keep`. Scalar catalog keys have no nested keys. `bullseye.defaultChart` is a closed object, and its `rings` and `breakpoints` paths are entries. An unknown key under that object aborts in Increment-002.
 
-NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is an open list of vendor key paths and is parent `secrets_null` with no path entries, the same rule as `raw_payload`. The schema on this tree has no tombstone-guid table and no `merge_survivor_guid`, `reference_ids_json`, or `merged_into_guid` column.
+NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is parent `keep`. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits. The schema on this tree has no tombstone-guid table and no `merge_survivor_guid`, `reference_ids_json`, or `merged_into_guid` column.
 
 ## Coverage fails closed
 
@@ -61,8 +63,31 @@ Org and location display names and street addresses stay (`keep`, `direct_identi
 
 Sex, gender, marital status, and the patient title code stay (`keep`, `operational_metadata`). In a small clinic those fields can narrow a person even after names are faked. That small-cell risk is accepted for v1 unless the clearance is expanded.
 
-Date of birth is `scrub_fake` and `quasi_identifier`. Whether Increment-002 emits a full fake date or an age band is still open. The action does not change either way. This map does not encode a band.
+`cdr_patient.date_of_birth` is `keep` and `quasi_identifier`. This is the expert-determination posture. Increment-002 moves each date to the first of its month. Anyone 90 or older is set so they show as exactly 90. It does not emit a full fake date and it does not drop the year.
+
+`cdr_patient.state` and `cdr_patient.country` stay. Street address lines on the patient stay `scrub_fake`. `cdr_patient.postal_code` keeps only its first 3 digits, and Increment-002 nulls that value when the 3-digit area has fewer than 20,000 people. Location and org street addresses are unchanged.
+
+## Rows deleted instead of nulled
+
+`delete_rows` is table-scoped. The map has one table-level entry, with no `column` and no `path`, for `auth_otp_attempt`, `express_session`, `guest_verification_attempt`, `marketing_guest_otp_attempt`, and `rate_limit_hit`. Every physical column of those tables repeats `delete_rows` so coverage still names the column. Increment-002 deletes the rows. It does not null the columns.
+
+## Guards on values that stay
+
+Measure `measurementConditions`, the `conditions` maps under `curves[]`, `ears[]`, `sections[]`, `speechDiscrimination[]`, `speechReception[]`, and `uncomfortableLevel[]`, plus `tympanogram` and `usage`, are `keep`. Increment-002 keeps only numbers, booleans, and short code strings. It nulls anything else.
+
+`scenarios[].monthly` on `vcp_plan`, `vcp_plan_unit`, and `vcp_plan_revision` stays, as does `workflow_definition` option weights. `workflow_response` `scores[].subscales` stays only for number values whose keys are names taken from the questionnaire definition.
+
+Catalog text stays when the same value appears at least 5 times. Increment-002 fakes the rest. That rule covers `cdr_line_item.description`, `cdr_fee_mapping.description`, `assigned_tags` on `cdr_line_item` and `cdr_visit`, `cdr_payment.refund_reason`, and `cdr_visit.outcome_reason`.
+
+Error text stays after Increment-002 redacts identifiers and truncates. That covers `scheduled_work_item.last_error`, `cdr_ingestion_run.errors_summary`, and `org_ehr_connection.last_test_error`.
+
+Business phone, fax, and email are unchanged.
+
+## Increment-002 requirements
+
+- Free-text "other" answers must never be copied into kept scores.
+- Audiometer serials must never match a patient's hearing-aid serial.
 
 ## Still open in the Spec Docs
 
-This increment does not decide: how many days a sanitized clone may live, which practice is the smoke seed, date-of-birth band versus full fake, whether the pepper lives forever or rotates, what artifact proves the map was reviewed, how INFRA-48 hands off a shared production source cluster versus a snapshot, or which operators besides the named reviewer may run the job.
+This increment does not decide: how many days a sanitized clone may live, which practice is the smoke seed, whether the pepper lives forever or rotates, what artifact proves the map was reviewed, how INFRA-48 hands off a shared production source cluster versus a snapshot, or which operators besides the named reviewer may run the job.
