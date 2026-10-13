@@ -179,13 +179,13 @@ Confirm migration `1745644800006-RealignPlatformDomainAfterEnvFix` resolved `QUI
 
 ### 6. Wire the GitHub Actions release workflow
 
-The `production` GitHub Environment has no required reviewers and no wait timer. It allows deployments only from tags matching `v*`. Repository admins can bypass that policy. Pushing a `v*` tag starts `release-prod.yml` immediately.
+The `production` GitHub Environment has no required reviewers and no wait timer. It allows deployments only from tags matching `v*`, and administrators cannot bypass that policy. The `test` environment allows deployments only from `master`, and administrators cannot bypass that policy either. Pushing a `v*` tag starts `release-prod.yml` immediately.
 
 What gates a prod deploy:
 
-- Only `mark-arrowaud` can create, move, or delete `refs/tags/v*` (repository tag ruleset `release-tags`; he is the only bypass actor).
-- The `production` environment allows the job only for tags matching `v*`. An admin bypass of that policy does not change the OIDC subject.
-- `release-prod.yml` rejects the tag unless the tagged commit is on `master`.
+- Only @mark-arrowaud may create `v*` tags, enforced by the `release-tags` ruleset. He is the only bypass actor on that ruleset, which also blocks moving and deleting `refs/tags/v*`.
+- Production deploys only from `v*` tags on `master`. `release-prod.yml` checks that the tag is on `master` before AWS credentials are issued. The `production` environment allows the job only for tags matching `v*`.
+- Test deploys only from `master`.
 - `github-actions-deploy-prod` trusts both `repo:<org>/<repo>:environment:production` and `repo:<org>/<repo>:environment:production:ref:refs/tags/v*`. The environment-only subject is temporary. Remove it after the repository OIDC subject customization includes `repo`, `context`, and `ref`. Until that customization is on, GitHub still omits the ref, so the new subject matches nothing.
 
 #### Operating posture
@@ -193,7 +193,9 @@ What gates a prod deploy:
 `master` is covered by two active rulesets, not by an open direct-push policy:
 
 - **`master-baseline`** blocks direct pushes, force-pushes, and deletion, and requires the `ci-pr.yml` checks. It has no bypass actors.
-- **`master-review`** requires one approval, code-owner review, approval of the latest push, and resolved review threads. `mark-arrowaud` can bypass this ruleset on pull requests. He still needs a pull request and green checks, because `master-baseline` has no bypass.
+- **`master-review`** requires one approval, code-owner review, approval of the latest push, and resolved review threads. `CODEOWNERS` has a `* @mark-arrowaud` default, so every path needs Mark's review. `mark-arrowaud` can bypass this ruleset on pull requests. He still needs a pull request and green checks, because `master-baseline` has no bypass.
+
+Repo admins: `cravelight` is Mark's personal account. `alyssaK26` is a dormant second admin, kept because the org requires two admins until an IT director is assigned. This is an accepted risk; the account must have 2FA, and admin activity is reviewed in the audit log.
 
 `deploy-test.yml` still re-runs `pnpm migration:lint` on every test deploy, because the merge commit can differ from the pull request head.
 
@@ -221,7 +223,7 @@ are **rebuilt on purpose** so prod `VITE_*` values (`VITE_API_BASE_URL=https://a
 point at `api.arwaud.com` and cannot be reused.
 
 1. **Cut the tag from green master.** `pnpm release` runs `scripts/release/tag.sh`, which refuses to tag unless local master is up to date with origin/master, the working tree is clean, and HEAD isn't already tagged. It creates the annotated tag locally and prints the `git push origin <tag>` command — pushing is a separate operator step because that's what triggers the deploy. After `release-prod.yml` is green, run `pnpm tf:sync-prod-digests` before any local apply so gitignored `terraform.tfvars` tracks the new API digest (SFTP stays on the running relay pin until you rebuild that image).
-2. **Tag push fires `release-prod.yml`.** The job checks that the tag is calver and that the tagged commit is on `master`, then assumes `github-actions-deploy-prod`. There is no reviewer pause.
+2. **Tag push fires `release-prod.yml`.** The job checks that the tag is calver and that the tagged commit is on `master` before AWS credentials are issued, then assumes `github-actions-deploy-prod`. There is no reviewer pause.
 3. **The workflow promotes the test image by digest** — `aws ecr describe-images --repository-name quiver-api-test` finds the image whose tag matches `sha-<tag-commit>-*`, captures its digest, then `docker pull` / `docker tag` / `docker push` re-tags it as `vYYYY.MM.DD.N` in `quiver-api-prod`. No rebuild.
 4. **Build SPA (prod-pinned)** — `pnpm --filter @quiver/web build` with `VITE_API_BASE_URL=https://api.arrowaud.io`, `VITE_APP_ENV=prod`, and `VITE_APP_VERSION=<tag>` baked in.
 5. **Build guest delivery apps + sync web bundle** — `pnpm --filter @quiver/care build` and `pnpm --filter @quiver/apex build` (same prod `VITE_*` pins), then `aws s3 sync apps/web/dist/` to the prod web bucket + CloudFront invalidation.
