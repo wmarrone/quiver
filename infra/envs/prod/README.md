@@ -186,7 +186,7 @@ What gates a prod deploy:
 - Only @mark-arrowaud may create `v*` tags, enforced by the `release-tags` ruleset. He is the only bypass actor on that ruleset, which also blocks moving and deleting `refs/tags/v*`.
 - Production deploys only from `v*` tags on `master`. `release-prod.yml` checks that the tag is on `master` before AWS credentials are issued. The `production` environment allows the job only for tags matching `v*`.
 - Test deploys only from `master`.
-- `github-actions-deploy-prod` trusts both `repo:<org>/<repo>:environment:production` and `repo:<org>/<repo>:environment:production:ref:refs/tags/v*`. The environment-only subject is temporary. Remove it after the repository OIDC subject customization includes `repo`, `context`, and `ref`. Until that customization is on, GitHub still omits the ref, so the new subject matches nothing.
+- `github-actions-deploy-prod` trusts only `repo:<org>/<repo>:environment:production:ref:refs/tags/v*`. The repository OIDC subject customization includes `repo`, `context`, and `ref`, and the environment-only subject is removed.
 
 #### Operating posture
 

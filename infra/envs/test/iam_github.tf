@@ -20,14 +20,12 @@ module "iam_deploy_test_role" {
 
   oidc_provider_arn = module.iam_oidc_github.provider_arn
 
-  # The environment-only subject is temporary. Remove it in a follow-up after
-  # the repo OIDC subject customization includes ["repo","context","ref"].
-  # Until then GitHub still issues `repo:<org>/<repo>:environment:test`, so
-  # the ref-scoped subject would not match a token from today's provider.
+  # The repository OIDC subject customization includes ["repo","context","ref"],
+  # so an environment job's token carries the ref. The environment-only subject
+  # is removed. This role trusts only environment:test:ref:refs/heads/master.
   # Do not opt this repo/org in to GitHub immutable OIDC subjects, or rename/transfer
   # the repo, without updating these patterns (sub becomes repo:arrow-audiology@<id>/quiver@<id>:...).
   sub_claims = [
-    "repo:${var.github_org}/${var.github_repo}:environment:test",
     "repo:${var.github_org}/${var.github_repo}:environment:test:ref:refs/heads/master",
   ]
 

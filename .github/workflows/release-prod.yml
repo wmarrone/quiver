@@ -10,9 +10,10 @@ name: release-prod
 #   2. The `production` GitHub Environment has no required reviewers and no
 #      wait timer. The real gate is: only Mark can create v* tags (tag
 #      ruleset "release-tags"), the tagged commit must be on master (checked
-#      below), and the prod role trusts refs/tags/v* (the environment-only
-#      subject stays until OIDC subject customization includes
-#      ["repo","context","ref"]).
+#      below), and the prod role trusts only
+#      environment:production:ref:refs/tags/v*. The repository OIDC subject
+#      customization includes ["repo","context","ref"], and the
+#      environment-only subject is removed.
 #   3. Assume the deploy-prod role via OIDC.
 #   4. Find the test ECR image whose tag matches `sha-<tag-commit>-*` and
 #      capture its digest. Fails closed if no test image exists for the commit

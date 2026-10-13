@@ -25,13 +25,11 @@ variable "sub_claims" {
       - 'repo:org/repo:ref:refs/heads/master'      — push to master, no environment
       - 'repo:org/repo:ref:refs/tags/v*'           — tag push (use StringLike wildcard)
 
-    Note: a job that declares `environment:` receives
-    `repo:org/repo:environment:NAME` unless the repository OIDC subject
-    customization also includes `ref`. To bind that job to a git ref, accept
-    both the environment-only subject and
-    `repo:org/repo:environment:NAME:ref:refs/...` until customization
-    includes ["repo","context","ref"], then drop the environment-only subject.
-    Quiver's `production` environment has no required reviewers and no wait timer.
+    Note: the repository OIDC subject customization includes ["repo","context","ref"],
+    so a job that declares `environment:` receives
+    `repo:org/repo:environment:NAME:ref:refs/...`. The environment-only subjects
+    are removed. Quiver's `production` environment has no required reviewers
+    and no wait timer.
   EOT
   type        = list(string)
 
