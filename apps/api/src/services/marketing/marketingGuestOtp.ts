@@ -30,12 +30,12 @@ export async function startMarketingEmailOtp(
   return { attemptId: attempt.id, code }
 }
 
-export async function sendMarketingEmailOtp(to: string, code: string): Promise<void> {
-  await workflowEmailService.sendVerificationOtp({
-    to,
-    recipientName: 'there',
-    code,
-  })
+export async function sendMarketingEmailOtp(
+  to: string,
+  code: string,
+  listName: string,
+): Promise<void> {
+  await workflowEmailService.sendMarketingListOtp({ to, code, listName })
 }
 
 export async function verifyMarketingEmailOtp(
@@ -68,11 +68,11 @@ export async function verifyMarketingEmailOtp(
 export async function loadMarketingGrantForSlug(
   dataSource: DataSource,
   grantSlug: string,
-): Promise<MarketingSupportListDownloadGrant> {
+): Promise<{ grant: MarketingSupportListDownloadGrant; listName: string }> {
   const grant = await dataSource.getRepository(MarketingSupportListDownloadGrant).findOne({
     where: { slug: grantSlug },
   })
   if (grant == null) throw new MarketingHandoffError('not_found')
-  await assertMarketingGrantRetrievable(dataSource, grant)
-  return grant
+  const list = await assertMarketingGrantRetrievable(dataSource, grant)
+  return { grant, listName: list.name }
 }

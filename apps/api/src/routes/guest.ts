@@ -62,6 +62,7 @@ import {
 } from '../services/audit/AuditLogWriter'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
+import { marketingCsvDisposition } from '../http/contentDisposition'
 import { regenerateSession } from '../http/regenerateSession'
 
 function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
@@ -546,7 +547,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       return
     }
     try {
-      const grant = await loadMarketingGrantForSlug(dataSource, grantSlug)
+      const { grant, listName } = await loadMarketingGrantForSlug(dataSource, grantSlug)
       await regenerateSession(req)
       writeMarketingGuestSession(req.session, {
         grantId: grant.id,
@@ -557,7 +558,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       await new Promise<void>((resolve, reject) => {
         req.session.save((err) => (err != null ? reject(err) : resolve()))
       })
-      res.status(200).json({ grantSlug: grant.slug })
+      res.status(200).json({ grantSlug: grant.slug, listName })
     } catch (err) {
       if (err instanceof MarketingHandoffError) {
         sendGuestLinkInvalid(res)
@@ -571,14 +572,14 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     const session = requireMarketingSession(req, res)
     if (session == null) return
     try {
-      const grant = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
+      const { grant, listName } = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
       if (grant.id !== session.grantId) {
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
         return
       }
       const { attemptId, code } = await startMarketingEmailOtp(dataSource, grant.id)
       try {
-        await sendMarketingEmailOtp(grant.recipientEmail ?? '', code)
+        await sendMarketingEmailOtp(grant.recipientEmail ?? '', code, listName)
       } catch {
         if (process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test') {
           res.status(200).json({ attemptId, devCode: code })
@@ -618,7 +619,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       await new Promise<void>((resolve, reject) => {
         req.session.save((err) => (err != null ? reject(err) : resolve()))
       })
-      const grant = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
+      const { grant } = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
       await auditMarketingGuest(req, grant.orgId, 'marketing_support_list.otp_verified', grant.id, {
         grantSlug: grant.slug,
         maskedEmail: grant.recipientEmail != null ? maskMarketingEmail(grant.recipientEmail) : null,
@@ -641,7 +642,8 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       return
     }
     try {
-      const file = await marketingHandoff.downloadGrantCsv(session.grantId)
+      const now = new Date()
+      const file = await marketingHandoff.downloadGrantCsv(session.grantId, now)
       if (file.grantSlug !== session.grantSlug) {
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
         return
@@ -653,7 +655,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       })
       res.status(200)
       res.setHeader('Content-Type', 'text/csv; charset=utf-8')
-      res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`)
+      res.setHeader('Content-Disposition', marketingCsvDisposition(file.filename, now))
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.send(file.csv)

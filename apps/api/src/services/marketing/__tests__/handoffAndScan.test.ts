@@ -4,6 +4,8 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource, FindManyOptions, ObjectLiteral } from 'typeorm'
 import { FindOperator } from 'typeorm'
+import { listFilename } from '@quiver/types'
+import { marketingCsvDisposition } from '../../../http/contentDisposition.js'
 import { CdrLineItem } from '../../../entities/CdrLineItem'
 import { CdrPatient } from '../../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
@@ -382,8 +384,8 @@ describe('webhook send', () => {
 
 describe('marketing guest csv invite', () => {
   const mailer = {
-    sent: [] as Array<{ to: string; linkUrl: string }>,
-    async sendInvite(params: { to: string; linkUrl: string }) {
+    sent: [] as Array<{ to: string; linkUrl: string; listName: string }>,
+    async sendInvite(params: { to: string; linkUrl: string; listName: string }) {
       this.sent.push(params)
     },
   }
@@ -431,7 +433,7 @@ describe('marketing guest csv invite', () => {
   it('emails a fragment link with no code and dedupes one body', async () => {
     mailer.sent = []
     const { dataSource, tables } = fakeDb({
-      lists: [listRow()],
+      lists: [listRow({ name: 'North Clinic Recall' })],
       memberships: [memberRow()],
       patients: [patientRow()],
       featureGrants: [{ orgId: 7, featureKey: 'marketing.support_lists', enabled: true }],
@@ -452,6 +454,8 @@ describe('marketing guest csv invite', () => {
     expect(link.origin + link.pathname).toBe('http://localhost:3003/m')
     expect(link.search).toBe('')
     expect(link.hash).toBe(`#${grant?.slug}`)
+    expect(link.href).not.toContain('North')
+    expect(mailer.sent[0]?.listName).toBe('North Clinic Recall')
     await expect(
       handoff.issueDownload({
         orgId: 7,
@@ -466,7 +470,7 @@ describe('marketing guest csv invite', () => {
   it('keeps an earlier invite when a later send throws', async () => {
     let failedOnce = false
     const flaky = {
-      async sendInvite(params: { to: string; linkUrl: string }) {
+      async sendInvite(params: { to: string; linkUrl: string; listName: string }) {
         if (params.to === 'b@example.com' && !failedOnce) {
           failedOnce = true
           throw new Error('ses down')
@@ -568,10 +572,14 @@ describe('marketing guest csv invite', () => {
       featureGrants: [{ orgId: 7, featureKey: 'marketing.support_lists', enabled: true }],
     })
     const handoff = createMarketingHandoff(dataSource, encrypted)
-    const first = await handoff.downloadGrantCsv(9)
+    const now = new Date('2026-10-15T04:30:00.000Z')
+    const first = await handoff.downloadGrantCsv(9, now)
     expect(first.csv).toContain('Ada')
     expect(first.csv).toContain('Grace')
-    expect(first.filename).toBe(`${LIST_SLUG}.download.csv`)
+    expect(first.filename).toBe(listFilename('List', now))
+    expect(marketingCsvDisposition(first.filename, now)).toBe(
+      `attachment; filename="${listFilename('List', now)}"`,
+    )
     expect(first.rowCount).toBe(2)
     expect(kept.activatedAt).not.toBeNull()
     expect(kept.activationChannel).toBe('otp')
@@ -594,6 +602,24 @@ describe('marketing guest csv invite', () => {
     expect(file.csv.split('\r\n')[0]).toBe('patient.given_name')
     expect(file.csv).not.toContain('patient.email')
     expect(file.csv).toContain('Ada')
+  })
+
+  it('names the staff csv from the list and leaves the body cells in place', async () => {
+    const now = new Date('2026-10-15T04:30:00.000Z')
+    const { dataSource } = fakeDb({
+      lists: [listRow({ name: 'Hearing Aid Upgrades (2025+)' })],
+      memberships: [memberRow()],
+      patients: [patientRow()],
+      featureGrants: [{ orgId: 7, featureKey: 'marketing.support_lists', enabled: true }],
+    })
+    const service = createMarketingSupportListService(dataSource, encrypted)
+    const file = await service.buildMembershipCsv(7, LIST_SLUG, now)
+    expect(file.filename).toBe(listFilename('Hearing Aid Upgrades (2025+)', now))
+    expect(file.body.split('\r\n')[0]).toBe('patient.given_name')
+    expect(file.body).toContain('Ada')
+    expect(marketingCsvDisposition(file.filename, now)).toMatch(
+      /^attachment; filename="[a-z0-9-]{1,60}_\d{4}-\d{2}-\d{2}\.csv"$/,
+    )
   })
 
   it('refuses OTP send and verify on the same matrix as download', async () => {
@@ -640,14 +666,15 @@ describe('marketing guest csv invite', () => {
 
   it('keeps a second browser unauthorized on GET /guest/marketing/csv after the grant is verified', async () => {
     guestAudits.length = 0
-    const { dataSource } = harness()
+    const { dataSource } = harness({ list: listRow({ name: 'North Clinic Recall' }) })
     const app = guestApp(dataSource)
     const browserA = request.agent(app)
     const browserB = request.agent(app)
     const sent: string[] = []
-    vi.spyOn(workflowEmailService, 'sendVerificationOtp').mockImplementation(async (params) => {
+    vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockImplementation(async (params) => {
       sent.push(params.code)
     })
+    vi.spyOn(workflowEmailService, 'sendVerificationOtp').mockResolvedValue()
     vi.spyOn(workflowEmailService, 'sendMarketingCsvInvite').mockResolvedValue()
 
     await browserA
@@ -667,8 +694,13 @@ describe('marketing guest csv invite', () => {
       .expect(200)
     const downloaded = await browserB.get('/guest/marketing/csv').expect(200)
     expect(downloaded.headers['content-type']).toContain('text/csv')
+    expect(downloaded.headers['content-disposition']).toMatch(
+      /^attachment; filename="north-clinic-recall_\d{4}-\d{2}-\d{2}\.csv"$/,
+    )
+    expect(downloaded.text).toContain('Ada')
     await browserA.get('/guest/marketing/csv').expect(401)
     expect(workflowEmailService.sendMarketingCsvInvite).not.toHaveBeenCalled()
+    expect(workflowEmailService.sendVerificationOtp).not.toHaveBeenCalled()
     for (const row of guestAudits) {
       expect(row.actorGrantId).toBeNull()
     }
@@ -676,24 +708,70 @@ describe('marketing guest csv invite', () => {
       'marketing_support_list.otp_verified',
       'marketing_support_list.download',
     ])
+    expect(JSON.stringify(guestAudits)).not.toContain('North Clinic Recall')
   })
 
   it('does not send mail when the landing page starts the session', async () => {
     const invite = vi.spyOn(workflowEmailService, 'sendMarketingCsvInvite').mockResolvedValue()
-    const otp = vi.spyOn(workflowEmailService, 'sendVerificationOtp').mockResolvedValue()
-    const { dataSource } = harness()
-    await request(guestApp(dataSource))
+    const otp = vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockResolvedValue()
+    const care = vi.spyOn(workflowEmailService, 'sendVerificationOtp').mockResolvedValue()
+    const { dataSource } = harness({ list: listRow({ name: 'North Clinic Recall' }) })
+    const started = await request(guestApp(dataSource))
       .post('/guest/marketing/start')
       .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
       .expect(200)
+    expect(started.body).toEqual({
+      grantSlug: 'grantslugaaaaaaaaaaaaaa',
+      listName: 'North Clinic Recall',
+    })
     expect(invite).not.toHaveBeenCalled()
     expect(otp).not.toHaveBeenCalled()
+    expect(care).not.toHaveBeenCalled()
+  })
+
+  it('returns the same invalid body with no list name for every failed start', async () => {
+    const past = new Date(Date.now() - 1000)
+    const cases = [
+      harness({
+        grant: grant({ expiresAt: past }),
+        list: listRow({ name: 'North Clinic Recall' }),
+      }),
+      harness({
+        grant: grant({ revokedAt: new Date() }),
+        list: listRow({ name: 'North Clinic Recall' }),
+      }),
+      harness({ list: listRow({ status: 'paused', name: 'North Clinic Recall' }) }),
+      harness({ list: listRow({ deactivatedAt: new Date(), name: 'North Clinic Recall' }) }),
+      harness({ grants: [], list: listRow({ name: 'North Clinic Recall' }) }),
+      harness({ feature: false, list: listRow({ name: 'North Clinic Recall' }) }),
+    ]
+    const bodies: Array<{ status: number; body: unknown }> = []
+    for (const { dataSource } of cases) {
+      const res = await request(guestApp(dataSource))
+        .post('/guest/marketing/start')
+        .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+      bodies.push({ status: res.status, body: res.body })
+    }
+    const empty = await request(guestApp(harness().dataSource))
+      .post('/guest/marketing/start')
+      .send({ grantSlug: '   ' })
+    bodies.push({ status: empty.status, body: empty.body })
+    const unknown = await request(guestApp(harness().dataSource))
+      .post('/guest/marketing/start')
+      .send({ grantSlug: 'unknownslugaaaaaaaaaaaa' })
+    bodies.push({ status: unknown.status, body: unknown.body })
+    for (const row of bodies) {
+      expect(row).toEqual(bodies[0])
+      expect(JSON.stringify(row.body)).not.toContain('listName')
+      expect(JSON.stringify(row.body)).not.toContain('North Clinic Recall')
+    }
+    expect(bodies[0]?.status).toBe(400)
   })
 
   it('omits devCode from a production OTP response', async () => {
     const previous = process.env.QUIVER_ENV
     process.env.QUIVER_ENV = 'prod'
-    vi.spyOn(workflowEmailService, 'sendVerificationOtp').mockRejectedValue(new Error('ses down'))
+    vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockRejectedValue(new Error('ses down'))
     try {
       const { dataSource } = harness()
       const browser = request.agent(guestApp(dataSource))

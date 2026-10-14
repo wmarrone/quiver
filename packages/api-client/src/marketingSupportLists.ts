@@ -1,4 +1,5 @@
 import {
+  listFilename,
   marketingSupportListColumnsResponseSchema,
   marketingSupportListDetailSchema,
   marketingSupportListListResponseSchema,
@@ -217,7 +218,7 @@ export function createMarketingSupportListsApi(client: ApiRequester): MarketingS
       return fetchBinaryDownload(
         client,
         `/api/marketing/support-lists/${encodeURIComponent(slug)}/membership.csv`,
-        `${slug}.membership.csv`,
+        listFilename('', new Date()),
         xOrgContext,
       )
     },
