@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { Org } from '../../../apps/api/src/entities/Org'
+import { replaceOrgFeatureGrants } from '../../../apps/api/src/services/featureAccess/materializeOrgFeatureGrants'
 
 export async function seedOrg(
   ds: DataSource,
@@ -10,5 +11,8 @@ export async function seedOrg(
   o.type = p.type
   o.isHipaaCe = p.isHipaaCe ?? false
   o.deactivatedAt = null
-  return ds.getRepository(Org).save(o)
+  const saved = await ds.getRepository(Org).save(o)
+  // Direct inserts skip the org-create path, which copies feature_default onto the org.
+  await replaceOrgFeatureGrants(ds.manager, saved.id, saved.type, null)
+  return saved
 }

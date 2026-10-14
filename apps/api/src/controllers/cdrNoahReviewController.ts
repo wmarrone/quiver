@@ -1,0 +1,71 @@
+import type { Request, RequestHandler, Response } from 'express'
+import type { DataSource } from 'typeorm'
+import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { NoahClinicalReviewService } from '../services/cdr/noahClinicalReviewService'
+import { requireSlugParam } from '../util/resourceSlug'
+
+export function createCdrNoahReviewController(dataSource: DataSource): {
+  list: RequestHandler
+  detail: RequestHandler
+} {
+  const review = new NoahClinicalReviewService(dataSource)
+  return {
+    list: async (req: Request, res: Response) => {
+      const principal = req.principal
+      if (principal == null) return
+      const result = await review.list({ orgId: principal.effectiveOrgId, query: req.query })
+      if (!result.ok) {
+        sendProblem(res, result.status, PROBLEM_TYPES.badRequest, result.message)
+        return
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.noahPatient.list,
+            resourceType: 'cdr_patient',
+            resourceId: 0,
+            details: {
+              count: result.body.items.length,
+              page: result.body.page,
+              pageSize: result.body.pageSize,
+              filters: { q: result.searched, includeDeactivated: result.includeDeactivated },
+            },
+          },
+          principal,
+        )
+      }
+      res.json(result.body)
+    },
+    detail: async (req: Request, res: Response) => {
+      const principal = req.principal
+      if (principal == null) return
+      const slug = requireSlugParam(req, res, 'Patient', 'format-or-missing')
+      if (slug == null) return
+      const result = await review.detail({ orgId: principal.effectiveOrgId, slug })
+      if (!result.ok) {
+        sendProblem(res, result.status, PROBLEM_TYPES.notFound, result.message)
+        return
+      }
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.noahPatient.read,
+            resourceType: 'cdr_patient',
+            resourceId: result.patientId,
+            details: {
+              slug: result.body.patient.slug,
+              actionCount: result.body.sessions.reduce(
+                (sum, session) => sum + session.actions.length,
+                0,
+              ),
+              dataTypes: result.dataTypes,
+            },
+          },
+          principal,
+        )
+      }
+      res.json(result.body)
+    },
+  }
+}

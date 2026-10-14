@@ -11,6 +11,7 @@ import type {
   VcpPlanDetailResponse,
   VcpPlanListResponse,
   VcpPlanProjectResponse,
+  VcpPlanRevisionListResponse,
   VcpPlanStatus,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
@@ -86,6 +87,15 @@ export type VcpApi = {
     body: RefreshVcpPlanFromActualsRequest,
     xOrgContext?: string,
   ): Promise<VcpPlanDetailResponse>
+  startPlanRevision(slug: string, xOrgContext?: string): Promise<VcpPlanDetailResponse>
+  discardPlanDraftRevision(slug: string, xOrgContext?: string): Promise<VcpPlanDetailResponse>
+  publishPlanRevision(slug: string, xOrgContext?: string): Promise<VcpPlanDetailResponse>
+  listPlanRevisions(slug: string, xOrgContext?: string): Promise<VcpPlanRevisionListResponse>
+  getPlanRevision(
+    slug: string,
+    revisionNumber: number,
+    xOrgContext?: string,
+  ): Promise<VcpPlanProjectResponse>
 }
 
 export function createVcpApi(client: ApiRequester): VcpApi {
@@ -202,6 +212,41 @@ export function createVcpApi(client: ApiRequester): VcpApi {
         'POST',
         `/api/vcp/plans/${encodeURIComponent(slug)}/refresh-from-actuals`,
         { ...ctx(xOrgContext), body },
+      )
+    },
+    startPlanRevision(slug, xOrgContext) {
+      return client.request<VcpPlanDetailResponse>(
+        'POST',
+        `/api/vcp/plans/${encodeURIComponent(slug)}/revisions`,
+        ctx(xOrgContext),
+      )
+    },
+    discardPlanDraftRevision(slug, xOrgContext) {
+      return client.request<VcpPlanDetailResponse>(
+        'DELETE',
+        `/api/vcp/plans/${encodeURIComponent(slug)}/revisions/draft`,
+        ctx(xOrgContext),
+      )
+    },
+    publishPlanRevision(slug, xOrgContext) {
+      return client.request<VcpPlanDetailResponse>(
+        'POST',
+        `/api/vcp/plans/${encodeURIComponent(slug)}/revisions/publish`,
+        ctx(xOrgContext),
+      )
+    },
+    listPlanRevisions(slug, xOrgContext) {
+      return client.request<VcpPlanRevisionListResponse>(
+        'GET',
+        `/api/vcp/plans/${encodeURIComponent(slug)}/revisions`,
+        ctx(xOrgContext),
+      )
+    },
+    getPlanRevision(slug, revisionNumber, xOrgContext) {
+      return client.request<VcpPlanProjectResponse>(
+        'GET',
+        `/api/vcp/plans/${encodeURIComponent(slug)}/revisions/${revisionNumber}`,
+        ctx(xOrgContext),
       )
     },
   }

@@ -1,7 +1,7 @@
 # Phase 2c Sage allowlist republish. Live as of v2026.09.10.1.
 # Trigger trust is bound (Scheduler SourceAccount / group SourceArn).
 # Dedicated task role (not the API or harvest role and not the splitter).
-# Get on cdr/suno/split/* only, Put on partners/sage/outbound/* only,
+# Get on cdr/suno/split/* only, Put on partners/sage/outbound/input/* only,
 # central CMK Decrypt/GenerateDataKey with kms:ViaService=s3.<region>.
 
 data "aws_iam_policy_document" "sage_publish_task_assume" {
@@ -38,7 +38,7 @@ data "aws_iam_policy_document" "sage_publish_task" {
     sid       = "PutSageOutbound"
     effect    = "Allow"
     actions   = ["s3:PutObject"]
-    resources = ["${module.sftp_relay.bucket_arn}/partners/sage/outbound/*"]
+    resources = ["${module.sftp_relay.bucket_arn}/partners/sage/outbound/input/*"]
   }
 
   statement {

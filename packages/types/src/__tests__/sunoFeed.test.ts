@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  SAGE_OUTBOUND_INPUT_PREFIX,
   SAGE_OUTBOUND_PREFIX,
   SUNO_ARCHIVE_PREFIX,
   SUNO_INBOUND_PREFIX,
@@ -32,10 +33,22 @@ describe('isSunoInboundKey', () => {
     expect(isSunoInboundKey(`${SUNO_INBOUND_PREFIX}patient_report_09_02_2026_02_00_00.csv`)).toBe(
       true,
     )
-    expect(isSunoInboundKey(`${SUNO_INBOUND_PREFIX}nested/patient_report_09_02_2026_02_00_00.csv`)).toBe(
-      true,
-    )
+    expect(
+      isSunoInboundKey(`${SUNO_INBOUND_PREFIX}nested/patient_report_09_02_2026_02_00_00.csv`),
+    ).toBe(true)
     expect(isSunoInboundKey(`${SAGE_OUTBOUND_PREFIX}anything.csv`)).toBe(false)
+    expect(
+      isSunoInboundKey(`${SAGE_OUTBOUND_INPUT_PREFIX}sale_report_09_02_2026_02_00_00.csv`),
+    ).toBe(false)
+    expect(
+      isSunoInboundKey(`${SAGE_OUTBOUND_PREFIX}processing/sale_report_09_02_2026_02_00_00.csv`),
+    ).toBe(false)
+    expect(
+      isSunoInboundKey(`${SAGE_OUTBOUND_PREFIX}error/sale_report_09_02_2026_02_00_00.csv`),
+    ).toBe(false)
+    expect(
+      isSunoInboundKey(`${SAGE_OUTBOUND_PREFIX}output/sale_report_09_02_2026_02_00_00.csv`),
+    ).toBe(false)
     expect(isSunoInboundKey(`${SUNO_SPLIT_PREFIX}1/patient/x.csv`)).toBe(false)
     expect(isSunoInboundKey(`${SUNO_ARCHIVE_PREFIX}uploads/patient/x.csv/v1`)).toBe(false)
   })
@@ -131,9 +144,11 @@ describe('resolveSunoInboundKind', () => {
 
   it('fails kind_disagreement when appointment headers sit in a patient_report name', () => {
     const names = REAL_HEADERS.appointment!.split(',')
-    expect(
-      resolveSunoInboundKind({ filenameKind: 'patient', headerNames: names }),
-    ).toEqual({ ok: false, reason: 'kind_disagreement', missingHeaders: [] })
+    expect(resolveSunoInboundKind({ filenameKind: 'patient', headerNames: names })).toEqual({
+      ok: false,
+      reason: 'kind_disagreement',
+      missingHeaders: [],
+    })
     expect(impliedBulkKind(names)).toBe('appointment')
   })
 
@@ -175,9 +190,9 @@ describe('resolveSunoInboundKind', () => {
         headerNames: ['Product Id', 'Patient Id', 'Hearing Aid', 'Practice Id', 'Sale Item Id'],
       }),
     ).toEqual({ ok: true, kind: 'hearing_aid' })
-    expect(impliedBulkKind(['Product Id', 'Patient Id', 'Hearing Aid', 'Practice Id', 'Sale Item Id'])).toBe(
-      null,
-    )
+    expect(
+      impliedBulkKind(['Product Id', 'Patient Id', 'Hearing Aid', 'Practice Id', 'Sale Item Id']),
+    ).toBe(null)
   })
 })
 
@@ -320,10 +335,13 @@ describe('archiveInboundS3Key', () => {
 describe('sageOutboundS3Key', () => {
   it('uses the vendor token, nightKey date, and expected job hour', () => {
     expect(sageOutboundS3Key({ kind: 'sale', nightKey: '2026-09-02' })).toBe(
-      `${SAGE_OUTBOUND_PREFIX}sale_report_09_02_2026_02_00_00.csv`,
+      `${SAGE_OUTBOUND_INPUT_PREFIX}sale_report_09_02_2026_02_00_00.csv`,
     )
     expect(sageOutboundS3Key({ kind: 'line_item', nightKey: '2026-09-02' })).toBe(
-      `${SAGE_OUTBOUND_PREFIX}line item_report_09_02_2026_02_00_00.csv`,
+      `${SAGE_OUTBOUND_INPUT_PREFIX}line item_report_09_02_2026_02_00_00.csv`,
+    )
+    expect(sageOutboundS3Key({ kind: 'sale', nightKey: '2026-09-02' })).not.toBe(
+      `${SAGE_OUTBOUND_PREFIX}sale_report_09_02_2026_02_00_00.csv`,
     )
   })
 })

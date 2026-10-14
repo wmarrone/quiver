@@ -69,7 +69,7 @@ describe('queryVcpPlannerTestAppointmentOutcomeActuals', () => {
 
     expect(query).toHaveBeenCalledTimes(1)
     const [sql, params] = query.mock.calls[0] as [string, unknown[]]
-    expect(sql).toContain('visit.visit_anchor_at')
+    expect(sql).toContain('visit.visit_anchor_date')
     expect(sql).toContain('cdr_appointment_type')
     expect(sql).toContain('quiver_appointment_type_key IN (?)')
     expect(sql).toContain("visit.status = 'no_show'")
@@ -80,8 +80,8 @@ describe('queryVcpPlannerTestAppointmentOutcomeActuals', () => {
       [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS],
       [10],
       [...SCHEDULED_WITH_CANCELED_HEARING_TEST_VISIT_STATUSES],
-      window.startInclusive,
-      window.endExclusive,
+      window.startDateInclusive,
+      window.endDateExclusive,
     ])
     expect(SCHEDULED_WITH_CANCELED_HEARING_TEST_VISIT_STATUSES).toEqual([
       ...SCHEDULED_HEARING_TEST_VISIT_STATUSES,

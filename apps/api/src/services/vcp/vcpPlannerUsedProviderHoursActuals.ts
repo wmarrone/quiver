@@ -1,7 +1,7 @@
 import type { RptLocationMonthlyHoursSnapshot } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
-import { VISIT_ANCHOR_SQL } from './vcpHearingTestEvents'
+import { VISIT_ANCHOR_DATE_SQL } from './vcpHearingTestEvents'
 import {
   eachMonthInWindow,
   utcMonthPeriodDates,
@@ -121,8 +121,8 @@ export async function queryUsedProviderMinutesByLocationMonthly(
     }>
   >(
     `
-    SELECT YEAR(${VISIT_ANCHOR_SQL}) AS year,
-      MONTH(${VISIT_ANCHOR_SQL}) AS month,
+    SELECT YEAR(${VISIT_ANCHOR_DATE_SQL}) AS year,
+      MONTH(${VISIT_ANCHOR_DATE_SQL}) AS month,
       ${attributedLocationSql('visit.location_id')} AS locationId,
       COALESCE(SUM(${VISIT_DURATION_MINUTES_SQL}), 0) AS totalMinutes
     FROM cdr_visit visit
@@ -133,15 +133,15 @@ export async function queryUsedProviderMinutesByLocationMonthly(
       AND visit.deactivated_at IS NULL
       AND visit.provider_ehr_user_id IS NOT NULL
       AND visit.status IN (${eligibleStatuses})
-      AND ${VISIT_ANCHOR_SQL} IS NOT NULL
-      AND ${VISIT_ANCHOR_SQL} >= ?
-      AND ${VISIT_ANCHOR_SQL} < ?
+      AND ${VISIT_ANCHOR_DATE_SQL} IS NOT NULL
+      AND ${VISIT_ANCHOR_DATE_SQL} >= ?
+      AND ${VISIT_ANCHOR_DATE_SQL} < ?
       AND ${VISIT_DURATION_MINUTES_SQL} IS NOT NULL
       AND ${VISIT_DURATION_MINUTES_SQL} > 0
-    GROUP BY YEAR(${VISIT_ANCHOR_SQL}), MONTH(${VISIT_ANCHOR_SQL}),
+    GROUP BY YEAR(${VISIT_ANCHOR_DATE_SQL}), MONTH(${VISIT_ANCHOR_DATE_SQL}),
       ${attributedLocationSql('visit.location_id')}
     `,
-    [params.orgIds, params.window.startInclusive, params.window.endExclusive],
+    [params.orgIds, params.window.startDateInclusive, params.window.endDateExclusive],
   )
 
   return rows

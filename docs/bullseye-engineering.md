@@ -33,7 +33,7 @@ For clinical meaning and chart interpretation, see [Bullseye — clinical overvi
 | Viewer (preview on select, partial data UI)                            | [`apps/web/src/components/bullseye/BullseyeView.tsx`](../apps/web/src/components/bullseye/BullseyeView.tsx), [`BullseyeIssuesAlert.tsx`](../apps/web/src/components/bullseye/BullseyeIssuesAlert.tsx) |
 | Embedded ASI results                                                   | [`BullseyeAsiResultsPanel.tsx`](../apps/web/src/components/bullseye/BullseyeAsiResultsPanel.tsx), [`arrow-speech-index-engineering.md`](./arrow-speech-index-engineering.md)                          |
 
-**Tests:** [`bullseyeEngine.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeEngine.test.ts), [`bullseyeMeasureExtract.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeMeasureExtract.test.ts), [`bullseyeDiagnostics.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeDiagnostics.test.ts), [`remTargetSpl.test.ts`](../apps/api/src/cdr/adapters/suno/__tests__/remTargetSpl.test.ts), [`remGainMath.test.ts`](../packages/types/src/bullseye/__tests__/remGainMath.test.ts).
+**Tests:** [`bullseyeEngine.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeEngine.test.ts) (ring 0, exact zero, and each breakpoint edge), [`bullseye-chart.test.tsx`](../packages/core-ui/src/components/bullseye/__tests__/bullseye-chart.test.tsx), [`bullseyeMeasureExtract.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeMeasureExtract.test.ts), [`bullseyeDiagnostics.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeDiagnostics.test.ts), [`remTargetSpl.test.ts`](../apps/api/src/cdr/adapters/suno/__tests__/remTargetSpl.test.ts), [`remGainMath.test.ts`](../packages/types/src/bullseye/__tests__/remGainMath.test.ts).
 
 ---
 
@@ -91,7 +91,7 @@ flowchart TD
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Suno ↔ Noah**     | Suno maintains the Noah integration; REM lives in Noah actions that Suno surfaces as session/action payloads (not Quiver’s integration).                                                                                                                                                                                                                                                                                                                                     |
 | **Harvest**         | [`harvestNoahClinicalBatch`](../apps/api/src/services/cdr/noahClinicalHarvest.ts) calls [`collectNoahSessionsForPatient`](../apps/api/src/cdr/adapters/suno/sunoNoahPatientId.ts) → `GET /v1/patients/{id}/noah-sessions/`. REM actions use Suno `data_type` **3** (left) or **4** (right).                                                                                                                                                                                  |
-| **Decode**          | [`decodeSunoNoahAction`](../apps/api/src/cdr/adapters/suno/sunoNoahXmlDecode.ts) merges `decoded_detail_data`, legacy base64 HIMSA XML, and `privateBlob` into one normalized tree. See [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) §3.1.                                                                                                                                                                                                                      |
+| **Decode**          | [`decodeSunoNoahAction`](../apps/api/src/cdr/adapters/suno/sunoNoahXmlDecode.ts) merges `decoded_detail_data`, legacy base64 HIMSA XML, and `privateBlob` into one normalized tree. See [NOAH clinical measures](./noah-clinical-measures.md) §2–§4.                                                                                                                                                                                                                         |
 | **Route + project** | [`buildMeasureCaptureFromNoahAction`](../apps/api/src/cdr/adapters/suno/sunoPatientMeasureProjections.ts) routes by Suno `data_type`: REM (**3** left, **4** right) → [`projectRemsFromHimsa`](../apps/api/src/cdr/adapters/suno/sunoNoahHimsaProjections.ts); audiogram (**1**) → AUDG projection. At REM ingest, [`pickRemTargetsBySignalLevel`](../apps/api/src/cdr/adapters/suno/remTargetSpl.ts)(blocks, **65**) picks one `<Targets>` block into stored `targetGains`. |
 | **Load**            | [`loadBullseyeMeasureContext`](../apps/api/src/services/bullseye/bullseyeComputeLoad.ts) resolves patient + measure slugs, sibling REMS, target fallback—shared by **preview** and **compute**.                                                                                                                                                                                                                                                                              |
 | **Extract**         | [`extractBullseyeMeasurements`](../apps/api/src/services/bullseye/bullseyeMeasureExtract.ts) reads **stored** AUDG + REMS (or simulator maps), resolves curves at 65 dB, derives REIG. Uses **already stored** `targetGains`—no XML target re-selection at compute time.                                                                                                                                                                                                     |
@@ -230,10 +230,10 @@ Only **over** and **under** signs add to band accumulators; **perfect** contribu
 
 Source: `BULLSEYE_DEFAULT_WEIGHTS` in [`bullseyeConfig.ts`](../apps/api/src/services/bullseye/bullseyeConfig.ts).
 
-| Route                         | `config` overrides (`rings`, `breakpoints`, `weights`)                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `POST /api/bullseye/simulate` | Any principal with **`bullseye.simulator`**                                                 |
-| `POST /api/bullseye/compute`  | **`isOperator`** only (platform home admin, not impersonating); practice users get defaults |
+| Route                         | `config` overrides (`rings`, `breakpoints`, `weights`)                                                                                                                                                                           |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/bullseye/simulate` | Any principal with **`bullseye.simulator`**                                                                                                                                                                                      |
+| `POST /api/bullseye/compute`  | **`isOperator`** only (platform home admin, not impersonating). Practice users are scored on the platform default chart. A request `config` is bounded (at most 10 breakpoints, each in [-200, 200]) before that operator check. |
 
 **Planned:** replace or augment with **SII-based** weighting (**Proprietary (planned)**)—not in v1.
 
@@ -263,15 +263,17 @@ Bands are visited in fixed order **low → mid → high**. Highlight updates onl
 highlightBandId = bandId with maximum band.total (tie → earlier band in low → mid → high order)
 selectedError   = over  if band.over > band.under
                   under if band.under > band.over
-                  over  if tie and band.over > 0
+                  over  if band.over == band.under
 totalError      = highlightBand.total
-highlightSign   = null if totalError == 0, else selectedError
-highlightBandId = null when totalError == 0
+highlightSign   = that band's selectedError, including when totalError == 0
+ring            = ringForError(totalError, breakpoints)
 ```
+
+`computeBullseye` is the only place that decides this. A scored fit always visits low, mid, and high, so a band is always selected. When every band total is 0, low / over is only the tie-break default: the earlier band wins, and equal sides choose over. It is not a measured overfit. `bandId` and `sign` stay null only when that loop never selects. An unscored preview uses that empty highlight and does not invent a band.
 
 ### Proprietary (Arrow) — ring index and chart mapping
 
-Defaults: `rings = 3`, `breakpoints = [5, 10, 15]`.
+Catalog fallback, used only when no valid platform setting or environment override is present: `rings = 3`, `breakpoints = [5, 10, 15]`. `BULLSEYE_DEFAULT_RINGS` and `BULLSEYE_DEFAULT_BREAKPOINTS` are that fallback. Scoring (`calcEar`, `ringForError`, highlight-band selection, weight normalization, and `BULLSEYE_DEFAULT_WEIGHTS`) does not change when the chart changes. Given the same breakpoints, the ring index and weighted errors stay the same.
 
 ```text
 function ringForError(totalError, breakpoints):
@@ -283,18 +285,26 @@ function ringForError(totalError, breakpoints):
 
 Examples with default breakpoints:
 
-| `totalError` | `ring` | Meaning                                      |
-| ------------ | ------ | -------------------------------------------- |
-| 0            | 0      | No highlight (`bandId` null)                 |
-| 4            | 0      | Lowest severity bucket (error ≤ 5)           |
-| 7            | 1      | Middle bucket                                |
-| 20           | 3      | Above all breakpoints (`breakpoints.length`) |
+| `totalError` | `ring` | Meaning                                                            |
+| ------------ | ------ | ------------------------------------------------------------------ |
+| 0            | 0      | Selected band kept. All-zero tie → low / over, a tie-break default |
+| 4            | 0      | Inside the first bucket (the catalog first breakpoint is 5)        |
+| 7            | 1      | Middle bucket                                                      |
+| 20           | 3      | Above all breakpoints (`breakpoints.length`)                       |
 
 **Naming:** Config **`rings`** is the number of breakpoint slots; [`bullseye-chart.tsx`](../packages/core-ui/src/components/bullseye/bullseye-chart.tsx) renders **`rings + 1`** concentric SVG zones (indices 0…`rings`).
 
-**UI:** `BullseyeChartsPanel` passes highlight to the chart only when `bandId` and `sign` are set. The chart sets `activeHighlight = highlight` only when **`highlight.ring > 0`**, so **`ring === 0` does not light band wedges** even when `totalError` is small but non-zero. The center circle can still reflect ring 0.
+**UI:** `BullseyeChartsPanel` passes a highlight when `bandId` and `sign` are set. The chart lights that band’s wedge in the matching ring, including ring 0, through the same cell check as the outer rings. A scored total of 0 keeps the band. On a perfect fit the low / over highlight is only the tie-break default. An unscored preview has a null band, and the center disk stays unselected.
 
-`resolveBullseyeConfig` pads or truncates breakpoints to match `rings`.
+`resolveBullseyeConfig` resizes the breakpoint list to `rings` without rewriting carried values. An empty override list starts from the base chart. The step is the last finite positive gap, otherwise the seed chart's step. An appended value that would pass 200 dB is capped at 200, and a further ring at the cap repeats 200. Appended values stay finite. The platform default is `GET /api/bullseye/defaults` (`bullseye.viewer` or `bullseye.simulator`, no PHI guard of its own, `Cache-Control: private, no-store`, no success audit). `canAccessPhi === false` still fails the feature check because both keys are PHI features. Preview includes that `chart` and does not score. Compute and simulate without `config` score on the same chart.
+
+`PUT /api/internal/platform-settings` requires the `bullseye` group. A body that omits it, sends null, or fails the chart schema is 400 and does not replace stored rows.
+
+A future Care Report snapshot should record the rings, the breakpoints, and the setting `updated_at` with the score. This increment does not store a score row.
+
+Web is published before the API task in the release pipelines. For a short window the new web can call an API that does not know `bullseye` yet: defaults 404, preview has no `chart`, and the strict settings response fails to parse, so the settings page shows its load error and cannot save or reset. A tab that already has the form open can still submit and receive 400 until refresh, because `bullseye` is required. Once Bullseye has production users, a later web/API contract change needs a compatibility path, or the pipelines need to publish the SPA after the API. This increment does not reorder the pipelines.
+
+Rolling the API back past this slice after a chart has been saved drops that chart row on the next settings save, and the audit will not name it.
 
 **Wedge angles** (`BAND_SECTORS` in `bullseye-chart.tsx`): each band has upper (over) and lower (under) sectors—low 180°–240° / 120°–180°, mid 240°–300° / 60°–120°, high 300°–360° / 0°–60°.
 
@@ -329,14 +339,14 @@ Examples with default breakpoints:
 
 ### Full prototype expectations
 
-| Assertion                               | Expected                                             |
-| --------------------------------------- | ---------------------------------------------------- |
-| `highlight.bandId`                      | `'high'`                                             |
-| `highlight.sign`                        | `'under'`                                            |
-| `bands.high.total`                      | Greater than `bands.low.total` and `bands.mid.total` |
-| Perfect fit (actual = target all freqs) | `highlight.bandId` null, `ring` 0, `totalError` 0    |
-| `targetRemUnit`                         | `'gain'`                                             |
-| `inputLevelDbSpl`                       | `65`                                                 |
+| Assertion                               | Expected                                                                                     |
+| --------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `highlight.bandId`                      | `'high'`                                                                                     |
+| `highlight.sign`                        | `'under'`                                                                                    |
+| `bands.high.total`                      | Greater than `bands.low.total` and `bands.mid.total`                                         |
+| Perfect fit (actual = target all freqs) | `bandId` `low`, `sign` `over`, `ring` 0, `totalError` 0. low / over is the tie-break default |
+| `targetRemUnit`                         | `'gain'`                                                                                     |
+| `inputLevelDbSpl`                       | `65`                                                                                         |
 
 Run: `npx vitest run src/services/bullseye/__tests__/bullseyeEngine.test.ts` from `apps/api`.
 
@@ -362,6 +372,7 @@ not duplicate that event.
 | Field              | Meaning                                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------------- |
 | `measurements`     | Same shape as compute response `measurements` (audiogram, target/actual REIG, REUG, REAG, REUR, REAR) |
+| `chart`            | Platform default `{ rings, breakpoints }` used to draw the ring scale before a score exists           |
 | `issues`           | `BullseyeIssue[]` — `code`, `severity` (`error` \| `warning`), `message`                              |
 | `canCompute`       | `true` when no error-level issues and at least one frequency has both target and actual REIG          |
 | `targetProvenance` | Optional prior-session target merge metadata                                                          |
@@ -429,36 +440,35 @@ in the same debounced cycle. Both endpoints require `bullseye.simulator`.
 
 ## Proprietary vs standard summary
 
-| Concept                           | Classification            | Notes                                                             |
-| --------------------------------- | ------------------------- | ----------------------------------------------------------------- |
-| `gainDb`, `reigDb`, REIG from I/O | **Standard**              | [`remGainMath.ts`](../packages/types/src/bullseye/remGainMath.ts) |
-| NAL `targetGains` as REIG         | **Standard**              | Noah `TargetGain`                                                 |
-| 65 dB curve/target selection      | **Standard**              | Quiver convention                                                 |
-| Nearest-frequency 15% tolerance   | **Quiver ingest**         | Not audiology standard                                            |
-| Frequency weight table            | **Proprietary (Arrow)**   | § above                                                           |
-| Band Hz boundaries                | **Proprietary (Arrow)**   | § above                                                           |
-| Pooled over/under band sums       | **Proprietary (Arrow)**   | Both ears                                                         |
-| Highlight = max `band.total`      | **Proprietary (Arrow)**   | Ties → low &gt; mid &gt; high                                     |
-| Ring breakpoints                  | **Proprietary (Arrow)**   | Default 5, 10, 15; chart wedge highlight when `ring > 0`          |
-| SII weighting                     | **Proprietary (planned)** | Not in v1                                                         |
+| Concept                           | Classification            | Notes                                                                             |
+| --------------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
+| `gainDb`, `reigDb`, REIG from I/O | **Standard**              | [`remGainMath.ts`](../packages/types/src/bullseye/remGainMath.ts)                 |
+| NAL `targetGains` as REIG         | **Standard**              | Noah `TargetGain`                                                                 |
+| 65 dB curve/target selection      | **Standard**              | Quiver convention                                                                 |
+| Nearest-frequency 15% tolerance   | **Quiver ingest**         | Not audiology standard                                                            |
+| Frequency weight table            | **Proprietary (Arrow)**   | § above                                                                           |
+| Band Hz boundaries                | **Proprietary (Arrow)**   | § above                                                                           |
+| Pooled over/under band sums       | **Proprietary (Arrow)**   | Both ears                                                                         |
+| Highlight = max `band.total`      | **Proprietary (Arrow)**   | Ties → low &gt; mid &gt; high                                                     |
+| Ring breakpoints                  | **Proprietary (Arrow)**   | Platform setting; catalog fallback 5, 10, 15; selected-band wedge includes ring 0 |
+| SII weighting                     | **Proprietary (planned)** | Not in v1                                                                         |
 
 ---
 
 ## Known gaps (doc maintenance)
 
-| Topic                                         | Status                                                                        |
-| --------------------------------------------- | ----------------------------------------------------------------------------- |
-| Ear side when HIMSA `EarSide` missing         | Suno `data_type` fallback; vendor ordering not fully documented               |
-| Multi-manufacturer REM XML                    | See fidelity doc; Inventis reference path in production                       |
-| Unaided vs aided stimulus level mismatch      | Documented in [noah-suno-data-fidelity.md](./noah-suno-data-fidelity.md) §3.4 |
-| REMS with only `targetSpl` / no `targetGains` | Scoring fails; ingest should populate `targetGains` at 65 dB                  |
-| SII weighting                                 | **Proprietary (planned)** — use frequency weights until implemented           |
-| `ring === 0` with small non-zero error        | Engine assigns bucket 0; chart may not highlight wedges                       |
+| Topic                                         | Status                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Ear side when HIMSA `EarSide` missing         | Suno `data_type` fallback; vendor ordering not fully documented                     |
+| Multi-manufacturer REM XML                    | See fidelity doc; Inventis reference path in production                             |
+| Unaided vs aided stimulus level mismatch      | Documented in [noah-clinical-measures.md](./noah-clinical-measures.md#62-rems) §6.2 |
+| REMS with only `targetSpl` / no `targetGains` | Scoring fails; ingest should populate `targetGains` at 65 dB                        |
+| SII weighting                                 | **Proprietary (planned)** — use frequency weights until implemented                 |
 
 ---
 
 ## Related documentation
 
 - [Bullseye — clinical overview](./bullseye-clinical.md)
-- [Noah / Suno data fidelity](./noah-suno-data-fidelity.md)
+- [NOAH clinical measures](./noah-clinical-measures.md)
 - [Clinical Data Repository — operations](./clinical-data-repository-operations.md)

@@ -34,31 +34,54 @@ Source-of-truth and sync detail for operators: [Suno CDR patient sync](./suno-cd
 
 We do **not** invent planner numbers from spreadsheets or manual entry. If a visit or invoice never synced—or synced without a location—the planner can only reflect what is in the repository.
 
+### Seeding hours, providers, and type maps from visits
+
+After harvest, **Provider hours** includes **Suggest from appointments**. That wizard guesses from the last 12 complete local weeks of visits (first appointment of the day to last, not booked minutes). The operator confirms; nothing is written until Apply.
+
+- **Who is a provider.** Suno does not send `is_provider`. Appointment staff in that window are the setup signal. Confirming a name calls the same override path as EHR-user admin (`is_provider_overridden`), so later harvest cannot flip them back. The wizard never un-marks an existing provider.
+- **Location office hours, opened-on, and full-time vs part-time.** Same weekday envelope, rolled up per site. Harvest does not write `location_hours` or `time_zone`. A location with no stored zone is read as Central until the operator confirms one.
+- **Appointment-type maps.** Guessed from the EHR type name only (word-boundary tokens). Unmatched stay unmapped. Planner new-patient / show-rate / TNS cohorts still need those keys after apply; refreshing cohorts is a separate button.
+- **Assignment `effectiveStart`.** The month start of the location’s first observed visit, not the 12-week window start. That is a deliberate reach-back so a 12-month planner window is not mostly zeros. The wizard shows the date; the operator can shorten it.
+
+**How times are read.** The nightly file’s 12-hour clock is the UTC time of the visit, the same clock as the EHR `start_time` string, stored as a UTC instant. Live EHR `start_moment` is that same instant with a zone offset. The wizard converts both through the location time zone. A site with no stored zone uses Central.
+
+Planner hours available still come only from `rpt_provider_location_assignment` after apply. Used hours still come from visits.
+
+### Which day a visit belongs to
+
+Planner months and follow-up windows use a **civil date**, not the visit instant.
+
+- When the nightly file last set the appointment time, the visit belongs to the Suno appointment day (the calendar date on the file). The clinic time zone does not move that day.
+- When the appointment time is an HTTP instant, the visit belongs to the clinic-local day. A site with no stored zone uses Central.
+- A later write that does not replace the appointment time leaves that day in place. A file row with no appointment time does not clear it; a visit that has only an HTTP start instant stays on the clinic-local day of that instant.
+- A hearing-aid sale on the **same civil day** as the test counts toward close rate, channel close, repurchase close, opportunistic close, and visit-time helped. It does not count as tested-not-sold. The 90-day window is the test day through day 89.
+- Trailing windows close on the **Central** calendar month. A Pacific site can close about two hours before local midnight. That is intentional so every location in a rollup shares one month boundary.
+
 ---
 
 ## How each metric is attributed to a location
 
-| Metric                                          | Counted at the location where…                                                                                                                                                                                   |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Revenue**                                     | …the invoice was issued (location on the invoice).                                                                                                                                                               |
-| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                                |
-| **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                        |
-| **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                     |
-| **Hours available**                             | …the provider was scheduled / assigned for capacity.                                                                                                                                                             |
-| **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                                   |
-| **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.                   |
-| **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                                             |
-| **Repurchase opportunity**                      | …the patient had their **first qualifying hearing test that month** (and met repurchase rules).                                                                                                                  |
-| **Patient opportunity (scheduled / completed)** | …the patient’s **earliest qualifying hearing-test appointment that month** was scheduled.                                                                                                                        |
-| **Tested not sold (TNS)**                       | Same earliest-test attribution as the opportunity / cohort for that month.                                                                                                                                       |
-| **Close rate**                                  | …the patient had their **first qualifying hearing test** that defines the close-rate denominator (lifetime first test falling in the planner window). Practice rate is pooled closers ÷ pooled new patients.     |
-| **New-patient channel / TPA close rate**        | Same first-test location as close rate (booked channel on that appointment type).                                                                                                                                |
-| **Repurchase rate**                             | …the repurchase cohort member’s earliest qualifying hearing test that month (`rpt_org_monthly_cohort_member.location_id`). Practice rate is pooled.                                                              |
-| **Active database**                             | …the patient was **most recently seen** in the 18-month lookback (“last seen”).                                                                                                                                  |
-| **Active database decline**                     | …the patient was last seen in the **prior** lookback window (then fell out of the current window).                                                                                                               |
-| **Show rate (patient opportunity)**             | …the patient's **earliest qualifying hearing-test appointment that month** was scheduled (same patient-level cohort as scheduled opportunities). Kept count and rate use the same attribution.                   |
-| **Appointment outcomes (test visits)**          | …the **visit took place** (`visit.location_id`). Counts **appointments**, not distinct patients — a patient with two test bookings counts twice. Will not tie out to patient-level show rate.                    |
-| **Opportunistic testing**                       | …the **completed patient opportunity** whose anchoring hearing-test was not on a mapped testing / test-and-fit appointment type (e.g. AUDG during a follow-up). Same cohort location as completed opportunities. |
+| Metric                                          | Counted at the location where…                                                                                                                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Revenue**                                     | …the invoice was issued (location on the invoice).                                                                                                                                                                                   |
+| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                                                    |
+| **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                                            |
+| **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                                         |
+| **Hours available**                             | …the provider was scheduled / assigned for capacity. Day-0 setup can **seed** those assignment rows (and location office hours) from a first-to-last visit envelope; the planner still reads only saved assignment rows after apply. |
+| **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                                                       |
+| **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.                                       |
+| **New patients**                                | …the patient had their **first qualifying hearing test that month**.                                                                                                                                                                 |
+| **Repurchase opportunity**                      | …the patient had their **first qualifying hearing test that month** (and met repurchase rules).                                                                                                                                      |
+| **Patient opportunity (scheduled / completed)** | …the patient’s **earliest qualifying hearing-test appointment that month** was scheduled.                                                                                                                                            |
+| **Tested not sold (TNS)**                       | Same earliest-test attribution as the opportunity / cohort for that month.                                                                                                                                                           |
+| **Close rate**                                  | …the patient had their **first qualifying hearing test** that defines the close-rate denominator (lifetime first test falling in the planner window). Practice rate is pooled closers ÷ pooled new patients.                         |
+| **New-patient channel / TPA close rate**        | Same first-test location as close rate (booked channel on that appointment type).                                                                                                                                                    |
+| **Repurchase rate**                             | …the repurchase cohort member’s earliest qualifying hearing test that month (`rpt_org_monthly_cohort_member.location_id`). Practice rate is pooled.                                                                                  |
+| **Active database**                             | …the patient was **most recently seen** in the 18-month lookback (“last seen”).                                                                                                                                                      |
+| **Active database decline**                     | …the patient was last seen in the **prior** lookback window (then fell out of the current window).                                                                                                                                   |
+| **Show rate (patient opportunity)**             | …the patient's **earliest qualifying hearing-test appointment that month** was scheduled (same patient-level cohort as scheduled opportunities). Kept count and rate use the same attribution.                                       |
+| **Appointment outcomes (test visits)**          | …the **visit took place** (`visit.location_id`). Counts **appointments**, not distinct patients — a patient with two test bookings counts twice. Will not tie out to patient-level show rate.                                        |
+| **Opportunistic testing**                       | …the **completed patient opportunity** whose anchoring hearing-test was not on a mapped testing / test-and-fit appointment type (e.g. AUDG during a follow-up). Same cohort location as completed opportunities.                     |
 
 ---
 
@@ -157,12 +180,12 @@ Separately, a **real** location may exist with no operating unit yet (common for
 
 Operating units and location tags are authored in IWMS; the planner consumes them for actuals scope and (for units only) plan structure.
 
-| Scope | Actuals read | Reconciles to practice? | Plan-unit binding |
-| ----- | ------------ | ----------------------- | ----------------- |
-| Practice | Yes | — (the whole) | Yes (`targetOrgId`) |
-| Operating unit | Yes — merge of member location slices | Yes, once every location is assigned and Unattributed is empty (or after adding Unattributed) | Yes |
-| Location | Yes | Part of the practice sum | Yes |
-| Location tag | Yes — merge of tagged location slices | **No** — tags may overlap; never treat as a reconciling rollup | **No** |
+| Scope          | Actuals read                          | Reconciles to practice?                                                                       | Plan-unit binding   |
+| -------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------- |
+| Practice       | Yes                                   | — (the whole)                                                                                 | Yes (`targetOrgId`) |
+| Operating unit | Yes — merge of member location slices | Yes, once every location is assigned and Unattributed is empty (or after adding Unattributed) | Yes                 |
+| Location       | Yes                                   | Part of the practice sum                                                                      | Yes                 |
+| Location tag   | Yes — merge of tagged location slices | **No** — tags may overlap; never treat as a reconciling rollup                                | **No**              |
 
 **Why tags cannot bind a plan unit.** Plan baselines and top levers are additive across units. Because tags may share locations, two units bound to intersecting tags would double-count the shared site’s targets. A unique binding guard can catch a repeated scope key, but it cannot detect two distinct tags that overlap — the error would be silent. The non-overlapping operating unit is the sub-practice planning target.
 
@@ -176,7 +199,7 @@ Network and Support Service hats stay on the effective org (no `X-Org-Context` p
 
 ## Freshness
 
-- Trailing windows (**T3** / **T12**) cover **completed calendar months** in UTC.
+- Trailing windows (**T3** / **T12**) cover **completed calendar months in Central time**. A visit counts in the month of its civil appointment day: the Suno appointment day when the file last set the time, otherwise the clinic-local day of the HTTP instant.
 - The **current in-progress month** is not the focus of those horizons; when it appears elsewhere, treat it as **partial** until the month closes and sync catches up.
 - After a location-attribution change or a historical recompute, numbers for past months can shift once membership is rebuilt with location—practice totals should still reconcile.
 
@@ -188,23 +211,27 @@ When the effective org context spans **more than one location** (including a non
 
 ### Creating and refreshing plans
 
-- **From clinic actuals** (Plans list) is shown only when `vcp.planner` is granted, the caller can persist plans (unrestricted nonclinical scope), and `GET /api/ops-scope/practices` reports `operationalScopeOrgCount > 0` for the effective org (the same header as plan CRUD). Empty Platform-hat scope hides the control; the API still 422s with *“No location or unattributed sites in scope…”* if called anyway. The POST materializes **ops-scope** location and unattributed leaves (and the groups that parent them) into a persisted plan, seeds a **Max utilization** scenario per site, and opens **Plan Details** (`kind: 'planner'`). Practices **not** in directed operational scope (`resolveOpsScopeOrgIds` — the same membership as IWMS location lists) are omitted. Hanging under Total is arrangement only and does not decide persistence (Support Service client practices that hang under Total **are** saved). Unattributed is still required for each **in-scope** practice whose breakout bucket has activity.
+- **From clinic actuals** (Plans list) is shown only when `vcp.planner` is granted, the caller can persist plans (unrestricted nonclinical scope), and `GET /api/ops-scope/practices` reports `operationalScopeOrgCount > 0` for the effective org (the same header as plan CRUD). Empty Platform-hat scope hides the control; the API still 422s with _“No location or unattributed sites in scope…”_ if called anyway. The POST materializes **ops-scope** location and unattributed leaves (and the groups that parent them) into a persisted plan, seeds a **Max utilization** scenario per site, and opens **Plan Details** (`kind: 'planner'`). Practices **not** in directed operational scope (`resolveOpsScopeOrgIds` — the same membership as IWMS location lists) are omitted. Hanging under Total is arrangement only and does not decide persistence (Support Service client practices that hang under Total **are** saved). Unattributed is still required for each **in-scope** practice whose breakout bucket has activity.
 - **Empty plan** (`kind: 'calculator'`, no units) opens Plan Details with the zero-sites empty state; add structure in Breakout. Calculator **Save as plan** is hidden unless the caller can persist plans (VCP grant + unrestricted nonclinical).
 - The Plans list **Type** column distinguishes origin: **From actuals** (`kind: 'planner'`, sites bound to clinic locations and Unattributed) versus **Virtual** (`kind: 'calculator'`, modeled sites that start unbound). Plan Details uses the same labels.
 - **Refresh from actuals** (Plan Details, planner kind only) uses the same UI gate as From clinic actuals. It re-hydrates bound units’ baselines in place; it does not add or remove sites.
+- **Remove group** (Plan Details breakout) removes that group and every group and site under it, after a confirmation that the whole subtree is leaving the plan.
+- **Add site** on a From actuals plan names the row after the practice or location you bind. Binding a practice adds a group with that name and a site for each of its locations, so the practice total is the sum of those sites. Those sites start at a zero baseline. After they are saved, refresh-from-actuals runs once (the horizon last chosen on the toolbar, otherwise T12) and replaces each baseline that the breakout can hydrate. A location with no activity in that horizon stays at zero.
 
 The standalone `/vcp/planner` destination is retired; redirects send users to the Plans list.
 
+**Trailing actuals charts** on a from-actuals plan use the T12 monthly series from planner actuals. They appear when the session can create a plan from actuals (`vcp.planner`, unrestricted nonclinical scope, and a non-empty operational portfolio). Plan Details charts are the practice rollup from live actuals — the same planner practice set as the live tree, which can include practices that were never saved as sites and sites later removed from the plan. They are not the projection and not a completed-month freeze. The calculator chart, opened on a bound site from Plan Details at `/vcp/plans/:slug/units/:unitSlug` (or the same path under an organization in operator admin), is that site’s location, operating unit, or Unattributed bucket. That page is available with either `vcp.calculator` or `vcp.planner`. The blank calculator at `/vcp` remains `vcp.calculator` only. Empty plans and unbound sites do not show the charts. Revenue, active database, available hours, new patients, and decline open where the card is that same quantity. Repurchase opportunity counts stay on the calculator lever, next to the repurchase rate, and do not sit on the plan’s repurchase percent.
+
 ### Tree levels
 
-| Level | Meaning |
-| ----- | ------- |
-| **Total** | Synthetic root. Named **Total**; omitted when exactly one top-level child would wrap it. |
-| **Network** | Portfolio / holding network org from directed containment (`resolveOpsScope`). |
-| **Practice** | Practice org in the rollup membership set. |
-| **Operating unit** | **Leaf** operating unit only — group operating units are excluded (they would double-count member practices). |
-| **Location** | One site slice. |
-| **Unattributed** | Per-practice bucket for activity with no location (`location_id = 0`), shown only when that slice has activity in the window (any non-zero additive metric — not used minutes alone). |
+| Level              | Meaning                                                                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Total**          | Synthetic root. Named **Total**; omitted when exactly one top-level child would wrap it.                                                                                              |
+| **Network**        | Portfolio / holding network org from directed containment (`resolveOpsScope`).                                                                                                        |
+| **Practice**       | Practice org in the rollup membership set.                                                                                                                                            |
+| **Operating unit** | **Leaf** operating unit only — group operating units are excluded (they would double-count member practices).                                                                         |
+| **Location**       | One site slice.                                                                                                                                                                       |
+| **Unattributed**   | Per-practice bucket for activity with no location (`location_id = 0`), shown only when that slice has activity in the window (any non-zero additive metric — not used minutes alone). |
 
 **Not tree levels:** group operating units, location tags, or any overlapping cross-cut. Tags may still filter a flat read; they are not reconciling parents in the breakout.
 
@@ -216,7 +243,7 @@ The standalone `/vcp/planner` destination is retired; redirects send users to th
 
 ### Scoped access
 
-Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning.
+Non-clinical operating-unit grants prune **location slices before** primitives are folded. Ancestor totals therefore exclude locations the caller cannot see. This matches hydrate/actuals scope pruning. The month-to-date financial dashboard uses the same prune on its money surface; see [Financial month-to-date — architecture](./financial-month-to-date-architecture.md). That page will not dollar-tie-out against planner actuals (live location-TZ in-progress month vs Central completed-month snapshot).
 
 ### Simulation on the tree
 
@@ -251,9 +278,38 @@ River Hearing’s practice new-patient count still includes Alex once. North’s
 
 ---
 
+## Plan months, completed actuals, and freeze
+
+A Value Creation Plan is anchored to a **start calendar month**. The horizon (`12 / 24 / 36 / 60` months) derives the end date as the last day of the last included month. `?months=` on project is a **view window** only — it can shorten the displayed horizon, never lengthen it past the stored one.
+
+**Completed months** close on the Central calendar (`America/Chicago`), the same boundary as trailing windows above. On a bound planner plan they are that month’s additive actuals — revenue, HAID units, **new buyers** (first-test closers split by booked channel, not invoice-month units), and hours — not a T3/T12 snapshot and not a re-hydrated lever vector. Queries run once per `project()` call, and only while the plan is still pre-activate. After activate, completed months are read from the frozen revision.
+
+**Unattributed** has no provider-hours history (`RptLocationMonthlyHours` is a location foreign key). Committed hours for that bucket stay **uncommitted (null), not zero**.
+
+**Authoring grain.** Monthly drivers and committed outputs may be stored on a **location, Unattributed, or unbound (virtual / calculator)** unit, and only on a named scenario — never on Site Baseline, and never on an operating-unit or practice bind. Those parent binds can still **sum** member-location actuals for history and freeze.
+
+**Activate** writes revision 1 from the series the author actually saw: completed months are actuals (including Site Baseline units), forward months are the engine plus any committed edits. That freeze is the scorecard. An amendment is a draft revision; publish cuts a new freeze from the current month forward. Completed months cannot be rewritten after activate.
+
+**Closure.** A scenario `endMonth` is the last month that site operates. Plan Details totals drop months after close. The Calculator still runs a Site Baseline past close so an author can see the comparison — Archimedes projects **revenue, not margin**, so forgone revenue overstates the cost of closing.
+
+**Two active plans** may cover the same clinic and overlapping months. There is no uniqueness rule.
+
+---
+
+## Refreshing the planner after a change
+
+Hours and cohort refresh on the reporting screens update those tables in the request. They do not rewrite the metric snapshot the planner serves, and they do not queue background work.
+
+**Rebuild planner snapshot** and **Recompute visit dates** are on the platform operator screen **Background work**. A snapshot rebuild covers the selected practice and does not recompute visit dates. Visit dates can be queued for selected locations, or for the whole practice including visits with no location. Checking every location does not include visits that have no location. The log keeps open jobs even after newer finished jobs, and a finished visit-date row shows how many visit rows were updated. Work runs on the next background pass.
+
+Saving a location time zone queues a visit-date recompute for that location only. The time zone and that queue row are saved together. If the queue insert fails, the time zone change is not kept. Creating a location, or saving a location whose time zone did not change, does not queue a job. The location form keeps a line from that save saying the visit dates for this location run on the next background pass.
+
+The other scheduled jobs are listed in [Background processes](./background-processes.md).
+
 ## Related docs
 
 - Calculator lever definitions and engine overview live in the help pane next to **Scenario inputs** (and the page title). This page remains attribution and measurement.
 - [VCP Planner performance](./vcp-planner-performance.md) — engineering companion (latency, indexes, nightly precompute). Attribution is measured at location + month, but the precomputed snapshot is stored per trailing horizon, because window metrics classify a patient once over the whole window and so are not month-additive.
 - [Suno CDR patient sync](./suno-cdr-patient-sync.md) — how patient / visit / billing data lands in Quiver.
+- [Financial month-to-date — architecture](./financial-month-to-date-architecture.md) — live invoiced / delivered / collected for the in-progress month. Same location axis; different window and source.
 - [Clinical data repository operations](./clinical-data-repository-operations.md) — operator runbook for the CDR.

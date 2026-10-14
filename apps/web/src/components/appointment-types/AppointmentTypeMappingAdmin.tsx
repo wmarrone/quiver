@@ -8,15 +8,6 @@ import {
 } from '@/components/reporting/RptPatientCohortRefreshCard'
 import type { PayerChannelKey, QuiverAppointmentTypeKey } from '@quiver/types'
 import { PAYER_CHANNELS, QUIVER_APPOINTMENT_TYPES } from '@quiver/types'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@quiver/core-ui/components/ui/alert-dialog'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -44,7 +35,11 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { useMemo, useState } from 'react'
+import { ReportingHoursSetupWizard } from '@/components/reporting/ReportingHoursSetupWizard'
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { useSessionQuery } from '@/hooks/useSession'
+import { canAccessFeature } from '@/lib/featureAccess'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 const UNMAPPED = '__unmapped__'
@@ -67,15 +62,33 @@ function payerChannelLabel(key: PayerChannelKey | null): string {
 export function AppointmentTypeMappingAdmin() {
   const listQuery = useCdrAppointmentTypeMappingsQuery()
   const patchMutation = usePatchCdrAppointmentTypeMappingMutation()
+  const session = useSessionQuery()
+  const featureAccess = useFeatureAccessQuery()
+  const canSuggest = canAccessFeature(featureAccess.data, 'org-admin.locations.manage')
+  const [suggestOpen, setSuggestOpen] = useState(false)
+  const unrestricted =
+    session.data?.principal.nonclinicalScopeKind == null ||
+    session.data.principal.nonclinicalScopeKind === 'unrestricted'
+  const [cohortsDirty, setCohortsDirty] = useState(false)
   const {
     refreshFromEarliestData,
     isPending: refreshPending,
     rebuildRange,
-  } = usePatientCohortFullRefresh()
-  const [refreshPromptOpen, setRefreshPromptOpen] = useState(false)
-  const [lastMappedTypeName, setLastMappedTypeName] = useState<string | null>(null)
+  } = usePatientCohortFullRefresh({
+    onRefreshSucceeded: () => setCohortsDirty(false),
+  })
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
+
+  useEffect(() => {
+    if (!cohortsDirty) return
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [cohortsDirty])
 
   const types = listQuery.data?.types ?? []
   const allSlugs = useMemo(() => types.map((t) => t.slug), [types])
@@ -109,13 +122,12 @@ export function AppointmentTypeMappingAdmin() {
       )
       const failed = results.filter((r) => r.status === 'rejected').length
       const ok = results.length - failed
+      if (ok > 0 && patch.quiverAppointmentTypeKey !== undefined) {
+        setCohortsDirty(true)
+      }
       if (failed === 0) {
         toast.success(`Updated ${ok} appointment type${ok === 1 ? '' : 's'}`)
         setSelected(new Set())
-        if (patch.quiverAppointmentTypeKey !== undefined) {
-          setLastMappedTypeName(`${ok} selected types`)
-          setRefreshPromptOpen(true)
-        }
       } else {
         toast.error(`Updated ${ok}, failed ${failed}`)
       }
@@ -155,7 +167,36 @@ export function AppointmentTypeMappingAdmin() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {cohortsDirty ? (
+            <p className="text-sm" role="status">
+              Appointment type maps changed. VCP cohort metrics are stale until you refresh.
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
+            {canSuggest ? (
+              <Button type="button" variant="outline" onClick={() => setSuggestOpen(true)}>
+                Suggest from appointments
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              disabled={!unrestricted || refreshPending || types.length === 0}
+              onClick={() => void refreshFromEarliestData()}
+            >
+              {refreshPending ? (
+                <>
+                  <Spinner className="mr-2 size-4" />
+                  Refreshing cohorts…
+                </>
+              ) : (
+                'Refresh cohorts'
+              )}
+            </Button>
+            {!unrestricted ? (
+              <span className="text-muted-foreground text-xs">
+                Refreshing cohorts needs practice-wide access.
+              </span>
+            ) : null}
             <Badge variant="secondary">
               {mappedCount} of {totalCount} mapped
             </Badge>
@@ -278,8 +319,7 @@ export function AppointmentTypeMappingAdmin() {
                             {
                               onSuccess: () => {
                                 toast.success(`Mapped ${type.name}`)
-                                setLastMappedTypeName(type.name)
-                                setRefreshPromptOpen(true)
+                                setCohortsDirty(true)
                               },
                               onError: () => toast.error(`Failed to map ${type.name}`),
                             },
@@ -347,59 +387,24 @@ export function AppointmentTypeMappingAdmin() {
         </CardContent>
       </Card>
 
-      <RptPatientCohortRefreshCard />
-
-      <AlertDialog open={refreshPromptOpen} onOpenChange={setRefreshPromptOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Refresh patient cohort data?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {lastMappedTypeName != null ? (
-                <>
-                  You updated the mapping for <strong>{lastMappedTypeName}</strong>. VCP cohort
-                  metrics may be stale until cached monthly membership is recomputed.
-                </>
-              ) : (
-                <>
-                  Appointment mapping changed. VCP cohort metrics may be stale until cached monthly
-                  membership is recomputed.
-                </>
-              )}{' '}
-              {rebuildRange?.earliestDataMonth != null ? (
-                <>
-                  Refresh cohort data from {rebuildRange.earliestDataMonth} (earliest hearing-test
-                  data) through {rebuildRange.to} now?
-                </>
-              ) : (
-                <>Refresh cohort data from earliest available data through the current month now?</>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={refreshPending}>Not now</AlertDialogCancel>
-            <Button
-              type="button"
-              disabled={refreshPending}
-              onClick={() => {
-                void refreshFromEarliestData().then((ok) => {
-                  if (ok) {
-                    setRefreshPromptOpen(false)
-                  }
-                })
-              }}
-            >
-              {refreshPending ? (
-                <>
-                  <Spinner className="mr-2 size-4" />
-                  Refreshing…
-                </>
-              ) : (
-                'Refresh from earliest data'
-              )}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RptPatientCohortRefreshCard
+        onRefreshSucceeded={(range) => {
+          if (range === 'earliest') {
+            setCohortsDirty(false)
+            return
+          }
+          if (
+            rebuildRange != null &&
+            range.from <= (rebuildRange.earliestDataMonth ?? rebuildRange.from) &&
+            range.to >= rebuildRange.to
+          ) {
+            setCohortsDirty(false)
+          }
+        }}
+      />
+      {suggestOpen ? (
+        <ReportingHoursSetupWizard open initialStep={2} onOpenChange={setSuggestOpen} />
+      ) : null}
     </div>
   )
 }

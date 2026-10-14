@@ -1,16 +1,23 @@
+import type { ZodType } from 'zod'
+import {
+  bullseyeDefaultChartSchema,
+  BULLSEYE_FALLBACK_CHART,
+  type BullseyeDefaultChart,
+} from './bullseye/defaultChart.js'
+
 /**
  * Catalog of non-secret global operational tunables stored in `platform_setting`.
  *
- * **Storage boundary:** this catalog admits only non-secret scalars (string | number |
- * boolean). A secret-bearing key is not expressible without widening this type —
- * do that deliberately, and prefer a Secrets Manager pointer rather than putting
- * ciphertext or plaintext secrets in `value_json`. See docs/secrets-and-encryption.md
- * and docs/identity-and-auth-architecture.md §10.5.
+ * **Storage boundary:** scalar keys are `string | number | boolean`. Json keys are
+ * closed, schema-validated, non-secret structures: strict objects of numbers,
+ * booleans, or enums. Credentials, tokens, and URLs that carry secrets are never
+ * json settings. See docs/secrets-and-encryption.md and
+ * docs/identity-and-auth-architecture.md §10.5.
  */
 
-export type PlatformSettingValueKind = 'string' | 'number' | 'boolean'
+export type PlatformSettingValueKind = 'string' | 'number' | 'boolean' | 'json'
 
-export type PlatformSettingDefinition = {
+type PlatformSettingDefinitionBase = {
   readonly key: string
   /** Nested group used in the operator payload (e.g. `suno`). */
   readonly group: string
@@ -18,16 +25,31 @@ export type PlatformSettingDefinition = {
   readonly field: string
   readonly label: string
   readonly helpText: string
-  readonly valueKind: PlatformSettingValueKind
-  /** Catalog default — must match the `env.ts` fallback for the same tunable. */
-  readonly defaultValue: string | number | boolean
-  /** Environment variable that wins over the DB when explicitly set. */
+  /** Environment variable that wins over the DB when explicitly set and valid. */
   readonly envVar: string
 }
 
+export type PlatformSettingScalarDefinition = PlatformSettingDefinitionBase & {
+  readonly valueKind: 'string' | 'number' | 'boolean'
+  /** Catalog default — must match the `env.ts` fallback for the same tunable. */
+  readonly defaultValue: string | number | boolean
+}
+
+export type PlatformSettingJsonDefinition<T> = PlatformSettingDefinitionBase & {
+  readonly valueKind: 'json'
+  readonly schema: ZodType<T>
+  readonly defaultValue: T
+}
+
+export type PlatformSettingDefinition =
+  | PlatformSettingScalarDefinition
+  | PlatformSettingJsonDefinition<BullseyeDefaultChart>
+
+export type PlatformSettingInvalidMarker = { readonly invalid: true; readonly reason: 'schema' }
+
 /**
  * v1 keys. Defaults must stay in lockstep with `apps/api/src/config/env.ts`
- * (`getSunoApiBaseUrl`, `getSunoApiPageDelayMs`, `getSunoApiMaxRetries`,
+ * (`getSunoApiBaseUrl`, `getSunoAppBaseUrl`, `getSunoApiPageDelayMs`, `getSunoApiMaxRetries`,
  * `getSunoApiRateLimitMaxRetries`).
  */
 export const PLATFORM_SETTING_DEFINITIONS = [
@@ -36,11 +58,21 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     group: 'suno',
     field: 'apiBaseUrl',
     label: 'Suno API base URL',
-    helpText:
-      'Partner API origin with no trailing slash. Used by CDR harvest and Test connection.',
+    helpText: 'Partner API origin with no trailing slash. Used by CDR harvest and Test connection.',
     valueKind: 'string',
     defaultValue: 'https://prod.suno.tech',
     envVar: 'SUNO_API_BASE_URL',
+  },
+  {
+    key: 'suno.appBaseUrl',
+    group: 'suno',
+    field: 'appBaseUrl',
+    label: 'Suno app base URL',
+    helpText:
+      'Web app origin with no trailing slash. Used to build patient and appointment deep links.',
+    valueKind: 'string',
+    defaultValue: 'https://app.suno.tech',
+    envVar: 'SUNO_APP_BASE_URL',
   },
   {
     key: 'suno.pageDelayMs',
@@ -116,10 +148,118 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 6,
     envVar: 'SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS',
   },
+  {
+    key: 'workQueue.maxConcurrentHeavy',
+    group: 'workQueue',
+    field: 'maxConcurrentHeavy',
+    label: 'Background work heavy concurrency',
+    helpText:
+      'Max concurrent heavy background jobs (planner precompute and visit-date recompute). Does not change scheduled harvest caps. A busy practice waits for the next queue wake.',
+    valueKind: 'number',
+    defaultValue: 1,
+    envVar: 'WORK_QUEUE_MAX_CONCURRENT_HEAVY',
+  },
+  {
+    key: 'noahEs.maxConcurrentEventDrains',
+    group: 'noahEs',
+    field: 'maxConcurrentEventDrains',
+    label: 'NOAH event drain concurrency',
+    helpText: 'How many practices can fetch NOAH change notices at once. Not a Suno harvest cap.',
+    valueKind: 'number',
+    defaultValue: 2,
+    envVar: 'NOAH_ES_MAX_CONCURRENT_EVENT_DRAINS',
+  },
+  {
+    key: 'noahEs.eventCatchUpOrgBatch',
+    group: 'noahEs',
+    field: 'eventCatchUpOrgBatch',
+    label: 'NOAH event catch-up batch',
+    helpText:
+      'How many practices the 30-minute catch-up walks, one after another. Separate from drain concurrency.',
+    valueKind: 'number',
+    defaultValue: 8,
+    envVar: 'NOAH_ES_EVENT_CATCH_UP_ORG_BATCH',
+  },
+  {
+    key: 'noahEs.maxConcurrentCollapses',
+    group: 'noahEs',
+    field: 'maxConcurrentCollapses',
+    label: 'NOAH event collapse concurrency',
+    helpText: 'How many practices can turn a burst of notices into one harvest at once.',
+    valueKind: 'number',
+    defaultValue: 1,
+    envVar: 'NOAH_ES_MAX_CONCURRENT_COLLAPSES',
+  },
+  {
+    key: 'noahEs.eventBurstCollapseThreshold',
+    group: 'noahEs',
+    field: 'eventBurstCollapseThreshold',
+    label: 'NOAH event burst threshold',
+    helpText: 'Pending notices above this become one harvest instead of one fetch each.',
+    valueKind: 'number',
+    defaultValue: 200,
+    envVar: 'NOAH_ES_EVENT_BURST_COLLAPSE_THRESHOLD',
+  },
+  {
+    key: 'noahEs.eventDrainClaimBatch',
+    group: 'noahEs',
+    field: 'eventDrainClaimBatch',
+    label: 'NOAH event claim batch',
+    helpText: 'Notices claimed together for one practice.',
+    valueKind: 'number',
+    defaultValue: 25,
+    envVar: 'NOAH_ES_EVENT_DRAIN_CLAIM_BATCH',
+  },
+  {
+    key: 'noahEs.webhookMaxPerConnectionHour',
+    group: 'noahEs',
+    field: 'webhookMaxPerConnectionHour',
+    label: 'NOAH webhook ceiling per practice',
+    helpText:
+      'Signed deliveries accepted per practice per hour. Extra deliveries are refused so NOAH retries them.',
+    valueKind: 'number',
+    defaultValue: 300,
+    envVar: 'NOAH_ES_WEBHOOK_MAX_PER_CONNECTION_HOUR',
+  },
+  {
+    key: 'noahEs.eventBacklogAlarmSeconds',
+    group: 'noahEs',
+    field: 'eventBacklogAlarmSeconds',
+    label: 'NOAH event backlog alarm (seconds)',
+    helpText:
+      'Alarm when the oldest waiting notice is older than this. A quiet registered practice is not an alarm.',
+    valueKind: 'number',
+    defaultValue: 3600,
+    envVar: 'NOAH_ES_EVENT_BACKLOG_ALARM_SECONDS',
+  },
+  {
+    key: 'noahEs.subscriptionCheckIntervalMinutes',
+    group: 'noahEs',
+    field: 'subscriptionCheckIntervalMinutes',
+    label: 'NOAH subscription check interval (minutes)',
+    helpText:
+      'How often a connected practice re-reads its NOAH registration. Zero waiting notices is not health.',
+    valueKind: 'number',
+    defaultValue: 360,
+    envVar: 'NOAH_ES_SUBSCRIPTION_CHECK_INTERVAL_MINUTES',
+  },
+  {
+    key: 'bullseye.defaultChart',
+    group: 'bullseye',
+    field: 'defaultChart',
+    label: 'Default chart',
+    helpText:
+      'Platform-wide ring count and strictly increasing dB breakpoints. Simulator session edits and operator per-compute overrides are not saved here.',
+    valueKind: 'json',
+    schema: bullseyeDefaultChartSchema,
+    defaultValue: BULLSEYE_FALLBACK_CHART,
+    envVar: 'BULLSEYE_DEFAULT_CHART',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
   'suno.apiBaseUrl',
+  'suno.appBaseUrl',
   'suno.pageDelayMs',
   'suno.maxRetries',
   'suno.rateLimitMaxRetries',
@@ -127,6 +267,16 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.scheduledHarvestMaxConcurrent',
   'suno.scheduledHarvestMaxConcurrentHeavy',
   'suno.fileFeedMissingTypeGraceHours',
+  'workQueue.maxConcurrentHeavy',
+  'noahEs.maxConcurrentEventDrains',
+  'noahEs.eventCatchUpOrgBatch',
+  'noahEs.maxConcurrentCollapses',
+  'noahEs.eventBurstCollapseThreshold',
+  'noahEs.eventDrainClaimBatch',
+  'noahEs.webhookMaxPerConnectionHour',
+  'noahEs.eventBacklogAlarmSeconds',
+  'noahEs.subscriptionCheckIntervalMinutes',
+  'bullseye.defaultChart',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]
@@ -141,6 +291,6 @@ export function isPlatformSettingKey(value: string): value is PlatformSettingKey
 
 export function platformSettingCatalogDefault(
   key: PlatformSettingKey,
-): string | number | boolean {
+): PlatformSettingDefinition['defaultValue'] {
   return PLATFORM_SETTING_BY_KEY.get(key)!.defaultValue
 }

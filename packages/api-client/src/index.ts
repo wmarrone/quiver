@@ -65,6 +65,7 @@ export type {
   CdrLineItemsListQuery,
   CdrPatientDevicesListQuery,
   CdrPatientsListQuery,
+  NoahPatientsListQuery,
   CdrPatientVisitsListQuery,
   CdrPaymentsListQuery,
   CdrVisitsListQuery,
@@ -72,11 +73,14 @@ export type {
 export type { BullseyeApi } from './bullseye.js'
 export type { ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 export type { VcpApi } from './vcp.js'
+export type { FinancialDashboardApi } from './financialDashboard.js'
 export type { ArchimedesApi } from './archimedes.js'
 export type { RptApi, RptLocationMonthlyHoursQuery } from './rpt.js'
 export type { WorkflowsApi } from './workflows.js'
 export type { QuestionnairesApi } from './questionnaires.js'
 export type { OperatorDocsApi } from './operatorDocs.js'
+export type { OperatorBackgroundWorkApi } from './operatorBackgroundWork.js'
+export type { MarketingSupportListsApi } from './marketingSupportLists.js'
 export type {
   MeApi,
   ImpersonationCandidate,
@@ -85,8 +89,10 @@ export type {
 } from './me.js'
 export {
   createGuestApi,
+  createMarketingGuestApi,
   GuestApiError,
   type GuestApi,
   type GuestApiClientConfig,
   type GuestFieldError,
+  type MarketingGuestApi,
 } from './guest.js'

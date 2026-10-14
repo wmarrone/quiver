@@ -1,4 +1,11 @@
+import { ArchimedesTrendButton } from '@/components/vcp/ArchimedesTrendButton'
+import { ArchimedesTrendDialog } from '@/components/vcp/ArchimedesTrendDialog'
 import { fmt$, fmt$k, pct } from '@/lib/vcp/chartFormat'
+import {
+  ARCHIMEDES_TREND_DEFINITIONS,
+  getArchimedesTrendChart,
+  type ArchimedesTrendMetricKey,
+} from '@/lib/vcp/archimedesTrends'
 import { ArchimedesDifficultyBadge } from '@/components/vcp/ArchimedesLeverRow'
 import {
   dbNowFromSim,
@@ -7,6 +14,7 @@ import {
   sumUnitDbTotals,
 } from '@/lib/archimedes/dbGrowth'
 import { rollupPlanDrivers, type PlanDriverRollup } from '@/lib/vcp/planDriverMetrics'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
 import {
   Area,
   AreaChart,
@@ -30,10 +38,12 @@ import { SignatureCard } from '@quiver/core-ui/components/ui/metric-card'
 import { ToggleGroup, ToggleGroupItem } from '@quiver/core-ui/components/ui/toggle-group'
 import { TooltipProvider } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
-import type {
-  VcpPlanDetailResponse,
-  VcpPlanLeverOpportunity,
-  VcpPlanProjectResponse,
+import {
+  formatPlanMonthLabel,
+  type VcpPlanDetailResponse,
+  type VcpPlanLeverOpportunity,
+  type VcpPlanProjectResponse,
+  type VcpPlannerActualsResponse,
 } from '@quiver/types'
 import {
   AlertTriangle,
@@ -43,8 +53,8 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 
 export type PlanCompareChartMode = 'cumRev' | 'revenue' | 'DB'
 
@@ -60,63 +70,105 @@ export type PlanSuggestedAction = {
 /** Month-by-month plan rollup: Baseline model vs active Plan path. */
 export function aggregatePlanCompareSeries(projection: VcpPlanProjectResponse): Array<{
   month: number
+  label: string
+  completed: boolean
   baselineCum: number
   planCum: number
   baselineMonthly: number
   planMonthly: number
   baselineDB: number
   planDB: number
+  engineMonthly?: number
+  committedMonthly?: number
 }> {
   const units = projection.units.filter(
     (u) => u.sim.series.length > 0 || u.baselineSim.series.length > 0,
   )
   if (units.length === 0) return []
 
-  const len = Math.max(
-    ...units.map((u) => Math.max(u.sim.series.length, u.baselineSim.series.length)),
-  )
-  const rows: Array<{
-    month: number
-    baselineCum: number
-    planCum: number
-    baselineMonthly: number
-    planMonthly: number
-    baselineDB: number
-    planDB: number
-  }> = []
-  for (let i = 0; i < len; i++) {
-    let baselineCum = 0
-    let planCum = 0
-    let baselineMonthly = 0
-    let planMonthly = 0
-    let baselineDB = 0
-    let planDB = 0
-    for (const u of units) {
-      const basePt = u.baselineSim.series[i]
-      const planPt = u.sim.series[i]
-      baselineCum += basePt?.cumRev ?? 0
-      planCum += planPt?.cumRev ?? 0
-      baselineMonthly += basePt?.revenue ?? 0
-      planMonthly += planPt?.revenue ?? 0
-      baselineDB += basePt?.DB ?? 0
-      planDB += planPt?.DB ?? 0
+  const byKey = new Map<
+    string,
+    {
+      year: number
+      monthOfYear: number
+      completed: boolean
+      baselineCum: number
+      planCum: number
+      baselineMonthly: number
+      planMonthly: number
+      baselineDB: number
+      planDB: number
+      engineMonthly: number
+      committedMonthly: number
+      hasEngine: boolean
     }
-    rows.push({
-      month: i + 1,
-      baselineCum,
-      planCum,
-      baselineMonthly,
-      planMonthly,
-      baselineDB,
-      planDB,
-    })
+  >()
+
+  const take = (
+    pt: VcpPlanProjectResponse['units'][number]['sim']['series'][number] | undefined,
+    side: 'baseline' | 'plan',
+  ) => {
+    if (pt?.year == null || pt.monthOfYear == null) return
+    const key = `${pt.year}-${String(pt.monthOfYear).padStart(2, '0')}`
+    const row = byKey.get(key) ?? {
+      year: pt.year,
+      monthOfYear: pt.monthOfYear,
+      completed: pt.completed,
+      baselineCum: 0,
+      planCum: 0,
+      baselineMonthly: 0,
+      planMonthly: 0,
+      baselineDB: 0,
+      planDB: 0,
+      engineMonthly: 0,
+      committedMonthly: 0,
+      hasEngine: false,
+    }
+    if (side === 'baseline') {
+      row.baselineCum += pt.cumRev
+      row.baselineMonthly += pt.revenue
+      row.baselineDB += pt.DB
+    } else {
+      row.planCum += pt.cumRev
+      row.planMonthly += pt.revenue
+      row.planDB += pt.DB
+      if (pt.engine != null) {
+        row.hasEngine = true
+        row.engineMonthly += pt.engine.revenue
+        const committed = pt.committed
+        row.committedMonthly +=
+          committed != null ? committed.revenuePriv + committed.revenueTpa : pt.revenue
+      }
+    }
+    if (pt.completed) row.completed = true
+    byKey.set(key, row)
   }
-  return rows
+
+  for (const u of units) {
+    for (const pt of u.baselineSim.series) take(pt, 'baseline')
+    for (const pt of u.sim.series) take(pt, 'plan')
+  }
+
+  return [...byKey.values()]
+    .sort((a, b) => a.year - b.year || a.monthOfYear - b.monthOfYear)
+    .map((row, i) => ({
+      month: i + 1,
+      label: formatPlanMonthLabel({ year: row.year, month: row.monthOfYear }),
+      completed: row.completed,
+      baselineCum: row.baselineCum,
+      planCum: row.planCum,
+      baselineMonthly: row.baselineMonthly,
+      planMonthly: row.planMonthly,
+      baselineDB: row.baselineDB,
+      planDB: row.planDB,
+      engineMonthly: row.hasEngine ? row.engineMonthly : undefined,
+      committedMonthly: row.hasEngine ? row.committedMonthly : undefined,
+    }))
 }
 
 export function buildPlanSuggestedActions(
-  plan: VcpPlanDetailResponse,
   projection: VcpPlanProjectResponse,
+  unitPath: (unitSlug: string) => string,
 ): PlanSuggestedAction[] {
   const actions: PlanSuggestedAction[] = []
   const units = projection.units
@@ -153,7 +205,7 @@ export function buildPlanSuggestedActions(
       detail: alreadyPlanWide
         ? `Largest site opportunity — ~${fmt$k(bestSite.lever.impact)} cum. $ at +${tornadoPct}% (effort-adjusted ${fmt$k(bestSite.lever.adjusted)}).`
         : `Best effort-adjusted lever here — ~${fmt$k(bestSite.lever.impact)} cum. $ at +${tornadoPct}%.`,
-      href: `/vcp?planSlug=${encodeURIComponent(plan.slug)}&unitSlug=${encodeURIComponent(bestSite.unitSlug)}`,
+      href: unitPath(bestSite.unitSlug),
       linkLabel: `Model ${bestSite.label}`,
     })
   }
@@ -175,7 +227,7 @@ export function buildPlanSuggestedActions(
         topLever != null
           ? `Biggest lever at ${top.label}: ${topLever.label} (~${fmt$k(topLever.impact)} cum. $ at +${tornadoPct}%).`
           : `Open ${top.label} in Calculator and stress-test levers or pick a stronger goal scenario.`,
-      href: `/vcp?planSlug=${encodeURIComponent(plan.slug)}&unitSlug=${encodeURIComponent(top.unitSlug)}`,
+      href: unitPath(top.unitSlug),
       linkLabel: `Edit ${top.label}`,
     })
   }
@@ -201,14 +253,45 @@ const compareConfig = {
 export type VcpPlanProjectionDashboardProps = {
   plan: VcpPlanDetailResponse
   projection: VcpPlanProjectResponse
+  departedUnitSlugs?: ReadonlySet<string>
+  /** Practice T12 actuals. Null hides trailing-actuals charts. */
+  trailingActuals?: VcpPlannerActualsResponse | null
 }
 
-export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjectionDashboardProps) {
+function trailingTrendAction(
+  key: ArchimedesTrendMetricKey,
+  actuals: VcpPlannerActualsResponse | null | undefined,
+  onOpen: (key: ArchimedesTrendMetricKey) => void,
+): ReactNode {
+  if (actuals == null) return null
+  const def = ARCHIMEDES_TREND_DEFINITIONS[key]
+  if (!def.hasSeries(actuals)) return null
+  return <ArchimedesTrendButton onClick={() => onOpen(key)} ariaLabel={def.ariaLabel} />
+}
+
+export function VcpPlanProjectionDashboard({
+  plan,
+  projection,
+  departedUnitSlugs,
+  trailingActuals = null,
+}: VcpPlanProjectionDashboardProps) {
   const total = projection.planTotal
   const baseline = projection.planBaseline
   const [chartMode, setChartMode] = useState<PlanCompareChartMode>('cumRev')
+  const [trendKey, setTrendKey] = useState<ArchimedesTrendMetricKey | null>(null)
+  const trendChart =
+    trendKey != null && trailingActuals != null
+      ? getArchimedesTrendChart(trendKey, trailingActuals, { surface: 'planDetails' })
+      : null
+  const { pathname } = useLocation()
   const series = useMemo(() => aggregatePlanCompareSeries(projection), [projection])
-  const actions = useMemo(() => buildPlanSuggestedActions(plan, projection), [plan, projection])
+  const actions = useMemo(
+    () =>
+      buildPlanSuggestedActions(projection, (unitSlug) =>
+        vcpPlansPaths(pathname).unitPath(plan.slug, unitSlug),
+      ),
+    [plan.slug, projection, pathname],
+  )
   const drivers = useMemo(() => rollupPlanDrivers(plan, projection), [plan, projection])
 
   const cumLift = total.cumRev - baseline.cumRev
@@ -242,6 +325,7 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
           cumLift={cumLift}
           revPerHour={revPerHourAvg}
           horizonMonths={projection.projectionMonths}
+          trendAction={trailingTrendAction('revenue', trailingActuals, setTrendKey)}
         />
         <HorizonKpi
           planAnnual={total.finalAnnual}
@@ -260,6 +344,7 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
           flat={dbFlatCount}
           total={total.unitCount}
           horizonMonths={projection.projectionMonths}
+          trendAction={trailingTrendAction('activeDatabase', trailingActuals, setTrendKey)}
         />
         <UtilizationCard
           utilNow={utilSummary.utilNow}
@@ -270,10 +355,16 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
           horizonMonths={projection.projectionMonths}
           target={UTIL_TARGET}
           band={UTIL_OUTLIER_BAND}
+          trendAction={trailingTrendAction('availableHours', trailingActuals, setTrendKey)}
         />
       </div>
 
-      <DriversRow drivers={drivers} horizonMonths={projection.projectionMonths} />
+      <DriversRow
+        drivers={drivers}
+        horizonMonths={projection.projectionMonths}
+        newPatientTrend={trailingTrendAction('availNew', trailingActuals, setTrendKey)}
+        declineTrend={trailingTrendAction('declineRate', trailingActuals, setTrendKey)}
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <PlanCompareChart
@@ -284,8 +375,12 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
         />
 
         <div className="flex min-w-0 flex-col gap-3">
-          <TopLeversPanel levers={topLevers} tornadoPct={projection.tornadoPct} />
-          <SiteContributionList sites={siteBars} />
+          <TopLeversPanel
+            levers={topLevers}
+            tornadoPct={projection.tornadoPct}
+            unavailable={projection.leverRankingUnavailable === true}
+          />
+          <SiteContributionList sites={siteBars} departedUnitSlugs={departedUnitSlugs} />
         </div>
 
         <Callout className="min-w-0">
@@ -293,7 +388,11 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
             <Lightbulb aria-hidden />
             <CalloutTitle>Suggested actions</CalloutTitle>
           </CalloutHeader>
-          {actions.length === 0 ? (
+          {projection.leverRankingUnavailable === true ? (
+            <p className="text-muted-foreground text-sm">
+              Suggested actions need lever ranking, which is not stored on a frozen revision.
+            </p>
+          ) : actions.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               Looking solid — no automatic suggestions for this breakout.
             </p>
@@ -321,6 +420,21 @@ export function VcpPlanProjectionDashboard({ plan, projection }: VcpPlanProjecti
           )}
         </Callout>
       </div>
+      {trendChart != null ? (
+        <ArchimedesTrendDialog
+          open={trendKey != null}
+          onOpenChange={(open) => {
+            if (!open) setTrendKey(null)
+          }}
+          title={trendChart.title}
+          description={trendChart.description}
+          data={trendChart.data}
+          valueLabel={trendChart.valueLabel}
+          secondaryValueLabel={trendChart.secondaryValueLabel}
+          secondaryFormatTooltipValue={trendChart.secondaryFormatTooltipValue}
+          secondarySharesLeftAxis={trendChart.secondarySharesLeftAxis}
+        />
+      ) : null}
     </div>
   )
 }
@@ -413,13 +527,29 @@ function PlanCompareChart({
 }) {
   const data = useMemo(() => {
     return series.map((r) => {
+      const engine = {
+        engineMonthly: r.engineMonthly,
+        committedMonthly: r.committedMonthly,
+      }
       if (chartMode === 'cumRev') {
-        return { month: r.month, baseline: r.baselineCum, plan: r.planCum }
+        return {
+          month: r.month,
+          label: r.label,
+          baseline: r.baselineCum,
+          plan: r.planCum,
+          ...engine,
+        }
       }
       if (chartMode === 'revenue') {
-        return { month: r.month, baseline: r.baselineMonthly, plan: r.planMonthly }
+        return {
+          month: r.month,
+          label: r.label,
+          baseline: r.baselineMonthly,
+          plan: r.planMonthly,
+          ...engine,
+        }
       }
-      return { month: r.month, baseline: r.baselineDB, plan: r.planDB }
+      return { month: r.month, label: r.label, baseline: r.baselineDB, plan: r.planDB, ...engine }
     })
   }, [series, chartMode])
 
@@ -428,9 +558,12 @@ function PlanCompareChart({
   const chartData = canStack
     ? data.map((d) => ({
         month: d.month,
+        label: d.label,
         baseline: d.baseline,
         lift: d.plan - d.baseline,
         plan: d.plan,
+        engineMonthly: d.engineMonthly,
+        committedMonthly: d.committedMonthly,
       }))
     : data
   const config = canStack ? stackConfig : compareConfig
@@ -467,11 +600,10 @@ function PlanCompareChart({
           <AreaChart data={chartData} margin={{ left: 4, right: 8, top: 8, bottom: 0 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
             <XAxis
-              dataKey="month"
+              dataKey="label"
               tickLine={false}
               axisLine={false}
               tickMargin={6}
-              tickFormatter={(m) => `M${m}`}
               interval="preserveStartEnd"
             />
             <YAxis
@@ -486,8 +618,19 @@ function PlanCompareChart({
               content={
                 <ChartTooltipContent
                   labelFormatter={(_, payload) => {
-                    const m = payload?.[0]?.payload?.month
-                    return m != null ? `Month ${m}` : ''
+                    const row = payload?.[0]?.payload as
+                      | {
+                          label?: string
+                          month?: number
+                          engineMonthly?: number
+                          committedMonthly?: number
+                        }
+                      | undefined
+                    const base = row?.label ?? (row?.month != null ? `Month ${row.month}` : '')
+                    if (row?.engineMonthly != null && row.committedMonthly != null) {
+                      return `${base} · engine ${fmt$(row.engineMonthly)} · committed ${fmt$(row.committedMonthly)}`
+                    }
+                    return base
                   }}
                   formatter={(value) => {
                     const n = Number(value)
@@ -555,11 +698,13 @@ function PlanRevenueCard({
   cumLift,
   revPerHour,
   horizonMonths,
+  trendAction,
 }: {
   cumRev: number
   cumLift: number
   revPerHour: number | null
   horizonMonths: number
+  trendAction?: ReactNode
 }) {
   const liftTone = deltaTone(cumLift)
 
@@ -569,8 +714,11 @@ function PlanRevenueCard({
       className="h-full"
       contentClassName="flex h-full flex-col px-3.5 pb-3.5"
     >
-      <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-        Plan revenue
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+          Plan revenue
+        </div>
+        {trendAction}
       </div>
       <div className="mt-3 flex min-h-0 flex-1 flex-col justify-start gap-3">
         <div>
@@ -691,6 +839,7 @@ function DatabaseTrajectoryCard({
   flat,
   total,
   horizonMonths,
+  trendAction,
 }: {
   patientsNow: number
   patientsHorizon: number
@@ -699,6 +848,7 @@ function DatabaseTrajectoryCard({
   flat: number
   total: number
   horizonMonths: number
+  trendAction?: ReactNode
 }) {
   const patientDelta = patientsHorizon - patientsNow
   const tone = deltaTone(patientDelta)
@@ -733,8 +883,11 @@ function DatabaseTrajectoryCard({
       className="h-full"
       contentClassName="flex h-full flex-col px-3.5 pb-3.5"
     >
-      <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-        Database Trajectory
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+          Database Trajectory
+        </div>
+        {trendAction}
       </div>
       <div className="mt-3 flex min-h-0 flex-1 items-start gap-4">
         <div className="flex min-w-0 shrink-0 flex-col justify-start gap-3">
@@ -789,6 +942,7 @@ function UtilizationCard({
   horizonMonths,
   target,
   band,
+  trendAction,
 }: {
   utilNow: number | null
   utilHorizon: number | null
@@ -798,6 +952,7 @@ function UtilizationCard({
   horizonMonths: number
   target: number
   band: number
+  trendAction?: ReactNode
 }) {
   const outliers = above + below
   const deltaFromTarget =
@@ -819,8 +974,11 @@ function UtilizationCard({
       className="h-full"
       contentClassName="flex h-full flex-col px-3.5 pb-3.5"
     >
-      <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
-        Utilization
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+          Utilization
+        </div>
+        {trendAction}
       </div>
       <div className="mt-3 flex min-h-0 flex-1 flex-col justify-start gap-3">
         <div>
@@ -867,8 +1025,10 @@ function UtilizationCard({
 
 function SiteContributionList({
   sites,
+  departedUnitSlugs,
 }: {
   sites: Array<{ name: string; cumRev: number; slug: string }>
+  departedUnitSlugs?: ReadonlySet<string>
 }) {
   const max = Math.max(...sites.map((s) => s.cumRev), 1)
 
@@ -885,7 +1045,12 @@ function SiteContributionList({
           {sites.map((s) => (
             <li key={s.slug} className="min-w-0">
               <div className="mb-0.5 flex items-baseline justify-between gap-2 text-xs">
-                <span className="truncate font-medium">{s.name}</span>
+                <span className="truncate font-medium">
+                  {s.name}
+                  {departedUnitSlugs?.has(s.slug) === true ? (
+                    <span className="text-muted-foreground ml-1 font-normal">Departed</span>
+                  ) : null}
+                </span>
                 <span className="text-muted-foreground shrink-0 tabular-nums">
                   {fmt$k(s.cumRev)}
                 </span>
@@ -932,6 +1097,7 @@ function StatPair({
   hint,
   tpaLabel,
   tpaValue,
+  action,
 }: {
   label: string
   value: string
@@ -939,11 +1105,15 @@ function StatPair({
   /** Subtle companion line for the TPA counterpart. */
   tpaLabel?: string
   tpaValue?: string | null
+  action?: ReactNode
 }) {
   return (
     <div className="min-w-0">
-      <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
-        {label}
+      <div className="flex items-center justify-between gap-1">
+        <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+          {label}
+        </div>
+        {action}
       </div>
       <div className="text-foreground mt-0.5 text-lg font-semibold tabular-nums tracking-tight">
         {value}
@@ -964,9 +1134,13 @@ function StatPair({
 function DriversRow({
   drivers,
   horizonMonths,
+  newPatientTrend,
+  declineTrend,
 }: {
   drivers: PlanDriverRollup
   horizonMonths: number
+  newPatientTrend?: ReactNode
+  declineTrend?: ReactNode
 }) {
   const wasteAlert = drivers.wasteNow > 0.5
   const demandTotal = drivers.availNewResolved + drivers.tpaNewResolved
@@ -997,7 +1171,7 @@ function DriversRow({
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <DriverPanel title="New demand / mo" alert={wasteAlert}>
+      <DriverPanel title="New demand / mo" alert={wasteAlert} titleAction={newPatientTrend}>
         <div className="flex items-center gap-3">
           <MixDonut privateShare={demandPrivShare} centerLabel={pct(demandPrivShare)} size="lg" />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -1114,6 +1288,7 @@ function DriversRow({
             label={drivers.planRates.declineIsAnnual ? 'Decline / yr' : 'Decline / mo'}
             value={fmtRatePct(drivers.planRates.declineRate)}
             hint={declineDelta}
+            action={declineTrend}
           />
         </div>
       </DriverPanel>
@@ -1139,9 +1314,11 @@ function clampDifficulty(diff: number): 1 | 2 | 3 | 4 | 5 {
 function TopLeversPanel({
   levers,
   tornadoPct,
+  unavailable,
 }: {
   levers: VcpPlanLeverOpportunity[]
   tornadoPct: number
+  unavailable?: boolean
 }) {
   return (
     <TooltipProvider>
@@ -1150,7 +1327,11 @@ function TopLeversPanel({
           <h3 className="text-sm font-semibold tracking-tight">Top levers</h3>
           <span className="text-muted-foreground text-xs">+{tornadoPct}% · effort-adj.</span>
         </div>
-        {levers.length === 0 ? (
+        {unavailable ? (
+          <p className="text-muted-foreground text-sm">
+            Lever ranking is not stored on a frozen revision.
+          </p>
+        ) : levers.length === 0 ? (
           <p className="text-muted-foreground text-sm">No lever opportunities yet.</p>
         ) : (
           <ul className="flex flex-col gap-1.5">

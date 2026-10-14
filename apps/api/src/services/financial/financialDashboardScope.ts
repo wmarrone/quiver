@@ -1,0 +1,282 @@
+import type { Request, Response } from 'express'
+import { In, IsNull, type DataSource } from 'typeorm'
+import { Location } from '../../entities/Location'
+import { LocationTag } from '../../entities/LocationTag'
+import { LocationTagAssignment } from '../../entities/LocationTagAssignment'
+import { OperatingUnit } from '../../entities/OperatingUnit'
+import { Org } from '../../entities/Org'
+import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import {
+  inScopeLocationIds,
+  locationInNonclinicalScope,
+  operatingUnitInNonclinicalScope,
+  sendOutOfUnitScopeNotFound,
+  type NonclinicalScope,
+} from '../authz/resolveNonclinicalScope'
+import { expandOperatingUnitToLocationIds } from '../operational/expandOperatingUnit'
+import type { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
+
+export type FinancialResolvedScope =
+  | { ok: true; locationIds?: number[]; focusOrgId?: number }
+  | { ok: false }
+
+/**
+ * Same mutually exclusive location / operating-unit / tag / practice params as
+ * VCP planner actuals, including the business-surface prune of nonclinical unit grants.
+ */
+export async function resolveFinancialDashboardScope(args: {
+  req: Request
+  res: Response
+  dataSource: DataSource
+  rollupService: VcpOrgRollupService
+  effectiveOrgId: number
+  nonclinicalScope: NonclinicalScope
+}): Promise<FinancialResolvedScope> {
+  const { req, res, dataSource, rollupService, effectiveOrgId, nonclinicalScope } = args
+
+  let locationId: number | undefined
+  if (typeof req.query.locationId === 'string' && req.query.locationId.length > 0) {
+    const parsed = Number.parseInt(req.query.locationId, 10)
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Invalid locationId',
+        'locationId must be a non-negative integer',
+      )
+      return { ok: false }
+    }
+    locationId = parsed
+  }
+
+  const operatingUnitSlug =
+    typeof req.query.operatingUnitSlug === 'string' && req.query.operatingUnitSlug.length > 0
+      ? req.query.operatingUnitSlug
+      : undefined
+  const tagSlug =
+    typeof req.query.tagSlug === 'string' && req.query.tagSlug.length > 0
+      ? req.query.tagSlug
+      : undefined
+  const practiceSlug =
+    typeof req.query.practiceSlug === 'string' && req.query.practiceSlug.length > 0
+      ? req.query.practiceSlug
+      : undefined
+
+  const scopeCount =
+    (locationId != null ? 1 : 0) +
+    (operatingUnitSlug != null ? 1 : 0) +
+    (tagSlug != null ? 1 : 0) +
+    (practiceSlug != null ? 1 : 0)
+  if (scopeCount > 1) {
+    sendProblem(
+      res,
+      400,
+      PROBLEM_TYPES.badRequest,
+      'Invalid scope',
+      'Specify at most one of locationId, operatingUnitSlug, tagSlug, or practiceSlug',
+    )
+    return { ok: false }
+  }
+
+  let locationIds: number[] | undefined
+  let focusOrgId: number | undefined
+  let scopeKind: 'location' | 'operating_unit' | 'tag' | 'practice' | undefined
+  let scopeSlug: string | undefined
+
+  if (practiceSlug != null) {
+    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId)
+    if (rollup.orgIds.length === 0) {
+      sendProblem(
+        res,
+        404,
+        PROBLEM_TYPES.notFound,
+        'Practice not found',
+        'practiceSlug is not part of this practice rollup',
+      )
+      return { ok: false }
+    }
+    const practice = await dataSource.getRepository(Org).findOne({
+      where: { slug: practiceSlug, id: In(rollup.orgIds), deactivatedAt: IsNull() },
+      select: ['id', 'slug'],
+    })
+    if (practice == null) {
+      sendProblem(
+        res,
+        404,
+        PROBLEM_TYPES.notFound,
+        'Practice not found',
+        'practiceSlug is not part of this practice rollup',
+      )
+      return { ok: false }
+    }
+    focusOrgId = practice.id
+    scopeKind = 'practice'
+    scopeSlug = practiceSlug
+  } else if (locationId != null) {
+    locationIds = [locationId]
+    scopeKind = 'location'
+  } else if (operatingUnitSlug != null || tagSlug != null) {
+    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId)
+    if (rollup.orgIds.length === 0) {
+      sendProblem(
+        res,
+        404,
+        PROBLEM_TYPES.notFound,
+        'Not found',
+        operatingUnitSlug != null
+          ? 'operatingUnitSlug is not part of this practice rollup'
+          : 'tagSlug is not part of this practice rollup',
+      )
+      return { ok: false }
+    }
+
+    if (operatingUnitSlug != null) {
+      let unit = await dataSource.getRepository(OperatingUnit).findOne({
+        where: {
+          slug: operatingUnitSlug,
+          orgId: In(rollup.orgIds),
+          deactivatedAt: IsNull(),
+        },
+      })
+      if (unit == null) {
+        const effectiveOrg = await dataSource.getRepository(Org).findOne({
+          where: { id: effectiveOrgId, deactivatedAt: IsNull() },
+          select: ['id', 'isPracticeGroup'],
+        })
+        if (effectiveOrg?.isPracticeGroup === true) {
+          unit = await dataSource.getRepository(OperatingUnit).findOne({
+            where: {
+              slug: operatingUnitSlug,
+              orgId: effectiveOrg.id,
+              deactivatedAt: IsNull(),
+            },
+          })
+        }
+      }
+      if (unit == null) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Operating unit not found',
+          'operatingUnitSlug is not part of this practice rollup',
+        )
+        return { ok: false }
+      }
+      const expanded = await expandOperatingUnitToLocationIds(dataSource, unit.id)
+      if (expanded.length === 0) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Operating unit has no locations',
+          'operatingUnitSlug resolves to zero locations',
+        )
+        return { ok: false }
+      }
+      const locSet = new Set(rollup.orgIds)
+      const locs = await dataSource.getRepository(Location).find({
+        where: { id: In(expanded), deactivatedAt: IsNull() },
+        select: ['id', 'orgId'],
+      })
+      locationIds = locs.filter((l) => locSet.has(l.orgId)).map((l) => l.id)
+      if (locationIds.length === 0) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Operating unit has no locations',
+          'operatingUnitSlug resolves to zero locations in this practice rollup',
+        )
+        return { ok: false }
+      }
+      scopeKind = 'operating_unit'
+      scopeSlug = operatingUnitSlug
+    } else if (tagSlug != null) {
+      const tag = await dataSource.getRepository(LocationTag).findOne({
+        where: {
+          slug: tagSlug,
+          orgId: In(rollup.orgIds),
+          deactivatedAt: IsNull(),
+        },
+      })
+      if (tag == null) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Location tag not found',
+          'tagSlug is not part of this practice rollup',
+        )
+        return { ok: false }
+      }
+      const assignments = await dataSource
+        .getRepository(LocationTagAssignment)
+        .createQueryBuilder('a')
+        .innerJoin(Location, 'l', 'l.id = a.locationId')
+        .where('a.locationTagId = :tagId', { tagId: tag.id })
+        .andWhere('l.orgId IN (:...orgIds)', { orgIds: rollup.orgIds })
+        .andWhere('l.deactivatedAt IS NULL')
+        .select('l.id', 'id')
+        .getRawMany<{ id: number }>()
+      if (assignments.length === 0) {
+        sendProblem(
+          res,
+          404,
+          PROBLEM_TYPES.notFound,
+          'Location tag has no locations',
+          'tagSlug resolves to zero locations in this practice rollup',
+        )
+        return { ok: false }
+      }
+      locationIds = assignments.map((row) => row.id)
+      scopeKind = 'tag'
+      scopeSlug = tagSlug
+    }
+  }
+
+  const granted = inScopeLocationIds(nonclinicalScope)
+  if (granted != null) {
+    if (scopeKind === 'practice' && focusOrgId != null) {
+      const practiceLocs = await dataSource.getRepository(Location).find({
+        where: { orgId: focusOrgId, deactivatedAt: IsNull() },
+        select: ['id'],
+      })
+      locationIds = practiceLocs.map((l) => l.id).filter((id) => granted.includes(id))
+      if (locationIds.length === 0) {
+        sendOutOfUnitScopeNotFound(res, 'Practice not found')
+        return { ok: false }
+      }
+    } else if (locationIds == null) {
+      locationIds = granted
+    } else if (scopeKind === 'location') {
+      const requested = locationIds[0]
+      if (requested == null || !locationInNonclinicalScope(nonclinicalScope, requested)) {
+        sendOutOfUnitScopeNotFound(res, 'Location not found')
+        return { ok: false }
+      }
+    } else if (scopeKind === 'operating_unit') {
+      const unit = await dataSource.getRepository(OperatingUnit).findOne({
+        where: { slug: scopeSlug, deactivatedAt: IsNull() },
+      })
+      if (unit == null || !operatingUnitInNonclinicalScope(nonclinicalScope, unit.id)) {
+        sendOutOfUnitScopeNotFound(res, 'Operating unit not found')
+        return { ok: false }
+      }
+      locationIds = locationIds.filter((id) => granted.includes(id))
+      if (locationIds.length === 0) {
+        sendOutOfUnitScopeNotFound(res, 'Operating unit not found')
+        return { ok: false }
+      }
+    } else if (scopeKind === 'tag') {
+      locationIds = locationIds.filter((id) => granted.includes(id))
+      if (locationIds.length === 0) {
+        sendOutOfUnitScopeNotFound(res, 'Location tag not found')
+        return { ok: false }
+      }
+    }
+  }
+
+  return { ok: true, locationIds, focusOrgId }
+}

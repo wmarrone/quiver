@@ -80,7 +80,7 @@ After deltas are computed at nine standard frequencies (250 Hz–8 kHz), Arrow�
 2. Sums weighted errors into three **bands**: low (250–750 Hz), mid (1–2 kHz), high (3–8 kHz) (**Proprietary (Arrow)**).
 3. Separates **over** vs **under** contribution within each band (**Proprietary (Arrow)**).
 4. Highlights the band with the **largest total** weighted error and shows **over** or **under** depending on which side dominates that band (**Proprietary (Arrow)**). If two bands tie on total error, **low** wins over **mid** over **high**.
-5. Maps that band’s total error to a **severity ring index** using configurable breakpoints (**Proprietary (Arrow)**). Weights and breakpoints are tunable in the **Bullseye Simulator** (users with the simulator feature) and in the **Bullseye Viewer** (platform operators only).
+5. Maps that band’s total error to a **severity ring index** using the platform default breakpoints (**Proprietary (Arrow)**). The ring-index rule itself does not change when an operator edits the default chart. Weights stay on the fixed frequency table unless a simulator session or an operator per-compute override sends different weights. Those session edits are not saved. The platform default ring count and breakpoints live in Platform settings (`bullseye.defaultChart`). There is no clinical validation step for a change to that default.
 
 Both ears contribute to the same band totals; the chart does not show separate left/right bullseyes.
 
@@ -110,11 +110,9 @@ The Bullseye UI shows a circular chart with **six wedges** (three bands × upper
 
 **Color / sign:** **Overfit** vs **underfit** for that highlighted band (which direction contributed more weighted error).
 
-**Ring index (severity):** The engine maps the highlighted band’s total weighted error to an integer **ring** using breakpoints (default 5 / 10 / 15). **No error** (`totalError = 0`) clears the highlight entirely. Small non-zero errors can yield **`ring = 0`** (lowest severity bucket), which is different from “no highlight.”
+**Ring index (severity):** The engine maps the highlighted band’s total weighted error to an integer **ring** using the effective breakpoints. The catalog fallback, used when no valid platform setting or environment override is stored, is 5 / 10 / 15. A total of 0 stays on the selected band in ring 0. On a perfect fit every band total is 0, so the low / over highlight is only the tie-break default (the earlier band wins, and equal sides choose over), not a measured overfit. A positive total at or under the first breakpoint (5 dB on the catalog fallback), including 4 dB, is also ring 0, and the chart lights that band’s wedge in the center. An unscored preview has no band selected, so the center stays unselected.
 
-**Chart UI caveat:** The chart only **lights up band wedges** when `ring > 0`. When `ring === 0` but there is still error in the lowest bucket, tables show the band/sign while the wedge highlight may appear subdued—see engineering doc.
-
-**Config `rings`:** The default `rings = 3` setting defines breakpoint slots; the SVG draws **`rings + 1`** concentric zones (center plus three annuli).
+**Config `rings`:** The effective ring count defines breakpoint slots. The catalog fallback is 3 rings. The SVG draws **`rings + 1`** concentric zones (a center plus one annulus per ring).
 
 The adjacent **audiogram** is contextual only; Bullseye scoring does not recompute NAL from the audiogram in v1.
 
@@ -171,7 +169,7 @@ When the selected REM shares a **visit** with other REMS rows, the Viewer/API ma
 
 **Known limitation (standard + ingest)**
 
-Unaided measurements may use a **different stimulus level** than aided (e.g. 70 dB pink noise vs 65 dB speech-shaped). REIG derivation still uses measured unaided gain; cross-level mismatch can affect accuracy. See [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) §3.4 REMS.
+Unaided measurements may use a **different stimulus level** than aided (e.g. 70 dB pink noise vs 65 dB speech-shaped). REIG derivation still uses measured unaided gain; cross-level mismatch can affect accuracy. See [NOAH clinical measures](./noah-clinical-measures.md#62-rems) §6.2 REMS.
 
 **Ear side**
 
@@ -181,23 +179,23 @@ Prefer explicit ear labels in REM data. When missing, vendor-specific ordering a
 
 ## Proprietary vs standard summary
 
-| Concept                       | Classification            | Notes                                                        |
-| ----------------------------- | ------------------------- | ------------------------------------------------------------ |
-| REIG definition (REAG − REUG) | **Standard**              | Industry REM practice.                                       |
-| NAL-NL2 targets in dB gain    | **Standard**              | Stored as `TargetGain` in Noah.                              |
-| Verification at ~65 dB SPL    | **Standard**              | Primary conversational level.                                |
-| REIG delta (actual − target)  | **Standard**              | Per-frequency comparison.                                    |
-| Frequency importance weights  | **Proprietary (Arrow)**   | Numeric table: engineering doc.                              |
-| Low / mid / high bands        | **Proprietary (Arrow)**   | Hz ranges in engineering doc.                                |
-| Over vs under band totals     | **Proprietary (Arrow)**   | Both ears pooled per band.                                   |
-| Highlight band selection      | **Proprietary (Arrow)**   | Max total weighted error; ties → low &gt; mid &gt; high.     |
-| Ring breakpoints              | **Proprietary (Arrow)**   | Default 5, 10, 15; Simulator or platform-operator overrides. |
-| SII-based weighting           | **Proprietary (planned)** | Not in v1 code.                                              |
+| Concept                       | Classification            | Notes                                                                                            |
+| ----------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
+| REIG definition (REAG − REUG) | **Standard**              | Industry REM practice.                                                                           |
+| NAL-NL2 targets in dB gain    | **Standard**              | Stored as `TargetGain` in Noah.                                                                  |
+| Verification at ~65 dB SPL    | **Standard**              | Primary conversational level.                                                                    |
+| REIG delta (actual − target)  | **Standard**              | Per-frequency comparison.                                                                        |
+| Frequency importance weights  | **Proprietary (Arrow)**   | Numeric table: engineering doc.                                                                  |
+| Low / mid / high bands        | **Proprietary (Arrow)**   | Hz ranges in engineering doc.                                                                    |
+| Over vs under band totals     | **Proprietary (Arrow)**   | Both ears pooled per band.                                                                       |
+| Highlight band selection      | **Proprietary (Arrow)**   | Max total weighted error; ties → low &gt; mid &gt; high.                                         |
+| Ring breakpoints              | **Proprietary (Arrow)**   | Platform setting `bullseye.defaultChart`. Catalog fallback 5, 10, 15. Scoring math is unchanged. |
+| SII-based weighting           | **Proprietary (planned)** | Not in v1 code.                                                                                  |
 
 ---
 
 ## Related documentation
 
 - [Bullseye — engineering specification](./bullseye-engineering.md) — formulas, defaults, API, tests.
-- [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) — REMS v1 fields and REIG semantics.
+- [NOAH clinical measures](./noah-clinical-measures.md) — REMS v1 fields and REIG semantics.
 - [Clinical Data Repository — operations](./clinical-data-repository-operations.md) — `VERI` / `REMS` / `AUDG` measures.

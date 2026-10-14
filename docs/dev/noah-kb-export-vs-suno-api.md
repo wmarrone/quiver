@@ -6,8 +6,11 @@
 > operator-docs manifest.
 >
 > **Do not implement new ingest behavior from this file.** The full field-level comparison is
-> [noah-suno-data-fidelity.md](../noah-suno-data-fidelity.md) and the import behavior is
-> [noah-kb-export-import.md](../noah-kb-export-import.md).
+> [noah-suno-data-fidelity.md](noah-suno-data-fidelity.md), the measure reference is
+> [noah-clinical-measures.md](../noah-clinical-measures.md), and the import behavior is
+> [noah-kb-export-import.md](../noah-kb-export-import.md). NOAH ES is now the primary clinical
+> source ([ADR-0016](../adr/0016-noah-es-primary-clinical-source.md)); this inventory describes the
+> two channels it replaces.
 >
 > Companion: [suno-billing-csv-vs-api.md](suno-billing-csv-vs-api.md), which covers the two Suno
 > billing report CSVs. Nothing here applies to those.

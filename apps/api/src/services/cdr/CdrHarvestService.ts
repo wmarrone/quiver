@@ -44,6 +44,7 @@ import { CdrReferralSource } from '../../entities/CdrReferralSource'
 import { CdrTag } from '../../entities/CdrTag'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { CdrLineItem } from '../../entities/CdrLineItem'
+import { visitAnchorDateForRow } from './visitAnchorDate'
 import { Location } from '../../entities/Location'
 import { LocationEhrLink } from '../../entities/LocationEhrLink'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
@@ -91,7 +92,11 @@ import {
   assertNoRunningIngestForOrg,
   launchIngestWork,
 } from './ingestRunRegistry'
-import { launchAttendedIngestWork, LostOrgIngestLeaseError, type AttendedIngestLease } from './orgIngestLease'
+import {
+  launchAttendedIngestWork,
+  LostOrgIngestLeaseError,
+  type AttendedIngestLease,
+} from './orgIngestLease'
 import {
   harvestAllNoahClinicalPatients,
   harvestNoahClinicalBatch,
@@ -115,10 +120,7 @@ import {
 import type { SunoSplitGetStore } from './sunoSplit/sunoSplitPorts'
 import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
 import { drainFeedImportCandidates, listFeedImportCandidates } from './sunoFeed/feedCandidates'
-import {
-  feedImportBudgetMs,
-  shouldSkipFeedDrainResidual,
-} from './sunoFeed/feedImportConstants'
+import { feedImportBudgetMs, shouldSkipFeedDrainResidual } from './sunoFeed/feedImportConstants'
 import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
 
 const FEED_DRAIN_RESIDUAL_KINDS = new Set<string>([
@@ -326,6 +328,9 @@ export type CdrHarvestServiceDeps = {
 }
 
 export class CdrHarvestService {
+  /** Location time zones seen during this process. Harvest runs are long; zones do not change mid-run. */
+  private readonly locationTimeZoneById = new Map<number, string | null>()
+
   constructor(private readonly deps: CdrHarvestServiceDeps) {}
 
   /** Decrypts the org's EHR bearer token; throws loudly rather than harvesting blind. */
@@ -700,10 +705,7 @@ export class CdrHarvestService {
         if (kind === 'patient' && profile !== 'metadata') {
           await applyGateOpenHarvestState(false)
         }
-        if (
-          skipResidual &&
-          FEED_DRAIN_RESIDUAL_KINDS.has(kind)
-        ) {
+        if (skipResidual && FEED_DRAIN_RESIDUAL_KINDS.has(kind)) {
           continue
         }
         if (
@@ -1402,11 +1404,11 @@ export class CdrHarvestService {
   }
 
   /**
- * Watermarked incremental overlap and single-patient refresh: `/v1/insurance-policies/?patient=`.
- * Not used on full walks, unscoped patient walks, or first-CSV policy catch-up.
- * One patient's Suno error must not abort the rest of the walk;
- * failed EHR ids are retried on a later incremental tick.
- */
+   * Watermarked incremental overlap and single-patient refresh: `/v1/insurance-policies/?patient=`.
+   * Not used on full walks, unscoped patient walks, or first-CSV policy catch-up.
+   * One patient's Suno error must not abort the rest of the walk;
+   * failed EHR ids are retried on a later incremental tick.
+   */
   private async harvestPoliciesForPatient(
     org: Org,
     run: CdrIngestionRun,
@@ -2235,6 +2237,14 @@ export class CdrHarvestService {
             appointmentTypeId,
           },
           captureId,
+          {
+            derive: async (row) => ({
+              visitAnchorDate: visitAnchorDateForRow(
+                row,
+                await this.locationTimeZone(manager, row.locationId),
+              ),
+            }),
+          },
         )
         if (wasNew && factIsNew && factId != null && partial.ehrId != null) {
           const resourceId = this.cdrAuditResourceId(factId)
@@ -2256,6 +2266,22 @@ export class CdrHarvestService {
     }
   }
 
+  private async locationTimeZone(
+    manager: DataSource['manager'],
+    locationId: number | null | undefined,
+  ): Promise<string | null> {
+    if (locationId == null) return null
+    const cached = this.locationTimeZoneById.get(locationId)
+    if (cached !== undefined) return cached
+    const location = await manager.getRepository(Location).findOne({
+      where: { id: locationId },
+      select: ['id', 'timeZone'],
+    })
+    const timeZone = location?.timeZone ?? null
+    this.locationTimeZoneById.set(locationId, timeZone)
+    return timeZone
+  }
+
   private dualWrittenEntity(entity: EntityTarget<unknown>): DualWrittenEntity | null {
     if (entity === CdrPatient) return 'patient'
     if (entity === CdrVisit) return 'visit'
@@ -2270,7 +2296,11 @@ export class CdrHarvestService {
     ehrSystem: number,
     partial: Partial<T> & { ehrId?: string | null },
     captureId: string,
-    options?: { channel?: MergeChannel; onMissingT?: MissingTPolicy },
+    options?: {
+      channel?: MergeChannel
+      onMissingT?: MissingTPolicy
+      derive?: (row: T) => Partial<T> | Promise<Partial<T>>
+    },
   ): Promise<{ isNew: boolean; id: string | number | null }> {
     const repo = manager.getRepository(entity)
     let existing: T | null = null
@@ -2293,6 +2323,7 @@ export class CdrHarvestService {
         captureId,
         channel: options?.channel ?? 'api',
         onMissingT: options?.onMissingT,
+        derive: options?.derive,
       })
     }
 

@@ -63,6 +63,14 @@ export class CdrSourceCapture {
   @Column({ type: 'json', nullable: true, name: 'raw_payload' })
   rawPayload!: Record<string, unknown> | null
 
+  /** Key names dropped by the 256 KB string cap. Null means nothing was dropped. */
+  @Column({ type: 'json', nullable: true, name: 'omitted_paths_json' })
+  omittedPathsJson!: string[] | null
+
+  /** Set when a newer NOAH ES capture replaced this row's raw payload. */
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'superseded_at' })
+  supersededAt!: Date | null
+
   @Column({ type: 'datetime', precision: 3, name: 'first_seen_at' })
   firstSeenAt!: Date
 

@@ -22,7 +22,7 @@ type LeaseRow = {
   expiresAt: Date
 }
 
-type RunningRow = { orgId: number; updatedAt: Date }
+type RunningRow = { orgId: number; updatedAt: Date; sourceRef?: string }
 
 function createLeaseDs(state: { leases: LeaseRow[]; running: RunningRow[] }) {
   const interrupted: number[] = []
@@ -37,17 +37,15 @@ function createLeaseDs(state: { leases: LeaseRow[]; running: RunningRow[] }) {
     insert: vi.fn(async (row: LeaseRow) => {
       state.leases.push({ ...row })
     }),
-    update: vi.fn(
-      async (where: { orgId: number; holder?: string }, patch: Partial<LeaseRow>) => {
-        const row = state.leases.find(
-          (item) =>
-            item.orgId === where.orgId && (where.holder == null || item.holder === where.holder),
-        )
-        if (row == null) return { affected: 0 }
-        Object.assign(row, patch)
-        return { affected: 1 }
-      },
-    ),
+    update: vi.fn(async (where: { orgId: number; holder?: string }, patch: Partial<LeaseRow>) => {
+      const row = state.leases.find(
+        (item) =>
+          item.orgId === where.orgId && (where.holder == null || item.holder === where.holder),
+      )
+      if (row == null) return { affected: 0 }
+      Object.assign(row, patch)
+      return { affected: 1 }
+    }),
     delete: vi.fn(async (where: { orgId?: number; holder: string }) => {
       const before = state.leases.length
       state.leases = state.leases.filter((row) => {
@@ -60,7 +58,13 @@ function createLeaseDs(state: { leases: LeaseRow[]; running: RunningRow[] }) {
   const runRepo = {
     findOne: vi.fn(async ({ where }: { where: { orgId: number; status: string } }) => {
       const row = state.running.find((item) => item.orgId === where.orgId)
-      return row == null ? null : { id: `run-${row.orgId}`, updatedAt: row.updatedAt }
+      return row == null
+        ? null
+        : {
+            id: `run-${row.orgId}`,
+            updatedAt: row.updatedAt,
+            sourceRef: row.sourceRef ?? 'suno-scheduled-incremental',
+          }
     }),
     update: vi.fn(async (where: { orgId: number; status: string }) => {
       if (where.status !== 'running') return { affected: 0 }
@@ -145,6 +149,29 @@ describe('acquireOrgIngestLease', () => {
       now,
     })
     expect(result).toEqual({ ok: false, reason: 'already-running' })
+  })
+
+  it('interrupts a stale Suno run when the lease row is already gone', async () => {
+    const { ds, interrupted } = createLeaseDs({
+      leases: [],
+      running: [
+        {
+          orgId: 4,
+          updatedAt: new Date('2026-08-30T10:00:00.000Z'),
+          sourceRef: 'suno-scheduled-incremental',
+        },
+      ],
+    })
+    const result = await acquireOrgIngestLease(ds, {
+      orgId: 4,
+      holder: 'tick-1',
+      class: 'incremental',
+      countTowardCap: true,
+      caps,
+      now,
+    })
+    expect(result).toEqual({ ok: true, tookOverStale: true })
+    expect(interrupted).toEqual([4])
   })
 
   it('takes over an expired lease and interrupts only that org', async () => {
@@ -357,6 +384,66 @@ describe('acquireOrgIngestLease', () => {
       now,
     })
     expect(other).toEqual({ ok: true, tookOverStale: false })
+  })
+
+  it('treats an attended lease as enough to defer background work on that org', async () => {
+    const { ds } = createLeaseDs({
+      leases: [
+        {
+          orgId: 1,
+          holder: 'api-9',
+          class: 'attended',
+          acquiredAt: now,
+          expiresAt: new Date('2026-08-31T00:00:00.000Z'),
+        },
+      ],
+      running: [],
+    })
+    const result = await acquireOrgIngestLease(ds, {
+      orgId: 1,
+      holder: 'work-queue',
+      class: 'background',
+      countTowardCap: false,
+      caps,
+      backgroundCap: 1,
+      now,
+    })
+    expect(result).toEqual({ ok: false, reason: 'already-running' })
+  })
+
+  it('caps background leases without counting them toward the Suno heavy cap', async () => {
+    const { ds } = createLeaseDs({
+      leases: [
+        {
+          orgId: 1,
+          holder: 'work-1',
+          class: 'background',
+          acquiredAt: now,
+          expiresAt: new Date('2026-08-31T00:00:00.000Z'),
+        },
+      ],
+      running: [],
+    })
+    const blocked = await acquireOrgIngestLease(ds, {
+      orgId: 2,
+      holder: 'work-2',
+      class: 'background',
+      countTowardCap: false,
+      caps,
+      backgroundCap: 1,
+      now,
+    })
+    expect(blocked).toEqual({ ok: false, reason: 'background-cap' })
+
+    const incremental = await acquireOrgIngestLease(ds, {
+      orgId: 3,
+      holder: 'tick-1',
+      class: 'incremental',
+      countTowardCap: true,
+      caps: { maxConcurrent: 1, maxConcurrentHeavy: 1 },
+      now,
+    })
+    expect(incremental).toEqual({ ok: true, tookOverStale: false })
   })
 })
 

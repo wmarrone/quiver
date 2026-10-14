@@ -33,6 +33,10 @@ export class SecretsLoader {
     return `quiver/${env}/cognito-app-client`
   }
 
+  static secretNameHimsaNoahEsClient(env: string): string {
+    return `quiver/${env}/himsa-noah-es-client`
+  }
+
   async getSecretString(
     secretId: string,
     options?: { forceRefresh?: boolean; ttlMs?: number },

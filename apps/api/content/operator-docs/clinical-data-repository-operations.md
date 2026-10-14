@@ -89,23 +89,23 @@ Authoritative lists: `MEASURE_CLASSES`, `MEASURE_TYPES` in `@quiver/types` (see 
 
 ## 6. Glossary
 
-| Term                    | Meaning                                                                                                                                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Run**                 | `cdr_ingestion_run` — one import / sync session.                                                                                                                                            |
-| **Capture**             | `cdr_source_capture` — one unique payload version of a vendor record.                                                                                                                       |
-| **Slug**                | 24-character public id; safe to paste into URLs and tickets.                                                                                                                                |
-| **EHR id**              | Vendor’s identifier for an entity (`ehr_id` column on the matching table).                                                                                                                  |
-| **Archived**            | Future: payload moved to S3; DB row kept with pointer (`archive_uri`).                                                                                                                      |
-| **Measure class**       | `class_code` — clinical purpose of a test.                                                                                                                                                  |
-| **Measure type**        | `type_code` — modality / JSON schema selector.                                                                                                                                              |
-| **REMS measure `data`** | JSON schema v1 for real-ear measures; field semantics in [Noah / Suno data fidelity](./noah-suno-data-fidelity.md) §3.4 REMS.                                                               |
-| **REUR**                | Real-ear unaided response — SPL measured in the ear canal without amplification.                                                                                                            |
-| **REAR**                | Real-ear aided response — SPL measured in the ear canal with the hearing instrument active.                                                                                                 |
-| **REIG**                | Real-ear insertion gain — target or measured gain provided by the aid (Noah `TargetGain`; not SPL). Bullseye: [clinical](./bullseye-clinical.md), [engineering](./bullseye-engineering.md). |
-| **Quiver user**         | A login on the platform (`user` table). One per human; not tied to a single org.                                                                                                            |
-| **Vendor staff**        | A staff record harvested from the EHR (`cdr_ehr_user`). Per-org. May or may not have a corresponding Quiver login.                                                                          |
+| Term                    | Meaning                                                                                                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Run**                 | `cdr_ingestion_run` — one import / sync session.                                                                                                                                               |
+| **Capture**             | `cdr_source_capture` — one unique payload version of a vendor record.                                                                                                                          |
+| **Slug**                | 24-character public id; safe to paste into URLs and tickets.                                                                                                                                   |
+| **EHR id**              | Vendor’s identifier for an entity (`ehr_id` column on the matching table).                                                                                                                     |
+| **Archived**            | Future: payload moved to S3; DB row kept with pointer (`archive_uri`).                                                                                                                         |
+| **Measure class**       | `class_code` — clinical purpose of a test.                                                                                                                                                     |
+| **Measure type**        | `type_code` — modality / JSON schema selector.                                                                                                                                                 |
+| **REMS measure `data`** | JSON schema v1 for real-ear measures; field semantics in [NOAH clinical measures](./noah-clinical-measures.md#62-rems) §6.2 REMS.                                                              |
+| **REUR**                | Real-ear unaided response — SPL measured in the ear canal without amplification.                                                                                                               |
+| **REAR**                | Real-ear aided response — SPL measured in the ear canal with the hearing instrument active.                                                                                                    |
+| **REIG**                | Real-ear insertion gain — target or measured gain provided by the aid (Noah `TargetGain`; not SPL). Bullseye: [clinical](./bullseye-clinical.md), [engineering](./bullseye-engineering.md).    |
+| **Quiver user**         | A login on the platform (`user` table). One per human; not tied to a single org.                                                                                                               |
+| **Vendor staff**        | A staff record harvested from the EHR (`cdr_ehr_user`). Per-org. May or may not have a corresponding Quiver login.                                                                             |
 | **Hybrid `location`**   | The single `location` table holds both manually entered locations and EHR-harvested clinics. Vendor clinic identity lives on `location_ehr_link` (`ehr_system` / `ehr_id`), not on `location`. |
-| **`batch_file` run**    | An ingestion run created by operator file upload (e.g. Suno Line Items CSV). Distinct from **`api_harvest`** (bearer-token sync).                                                           |
+| **`batch_file` run**    | An ingestion run created by operator file upload (e.g. Suno Line Items CSV). Distinct from **`api_harvest`** (bearer-token sync).                                                              |
 
 ---
 

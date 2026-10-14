@@ -1,7 +1,8 @@
 import express from 'express'
 import rateLimit from 'express-rate-limit'
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { authInitiateRateLimitMax } from '../../middleware/authRateLimit'
 
 /**
  * Exercises the same success handler pattern as `authRateLimit.ts` (200 + no leak).
@@ -29,5 +30,29 @@ describe('auth initiate rate limit behavior', () => {
     const res = await request(app).post('/auth/initiate').send({ email: 'a@a.com' })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ redirectUrl: null })
+  })
+})
+
+describe('authInitiateRateLimitMax', () => {
+  const previous = process.env.QUIVER_INTEGRATION_DB
+
+  afterEach(() => {
+    if (previous === undefined) {
+      delete process.env.QUIVER_INTEGRATION_DB
+    } else {
+      process.env.QUIVER_INTEGRATION_DB = previous
+    }
+  })
+
+  it('keeps the production IP and email ceilings when the integration flag is off', () => {
+    delete process.env.QUIVER_INTEGRATION_DB
+    expect(authInitiateRateLimitMax(5)).toBe(5)
+    expect(authInitiateRateLimitMax(10)).toBe(10)
+  })
+
+  it('raises both ceilings when QUIVER_INTEGRATION_DB=1', () => {
+    process.env.QUIVER_INTEGRATION_DB = '1'
+    expect(authInitiateRateLimitMax(5)).toBe(1000)
+    expect(authInitiateRateLimitMax(10)).toBe(1000)
   })
 })

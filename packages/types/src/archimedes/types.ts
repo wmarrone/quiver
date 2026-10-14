@@ -6,6 +6,26 @@ import type {
 } from './levers.js'
 import type { VcpPlannerActualsSource } from '../api/vcpPlanner.js'
 import type { VcpActualsHorizon } from '../vcp/metrics.js'
+import type { VcpPlanMonth } from '../vcp/planMonths.js'
+
+/** Goal-state levers that may be authored per month. Starting conditions are excluded. */
+export type VcpMonthlyDriverKey = Exclude<ArchimedesLeverKey, 'activeDatabase'> | 'tpaEnabled'
+
+export type VcpCommittedOutputs = {
+  revenuePriv: number
+  revenueTpa: number
+  unitsPriv: number
+  unitsTpa: number
+  newBuyersPriv: number
+  newBuyersTpa: number
+  /** Single staffing number; null when hours are structurally absent (Unattributed). */
+  hoursAvailable: number | null
+}
+
+export type VcpScenarioMonthOverride = {
+  drivers?: Partial<Record<VcpMonthlyDriverKey, number | boolean>>
+  outputs?: Partial<VcpCommittedOutputs>
+}
 
 export type ArchimedesScenarioInput = {
   id: string
@@ -17,6 +37,15 @@ export type ArchimedesScenarioInput = {
    * `throughputSource` default applies.
    */
   throughputSource?: ArchimedesThroughputSource
+  /**
+   * Sparse authored months, keyed by `YYYY-MM` (`monthKey`).
+   * A month set equal to the inherited goal-state is still stored.
+   */
+  monthly?: Record<string, VcpScenarioMonthOverride>
+  /** Inclusive last operating month (planned retirement). */
+  endMonth?: VcpPlanMonth | null
+  /** Reserved for planned openings — persist only; no UI this slice. */
+  startMonth?: VcpPlanMonth | null
 }
 
 /** Scenario payload for simulate requests — display chrome stays in the client. */

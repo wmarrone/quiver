@@ -31,6 +31,12 @@ export const EHR_SYSTEMS: readonly EhrSystemDefinition[] = [
     name: 'Sycle',
     description: 'Sycle practice management.',
   },
+  {
+    code: 5,
+    key: 'noah_es',
+    name: 'NOAH ES',
+    description: 'HIMSA NOAH ES clinical backfill. Not an organization EHR binding.',
+  },
 ] as const
 
 export type EhrSystemKey = (typeof EHR_SYSTEMS)[number]['key']
@@ -45,6 +51,32 @@ export const EHR_SYSTEM_BY_KEY: ReadonlyMap<string, EhrSystemDefinition> = new M
 
 export function isEhrSystemKey(value: string): value is EhrSystemKey {
   return EHR_SYSTEM_BY_KEY.has(value)
+}
+
+/**
+ * Organization EHR binding. `noah_es` is a capture and measure source, not a
+ * practice management system an org row may point at.
+ */
+export function rejectOrgEhrBinding(
+  ehrSystem: number | null,
+  ehrPracticeId: string | null,
+): string | null {
+  if (ehrPracticeId != null && ehrPracticeId.trim().length > 0 && ehrSystem == null) {
+    return 'ehrSystem is required when ehrPracticeId is set'
+  }
+  if (ehrSystem == null) return null
+  const row = EHR_SYSTEM_BY_CODE.get(ehrSystem)
+  if (row == null) return 'ehrSystem is not a known EHR system code'
+  if (row.key === 'noah_es') return 'noah_es is not an organization EHR binding'
+  return null
+}
+
+export function requireNoahEsEhrSystem(): EhrSystemDefinition {
+  const row = EHR_SYSTEM_BY_KEY.get('noah_es')
+  if (row == null) {
+    throw new Error('EHR catalog is missing noah_es')
+  }
+  return row
 }
 
 /** Fail closed at module load when the catalog has no Suno row. */
@@ -86,9 +118,7 @@ export function formatEhrBindingLabel(
  * Legal name with optional `(Vendor id)` suffix. Display only — never persist or PATCH.
  * Returns {@link MISSING_ORG_NAME} when `org` is missing or has no name and no binding.
  */
-export function formatOrgNameWithEhrBinding(
-  org: EhrBindingNameFields | null | undefined,
-): string {
+export function formatOrgNameWithEhrBinding(org: EhrBindingNameFields | null | undefined): string {
   if (org == null) return MISSING_ORG_NAME
   const name = org.name?.trim() ?? ''
   const binding = formatEhrBindingLabel(org.ehrSystem, org.ehrPracticeId)

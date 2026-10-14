@@ -54,7 +54,11 @@ function formatComputedAt(value: string | null): string {
   return formatted === '—' ? 'Not computed' : formatted
 }
 
-export function RptPatientCohortRefreshCard() {
+export function RptPatientCohortRefreshCard({
+  onRefreshSucceeded,
+}: {
+  onRefreshSucceeded?: (range: { from: string; to: string } | 'earliest') => void
+} = {}) {
   const rebuildRangeQuery = useRptPatientCohortRebuildRangeQuery()
   const defaultRange = rebuildRangeQuery.data
 
@@ -89,8 +93,11 @@ export function RptPatientCohortRefreshCard() {
     try {
       await recompute.mutateAsync({ from: range.from, to: range.to })
       toast.success('Patient cohort data refreshed')
+      onRefreshSucceeded?.(range)
     } catch {
-      toast.error('Failed to refresh patient cohort data')
+      toast.error(
+        'Failed to refresh patient cohort data. A long range can time out in the browser while the server is still recomputing.',
+      )
     }
   }
 
@@ -205,7 +212,9 @@ export function RptPatientCohortRefreshCard() {
   )
 }
 
-export function usePatientCohortFullRefresh() {
+export function usePatientCohortFullRefresh(opts?: {
+  onRefreshSucceeded?: (range: 'earliest') => void
+}) {
   const recompute = useRecomputeRptPatientCohortsMutation()
   const rebuildRangeQuery = useRptPatientCohortRebuildRangeQuery()
 
@@ -218,9 +227,12 @@ export function usePatientCohortFullRefresh() {
           ? `Patient cohort data refreshed from ${range.earliestDataMonth} through ${range.to}`
           : 'Patient cohort data refreshed',
       )
+      opts?.onRefreshSucceeded?.('earliest')
       return true
     } catch {
-      toast.error('Failed to refresh patient cohort data')
+      toast.error(
+        'Failed to refresh patient cohort data. A long range can time out in the browser while the server is still recomputing.',
+      )
       return false
     }
   }

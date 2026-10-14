@@ -17,6 +17,7 @@ import { testPrincipal } from '../testPrincipal'
 const meta = {
   suno: {
     apiBaseUrl: 'https://prod.suno.tech',
+    appBaseUrl: 'https://app.suno.tech',
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
@@ -25,8 +26,21 @@ const meta = {
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
   },
+  workQueue: { maxConcurrentHeavy: 1 },
+  noahEs: {
+    maxConcurrentEventDrains: 2,
+    eventCatchUpOrgBatch: 8,
+    maxConcurrentCollapses: 1,
+    eventBurstCollapseThreshold: 200,
+    eventDrainClaimBatch: 25,
+    webhookMaxPerConnectionHour: 300,
+    eventBacklogAlarmSeconds: 3600,
+    subscriptionCheckIntervalMinutes: 360,
+  },
+  bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
+    'suno.appBaseUrl': 'default' as const,
     'suno.pageDelayMs': 'default' as const,
     'suno.maxRetries': 'default' as const,
     'suno.rateLimitMaxRetries': 'default' as const,
@@ -34,7 +48,18 @@ const meta = {
     'suno.scheduledHarvestMaxConcurrent': 'default' as const,
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
     'suno.fileFeedMissingTypeGraceHours': 'default' as const,
+    'workQueue.maxConcurrentHeavy': 'default' as const,
+    'noahEs.maxConcurrentEventDrains': 'default' as const,
+    'noahEs.eventCatchUpOrgBatch': 'default' as const,
+    'noahEs.maxConcurrentCollapses': 'default' as const,
+    'noahEs.eventBurstCollapseThreshold': 'default' as const,
+    'noahEs.eventDrainClaimBatch': 'default' as const,
+    'noahEs.webhookMaxPerConnectionHour': 'default' as const,
+    'noahEs.eventBacklogAlarmSeconds': 'default' as const,
+    'noahEs.subscriptionCheckIntervalMinutes': 'default' as const,
+    'bullseye.defaultChart': 'default' as const,
   },
+  rejectedSources: {},
 }
 
 function fakePlatformSettings(): PlatformSettingsService {
@@ -156,6 +181,45 @@ describe('platform-settings internal routes requireOperator', () => {
     const deleteRes = await request(app).delete('/api/internal/platform-settings').timeout(3000)
     expect(deleteRes.status).toBe(403)
     expect(platformSettings.getEffective).not.toHaveBeenCalled()
+    expect(platformSettings.replaceAll).not.toHaveBeenCalled()
+    expect(platformSettings.clearAll).not.toHaveBeenCalled()
+  })
+
+  it('impersonating operator is denied on PUT and DELETE', async () => {
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 2,
+        orgId: 2,
+        isAdmin: false,
+        orgType: 2,
+        homeIsAdmin: true,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+        actingAsUserId: 9,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+    const platformSettings = fakePlatformSettings()
+    app.use(
+      '/api/internal',
+      createInternalAuthDomainsRouter({
+        dataSource: {} as DataSource,
+        secrets: {} as SecretsLoader,
+        secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
+        cognito: {} as CognitoProvisioningService,
+        platformSettings,
+      }),
+    )
+    const putRes = await request(app)
+      .put('/api/internal/platform-settings')
+      .send(meta)
+      .timeout(3000)
+    expect(putRes.status).toBe(403)
+    const deleteRes = await request(app).delete('/api/internal/platform-settings').timeout(3000)
+    expect(deleteRes.status).toBe(403)
     expect(platformSettings.replaceAll).not.toHaveBeenCalled()
     expect(platformSettings.clearAll).not.toHaveBeenCalled()
   })

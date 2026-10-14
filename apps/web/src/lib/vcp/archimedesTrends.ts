@@ -19,8 +19,17 @@ export type ArchimedesTrendDefinition = {
   /** When true, secondary series shares the primary Y-axis (same units). */
   secondarySharesLeftAxis?: boolean
   hasSeries: (actuals: VcpPlannerActualsResponse) => boolean
-  description: (actuals: VcpPlannerActualsResponse) => string
+  description: (actuals: VcpPlannerActualsResponse, copy?: ArchimedesTrendCopy) => string
   toChartData: (actuals: VcpPlannerActualsResponse) => TrendLineChartPoint[]
+}
+
+/** Plan Details omits lever-rate sentences. Calculator keeps them. */
+export type ArchimedesTrendSurface = 'calculator' | 'planDetails'
+
+export type ArchimedesTrendCopy = {
+  surface?: ArchimedesTrendSurface
+  /** Clinic or unit name when actuals are not the practice rollup. */
+  scopeLabel?: string
 }
 
 function formatSnapshotMonthLabel(periodEnd: string): string {
@@ -33,6 +42,42 @@ function practiceRollupLabel(practiceOrgCount: number): string {
 
 function periodLabel(actuals: VcpPlannerActualsResponse): string {
   return `${actuals.periodStart} through ${actuals.periodEnd} (${actuals.horizon})`
+}
+
+function audienceClause(actuals: VcpPlannerActualsResponse, copy?: ArchimedesTrendCopy): string {
+  const scope = actuals.scope
+  if (scope?.kind === 'location' && scope.locationId === 0) {
+    return 'scoped to the Unattributed bucket'
+  }
+  if (scope?.kind === 'location' || scope?.kind === 'operating_unit' || scope?.kind === 'tag') {
+    const label = copy?.scopeLabel?.trim()
+    if (label != null && label.length > 0) return `scoped to ${label}`
+    if (scope.kind === 'operating_unit') return 'scoped to this operating unit'
+    if (scope.kind === 'tag') return 'scoped to this tag'
+    return 'scoped to this clinic'
+  }
+  return `rolled up across ${practiceRollupLabel(actuals.practiceOrgCount)}`
+}
+
+function hoursAudienceClause(
+  actuals: VcpPlannerActualsResponse,
+  copy?: ArchimedesTrendCopy,
+): string {
+  const scope = actuals.scope
+  if (scope?.kind === 'practice' || scope == null) {
+    return `rolled up across all locations in ${practiceRollupLabel(actuals.practiceOrgCount)}`
+  }
+  return audienceClause(actuals, copy)
+}
+
+function leverSuffix(copy: ArchimedesTrendCopy | undefined, sentence: string): string {
+  if (copy?.surface === 'planDetails') return ''
+  return sentence
+}
+
+function planDetailsSuffix(copy?: ArchimedesTrendCopy): string {
+  if (copy?.surface !== 'planDetails') return ''
+  return " This is the practice trailing 12 from live actuals, not this plan's sites and not the projection."
 }
 
 function formatDeclineRateTooltip(value: number): string {
@@ -70,8 +115,8 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     secondarySharesLeftAxis: true,
     hasSeries: (a) =>
       a.newPatientChannelMonthlySeries != null && a.newPatientChannelMonthlySeries.length > 0,
-    description: (a) =>
-      `Monthly new patients by booked payer channel for ${periodLabel(a)}: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private); rolled up across ${practiceRollupLabel(a.practiceOrgCount)}. Solid line is private; dashed line is TPA. Lever value is the window total converted to a monthly rate.`,
+    description: (a, copy) =>
+      `Monthly new patients by booked payer channel for ${periodLabel(a)}: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private); ${audienceClause(a, copy)}. Solid line is private; dashed line is TPA.${leverSuffix(copy, ' Lever value is the window total converted to a monthly rate.')}${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.newPatientChannelMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -84,10 +129,10 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     valueLabel: 'Repurchase opportunities',
     ariaLabel: 'View repurchase opportunity trend',
     hasSeries: (a) =>
-      a.facts.repurchaseCohortMonthlySeries != null &&
+      a.facts?.repurchaseCohortMonthlySeries != null &&
       a.facts.repurchaseCohortMonthlySeries.length > 0,
-    description: (a) =>
-      `Monthly repurchase cohort opportunity counts for ${periodLabel(a)}: patients with a hearing test, a prior test at the practice, and a most recent prior HAID purchase at least four years before that month's test; rolled up across ${practiceRollupLabel(a.practiceOrgCount)}. The lever shows the window conversion rate (%), not the sum of these monthly counts.`,
+    description: (a, copy) =>
+      `Monthly repurchase cohort opportunity counts for ${periodLabel(a)}: patients with a hearing test, a prior test at the practice, and a most recent prior HAID purchase at least four years before that month's test; ${audienceClause(a, copy)}.${leverSuffix(copy, ' The lever shows the window conversion rate (%), not the sum of these monthly counts.')}${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.facts.repurchaseCohortMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -103,10 +148,10 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     secondarySharesLeftAxis: true,
     hasSeries: (a) =>
       a.hoursAvailableMonthlySeries != null && a.hoursAvailableMonthlySeries.length > 0,
-    description: (a) =>
+    description: (a, copy) =>
       a.usedProviderHoursMonthlySeries != null && a.usedProviderHoursMonthlySeries.length > 0
-        ? `Monthly available and used provider hours for ${periodLabel(a)}: rolled up across all locations in ${practiceRollupLabel(a.practiceOrgCount)}. Solid line is available hours; dashed line is used hours from qualifying visits. Tooltip shows utilization for the hovered month. Lever value is the window available total converted to a monthly rate.`
-        : `Monthly available provider hours for ${periodLabel(a)}: rolled up across all locations in ${practiceRollupLabel(a.practiceOrgCount)}. Lever value is the window total converted to a monthly rate.`,
+        ? `Monthly available and used provider hours for ${periodLabel(a)}: ${hoursAudienceClause(a, copy)}. Solid line is available hours; dashed line is used hours from qualifying visits. Tooltip shows utilization for the hovered month.${leverSuffix(copy, ' Lever value is the window available total converted to a monthly rate.')}${planDetailsSuffix(copy)}`
+        : `Monthly available provider hours for ${periodLabel(a)}: ${hoursAudienceClause(a, copy)}.${leverSuffix(copy, ' Lever value is the window total converted to a monthly rate.')}${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       toProviderHoursTrendChartData(
         a.hoursAvailableMonthlySeries ?? [],
@@ -122,8 +167,8 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     hasSeries: (a) =>
       a.activeDatabaseDeclineMonthlySeries != null &&
       a.activeDatabaseDeclineMonthlySeries.length > 0,
-    description: (a) =>
-      `Monthly fell-out patients for ${periodLabel(a)}: patients who left the 18-month active set vs the prior month, divided by that prior month's active database; rolled up across ${practiceRollupLabel(a.practiceOrgCount)}. Dashed line shows the monthly decline rate.`,
+    description: (a, copy) =>
+      `Monthly fell-out patients for ${periodLabel(a)}: patients who left the 18-month active set vs the prior month, divided by that prior month's active database; ${audienceClause(a, copy)}. Dashed line shows the monthly decline rate.${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.activeDatabaseDeclineMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -138,8 +183,8 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     secondaryValueLabel: 'Month change',
     hasSeries: (a) =>
       a.activeDatabaseMonthlySeries != null && a.activeDatabaseMonthlySeries.length > 0,
-    description: (a) =>
-      `Monthly snapshot for ${periodLabel(a)}: distinct patients with completed, arrived, or ready visits in the prior 18 months; rolled up across ${practiceRollupLabel(a.practiceOrgCount)}. Dashed line shows month-over-month change in patient count.`,
+    description: (a, copy) =>
+      `Monthly snapshot for ${periodLabel(a)}: distinct patients with completed, arrived, or ready visits in the prior 18 months; ${audienceClause(a, copy)}. Dashed line shows month-over-month change in patient count.${planDetailsSuffix(copy)}`,
     toChartData: (a) => {
       const series = a.activeDatabaseMonthlySeries ?? []
       return series.map((point, index) => ({
@@ -154,8 +199,8 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     valueLabel: 'Revenue',
     ariaLabel: 'View revenue trend',
     hasSeries: (a) => a.revenueMonthlySeries != null && a.revenueMonthlySeries.length > 0,
-    description: (a) =>
-      `Monthly invoice revenue for ${periodLabel(a)}: sum of invoice totals by service date (issued_at), excluding draft and canceled invoices; rolled up across ${practiceRollupLabel(a.practiceOrgCount)}. Window total is the sum of these monthly values.`,
+    description: (a, copy) =>
+      `Monthly invoice revenue for ${periodLabel(a)}: sum of invoice totals by service date (issued_at), excluding draft and canceled invoices; ${audienceClause(a, copy)}. Window total is the sum of these monthly values.${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.revenueMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -167,6 +212,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
 export function getArchimedesTrendChart(
   key: ArchimedesTrendMetricKey,
   actuals: VcpPlannerActualsResponse,
+  copy?: ArchimedesTrendCopy,
 ): {
   title: string
   description: string
@@ -182,7 +228,7 @@ export function getArchimedesTrendChart(
   const hasSecondary = data.some((point) => point.secondaryValue != null)
   return {
     title: def.title,
-    description: def.description(actuals),
+    description: def.description(actuals, copy),
     data,
     valueLabel: def.valueLabel,
     secondaryValueLabel: hasSecondary ? def.secondaryValueLabel : undefined,

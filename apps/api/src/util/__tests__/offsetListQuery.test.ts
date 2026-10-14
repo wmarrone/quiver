@@ -41,6 +41,24 @@ describe('parseOffsetListQuery', () => {
     )
     expect(parsed.ok).toBe(false)
   })
+
+  it('accepts limit=all only when allowAll is set, and does not cap the page', () => {
+    const denied = parseOffsetListQuery({ limit: 'all' }, allowlist, {
+      sort: 'familyName',
+      order: 'ASC',
+    })
+    expect(denied.ok).toBe(false)
+    const allowed = parseOffsetListQuery(
+      { limit: 'ALL', page: '4' },
+      allowlist,
+      { sort: 'familyName', order: 'ASC' },
+      { allowAll: true },
+    )
+    expect(allowed).toEqual({
+      ok: true,
+      value: { page: 1, pageSize: 0, sort: 'familyName', order: 'ASC', all: true },
+    })
+  })
 })
 
 describe('offsetSkip', () => {

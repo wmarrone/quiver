@@ -45,7 +45,9 @@ import { createExternalCredentialsRouter } from './routes/externalCredentials'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
+import { createOperatorBackgroundWorkRouter } from './routes/operatorBackgroundWork'
 import { createVcpRouter } from './routes/vcp'
+import { createFinancialDashboardRouter } from './routes/financialDashboard'
 import { createArchimedesRouter } from './routes/archimedes'
 import { createCdrRouter } from './routes/cdr'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
@@ -54,6 +56,7 @@ import { createMeRouter } from './routes/me'
 import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import { createOperatorDocsRouter } from './routes/operatorDocs'
+import { createMarketingRouter } from './routes/marketing'
 import healthRouter from './routes/health'
 import { createTypeOrmSessionStore } from './session/typeOrmSessionStore'
 import { CognitoIdTokenVerifier } from './services/cognito/tokenVerifier'
@@ -64,6 +67,13 @@ import {
 import { SecretsLoader } from './services/secrets/SecretsLoader'
 import { EncryptedFieldService } from './services/crypto/EncryptedFieldService'
 import { PlatformSettingsService } from './services/platformSettings/PlatformSettingsService'
+import { createNoahEsWebhookRouter } from './routes/noahEsWebhook'
+import { NoahEsWebhookService } from './services/noahEs/NoahEsWebhookService'
+import { createProductionNoahEsStack, noahEsFieldCipher } from './services/noahEs/noahEsProduction'
+import { TypeOrmNoahEsStore } from './services/noahEs/noahEsStore'
+import { runNoahEsEventPass } from './services/noahEs/noahEsEventDrain'
+import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
+import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
 import { registerPassportStrategies } from './services/auth/registerPassportStrategies'
 import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
@@ -75,12 +85,18 @@ import { createPrincipalMiddleware } from './middleware/principal'
 import { createDocumentStorageService } from './services/documents/DocumentStorageService'
 import { resolveRefreshTokenEncryptionKey } from './services/auth/refreshTokenCipher'
 
-/** `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev. */
+/**
+ * `Secure` flag — always on in production; set SESSION_COOKIE_SECURE=false for local plain-HTTP dev.
+ * `secure` is a getter so a harness can set that env after this module loads and still have
+ * session middleware and clearCookie see it. A plain property would freeze the value at import.
+ */
 export const sessionCookieConfig = {
-  httpOnly: true,
-  secure: getSessionCookieSecure(),
+  httpOnly: true as const,
+  get secure(): boolean {
+    return getSessionCookieSecure()
+  },
   sameSite: 'lax' as const,
-  path: '/',
+  path: '/' as const,
 }
 
 export type CreateAppOptions = {
@@ -241,6 +257,55 @@ export async function createApp(
     },
   }) as RequestHandler
 
+  const platformSettings = new PlatformSettingsService(dataSource)
+  const noahStack = createProductionNoahEsStack({
+    dataSource,
+    secrets,
+    encryptedFields,
+  })
+  const noahWebhooks = new NoahEsWebhookService({
+    dataSource,
+    store: new TypeOrmNoahEsStore(dataSource),
+    cipher: noahEsFieldCipher(encryptedFields),
+    webhookMaxPerConnectionHour: async () =>
+      (await platformSettings.getNoahEs()).webhookMaxPerConnectionHour,
+  })
+  app.use(
+    '/webhooks/noah-es',
+    createNoahEsWebhookRouter({
+      webhooks: noahWebhooks,
+      kick: (connectionSlug) => {
+        if (!isAcceptingNewIngest()) return
+        void platformSettings
+          .getNoahEs()
+          .then((group) =>
+            runNoahEsEventPass({
+              dataSource,
+              holder: getApiIngestLeaseHolder(),
+              connectionSlug,
+              settings: {
+                claimBatch: group.eventDrainClaimBatch,
+                collapseThreshold: group.eventBurstCollapseThreshold,
+                eventCap: group.maxConcurrentEventDrains,
+                collapseCap: group.maxConcurrentCollapses,
+              },
+              api: { fetchEventResource: (url) => noahStack.api.fetchEventResource(url) },
+              harvest: {
+                persistPatient: (patient) => noahStack.harvest.persistPatient(patient),
+                runCollapse: (orgSlug, orgId, lease) =>
+                  noahStack.harvest.runCollapse(orgSlug, orgId, lease),
+              },
+              connections: {
+                readGrantForHarvest: (orgSlug) => noahStack.connection.readGrantForHarvest(orgSlug),
+              },
+            }),
+          )
+          .catch((err: unknown) => {
+            console.error('NOAH ES event kick failed', err instanceof Error ? err.name : 'error')
+          })
+      },
+    }),
+  )
   app.use(express.json())
   app.use(createAuditContextMiddleware(dataSource))
   const apiPrincipalStack = [
@@ -248,7 +313,6 @@ export async function createApp(
     createImpersonationMiddleware(dataSource),
     createOrgContextMiddleware(dataSource),
   ]
-  const platformSettings = new PlatformSettingsService(dataSource)
   const authDomainRouteDeps = {
     dataSource,
     secrets,
@@ -283,12 +347,15 @@ export async function createApp(
     createExternalCredentialsRouter({ dataSource, encryptedFields }),
   )
   app.use('/api/cdr', createCdrRouter({ dataSource, encryptedFields, platformSettings }))
-  app.use('/api/bullseye', createBullseyeRouter(dataSource))
+  app.use('/api/bullseye', createBullseyeRouter(dataSource, platformSettings))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
   app.use('/api/vcp', createVcpRouter(dataSource))
+  app.use('/api/financial', createFinancialDashboardRouter(dataSource, platformSettings))
   app.use('/api/archimedes', createArchimedesRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
+  app.use('/api/operator/background-work', createOperatorBackgroundWorkRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
+  app.use('/api/marketing', createMarketingRouter(dataSource, encryptedFields))
   app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
   app.use('/api/operator-docs', createOperatorDocsRouter())
 

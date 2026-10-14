@@ -10,6 +10,7 @@ import { testPrincipal } from '../testPrincipal'
 const defaultMeta = {
   suno: {
     apiBaseUrl: 'https://prod.suno.tech',
+    appBaseUrl: 'https://app.suno.tech',
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
@@ -18,8 +19,21 @@ const defaultMeta = {
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
   },
+  workQueue: { maxConcurrentHeavy: 1 },
+  noahEs: {
+    maxConcurrentEventDrains: 2,
+    eventCatchUpOrgBatch: 8,
+    maxConcurrentCollapses: 1,
+    eventBurstCollapseThreshold: 200,
+    eventDrainClaimBatch: 25,
+    webhookMaxPerConnectionHour: 300,
+    eventBacklogAlarmSeconds: 3600,
+    subscriptionCheckIntervalMinutes: 360,
+  },
+  bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
+    'suno.appBaseUrl': 'default' as const,
     'suno.pageDelayMs': 'default' as const,
     'suno.maxRetries': 'default' as const,
     'suno.rateLimitMaxRetries': 'default' as const,
@@ -27,7 +41,18 @@ const defaultMeta = {
     'suno.scheduledHarvestMaxConcurrent': 'default' as const,
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
     'suno.fileFeedMissingTypeGraceHours': 'default' as const,
+    'workQueue.maxConcurrentHeavy': 'default' as const,
+    'noahEs.maxConcurrentEventDrains': 'default' as const,
+    'noahEs.eventCatchUpOrgBatch': 'default' as const,
+    'noahEs.maxConcurrentCollapses': 'default' as const,
+    'noahEs.eventBurstCollapseThreshold': 'default' as const,
+    'noahEs.eventDrainClaimBatch': 'default' as const,
+    'noahEs.webhookMaxPerConnectionHour': 'default' as const,
+    'noahEs.eventBacklogAlarmSeconds': 'default' as const,
+    'noahEs.subscriptionCheckIntervalMinutes': 'default' as const,
+    'bullseye.defaultChart': 'default' as const,
   },
+  rejectedSources: {},
 }
 
 function makeReq(
@@ -108,6 +133,7 @@ describe('platformSettingsInternalController', () => {
         {
           suno: {
             apiBaseUrl: 'https://prod.suno.tech',
+            appBaseUrl: 'https://app.suno.tech',
             pageDelayMs: 1500,
             maxRetries: 5,
             rateLimitMaxRetries: 12,
@@ -116,6 +142,18 @@ describe('platformSettingsInternalController', () => {
             scheduledHarvestMaxConcurrentHeavy: 1,
             fileFeedMissingTypeGraceHours: 6,
           },
+          workQueue: { maxConcurrentHeavy: 1 },
+          noahEs: {
+            maxConcurrentEventDrains: 2,
+            eventCatchUpOrgBatch: 8,
+            maxConcurrentCollapses: 1,
+            eventBurstCollapseThreshold: 200,
+            eventDrainClaimBatch: 25,
+            webhookMaxPerConnectionHour: 300,
+            eventBacklogAlarmSeconds: 3600,
+            subscriptionCheckIntervalMinutes: 360,
+          },
+          bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
         },
         audit,
         principal,
@@ -180,5 +218,59 @@ describe('platformSettingsInternalController', () => {
       principal,
     )
     expect(res.status).toHaveBeenCalledWith(204)
+  })
+
+  const validPut = {
+    suno: {
+      apiBaseUrl: 'https://prod.suno.tech',
+      appBaseUrl: 'https://app.suno.tech',
+      pageDelayMs: 1500,
+      maxRetries: 5,
+      rateLimitMaxRetries: 12,
+      autoSyncIntervalMinutes: 240,
+      scheduledHarvestMaxConcurrent: 2,
+      scheduledHarvestMaxConcurrentHeavy: 1,
+      fileFeedMissingTypeGraceHours: 6,
+    },
+    workQueue: { maxConcurrentHeavy: 1 },
+    noahEs: {
+      maxConcurrentEventDrains: 2,
+      eventCatchUpOrgBatch: 8,
+      maxConcurrentCollapses: 1,
+      eventBurstCollapseThreshold: 200,
+      eventDrainClaimBatch: 25,
+      webhookMaxPerConnectionHour: 300,
+      eventBacklogAlarmSeconds: 3600,
+      subscriptionCheckIntervalMinutes: 360,
+    },
+    bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+  }
+
+  it.each([
+    ['missing bullseye', { ...validPut, bullseye: undefined }],
+    ['null bullseye', { ...validPut, bullseye: null }],
+    ['empty bullseye', { ...validPut, bullseye: {} }],
+    ['null chart', { ...validPut, bullseye: { defaultChart: null } }],
+    [
+      'extra chart key',
+      { ...validPut, bullseye: { defaultChart: validPut.bullseye.defaultChart, weights: {} } },
+    ],
+    ['unknown top-level key', { ...validPut, extra: true }],
+    ['rings 11', { ...validPut, bullseye: { defaultChart: { rings: 11, breakpoints: [1] } } }],
+    [
+      'breakpoint over cap',
+      { ...validPut, bullseye: { defaultChart: { rings: 1, breakpoints: [200.5] } } },
+    ],
+  ])('PUT %s is 400 and does not write or audit', async (_name, body) => {
+    const replaceAll = vi.fn()
+    const svc = fakeService({ replaceAll })
+    const c = createPlatformSettingsInternalController({ platformSettings: svc })
+    const audit = { log: vi.fn() }
+    const principal = testPrincipal({ userId: 1, orgId: 1 })
+    const res = makeRes()
+    await c.put(makeReq(body, audit, principal), res, next)
+    expect(replaceAll).not.toHaveBeenCalled()
+    expect(audit.log).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(400)
   })
 })

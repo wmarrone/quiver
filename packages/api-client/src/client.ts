@@ -24,25 +24,29 @@ import { createVendorContractsApi, type VendorContractsApi } from './vendorContr
 import { createOpsLicensesApi, type OpsLicensesApi } from './opsLicenses.js'
 import { createOpsScopeApi, type OpsScopeApi } from './opsScope.js'
 import { createDocumentsApi, type DocumentsApi } from './documents.js'
-import {
-  createExternalCredentialsApi,
-  type ExternalCredentialsApi,
-} from './externalCredentials.js'
+import { createExternalCredentialsApi, type ExternalCredentialsApi } from './externalCredentials.js'
 import { createOrgEhrConnectionsApi, type OrgEhrConnectionsApi } from './orgEhrConnections.js'
+import { createNoahEsApi, type NoahEsApi } from './noahEs.js'
 import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
+import { createFinancialDashboardApi, type FinancialDashboardApi } from './financialDashboard.js'
 import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
+import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
 import {
-  createOperationalImportApi,
-  type OperationalImportApi,
-} from './operationalImport.js'
+  createOperatorBackgroundWorkApi,
+  type OperatorBackgroundWorkApi,
+} from './operatorBackgroundWork.js'
+import {
+  createMarketingSupportListsApi,
+  type MarketingSupportListsApi,
+} from './marketingSupportLists.js'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -178,17 +182,21 @@ export class ApiClient implements ApiRequester {
   readonly documents: DocumentsApi
   readonly externalCredentials: ExternalCredentialsApi
   readonly orgEhrConnections: OrgEhrConnectionsApi
+  readonly noahEs: NoahEsApi
   readonly orgLocations: OrgLocationsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
   readonly arrowSpeechIndex: ArrowSpeechIndexApi
   readonly vcp: VcpApi
+  readonly financialDashboard: FinancialDashboardApi
   readonly archimedes: ArchimedesApi
   readonly rpt: RptApi
   readonly workflows: WorkflowsApi
   readonly questionnaires: QuestionnairesApi
   readonly operatorDocs: OperatorDocsApi
+  readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
+  readonly marketingSupportLists: MarketingSupportListsApi
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = trimBaseUrl(config.baseUrl)
@@ -217,17 +225,21 @@ export class ApiClient implements ApiRequester {
     this.documents = createDocumentsApi(this)
     this.externalCredentials = createExternalCredentialsApi(this)
     this.orgEhrConnections = createOrgEhrConnectionsApi(this)
+    this.noahEs = createNoahEsApi(this)
     this.orgLocations = createOrgLocationsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)
     this.arrowSpeechIndex = createArrowSpeechIndexApi(this)
     this.vcp = createVcpApi(this)
+    this.financialDashboard = createFinancialDashboardApi(this)
     this.archimedes = createArchimedesApi(this)
     this.rpt = createRptApi(this)
     this.workflows = createWorkflowsApi(this)
     this.questionnaires = createQuestionnairesApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
+    this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)
+    this.marketingSupportLists = createMarketingSupportListsApi(this)
   }
 
   /** @internal Used by auth callback (manual redirect). */

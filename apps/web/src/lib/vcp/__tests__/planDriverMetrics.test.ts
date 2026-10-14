@@ -5,9 +5,9 @@ import {
 } from '@/lib/vcp/planDriverMetrics'
 import type {
   ArchimedesInputs,
-  ArchimedesSimResult,
   VcpPlanDetailResponse,
   VcpPlanProjectResponse,
+  VcpPlanSimResult,
 } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 
@@ -36,7 +36,7 @@ function baseInputs(partial: Partial<ArchimedesInputs> = {}): ArchimedesInputs {
   }
 }
 
-function sim(partial: Partial<ArchimedesSimResult> = {}): ArchimedesSimResult {
+function sim(partial: Partial<VcpPlanSimResult> = {}): VcpPlanSimResult {
   return {
     series: [],
     cumRev: 0,
@@ -80,6 +80,8 @@ describe('rollupPlanDrivers', () => {
       startDate: null,
       endDate: null,
       projectionMonths: 36,
+      publishedRevisionNumber: null,
+      draftRevisionNumber: null,
       defaultModel: null,
       notes: null,
       groups: [],

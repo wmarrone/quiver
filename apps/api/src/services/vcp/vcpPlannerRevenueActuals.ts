@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm'
 import type { VcpRevenueMonthlySnapshot } from '@quiver/types'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
+import { managedCareInvoiceCondition } from './vcpManagedCare'
 import { applyVcpPlannerInvoiceWindow } from './vcpPlannerInvoiceWindow'
 import {
   eachMonthInWindow,
@@ -27,6 +28,8 @@ export type RevenueLocationMonthRow = {
   month: number
   locationId: number
   revenueCents: number
+  privateCents: number
+  tpaCents: number
 }
 
 type RevenueMonthRow = {
@@ -34,6 +37,8 @@ type RevenueMonthRow = {
   month: string | number
   locationId: string | number | null
   totalCents: string | number | null
+  privateCents: string | number | null
+  tpaCents: string | number | null
 }
 
 export function revenueActualFromCents(revenueCents: number): number {
@@ -59,6 +64,14 @@ export async function queryRevenueByLocationMonthly(
     .addSelect('MONTH(invoice.issuedAt)', 'month')
     .addSelect(attributedLocationSql('invoice.locationId'), 'locationId')
     .addSelect('COALESCE(SUM(CAST(invoice.totalAmountCents AS SIGNED)), 0)', 'totalCents')
+    .addSelect(
+      `COALESCE(SUM(CASE WHEN NOT ${managedCareInvoiceCondition('invoice')} THEN CAST(invoice.totalAmountCents AS SIGNED) ELSE 0 END), 0)`,
+      'privateCents',
+    )
+    .addSelect(
+      `COALESCE(SUM(CASE WHEN ${managedCareInvoiceCondition('invoice')} THEN CAST(invoice.totalAmountCents AS SIGNED) ELSE 0 END), 0)`,
+      'tpaCents',
+    )
     .groupBy('YEAR(invoice.issuedAt)')
     .addGroupBy('MONTH(invoice.issuedAt)')
     .addGroupBy(attributedLocationSql('invoice.locationId'))
@@ -79,6 +92,8 @@ export async function queryRevenueByLocationMonthly(
         month,
         locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
         revenueCents: parseInt(String(row.totalCents ?? 0), 10) || 0,
+        privateCents: parseInt(String(row.privateCents ?? 0), 10) || 0,
+        tpaCents: parseInt(String(row.tpaCents ?? 0), 10) || 0,
       }
     })
     .filter((row): row is RevenueLocationMonthRow => row != null)
@@ -102,9 +117,7 @@ export async function queryRevenueMonthlySeries(
 
   const locationRows = await queryRevenueByLocationMonthly(dataSource, params)
   const idSet = params.locationIds != null ? new Set(params.locationIds) : null
-  const scopedRows = locationRows.filter(
-    (row) => idSet == null || idSet.has(row.locationId),
-  )
+  const scopedRows = locationRows.filter((row) => idSet == null || idSet.has(row.locationId))
 
   const byMonth = new Map<string, number>()
   for (const row of scopedRows) {

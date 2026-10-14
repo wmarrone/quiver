@@ -5,19 +5,25 @@ import {
   opsFromSim,
   type GroupBreakoutRollup,
 } from '@/lib/archimedes/breakoutMetrics'
+import { ApiError } from '@quiver/api-client'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
-import {
-  accumulateGroupDbTotals,
-  dbNowFromSim,
-  sumUnitDbTotals,
-} from '@/lib/archimedes/dbGrowth'
+import { accumulateGroupDbTotals, dbNowFromSim, sumUnitDbTotals } from '@/lib/archimedes/dbGrowth'
 import {
   accumulateGroupDriverRollups,
   unitDriverInputs,
   weightedRateAcrossUnits,
   type BreakoutDriverMetrics,
 } from '@/lib/vcp/planDriverMetrics'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@quiver/core-ui/components/ui/alert-dialog'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
   Dialog,
@@ -37,11 +43,9 @@ import {
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
+import { Table, TableHeader } from '@quiver/core-ui/components/ui/table'
 import {
-  Table,
-  TableHeader,
-} from '@quiver/core-ui/components/ui/table'
-import {
+  BlankBreakoutCells,
   BreakoutMetricsCells,
   BreakoutNameLabel,
   BreakoutTableHeader,
@@ -58,17 +62,10 @@ import type {
   VcpPlanUnitProjection,
   VcpPlanUnitResponse,
 } from '@quiver/types'
-import {
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  MapPin,
-  MapPinPlus,
-  Pencil,
-  Trash2,
-} from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { vcpPlansPaths } from '@/lib/vcpPlansPaths'
+import { Folder, FolderOpen, FolderPlus, MapPin, MapPinPlus, Pencil, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 
 export const PLAN_TREE_ROOT_ID = 'root'
 
@@ -117,6 +114,50 @@ export function buildPlanTree(plan: VcpPlanDetailResponse): {
   }
 }
 
+/** Nested groups and sites under `node`, not including `node` itself. */
+function subtreeMemberCounts(node: GroupNode): { groups: number; sites: number } {
+  let groups = 0
+  let sites = node.units.length
+  for (const child of node.children) {
+    groups += 1
+    const nested = subtreeMemberCounts(child)
+    groups += nested.groups
+    sites += nested.sites
+  }
+  return { groups, sites }
+}
+
+function countPhrase(count: number, singular: string, plural: string): string | null {
+  if (count === 0) return null
+  return `${count} ${count === 1 ? singular : plural}`
+}
+
+function selectedPractice(
+  candidates: PracticeBindCandidate[],
+  bindPracticeOrgId: string,
+): PracticeBindCandidate | null {
+  if (candidates.length === 1) return candidates[0] ?? null
+  const id = Number.parseInt(bindPracticeOrgId, 10)
+  if (!Number.isFinite(id)) return null
+  return candidates.find((candidate) => candidate.id === id) ?? null
+}
+
+function mutationErrorText(err: unknown): string {
+  if (err instanceof ApiError) return err.detail ?? err.message
+  if (err instanceof Error) return err.message
+  return 'Unexpected error'
+}
+
+function removeSubtreeDescription(groups: number, sites: number): string {
+  const parts = [
+    countPhrase(groups, 'group', 'groups'),
+    countPhrase(sites, 'site', 'sites'),
+  ].filter((part): part is string => part != null)
+  const lead = `This removes the group and the ${parts.join(' and ')} under it.`
+  if (sites === 0) return lead
+  return `${lead} Those sites leave the plan and stop contributing to totals.`
+}
+
 /** Bound-target subtitle only; unbound sites omit a subtitle for now. */
 function unitScopeLabel(u: VcpPlanUnitResponse): string | null {
   if (u.unattributed && u.targetOrgName != null) {
@@ -161,36 +202,56 @@ type EditBindDialogState = {
 export type VcpPlanStructureTreeProps = {
   plan: VcpPlanDetailResponse
   projection?: VcpPlanProjectResponse | null
-  onCreateGroup: (body: CreateVcpPlanGroupRequest) => Promise<unknown>
-  onCreateUnit: (body: CreateVcpPlanUnitRequest) => Promise<unknown>
+  /** Blank metric cells so a partial or in-flight series cannot paint em dashes. */
+  hideMetrics?: boolean
+  departedUnitSlugs?: ReadonlySet<string>
+  onCreateGroup: (body: CreateVcpPlanGroupRequest) => Promise<VcpPlanDetailResponse>
+  onCreateUnit: (body: CreateVcpPlanUnitRequest) => Promise<VcpPlanDetailResponse>
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
-  onDeleteGroup: (groupSlug: string) => void
+  onDeleteGroup: (groupSlug: string) => Promise<unknown>
   onDeleteUnit: (unitSlug: string) => void
+  /** Hydrate bound sites from clinic actuals after a from-actuals add. */
+  onRefreshFromActuals?: () => Promise<unknown>
   createGroupPending?: boolean
   createUnitPending?: boolean
   patchUnitPending?: boolean
   deletePending?: boolean
+  refreshPending?: boolean
 }
 
 export function VcpPlanStructureTree({
   plan,
   projection = null,
+  hideMetrics = false,
+  departedUnitSlugs,
   onCreateGroup,
   onCreateUnit,
   onPatchUnit,
   onDeleteGroup,
   onDeleteUnit,
+  onRefreshFromActuals,
   createGroupPending = false,
   createUnitPending = false,
   patchUnitPending = false,
   deletePending = false,
+  refreshPending = false,
 }: VcpPlanStructureTreeProps) {
+  const { pathname } = useLocation()
+  const { unitPath } = vcpPlansPaths(pathname)
   const tree = useMemo(() => buildPlanTree(plan), [plan])
   const [selectedId, setSelectedId] = useState<string | null>(PLAN_TREE_ROOT_ID)
   const [expandedIds, setExpandedIds] = useState<string[]>(() =>
     collectExpandableIds(buildPlanTree(plan).groups),
   )
   const [addDialog, setAddDialog] = useState<AddDialogState | null>(null)
+  const [removeGroup, setRemoveGroup] = useState<GroupNode | null>(null)
+  const [removeError, setRemoveError] = useState<string | null>(null)
+  const [removeConfirming, setRemoveConfirming] = useState(false)
+  const removeConfirmingRef = useRef(false)
+  const [addError, setAddError] = useState<string | null>(null)
+  const practiceExpandGroupSlug = useRef<string | null>(null)
+  const practiceExpandUnits = useRef<VcpPlanUnitResponse[]>([])
+  const locationExpandId = useRef<number | null>(null)
   const [editBindDialog, setEditBindDialog] = useState<EditBindDialogState | null>(null)
   const [draftName, setDraftName] = useState('')
   const [bindKind, setBindKind] = useState<BindKind>('none')
@@ -216,8 +277,7 @@ export function VcpPlanStructureTree({
 
   const bindTargetReady =
     bindKind === 'none' ||
-    (bindKind === 'practice' &&
-      (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
+    (bindKind === 'practice' && (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
     (bindKind === 'unattributed' &&
       (practiceCandidates.length === 1 || bindPracticeOrgId !== '')) ||
     (bindKind === 'location' && bindLocationId !== '') ||
@@ -385,6 +445,10 @@ export function VcpPlanStructureTree({
 
   const openAdd = (state: AddDialogState) => {
     setDraftName('')
+    setAddError(null)
+    practiceExpandGroupSlug.current = null
+    practiceExpandUnits.current = []
+    locationExpandId.current = null
     setBindKind('none')
     clearBindSecondary()
     setAddDialog(state)
@@ -399,35 +463,134 @@ export function VcpPlanStructureTree({
     setExpandedIds((ids) => (ids.includes(PLAN_TREE_ROOT_ID) ? ids : [...ids, PLAN_TREE_ROOT_ID]))
   }
 
+  const nameFromClinicBinding =
+    plan.kind === 'planner' &&
+    addDialog?.kind === 'site' &&
+    (bindKind === 'practice' || bindKind === 'location')
+
+  const boundLocation =
+    bindKind === 'location' && bindLocationId !== ''
+      ? (locations.find((loc) => String(loc.id) === bindLocationId) ?? null)
+      : null
+  const boundPractice =
+    bindKind === 'practice' ? selectedPractice(practiceCandidates, bindPracticeOrgId) : null
+
+  async function addBoundPractice(parentGroupSlug: string | null): Promise<boolean> {
+    if (boundPractice == null) return false
+    const practiceLocations = locations
+      .filter((loc) => loc.orgId === boundPractice.id)
+      .sort((a, b) => a.name.localeCompare(b.name))
+    if (practiceLocations.length === 0) {
+      await onCreateUnit({
+        label: boundPractice.name,
+        groupSlug: parentGroupSlug,
+        targetOrgId: boundPractice.id,
+        locationId: null,
+        operatingUnitId: null,
+      })
+      return true
+    }
+
+    let groupSlug = practiceExpandGroupSlug.current
+    let units = practiceExpandUnits.current
+    if (groupSlug == null) {
+      const before = new Set(plan.groups.map((group) => group.slug))
+      const detail = await onCreateGroup({
+        name: boundPractice.name,
+        parentGroupSlug,
+      })
+      const created = detail.groups.find(
+        (group) =>
+          group.name === boundPractice.name &&
+          group.parentGroupSlug === parentGroupSlug &&
+          !before.has(group.slug),
+      )
+      if (created == null) {
+        throw new Error('Could not add the practice group')
+      }
+      groupSlug = created.slug
+      practiceExpandGroupSlug.current = groupSlug
+      units = detail.units
+      practiceExpandUnits.current = units
+    }
+
+    let added = false
+    for (const loc of practiceLocations) {
+      if (units.some((unit) => unit.locationId === loc.id)) continue
+      const next = await onCreateUnit({
+        label: loc.name,
+        groupSlug,
+        targetOrgId: loc.orgId,
+        locationId: loc.id,
+        operatingUnitId: null,
+      })
+      units = next.units
+      practiceExpandUnits.current = units
+      added = true
+    }
+    return added
+  }
+
   const submitAdd = async () => {
     if (addDialog == null) return
-    const name = draftName.trim()
-    if (name.length === 0) return
-    if (addDialog.kind === 'group') {
-      await onCreateGroup({
-        name,
-        parentGroupSlug: addDialog.parentGroupSlug,
-      })
-    } else {
-      if (!bindTargetReady) return
-      const body: CreateVcpPlanUnitRequest = {
-        label: name,
-        groupSlug: addDialog.groupSlug,
+    setAddError(null)
+    try {
+      let hydrateNewSites = false
+      if (addDialog.kind === 'group') {
+        const name = draftName.trim()
+        if (name.length === 0) return
+        await onCreateGroup({
+          name,
+          parentGroupSlug: addDialog.parentGroupSlug,
+        })
+      } else if (plan.kind === 'planner' && bindKind === 'location') {
+        if (boundLocation == null) return
+        if (locationExpandId.current !== boundLocation.id) {
+          await onCreateUnit({
+            label: boundLocation.name,
+            groupSlug: addDialog.groupSlug,
+            targetOrgId: boundLocation.orgId,
+            locationId: boundLocation.id,
+            operatingUnitId: null,
+          })
+          locationExpandId.current = boundLocation.id
+        }
+        hydrateNewSites = true
+      } else if (plan.kind === 'planner' && bindKind === 'practice') {
+        if (!bindTargetReady || boundPractice == null) return
+        await addBoundPractice(addDialog.groupSlug)
+        hydrateNewSites = true
+      } else {
+        const name = draftName.trim()
+        if (name.length === 0 || !bindTargetReady) return
+        const body: CreateVcpPlanUnitRequest = {
+          label: name,
+          groupSlug: addDialog.groupSlug,
+        }
+        if (bindKind !== 'none') {
+          const bind = resolveBindTarget()
+          if (bind.targetOrgId == null) return
+          body.targetOrgId = bind.targetOrgId
+          body.locationId = bind.locationId ?? null
+          body.operatingUnitId = bind.operatingUnitId ?? null
+          if (bind.unattributed === true) body.unattributed = true
+        }
+        await onCreateUnit(body)
       }
-      if (bindKind !== 'none') {
-        const bind = resolveBindTarget()
-        if (bind.targetOrgId == null) return
-        body.targetOrgId = bind.targetOrgId
-        body.locationId = bind.locationId ?? null
-        body.operatingUnitId = bind.operatingUnitId ?? null
-        if (bind.unattributed === true) body.unattributed = true
+      if (hydrateNewSites && onRefreshFromActuals != null) {
+        await onRefreshFromActuals()
       }
-      await onCreateUnit(body)
+      setAddDialog(null)
+      setDraftName('')
+      setAddError(null)
+      practiceExpandGroupSlug.current = null
+      practiceExpandUnits.current = []
+      locationExpandId.current = null
+      setBindKind('none')
+      clearBindSecondary()
+    } catch (err) {
+      setAddError(mutationErrorText(err))
     }
-    setAddDialog(null)
-    setDraftName('')
-    setBindKind('none')
-    clearBindSecondary()
   }
 
   const submitEditBind = async () => {
@@ -449,8 +612,35 @@ export function VcpPlanStructureTree({
     clearBindSecondary()
   }
 
+  function requestRemoveGroup(node: GroupNode) {
+    if (node.children.length === 0 && node.units.length === 0) {
+      void onDeleteGroup(node.slug)
+      return
+    }
+    setRemoveError(null)
+    setRemoveGroup(node)
+  }
+
+  async function confirmRemoveGroup() {
+    if (removeGroup == null || removeConfirmingRef.current) return
+    const slug = removeGroup.slug
+    removeConfirmingRef.current = true
+    setRemoveError(null)
+    setRemoveConfirming(true)
+    try {
+      await onDeleteGroup(slug)
+      setRemoveGroup(null)
+    } catch (err) {
+      setRemoveError(mutationErrorText(err))
+    } finally {
+      removeConfirmingRef.current = false
+      setRemoveConfirming(false)
+    }
+  }
+
   const rootOpen = expandedIds.includes(PLAN_TREE_ROOT_ID)
-  const pending = createGroupPending || createUnitPending || patchUnitPending
+  const pending = createGroupPending || createUnitPending || patchUnitPending || refreshPending
+  const removeCounts = removeGroup == null ? null : subtreeMemberCounts(removeGroup)
 
   return (
     <div className="flex flex-col gap-2">
@@ -470,30 +660,34 @@ export function VcpPlanStructureTree({
             label={<BreakoutNameLabel name={plan.name} subtitle="Plan" />}
             icon={rootOpen ? <FolderOpen /> : <Folder />}
             cells={
-              <BreakoutMetricsCells
-                showDeltaColumns
-                metrics={
-                  projection != null &&
-                  planDbTotals != null &&
-                  planOpsTotals != null &&
-                  planBaselineOps != null &&
-                  planDriverMetrics != null
-                    ? {
-                        cumRev: projection.planTotal.cumRev,
-                        finalAnnual: projection.planTotal.finalAnnual,
-                        baselineFinalAnnual: projection.planBaseline.finalAnnual,
-                        revPerHourFinal: planOpsTotals.revPerHourFinal,
-                        baselineRevPerHourFinal: planBaselineOps.revPerHourFinal,
-                        utilFinal: planOpsTotals.utilFinal,
-                        dbNow: planDbTotals.dbNow,
-                        finalDB: planDbTotals.finalDB,
-                        wasteNow: planDriverMetrics.wasteNow,
-                        closeRate: planDriverMetrics.closeRate,
-                        declineRate: planDriverMetrics.declineRate,
-                      }
-                    : null
-                }
-              />
+              hideMetrics ? (
+                <BlankBreakoutCells showDeltaColumns />
+              ) : (
+                <BreakoutMetricsCells
+                  showDeltaColumns
+                  metrics={
+                    projection != null &&
+                    planDbTotals != null &&
+                    planOpsTotals != null &&
+                    planBaselineOps != null &&
+                    planDriverMetrics != null
+                      ? {
+                          cumRev: projection.planTotal.cumRev,
+                          finalAnnual: projection.planTotal.finalAnnual,
+                          baselineFinalAnnual: projection.planBaseline.finalAnnual,
+                          revPerHourFinal: planOpsTotals.revPerHourFinal,
+                          baselineRevPerHourFinal: planBaselineOps.revPerHourFinal,
+                          utilFinal: planOpsTotals.utilFinal,
+                          dbNow: planDbTotals.dbNow,
+                          finalDB: planDbTotals.finalDB,
+                          wasteNow: planDriverMetrics.wasteNow,
+                          closeRate: planDriverMetrics.closeRate,
+                          declineRate: planDriverMetrics.declineRate,
+                        }
+                      : null
+                  }
+                />
+              )
             }
           >
             <TreeItemActions>
@@ -507,9 +701,11 @@ export function VcpPlanStructureTree({
             {tree.rootUnits.map((u) => (
               <UnitTreeItem
                 key={u.slug}
-                planSlug={plan.slug}
+                unitPath={unitPath(plan.slug, u.slug)}
                 unit={u}
+                hideMetrics={hideMetrics}
                 projection={unitProjBySlug.get(u.slug) ?? null}
+                departed={departedUnitSlugs?.has(u.slug) === true}
                 onPatchUnit={onPatchUnit}
                 patchUnitPending={patchUnitPending}
                 onEditBind={() => {
@@ -525,13 +721,16 @@ export function VcpPlanStructureTree({
                 key={g.slug}
                 node={g}
                 planSlug={plan.slug}
+                unitPath={unitPath}
                 expandedIds={expandedIds}
                 groupSubBySlug={groupSubBySlug}
                 groupDbBySlug={groupDbBySlug}
                 groupRollupBySlug={groupRollupBySlug}
                 groupDriverBySlug={groupDriverBySlug}
                 unitProjBySlug={unitProjBySlug}
-                onDeleteGroup={onDeleteGroup}
+                hideMetrics={hideMetrics}
+                departedUnitSlugs={departedUnitSlugs}
+                onRequestRemoveGroup={requestRemoveGroup}
                 onDeleteUnit={onDeleteUnit}
                 onPatchUnit={onPatchUnit}
                 onAddGroup={(parent) =>
@@ -566,6 +765,7 @@ export function VcpPlanStructureTree({
           if (!open) {
             setAddDialog(null)
             setDraftName('')
+            setAddError(null)
           }
         }}
       >
@@ -577,27 +777,39 @@ export function VcpPlanStructureTree({
                 ? null
                 : addDialog.kind === 'group'
                   ? `Create a group under ${addDialog.parentLabel}.`
-                  : `Create a site under ${addDialog.parentLabel}. New sites copy the plan default model when set.`}
+                  : nameFromClinicBinding && bindKind === 'practice'
+                    ? `Adds a group named the practice under ${addDialog.parentLabel}, and a site for each of its locations.`
+                    : nameFromClinicBinding
+                      ? `Adds a site named the location under ${addDialog.parentLabel}.`
+                      : `Create a site under ${addDialog.parentLabel}. New sites copy the plan default model when set.`}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="add-node-name">
-              {addDialog?.kind === 'group' ? 'Group name' : 'Site label'}
-            </Label>
-            <Input
-              id="add-node-name"
-              autoFocus
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              placeholder={addDialog?.kind === 'group' ? 'Practice North' : 'Main / West / East'}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  void submitAdd()
-                }
-              }}
-            />
-          </div>
+          {nameFromClinicBinding ? (
+            <p className="text-sm">
+              {bindKind === 'practice'
+                ? (boundPractice?.name ?? 'Select a practice')
+                : (boundLocation?.name ?? 'Select a location')}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="add-node-name">
+                {addDialog?.kind === 'group' ? 'Group name' : 'Site label'}
+              </Label>
+              <Input
+                id="add-node-name"
+                autoFocus
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                placeholder={addDialog?.kind === 'group' ? 'Practice North' : 'Main / West / East'}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void submitAdd()
+                  }
+                }}
+              />
+            </div>
+          )}
           {addDialog?.kind === 'site' ? (
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1.5">
@@ -675,6 +887,11 @@ export function VcpPlanStructureTree({
               ) : null}
             </div>
           ) : null}
+          {addError != null ? (
+            <p className="text-destructive text-sm" role="alert">
+              {addError}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
@@ -682,6 +899,7 @@ export function VcpPlanStructureTree({
               onClick={() => {
                 setAddDialog(null)
                 setDraftName('')
+                setAddError(null)
               }}
             >
               Cancel
@@ -689,11 +907,11 @@ export function VcpPlanStructureTree({
             <Button
               type="button"
               disabled={
-                draftName.trim().length === 0 ||
                 pending ||
-                (addDialog?.kind === 'site' && !bindTargetReady)
+                (addDialog?.kind === 'site' && !bindTargetReady) ||
+                (!nameFromClinicBinding && draftName.trim().length === 0)
               }
-              onClick={() => void submitAdd()}
+              onClick={() => submitAdd()}
             >
               {pending ? <Spinner className="size-4" /> : 'Create'}
             </Button>
@@ -817,6 +1035,47 @@ export function VcpPlanStructureTree({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={removeGroup != null}
+        onOpenChange={(open) => {
+          if (!open && !deletePending && !removeConfirming) {
+            setRemoveError(null)
+            setRemoveGroup(null)
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {removeGroup?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removeCounts == null
+                ? null
+                : removeSubtreeDescription(removeCounts.groups, removeCounts.sites)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {removeError != null ? (
+            <p className="text-destructive text-sm" role="alert">
+              {removeError}
+            </p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletePending || removeConfirming}>
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletePending || removeConfirming || removeGroup == null}
+              onClick={() => {
+                void confirmRemoveGroup()
+              }}
+            >
+              {deletePending || removeConfirming ? 'Removing…' : 'Remove group'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
@@ -915,13 +1174,16 @@ function UnitScenarioSelect({
 function GroupTreeItem({
   node,
   planSlug,
+  unitPath,
   expandedIds,
   groupSubBySlug,
   groupDbBySlug,
   groupRollupBySlug,
   groupDriverBySlug,
   unitProjBySlug,
-  onDeleteGroup,
+  hideMetrics,
+  departedUnitSlugs,
+  onRequestRemoveGroup,
   onDeleteUnit,
   onPatchUnit,
   onAddGroup,
@@ -932,13 +1194,16 @@ function GroupTreeItem({
 }: {
   node: GroupNode
   planSlug: string
+  unitPath: (planSlug: string, unitSlug: string) => string
   expandedIds: readonly string[]
   groupSubBySlug: Map<string, VcpPlanGroupSubtotal>
   groupDbBySlug: Map<string, { dbNow: number; finalDB: number }>
   groupRollupBySlug: Map<string, GroupBreakoutRollup>
   groupDriverBySlug: Map<string, BreakoutDriverMetrics>
   unitProjBySlug: Map<string, VcpPlanUnitProjection>
-  onDeleteGroup: (groupSlug: string) => void
+  hideMetrics: boolean
+  departedUnitSlugs?: ReadonlySet<string>
+  onRequestRemoveGroup: (node: GroupNode) => void
   onDeleteUnit: (unitSlug: string) => void
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
   onAddGroup: (parent: GroupNode) => void
@@ -958,26 +1223,30 @@ function GroupTreeItem({
       label={<BreakoutNameLabel name={node.name} subtitle="Group" />}
       icon={open ? <FolderOpen /> : <Folder />}
       cells={
-        <BreakoutMetricsCells
-          showDeltaColumns
-          metrics={
-            sub != null && db != null && rollup != null && drivers != null
-              ? {
-                  cumRev: sub.cumRev,
-                  finalAnnual: sub.finalAnnual,
-                  baselineFinalAnnual: rollup.baselineFinalAnnual,
-                  revPerHourFinal: rollup.ops.revPerHourFinal,
-                  baselineRevPerHourFinal: rollup.baselineRevPerHourFinal,
-                  utilFinal: rollup.ops.utilFinal,
-                  dbNow: db.dbNow,
-                  finalDB: db.finalDB,
-                  wasteNow: drivers.wasteNow,
-                  closeRate: drivers.closeRate,
-                  declineRate: drivers.declineRate,
-                }
-              : null
-          }
-        />
+        hideMetrics ? (
+          <BlankBreakoutCells showDeltaColumns />
+        ) : (
+          <BreakoutMetricsCells
+            showDeltaColumns
+            metrics={
+              sub != null && db != null && rollup != null && drivers != null
+                ? {
+                    cumRev: sub.cumRev,
+                    finalAnnual: sub.finalAnnual,
+                    baselineFinalAnnual: rollup.baselineFinalAnnual,
+                    revPerHourFinal: rollup.ops.revPerHourFinal,
+                    baselineRevPerHourFinal: rollup.baselineRevPerHourFinal,
+                    utilFinal: rollup.ops.utilFinal,
+                    dbNow: db.dbNow,
+                    finalDB: db.finalDB,
+                    wasteNow: drivers.wasteNow,
+                    closeRate: drivers.closeRate,
+                    declineRate: drivers.declineRate,
+                  }
+                : null
+            }
+          />
+        )
       }
     >
       <TreeItemActions>
@@ -988,7 +1257,7 @@ function GroupTreeItem({
           variant="ghost"
           className="text-destructive"
           disabled={deletePending}
-          onClick={() => onDeleteGroup(node.slug)}
+          onClick={() => onRequestRemoveGroup(node)}
           aria-label={`Remove group ${node.name}`}
           title="Remove group"
         >
@@ -998,9 +1267,11 @@ function GroupTreeItem({
       {node.units.map((u) => (
         <UnitTreeItem
           key={u.slug}
-          planSlug={planSlug}
+          unitPath={unitPath(planSlug, u.slug)}
           unit={u}
+          hideMetrics={hideMetrics}
           projection={unitProjBySlug.get(u.slug) ?? null}
+          departed={departedUnitSlugs?.has(u.slug) === true}
           onPatchUnit={onPatchUnit}
           patchUnitPending={patchUnitPending}
           onEditBind={() => onEditBind(u)}
@@ -1013,13 +1284,16 @@ function GroupTreeItem({
           key={child.slug}
           node={child}
           planSlug={planSlug}
+          unitPath={unitPath}
           expandedIds={expandedIds}
           groupSubBySlug={groupSubBySlug}
           groupDbBySlug={groupDbBySlug}
           groupRollupBySlug={groupRollupBySlug}
           groupDriverBySlug={groupDriverBySlug}
           unitProjBySlug={unitProjBySlug}
-          onDeleteGroup={onDeleteGroup}
+          hideMetrics={hideMetrics}
+          departedUnitSlugs={departedUnitSlugs}
+          onRequestRemoveGroup={onRequestRemoveGroup}
           onDeleteUnit={onDeleteUnit}
           onPatchUnit={onPatchUnit}
           onAddGroup={onAddGroup}
@@ -1034,18 +1308,22 @@ function GroupTreeItem({
 }
 
 function UnitTreeItem({
-  planSlug,
+  unitPath,
   unit,
+  hideMetrics,
   projection,
+  departed,
   onPatchUnit,
   patchUnitPending,
   onEditBind,
   onDelete,
   deleting,
 }: {
-  planSlug: string
+  unitPath: string
   unit: VcpPlanUnitResponse
+  hideMetrics: boolean
   projection: VcpPlanUnitProjection | null
+  departed?: boolean
   onPatchUnit: (unitSlug: string, body: PatchVcpPlanUnitRequest) => Promise<unknown>
   patchUnitPending: boolean
   onEditBind: () => void
@@ -1060,7 +1338,11 @@ function UnitTreeItem({
       label={
         <BreakoutNameLabel
           name={unit.label}
-          subtitle={unitScopeLabel(unit) ?? undefined}
+          subtitle={
+            departed
+              ? [unitScopeLabel(unit), 'Departed'].filter(Boolean).join(' · ')
+              : (unitScopeLabel(unit) ?? undefined)
+          }
           afterName={
             <UnitScenarioSelect
               unit={unit}
@@ -1078,30 +1360,34 @@ function UnitTreeItem({
         />
       }
       cells={
-        <BreakoutMetricsCells
-          showDeltaColumns
-          emphasize
-          metrics={
-            projection != null
-              ? (() => {
-                  const rates = unitDriverInputs(unit.model)
-                  return {
-                    cumRev: projection.sim.cumRev,
-                    finalAnnual: projection.sim.finalAnnual,
-                    baselineFinalAnnual: projection.baselineSim.finalAnnual,
-                    revPerHourFinal: opsFromSim(projection.sim).revPerHourFinal,
-                    baselineRevPerHourFinal: finalRevPerHourFromSim(projection.baselineSim),
-                    utilFinal: projection.sim.finalUtil,
-                    dbNow: dbNowFromSim(projection.sim),
-                    finalDB: projection.sim.finalDB,
-                    wasteNow: projection.sim.wastedNow,
-                    closeRate: rates.closeRate,
-                    declineRate: rates.declineRate,
-                  }
-                })()
-              : null
-          }
-        />
+        hideMetrics ? (
+          <BlankBreakoutCells showDeltaColumns />
+        ) : (
+          <BreakoutMetricsCells
+            showDeltaColumns
+            emphasize
+            metrics={
+              projection != null
+                ? (() => {
+                    const rates = unitDriverInputs(unit.model)
+                    return {
+                      cumRev: projection.sim.cumRev,
+                      finalAnnual: projection.sim.finalAnnual,
+                      baselineFinalAnnual: projection.baselineSim.finalAnnual,
+                      revPerHourFinal: opsFromSim(projection.sim).revPerHourFinal,
+                      baselineRevPerHourFinal: finalRevPerHourFromSim(projection.baselineSim),
+                      utilFinal: projection.sim.finalUtil,
+                      dbNow: dbNowFromSim(projection.sim),
+                      finalDB: projection.sim.finalDB,
+                      wasteNow: projection.sim.wastedNow,
+                      closeRate: rates.closeRate,
+                      declineRate: rates.declineRate,
+                    }
+                  })()
+                : null
+            }
+          />
+        )
       }
     >
       <TreeItemActions>
@@ -1117,7 +1403,7 @@ function UnitTreeItem({
         </Button>
         <Button type="button" size="icon-sm" variant="ghost" asChild>
           <Link
-            to={`/vcp?planSlug=${encodeURIComponent(planSlug)}&unitSlug=${encodeURIComponent(unit.slug)}`}
+            to={unitPath}
             aria-label={`Edit ${unit.label} in Calculator`}
             title="Edit in Calculator"
           >

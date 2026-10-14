@@ -19,6 +19,7 @@ import {
   Landmark,
   Layers,
   LayoutDashboard,
+  ListChecks,
   MapPin,
   Settings,
   Settings2,
@@ -99,6 +100,13 @@ export const PRACTICE_PROFILE_NAV_LINK: NavLinkDefinition = {
   title: 'Practice profile',
   url: '/org-profile',
   icon: <Landmark className="size-4" />,
+}
+
+/** Financial-dashboard-gated PHI lists; last item in the primary Operational group. */
+export const TRIAGE_WORKLISTS_NAV_LINK: NavLinkDefinition = {
+  title: 'Triage worklists',
+  url: '/operational/triage-worklists',
+  icon: <ListChecks className="size-4" />,
 }
 
 /** @deprecated Replaced by Practices list for regular portfolio networks. */
@@ -187,6 +195,12 @@ export const SUNO_INBOUND_NAV_LINK: NavLinkDefinition = {
   icon: <Inbox className="size-4" />,
 }
 
+export const BACKGROUND_WORK_NAV_LINK: NavLinkDefinition = {
+  title: 'Background work',
+  url: '/admin/background-work',
+  icon: <ListChecks className="size-4" />,
+}
+
 export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
   'org-admin.users.manage': {
     title: 'Users',
@@ -249,6 +263,11 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Guest workflows',
     url: '/workflows',
     icon: <ClipboardList className="size-4" />,
+  },
+  'marketing.support_lists': {
+    title: 'Support lists',
+    url: '/marketing/lists',
+    icon: <ListChecks className="size-4" />,
   },
 }
 

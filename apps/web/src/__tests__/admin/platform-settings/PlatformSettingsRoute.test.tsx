@@ -1,7 +1,7 @@
 import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
 import { renderWithProviders, testApiBase } from '@/__tests__/test-utils'
 import type { PlatformSettingsMetaPayload } from '@quiver/types'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 const defaultMeta: PlatformSettingsMetaPayload = {
   suno: {
     apiBaseUrl: 'https://prod.suno.tech',
+    appBaseUrl: 'https://app.suno.tech',
     pageDelayMs: 1000,
     maxRetries: 5,
     rateLimitMaxRetries: 12,
@@ -18,8 +19,21 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
   },
+  workQueue: { maxConcurrentHeavy: 1 },
+  noahEs: {
+    maxConcurrentEventDrains: 2,
+    eventCatchUpOrgBatch: 8,
+    maxConcurrentCollapses: 1,
+    eventBurstCollapseThreshold: 200,
+    eventDrainClaimBatch: 25,
+    webhookMaxPerConnectionHour: 300,
+    eventBacklogAlarmSeconds: 3600,
+    subscriptionCheckIntervalMinutes: 360,
+  },
+  bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
   sources: {
     'suno.apiBaseUrl': 'default',
+    'suno.appBaseUrl': 'default',
     'suno.pageDelayMs': 'default',
     'suno.maxRetries': 'default',
     'suno.rateLimitMaxRetries': 'default',
@@ -27,7 +41,18 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'suno.scheduledHarvestMaxConcurrent': 'default',
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
     'suno.fileFeedMissingTypeGraceHours': 'default',
+    'workQueue.maxConcurrentHeavy': 'default',
+    'noahEs.maxConcurrentEventDrains': 'default',
+    'noahEs.eventCatchUpOrgBatch': 'default',
+    'noahEs.maxConcurrentCollapses': 'default',
+    'noahEs.eventBurstCollapseThreshold': 'default',
+    'noahEs.eventDrainClaimBatch': 'default',
+    'noahEs.webhookMaxPerConnectionHour': 'default',
+    'noahEs.eventBacklogAlarmSeconds': 'default',
+    'noahEs.subscriptionCheckIntervalMinutes': 'default',
+    'bullseye.defaultChart': 'default',
   },
+  rejectedSources: {},
 }
 
 let putBody: unknown = null
@@ -42,6 +67,7 @@ const server = setupServer(
       ...body,
       sources: {
         'suno.apiBaseUrl': 'database',
+        'suno.appBaseUrl': 'database',
         'suno.pageDelayMs': 'database',
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'database',
@@ -49,7 +75,18 @@ const server = setupServer(
         'suno.scheduledHarvestMaxConcurrent': 'database',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'database',
         'suno.fileFeedMissingTypeGraceHours': 'database',
+        'workQueue.maxConcurrentHeavy': 'database',
+        'noahEs.maxConcurrentEventDrains': 'database',
+        'noahEs.eventCatchUpOrgBatch': 'database',
+        'noahEs.maxConcurrentCollapses': 'database',
+        'noahEs.eventBurstCollapseThreshold': 'database',
+        'noahEs.eventDrainClaimBatch': 'database',
+        'noahEs.webhookMaxPerConnectionHour': 'database',
+        'noahEs.eventBacklogAlarmSeconds': 'database',
+        'noahEs.subscriptionCheckIntervalMinutes': 'database',
+        'bullseye.defaultChart': 'database',
       },
+      rejectedSources: {},
     }
     return new HttpResponse(null, { status: 204 })
   }),
@@ -99,8 +136,80 @@ describe('AdminPlatformSettingsRoute', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
+    expect(putBody).toMatchObject({
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+    })
+  })
+
+  it('shows a rejected-row badge and pads the last gap to 24', async () => {
+    currentMeta = {
+      ...defaultMeta,
+      bullseye: { defaultChart: { rings: 4, breakpoints: [3, 6, 10, 17] } },
+      sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'default' },
+      rejectedSources: { 'bullseye.defaultChart': ['database'] },
+    }
+    renderPage()
+    expect(
+      await screen.findByText('Stored value invalid. Using default/environment'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Saving this form replaces the stored value.')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Rings' }), { target: { value: '5' } })
+    expect(screen.getByRole('spinbutton', { name: 'Breakpoint 5' })).toHaveValue(24)
+  })
+
+  it('blocks save for a non-increasing breakpoint and a value above 200', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('spinbutton', { name: 'Rings' })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Breakpoint 2' }), {
+      target: { value: '5' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Breakpoints must be strictly increasing')
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Breakpoint 2' }), {
+      target: { value: '201' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('breakpoint out of range')
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(putBody).toBeNull()
+  })
+
+  it('shows an inline error when adding a ring at the cap repeats 200', async () => {
+    currentMeta = {
+      ...defaultMeta,
+      bullseye: { defaultChart: { rings: 2, breakpoints: [190, 199] } },
+    }
+    renderPage()
+    await screen.findByRole('spinbutton', { name: 'Rings' })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Rings' }), { target: { value: '4' } })
+    expect(screen.getByRole('spinbutton', { name: 'Breakpoint 3' })).toHaveValue(200)
+    expect(screen.getByRole('spinbutton', { name: 'Breakpoint 4' })).toHaveValue(200)
+    expect(screen.getByRole('alert')).toHaveTextContent('Breakpoints must be strictly increasing')
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+  })
+
+  it('keeps the environment badge when the chart is overridden', async () => {
+    currentMeta = {
+      ...defaultMeta,
+      sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'env' },
+    }
+    renderPage()
+    expect(await screen.findByText('Overridden by environment')).toBeInTheDocument()
   })
 
   it('shows an error when GET fails', async () => {
@@ -126,9 +235,7 @@ describe('AdminPlatformSettingsRoute', () => {
       sources: { ...defaultMeta.sources, 'suno.pageDelayMs': 'env' },
     }
     renderPage()
-    await waitFor(() =>
-      expect(screen.getByText('Overridden by environment')).toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.getByText('Overridden by environment')).toBeInTheDocument())
     expect(screen.getByRole('spinbutton', { name: 'Page delay (ms)' })).toHaveValue(2000)
   })
 })

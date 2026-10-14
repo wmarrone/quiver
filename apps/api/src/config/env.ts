@@ -1,7 +1,11 @@
 import {
   AUTO_SYNC_INTERVAL_MAX_MINUTES,
   AUTO_SYNC_INTERVAL_MIN_MINUTES,
+  bullseyeDefaultChartSchema,
+  type BullseyeDefaultChart,
 } from '@quiver/types'
+import type { ZodType } from 'zod'
+import { resolveNoahEsTarget, type NoahEsTargetBundle } from '../services/noahEs/noahEsTargets'
 
 /**
  * Injected at container startup (ECS + Secrets Manager) — never hardcode in image.
@@ -152,6 +156,26 @@ export function readSunoApiBaseUrlOverride(): string | undefined {
   return u.replace(/\/$/, '')
 }
 
+/** Suno web-app origin (no trailing slash). Used to build patient and appointment deep links. */
+export function getSunoAppBaseUrl(): string {
+  const u = process.env.SUNO_APP_BASE_URL
+  if (u == null || u.length === 0) {
+    return 'https://app.suno.tech'
+  }
+  return u.replace(/\/$/, '')
+}
+
+/**
+ * Explicit env override for `SUNO_APP_BASE_URL`, or `undefined` when unset/empty.
+ */
+export function readSunoAppBaseUrlOverride(): string | undefined {
+  const u = process.env.SUNO_APP_BASE_URL
+  if (u == null || u.length === 0) {
+    return undefined
+  }
+  return u.replace(/\/$/, '')
+}
+
 /** Pause between successful Suno list pages during harvest (ms). */
 export function getSunoApiPageDelayMs(): number {
   const n = parseInt(process.env.SUNO_API_PAGE_DELAY_MS ?? '1000', 10)
@@ -239,6 +263,15 @@ export function readSunoScheduledHarvestMaxConcurrentOverride(): number | undefi
  */
 export function readSunoScheduledHarvestMaxConcurrentHeavyOverride(): number | undefined {
   const raw = process.env.SUNO_SCHEDULED_HARVEST_MAX_CONCURRENT_HEAVY
+  if (raw == null || raw.length === 0) {
+    return undefined
+  }
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= 1 && n <= 16 ? n : undefined
+}
+
+export function readWorkQueueMaxConcurrentHeavyOverride(): number | undefined {
+  const raw = process.env.WORK_QUEUE_MAX_CONCURRENT_HEAVY
   if (raw == null || raw.length === 0) {
     return undefined
   }
@@ -495,4 +528,61 @@ export function isVcpPlannerLazyMaterialize(): boolean {
 export function getVcpPlannerPrecomputeTrailingMonths(): number {
   const n = parseInt(process.env.VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS ?? '13', 10)
   return Number.isFinite(n) && n > 0 ? n : 13
+}
+
+/**
+ * `qa` or `us`. Empty and unknown names fail closed. Hosts live in noahEsTargets.
+ * Client id and secret are not config.
+ */
+export function getNoahEsHimsaTarget(): NoahEsTargetBundle {
+  return resolveNoahEsTarget(process.env.HIMSA_NOAH_ES_TARGET ?? '')
+}
+
+/** Reject JSON env overrides longer than this before `JSON.parse`. */
+export const JSON_ENV_OVERRIDE_MAX_LENGTH = 1024
+
+export type JsonEnvOverride<T> =
+  | { kind: 'unset' }
+  | { kind: 'ok'; value: T }
+  | { kind: 'rejected'; reason: 'too_long' | 'parse' | 'schema' }
+
+const jsonEnvCache = new Map<string, { raw: string; result: JsonEnvOverride<unknown> }>()
+
+/**
+ * Read one JSON environment override. Unset and empty are `unset` (no warning).
+ * The parse is memoized on the raw string. Callers warn from a `rejected` result.
+ */
+export function readJsonEnvOverride<T>(envVar: string, schema: ZodType<T>): JsonEnvOverride<T> {
+  const raw = process.env[envVar]
+  if (raw == null || raw.length === 0) return { kind: 'unset' }
+  const cached = jsonEnvCache.get(envVar)
+  if (cached != null && cached.raw === raw) return cached.result as JsonEnvOverride<T>
+
+  let result: JsonEnvOverride<T>
+  if (raw.length > JSON_ENV_OVERRIDE_MAX_LENGTH) {
+    result = { kind: 'rejected', reason: 'too_long' }
+  } else {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      result = { kind: 'rejected', reason: 'parse' }
+      jsonEnvCache.set(envVar, { raw, result })
+      return result
+    }
+    const checked = schema.safeParse(parsed)
+    result = checked.success
+      ? { kind: 'ok', value: checked.data }
+      : { kind: 'rejected', reason: 'schema' }
+  }
+  jsonEnvCache.set(envVar, { raw, result })
+  return result
+}
+
+export function resetJsonEnvOverrideForTests(): void {
+  jsonEnvCache.clear()
+}
+
+export function readBullseyeDefaultChartOverride(): JsonEnvOverride<BullseyeDefaultChart> {
+  return readJsonEnvOverride('BULLSEYE_DEFAULT_CHART', bullseyeDefaultChartSchema)
 }

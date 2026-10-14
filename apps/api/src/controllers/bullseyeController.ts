@@ -1,7 +1,13 @@
 import { z } from 'zod'
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
-import type { BullseyeComputeResponse } from '@quiver/types'
+import {
+  BULLSEYE_BREAKPOINT_MAX,
+  BULLSEYE_RING_MAX,
+  BULLSEYE_RING_MIN,
+  type BullseyeComputeResponse,
+  type BullseyeDefaultChart,
+} from '@quiver/types'
 import { CdrPatient } from '../entities/CdrPatient'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
@@ -15,11 +21,18 @@ export const AUDIT_ACTION_FITTING_DATA_VIEW = 'FITTING_DATA_VIEWED'
 
 const configSchema = z
   .object({
-    rings: z.number().int().min(1).max(10).optional(),
-    breakpoints: z.array(z.number()).optional(),
+    rings: z.number().int().min(BULLSEYE_RING_MIN).max(BULLSEYE_RING_MAX).optional(),
+    breakpoints: z
+      .array(z.number().min(-BULLSEYE_BREAKPOINT_MAX).max(BULLSEYE_BREAKPOINT_MAX))
+      .max(BULLSEYE_RING_MAX)
+      .optional(),
     weights: z.record(z.string(), z.number()).optional(),
   })
   .optional()
+
+export type BullseyeDefaultsPort = {
+  getBullseyeDefaultChart(): Promise<BullseyeDefaultChart>
+}
 
 const earFreqMapSchema = z.object({
   left: z.record(z.string(), z.number().nullable()),
@@ -61,12 +74,22 @@ function hasSimulatableRemData(maps: {
   return false
 }
 
-export function createBullseyeController(dataSource: DataSource): {
+export function createBullseyeController(
+  dataSource: DataSource,
+  defaults: BullseyeDefaultsPort,
+): {
   compute: RequestHandler
   preview: RequestHandler
   simulate: RequestHandler
+  defaults: RequestHandler
 } {
   return {
+    defaults: async (_req: Request, res: Response) => {
+      const chart = await defaults.getBullseyeDefaultChart()
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.json({ chart })
+    },
+
     simulate: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
@@ -90,9 +113,11 @@ export function createBullseyeController(dataSource: DataSource): {
         return
       }
 
+      const baseChart = await defaults.getBullseyeDefaultChart()
       const payload: BullseyeComputeResponse = computeBullseye({
         measurements: earFreqMapsToMeasurements(measurements),
         configOverrides: config,
+        baseChart,
       })
       res.json(payload)
     },
@@ -153,7 +178,8 @@ export function createBullseyeController(dataSource: DataSource): {
         )
       }
 
-      res.json(loaded.preview)
+      const chart = await defaults.getBullseyeDefaultChart()
+      res.json({ ...loaded.preview, chart })
     },
 
     compute: async (req: Request, res: Response) => {
@@ -234,9 +260,11 @@ export function createBullseyeController(dataSource: DataSource): {
         return
       }
 
+      const baseChart = await defaults.getBullseyeDefaultChart()
       const payload: BullseyeComputeResponse = computeBullseye({
         measurements,
         configOverrides: config,
+        baseChart,
       })
       res.json(payload)
     },

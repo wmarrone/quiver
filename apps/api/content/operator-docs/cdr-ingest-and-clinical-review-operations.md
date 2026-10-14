@@ -153,6 +153,8 @@ Use **Sync appointments from date** when you need to pull visit history for a sp
 
 The API splits the range from your date through today into **180-day-or-less windows** and processes them sequentially. Window rows appear in **Recent sync runs** with phase `range`. This path updates `harvest_state.appointments` backfill cursors only — it does **not** replace incremental visit watermarks used by **Refresh API data**.
 
+After visits are in, open **Provider hours → Suggest from appointments** to confirm who is a provider (Suno does not send that flag), seed location office hours / opened-on / full-time vs part-time, guess appointment-type maps, and create starting provider × location weekly hours. Nightly `appointment.csv` alone is not enough for provider identity — that field is API-owned. Apply writes only what you confirm; it does not overwrite existing hours or maps unless you choose Replace.
+
 ### Sync all clinical measures
 
 Use **Sync all clinical measures** when onboarding a new clinic and you need every patient's NOAH history in one job. This runs **clinical measures + NOAH device enrichment only** — it does not re-harvest clinics, staff, patients, visits, or the practice-wide device inventory.
@@ -195,6 +197,7 @@ Harvested **clinics** emit identity-side audit events (`LOCATION_CREATED` / `LOC
 Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can open **Clinical Data Review** in the practice shell:
 
 - **Patients** — `/clinical-review` — search (2+ characters), index-backed sort, and a real page-of-N pager; patient detail with demographics, policies, paged visits/invoices/payments/devices, and measures (first 500)
+- **Noah** — `/clinical-review/noah` — patients Quiver has stored from a NOAH ES harvest or a delivered change. Refresh grant does not add a patient. Patient detail shows the demographic columns already on the patient, then each stored action as a label, a date, and either a readable public document or a note that the action is private or not displayed. The chart capture itself is not shown. **Open clinical chart** returns to the existing patient page.
 - **Appointments** — `/clinical-review/appointments` — org-wide visit browse (`GET /api/cdr/visits`). First paint is **upcoming** (from local start of today, `scheduledAt ASC`). **Past** shows history through now (`scheduledAt DESC`). Filter by patient, location, staff, or status (`?patient=`, `?location=`, `?staff=`, `?status=`). Patient-detail **View all appointments** opens this table for that patient with no date bound. There is no appointment detail page — the patient name opens patient detail.
 - **Invoices** — `/clinical-review/invoices` — org-wide invoice browse with the same pager; filter by patient, location, or staff (`?patient=`, `?location=`, `?staff=`); page/sort live in the URL; invoice detail at `/clinical-review/invoices/{slug}`
 - **Line items** — `/clinical-review/line-items` — paged line-item browse with CPT, serial, delivery/return/exchange dates, tier/referral under description, tax, cost, and paid amounts
@@ -344,7 +347,9 @@ pnpm --filter @quiver/api precompute:run -- --org <slug|id> --trailing-months 13
 
 ## Pre-launch billing reprocess (operators)
 
-Use this only before anyone depends on invoiced / delivered / collected dollars. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
+This job has been run. The two practices that had billing content were purged and their inbound files were re-driven. Invoiced, delivered, and collected dollars now have consumers, so do not run `cdr-billing-reprocess` in production again (ADR-0009). A later feed defect that needs replay is the `applyCsvOnlyFeedRow` stamp guard, not another purge.
+
+The rest of this section is the record of that one-time job. It hard-deletes billing facts for **one org** and re-queues that practice’s inbound files. Patients, visits, devices, measures, IWMS, and `location_ehr_link` are untouched. Named exception: ADR-0009 (pre-launch, one org, billing facts and billing captures only).
 
 **Dry-run first** (prints per-table counts, writes nothing):
 

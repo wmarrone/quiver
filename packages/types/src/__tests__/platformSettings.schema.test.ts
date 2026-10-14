@@ -15,6 +15,9 @@ describe('platformSettingsCatalog defaults', () => {
     expect(PLATFORM_SETTING_BY_KEY.get('suno.apiBaseUrl')?.defaultValue).toBe(
       'https://prod.suno.tech',
     )
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.appBaseUrl')?.defaultValue).toBe(
+      'https://app.suno.tech',
+    )
     expect(PLATFORM_SETTING_BY_KEY.get('suno.pageDelayMs')?.defaultValue).toBe(1000)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.maxRetries')?.defaultValue).toBe(5)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.rateLimitMaxRetries')?.defaultValue).toBe(12)
@@ -24,6 +27,7 @@ describe('platformSettingsCatalog defaults', () => {
       PLATFORM_SETTING_BY_KEY.get('suno.scheduledHarvestMaxConcurrentHeavy')?.defaultValue,
     ).toBe(1)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.fileFeedMissingTypeGraceHours')?.defaultValue).toBe(6)
+    expect(PLATFORM_SETTING_BY_KEY.get('workQueue.maxConcurrentHeavy')?.defaultValue).toBe(1)
   })
 
   it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
@@ -40,6 +44,7 @@ describe('putPlatformSettingsRequestSchema', () => {
   const valid = {
     suno: {
       apiBaseUrl: 'https://prod.suno.tech',
+      appBaseUrl: 'https://app.suno.tech',
       pageDelayMs: 1000,
       maxRetries: 5,
       rateLimitMaxRetries: 12,
@@ -48,6 +53,18 @@ describe('putPlatformSettingsRequestSchema', () => {
       scheduledHarvestMaxConcurrentHeavy: 1,
       fileFeedMissingTypeGraceHours: 6,
     },
+    workQueue: { maxConcurrentHeavy: 1 },
+    noahEs: {
+      maxConcurrentEventDrains: 2,
+      eventCatchUpOrgBatch: 8,
+      maxConcurrentCollapses: 1,
+      eventBurstCollapseThreshold: 200,
+      eventDrainClaimBatch: 25,
+      webhookMaxPerConnectionHour: 300,
+      eventBacklogAlarmSeconds: 3600,
+      subscriptionCheckIntervalMinutes: 360,
+    },
+    bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
   }
 
   it('accepts a valid full payload', () => {
@@ -57,6 +74,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('strips trailing slash from apiBaseUrl', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, apiBaseUrl: 'https://prod.suno.tech/' },
     })
     expect(r.success).toBe(true)
@@ -67,6 +85,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects http (non-HTTPS) URLs', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, apiBaseUrl: 'http://prod.suno.tech' },
     })
     expect(r.success).toBe(false)
@@ -74,6 +93,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects pageDelayMs < 0', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, pageDelayMs: -1 },
     })
     expect(r.success).toBe(false)
@@ -81,6 +101,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects maxRetries <= 0', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, maxRetries: 0 },
     })
     expect(r.success).toBe(false)
@@ -96,6 +117,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects unknown suno fields (.strict)', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, extra: 1 },
     })
     expect(r.success).toBe(false)
@@ -103,10 +125,12 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects autoSyncIntervalMinutes below the 30-minute Scheduler tick floor', () => {
     const tooFast = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, autoSyncIntervalMinutes: 15 },
     })
     expect(tooFast.success).toBe(false)
     const atFloor = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: { ...valid.suno, autoSyncIntervalMinutes: 30 },
     })
     expect(atFloor.success).toBe(true)
@@ -114,6 +138,7 @@ describe('putPlatformSettingsRequestSchema', () => {
 
   it('rejects heavy concurrency above the steady-state cap', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
       suno: {
         ...valid.suno,
         scheduledHarvestMaxConcurrent: 2,
@@ -129,6 +154,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
     const r = platformSettingsMetaPayloadSchema.safeParse({
       suno: {
         apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
@@ -137,8 +163,21 @@ describe('platformSettingsMetaPayloadSchema', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'default',
+        'suno.appBaseUrl': 'default',
         'suno.pageDelayMs': 'env',
         'suno.maxRetries': 'database',
         'suno.rateLimitMaxRetries': 'default',
@@ -146,7 +185,18 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.scheduledHarvestMaxConcurrent': 'default',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
         'suno.fileFeedMissingTypeGraceHours': 'default',
+        'workQueue.maxConcurrentHeavy': 'default',
+        'noahEs.maxConcurrentEventDrains': 'default',
+        'noahEs.eventCatchUpOrgBatch': 'default',
+        'noahEs.maxConcurrentCollapses': 'default',
+        'noahEs.eventBurstCollapseThreshold': 'default',
+        'noahEs.eventDrainClaimBatch': 'default',
+        'noahEs.webhookMaxPerConnectionHour': 'default',
+        'noahEs.eventBacklogAlarmSeconds': 'default',
+        'noahEs.subscriptionCheckIntervalMinutes': 'default',
+        'bullseye.defaultChart': 'default',
       },
+      rejectedSources: {},
     })
     expect(r.success).toBe(true)
   })
@@ -155,6 +205,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
     const r = platformSettingsMetaPayloadSchema.safeParse({
       suno: {
         apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
@@ -163,8 +214,21 @@ describe('platformSettingsMetaPayloadSchema', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'default',
+        'suno.appBaseUrl': 'default',
         'suno.pageDelayMs': 'default',
         'suno.maxRetries': 'default',
         'suno.rateLimitMaxRetries': 'default',
@@ -172,7 +236,18 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'suno.scheduledHarvestMaxConcurrent': 'default',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
         'suno.fileFeedMissingTypeGraceHours': 'default',
+        'workQueue.maxConcurrentHeavy': 'default',
+        'noahEs.maxConcurrentEventDrains': 'default',
+        'noahEs.eventCatchUpOrgBatch': 'default',
+        'noahEs.maxConcurrentCollapses': 'default',
+        'noahEs.eventBurstCollapseThreshold': 'default',
+        'noahEs.eventDrainClaimBatch': 'default',
+        'noahEs.webhookMaxPerConnectionHour': 'default',
+        'noahEs.eventBacklogAlarmSeconds': 'default',
+        'noahEs.subscriptionCheckIntervalMinutes': 'default',
+        'bullseye.defaultChart': 'default',
       },
+      rejectedSources: {},
     })
     expect(r.success).toBe(true)
   })
@@ -181,6 +256,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
     const r = platformSettingsMetaPayloadSchema.safeParse({
       suno: {
         apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
         pageDelayMs: 1000,
         maxRetries: 5,
         rateLimitMaxRetries: 12,
@@ -189,6 +265,18 @@ describe('platformSettingsMetaPayloadSchema', () => {
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
       },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       sources: {
         'suno.apiBaseUrl': 'terraform',
         'suno.pageDelayMs': 'default',

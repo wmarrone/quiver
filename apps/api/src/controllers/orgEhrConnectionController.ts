@@ -28,12 +28,12 @@ import { getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { Org } from '../entities/Org'
 import { OrgEhrConnection } from '../entities/OrgEhrConnection'
+import { sendIngestLaunchProblem } from './ingestLaunchProblem'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
 import { previewBearerToken } from '../services/crypto/bearerTokenPreview'
 import { CdrHarvestService } from '../services/cdr/CdrHarvestService'
-import { IngestAcceptingClosedError, OrgIngestBusyError } from '../services/cdr/ingestRunRegistry'
 import {
   extractAppointmentWindows,
   extractKindErrors,
@@ -108,32 +108,6 @@ function emptyCountsByKind() {
     line_item: 0,
     payment: 0,
   }
-}
-
-/** Returns true when the response was already sent for an ingest-launch gate error. */
-function sendIngestLaunchProblem(res: Response, e: unknown, fallbackTitle: string): boolean {
-  if (e instanceof OrgIngestBusyError) {
-    sendProblem(
-      res,
-      409,
-      PROBLEM_TYPES.conflict,
-      'Ingest already running',
-      'This organization already has an ingest run in progress',
-    )
-    return true
-  }
-  if (e instanceof IngestAcceptingClosedError) {
-    sendProblem(res, 503, PROBLEM_TYPES.internalError, 'Service shutting down', e.message)
-    return true
-  }
-  sendProblem(
-    res,
-    409,
-    PROBLEM_TYPES.conflict,
-    fallbackTitle,
-    e instanceof Error ? e.message : String(e),
-  )
-  return true
 }
 
 function extractCountsSeenByKind(errorsSummary: Record<string, unknown> | null): {
@@ -880,15 +854,12 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
 
         const binding = classifyPracticeBinding(result.practice.id, org.ehrPracticeId)
         if (binding === 'mismatch') {
-          await failTest(
-            formatMismatchError(result.practice, org.ehrPracticeId!, result.probes),
-            {
-              probes: result.probes,
-              practiceMismatch: true,
-              practiceId: result.practice.id,
-              expectedPracticeId: org.ehrPracticeId!.trim(),
-            },
-          )
+          await failTest(formatMismatchError(result.practice, org.ehrPracticeId!, result.probes), {
+            probes: result.probes,
+            practiceMismatch: true,
+            practiceId: result.practice.id,
+            expectedPracticeId: org.ehrPracticeId!.trim(),
+          })
           return
         }
 
@@ -1090,12 +1061,7 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
       if (!isPatientCsvGateOpen(connection.patientCsvImportedAt)) {
-        sendProblem(
-          res,
-          422,
-          PROBLEM_TYPES.validationFailed,
-          'Patient CSV has not been imported',
-        )
+        sendProblem(res, 422, PROBLEM_TYPES.validationFailed, 'Patient CSV has not been imported')
         return
       }
 

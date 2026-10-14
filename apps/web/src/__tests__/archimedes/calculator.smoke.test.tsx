@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
   availNew: 25,
@@ -201,6 +201,9 @@ const accessMocks = vi.hoisted(() => ({
 const archimedesMocks = vi.hoisted(() => ({
   getMeta: vi.fn(),
   simulate: vi.fn(),
+  getPlan: vi.fn(),
+  getPlannerActuals: vi.fn(),
+  listPractices: vi.fn(),
 }))
 
 vi.mock('@/hooks/useFeatureAccess', () => ({
@@ -231,11 +234,121 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
         getMeta: archimedesMocks.getMeta,
         simulate: archimedesMocks.simulate,
       },
+      vcp: {
+        getPlan: archimedesMocks.getPlan,
+        getPlannerActuals: archimedesMocks.getPlannerActuals,
+      },
+      opsScope: {
+        listPractices: archimedesMocks.listPractices,
+      },
     }),
   }
 })
 
-function renderCalculator() {
+function fromActualsUnit(
+  bind:
+    | { kind: 'location'; locationId: number; locationName: string }
+    | { kind: 'operating_unit'; operatingUnitSlug: string; operatingUnitName: string }
+    | { kind: 'unattributed' },
+) {
+  const location =
+    bind.kind === 'location'
+      ? {
+          locationId: bind.locationId,
+          locationSlug: 'main-clinic',
+          locationName: bind.locationName,
+          unattributed: false,
+          scopeKey: `loc:${bind.locationId}`,
+        }
+      : {
+          locationId: null,
+          locationSlug: null,
+          locationName: null,
+          unattributed: bind.kind === 'unattributed',
+          scopeKey: bind.kind === 'unattributed' ? 'unattributed' : null,
+        }
+  const operatingUnit =
+    bind.kind === 'operating_unit'
+      ? {
+          operatingUnitId: 7,
+          operatingUnitSlug: bind.operatingUnitSlug,
+          operatingUnitName: bind.operatingUnitName,
+        }
+      : {
+          operatingUnitId: null,
+          operatingUnitSlug: null,
+          operatingUnitName: null,
+        }
+  return {
+    slug: 'clinic',
+    label: bind.kind === 'location' ? bind.locationName : 'Site',
+    groupSlug: null,
+    targetOrgId: 1,
+    targetOrgSlug: 'practice-a',
+    targetOrgName: 'Practice A',
+    ...location,
+    ...operatingUnit,
+    model: { base: { ...DEFAULT_INPUTS } },
+    sortOrder: 0,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+function mockFromActualsPlan(
+  unit: ReturnType<typeof fromActualsUnit>,
+  scope: {
+    kind: 'location' | 'operating_unit'
+    locationId?: number
+    locationCount: number
+    excludesUnattributed: boolean
+  },
+) {
+  archimedesMocks.listPractices.mockResolvedValue({
+    practices: [],
+    operationalScopeOrgCount: 1,
+  })
+  archimedesMocks.getPlan.mockResolvedValue({
+    slug: 'plan_actuals',
+    name: 'From actuals',
+    status: 'draft',
+    kind: 'planner',
+    startDate: '2026-07-01',
+    endDate: null,
+    projectionMonths: 36,
+    publishedRevisionNumber: null,
+    draftRevisionNumber: null,
+    defaultModel: null,
+    notes: null,
+    groups: [],
+    units: [unit],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  })
+  archimedesMocks.getPlannerActuals.mockResolvedValue({
+    horizon: 'T12',
+    computedAt: '2026-07-01T00:00:00.000Z',
+    periodStart: '2025-07-01',
+    periodEnd: '2026-06-30',
+    practiceOrgCount: 1,
+    practiceOrgSlugs: ['practice-a'],
+    scope,
+    revenueMonthlySeries: [
+      {
+        periodStart: '2025-07-01',
+        periodEnd: '2025-07-31',
+        revenueCents: 10_000,
+        revenue: 100,
+      },
+    ],
+    facts: {
+      newPatientCohortMonthlySeries: null,
+      repurchaseCohortMonthlySeries: null,
+    },
+  })
+}
+
+function renderCalculator(initialEntry = '/vcp') {
   archimedesMocks.getMeta.mockResolvedValue(META)
   archimedesMocks.simulate.mockResolvedValue(SIM)
 
@@ -246,8 +359,86 @@ function renderCalculator() {
   return render(
     <ApiClientProvider baseUrl={testApiBase}>
       <QueryClientProvider client={qc}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <ArchimedesCalculatorView />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ApiClientProvider>,
+  )
+}
+
+function planWithUnit(opts: { slug: string; name: string; unitSlug: string; label: string }) {
+  return {
+    slug: opts.slug,
+    name: opts.name,
+    status: 'draft' as const,
+    kind: 'planner' as const,
+    startDate: '2026-07-01',
+    endDate: null,
+    projectionMonths: 36 as const,
+    publishedRevisionNumber: null,
+    draftRevisionNumber: null,
+    defaultModel: null,
+    notes: null,
+    groups: [],
+    units: [
+      {
+        slug: opts.unitSlug,
+        label: opts.label,
+        groupSlug: null,
+        targetOrgId: null,
+        targetOrgSlug: null,
+        targetOrgName: null,
+        locationId: null,
+        locationSlug: null,
+        locationName: null,
+        operatingUnitId: null,
+        operatingUnitSlug: null,
+        operatingUnitName: null,
+        unattributed: false,
+        scopeKey: null,
+        model: { base: { ...DEFAULT_INPUTS } },
+        sortOrder: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+function UnitRouteSwitch() {
+  const navigate = useNavigate()
+  return (
+    <>
+      <button type="button" onClick={() => navigate('/vcp/plans/plan_b/units/other')}>
+        Open other site
+      </button>
+      <Outlet />
+    </>
+  )
+}
+
+function renderUnitRoute(unitSlug: string) {
+  archimedesMocks.getMeta.mockResolvedValue(META)
+  archimedesMocks.simulate.mockResolvedValue(SIM)
+  archimedesMocks.listPractices.mockResolvedValue({
+    practices: [],
+    operationalScopeOrgCount: 0,
+  })
+
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+
+  return render(
+    <ApiClientProvider baseUrl={testApiBase}>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[`/vcp/plans/plan_actuals/units/${unitSlug}`]}>
+          <Routes>
+            <Route path="/vcp/plans/:slug/units/:unitSlug" element={<ArchimedesCalculatorView />} />
+          </Routes>
         </MemoryRouter>
       </QueryClientProvider>
     </ApiClientProvider>,
@@ -263,6 +454,9 @@ describe('Archimedes calculator smoke', () => {
     window.localStorage.removeItem('archimedes-scenario-dock-pinned')
     accessMocks.features = ['vcp.calculator']
     accessMocks.nonclinicalScopeKind = 'unrestricted'
+    archimedesMocks.getPlan.mockReset()
+    archimedesMocks.getPlannerActuals.mockReset()
+    archimedesMocks.listPractices.mockReset()
   })
 
   it('renders metric cards, lever matrix, compare table, and horizon header', async () => {
@@ -307,6 +501,233 @@ describe('Archimedes calculator smoke', () => {
     expect(screen.getByLabelText(/New private-pay opportunities for Baseline/i)).not.toBeDisabled()
     expect(screen.getByLabelText(/Provider hours used for Baseline/i)).not.toBeDisabled()
     expect(screen.getByLabelText(/Close rate for Baseline/i)).not.toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'View revenue trend' })).not.toBeInTheDocument()
+  })
+
+  it('loads location-scoped trailing actuals when editing a from-actuals site', async () => {
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    archimedesMocks.listPractices.mockResolvedValue({
+      practices: [],
+      operationalScopeOrgCount: 1,
+    })
+    archimedesMocks.getPlan.mockResolvedValue({
+      slug: 'plan_actuals',
+      name: 'From actuals',
+      status: 'draft',
+      kind: 'planner',
+      startDate: '2026-07-01',
+      endDate: null,
+      projectionMonths: 36,
+      publishedRevisionNumber: null,
+      draftRevisionNumber: null,
+      defaultModel: null,
+      notes: null,
+      groups: [],
+      units: [
+        {
+          slug: 'clinic',
+          label: 'Main Clinic',
+          groupSlug: null,
+          targetOrgId: 1,
+          targetOrgSlug: 'practice-a',
+          targetOrgName: 'Practice A',
+          locationId: 42,
+          locationSlug: 'main-clinic',
+          locationName: 'Main Clinic',
+          operatingUnitId: null,
+          operatingUnitSlug: null,
+          operatingUnitName: null,
+          unattributed: false,
+          scopeKey: 'loc:42',
+          model: { base: { ...DEFAULT_INPUTS } },
+          sortOrder: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+    archimedesMocks.getPlannerActuals.mockResolvedValue({
+      horizon: 'T12',
+      computedAt: '2026-07-01T00:00:00.000Z',
+      periodStart: '2025-07-01',
+      periodEnd: '2026-06-30',
+      practiceOrgCount: 1,
+      practiceOrgSlugs: ['practice-a'],
+      scope: { kind: 'location', locationId: 42, locationCount: 1, excludesUnattributed: true },
+      revenueMonthlySeries: [
+        {
+          periodStart: '2025-07-01',
+          periodEnd: '2025-07-31',
+          revenueCents: 10_000,
+          revenue: 100,
+        },
+      ],
+      facts: {
+        newPatientCohortMonthlySeries: null,
+        repurchaseCohortMonthlySeries: null,
+      },
+    })
+
+    renderCalculator('/vcp?planSlug=plan_actuals&unitSlug=clinic')
+
+    const user = userEvent.setup()
+    const trend = await screen.findByRole('button', { name: 'View revenue trend' })
+    expect(trend).toBeInTheDocument()
+    expect(archimedesMocks.getPlannerActuals).toHaveBeenCalledWith(
+      { horizon: 'T12', locationId: 42 },
+      undefined,
+    )
+    await user.click(trend)
+    expect(await screen.findByText(/scoped to Main Clinic/)).toBeInTheDocument()
+  })
+
+  it('does not request trailing actuals on a from-actuals site without vcp.planner', async () => {
+    accessMocks.features = ['vcp.calculator']
+    mockFromActualsPlan(
+      fromActualsUnit({ kind: 'location', locationId: 42, locationName: 'Main Clinic' }),
+      {
+        kind: 'location',
+        locationId: 42,
+        locationCount: 1,
+        excludesUnattributed: true,
+      },
+    )
+
+    renderCalculator('/vcp?planSlug=plan_actuals&unitSlug=clinic')
+
+    await waitFor(() => {
+      expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: 'View revenue trend' })).not.toBeInTheDocument()
+    expect(archimedesMocks.getPlannerActuals).not.toHaveBeenCalled()
+  })
+
+  it('does not request trailing actuals on a from-actuals site when the ops portfolio is empty', async () => {
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    mockFromActualsPlan(
+      fromActualsUnit({ kind: 'location', locationId: 42, locationName: 'Main Clinic' }),
+      {
+        kind: 'location',
+        locationId: 42,
+        locationCount: 1,
+        excludesUnattributed: true,
+      },
+    )
+    archimedesMocks.listPractices.mockResolvedValue({
+      practices: [],
+      operationalScopeOrgCount: 0,
+    })
+
+    renderCalculator('/vcp?planSlug=plan_actuals&unitSlug=clinic')
+
+    await waitFor(() => {
+      expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: 'View revenue trend' })).not.toBeInTheDocument()
+    expect(archimedesMocks.getPlannerActuals).not.toHaveBeenCalled()
+  })
+
+  it('requests operating-unit trailing actuals and names that unit', async () => {
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    mockFromActualsPlan(
+      fromActualsUnit({
+        kind: 'operating_unit',
+        operatingUnitSlug: 'west',
+        operatingUnitName: 'West Region',
+      }),
+      { kind: 'operating_unit', locationCount: 2, excludesUnattributed: false },
+    )
+
+    const user = userEvent.setup()
+    renderCalculator('/vcp?planSlug=plan_actuals&unitSlug=clinic')
+
+    const trend = await screen.findByRole('button', { name: 'View revenue trend' })
+    expect(archimedesMocks.getPlannerActuals).toHaveBeenCalledWith(
+      { horizon: 'T12', operatingUnitSlug: 'west' },
+      undefined,
+    )
+    await user.click(trend)
+    expect(await screen.findByText(/scoped to West Region/)).toBeInTheDocument()
+  })
+
+  it('requests Unattributed trailing actuals with locationId 0', async () => {
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    mockFromActualsPlan(fromActualsUnit({ kind: 'unattributed' }), {
+      kind: 'location',
+      locationId: 0,
+      locationCount: 1,
+      excludesUnattributed: false,
+    })
+
+    const user = userEvent.setup()
+    renderCalculator('/vcp?planSlug=plan_actuals&unitSlug=clinic')
+
+    const trend = await screen.findByRole('button', { name: 'View revenue trend' })
+    expect(archimedesMocks.getPlannerActuals).toHaveBeenCalledWith(
+      { horizon: 'T12', locationId: 0 },
+      undefined,
+    )
+    await user.click(trend)
+    expect(await screen.findByText(/scoped to the Unattributed bucket/)).toBeInTheDocument()
+  })
+
+  it('does not load trailing actuals for a virtual plan site', async () => {
+    accessMocks.features = ['vcp.calculator', 'vcp.planner']
+    archimedesMocks.listPractices.mockResolvedValue({
+      practices: [],
+      operationalScopeOrgCount: 1,
+    })
+    archimedesMocks.getPlan.mockResolvedValue({
+      slug: 'plan_virtual',
+      name: 'Virtual',
+      status: 'draft',
+      kind: 'calculator',
+      startDate: '2026-07-01',
+      endDate: null,
+      projectionMonths: 36,
+      publishedRevisionNumber: null,
+      draftRevisionNumber: null,
+      defaultModel: null,
+      notes: null,
+      groups: [],
+      units: [
+        {
+          slug: 'site',
+          label: 'Site',
+          groupSlug: null,
+          targetOrgId: null,
+          targetOrgSlug: null,
+          targetOrgName: null,
+          locationId: null,
+          locationSlug: null,
+          locationName: null,
+          operatingUnitId: null,
+          operatingUnitSlug: null,
+          operatingUnitName: null,
+          unattributed: false,
+          scopeKey: null,
+          model: { base: { ...DEFAULT_INPUTS } },
+          sortOrder: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+
+    renderCalculator('/vcp?planSlug=plan_virtual&unitSlug=site')
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(screen.getByText(/Cumulative revenue · 36 mo/i)).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: 'View revenue trend' })).not.toBeInTheDocument()
+    expect(archimedesMocks.getPlannerActuals).not.toHaveBeenCalled()
   })
 
   it('creates a scenario from a Baseline lever cell and re-simulates on horizon change', async () => {
@@ -664,5 +1085,157 @@ describe('Archimedes calculator smoke', () => {
     })
     expect(screen.queryByRole('button', { name: /Save as plan/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /Save as plan/i })).not.toBeInTheDocument()
+  })
+
+  it('hydrates a site from the plan unit route', async () => {
+    archimedesMocks.getPlan.mockResolvedValue({
+      slug: 'plan_actuals',
+      name: 'From actuals',
+      status: 'draft',
+      kind: 'planner',
+      startDate: '2026-07-01',
+      endDate: null,
+      projectionMonths: 36,
+      publishedRevisionNumber: null,
+      draftRevisionNumber: null,
+      defaultModel: null,
+      notes: null,
+      groups: [],
+      units: [
+        {
+          slug: 'clinic',
+          label: 'Main Clinic',
+          groupSlug: null,
+          targetOrgId: null,
+          targetOrgSlug: null,
+          targetOrgName: null,
+          locationId: null,
+          locationSlug: null,
+          locationName: null,
+          operatingUnitId: null,
+          operatingUnitSlug: null,
+          operatingUnitName: null,
+          unattributed: false,
+          scopeKey: null,
+          model: { base: { ...DEFAULT_INPUTS } },
+          sortOrder: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+
+    renderUnitRoute('clinic')
+
+    expect(await screen.findByRole('heading', { name: /VCP Calculator/i })).toBeInTheDocument()
+    const planLink = await screen.findByRole('link', { name: 'From actuals' })
+    expect(planLink).toHaveAttribute('href', '/vcp/plans/plan_actuals')
+  })
+
+  it('does not open the sandbox calculator when the plan unit is missing', async () => {
+    archimedesMocks.getPlan.mockResolvedValue({
+      slug: 'plan_actuals',
+      name: 'From actuals',
+      status: 'draft',
+      kind: 'planner',
+      startDate: '2026-07-01',
+      endDate: null,
+      projectionMonths: 36,
+      publishedRevisionNumber: null,
+      draftRevisionNumber: null,
+      defaultModel: null,
+      notes: null,
+      groups: [],
+      units: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+
+    renderUnitRoute('missing')
+
+    expect(await screen.findByText('Site not on this plan')).toBeInTheDocument()
+    expect(screen.getByText('This plan does not include that site.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to plan' })).toHaveAttribute(
+      'href',
+      '/vcp/plans/plan_actuals',
+    )
+    expect(screen.queryByRole('heading', { name: /VCP Calculator/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Close rate for Baseline/i)).not.toBeInTheDocument()
+  })
+
+  it('says the plan could not be opened when the plan request fails', async () => {
+    archimedesMocks.getPlan.mockRejectedValue(new Error('plan missing'))
+
+    renderUnitRoute('clinic')
+
+    expect(await screen.findByText('Could not open this plan')).toBeInTheDocument()
+    expect(screen.getByText('plan missing')).toBeInTheDocument()
+    expect(screen.queryByText('Site not on this plan')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to plan' })).toHaveAttribute(
+      'href',
+      '/vcp/plans/plan_actuals',
+    )
+    expect(screen.queryByRole('heading', { name: /VCP Calculator/i })).not.toBeInTheDocument()
+  })
+
+  it('hides the previous site while another plan unit is loading', async () => {
+    let releaseOther: ((plan: ReturnType<typeof planWithUnit>) => void) | undefined
+    archimedesMocks.getPlan.mockImplementation(async (slug: string) => {
+      if (slug === 'plan_b') {
+        return new Promise((resolve) => {
+          releaseOther = resolve
+        })
+      }
+      return planWithUnit({
+        slug: 'plan_actuals',
+        name: 'From actuals',
+        unitSlug: 'clinic',
+        label: 'Main Clinic',
+      })
+    })
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    archimedesMocks.getMeta.mockResolvedValue(META)
+    archimedesMocks.simulate.mockResolvedValue(SIM)
+    archimedesMocks.listPractices.mockResolvedValue({
+      practices: [],
+      operationalScopeOrgCount: 0,
+    })
+    const user = userEvent.setup()
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/vcp/plans/plan_actuals/units/clinic']}>
+            <Routes>
+              <Route element={<UnitRouteSwitch />}>
+                <Route
+                  path="/vcp/plans/:slug/units/:unitSlug"
+                  element={<ArchimedesCalculatorView />}
+                />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    expect(await screen.findByRole('link', { name: 'From actuals' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open other site' }))
+    expect(await screen.findByText('Loading calculator…')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'From actuals' })).not.toBeInTheDocument()
+
+    releaseOther?.(
+      planWithUnit({
+        slug: 'plan_b',
+        name: 'Other plan',
+        unitSlug: 'other',
+        label: 'Other Clinic',
+      }),
+    )
+    expect(await screen.findByRole('link', { name: 'Other plan' })).toBeInTheDocument()
   })
 })

@@ -1,17 +1,23 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { DataSource } from 'typeorm'
 import type {
+  BullseyeDefaultChart,
+  PlatformSettingInvalidMarker,
   PlatformSettingKey,
   PlatformSettingSource,
   PlatformSettingsMetaPayload,
   PlatformSettingsPayload,
 } from '@quiver/types'
 import {
+  PLATFORM_SETTING_BY_KEY,
   PLATFORM_SETTING_DEFINITIONS,
   PLATFORM_SETTING_KEYS,
   platformSettingCatalogDefault,
 } from '@quiver/types'
 import {
+  readBullseyeDefaultChartOverride,
   readSunoApiBaseUrlOverride,
+  readSunoAppBaseUrlOverride,
   readSunoApiMaxRetriesOverride,
   readSunoApiPageDelayMsOverride,
   readSunoApiRateLimitMaxRetriesOverride,
@@ -19,6 +25,7 @@ import {
   readSunoScheduledHarvestMaxConcurrentHeavyOverride,
   readSunoScheduledHarvestMaxConcurrentOverride,
   readSunoFileFeedMissingTypeGraceHoursOverride,
+  readWorkQueueMaxConcurrentHeavyOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -29,9 +36,17 @@ export type SunoClientOptionsFromSettings = {
   pageDelayMs: number
 }
 
+type ScalarValue = string | number | boolean
+
+/** Validated stored value, or the schema-failure marker. Never the raw driver cell. */
+export type PlatformSettingStoredValue =
+  | ScalarValue
+  | BullseyeDefaultChart
+  | PlatformSettingInvalidMarker
+
 export type PlatformSettingChange = {
-  before: string | number | boolean
-  after: string | number | boolean
+  before: PlatformSettingStoredValue
+  after: PlatformSettingStoredValue
 }
 
 export type PlatformSettingsMutationResult = {
@@ -42,16 +57,50 @@ export type PlatformSettingsMutationResult = {
 }
 
 type CacheEntry = {
-  rows: Map<PlatformSettingKey, string | number | boolean>
+  rows: Map<PlatformSettingKey, PlatformSettingStoredValue>
   deadline: number
 }
 
 const DEFAULT_TTL_MS = 60_000
+const INVALID_STORED: PlatformSettingInvalidMarker = { invalid: true, reason: 'schema' }
 
-function readEnvOverride(key: PlatformSettingKey): string | number | boolean | undefined {
+const readWarnings = new Set<string>()
+
+/** Test hook for the deduped invalid-value warnings (R10.7). */
+export function resetPlatformSettingReadWarningsForTests(): void {
+  readWarnings.clear()
+}
+
+function warnOnce(message: string): void {
+  if (readWarnings.has(message)) return
+  readWarnings.add(message)
+  console.warn(message)
+}
+
+function isInvalidMarker(value: PlatformSettingStoredValue): value is PlatformSettingInvalidMarker {
+  return typeof value === 'object' && value !== null && 'invalid' in value && value.invalid === true
+}
+
+function isJsonKey(key: PlatformSettingKey): boolean {
+  return PLATFORM_SETTING_BY_KEY.get(key)?.valueKind === 'json'
+}
+
+function copyChart(chart: BullseyeDefaultChart): BullseyeDefaultChart {
+  return { rings: chart.rings, breakpoints: [...chart.breakpoints] }
+}
+
+function catalogDefault(key: PlatformSettingKey): PlatformSettingStoredValue {
+  const value = platformSettingCatalogDefault(key)
+  if (isJsonKey(key)) return copyChart(value as BullseyeDefaultChart)
+  return value as ScalarValue
+}
+
+function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefaultChart | undefined {
   switch (key) {
     case 'suno.apiBaseUrl':
       return readSunoApiBaseUrlOverride()
+    case 'suno.appBaseUrl':
+      return readSunoAppBaseUrlOverride()
     case 'suno.pageDelayMs':
       return readSunoApiPageDelayMsOverride()
     case 'suno.maxRetries':
@@ -66,6 +115,28 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
       return readSunoScheduledHarvestMaxConcurrentHeavyOverride()
     case 'suno.fileFeedMissingTypeGraceHours':
       return readSunoFileFeedMissingTypeGraceHoursOverride()
+    case 'workQueue.maxConcurrentHeavy':
+      return readWorkQueueMaxConcurrentHeavyOverride()
+    case 'noahEs.maxConcurrentEventDrains':
+      return readBoundedIntEnv('NOAH_ES_MAX_CONCURRENT_EVENT_DRAINS', 1, 16)
+    case 'noahEs.eventCatchUpOrgBatch':
+      return readBoundedIntEnv('NOAH_ES_EVENT_CATCH_UP_ORG_BATCH', 1, 32)
+    case 'noahEs.maxConcurrentCollapses':
+      return readBoundedIntEnv('NOAH_ES_MAX_CONCURRENT_COLLAPSES', 1, 4)
+    case 'noahEs.eventBurstCollapseThreshold':
+      return readBoundedIntEnv('NOAH_ES_EVENT_BURST_COLLAPSE_THRESHOLD', 1, 10000)
+    case 'noahEs.eventDrainClaimBatch':
+      return readBoundedIntEnv('NOAH_ES_EVENT_DRAIN_CLAIM_BATCH', 1, 200)
+    case 'noahEs.webhookMaxPerConnectionHour':
+      return readBoundedIntEnv('NOAH_ES_WEBHOOK_MAX_PER_CONNECTION_HOUR', 1, 100000)
+    case 'noahEs.eventBacklogAlarmSeconds':
+      return readBoundedIntEnv('NOAH_ES_EVENT_BACKLOG_ALARM_SECONDS', 60, 86400)
+    case 'noahEs.subscriptionCheckIntervalMinutes':
+      return readBoundedIntEnv('NOAH_ES_SUBSCRIPTION_CHECK_INTERVAL_MINUTES', 15, 1440)
+    case 'bullseye.defaultChart': {
+      const result = readBullseyeDefaultChartOverride()
+      return result.kind === 'ok' ? copyChart(result.value) : undefined
+    }
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -73,11 +144,21 @@ function readEnvOverride(key: PlatformSettingKey): string | number | boolean | u
   }
 }
 
+/** `'env'` when a present env value failed its schema. Unset is not a rejection. */
+function readEnvRejection(key: PlatformSettingKey): 'env' | undefined {
+  if (key !== 'bullseye.defaultChart') return undefined
+  const result = readBullseyeDefaultChartOverride()
+  if (result.kind !== 'rejected') return undefined
+  warnOnce(`BULLSEYE_DEFAULT_CHART ignored: ${result.reason}`)
+  return 'env'
+}
+
 function payloadToFlat(
   payload: PlatformSettingsPayload,
-): Record<PlatformSettingKey, string | number | boolean> {
+): Record<PlatformSettingKey, ScalarValue | BullseyeDefaultChart> {
   return {
     'suno.apiBaseUrl': payload.suno.apiBaseUrl.replace(/\/$/, ''),
+    'suno.appBaseUrl': payload.suno.appBaseUrl.replace(/\/$/, ''),
     'suno.pageDelayMs': payload.suno.pageDelayMs,
     'suno.maxRetries': payload.suno.maxRetries,
     'suno.rateLimitMaxRetries': payload.suno.rateLimitMaxRetries,
@@ -85,15 +166,27 @@ function payloadToFlat(
     'suno.scheduledHarvestMaxConcurrent': payload.suno.scheduledHarvestMaxConcurrent,
     'suno.scheduledHarvestMaxConcurrentHeavy': payload.suno.scheduledHarvestMaxConcurrentHeavy,
     'suno.fileFeedMissingTypeGraceHours': payload.suno.fileFeedMissingTypeGraceHours,
+    'workQueue.maxConcurrentHeavy': payload.workQueue.maxConcurrentHeavy,
+    'noahEs.maxConcurrentEventDrains': payload.noahEs.maxConcurrentEventDrains,
+    'noahEs.eventCatchUpOrgBatch': payload.noahEs.eventCatchUpOrgBatch,
+    'noahEs.maxConcurrentCollapses': payload.noahEs.maxConcurrentCollapses,
+    'noahEs.eventBurstCollapseThreshold': payload.noahEs.eventBurstCollapseThreshold,
+    'noahEs.eventDrainClaimBatch': payload.noahEs.eventDrainClaimBatch,
+    'noahEs.webhookMaxPerConnectionHour': payload.noahEs.webhookMaxPerConnectionHour,
+    'noahEs.eventBacklogAlarmSeconds': payload.noahEs.eventBacklogAlarmSeconds,
+    'noahEs.subscriptionCheckIntervalMinutes': payload.noahEs.subscriptionCheckIntervalMinutes,
+    'bullseye.defaultChart': copyChart(payload.bullseye.defaultChart),
   }
 }
 
 function flatToPayload(
-  values: Record<PlatformSettingKey, string | number | boolean>,
+  values: Record<PlatformSettingKey, ScalarValue | BullseyeDefaultChart>,
 ): PlatformSettingsPayload {
+  const chart = values['bullseye.defaultChart'] as BullseyeDefaultChart
   return {
     suno: {
       apiBaseUrl: String(values['suno.apiBaseUrl']),
+      appBaseUrl: String(values['suno.appBaseUrl']),
       pageDelayMs: Number(values['suno.pageDelayMs']),
       maxRetries: Number(values['suno.maxRetries']),
       rateLimitMaxRetries: Number(values['suno.rateLimitMaxRetries']),
@@ -102,11 +195,28 @@ function flatToPayload(
       scheduledHarvestMaxConcurrentHeavy: Number(values['suno.scheduledHarvestMaxConcurrentHeavy']),
       fileFeedMissingTypeGraceHours: Number(values['suno.fileFeedMissingTypeGraceHours']),
     },
+    workQueue: {
+      maxConcurrentHeavy: Number(values['workQueue.maxConcurrentHeavy']),
+    },
+    noahEs: {
+      maxConcurrentEventDrains: Number(values['noahEs.maxConcurrentEventDrains']),
+      eventCatchUpOrgBatch: Number(values['noahEs.eventCatchUpOrgBatch']),
+      maxConcurrentCollapses: Number(values['noahEs.maxConcurrentCollapses']),
+      eventBurstCollapseThreshold: Number(values['noahEs.eventBurstCollapseThreshold']),
+      eventDrainClaimBatch: Number(values['noahEs.eventDrainClaimBatch']),
+      webhookMaxPerConnectionHour: Number(values['noahEs.webhookMaxPerConnectionHour']),
+      eventBacklogAlarmSeconds: Number(values['noahEs.eventBacklogAlarmSeconds']),
+      subscriptionCheckIntervalMinutes: Number(values['noahEs.subscriptionCheckIntervalMinutes']),
+    },
+    bullseye: {
+      defaultChart: copyChart(chart),
+    },
   }
 }
 
 /**
- * Resolves global operational tunables: env override > DB row > catalog default.
+ * Resolves global operational tunables: valid env override > valid DB row > catalog default.
+ * Invalid json content falls back. A thrown DB or connection error propagates.
  * In-process TTL cache (default 60s); busted on write and via `clearCache()`.
  */
 export class PlatformSettingsService {
@@ -126,26 +236,38 @@ export class PlatformSettingsService {
 
   async getEffective(): Promise<PlatformSettingsMetaPayload> {
     const dbRows = await this.loadDbRows()
-    const values = {} as Record<PlatformSettingKey, string | number | boolean>
+    const values = {} as Record<PlatformSettingKey, ScalarValue | BullseyeDefaultChart>
     const sources = {} as Record<PlatformSettingKey, PlatformSettingSource>
+    const rejectedSources: PlatformSettingsMetaPayload['rejectedSources'] = {}
 
     for (const key of PLATFORM_SETTING_KEYS) {
+      const rejected: ('database' | 'env')[] = []
+      const dbCell = dbRows.get(key)
+      const dbInvalid = dbCell != null && isInvalidMarker(dbCell)
+      if (dbInvalid) {
+        rejected.push('database')
+        warnOnce(`${key} ignored: schema`)
+      }
+      const envRejected = readEnvRejection(key)
+      if (envRejected != null) rejected.push(envRejected)
+      if (rejected.length > 0) rejectedSources[key] = rejected
+
       const envVal = readEnvOverride(key)
       if (envVal !== undefined) {
         values[key] = envVal
         sources[key] = 'env'
         continue
       }
-      if (dbRows.has(key)) {
-        values[key] = dbRows.get(key)!
+      if (dbCell != null && !isInvalidMarker(dbCell)) {
+        values[key] = isJsonKey(key) ? copyChart(dbCell as BullseyeDefaultChart) : dbCell
         sources[key] = 'database'
         continue
       }
-      values[key] = platformSettingCatalogDefault(key)
+      values[key] = catalogDefault(key) as ScalarValue | BullseyeDefaultChart
       sources[key] = 'default'
     }
 
-    return { ...flatToPayload(values), sources }
+    return { ...flatToPayload(values), sources, rejectedSources }
   }
 
   async getSunoClientOptions(): Promise<SunoClientOptionsFromSettings> {
@@ -176,9 +298,37 @@ export class PlatformSettingsService {
     return { maxConcurrent, maxConcurrentHeavy }
   }
 
+  async getWorkQueueMaxConcurrentHeavy(): Promise<number> {
+    const effective = await this.getEffective()
+    return effective.workQueue.maxConcurrentHeavy
+  }
+
+  async getNoahEs() {
+    const effective = await this.getEffective()
+    return effective.noahEs
+  }
+
+  async getNoahEsEventCatchUpOrgBatch(): Promise<number> {
+    return (await this.getNoahEs()).eventCatchUpOrgBatch
+  }
+
+  async getNoahEsSubscriptionCheckIntervalMinutes(): Promise<number> {
+    return (await this.getNoahEs()).subscriptionCheckIntervalMinutes
+  }
+
+  async getNoahEsEventBacklogAlarmSeconds(): Promise<number> {
+    return (await this.getNoahEs()).eventBacklogAlarmSeconds
+  }
+
   async getFileFeedMissingTypeGraceHours(): Promise<number> {
     const effective = await this.getEffective()
     return effective.suno.fileFeedMissingTypeGraceHours
+  }
+
+  /** Platform default chart. No second parse — `getEffective` already validated it. */
+  async getBullseyeDefaultChart(): Promise<BullseyeDefaultChart> {
+    const effective = await this.getEffective()
+    return effective.bullseye.defaultChart
   }
 
   /**
@@ -214,29 +364,43 @@ export class PlatformSettingsService {
     }
   }
 
-  private async loadDbRows(): Promise<Map<PlatformSettingKey, string | number | boolean>> {
+  private async loadDbRows(): Promise<Map<PlatformSettingKey, PlatformSettingStoredValue>> {
     const now = Date.now()
     if (this.cache != null && now < this.cache.deadline) {
       return this.cache.rows
     }
     const rows = await this.dataSource.getRepository(PlatformSetting).find()
-    const map = new Map<PlatformSettingKey, string | number | boolean>()
+    const map = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
     for (const row of rows) {
-      if ((PLATFORM_SETTING_KEYS as readonly string[]).includes(row.settingKey)) {
-        map.set(row.settingKey as PlatformSettingKey, row.valueJson)
+      if (!(PLATFORM_SETTING_KEYS as readonly string[]).includes(row.settingKey)) continue
+      const key = row.settingKey as PlatformSettingKey
+      const def = PLATFORM_SETTING_BY_KEY.get(key)
+      if (def == null) continue
+      if (def.valueKind === 'json') {
+        const parsed = def.schema.safeParse(row.valueJson)
+        map.set(key, parsed.success ? copyChart(parsed.data) : INVALID_STORED)
+        continue
       }
+      map.set(key, row.valueJson as ScalarValue)
     }
     this.cache = { rows: map, deadline: now + this.ttlMs }
     return map
   }
 }
 
+function readBoundedIntEnv(name: string, min: number, max: number): number | undefined {
+  const raw = process.env[name]
+  if (raw == null || raw.length === 0) return undefined
+  const n = parseInt(raw, 10)
+  return Number.isFinite(n) && n >= min && n <= max ? n : undefined
+}
+
 function storedValues(
-  dbRows: Map<PlatformSettingKey, string | number | boolean>,
-): Record<PlatformSettingKey, string | number | boolean> {
-  const values = {} as Record<PlatformSettingKey, string | number | boolean>
+  dbRows: Map<PlatformSettingKey, PlatformSettingStoredValue>,
+): Record<PlatformSettingKey, PlatformSettingStoredValue> {
+  const values = {} as Record<PlatformSettingKey, PlatformSettingStoredValue>
   for (const key of PLATFORM_SETTING_KEYS) {
-    values[key] = dbRows.has(key) ? dbRows.get(key)! : platformSettingCatalogDefault(key)
+    values[key] = dbRows.has(key) ? dbRows.get(key)! : catalogDefault(key)
   }
   return values
 }
@@ -246,12 +410,15 @@ function envOverriddenKeys(): PlatformSettingKey[] {
 }
 
 function diffStored(
-  before: Record<PlatformSettingKey, string | number | boolean>,
-  after: Record<PlatformSettingKey, string | number | boolean>,
+  before: Record<PlatformSettingKey, PlatformSettingStoredValue>,
+  after: Record<PlatformSettingKey, PlatformSettingStoredValue>,
 ): Partial<Record<PlatformSettingKey, PlatformSettingChange>> {
   const changes: Partial<Record<PlatformSettingKey, PlatformSettingChange>> = {}
   for (const key of PLATFORM_SETTING_KEYS) {
-    if (before[key] !== after[key]) {
+    const changed = isJsonKey(key)
+      ? !isDeepStrictEqual(before[key], after[key])
+      : before[key] !== after[key]
+    if (changed) {
       changes[key] = { before: before[key], after: after[key] }
     }
   }

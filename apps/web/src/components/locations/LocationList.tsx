@@ -9,6 +9,7 @@ import {
   useLocationEhrLinksForOrg,
 } from '@/components/locations/LocationEhrOperatorActions'
 import { LocationForm } from '@/components/locations/LocationForm'
+import { ReportingHoursSetupWizard } from '@/components/reporting/ReportingHoursSetupWizard'
 import { DocumentsPanel } from '@/components/operational/DocumentsPanel'
 import { ExternalCredentialsPanel } from '@/components/operational/ExternalCredentialsPanel'
 import { useClientPagination } from '@/hooks/useClientPagination'
@@ -115,6 +116,7 @@ export function LocationList({
   const [typeFilter, setTypeFilter] = useState<string>(ALL)
   const [statusFilter, setStatusFilter] = useState<string>(ALL)
   const [formOpen, setFormOpen] = useState(false)
+  const [suggestOpen, setSuggestOpen] = useState(false)
   const [editLocation, setEditLocation] = useState<LocationResponse | null>(null)
   const [deactivateLoc, setDeactivateLoc] = useState<LocationResponse | null>(null)
   const [docsHost, setDocsHost] = useState<LocationResponse | null>(null)
@@ -217,6 +219,9 @@ export function LocationList({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => setSuggestOpen(true)}>
+            Suggest from appointments
+          </Button>
           {reportingHoursPath ? (
             <Button type="button" variant="outline" asChild>
               <Link to={reportingHoursPath}>Provider hours</Link>
@@ -432,6 +437,9 @@ export function LocationList({
             if (!open) setCredsHost(null)
           }}
         />
+      ) : null}
+      {suggestOpen ? (
+        <ReportingHoursSetupWizard open initialStep={1} onOpenChange={setSuggestOpen} />
       ) : null}
     </div>
   )

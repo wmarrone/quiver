@@ -22,6 +22,7 @@ vi.mock('../../../../cdr/adapters/suno/sunoMetadataReferenceResolve', () => ({
     planByName: new Map(),
     referralByName: new Map(),
     insurerByName: new Map(),
+    locationTimeZoneById: new Map(),
   }),
   resolveAppointmentTypeName: () => undefined,
   resolveClinicId: () => undefined,

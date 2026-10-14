@@ -40,7 +40,9 @@ function buildSnapshotsUnionSql(months: readonly UtcMonth[]): {
   const binds: unknown[] = []
   for (const { year, month } of months) {
     const { lookbackStart, lookbackEndExclusive } = activeDatabaseLookbackRange(year, month)
-    parts.push('SELECT ? AS year, ? AS month, ? AS lookback_start, ? AS lookback_end_exclusive')
+    parts.push(
+      'SELECT ? AS year, ? AS month, CAST(? AS DATE) AS lookback_start, CAST(? AS DATE) AS lookback_end_exclusive',
+    )
     binds.push(year, month, lookbackStart, lookbackEndExclusive)
   }
   return { sql: parts.join(' UNION ALL '), binds }
@@ -93,9 +95,9 @@ export async function queryActiveDatabaseLocationMonthSeries(
         ON visit.org_id IN (?)
         AND visit.deactivated_at IS NULL
         AND visit.status IN (${STATUS_SQL})
-        AND visit.visit_anchor_at IS NOT NULL
-        AND visit.visit_anchor_at >= s.lookback_start
-        AND visit.visit_anchor_at < s.lookback_end_exclusive
+        AND visit.visit_anchor_date IS NOT NULL
+        AND visit.visit_anchor_date >= s.lookback_start
+        AND visit.visit_anchor_date < s.lookback_end_exclusive
     )
     SELECT year, month, location_id AS locationId, COUNT(*) AS count
     FROM ranked

@@ -8,13 +8,13 @@ import type {
 } from '@quiver/types'
 import {
   ALL_ACCESS_FAMILIES,
-  EHR_SYSTEM_BY_CODE,
   INVESTOR_ACCESS_FAMILIES,
   ORG_TYPE_BY_CODE,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
   holdingCycleWouldExistWithEdges,
   isPracticeOrgTypeCode,
+  rejectOrgEhrBinding,
   validatePairing,
 } from '@quiver/types'
 import { IsNull, type DataSource, type EntityManager } from 'typeorm'
@@ -82,12 +82,8 @@ function validateEhrBinding(
   ehrSystem: number | null,
   ehrPracticeId: string | null,
 ): { ok: true } | { ok: false; message: string } {
-  if (ehrPracticeId != null && ehrPracticeId.trim().length > 0 && ehrSystem == null) {
-    return { ok: false, message: 'ehrSystem is required when ehrPracticeId is set' }
-  }
-  if (ehrSystem != null && !EHR_SYSTEM_BY_CODE.has(ehrSystem)) {
-    return { ok: false, message: 'ehrSystem is not a known EHR system code' }
-  }
+  const message = rejectOrgEhrBinding(ehrSystem, ehrPracticeId)
+  if (message != null) return { ok: false, message }
   return { ok: true }
 }
 
@@ -114,7 +110,11 @@ function assertScenarioOrgType(body: CreateOrgFromScenarioRequest): void {
       break
     case 'network_region':
       if (type !== NETWORK_CODE) {
-        throw new OrgFromScenarioError(400, 'Invalid request', 'Ownership network must be a Network.')
+        throw new OrgFromScenarioError(
+          400,
+          'Invalid request',
+          'Ownership network must be a Network.',
+        )
       }
       break
     case 'partner_vendor':
@@ -128,7 +128,11 @@ function assertScenarioOrgType(body: CreateOrgFromScenarioRequest): void {
       break
     case 'investor':
       if (type !== INVESTOR_CODE) {
-        throw new OrgFromScenarioError(400, 'Invalid request', 'Investor scenario must be an Investor org.')
+        throw new OrgFromScenarioError(
+          400,
+          'Invalid request',
+          'Investor scenario must be an Investor org.',
+        )
       }
       break
     case 'advanced':
@@ -200,7 +204,11 @@ async function persistRelationshipEdge(
   audits: OrgFromScenarioAuditEvent[],
 ): Promise<void> {
   if (edge.source.id === edge.target.id) {
-    throw new OrgFromScenarioError(400, 'Invalid relationship', 'Source and target organization must differ.')
+    throw new OrgFromScenarioError(
+      400,
+      'Invalid relationship',
+      'Source and target organization must differ.',
+    )
   }
   const pairing = validatePairing(edge.source.type, edge.context, edge.target.type)
   if (!pairing.ok) {
@@ -222,7 +230,11 @@ async function persistRelationshipEdge(
       },
     })
     if (existingParent != null && existingParent.sourceOrgId !== edge.source.id) {
-      throw new OrgFromScenarioError(409, 'Conflict', 'This practice already has a portfolio parent.')
+      throw new OrgFromScenarioError(
+        409,
+        'Conflict',
+        'This practice already has a portfolio parent.',
+      )
     }
   }
   if (edge.context === HOLDING) {
@@ -231,7 +243,11 @@ async function persistRelationshipEdge(
       select: ['sourceOrgId', 'targetOrgId'],
     })
     if (holdingCycleWouldExistWithEdges(rows, edge.source.id, edge.target.id)) {
-      throw new OrgFromScenarioError(400, 'Invalid relationship', 'This holding edge would create a cycle.')
+      throw new OrgFromScenarioError(
+        400,
+        'Invalid relationship',
+        'This holding edge would create a cycle.',
+      )
     }
   }
   const duplicate = await em.getRepository(OrgRelationship).findOne({
@@ -272,14 +288,22 @@ function assertParentCanOwn(parent: Org, body: CreateOrgFromScenarioRequest): vo
     throw new OrgFromScenarioError(400, 'Invalid request', 'Parent must be a Network.')
   }
   if (parent.deactivatedAt != null) {
-    throw new OrgFromScenarioError(400, 'Invalid reference', `Parent organization ${parent.slug} was not found.`)
+    throw new OrgFromScenarioError(
+      400,
+      'Invalid reference',
+      `Parent organization ${parent.slug} was not found.`,
+    )
   }
   const creatingPractice =
     body.scenarioId === 'owned_clinic' || isHipaaCePracticeType(body.org.type)
   const creatingPracticeGroup =
     body.scenarioId === 'practice_group' ||
     (body.org.type === NETWORK_CODE && body.org.isPracticeGroup === true)
-  if (body.scenarioId === 'investor' || body.scenarioId === 'partner_vendor' || body.scenarioId === 'advanced') {
+  if (
+    body.scenarioId === 'investor' ||
+    body.scenarioId === 'partner_vendor' ||
+    body.scenarioId === 'advanced'
+  ) {
     throw new OrgFromScenarioError(
       400,
       'Invalid request',
@@ -312,7 +336,10 @@ function assertParentCanOwn(parent: Org, body: CreateOrgFromScenarioRequest): vo
   }
 }
 
-function parentEdgeForChild(parent: Org, primary: Org): { source: Org; target: Org; context: number } {
+function parentEdgeForChild(
+  parent: Org,
+  primary: Org,
+): { source: Org; target: Org; context: number } {
   if (isHipaaCePracticeType(primary.type)) {
     return { source: parent, target: primary, context: PORTFOLIO }
   }
@@ -328,7 +355,11 @@ function assertRelatedType(role: OrgWizardRelatedRole, related: Org): void {
   }
   if (role === 'member_practice' || role === 'owned_practice') {
     if (!isPracticeOrgTypeCode(related.type)) {
-      throw new OrgFromScenarioError(400, 'Invalid request', `${role} must be an Audiology or ENT practice.`)
+      throw new OrgFromScenarioError(
+        400,
+        'Invalid request',
+        `${role} must be an Audiology or ENT practice.`,
+      )
     }
   }
   if (role === 'owned_group') {
@@ -341,10 +372,7 @@ function assertRelatedType(role: OrgWizardRelatedRole, related: Org): void {
     }
   }
   if (role === 'stakeholder_target' || role === 'support_client') {
-    if (
-      related.type !== NETWORK_CODE &&
-      !isPracticeOrgTypeCode(related.type)
-    ) {
+    if (related.type !== NETWORK_CODE && !isPracticeOrgTypeCode(related.type)) {
       throw new OrgFromScenarioError(
         400,
         'Invalid request',
@@ -361,7 +389,9 @@ async function persistOrg(
 ): Promise<Org> {
   const ehrSystem = input.ehrSystem ?? null
   const ehrPracticeIdRaw =
-    input.ehrPracticeId != null && input.ehrPracticeId.trim() !== '' ? input.ehrPracticeId.trim() : null
+    input.ehrPracticeId != null && input.ehrPracticeId.trim() !== ''
+      ? input.ehrPracticeId.trim()
+      : null
   const ehrPracticeId = ehrSystem == null ? null : ehrPracticeIdRaw
   const ehrCheck = validateEhrBinding(ehrSystem, ehrPracticeId)
   if (!ehrCheck.ok) {
@@ -380,7 +410,11 @@ async function persistOrg(
   if (input.slug != null) {
     const taken = await repo.findOne({ where: { slug: input.slug } })
     if (taken != null) {
-      throw new OrgFromScenarioError(409, 'Duplicate slug', 'An organization with this slug already exists.')
+      throw new OrgFromScenarioError(
+        409,
+        'Duplicate slug',
+        'An organization with this slug already exists.',
+      )
     }
   }
   const o = repo.create({
@@ -400,7 +434,11 @@ async function persistOrg(
       throw new OrgFromScenarioError(409, EHR_PRACTICE_CLAIM_TITLE, EHR_PRACTICE_CLAIM_DETAIL)
     }
     if (isMysqlDuplicateKeyError(e)) {
-      throw new OrgFromScenarioError(409, 'Duplicate slug', 'An organization with this slug already exists.')
+      throw new OrgFromScenarioError(
+        409,
+        'Duplicate slug',
+        'An organization with this slug already exists.',
+      )
     }
     throw e
   }

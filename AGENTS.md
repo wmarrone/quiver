@@ -32,20 +32,24 @@ Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cl
 
 Read the page in the right-hand column **before** changing the area on the left. If two rows apply, read both.
 
-| If you touch                                                                   | Read first                                                                               |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                                                |
-| Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                                      |
-| Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                                                 |
-| Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md` and `docs/adr/0004-feature-catalog-authorization.md` |
-| Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                                               |
-| Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md` and `docs/adr/0003-guest-auth-plane.md`                |
+| If you touch                                                                   | Read first                                                                                                                                        |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                                                                                                         |
+| Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                                                                                               |
+| Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                                                                                                          |
+| Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md` and `docs/adr/0004-feature-catalog-authorization.md`                                                          |
+| Org types, hats, BA/CE, anti-patterns                                          | `docs/org-multi-capacity-and-lifecycle.md`                                                                                                        |
+| Guest / kiosk / Apex unauthenticated                                           | `docs/guest-workflow-platform.md` and `docs/adr/0003-guest-auth-plane.md`                                                                         |
 | AWS / IAM / KMS                                                                | `AWS_ARCHITECTURE.md`, `.cursor/rules/aws-hipaa-cloud.mdc`, `docs/secrets-and-encryption.md`, and `docs/adr/0005-application-field-encryption.md` |
-| Local prod Terraform / `pnpm release` / ECS image pins                         | `AWS_ARCHITECTURE.md` (local prod Terraform) and `docs/sftp-relay-operations.md` |
-| Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                                      |
-| An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision             |
-| A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`                   |
-| Suno nightly file feed / CDR ingest channels                                   | `docs/suno-file-feed-architecture.md` (file feed) and `docs/suno-cdr-patient-sync.md` (HTTP harvest companion) |
+| Local prod Terraform / `pnpm release` / ECS image pins                         | `AWS_ARCHITECTURE.md` (local prod Terraform) and `docs/sftp-relay-operations.md`                                                                  |
+| Personas / who the UI is for                                                   | `docs/persona-capabilities.md` and `docs/registry/`                                                                                               |
+| Financial dashboards / month-to-date invoiced, delivered, collected            | `docs/financial-month-to-date-architecture.md` and `docs/financial-month-to-date-operations.md`                                                   |
+| An accepted tradeoff, or a stack / datastore / compute decision                | `docs/adr/` — read the relevant ADR, and add one if you make such a decision                                                                      |
+| A specific product area (CDR, questionnaires, IWMS, documents, Bullseye, etc.) | that feature’s own `docs/*-architecture.md` and `docs/*-operations.md`                                                                            |
+| Suno nightly file feed / CDR ingest channels                                   | `docs/suno-file-feed-architecture.md` (file feed) and `docs/suno-cdr-patient-sync.md` (HTTP harvest companion)                                    |
+| NOAH ES direct connection / webhook receiver / event drain                     | `docs/noah-es-architecture.md`, `docs/noah-es-connection-operations.md`, and `docs/adr/0015-noah-es-webhook-event-receiver.md`                    |
+| Clinical measures / Bullseye and ASI inputs / which NOAH source to use         | `docs/adr/0016-noah-es-primary-clinical-source.md` and `docs/noah-clinical-measures.md`                                                           |
+| Marketing support lists / patient outreach lists                               | `docs/marketing-support-lists-architecture.md` and `docs/marketing-support-lists-operations.md`                                                   |
 
 ## Implementation done bar
 

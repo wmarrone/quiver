@@ -15,7 +15,9 @@ import {
   feedMustNotProjectColumns,
 } from '../ownershipMap'
 
-function typeormPropertyNames(target: typeof CdrPatient | typeof CdrVisit | typeof CdrLineItem): string[] {
+function typeormPropertyNames(
+  target: typeof CdrPatient | typeof CdrVisit | typeof CdrLineItem,
+): string[] {
   return getMetadataArgsStorage()
     .columns.filter((c) => c.target === target)
     .map((c) => c.propertyName)
@@ -91,6 +93,7 @@ const VISIT_LIVE_COLUMNS = [
   'scheduledEndAt',
   'startedAt',
   'visitAnchorAt',
+  'visitAnchorDate',
   'endedAt',
   'status',
   'ehrStatusCode',
@@ -171,7 +174,9 @@ const LINE_ITEM_LIVE_COLUMNS = [
 
 describe('ownership map', () => {
   it('classifies every TypeORM column or fails loud', () => {
-    expect(() => assertOwnershipMapComplete('patient', typeormPropertyNames(CdrPatient))).not.toThrow()
+    expect(() =>
+      assertOwnershipMapComplete('patient', typeormPropertyNames(CdrPatient)),
+    ).not.toThrow()
     expect(() => assertOwnershipMapComplete('visit', typeormPropertyNames(CdrVisit))).not.toThrow()
     expect(() =>
       assertOwnershipMapComplete('line_item', typeormPropertyNames(CdrLineItem)),
@@ -179,9 +184,9 @@ describe('ownership map', () => {
     expect(typeormPropertyNames(CdrPatient).sort()).toEqual([...PATIENT_LIVE_COLUMNS].sort())
     expect(typeormPropertyNames(CdrVisit).sort()).toEqual([...VISIT_LIVE_COLUMNS].sort())
     expect(typeormPropertyNames(CdrLineItem).sort()).toEqual([...LINE_ITEM_LIVE_COLUMNS].sort())
-    expect(() => assertOwnershipMapComplete('patient', [...PATIENT_LIVE_COLUMNS, 'mystery'])).toThrow(
-      /unknown patient columns: mystery/,
-    )
+    expect(() =>
+      assertOwnershipMapComplete('patient', [...PATIENT_LIVE_COLUMNS, 'mystery']),
+    ).toThrow(/unknown patient columns: mystery/)
   })
 
   it('does not add visit title and classifies ehrOutcomeCode as api', () => {

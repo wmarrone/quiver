@@ -9,6 +9,8 @@ export type ParsedOffsetListQuery<K extends string> = {
   pageSize: number
   sort: K
   order: ListSortOrder
+  /** When true, the caller should omit LIMIT/OFFSET and treat this as one page. */
+  all?: boolean
 }
 
 export type ParseOffsetListQueryResult<K extends string> =
@@ -23,6 +25,7 @@ export function parseOffsetListQuery<K extends string>(
   query: Record<string, unknown>,
   allowlist: readonly K[],
   defaults: { sort: K; order: ListSortOrder },
+  opts?: { allowAll?: boolean },
 ): ParseOffsetListQueryResult<K> {
   const rawPage = query.page
   const pageParsed =
@@ -34,17 +37,25 @@ export function parseOffsetListQuery<K extends string>(
   }
 
   const rawLimit = query.limit
-  const limitParsed =
-    rawLimit == null || rawLimit === ''
-      ? CDR_LIST_DEFAULT_PAGE_SIZE
-      : parseInt(
-          typeof rawLimit === 'string' || typeof rawLimit === 'number' ? String(rawLimit) : '',
-          10,
-        )
-  if (!Number.isInteger(limitParsed) || limitParsed < 1) {
-    return { ok: false, message: 'limit must be a positive integer' }
+  const wantAll =
+    opts?.allowAll === true &&
+    typeof rawLimit === 'string' &&
+    rawLimit.trim().toLowerCase() === 'all'
+
+  let pageSize = CDR_LIST_DEFAULT_PAGE_SIZE
+  if (!wantAll) {
+    const limitParsed =
+      rawLimit == null || rawLimit === ''
+        ? CDR_LIST_DEFAULT_PAGE_SIZE
+        : parseInt(
+            typeof rawLimit === 'string' || typeof rawLimit === 'number' ? String(rawLimit) : '',
+            10,
+          )
+    if (!Number.isInteger(limitParsed) || limitParsed < 1) {
+      return { ok: false, message: 'limit must be a positive integer' }
+    }
+    pageSize = Math.min(limitParsed, CDR_LIST_MAX_PAGE_SIZE)
   }
-  const pageSize = Math.min(limitParsed, CDR_LIST_MAX_PAGE_SIZE)
 
   const rawSort = typeof query.sort === 'string' ? query.sort.trim() : ''
   if (rawSort.length > 0 && !allowlist.includes(rawSort as K)) {
@@ -58,6 +69,9 @@ export function parseOffsetListQuery<K extends string>(
   }
   const order: ListSortOrder = rawOrder === 'ASC' || rawOrder === 'DESC' ? rawOrder : defaults.order
 
+  if (wantAll) {
+    return { ok: true, value: { page: 1, pageSize: 0, sort, order, all: true } }
+  }
   return { ok: true, value: { page: pageParsed, pageSize, sort, order } }
 }
 

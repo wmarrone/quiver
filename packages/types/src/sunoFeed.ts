@@ -6,6 +6,8 @@ export const SUNO_INBOUND_PREFIX = 'partners/suno/inbound/'
 export const SUNO_SPLIT_PREFIX = 'cdr/suno/split/'
 export const SUNO_ARCHIVE_PREFIX = 'cdr/suno/archive/'
 export const SAGE_OUTBOUND_PREFIX = 'partners/sage/outbound/'
+/** Publisher Puts land here only. Sage owns the rest of the home after the drop. */
+export const SAGE_OUTBOUND_INPUT_PREFIX = 'partners/sage/outbound/input/'
 
 /** Shared by the split-log GET and the Sage publisher window. Relay current-object lifecycle. */
 export const SUNO_INBOUND_LIST_DAYS = 90
@@ -29,13 +31,7 @@ export const SUNO_INBOUND_DROP_LIST_CAP = 400
 export const SUNO_ORG_INBOUND_FILE_LIST_CAP = 800
 
 /** Sage republish kinds only. Patient / appointment / hearing-aid stay out. */
-export const SAGE_BILLING_KINDS = [
-  'sale',
-  'line_item',
-  'payment',
-  'refund',
-  'adjustment',
-] as const
+export const SAGE_BILLING_KINDS = ['sale', 'line_item', 'payment', 'refund', 'adjustment'] as const
 
 export type SageBillingKind = (typeof SAGE_BILLING_KINDS)[number]
 
@@ -188,12 +184,14 @@ const FILENAME_KIND_BY_REPORT: Record<string, SunoFeedKind> = {
   hearing_aid: 'hearing_aid',
 }
 
-const VENDOR_FILENAME_RE =
-  /^(.+)_report_(\d{2}_\d{2}_\d{4}_\d{2}_\d{2}_\d{2})\.csv$/i
+const VENDOR_FILENAME_RE = /^(.+)_report_(\d{2}_\d{2}_\d{4}_\d{2}_\d{2}_\d{2})\.csv$/i
 
 /** Transport hygiene only — BOM, CR, outer whitespace. No case or space folding. */
 export function normalizeSunoHeaderName(name: string): string {
-  return name.replace(/^\uFEFF/, '').replace(/\r/g, '').trim()
+  return name
+    .replace(/^\uFEFF/, '')
+    .replace(/\r/g, '')
+    .trim()
 }
 
 /** Hearing-aid files use Title Case; bulk kinds use snake_case. */
@@ -375,7 +373,7 @@ export function sageOutboundS3Key(opts: { kind: SageBillingKind; nightKey: strin
   }
   const token = SAGE_BILLING_VENDOR_TOKEN[opts.kind]
   const hh = String(SAGE_EXPECTED_JOB_HOUR_UTC).padStart(2, '0')
-  return `${SAGE_OUTBOUND_PREFIX}${token}_report_${m}_${d}_${y}_${hh}_00_00.csv`
+  return `${SAGE_OUTBOUND_INPUT_PREFIX}${token}_report_${m}_${d}_${y}_${hh}_00_00.csv`
 }
 
 export function isSageBillingKind(kind: string): kind is SageBillingKind {

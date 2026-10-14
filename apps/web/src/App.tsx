@@ -12,6 +12,8 @@ import AdminOrgNetworkPanelRoute from '@/routes/admin/orgs/[slug]/network'
 import AdminOrgRelationshipsRoute from '@/routes/admin/orgs/[slug]/relationships'
 import AdminOrgAuthDomainsRoute from '@/routes/admin/orgs/[slug]/auth-domains'
 import AdminOrgEhrRoute from '@/routes/admin/orgs/[slug]/ehr'
+import AdminOrgNoahEsRoute from '@/routes/admin/orgs/[slug]/noah-es'
+import AdminOrgNoahEsActivityRoute from '@/routes/admin/orgs/[slug]/noah-es/activity'
 import AdminOrgFilePipelineRoute from '@/routes/admin/orgs/[slug]/file-pipeline'
 import AdminOrgEhrListsRoute from '@/routes/admin/orgs/[slug]/ehr-lists'
 import AdminOrgDataImportsRoute from '@/routes/admin/orgs/[slug]/data-imports'
@@ -24,6 +26,8 @@ import AdminOrgOperatingUnitsRoute from '@/routes/admin/orgs/[slug]/operating-un
 import AdminOrgOperatingUnitDetailRoute from '@/routes/admin/orgs/[slug]/operating-units/[unitSlug]'
 import AdminOrgLocationTagsRoute from '@/routes/admin/orgs/[slug]/location-tags'
 import AdminOrgLocationTagDetailRoute from '@/routes/admin/orgs/[slug]/location-tags/[tagSlug]'
+import AdminClinicalReviewNoahRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/index'
+import AdminClinicalReviewNoahPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/noah/[patientSlug]'
 import AdminClinicalReviewRoute from '@/routes/admin/orgs/[slug]/clinical-review/index'
 import AdminClinicalReviewPatientRoute from '@/routes/admin/orgs/[slug]/clinical-review/[patientSlug]'
 import AdminClinicalReviewAppointmentsRoute from '@/routes/admin/orgs/[slug]/clinical-review/appointments'
@@ -31,6 +35,8 @@ import AdminClinicalReviewInvoicesRoute from '@/routes/admin/orgs/[slug]/clinica
 import AdminClinicalReviewInvoiceDetailRoute from '@/routes/admin/orgs/[slug]/clinical-review/invoices/[invoiceSlug]'
 import AdminClinicalReviewLineItemsRoute from '@/routes/admin/orgs/[slug]/clinical-review/line-items'
 import { ClinicalReviewOutlet } from '@/routes/clinical-review/ClinicalReviewOutlet'
+import ClinicalReviewNoahRoute from '@/routes/clinical-review/noah/index'
+import ClinicalReviewNoahPatientRoute from '@/routes/clinical-review/noah/[patientSlug]'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
 import ClinicalReviewAppointmentsRoute from '@/routes/clinical-review/appointments'
@@ -48,6 +54,7 @@ import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
 import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
+import AdminBackgroundWorkRoute from '@/routes/admin/background-work/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
@@ -77,6 +84,10 @@ import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
 import PortfolioFinancialDashboardRoute from '@/routes/financial/portfolio'
 import PracticeFinancialDashboardRoute from '@/routes/financial/practice'
+import PracticeFinancialLedgerRoute from '@/routes/financial/practice/[metric]'
+import PracticeOpportunityVisitsRoute from '@/routes/financial/practice/opportunity-visits'
+import PortfolioFinancialLedgerRoute from '@/routes/financial/portfolio/[metric]'
+import PortfolioOpportunityVisitsRoute from '@/routes/financial/portfolio/opportunity-visits'
 import FacilitiesContractsRoute from '@/routes/operational/contracts'
 import FacilitiesLicensesRoute from '@/routes/operational/licenses'
 import OperationalLocationsRoute from '@/routes/operational/locations'
@@ -92,11 +103,14 @@ import FacilitiesContactsRoute from '@/routes/operational/contacts'
 import FacilitiesVendorsRoute from '@/routes/operational/vendors'
 import FacilitiesExternalCredentialsRoute from '@/routes/operational/external-credentials'
 import OperationalDocumentsRoute from '@/routes/operational/documents'
+import OperationalTriageWorklistsRoute from '@/routes/operational/triage-worklists'
 import AudiologyEquipmentRoute from '@/routes/operational/audiology'
 import BusinessEquipmentRoute from '@/routes/operational/business'
 import OperationalEquipmentImportRoute from '@/routes/operational/equipment/import'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
+import MarketingSupportListsRoute from '@/routes/marketing/lists/index'
+import MarketingSupportListEditorRoute from '@/routes/marketing/lists/editor'
 import WorkflowAssignmentDetailRoute from '@/routes/workflows/[slug]'
 import { Toaster } from '@quiver/core-ui/components/ui/sonner'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
@@ -126,15 +140,50 @@ export default function App() {
                 >
                   <Route path="/vcp/plans" element={<VcpPlansRoute />} />
                   <Route path="/vcp/plans/:slug" element={<VcpPlanDetailRoute />} />
+                  <Route path="/vcp/plans/:slug/units/:unitSlug" element={<VcpCalculatorRoute />} />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.practice" />}>
                   <Route path="/financial/practice" element={<PracticeFinancialDashboardRoute />} />
+                  <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="/financial/practice/opportunity-visits"
+                      element={<PracticeOpportunityVisitsRoute />}
+                    />
+                    <Route
+                      path="/financial/practice/:metric"
+                      element={<PracticeFinancialLedgerRoute />}
+                    />
+                  </Route>
                 </Route>
                 <Route element={<RequireFeatureLayout feature="financial.dashboard.portfolio" />}>
                   <Route
                     path="/financial/portfolio"
                     element={<PortfolioFinancialDashboardRoute />}
                   />
+                  <Route element={<RequirePhiAccess />}>
+                    <Route
+                      path="/financial/portfolio/opportunity-visits"
+                      element={<PortfolioOpportunityVisitsRoute />}
+                    />
+                    <Route
+                      path="/financial/portfolio/:metric"
+                      element={<PortfolioFinancialLedgerRoute />}
+                    />
+                  </Route>
+                </Route>
+                <Route element={<RequirePhiAccess />}>
+                  <Route
+                    element={
+                      <RequireAnyFeatureLayout
+                        features={['financial.dashboard.practice', 'financial.dashboard.portfolio']}
+                      />
+                    }
+                  >
+                    <Route
+                      path="/operational/triage-worklists"
+                      element={<OperationalTriageWorklistsRoute />}
+                    />
+                  </Route>
                 </Route>
                 <Route element={<RequirePhiAccess />}>
                   <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
@@ -258,6 +307,11 @@ export default function App() {
                   <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                     <Route path="/clinical-review" element={<ClinicalReviewOutlet />}>
                       <Route index element={<ClinicalReviewRoute />} />
+                      <Route path="noah" element={<ClinicalReviewNoahRoute />} />
+                      <Route
+                        path="noah/:patientSlug"
+                        element={<ClinicalReviewNoahPatientRoute />}
+                      />
                       <Route path="appointments" element={<ClinicalReviewAppointmentsRoute />} />
                       <Route path="invoices" element={<ClinicalReviewInvoicesRoute />} />
                       <Route
@@ -280,6 +334,15 @@ export default function App() {
                     <Route path="/workflows/:slug" element={<WorkflowAssignmentDetailRoute />} />
                   </Route>
                 </Route>
+                <Route element={<RequirePhiAccess />}>
+                  <Route element={<RequireFeatureLayout feature="marketing.support_lists" />}>
+                    <Route path="/marketing/lists" element={<MarketingSupportListsRoute />} />
+                    <Route
+                      path="/marketing/lists/:slug"
+                      element={<MarketingSupportListEditorRoute />}
+                    />
+                  </Route>
+                </Route>
                 <Route path="/admin" element={<AdminGate />}>
                   <Route index element={<Navigate to="orgs" replace />} />
                   <Route path="orgs" element={<AdminOrgsListRoute />} />
@@ -290,6 +353,8 @@ export default function App() {
                     <Route path="relationships" element={<AdminOrgRelationshipsRoute />} />
                     <Route path="auth-domains" element={<AdminOrgAuthDomainsRoute />} />
                     <Route path="ehr" element={<AdminOrgEhrRoute />} />
+                    <Route path="noah-es" element={<AdminOrgNoahEsRoute />} />
+                    <Route path="noah-es/activity" element={<AdminOrgNoahEsActivityRoute />} />
                     <Route path="file-pipeline" element={<AdminOrgFilePipelineRoute />} />
                     <Route path="ehr-lists" element={<AdminOrgEhrListsRoute />} />
                     <Route path="data-imports" element={<AdminOrgDataImportsRoute />} />
@@ -330,6 +395,11 @@ export default function App() {
                       <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
                         <Route path="clinical-review" element={<ClinicalReviewOutlet />}>
                           <Route index element={<AdminClinicalReviewRoute />} />
+                          <Route path="noah" element={<AdminClinicalReviewNoahRoute />} />
+                          <Route
+                            path="noah/:patientSlug"
+                            element={<AdminClinicalReviewNoahPatientRoute />}
+                          />
                           <Route
                             path="appointments"
                             element={<AdminClinicalReviewAppointmentsRoute />}
@@ -368,6 +438,10 @@ export default function App() {
                     >
                       <Route path="vcp/plans" element={<VcpPlansRoute />} />
                       <Route path="vcp/plans/:planSlug" element={<VcpPlanDetailRoute />} />
+                      <Route
+                        path="vcp/plans/:planSlug/units/:unitSlug"
+                        element={<VcpCalculatorRoute />}
+                      />
                     </Route>
                   </Route>
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
@@ -375,6 +449,7 @@ export default function App() {
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
                   <Route path="platform-settings" element={<AdminPlatformSettingsRoute />} />
                   <Route path="suno-inbound" element={<AdminSunoInboundRoute />} />
+                  <Route path="background-work" element={<AdminBackgroundWorkRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
                   <Route element={<RequirePhiAccess />}>

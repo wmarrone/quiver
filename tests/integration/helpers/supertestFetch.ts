@@ -26,8 +26,10 @@ function supertestMethod(agent: request.Agent, method: Method, path: string): re
  * Bridges `supertest` cookie sessions to `fetch` so {@link @quiver/api-client}'s `ApiClient` can run
  * against the same Express app with `credentials: 'include'`.
  */
-export function createFetchForApp(app: Express): typeof fetch {
-  const agent = request.agent(app)
+export function createFetchForApp(
+  app: Express,
+  agent: request.Agent = request.agent(app),
+): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url =
       typeof input === 'string'
@@ -71,6 +73,9 @@ export function createFetchForApp(app: Express): typeof fetch {
         outHeaders.set(k, v)
       }
     }
-    return new Response(st.text, { status: st.status, headers: outHeaders })
+    // Fetch forbids a body on 204, 205, and 304. Supertest still yields an empty string.
+    const responseBody =
+      st.status === 204 || st.status === 205 || st.status === 304 ? null : st.text
+    return new Response(responseBody, { status: st.status, headers: outHeaders })
   }
 }

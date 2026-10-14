@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
-import { AppDataSource } from '../../../apps/api/src/db/data-source'
-import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { expectOneAudit } from '../helpers/expectOneAudit'
 import { createLoggedInPlatformAdminClient } from '../helpers/platformAdminClient'
 import { describeDb } from '../setup'
 
@@ -38,9 +37,6 @@ describeDb('integration: org relationships via ApiClient + audit', () => {
     })
 
     const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
-    const before = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'RELATIONSHIP_CREATED' as never },
-    })
     const rel = await client.orgRelationships.create({
       sourceOrgId: net.id,
       targetOrgId: practice.id,
@@ -49,10 +45,7 @@ describeDb('integration: org relationships via ApiClient + audit', () => {
     })
     expect(rel.sourceOrgId).toBe(net.id)
     expect(rel.targetOrgId).toBe(practice.id)
-    const afterCreate = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'RELATIONSHIP_CREATED' as never },
-    })
-    expect(afterCreate - before).toBe(1)
+    await expectOneAudit('RELATIONSHIP_CREATED', 'org_relationship', rel.id)
 
     const listed = await client.orgs.listRelationships(practice.slug)
     expect(listed.some((x) => x.slug === rel.slug)).toBe(true)
@@ -60,24 +53,12 @@ describeDb('integration: org relationships via ApiClient + audit', () => {
     const got = await client.orgRelationships.get(rel.slug)
     expect(got.id).toBe(rel.id)
 
-    const up0 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'RELATIONSHIP_UPDATED' as never },
-    })
     const patched = await client.orgRelationships.patch(rel.slug, { isHipaaBa: true })
     expect(patched.isHipaaBa).toBe(true)
-    const up1 = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'RELATIONSHIP_UPDATED' as never },
-    })
-    expect(up1 - up0).toBe(1)
+    await expectOneAudit('RELATIONSHIP_UPDATED', 'org_relationship', rel.id)
 
-    const beforeDel = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'RELATIONSHIP_DELETED' as never },
-    })
     await client.orgRelationships.remove(rel.slug)
-    const afterDel = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'RELATIONSHIP_DELETED' as never },
-    })
-    expect(afterDel - beforeDel).toBe(1)
+    await expectOneAudit('RELATIONSHIP_DELETED', 'org_relationship', rel.id)
 
     const listedAfter = await client.orgs.listRelationships(practice.slug)
     expect(listedAfter.some((x) => x.slug === rel.slug)).toBe(false)

@@ -44,6 +44,8 @@ export type DataTableProps<TData> = {
 
   pageSize?: number
   pageSizeOptions?: number[]
+  /** Override the numeric label in the page-size select (e.g. `-1` → `All`). */
+  pageSizeLabels?: Record<number, string>
   pagination?: PaginationState
   onPaginationChange?: OnChangeFn<PaginationState>
 
@@ -104,6 +106,7 @@ export function DataTable<TData>({
   enableGlobalFilter = true,
   pageSize = 25,
   pageSizeOptions = [10, 25, 50],
+  pageSizeLabels,
   pagination: controlledPagination,
   onPaginationChange,
   sorting: controlledSorting,
@@ -331,6 +334,7 @@ export function DataTable<TData>({
           <DataTablePagination
             table={table}
             pageSizeOptions={pageSizeOptions}
+            pageSizeLabels={pageSizeLabels}
             isFetching={isFetching}
           />
         </div>

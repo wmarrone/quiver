@@ -142,6 +142,7 @@ export async function materializeOrgMonth(
   orgId: number,
   year: number,
   month: number,
+  throwIfLostLease?: () => void,
 ): Promise<void> {
   const monthIndex0 = month - 1
   const membership = await queryPatientCohortMembershipForMonth(
@@ -150,6 +151,7 @@ export async function materializeOrgMonth(
     year,
     monthIndex0,
   )
+  throwIfLostLease?.()
   const computedAt = new Date()
 
   await dataSource.transaction(async (manager) => {
@@ -162,7 +164,7 @@ export async function materializeOrgMonth(
       month: number
       cohortType: RptOrgMonthlyCohortType
       patientId: number
-      testAt: Date
+      testDate: string
       computedAt: Date
     }> = []
 
@@ -174,7 +176,7 @@ export async function materializeOrgMonth(
         month,
         cohortType: 'new_patient',
         patientId: member.patientId,
-        testAt: member.testAt,
+        testDate: member.testDate,
         computedAt,
       })
     }
@@ -186,7 +188,7 @@ export async function materializeOrgMonth(
         month,
         cohortType: 'repurchase',
         patientId: member.patientId,
-        testAt: member.testAt,
+        testDate: member.testDate,
         computedAt,
       })
     }

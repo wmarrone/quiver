@@ -37,6 +37,12 @@ export function ClinicalReviewOutlet() {
             Patients
           </NavLink>
           <NavLink
+            to={`${basePath}/noah${search}`}
+            className={({ isActive }) => tabClass(isActive)}
+          >
+            Noah
+          </NavLink>
+          <NavLink
             to={`${basePath}/appointments${search}`}
             className={({ isActive }) => tabClass(isActive)}
           >

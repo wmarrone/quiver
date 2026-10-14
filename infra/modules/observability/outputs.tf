@@ -48,6 +48,16 @@ output "suno_split_log_group_arn" {
   value       = aws_cloudwatch_log_group.suno_split.arn
 }
 
+output "work_queue_log_group_name" {
+  description = "Name of the background work-queue CloudWatch log group."
+  value       = aws_cloudwatch_log_group.work_queue.name
+}
+
+output "work_queue_log_group_arn" {
+  description = "ARN of the background work-queue log group."
+  value       = aws_cloudwatch_log_group.work_queue.arn
+}
+
 output "sage_publish_log_group_name" {
   description = "Name of the Sage publisher CloudWatch log group."
   value       = aws_cloudwatch_log_group.sage_publish.name

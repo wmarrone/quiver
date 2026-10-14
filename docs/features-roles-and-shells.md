@@ -25,14 +25,14 @@ Every user belongs to exactly one **home organization**. That org has a **type**
 
 **Locations** are practice-owned physical locations with two UI lenses:
 
-- **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types.
+- **Practice shell:** Admin → Organization admin → Locations (`org-admin.locations.manage`, default grant: `practice_manager`). Includes links to provider hours and appointment types. **Suggest from appointments** opens the same wizard from Provider hours, from Locations (on the hours step), and from Appointment types (on the mapping step).
 - **Portfolio shell:** Operational → Locations (`operational.facilities.manage`) — dashboard cards with spend/attention rollups and a single-scroll detail for facilities attributes, contracts, licenses, equipment, and documents.
 
 Both lenses call `/api/locations`, which accepts either feature.
 
 **Practices** (portfolio shell) lead the Operational nav alongside Locations. The Practices list is a mini-dashboard card grid; `/operational/practices/:slug` is a single-scroll facilities dashboard (not tabbed CRUD). Practice orgs and practice-group Networks keep a self **Practice profile** link; regular portfolio Networks no longer use a parent-org profile picker page. Attention/spend signals are computed client-side from existing list payloads.
 
-Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations), Agreements (Contracts, Licenses, Documents), Equipment, Directory (Contacts, Vendors).
+Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations, Operating units, Location tags, and Triage worklists when the matching financial dashboard key is on and the session may see PHI), Agreements (Contracts, Licenses, Documents), Equipment, Directory (Contacts, Vendors). Practice Operational nav uses the same groups, with **Practice** (self dashboard) instead of **Practices**. Triage worklists can appear without IWMS facilities — practice providers and PCCs get an Operational group that contains only that link. The page is gated by the financial dashboard keys, not by `operational.facilities.manage`.
 
 ---
 
@@ -78,14 +78,15 @@ Clinical provider stays off.
 
 Capabilities are **feature keys** only (examples):
 
-| Area               | Examples (human label)                                  |
-| ------------------ | ------------------------------------------------------- |
-| VCP                | VCP Calculator, VCP Planner                             |
-| Organization admin | Manage users, Manage locations                          |
+| Area               | Examples (human label)                                                               |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| VCP                | VCP Calculator, VCP Planner                                                          |
+| Organization admin | Manage users, Manage locations                                                       |
+| Marketing          | Support lists (`marketing.support_lists`, default off; no platform_admin auto-grant) |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 
-Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only **catalog** features that appear in the operator-shell nav (for example **Bullseye Simulator**). **VCP Plans** is not a third standalone feature — it is a companion link next to Calculator when calculator (or planner) is visible. Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav.
+Some features are marked **`platformStandalone`** in the catalog (`vcp.calculator`, `bullseye.simulator`). They resolve for non-impersonating platform home users via the same Feature Access matrix and are the only **catalog** features that appear in the operator-shell nav (for example **Bullseye Simulator**). **VCP Plans** is not a third standalone feature — it is a companion link next to Calculator when calculator (or planner) is visible. Opening a site from Plan Details (`/vcp/plans/:slug/units/:unitSlug`, and the same path under `/admin/orgs/:slug`) uses that plans grant, calculator or planner. The blank calculator at `/vcp` stays `vcp.calculator` only. Org-scoped clinical tools (**Bullseye Viewer**, **Clinical Data Review**) stay on the `/admin/orgs/:slug` nav. **NOAH ES** is an operator practice page next to EHR connection, not a catalog feature. See [NOAH ES connection — operations](noah-es-connection-operations.md).
 
 ---
 
@@ -130,10 +131,10 @@ Changes to the template and per-org grants emit audit rows with structured **fea
 
 ## 6. Shells (web)
 
-| Shell         | When                                                               |
-| ------------- | ------------------------------------------------------------------ |
-| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin). |
-| **Practice**  | Effective org type is Audiology Practice or ENT Practice.          |
+| Shell         | When                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| **Operator**  | Home org is Platform, **not** impersonating (admin and non-admin).                             |
+| **Practice**  | Effective org type is Audiology Practice or ENT Practice.                                      |
 | **Portfolio** | Other customer org types (network — including practice-group CEs — support service, investor). |
 
 The Operator sidebar uses **night-500** so platform chrome is distinct from the Nightfall Practice and Portfolio sidebars. While an operator is inside a specific organization (`/admin/orgs/:slug`), that org’s nav block uses **night-100** in the same gray family.

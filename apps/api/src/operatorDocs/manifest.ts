@@ -140,9 +140,15 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'integrations',
   },
   {
-    slug: 'noah-suno-data-fidelity',
-    title: 'NOAH ↔ Suno data fidelity',
-    sourceFile: 'noah-suno-data-fidelity.md',
+    slug: 'noah-es-connection-operations',
+    title: 'NOAH ES connection — operations',
+    sourceFile: 'noah-es-connection-operations.md',
+    group: 'integrations',
+  },
+  {
+    slug: 'noah-clinical-measures',
+    title: 'NOAH clinical measures',
+    sourceFile: 'noah-clinical-measures.md',
     group: 'integrations',
   },
   {
@@ -167,6 +173,36 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     slug: 'vcp-planner-data-and-attribution',
     title: 'VCP Planner — data sources and attribution',
     sourceFile: 'vcp-planner-data-and-attribution.md',
+    group: 'operations',
+  },
+  {
+    slug: 'background-processes',
+    title: 'Background processes',
+    sourceFile: 'background-processes.md',
+    group: 'operations',
+  },
+  {
+    slug: 'financial-month-to-date-architecture',
+    title: 'Financial month-to-date — architecture',
+    sourceFile: 'financial-month-to-date-architecture.md',
+    group: 'operations',
+  },
+  {
+    slug: 'financial-month-to-date-operations',
+    title: 'Financial month-to-date — operations',
+    sourceFile: 'financial-month-to-date-operations.md',
+    group: 'operations',
+  },
+  {
+    slug: 'marketing-support-lists-architecture',
+    title: 'Marketing support lists — architecture',
+    sourceFile: 'marketing-support-lists-architecture.md',
+    group: 'operations',
+  },
+  {
+    slug: 'marketing-support-lists-operations',
+    title: 'Marketing support lists — operations',
+    sourceFile: 'marketing-support-lists-operations.md',
     group: 'operations',
   },
   {
