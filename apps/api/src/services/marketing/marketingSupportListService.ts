@@ -5,6 +5,9 @@ import {
   MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
   type MarketingSupportListColumnKey,
   generateSlug,
+  listFilename,
+  marketingListCopyName,
+  marketingListNameField,
   marketingSupportListCriteriaSchema,
   type CreateMarketingSupportListRequest,
   type MarketingSupportListActivationChannel,
@@ -364,7 +367,7 @@ export function createMarketingSupportListService(
       const row = lists.create({
         slug: nextSlug,
         orgId,
-        name: `Copy of ${list.name}`.slice(0, 120),
+        name: marketingListNameField.parse(marketingListCopyName(list.name)),
         description: list.description,
         status: 'draft',
         streamDedupe: list.streamDedupe,
@@ -591,6 +594,7 @@ export function createMarketingSupportListService(
     async buildMembershipCsv(
       orgId: number,
       slug: string,
+      now = new Date(),
     ): Promise<{
       filename: string
       body: string
@@ -624,7 +628,7 @@ export function createMarketingSupportListService(
         csvRows.push({ graph, trigger })
       }
       return {
-        filename: `${list.slug}.membership.csv`,
+        filename: listFilename(list.name, now),
         body: buildCsv(columnKeys, csvRows),
         rowCount: csvRows.length,
         columnKeys,
