@@ -1,18 +1,21 @@
 ---
 name: QVR-72 audiogram parser 66d
-overview: "Slice 66d of the HIMSA audiogram parser. Weber and AdditionalMasking become optional fields on the AudgDataV1 QVR-69 owns. No display, no scoring, and SupplementaryData stays on the raw capture. This page is the build contract. It extends QVR-69's schema, classifier, and manifest; it does not copy them."
+overview: "Slice 66d of the HIMSA audiogram parser. Weber and AdditionalMasking become optional fields on the AudgDataV1 QVR-69 owns. No display, no scoring, and SupplementaryData stays on the raw capture. This page is the build contract. It extends QVR-69's schema, classifier, and @quiver/types id list; it does not copy them."
 todos:
   - id: schema
     content: Add optional weber and additionalMasking on the shared AudgDataV1, with Weber earSide binaural
     status: pending
   - id: mapper
-    content: Map both elements in one module through the shared classifier, and keep them when the private projection wins
+    content: Commit 1b is the API mapper, including a masker with no stimulus value staying unset
     status: pending
   - id: web-first
-    content: Teach parseAudgData to retain the optional fields before the API writes them, and keep them off the chart
+    content: Commit 1a is web only — optional fields and the tolerant parse — and deploys before the API
     status: pending
   - id: three-records
-    content: Assert the three manifest records by id, and leave Bullseye and ASI snapshots unchanged
+    content: Assert the three ids imported from @quiver/types, and leave Bullseye and ASI snapshots unchanged
+    status: pending
+  - id: stored-rows
+    content: Write both stored-row options and leave the choice pending a Mark/LeBron ruling
     status: pending
   - id: tests-docs
     content: Named business-rule tests, 90% floor on new and changed modules, docs, and updocs
@@ -22,7 +25,9 @@ isProject: false
 
 # QVR-72 — Audiogram parser 66d
 
-Slice 4 of 4. It branches from `feature/qvr-69-audiogram-parser-66a` and extends the files named in that plan's [What QVR-70, QVR-71, and QVR-72 extend](qvr_69_audiogram_parser_66a.plan.md#what-qvr-70-qvr-71-and-qvr-72-extend). QVR-69 ships the single `AudgDataV1`, the single `classifyStimulusSignalOutput`, and the single `HIMSA_13_RECORDS` manifest. This slice adds fields, a mapper, and expected-result rows. It does not declare a second schema, a second classifier, or a second copy of the XML.
+Slice 4 of 4. It branches from `feature/qvr-69-audiogram-parser-66a` and extends the files named in that plan's [What QVR-70, QVR-71, and QVR-72 extend](qvr_69_audiogram_parser_66a.plan.md#what-qvr-70-qvr-71-and-qvr-72-extend). QVR-69 ships the single `AudgDataV1`, the single `classifyStimulusSignalOutput`, and the id list `HIMSA_13_RECORD_IDS` from `@quiver/types` ([himsa13Ids.ts](packages/types/src/audiogram/himsa13Ids.ts)). The `apps/api` test manifest imports those ids and adds paths. This slice imports `@quiver/types`. It does not copy the schema, the classifier, the id list, or the XML.
+
+QVR-69 commit 2a is the web image that accepts `binaural`. QVR-69 commit 2b is the API classifier and the scoring switch. This slice's commit 1a deploys after 2a. This slice's commit 1b deploys after 1a. On `audgDataV1.ts`, a new field is optional, and a new enum value has a tolerant-parse mapping and ships web-first. This slice follows that rule.
 
 QVR-68 owns how Weber and masking are drawn. QVR-70 (point status) and QVR-71 (level unit) may land on the same schema file and the same snapshots before this implementation starts. This slice adds its own keys beside whatever those slices added. It leaves their columns alone.
 
@@ -38,24 +43,29 @@ Tone-point masking is already parsed. `mapTonePointsFromHimsa` stores `masked` a
 
 `pickBetterAudg` in [sunoNoahPrivateAudiogramProjections.ts](apps/api/src/cdr/adapters/suno/sunoNoahPrivateAudiogramProjections.ts) returns the private projection alone when its score is higher. A spread of the HIMSA object happens only on the merge path. Anything this slice adds to the HIMSA result has to be copied across on the private-wins path, or enrichment drops it.
 
-After QVR-69, `parseAudgData` lives on the schema in `@quiver/types`. Zod strips keys the schema does not name. A web image that does not know `weber` and `additionalMasking` drops them and still draws the chart. The card's done-when is web before API so the parsed model survives that parse. Display stays QVR-68's.
+After QVR-69 commit 2a, `parseAudgData` lives on the schema in `@quiver/types`. Zod strips keys the schema does not name. A web image that does not know `weber` and `additionalMasking` drops them and still draws the chart. Commit 1a teaches that parse to keep the keys. Commit 1b is the API image that writes them, and it ships only after 1a is serving. Display stays QVR-68's.
 
 ## Locked
 
-- One schema. `weber` and `additionalMasking` are optional keys on the `AudgDataV1` in [packages/types/src/audiogram/audgDataV1.ts](packages/types/src/audiogram/audgDataV1.ts). The API file and [audg-data.ts](packages/core-ui/src/components/audiogram/audg-data.ts) keep importing that type. There is no `AudgDataV2`.
+- One schema. `weber` and `additionalMasking` are optional keys on the `AudgDataV1` in [packages/types/src/audiogram/audgDataV1.ts](packages/types/src/audiogram/audgDataV1.ts). The API file and [audg-data.ts](packages/core-ui/src/components/audiogram/audg-data.ts) keep importing that type from `@quiver/types`. There is no `AudgDataV2`. A new enum value on this file has a tolerant-parse mapping in commit 1a, before commit 1b writes it.
 - Weber's ear is `binaural`, the value QVR-69 adds to `AudgEarSide`. Lateralization (where the patient heard the tone) is a separate field. A `Left` or `Right` suffix on Weber's `StimulusSignalOutput` does not become the Weber ear.
 - One classifier. AdditionalMasking's transducer, stimulus, and masker ear come from `classifyStimulusSignalOutput`. This slice does not substring-match and does not revive `stimulusOutputFromAudMeasurementConditions` or `normalizeStimulusOutput`.
 - Tone-point `masked` and `maskingLevelDb` stay the point's own masking. `AdditionalMasking` is a sibling collection. `bc_*_masked` symbol kinds stay the tone-point symbols QVR-69 left in place. This slice does not draw with them.
 - Weber and AdditionalMasking are stored off `ears`. [deriveMeasureEarSideFromAudg](apps/api/src/cdr/adapters/suno/sunoNoahPrivateAudiogramProjections.ts) keeps reading ears and speech sections only. A binaural Weber point stays off the measure ear. Measure-level [EarSideKey](apps/api/src/cdr/adapters/suno/sunoEarSide.ts) stays `left|right|unknown`. Device [EarSideKey](packages/types/src/earSides.ts) stays `left|right|bilateral`.
 - Bullseye and ASI do not read the new keys. Their frequency maps on the shared snapshot stay equal to the parent snapshot for all 31 records.
 - SupplementaryData stays on the raw capture. The parsed object has no field for it.
-- The three records are asserted by the manifest id `HIMSA_13_RECORDS` already assigns. This slice does not copy the XML or the `.bin` files.
-- The web image whose schema retains the new keys is deployed before the API image that writes them.
+- The three records are asserted by the id `HIMSA_13_RECORD_IDS` already assigns in `@quiver/types`. This slice does not copy the XML, the `.bin` files, or the id list. Mark approved the fixtures on 2026-10-14. There is no licence re-scope.
+- Commit 1a (web) is deployed before commit 1b (API).
+- Stored rows are an open choice, pending a Mark/LeBron ruling. Both options are in [Stored rows](#stored-rows). The implementation does not pick, and it does not run a backfill from the implementation PR.
 - TypeScript only.
 
 ## Review notes folded in
 
-**Bob.** Weber and AdditionalMasking are optional parsed fields. This slice adds no display and no scoring. The three records are asserted by manifest id. The change stays that small: schema, one mapper, retention when the private projection wins, the web parse, the three expected-result rows, and the tests that lock the exclusions.
+**Bob.** Weber and AdditionalMasking are optional parsed fields. This slice adds no display and no scoring. The three records are asserted by the id imported from `@quiver/types`. The change stays that small: schema, one mapper, retention when the private projection wins, the web parse, the three expected-result rows, and the tests that lock the exclusions.
+
+**Bob — split commit 1.** Commit 1a is the web: the optional keys and the tolerant parse. Commit 1b is the API: the mapper and the write. 1a deploys before 1b. Same shape as QVR-69's commits 2a and 2b.
+
+**Bob — schema-file rule.** The new keys are optional, so a row written before them still parses. Lateralization and Weber's `earSide` have a tolerant-parse mapping in `parseAudgData`, and that mapping ships in commit 1a before commit 1b writes a value.
 
 **BH-72-1.** BH-66-1 and BH-66-4 apply to this slice's fixture and snapshot extensions.
 
@@ -122,7 +132,7 @@ Lateralization is the first present of `WeberValue`, `WeberLocation`, and `Later
 
 `earSide` on the collection is `binaural` even when `AudMeasurementConditions.StimulusSignalOutput` is `BoneConductorLeft` or `BoneConductorRight`. `transducer` is set only when `classifyStimulusSignalOutput` returns one. A Weber section with no usable points omits `weber`.
 
-`mapAdditionalMasking` reads `AdditionalMasking` / `additionalMasking`. Each section may carry `AudMeasurementConditions`. Points use `StimulusFrequency` or `MaskingFrequency` for `frequencyHz`, and `MaskingLevel` or `MaskingDBLevel` for `maskingLevelDb` — the same level aliases as the tone-point mapper, stored on this collection only. A point with `StimulusLevel` and no masking level is dropped. `StimulusLevel` is never copied into `maskingLevelDb`. The section's `StimulusSignalOutput` goes through `classifyStimulusSignalOutput` for `stimulusOutput`, `earSide`, and `transducer`.
+`mapAdditionalMasking` reads `AdditionalMasking` / `additionalMasking`. Each section may carry `AudMeasurementConditions`. Points use `StimulusFrequency` or `MaskingFrequency` for `frequencyHz`, and `MaskingLevel` or `MaskingDBLevel` for `maskingLevelDb` — the same level aliases as the tone-point mapper, stored on this collection only. A point with `StimulusLevel` and no masking level is dropped. `StimulusLevel` is never copied into `maskingLevelDb`. The section's `StimulusSignalOutput` goes through `classifyStimulusSignalOutput` for `stimulusOutput`, `earSide`, and `transducer`. A masker with no stimulus value stays unset: null `AudMeasurementConditions`, a missing `StimulusSignalOutput`, `''`, and whitespace after trim leave `stimulusOutput`, `earSide`, and `transducer` off the point. The frequency and the masking level are still kept when both are present. The point is not stored as `AC`, and it does not take a left or right default from `earFromHimsaSide`. The named test is `a masker with no stimulus value stays unset`. It matches the missing-stimulus cases QVR-69 commit 2b locks for tone ears, applied here to the masker fields.
 
 If `Format502AudSample` names a child element that is not in the lists above, add that name as one more alias in this same module and extend the assertion for that manifest id. One mapper, one alias list.
 
@@ -142,7 +152,7 @@ The private-blob path does not grow a Weber reader. Weber and AdditionalMasking 
 
 ## Web, then API
 
-[parseAudgData](packages/core-ui/src/components/audiogram/audg-data.ts) preprocesses, then parses, on top of the tolerant pass QVR-69 adds:
+[parseAudgData](packages/core-ui/src/components/audiogram/audg-data.ts) preprocesses, then parses, on top of the tolerant pass in QVR-69 commit 2a:
 
 - A Weber `lateralization` outside `left|right|midline|unknown` is replaced with `unknown`. The rest of the document is kept.
 - A Weber `earSide` other than `binaural` is replaced with `binaural`.
@@ -153,23 +163,48 @@ The private-blob path does not grow a Weber reader. Weber and AdditionalMasking 
 
 Deploy order, added to the paragraph QVR-69 writes in the implementation PR and in [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md):
 
-1. QVR-69's web image, which accepts `binaural`, is already a precondition. Weber stores that ear.
-2. Release the web image whose `audgDataV1Schema` retains `weber` and `additionalMasking` and whose `parseAudgData` applies the preprocess above.
-3. Release the API image that writes those keys only after that web image is serving.
+1. QVR-69 commit 2a is already a precondition. That web image accepts `binaural`, which is the ear Weber stores. QVR-69 commit 2b may ship before or with this slice. It does not write `weber` or `additionalMasking`.
+2. Release the web image from commit 1a. Its schema retains `weber` and `additionalMasking`, and `parseAudgData` applies the preprocess above.
+3. Release the API image from commit 1b only after that web image is serving.
 
-Old web plus this API still draws the chart, because Zod strips unknown keys, and it drops Weber and AdditionalMasking on the client. That is the failure this order avoids. New web plus the current API still renders documents that lack the keys. There is no changelog file. The implementation PR body is the release note. The person who tags the release copies the deploy-order paragraph into the tag message.
+Old web plus commit 1b still draws the chart, because Zod strips unknown keys, and it drops Weber and AdditionalMasking on the client. That is the failure this order avoids. Commit 1a plus the current API still renders documents that lack the keys. There is no changelog file. The implementation PR body is the release note. The person who tags the release copies the deploy-order paragraph into the tag message.
 
-Stored rows gain the keys when QVR-69's existing `CdrHarvestService.runClinicalMeasuresBackfill` runs. This slice does not add a writer, does not add a script, and does not run the backfill. The Mark gate and the count-only card note stay on QVR-69.
+## Stored rows
+
+**Pending Mark/LeBron ruling.** Two ways to treat rows already stored. This plan records both. The implementation picks neither until Mark and LeBron rule, and it does not run a backfill from the implementation PR. The card then records which option, and the other one is dropped.
+
+**(i) Mark-gated backfill.** The only writer is the existing `runClinicalMeasuresBackfill` on [CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts), the same function QVR-69 names. No new script and no second writer. After commit 1b is in test, an operator runs it for a synthetic test org. The count is the integer `audg_projection_changed` QVR-69 adds on `patient_measure_backfill`. A row whose `weber` or `additionalMasking` appears is one of those changes. The card comment is that integer and nothing else.
+
+The summary inherits QVR-69's audit fields, with no patient data:
+
+- `operatorSlug` — the actor's public slug already stored on the ingestion run
+- `environment` — [getEnvName](apps/api/src/config/env.ts) (`QUIVER_ENV`, else `ENV_NAME`)
+- `startedAt` and `finishedAt` — UTC, the timestamps the run row already writes
+- `commitSha` — the full `GITHUB_SHA` from the image tag the deploy workflow already builds
+- `markGoUrl` — the link to Mark's go on this card
+
+A prod start is refused when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty. This slice does not add those fields a second time. If QVR-69 has already added them, commit 1b's backfill writes the same object.
+
+Rollback inherits QVR-69's proof. Do not copy the projected JSON aside. `cdr_source_capture` already keeps the vendor body. Prove it once in test, on a synthetic org, before asking for the prod go:
+
+1. On the image from before commit 1b, project one synthetic record that contains Weber and AdditionalMasking. Both keys are absent.
+2. Deploy the commit-1b image. Run `runClinicalMeasuresBackfill`. The summary has the operator, environment, start, end, commit SHA, and Mark's link, and `audg_projection_changed` counts that row. The row now has the two keys.
+3. Redeploy the previous image and run the same backfill. Both keys are absent again, matching step 1.
+4. Post pass/fail and the two counts on the card. No payloads.
+
+If step 3 does not restore the pre-change projection, stop and do not ask for the prod go. Do not add a column or a second table to hold the old `data`. When Mark says go, the same function is the prod run, and `markGoUrl` points at that go.
+
+**(ii) New harvests only.** Commit 1b writes `weber` and `additionalMasking` when a harvest projects the action. Stored rows stay as they are. This slice does not run `runClinicalMeasuresBackfill` for these keys, does not add a count, and does not run the rollback proof, because nothing rewrites existing `data`. A row gains the keys the next time that action is harvested.
 
 ## Scoring and the measure ear
 
-[extractBullseyeMeasurements](apps/api/src/services/bullseye/bullseyeMeasureExtract.ts) and [extractAsiMeasurements](apps/api/src/services/arrowSpeechIndex/asiMeasureExtract.ts) keep reading `ears` through `isAcScoringEar`. They do not read `weber` or `additionalMasking`. `isAcScoringEar` is not widened and is not narrowed.
+[extractBullseyeMeasurements](apps/api/src/services/bullseye/bullseyeMeasureExtract.ts) and [extractAsiMeasurements](apps/api/src/services/arrowSpeechIndex/asiMeasureExtract.ts) keep reading `ears` through `isAcScoringEar`. They do not read `weber` or `additionalMasking`. `isAcScoringEar` stays the literal-`AC` predicate from QVR-69 commit 2b. A masker with no stimulus value is unset on `additionalMasking`, and it is not promoted to `AC` by being copied onto an ear.
 
 `deriveMeasureEarSideFromAudg` does not read the new keys. A Weber lateralization of `left`, and an AdditionalMasking row whose masker ear is `left`, leave the measure ear on the same AC / known-ear result as the same document without those sections. A document whose `ears` are empty and whose only content is Weber returns `unknown`.
 
 ## Fixture and snapshots
 
-Extend the shared test QVR-69 adds under [apps/api/src/cdr/adapters/suno/__tests__/himsa13/](apps/api/src/cdr/adapters/suno/__tests__/himsa13/). Import `HIMSA_13_RECORDS`. Find these record names and assert by the id the manifest already stores:
+Extend the shared test QVR-69 adds under [apps/api/src/cdr/adapters/suno/__tests__/himsa13/](apps/api/src/cdr/adapters/suno/__tests__/himsa13/). Import `HIMSA_13_RECORD_IDS` from `@quiver/types`. The test manifest imports that same list and holds the paths. Find these record names on the id list and assert by that id:
 
 | Record name | What the assertion locks |
 | --- | --- |
@@ -181,11 +216,12 @@ The assertion is the parsed value, not the spelling of a child tag. Each of the 
 
 The snapshot QVR-69 writes gains `weber` and `additionalMasking` on those three ids only, as parsed fields (BH-66-4). The other 28 records' snapshots stay byte-for-byte. On all 31 records, the Bullseye frequency map and the ASI frequency map stay equal to the parent snapshot. QVR-70's status column and QVR-71's level-unit column, if they are already on the snapshot, stay as those slices wrote them.
 
-Inline synthetic XML, in the mapper's test, proves the rules before the pack is opened. The three-record assertions are still required CI. They are not replaced by the inline cases, and they are not skipped with `it.skip`, `describe.skipIf`, `existsSync`, or an env flag. If Mark refused the pack on QVR-69, this slice stops with that re-scope. It does not check in a second copy of the XML.
+Inline synthetic XML, in the commit-1b mapper test, proves the rules. The three-record assertions are still required CI. They are not replaced by the inline cases, and they are not skipped with `it.skip`, `describe.skipIf`, `existsSync`, or an env flag. Mark approved the fixtures on 2026-10-14. The pack is the one QVR-69 checks in. This slice does not check in a second copy of the XML.
 
 Named assertions (R10.1, R10.2, R10.4, R10.5). A regenerated snapshot is not the proof.
 
-- Each of the three manifest ids retains the Weber and AdditionalMasking values in that record, and the Weber collection's `earSide` is `binaural`.
+- Each of the three ids from `HIMSA_13_RECORD_IDS` retains the Weber and AdditionalMasking values in that record, and the Weber collection's `earSide` is `binaural`.
+- `a masker with no stimulus value stays unset`. Null conditions, a missing `StimulusSignalOutput`, `''`, and whitespace leave `stimulusOutput`, `earSide`, and `transducer` off that AdditionalMasking point. The frequency and the masking level remain.
 - A tone point's `masked` and `maskingLevelDb` are unchanged by an `AdditionalMasking` sibling with a different level.
 - `BoneConductorLeft` on Weber's conditions still stores Weber `earSide` `binaural`. The lateralization stays whatever the Weber value says.
 - `Acoustic` as a Weber lateralization is `unknown`. A token that merely contains `left` is `unknown`.
@@ -204,7 +240,7 @@ Inline XML uses fake frequencies and the token `SYNTHETIC-SUPPLEMENTARY` inside 
 Update [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md), then `pnpm updocs`. The page is in the operator-docs manifest (`noah-clinical-measures`).
 
 - §3.1 — `Weber` and `AdditionalMasking` are public elements of `HIMSAAudiometricStandard`. `SupplementaryData` is left on the raw capture.
-- §6.1 — the projection keeps optional `weber` (ear `binaural`, lateralization separate) and `additionalMasking`. Neither is scored. Neither is drawn. Tone-point masking is unchanged. The web-then-API sentence from QVR-69 gains these two keys.
+- §6.1 — the projection keeps optional `weber` (ear `binaural`, lateralization separate) and `additionalMasking`. Neither is scored. Neither is drawn. Tone-point masking is unchanged. The web-then-API sentence names commit 1a before commit 1b. The stored-row choice stays out of this page until Mark and LeBron rule. New harvests writing the keys is true under both options, and that is the sentence the page carries.
 
 Operators read that page in `/admin/docs`. Describe the behavior in complete sentences. Do not link a Linear card, `AGENTS.md`, or this plan.
 
@@ -230,15 +266,17 @@ Unrecognized lateralization is not logged. AdditionalMasking's `StimulusSignalOu
 
 ## Commit order
 
-1. Optional schema keys, `audgWeberMasking.ts`, retention in `pickBetterAudg`, the `isArray` names, inline synthetic tests, and the web preprocess that retains the fields and leaves `toChartSeries` unchanged.
-2. Expected values for the three manifest ids, the parsed-field snapshot extension, `docs/noah-clinical-measures.md`, `pnpm updocs`, and the coverage include. This commit waits on the pack QVR-69 checked in. If that pack was refused, stop and re-scope with Mark. Do not skip the three-record test.
+1a. Web only. Optional `weber` and `additionalMasking` on the shared schema, the tolerant `parseAudgData` preprocess, and a test that `toChartSeries` still iterates `ears` only. The API does not write the keys in this commit. Lands after QVR-69 commit 2a, which is what taught the web `binaural`.
+1b. API. `audgWeberMasking.ts`, the call from `projectAudgFromHimsa`, `retainHimsaWeberAndMasking`, the `isArray` names, and the inline synthetic tests, including `a masker with no stimulus value stays unset`. Deploys only after commit 1a is serving. Same order as QVR-69 commit 2b after commit 2a.
+2a. Expected `weber` and `additionalMasking` for the three ids imported from `@quiver/types` (`HIMSA_13_RECORD_IDS`). Parsed-field snapshot extension. Bullseye and ASI maps stay equal to the parent snapshot. Mark approved the fixtures on 2026-10-14. The three-record test is required CI.
+2b. [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md), `pnpm updocs`, and the coverage include.
 
-The implementation PR repeats the web-then-API deploy order and states that the prod backfill remains the QVR-69 Mark gate.
+The implementation PR states the deploy order (QVR-69 commit 2a, then commit 1a, then commit 1b) and that the stored-row choice is pending a Mark/LeBron ruling. It does not run a backfill.
 
 ## Out of scope
 
-Display and key entries (QVR-68). Parsing `SupplementaryData`. Point status (QVR-70). SPL→HL (QVR-71). New measures (QVR-67). QA seeding (QVR-61). Changes to Bullseye or ASI formulas. New symbol kinds, including any reuse of `bc_*_masked` for AdditionalMasking. A second `AudgDataV1`, a second classifier, or a second copy of the HIMSA pack. A backfill writer. Any Python.
+Display and key entries (QVR-68). Parsing `SupplementaryData`. Point status (QVR-70). SPL→HL (QVR-71). New measures (QVR-67). QA seeding (QVR-61). Changes to Bullseye or ASI formulas. New symbol kinds, including any reuse of `bc_*_masked` for AdditionalMasking. A second `AudgDataV1`, a second classifier, a second id list, or a second copy of the HIMSA pack. A new backfill writer. Option (i) uses the writer QVR-69 names. Any Python.
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1` and the web image that retains them is specified to ship first; the three records are asserted by manifest id; Bullseye and ASI snapshots are unchanged; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
+The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; both stored-row options are written and the choice is pending a Mark/LeBron ruling; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
