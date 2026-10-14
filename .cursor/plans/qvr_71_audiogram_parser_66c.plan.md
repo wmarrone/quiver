@@ -29,7 +29,7 @@ The ANSI S3.6-2018 and ISO 389-7 tables are licensed. Their values live only in 
 
 ## What is wrong today
 
-Aligned with the 66a plan at `51a52826`. Parser citations still match master `9c2e6933`. QVR-69 has not created its files yet. This slice edits those files after they exist. It does not add a second schema, a second classifier, or a second copy of the XML.
+Aligned with the 66a plan at `1880c3fe`. Parser citations still match master `9c2e6933`. QVR-69 has not created its files yet. This slice edits those files after they exist. It does not add a second schema, a second classifier, or a second copy of the XML.
 
 `mapTonePointsFromHimsa` in [sunoNoahHimsaProjections.ts](apps/api/src/cdr/adapters/suno/sunoNoahHimsaProjections.ts) (line 231) stores `StimulusLevel` as `levelDb` (line 245) and never reads a unit. The ear copy of `AudMeasurementConditions` (line 273) keeps `StimulusdBWeighting` in the open `conditions` bag. Format 100 Test Audiogram is the record that shows this. That is D5.
 
@@ -63,7 +63,7 @@ Until then this card stays plan-only. Do not recreate those files here, and do n
 - `headphone` from QVR-69 does not select TDH-39, TDH-49/50, or a high-frequency earphone. `insert` does not select ER-3A. Sound field selects ISO 389-7. Bone selects the bone-vibrator row. Anything the table does not list stays interim. No default transducer and no borrowed frequency.
 - `isAcScoringEar` stays QVR-69's predicate: literal `AC` and a left or right ear. A missing or empty `StimulusSignalOutput` never counts as AC (BH-71-3), including when the level unit is HL. Sound field and bone stay out of the AC maps after conversion. Conversion changes the plotted hearing level. It does not make those ears air conduction.
 - Chart symbols, transducer labels, CNT/DNT/NotMeasurable, and Weber/masking stay with their own slices.
-- Stored rows are rewritten only by `CdrHarvestService.runClinicalMeasuresBackfill` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) line 517). No new script. The score window applies once per backfill: prod commit 2b and the interim backfill are one step, and the conversion release and its backfill are a separate one step. Each has a dry-run count before the prod write. Mark, 2026-10-14 15:42 CT: no rollback. Recovery is fix the code and re-run the corrected backfill. Prod only after Mark's go. The card note is counts, with no patient data.
+- Stored rows are rewritten only by `CdrHarvestService.runClinicalMeasuresBackfill` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) line 517). It re-fetches live from the vendor. It does not read `cdr_source_capture`. No new script. The score window applies once per backfill: prod commit 2b and the interim backfill are one step, and the conversion release and its backfill are a separate one step. Each has a prod dry run, gated on the commit SHA and run as a one-off ECS task, before the writing run. Only the writing run needs Mark's go link. Mark, 2026-10-14 15:42 CT: no rollback. Recovery is fix the code and re-run the corrected backfill. The card note is counts, with no patient data.
 - TypeScript only.
 
 ## Review notes folded in
@@ -78,11 +78,11 @@ Until then this card stays plan-only. Do not recreate those files here, and do n
 
 **BH-71-1 — the table is a reviewed file, and a miss stays interim.** When the licence allows it, add [splToHlReference.ts](apps/api/src/cdr/adapters/suno/splToHlReference.ts). The file header cites ANSI S3.6-2018 and ISO 389-7, including the edition. `stimulusSignalOutput.ts` is the only caller. A transducer key that is not in the table, and a frequency that is not in that transducer's row, leave the point on interim behaviour: `levelUnit: 'spl'`, no `levelDbHl`, not plotted as HL, not scored. The lookup returns a miss. It does not substitute another transducer, a neighbour frequency, or `SII_RETSPL_DB`.
 
-**BH-71-2 — the audit summary, and a dry-run count. No rollback.** The interim backfill and the conversion backfill both inherit QVR-69's `patient_measure_backfill` summary: `operatorSlug`, `environment` from [getEnvName](apps/api/src/config/env.ts), `startedAt` and `finishedAt` in UTC, `commitSha` (`QUIVER_COMMIT_SHA`, the full `GITHUB_SHA`), and `markGoUrl`. A prod start is refused when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty. The conversion run most of all uses that same summary, because that is the run that changes hearing levels.
+**BH-71-2 — the audit summary, and a dry-run count. No rollback.** The interim backfill and the conversion backfill both inherit QVR-69's `patient_measure_backfill` summary: `operatorSlug`, `environment` from [getEnvName](apps/api/src/config/env.ts), `startedAt` and `finishedAt` in UTC, `commitSha` (`QUIVER_COMMIT_SHA`, the full `GITHUB_SHA`), and `markGoUrl` on the writing run. The conversion run most of all uses that same summary, because that is the run that changes hearing levels.
 
-Mark, 2026-10-14 15:42 CT: there is no rollback for these backfills. Recovery is fix the code and re-run the corrected backfill. Do not add a prior-values table, a restore mode, or a changed-source-record proof. QVR-69's `cdr_audg_projection_prior` restore does not apply to this card.
+Mark, 2026-10-14 15:42 CT: there is no rollback for these backfills. Recovery is fix the code and re-run the corrected backfill. Do not add a prior-values table, a restore mode, or a changed-source-record proof.
 
-Before each prod write, the same `runClinicalMeasuresBackfill` has a dry run that counts `audg_projection_changed` and writes nothing. Interim has one dry-run count. Conversion has its own. The count is an integer on the card. No patient data. The implementation pull request does not fire the dry run or the write.
+The prod dry run is gated on the commit SHA only. It does not require `markGoUrl`. It runs as a one-off ECS task, the same shape as the CDR harvest one-off (`scripts/cd/run-cdr-harvest-task.sh`), not `ecs:RunTask` from the API. The writing run is the one that requires Mark's go link, and prod refuses that write when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty. The dry run's count is `audg_projection_would_change`. The write's count is `audg_projection_changed`. Interim has one of each. Conversion has its own pair. Both counts are integers on the card. No patient data. The implementation pull request does not fire the dry run or the write.
 
 **BH-71-3 — a missing or empty stimulus is never AC.** `isAcScoringEar` is true only for the literal `AC` on a left or right ear, the rule QVR-69's commit 2b already locks. This slice does not put the `!= null && !== 'AC'` check back. Null conditions, a missing `StimulusSignalOutput`, `''`, and whitespace contribute no Bullseye thresholds and no ASI thresholds. An HL level, including the missing-weighting default below, does not turn that ear into AC. The named test is `missing StimulusSignalOutput is not air conduction`. It is pure. It does not read `created_at`. It calls both extractors with the field missing, `''`, and whitespace, and once more with the field missing and `levelUnit: 'hl'`.
 
@@ -212,16 +212,24 @@ Snapshots gain `levelUnit`, and after conversion `levelDbHl` and `hlReference`. 
 
 ## Backfill
 
-Do not run prod from the implementation pull request. The only writer is `runClinicalMeasuresBackfill`. Reuse `audg_projection_changed`. Add no second writer and no prior-values table.
+Do not run prod from the implementation pull request. The only writer is `runClinicalMeasuresBackfill`. Add no second writer and no prior-values table.
 
-Each of the two runs records QVR-69's summary fields: `operatorSlug`, `environment`, `startedAt`, `finishedAt`, `commitSha`, and `markGoUrl`. Prod refuses to start when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty.
+Both the interim run and the conversion run re-fetch live from the vendor. [executeClinicalMeasuresBackfillBackground](apps/api/src/services/cdr/CdrHarvestService.ts) already calls `harvestAllNoahClinicalPatients` with a live client. It does not read `cdr_source_capture`. The dry run uses that same live fetch and does not call the measure writer.
+
+Each writing run records QVR-69's summary fields: `operatorSlug`, `environment`, `startedAt`, `finishedAt`, `commitSha`, and `markGoUrl`. The prod dry run records the same fields except that `markGoUrl` is not required. A prod dry run is refused when `commitSha` is empty. A prod write is refused when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty.
+
+The prod dry run is a one-off ECS task on the API image whose `QUIVER_COMMIT_SHA` is the SHA being counted. The writing run is the existing attended backfill, and it is the only run that needs Mark's go link.
+
+Counts: the dry run reports `audg_projection_would_change`. The write reports `audg_projection_changed`.
 
 The score window applies once per run.
 
-1. Interim. After commit 2b is in test, dry-run the backfill. Post `audg_projection_changed`. Mark's go, then prod release of 2b and the write, together. SPL rows leave the maps in that one step.
-2. Conversion. After the conversion commit is in test, a second dry run and a second count. A separate go, then that release and its write, together. Some SPL rows return as hearing level. This run does not share the interim window.
+1. Interim. After commit 2b is in test, dry-run, then a second backfill on the same synthetic rows. Post the test counts. In prod, run the one-off dry-run task and post `audg_projection_would_change`. Mark's go, then prod release of 2b and the write, together. The write reports `audg_projection_changed`. SPL rows leave the maps in that one step.
+2. Conversion. The same sequence on its own image: test dry-run, re-run proof, prod one-off dry run with `audg_projection_would_change`, then a separate go and the write with `audg_projection_changed`. Some SPL rows return as hearing level. This run does not share the interim window.
 
-Mark, 2026-10-14 15:42 CT: neither run has a rollback. If a write is wrong, fix the code and re-run the corrected backfill, dry-run count first. Do not restore from a saved prior, and do not prove rollback by changing the source record. The card notes are the integers and nothing else.
+Re-run proof, for each of those two writers. On a synthetic org, run the writing backfill a second time without changing the vendor body. `audg_projection_changed` is 0, and each rewritten measure's `data` is byte-identical to the first write. The test fails if the second pass changes a byte.
+
+Mark, 2026-10-14 15:42 CT: neither run has a rollback. If a write is wrong, fix the code and re-run the corrected backfill, dry-run count first. Do not restore from a saved prior, and do not read `cdr_source_capture` to rebuild the projection. The card notes are the integers and nothing else.
 
 ## QVR-33
 
@@ -258,6 +266,7 @@ Interim:
 - `missing StimulusdBWeighting is HL`: an omitted element is plotted and scored as hearing level. `''` and whitespace are `unknown` and are not. Pending Mark/LeBron ruling: keep HL vs fail closed.
 - `missing StimulusSignalOutput is not air conduction`: a missing field, `''`, whitespace, and a missing field paired with `levelUnit: 'hl'` contribute no Bullseye thresholds and no ASI thresholds (BH-71-3). The test does not read `created_at`.
 - Explicit `HL` stays plotted and scored.
+- A second interim backfill on unchanged synthetic vendor data reports `audg_projection_changed` of 0, and the stored `data` is byte-identical to the first write. The conversion writer has the same proof.
 - The format-100 manifest id is asserted by name.
 - Structured `levelUnit` wins over a contradictory `conditions` bag.
 
@@ -272,10 +281,10 @@ Conversion, after the licence yes:
 ## Commit order
 
 2a. Web only. Optional `levelUnit`, `levelDbHl`, and `hlReference` on the existing tone point. Tolerant parse. Chart omission, caption, and `hearingLevelDb`. The API does not write `levelUnit` in this commit, and it does not change scoring.
-2b. API. `readStimulusDbWeighting` in the existing classifier module, both projection call sites, and the extractor gate. Named tests: `missing StimulusdBWeighting is HL` and `missing StimulusSignalOutput is not air conduction`. Format-100 manifest assertion. Docs for the interim behaviour, `pnpm updocs`. Prod 2b and the interim backfill are one step, after the dry-run count.
-3. Stop until Mark allows ANSI S3.6-2018 and ISO 389-7 in the repo, until the fixture pass has named the device-reference and transducer-model elements, and until LeBron and Mark rule on splitting this commit onto its own card. Then add `splToHlReference.ts`, `applySplToHl`, the BH-71-1 miss test, the per-path tests, the doc sentence that conversion is active, and `pnpm updocs`. That release and the conversion backfill are one step, after their own dry-run count. The pull request body cites the file and the edition and does not paste values.
+2b. API. `readStimulusDbWeighting` in the existing classifier module, both projection call sites, and the extractor gate. Named tests: `missing StimulusdBWeighting is HL`, `missing StimulusSignalOutput is not air conduction`, and the re-run proof (`audg_projection_changed` is 0 and `data` is byte-identical). Format-100 manifest assertion. Docs for the interim behaviour, `pnpm updocs`. Prod 2b and the interim write are one step, after the SHA-gated one-off dry run posts `audg_projection_would_change`.
+3. Stop until Mark allows ANSI S3.6-2018 and ISO 389-7 in the repo, until the fixture pass has named the device-reference and transducer-model elements, and until LeBron and Mark rule on splitting this commit onto its own card. Then add `splToHlReference.ts`, `applySplToHl`, the BH-71-1 miss test, the per-path tests, the conversion re-run proof, the doc sentence that conversion is active, and `pnpm updocs`. That release and the conversion write are one step, after their own SHA-gated one-off dry run. The pull request body cites the file and the edition and does not paste values.
 
-The implementation pull request states the 2a-then-2b order, the one score window per backfill, the dry-run counts, and Mark's no-rollback decision. It does not fire either backfill.
+The implementation pull request states the 2a-then-2b order, the one score window per backfill, the live vendor re-fetch, the two count names, the SHA-gated dry-run task, and Mark's no-rollback decision. It does not fire either backfill.
 
 ## Out of scope
 
@@ -283,4 +292,4 @@ QVR-69's classifier tokens, symbols, and the literal-`AC` predicate, except the 
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: SPL is never drawn as HL; unknown weighting is labelled and not scored; `missing StimulusdBWeighting is HL` cites the format 500 default and is marked pending Mark/LeBron ruling: keep HL vs fail closed; `missing StimulusSignalOutput is not air conduction` passes for a missing field, an empty field, and a missing field with an HL unit; a transducer missing from the table stays interim; the reference file cites its source and edition and its values are absent from Linear and from pull request text; clinical docs and the in-app help describe the precedence and when values stay SPL; QVR-33 has the comment; each backfill has one score window, a dry-run count before the prod write, and the audit summary, and prod refuses without that summary; there is no rollback; both prod writes are still waiting on Mark; the card notes are counts only.
+The card's done-when list, plus the notes above. In particular: SPL is never drawn as HL; unknown weighting is labelled and not scored; `missing StimulusdBWeighting is HL` cites the format 500 default and is marked pending Mark/LeBron ruling: keep HL vs fail closed; `missing StimulusSignalOutput is not air conduction` passes for a missing field, an empty field, and a missing field with an HL unit; a transducer missing from the table stays interim; the reference file cites its source and edition and its values are absent from Linear and from pull request text; clinical docs and the in-app help describe the precedence and when values stay SPL; QVR-33 has the comment; each backfill has one score window; the prod dry run is a one-off ECS task gated on the commit SHA and reports `audg_projection_would_change`; the write reports `audg_projection_changed` and is the run that requires Mark's go link; a second backfill on unchanged vendor data changes nothing; both runs re-fetch live from the vendor and do not read `cdr_source_capture`; the writing summary has the operator, environment, start, end, commit SHA, and Mark's link; there is no rollback; both prod writes are still waiting on Mark; the card notes are counts only.
