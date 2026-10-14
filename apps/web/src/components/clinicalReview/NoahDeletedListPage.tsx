@@ -33,8 +33,8 @@ export function NoahDeletedListPage() {
         <p className="text-muted-foreground text-sm">No deleted Noah rows.</p>
       ) : (
         <ul className="flex flex-col gap-2 text-sm">
-          {items.map((item) => (
-            <li key={`${item.kind}-${item.patientSlug}-${item.occurredAt}`}>
+          {items.map((item, index) => (
+            <li key={`${item.kind}-${item.patientSlug}-${item.occurredAt}-${index}`}>
               {item.kind} {item.patientSlug} {item.occurredAt}
             </li>
           ))}

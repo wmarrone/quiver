@@ -1,13 +1,20 @@
 import { NoahDeletedListPage } from '@/components/clinicalReview/NoahDeletedListPage'
+import { NoahDeletedSection } from '@/components/clinicalReview/NoahDeletedSection'
 import { PatientDetailView } from '@/components/clinicalReview/PatientDetailView'
 import { render, screen } from '@testing-library/react'
-import type { CdrPatientDetailResponse } from '@quiver/types'
+import type {
+  CdrPatientDetailResponse,
+  NoahDeletedChartResponse,
+  NoahDeletedListItem,
+} from '@quiver/types'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 let granted = false
 let detail: CdrPatientDetailResponse | undefined
 let detailError = false
+let listItems: NoahDeletedListItem[] = []
+let chartItems: NoahDeletedChartResponse['items'] = []
 const listNoahDeleted = vi.fn()
 
 vi.mock('@/hooks/useNoahDeleted', () => ({
@@ -15,13 +22,13 @@ vi.mock('@/hooks/useNoahDeleted', () => ({
   useNoahDeletedList: () => ({
     isLoading: false,
     isError: false,
-    data: { items: [], page: 1, pageSize: 50, total: 0 },
+    data: { items: listItems, page: 1, pageSize: 50, total: listItems.length },
     error: null,
   }),
   useNoahDeletedChart: () => ({
     isLoading: false,
     isError: false,
-    data: { items: [] },
+    data: { items: chartItems },
   }),
 }))
 
@@ -110,6 +117,8 @@ describe('Deleted in Noah screens', () => {
     granted = false
     detail = undefined
     detailError = false
+    listItems = []
+    chartItems = []
     listNoahDeleted.mockClear()
   })
 
@@ -180,6 +189,29 @@ describe('Deleted in Noah screens', () => {
     expect(screen.queryByText('visits-mounted')).not.toBeInTheDocument()
     expect(screen.queryByText('invoices-mounted')).not.toBeInTheDocument()
     expect(screen.getByTestId('path').textContent).toBe('/clinical-review/survivor-slug')
+  })
+
+  it('renders two deleted actions that share a patient and a clock', () => {
+    granted = true
+    const occurredAt = '2026-10-04T12:00:00.000Z'
+    const action = {
+      kind: 'deleted_action' as const,
+      patientSlug: 'pat-live',
+      measureSlug: '',
+      removedAt: occurredAt,
+      occurredAt,
+      occurredAtSource: 'noah' as const,
+    }
+    listItems = [action, action]
+    chartItems = [action, action]
+    render(
+      <MemoryRouter>
+        <NoahDeletedListPage />
+        <NoahDeletedSection patientSlug="pat-live" />
+      </MemoryRouter>,
+    )
+    expect(screen.getAllByText(`deleted_action pat-live ${occurredAt}`)).toHaveLength(2)
+    expect(screen.getAllByText(`Deleted action without a measure at ${occurredAt}`)).toHaveLength(2)
   })
 
   it('does not mount visit cards while the chart is loading', () => {

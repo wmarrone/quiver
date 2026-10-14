@@ -1,4 +1,4 @@
-import type { EntityManager } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { normalizeDemographicsName } from '../../cdr/adapters/suno/noahKbExportParser'
 import { NoahKbExportPatientResolver } from '../../cdr/adapters/suno/noahKbExportPatientResolve'
@@ -74,4 +74,34 @@ export async function loadNoahEsEventPatients(
   ])
   const patients = rows.map((row) => Object.assign(new CdrPatient(), row))
   return new NoahKbExportPatientResolver(patients)
+}
+
+/**
+ * An action notice names a patient guid. A merge clears that guid on the
+ * source row. Follow `merged_into_guid` to the survivor. A deleted guid is
+ * not revived: the direct guid match still returns that patient, and a miss
+ * stays a miss.
+ */
+export async function resolveNoahEsActionPatient(
+  dataSource: DataSource,
+  orgId: number,
+  guid: string | null,
+): Promise<CdrPatient | null> {
+  if (guid == null) return null
+  const normalized = guid.trim().toLowerCase()
+  if (normalized.length === 0) return null
+  const repo = dataSource.getRepository(CdrPatient)
+  const direct = await repo.findOne({ where: { orgId, noahPatientGuid: normalized } })
+  if (direct != null) return direct
+  const tombs = (await dataSource.query(
+    `SELECT kind, merged_into_guid AS mergedIntoGuid
+       FROM noah_es_guid_tombstone
+      WHERE org_id = ? AND noah_guid = ?`,
+    [orgId, normalized],
+  )) as Array<{ kind: string; mergedIntoGuid: string | null }>
+  const tomb = tombs[0]
+  if (tomb?.kind !== 'merged' || tomb.mergedIntoGuid == null) return null
+  const survivorGuid = tomb.mergedIntoGuid.trim().toLowerCase()
+  if (survivorGuid.length === 0) return null
+  return repo.findOne({ where: { orgId, noahPatientGuid: survivorGuid } })
 }

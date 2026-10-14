@@ -1,6 +1,7 @@
 import type { DataSource, QueryRunner } from 'typeorm'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { isNoahOnlyPatient, noahOnlyPatientColumnSql } from '../cdr/activePatient'
+import { noahSideMeasureOnLocatorSql } from '../cdr/activeMeasure'
 
 /**
  * Single writer for Noah lifecycle columns and both tombstone tables.
@@ -295,17 +296,7 @@ async function deactivateLinkedMeasures(
           WHERE l.org_id = m.org_id
             AND l.patient_id = m.patient_id
             ${actionClause}
-            AND (
-              m.ehr_id = l.action_id
-              OR (
-                l.session_id IS NOT NULL
-                AND m.ehr_session_id = l.session_id
-                AND EXISTS (
-                  SELECT 1 FROM cdr_source_capture c
-                  WHERE c.id = m.source_capture_id AND c.ehr_record_id = l.action_id
-                )
-              )
-            )
+            AND ${noahSideMeasureOnLocatorSql('m', 'l')}
         )`,
     params,
   )) as { affectedRows?: number }
@@ -345,6 +336,12 @@ export async function applyPatientDeleted(
     if (tomb?.kind === 'deleted') {
       if (patient != null && patient.noahDeletedAt == null) {
         const at = eventInstant(tomb.transmissionAt, tomb.createdAt)
+        await qr.query(
+          `UPDATE noah_es_guid_tombstone
+              SET patient_id = ?
+            WHERE org_id = ? AND noah_guid = ? AND patient_id IS NULL`,
+          [patient.id, input.orgId, guid],
+        )
         const updated = (await qr.query(
           `UPDATE cdr_patient SET noah_deleted_at = ? WHERE id = ? AND noah_deleted_at IS NULL`,
           [at, patient.id],
@@ -705,7 +702,7 @@ async function mergeBoth(
           AND EXISTS (
             SELECT 1 FROM noah_es_action_locator l
             WHERE l.org_id = m.org_id AND l.id IN (${marks}) AND l.removed_at IS NULL
-              AND m.ehr_id = l.action_id
+              AND ${noahSideMeasureOnLocatorSql('m', 'l')}
               AND NOT EXISTS (
                 SELECT 1 FROM noah_es_action_tombstone t
                 WHERE t.org_id = l.org_id AND t.action_id = l.action_id
@@ -749,7 +746,7 @@ async function mergeBoth(
         )
         AND EXISTS (
           SELECT 1 FROM noah_es_action_locator l
-          WHERE l.org_id = m.org_id AND l.patient_id = ? AND m.ehr_id = l.action_id
+          WHERE l.org_id = m.org_id AND l.patient_id = ? AND ${noahSideMeasureOnLocatorSql('m', 'l')}
         )`,
     [survivor.id, input.orgId, source.id, ...NOAH_SIDE_SOURCES, survivor.id, survivor.id],
   )) as { affectedRows?: number }

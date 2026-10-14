@@ -9,14 +9,14 @@ function RowList({ items }: { items: NoahDeletedChartResponse['items'] }) {
   }
   return (
     <ul className="flex flex-col gap-2 text-sm">
-      {items.map((item) =>
+      {items.map((item, index) =>
         item.kind === 'deleted_action' ? (
-          <li key={`action-${item.patientSlug}-${item.measureSlug}-${item.occurredAt}`}>
+          <li key={`action-${item.patientSlug}-${item.measureSlug}-${item.occurredAt}-${index}`}>
             Deleted action {item.measureSlug.length > 0 ? item.measureSlug : 'without a measure'} at{' '}
             {item.occurredAt}
           </li>
         ) : (
-          <li key={`alias-${item.patientSlug}-${item.survivorPatientSlug}`}>
+          <li key={`alias-${item.patientSlug}-${item.survivorPatientSlug}-${index}`}>
             Merged into {item.survivorPatientSlug} at {item.occurredAt}
           </li>
         ),

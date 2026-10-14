@@ -1,7 +1,7 @@
 import { CDR_IMPORT_MECHANISM_BY_KEY, requireNoahEsEhrSystem } from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import { CdrPatient } from '../../entities/CdrPatient'
+import type { CdrPatient } from '../../entities/CdrPatient'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { NoahEsEvent } from '../../entities/NoahEsEvent'
 import { Org } from '../../entities/Org'
@@ -40,7 +40,7 @@ import {
   noahEsAllowlistedEventHref,
   noahEsPatientChartUrlFromActionHref,
 } from './noahEsEventHref'
-import { loadNoahEsEventPatients } from './noahEsEventPatientLookup'
+import { loadNoahEsEventPatients, resolveNoahEsActionPatient } from './noahEsEventPatientLookup'
 import { emptyNoahEsHarvestCounts } from './noahEsHarvestLoop'
 import { readNoahEsChartDemographics } from './noahEsPatientDemographics'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -722,10 +722,7 @@ async function findPatient(
   orgId: number,
   guid: string | null,
 ): Promise<CdrPatient | null> {
-  if (guid == null) return null
-  return dataSource.getRepository(CdrPatient).findOne({
-    where: { orgId, noahPatientGuid: guid.toLowerCase() },
-  })
+  return resolveNoahEsActionPatient(dataSource, orgId, guid)
 }
 
 async function retryOwned(

@@ -76,15 +76,9 @@ export function resetUnclockedActionLog(): void {
 
 const GUID_FALLBACK = `
   LEFT JOIN noah_es_guid_tombstone g
-    ON g.id = (
-      SELECT g2.id
-        FROM noah_es_guid_tombstone g2
-       WHERE g2.org_id = l.org_id
-         AND g2.patient_id = l.patient_id
-         AND g2.kind = 'deleted'
-       ORDER BY g2.event_at DESC, g2.id DESC
-       LIMIT 1
-    )
+    ON g.org_id = p.org_id
+   AND g.noah_guid = p.noah_patient_guid
+   AND g.kind = 'deleted'
 `
 
 function slugClause(slug: string | null, alias: string): string {
@@ -95,7 +89,7 @@ function patientFrom(slug: string | null): string {
   return `
     FROM cdr_patient p
     JOIN noah_es_guid_tombstone g
-      ON g.org_id = p.org_id AND g.patient_id = p.id AND g.kind = 'deleted'
+      ON g.org_id = p.org_id AND g.noah_guid = p.noah_patient_guid AND g.kind = 'deleted'
     WHERE p.org_id = ? AND p.noah_deleted_at IS NOT NULL${slugClause(slug, 'p')}
   `
 }
@@ -272,8 +266,9 @@ export async function listNoahDeletedRows(
   rows.sort(compareRows)
   const total =
     Number(patientCount[0]?.n ?? 0) + Number(actionCount[0]?.n ?? 0) + Number(aliasCount[0]?.n ?? 0)
+  const chartRows = chart ? rows.filter((row) => row.kind !== 'deleted_patient') : rows
   const page = chart
-    ? rows.slice(0, input.limit)
+    ? chartRows.slice(0, input.limit)
     : rows.slice(input.offset, input.offset + input.limit)
   return { rows: page, total }
 }
