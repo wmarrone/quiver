@@ -15,7 +15,7 @@ todos:
     content: Assert the three ids imported from @quiver/types, and leave Bullseye and ASI snapshots unchanged
     status: pending
   - id: stored-rows
-    content: Write both stored-row options; option (i) has no rollback, keeps the audit summary, and dry-runs the count before prod
+    content: Option (i) re-fetches live, dry-runs audg_projection_would_change on a one-off ECS task, then writes audg_projection_changed
     status: pending
   - id: tests-docs
     content: Named business-rule tests, 90% floor on new and changed modules, docs, and updocs
@@ -173,27 +173,30 @@ Old web plus commit 1b still draws the chart, because Zod strips unknown keys, a
 
 **Pending Mark/LeBron ruling.** Two ways to treat rows already stored. This plan records both. The implementation picks neither until Mark and LeBron rule, and it does not run a backfill from the implementation PR. The card then records which option, and the other one is dropped.
 
-**(i) Mark-gated backfill.** The only writer is the existing `runClinicalMeasuresBackfill` on [CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts), the same function QVR-69 names. No new script and no second writer. After commit 1b is in test, an operator runs it for a synthetic test org. The count is the integer `audg_projection_changed` QVR-69 adds on `patient_measure_backfill`. A row whose `weber` or `additionalMasking` appears is one of those changes. The card comment is that integer and nothing else.
+**(i) Mark-gated backfill.** The only writer is the existing `runClinicalMeasuresBackfill` on [CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts), the same function QVR-69 names. No new script and no second writer. After commit 1b is in test, an operator runs it for a synthetic test org. The dry run records `audg_projection_would_change`. The writing run records `audg_projection_changed`. Those are the names QVR-69 uses, both integers on `patient_measure_backfill`. A row whose `weber` or `additionalMasking` would appear, or does appear, is one of those counts. The card comment is those integers and nothing else.
 
 The summary inherits QVR-69's audit fields, with no patient data:
 
 - `operatorSlug` — the actor's public slug already stored on the ingestion run
 - `environment` — [getEnvName](apps/api/src/config/env.ts) (`QUIVER_ENV`, else `ENV_NAME`)
 - `startedAt` and `finishedAt` — UTC, the timestamps the run row already writes
-- `commitSha` — the full `GITHUB_SHA` from the image tag the deploy workflow already builds
-- `markGoUrl` — the link to Mark's go on this card
+- `commitSha` — `QUIVER_COMMIT_SHA` on the task, the full `GITHUB_SHA`
+- `markGoUrl` — the link to Mark's go on this card. Only the writing run requires it.
 
-A prod start is refused when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty. This slice does not add those fields a second time. If QVR-69 has already added them, commit 1b's backfill writes the same object.
+This slice does not add those fields a second time. If QVR-69 has already added them, commit 1b's backfill writes the same object.
 
-**Mark, 15:42 CT on 2026-10-14.** Audiogram backfills have no rollback. Recovery is to fix the code and re-run the corrected backfill. Do not redeploy a previous image to restore projections. Do not copy projected JSON aside, and do not add a column or a second table to hold the old `data`. `cdr_source_capture` keeps the vendor body, so the corrected projector rewrites `data` from that capture on the next run.
+**Mark, 2026-10-14 15:42 CT.** Audiogram backfills have no rollback. Recovery is fix the code and re-run the corrected backfill through this same writer. Do not redeploy a previous image to restore projections. Do not add `cdr_audg_projection_prior`, a migration, a restore mode, or a purge mode.
 
-Before prod, dry-run the same function. The dry run fills the audit summary and `audg_projection_changed`, and it does not call `upsertMeasureRow`. The card comment is that integer and nothing else. Prod runs only after Mark's go, and only with `markGoUrl` and `commitSha` present.
+It re-fetches live from the vendor. `executeClinicalMeasuresBackfillBackground` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) lines 1116–1135) calls `harvestAllNoahClinicalPatients` with a live client. It does not read `cdr_source_capture`.
 
-Prove the dry run once in test, on a synthetic org:
+The prod dry run is gated on the commit SHA only and runs as a one-off ECS task. A prod dry run is refused when `getEnvName()` is prod and `commitSha` is empty. It does not require `markGoUrl`. The dry run fills the audit summary and `audg_projection_would_change`, and it does not call `upsertMeasureRow`. Only the writing run needs Mark's go link. A prod write is refused when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty.
+
+Prove it once in test, on a synthetic org:
 
 1. On the image from before commit 1b, project one synthetic record that contains Weber and AdditionalMasking. Both keys are absent.
-2. Deploy the commit-1b image. Dry-run `runClinicalMeasuresBackfill`. The summary has the operator, environment, start, end, commit SHA, and Mark's link. `audg_projection_changed` counts that row. The stored row still lacks both keys.
-3. Run the same function for real. The row now has the two keys, and the count matches the dry run.
+2. Dry-run `runClinicalMeasuresBackfill`. The summary has the operator, environment, start, end, and commit SHA. `audg_projection_would_change` counts that row. The stored row still lacks both keys.
+3. Run the writing backfill. The row now has the two keys. `audg_projection_changed` equals that dry-run count.
+4. Run the writing backfill again. `audg_projection_changed` is 0, and the stored `data` is byte-identical to the row after step 3.
 
 **(ii) New harvests only.** Commit 1b writes `weber` and `additionalMasking` when a harvest projects the action. Stored rows stay as they are. This slice does not run `runClinicalMeasuresBackfill` for these keys and does not add a count, because nothing rewrites existing `data`. A row gains the keys the next time that action is harvested.
 
@@ -280,4 +283,4 @@ Display and key entries (QVR-68). Parsing `SupplementaryData`. Point status (QVR
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; both stored-row options are written and the choice is pending a Mark/LeBron ruling; option (i) has no rollback, keeps the audit summary, and posts a dry-run count before prod; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
+The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; both stored-row options are written and the choice is pending a Mark/LeBron ruling; option (i) re-fetches live from the vendor and does not read `cdr_source_capture`, the prod dry run is a one-off ECS task gated on the commit SHA only, the writing run requires Mark's go link, and a second backfill reports `audg_projection_changed` = 0 with byte-identical `data`; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
