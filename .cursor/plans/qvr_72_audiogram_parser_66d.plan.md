@@ -15,7 +15,7 @@ todos:
     content: Assert the three ids imported from @quiver/types, and leave Bullseye and ASI snapshots unchanged
     status: pending
   - id: stored-rows
-    content: Write both stored-row options and leave the choice pending a Mark/LeBron ruling
+    content: Write both stored-row options; option (i) has no rollback, keeps the audit summary, and dry-runs the count before prod
     status: pending
   - id: tests-docs
     content: Named business-rule tests, 90% floor on new and changed modules, docs, and updocs
@@ -185,16 +185,17 @@ The summary inherits QVR-69's audit fields, with no patient data:
 
 A prod start is refused when `getEnvName()` is prod and `markGoUrl` or `commitSha` is empty. This slice does not add those fields a second time. If QVR-69 has already added them, commit 1b's backfill writes the same object.
 
-Rollback inherits QVR-69's proof. Do not copy the projected JSON aside. `cdr_source_capture` already keeps the vendor body. Prove it once in test, on a synthetic org, before asking for the prod go:
+**Mark, 15:42 CT on 2026-10-14.** Audiogram backfills have no rollback. Recovery is to fix the code and re-run the corrected backfill. Do not redeploy a previous image to restore projections. Do not copy projected JSON aside, and do not add a column or a second table to hold the old `data`. `cdr_source_capture` keeps the vendor body, so the corrected projector rewrites `data` from that capture on the next run.
+
+Before prod, dry-run the same function. The dry run fills the audit summary and `audg_projection_changed`, and it does not call `upsertMeasureRow`. The card comment is that integer and nothing else. Prod runs only after Mark's go, and only with `markGoUrl` and `commitSha` present.
+
+Prove the dry run once in test, on a synthetic org:
 
 1. On the image from before commit 1b, project one synthetic record that contains Weber and AdditionalMasking. Both keys are absent.
-2. Deploy the commit-1b image. Run `runClinicalMeasuresBackfill`. The summary has the operator, environment, start, end, commit SHA, and Mark's link, and `audg_projection_changed` counts that row. The row now has the two keys.
-3. Redeploy the previous image and run the same backfill. Both keys are absent again, matching step 1.
-4. Post pass/fail and the two counts on the card. No payloads.
+2. Deploy the commit-1b image. Dry-run `runClinicalMeasuresBackfill`. The summary has the operator, environment, start, end, commit SHA, and Mark's link. `audg_projection_changed` counts that row. The stored row still lacks both keys.
+3. Run the same function for real. The row now has the two keys, and the count matches the dry run.
 
-If step 3 does not restore the pre-change projection, stop and do not ask for the prod go. Do not add a column or a second table to hold the old `data`. When Mark says go, the same function is the prod run, and `markGoUrl` points at that go.
-
-**(ii) New harvests only.** Commit 1b writes `weber` and `additionalMasking` when a harvest projects the action. Stored rows stay as they are. This slice does not run `runClinicalMeasuresBackfill` for these keys, does not add a count, and does not run the rollback proof, because nothing rewrites existing `data`. A row gains the keys the next time that action is harvested.
+**(ii) New harvests only.** Commit 1b writes `weber` and `additionalMasking` when a harvest projects the action. Stored rows stay as they are. This slice does not run `runClinicalMeasuresBackfill` for these keys and does not add a count, because nothing rewrites existing `data`. A row gains the keys the next time that action is harvested.
 
 ## Scoring and the measure ear
 
@@ -279,4 +280,4 @@ Display and key entries (QVR-68). Parsing `SupplementaryData`. Point status (QVR
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; both stored-row options are written and the choice is pending a Mark/LeBron ruling; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
+The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; both stored-row options are written and the choice is pending a Mark/LeBron ruling; option (i) has no rollback, keeps the audit summary, and posts a dry-run count before prod; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
