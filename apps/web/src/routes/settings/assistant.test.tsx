@@ -59,6 +59,11 @@ describe('Assistant settings', () => {
     renderPage()
     const link = await screen.findByRole('link', { name: 'Connect' })
     expect(link.getAttribute('href')).toContain('/auth/assistant/connect')
+    expect(
+      screen.getByText(
+        'Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI).',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('disconnects without leaving the session shell', async () => {

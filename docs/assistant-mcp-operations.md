@@ -11,7 +11,7 @@ When the setting is on, the account menu shows **Assistant**. The page is `/sett
 - **Connected.** The page shows the connection time and a Disconnect button. Disconnect revokes the assistant grant. It does not log the user out of Quiver and it does not clear the rest of the app.
 - **Disconnected.** The page says Disconnected and offers Connect again.
 
-Practice and location tax IDs are business data. Connecting sends them to the assistant host. These reads are not patient records.
+Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI). These reads are not patient records.
 
 A user whose home organization is the platform organization cannot connect. The consent step refuses with `operator_not_allowed`, and a later API call with an assistant token refuses the same way if that user's home organization becomes the platform organization after they connected.
 

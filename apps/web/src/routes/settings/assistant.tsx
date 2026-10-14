@@ -45,8 +45,8 @@ export default function AssistantSettingsRoute() {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Assistant</h1>
         <p className="text-muted-foreground text-sm">
-          Practice and location tax IDs are business data. Connecting sends them to the assistant
-          host.
+          Tax IDs and practice and location contact details are sent to the assistant host as
+          sensitive business data (no PHI).
         </p>
       </div>
       {grant.enabled === false ? (

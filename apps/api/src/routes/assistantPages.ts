@@ -26,7 +26,7 @@ export function connectPage(options: {
   }
   return page(
     'Connect an assistant',
-    `<p>Connecting lets an assistant read practice, location, and operating-unit data as you. Practice and location tax IDs are business data sent to the assistant host.</p>
+    `<p>Connecting lets an assistant read practice, location, and operating-unit data as you. Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI).</p>
 <form method="post" action="/auth/assistant/connect">
 <input type="hidden" name="csrf" value="${htmlEscape(options.csrfToken)}">
 <button type="submit">Continue</button>

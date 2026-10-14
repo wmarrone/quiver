@@ -75,7 +75,7 @@ const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }
   platform: {
     title: 'Assistant',
     description:
-      'Quiver Assistant connection. Off until an operator turns it on. Practice and location tax IDs are business data sent to the assistant host.',
+      'Quiver Assistant connection. Off until an operator turns it on. Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI).',
   },
 }
 
