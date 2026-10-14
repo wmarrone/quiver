@@ -77,11 +77,11 @@ PR 18 does change files next to this work. Do not edit those hunks.
 - Headphone (`AirConductor*`) and insert (`InsertPhone*`) both score as `AC`. The chart and the Bullseye and ASI views label which transducer took the reading. No new symbol set for that distinction.
 - Sound-field, bone, binaural, and `OTHER` never feed AC scoring. Sound-field never feeds ASI. An unknown `StimulusSignalOutput` never classifies as `AC`. A missing or empty one never classifies as `AC` either (BH-69-3).
 - A source record with no `StimulusSignalOutput` is written back as unset and permanently leaves Bullseye and ASI. Accepted by Mark 2026-10-14. The backfill summary counts those rows before and after.
-- Prod release of commit 2b and the backfill are one Mark-gated step. There is no production window where the new scorer is live and the stored rows are still the old projection.
+- Prod release of the commit-2b image onto the service, and the writing backfill, are one Mark-gated step. There is no production window where the new scorer is live and the stored rows are still the old projection. The prod dry run is earlier, on a one-off task, and does not change scores.
 - On `AudgDataV1`, a new field is optional. A new enum value has a tolerant-parse mapping and ships web-first. QVR-70, QVR-71, and QVR-72 follow that rule on this file.
 - Chart symbols for sound field and binaural are owned here. QVR-68's key entries wrap these kinds. They do not declare a second enum.
 - One fixture directory. Later slices add expected-result fields. They do not copy the XML or the `.bin` files. The id list is also published from `@quiver/types` with no paths and no XML.
-- Stored rows are rewritten only by `CdrHarvestService.runClinicalMeasuresBackfill`. No prior-values table, no restore, and no purge. Recovery is fix the code and re-run that same backfill. A dry-run count comes before the prod write. Prod only after Mark's go on the card. The card note is counts, with no patient data.
+- Stored rows are rewritten only by `CdrHarvestService.runClinicalMeasuresBackfill`. No prior-values table, no restore, and no purge. Recovery is fix the code and re-run that same backfill. The prod dry run does not need Mark's go. The writing run does. The card note is counts, with no patient data.
 - TypeScript only.
 
 ## Review notes folded in
@@ -110,7 +110,7 @@ Today those rows do count as AC, at `bullseyeMeasureExtract.ts` line 69 and `asi
 
 **Deploy-instant note. Not a test.** This slice adds no scoring exception keyed on `created_at`. If a later change proposes one, it may treat a missing stimulus as AC only when `cdr_patient_measure.created_at` is strictly before the prod deploy of commit 2b. `updated_at` is not the cutoff, because the backfill itself changes it. The BH-69-3 test does not encode that rule.
 
-**One Mark-gated prod step.** The prod release of commit 2b and `runClinicalMeasuresBackfill` are one step. Mark's go covers both. Web commit 2a may ship earlier. It does not change scores. Do not put the 2b API image in prod and backfill later.
+**One Mark-gated prod step.** The prod release of the commit-2b image onto the service, and the writing `runClinicalMeasuresBackfill`, are one step. Mark's go covers that writing run. It does not cover the dry run. Web commit 2a may ship earlier. It does not change scores. Do not put the 2b API image on the service and write the backfill later.
 
 That closes this window. If 2b were live before the backfill, rows stored as `OTHER` from `AirConductor*` would stay out of Bullseye and ASI until the rewrite, and rows with no stimulus in the source would leave both scores immediately, because the new extractor no longer treats an omission as AC. There is no production window between the release and the backfill.
 
@@ -120,11 +120,13 @@ That closes this window. If 2b were live before the backfill, rows stored as `OT
 
 **BH-66-1 — synthetic only.** The regression input and the snapshot hold synthetic or sanitized data. No names, dates of birth, dates of service, or real patient numbers. Prefer the HIMSA synthetic records over any Arrow export. If an Arrow-derived seed is ever required, record on the card that it was scrubbed before commit. REM values and initials are allowed under Mark's ruling. This plan does not use an Arrow export.
 
-**Backfill.** Prod re-projection is Mark-gated. The only writer is the existing `runClinicalMeasuresBackfill` on [CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) (line 517), which already ends in `executeClinicalMeasuresBackfillBackground` and `upsertMeasureRow`. Do not add a script. Run a dry-run count in test, then the writing run. Run the prod dry-run, then the prod write, only after Mark gives the go on this card, because live Bullseye and ASI scores change. Post the counts on the card. No patient slugs, names, or payloads. This plan does not run the backfill.
+**Bob — backfill conventions QVR-70, QVR-71, and QVR-72 copy.** One `dryRun` flag, the two count names, the re-run test, and the prod gates are defined once in [Backfill](#backfill). Those three cards inherit that section. They do not add a second flag or rename the counts.
 
-**BH-66-6 — summary, before the prod go.** The existing `patient_measure_backfill` object records the operator (the actor's public slug already on the ingestion run, not a display name and not a patient), the environment from [getEnvName](apps/api/src/config/env.ts), start and end in UTC (`startedAt`, `finishedAt`), the commit SHA, a link to Mark's go, and the two missing-stimulus counts above. A prod run, dry-run or write, does not start when `getEnvName()` is prod and the link, the SHA, the operator, the environment, or the start time is missing. The card note stays the counts. The summary stays in the run row.
+**Backfill.** The only writer is the existing `runClinicalMeasuresBackfill` on [CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) (line 517), which already ends in `executeClinicalMeasuresBackfillBackground` and `upsertMeasureRow`. Do not add a second writer. Post the counts on the card. No patient slugs, names, or payloads. This plan does not run the backfill.
 
-**Rollback waiver.** Mark, 2026-10-14 15:42 CT: no rollback for the QVR-69, QVR-70, and QVR-71 backfills. Recovery is fix the code and re-run the corrected backfill through this same writer. Do not add `cdr_audg_projection_prior`, a migration, a restore mode, or a purge mode. BH-66-6b, BH-66-6c, and the prior-table column list are dropped. The audit summary and the dry-run count stay.
+**BH-66-6 — summary.** The existing `patient_measure_backfill` object records the operator (the actor's public slug already on the ingestion run, not a display name and not a patient), the environment from [getEnvName](apps/api/src/config/env.ts), start and end in UTC (`startedAt`, `finishedAt`), the commit SHA, and the two missing-stimulus counts. The writing run also records a link to Mark's go. A prod dry run does not start when `getEnvName()` is prod and the commit SHA, the operator, or the environment is missing. It does not require the go link. A prod writing run does not start when any of those three is missing or the go link is missing. The card note stays the counts. The summary stays in the run row.
+
+**Rollback waiver.** Mark, 2026-10-14 15:42 CT: no rollback for the QVR-69, QVR-70, and QVR-71 backfills. The same decision covers QVR-72's optional backfill, which only adds parsed fields and changes no scoring. That is Ford's reading, flagged to Mark. Recovery is fix the code and re-run the corrected backfill through this same writer. Do not add `cdr_audg_projection_prior`, a migration, a restore mode, or a purge mode. BH-66-6b, BH-66-6c, and the prior-table column list are dropped. The audit summary and the dry-run count stay.
 
 `commitSha` is not on the API task today. `QUIVER_VERSION` is, and on prod that value is the calver tag, not the git SHA. Putting the SHA on the task touches these files:
 
@@ -198,7 +200,7 @@ Deploy order, written in the implementation PR and in [docs/noah-clinical-measur
 
 1. The commit-1 move is behaviour-neutral and may ship with either image.
 2. Release the web image from commit 2a (tolerant parse, symbols, labels).
-3. Release the API image from commit 2b, and run the backfill, as one Mark-gated step, only after that web image is serving. A dry-run count is posted before the writing run. A source with no stimulus is written unset. Accepted by Mark 2026-10-14.
+3. Post the prod dry-run count from a one-off ECS `RunTask` on the commit-2b image while the service stays on the current image. That dry run is gated on the commit SHA, the operator, and the environment. It does not require Mark's go. Then release that image onto the service and run the writing backfill as one Mark-gated step, only after the web image is serving. A source with no stimulus is written unset. Accepted by Mark 2026-10-14.
 
 There is no changelog file in the repo. The PR body is the release note. The person who tags the release copies that deploy-order paragraph into the tag message, the same way `v2026.10.13.1` carries its note. Do not add a new changelog.
 
@@ -257,24 +259,36 @@ The inline XML is the characterization commit and the named rules. The 31-record
 
 ## Backfill
 
-Do not run prod from the implementation PR.
+Do not run prod from the implementation PR. QVR-70, QVR-71, and QVR-72 copy this section. The flag and the count names are defined here once.
 
-After the code is in test, an operator runs the existing clinical-measures backfill for a synthetic test org. `patient_measure_backfill` gains `audg_projection_changed`, an integer, next to the counts that function already stores (`patientsProcessed`, `batchCount`, `decodeFailures`). It also records, with no patient data (BH-66-6):
+`runClinicalMeasuresBackfill` takes one `dryRun` flag. There is no second mode name.
+
+- `dryRun: true` uses the same projector and does not call the measure writer. The summary integer is `audg_projection_would_change`.
+- `dryRun: false` is the writing run. The summary integer is `audg_projection_changed`. The writer compares stored AUDG `data` with the projected value and does not update the row when the two are byte-identical.
+
+The backfill re-fetches live through `harvestAllNoahClinicalPatients` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) lines 1130–1140) and never rebuilds from `cdr_source_capture`, so a re-run only reproduces the result exactly while the vendor's data is unchanged.
+
+Re-run safety test. With the vendor payload held fixed, a second writing backfill reports `audg_projection_changed = 0` and leaves `cdr_patient_measure.data` byte-identical to the bytes from the first run. That test is what forces the compare before the update.
+
+After the code is in test, an operator runs `dryRun: true`, then the writing run, for a synthetic test org. `patient_measure_backfill` records, next to `patientsProcessed`, `batchCount`, and `decodeFailures`, and with no patient data (BH-66-6):
 
 - `operatorSlug` — the actor's public slug already stored on the ingestion run
 - `environment` — [getEnvName](apps/api/src/config/env.ts) (`QUIVER_ENV`, else `ENV_NAME`)
 - `startedAt` and `finishedAt` — UTC, the timestamps the run row already writes
-- `commitSha` — `QUIVER_COMMIT_SHA` on the API task, the full `GITHUB_SHA`
-- `markGoUrl` — the link to Mark's go on this card
+- `commitSha` — `QUIVER_COMMIT_SHA` on the task, the full `GITHUB_SHA`
+- `markGoUrl` — the link to Mark's go on this card. Required on the writing run only. The dry run starts without it.
 - `missingStimulusBefore` and `missingStimulusAfter` — rows whose source has no `StimulusSignalOutput`. Before, they are stored omissions that score as AC. After, they are stored unset and excluded. Accepted by Mark 2026-10-14.
+- `audg_projection_would_change` on the dry run, or `audg_projection_changed` on the write. Not both names on one run.
 
-A prod start, dry-run or write, is refused when `getEnvName()` is prod and any of operator, environment, start, commit SHA, or `markGoUrl` is missing. End is written when the run finishes. The implementation PR does not fire the job. The card comment is those integers and nothing else. Prod release of commit 2b and this backfill are one step.
+A prod dry run is refused when `getEnvName()` is prod and the commit SHA, the operator, or the environment is missing. `markGoUrl` is not part of that check. In prod the dry run is a one-off ECS `RunTask` on the commit-2b image, the same shape as [scripts/cd/run-cdr-harvest-task.sh](scripts/cd/run-cdr-harvest-task.sh): register that image and run it once. The service stays on the current image. Do not call `syncClinicalMeasures` on the running service for this dry run, because that process is still the current image. The one-off process calls `runClinicalMeasuresBackfill` with `dryRun: true`.
 
-Dry-run, then write. The dry-run uses the same projector and the same summary fields, and it does not call the measure writer. It runs in test, and it runs in prod immediately before the writing pass. The card gets `audg_projection_changed`, `missingStimulusBefore`, and `missingStimulusAfter` from the dry-run before anyone writes. The writing pass then records the same counts from the rows it changed.
+A prod writing run is refused when the commit SHA, the operator, or the environment is missing, or when `markGoUrl` is missing. End is written when the run finishes. The implementation PR does not fire either job. The card comment is those integers and nothing else.
+
+The card gets `audg_projection_would_change`, `missingStimulusBefore`, and `missingStimulusAfter` from the prod dry run before anyone writes. Releasing the 2b image onto the service and running the writing pass are one Mark-gated step, only after the web image is serving. The writing pass records `audg_projection_changed`, `missingStimulusBefore`, and `missingStimulusAfter` from the rows it changed.
 
 ## Rollback waiver
 
-Mark, 2026-10-14 15:42 CT: no rollback for the QVR-69, QVR-70, and QVR-71 backfills. If a prod run writes the wrong projection, fix the code and re-run `runClinicalMeasuresBackfill`. Do not add `cdr_audg_projection_prior`, a TypeORM migration for it, a restore mode, or a purge mode. BH-66-6b, BH-66-6c, and the prior-table list (backfill-only insert, column set, idempotent restore, 30-day purge) are out. The audit summary and the dry-run count stay.
+Mark, 2026-10-14 15:42 CT: no rollback for the QVR-69, QVR-70, and QVR-71 backfills. The same decision covers QVR-72's optional backfill. That backfill only adds parsed fields and changes no scoring. That is Ford's reading, flagged to Mark. If a prod run writes the wrong projection, fix the code and re-run `runClinicalMeasuresBackfill`. Do not add `cdr_audg_projection_prior`, a TypeORM migration for it, a restore mode, or a purge mode. BH-66-6b, BH-66-6c, and the prior-table list (backfill-only insert, column set, idempotent restore, 30-day purge) are out. The audit summary and the dry-run count stay.
 
 ## Docs and coverage
 
@@ -306,13 +320,13 @@ BH-69-1, BH-69-1a, BH-69-2, and BH-69-3 are specified above. BH-66-3 and the BH-
 
 ## What QVR-70, QVR-71, and QVR-72 extend
 
-They branch from `feature/qvr-69-audiogram-parser-66a`. They import the schema and the manifest. They do not copy `AudgDataV1`, the classifier, or the XML. A field they add is optional. An enum value they add has a tolerant-parse mapping and ships web-first.
+They branch from `feature/qvr-69-audiogram-parser-66a`. They import the schema and the manifest. They do not copy `AudgDataV1`, the classifier, or the XML. A field they add is optional. An enum value they add has a tolerant-parse mapping and ships web-first. They inherit the one `dryRun` flag on `runClinicalMeasuresBackfill` and the count names defined in [Backfill](#backfill): `audg_projection_would_change` for the dry run and `audg_projection_changed` for the write.
 
 | Card | Extends | Leaves alone |
 | --- | --- | --- |
 | QVR-70 CNT/DNT/NotMeasurable | `audgTonePointV1Schema.status` in [audgDataV1.ts](packages/types/src/audiogram/audgDataV1.ts). Today it is a free string (`TonePointStatus`). The no-response arrow and `isNoResponseStatus` in [audg-data.ts](packages/core-ui/src/components/audiogram/audg-data.ts). Expected status fields on `HIMSA_13_RECORDS` snapshots. | The stimulus classifier. Symbol kinds for AC, BC, SF, and binaural. |
 | QVR-71 SPL→HL | A level unit beside `levelDb` on `audgTonePointV1Schema`. `levelDb` is the raw `StimulusLevel` with no unit. `clampAudiogramDbHl` stays display-only. Expected HL columns on the same snapshots. The numbers `extractBullseyeMeasurements` and `extractAsiMeasurements` read. | Transducer labels. The AC scoring predicate. This slice must not convert units. |
-| QVR-72 Weber/masking | `earSide: 'binaural'` from this slice, for Weber. A Weber collection on `AudgDataV1` in the same schema file. `masked` and `maskingLevelDb`, which already exist on the tone point, and the existing `bc_*_masked` symbol kinds. | Measure-level `EarSideKey`. A binaural point must still not become the measure ear. This slice must not reinterpret masking. |
+| QVR-72 Weber/masking | `earSide: 'binaural'` from this slice, for Weber. A Weber collection on `AudgDataV1` in the same schema file. `masked` and `maskingLevelDb`, which already exist on the tone point, and the existing `bc_*_masked` symbol kinds. Its optional backfill only adds parsed fields and changes no scoring. Mark's no-rollback decision covers that backfill. That is Ford's reading, flagged to Mark. | Measure-level `EarSideKey`. A binaural point must still not become the measure ear. This slice must not reinterpret masking. A prior-values table for that backfill. |
 
 QVR-68 adds key entries for the `sf` and `binaural` kinds declared here. It does not declare a parallel `AudiogramSymbolKind`.
 
@@ -327,12 +341,12 @@ QVR-61 imports `HIMSA01`–`HIMSA31` from `@quiver/types` (`himsa13Ids.ts`). It 
 3. The HIMSA pack, the id list in `@quiver/types`, the test manifest, the 31-record CI test, and the BH-66-2a size test. Committed under Mark's 2026-10-14 HIMSA fixture licence approval. Do not skip the test.
 4. Docs, `pnpm updocs`, and the coverage includes.
 
-The implementation PR states the web-then-API deploy order (2a before 2b), that prod 2b and the backfill are one Mark-gated step with a dry-run count first, and that a source with no stimulus is written unset and leaves Bullseye and ASI, accepted by Mark 2026-10-14. It states the rollback waiver.
+The implementation PR states the web-then-API deploy order (2a before 2b), that the prod dry run is a one-off ECS `RunTask` on the 2b image while the service stays on the current image and does not require Mark's go, and that the service release and the writing backfill are one Mark-gated step. It states that a source with no stimulus is written unset and leaves Bullseye and ASI, accepted by Mark 2026-10-14. It states the rollback waiver, including Ford's reading that the waiver covers QVR-72's optional backfill.
 
 ## Out of scope
 
-CNT/DNT/NotMeasurable (QVR-70), SPL→HL (QVR-71), Weber/masking (QVR-72), the display key (QVR-68), new measures (QVR-67), QA seeding (QVR-61). Changes to Bullseye or ASI scoring formulas. A native 100/200 parser. A second backfill writer. A prior-values table, restore, or purge for the QVR-69, QVR-70, or QVR-71 backfills. Any Python.
+CNT/DNT/NotMeasurable (QVR-70), SPL→HL (QVR-71), Weber/masking (QVR-72), the display key (QVR-68), new measures (QVR-67), QA seeding (QVR-61). Changes to Bullseye or ASI scoring formulas. A native 100/200 parser. A second backfill writer. A prior-values table, restore, or purge for the QVR-69, QVR-70, QVR-71, or QVR-72 backfills. Any Python.
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: the pack is committed under Mark's 2026-10-14 HIMSA fixture licence approval, and the CI fixture test is never skipped; BH-66-3 and BH-69-3 each have a named test, and the BH-69-3 test has no `created_at`; a source with no stimulus is written back as unset and permanently leaves Bullseye and ASI, accepted by Mark 2026-10-14, with before and after counts on the summary; prod 2b and the backfill are one Mark-gated step, and a dry-run count is posted before the writing run; the summary has the operator, environment, start, end, commit SHA, and Mark's link, and prod refuses to start without them; there is no prior-values table; the prod step has not been run; the card note is counts only.
+The card's done-when list, plus the notes above. In particular: the pack is committed under Mark's 2026-10-14 HIMSA fixture licence approval, and the CI fixture test is never skipped; BH-66-3 and BH-69-3 each have a named test, and the BH-69-3 test has no `created_at`; a source with no stimulus is written back as unset and permanently leaves Bullseye and ASI, accepted by Mark 2026-10-14, with before and after counts on the summary; a second writing backfill with the vendor payload held fixed reports `audg_projection_changed = 0` and leaves `data` byte-identical; `runClinicalMeasuresBackfill` has one `dryRun` flag, the dry run counts `audg_projection_would_change`, and the write counts `audg_projection_changed`; the prod dry run is a one-off ECS `RunTask` on the 2b image while the service stays on the current image, and it is refused without the commit SHA, the operator, or the environment, and it does not require `markGoUrl`; the service release and the writing run are one Mark-gated step, and the writing run is also refused without `markGoUrl`; there is no prior-values table, including for QVR-72's optional backfill; the prod step has not been run; the card note is counts only.
