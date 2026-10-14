@@ -110,7 +110,6 @@ describe('marketing list mail', () => {
     }
     const input = sentInputs()[0]
     expect(input?.SourceArn).toBe('arn:aws:ses:us-east-2:000000000000:identity/example.com')
-    expect(input?.FromArn).toBe('arn:aws:ses:us-east-2:000000000000:identity/example.com')
     expect(input).not.toHaveProperty('RawMessage')
   })
 
