@@ -33,7 +33,7 @@ For clinical meaning and chart interpretation, see [Bullseye — clinical overvi
 | Viewer (preview on select, partial data UI)                            | [`apps/web/src/components/bullseye/BullseyeView.tsx`](../apps/web/src/components/bullseye/BullseyeView.tsx), [`BullseyeIssuesAlert.tsx`](../apps/web/src/components/bullseye/BullseyeIssuesAlert.tsx) |
 | Embedded ASI results                                                   | [`BullseyeAsiResultsPanel.tsx`](../apps/web/src/components/bullseye/BullseyeAsiResultsPanel.tsx), [`arrow-speech-index-engineering.md`](./arrow-speech-index-engineering.md)                          |
 
-**Tests:** [`bullseyeEngine.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeEngine.test.ts), [`bullseyeMeasureExtract.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeMeasureExtract.test.ts), [`bullseyeDiagnostics.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeDiagnostics.test.ts), [`remTargetSpl.test.ts`](../apps/api/src/cdr/adapters/suno/__tests__/remTargetSpl.test.ts), [`remGainMath.test.ts`](../packages/types/src/bullseye/__tests__/remGainMath.test.ts).
+**Tests:** [`bullseyeEngine.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeEngine.test.ts) (ring 0, exact zero, and each breakpoint edge), [`bullseye-chart.test.tsx`](../packages/core-ui/src/components/bullseye/__tests__/bullseye-chart.test.tsx), [`bullseyeMeasureExtract.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeMeasureExtract.test.ts), [`bullseyeDiagnostics.test.ts`](../apps/api/src/services/bullseye/__tests__/bullseyeDiagnostics.test.ts), [`remTargetSpl.test.ts`](../apps/api/src/cdr/adapters/suno/__tests__/remTargetSpl.test.ts), [`remGainMath.test.ts`](../packages/types/src/bullseye/__tests__/remGainMath.test.ts).
 
 ---
 
@@ -263,11 +263,13 @@ Bands are visited in fixed order **low → mid → high**. Highlight updates onl
 highlightBandId = bandId with maximum band.total (tie → earlier band in low → mid → high order)
 selectedError   = over  if band.over > band.under
                   under if band.under > band.over
-                  over  if tie and band.over > 0
+                  over  if band.over == band.under
 totalError      = highlightBand.total
-highlightSign   = null if totalError == 0, else selectedError
-highlightBandId = null when totalError == 0
+highlightSign   = that band's selectedError, including when totalError == 0
+ring            = ringForError(totalError, breakpoints)
 ```
+
+`computeBullseye` is the only place that decides this. A scored fit always visits low, mid, and high, so a band is always selected. When every band total is 0, low / over is only the tie-break default: the earlier band wins, and equal sides choose over. It is not a measured overfit. `bandId` and `sign` stay null only when that loop never selects. An unscored preview uses that empty highlight and does not invent a band.
 
 ### Proprietary (Arrow) — ring index and chart mapping
 
@@ -283,16 +285,16 @@ function ringForError(totalError, breakpoints):
 
 Examples with default breakpoints:
 
-| `totalError` | `ring` | Meaning                                      |
-| ------------ | ------ | -------------------------------------------- |
-| 0            | 0      | No highlight (`bandId` null)                 |
-| 4            | 0      | Lowest severity bucket (error ≤ 5)           |
-| 7            | 1      | Middle bucket                                |
-| 20           | 3      | Above all breakpoints (`breakpoints.length`) |
+| `totalError` | `ring` | Meaning                                                            |
+| ------------ | ------ | ------------------------------------------------------------------ |
+| 0            | 0      | Selected band kept. All-zero tie → low / over, a tie-break default |
+| 4            | 0      | Inside the first bucket (the catalog first breakpoint is 5)        |
+| 7            | 1      | Middle bucket                                                      |
+| 20           | 3      | Above all breakpoints (`breakpoints.length`)                       |
 
 **Naming:** Config **`rings`** is the number of breakpoint slots; [`bullseye-chart.tsx`](../packages/core-ui/src/components/bullseye/bullseye-chart.tsx) renders **`rings + 1`** concentric SVG zones (indices 0…`rings`).
 
-**UI:** `BullseyeChartsPanel` passes highlight to the chart only when `bandId` and `sign` are set. The chart sets `activeHighlight = highlight` only when **`highlight.ring > 0`**, so **`ring === 0` does not light band wedges** even when `totalError` is small but non-zero. The center circle can still reflect ring 0.
+**UI:** `BullseyeChartsPanel` passes a highlight when `bandId` and `sign` are set. The chart lights that band’s wedge in the matching ring, including ring 0, through the same cell check as the outer rings. A scored total of 0 keeps the band. On a perfect fit the low / over highlight is only the tie-break default. An unscored preview has a null band, and the center disk stays unselected.
 
 `resolveBullseyeConfig` resizes the breakpoint list to `rings` without rewriting carried values. An empty override list starts from the base chart. The step is the last finite positive gap, otherwise the seed chart's step. An appended value that would pass 200 dB is capped at 200, and a further ring at the cap repeats 200. Appended values stay finite. The platform default is `GET /api/bullseye/defaults` (`bullseye.viewer` or `bullseye.simulator`, no PHI guard of its own, `Cache-Control: private, no-store`, no success audit). `canAccessPhi === false` still fails the feature check because both keys are PHI features. Preview includes that `chart` and does not score. Compute and simulate without `config` score on the same chart.
 
@@ -337,14 +339,14 @@ Rolling the API back past this slice after a chart has been saved drops that cha
 
 ### Full prototype expectations
 
-| Assertion                               | Expected                                             |
-| --------------------------------------- | ---------------------------------------------------- |
-| `highlight.bandId`                      | `'high'`                                             |
-| `highlight.sign`                        | `'under'`                                            |
-| `bands.high.total`                      | Greater than `bands.low.total` and `bands.mid.total` |
-| Perfect fit (actual = target all freqs) | `highlight.bandId` null, `ring` 0, `totalError` 0    |
-| `targetRemUnit`                         | `'gain'`                                             |
-| `inputLevelDbSpl`                       | `65`                                                 |
+| Assertion                               | Expected                                                                                     |
+| --------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `highlight.bandId`                      | `'high'`                                                                                     |
+| `highlight.sign`                        | `'under'`                                                                                    |
+| `bands.high.total`                      | Greater than `bands.low.total` and `bands.mid.total`                                         |
+| Perfect fit (actual = target all freqs) | `bandId` `low`, `sign` `over`, `ring` 0, `totalError` 0. low / over is the tie-break default |
+| `targetRemUnit`                         | `'gain'`                                                                                     |
+| `inputLevelDbSpl`                       | `65`                                                                                         |
 
 Run: `npx vitest run src/services/bullseye/__tests__/bullseyeEngine.test.ts` from `apps/api`.
 
@@ -438,18 +440,18 @@ in the same debounced cycle. Both endpoints require `bullseye.simulator`.
 
 ## Proprietary vs standard summary
 
-| Concept                           | Classification            | Notes                                                                         |
-| --------------------------------- | ------------------------- | ----------------------------------------------------------------------------- |
-| `gainDb`, `reigDb`, REIG from I/O | **Standard**              | [`remGainMath.ts`](../packages/types/src/bullseye/remGainMath.ts)             |
-| NAL `targetGains` as REIG         | **Standard**              | Noah `TargetGain`                                                             |
-| 65 dB curve/target selection      | **Standard**              | Quiver convention                                                             |
-| Nearest-frequency 15% tolerance   | **Quiver ingest**         | Not audiology standard                                                        |
-| Frequency weight table            | **Proprietary (Arrow)**   | § above                                                                       |
-| Band Hz boundaries                | **Proprietary (Arrow)**   | § above                                                                       |
-| Pooled over/under band sums       | **Proprietary (Arrow)**   | Both ears                                                                     |
-| Highlight = max `band.total`      | **Proprietary (Arrow)**   | Ties → low &gt; mid &gt; high                                                 |
-| Ring breakpoints                  | **Proprietary (Arrow)**   | Platform setting; catalog fallback 5, 10, 15; wedge highlight when `ring > 0` |
-| SII weighting                     | **Proprietary (planned)** | Not in v1                                                                     |
+| Concept                           | Classification            | Notes                                                                             |
+| --------------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
+| `gainDb`, `reigDb`, REIG from I/O | **Standard**              | [`remGainMath.ts`](../packages/types/src/bullseye/remGainMath.ts)                 |
+| NAL `targetGains` as REIG         | **Standard**              | Noah `TargetGain`                                                                 |
+| 65 dB curve/target selection      | **Standard**              | Quiver convention                                                                 |
+| Nearest-frequency 15% tolerance   | **Quiver ingest**         | Not audiology standard                                                            |
+| Frequency weight table            | **Proprietary (Arrow)**   | § above                                                                           |
+| Band Hz boundaries                | **Proprietary (Arrow)**   | § above                                                                           |
+| Pooled over/under band sums       | **Proprietary (Arrow)**   | Both ears                                                                         |
+| Highlight = max `band.total`      | **Proprietary (Arrow)**   | Ties → low &gt; mid &gt; high                                                     |
+| Ring breakpoints                  | **Proprietary (Arrow)**   | Platform setting; catalog fallback 5, 10, 15; selected-band wedge includes ring 0 |
+| SII weighting                     | **Proprietary (planned)** | Not in v1                                                                         |
 
 ---
 
@@ -462,7 +464,6 @@ in the same debounced cycle. Both endpoints require `bullseye.simulator`.
 | Unaided vs aided stimulus level mismatch      | Documented in [noah-clinical-measures.md](./noah-clinical-measures.md#62-rems) §6.2 |
 | REMS with only `targetSpl` / no `targetGains` | Scoring fails; ingest should populate `targetGains` at 65 dB                        |
 | SII weighting                                 | **Proprietary (planned)** — use frequency weights until implemented                 |
-| `ring === 0` with small non-zero error        | Engine assigns bucket 0; chart may not highlight wedges                             |
 
 ---
 

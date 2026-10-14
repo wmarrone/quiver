@@ -113,10 +113,10 @@ export function computeBullseye(input: BullseyeEngineInput): BullseyeComputeResp
   for (const bandDef of BULLSEYE_BANDS) {
     const accum = bandAccum[bandDef.id]
     const total = accum.over + accum.under
-    let selectedError: 'over' | 'under' | null = null
+    let selectedError: 'over' | 'under'
     if (accum.over > accum.under) selectedError = 'over'
     else if (accum.under > accum.over) selectedError = 'under'
-    else if (accum.over > 0) selectedError = 'over'
+    else selectedError = 'over'
 
     bands[bandDef.id] = {
       name: bandDef.name,
@@ -136,9 +136,8 @@ export function computeBullseye(input: BullseyeEngineInput): BullseyeComputeResp
 
   const highlightBand = highlightBandId != null ? bands[highlightBandId] : null
   const totalError = highlightBand?.total ?? 0
-  const highlightSign = totalError === 0 ? null : (highlightBand?.selectedError ?? null)
-  const ring =
-    totalError === 0 || highlightBandId == null ? 0 : ringForError(totalError, config.breakpoints)
+  const highlightSign = highlightBand?.selectedError ?? null
+  const ring = highlightBandId == null ? 0 : ringForError(totalError, config.breakpoints)
 
   return {
     inputLevelDbSpl: measurements.signalLevelDbSpl,
@@ -157,7 +156,7 @@ export function computeBullseye(input: BullseyeEngineInput): BullseyeComputeResp
     perFrequency,
     bands,
     highlight: {
-      bandId: totalError === 0 ? null : highlightBandId,
+      bandId: highlightBandId,
       sign: highlightSign,
       ring,
       totalError,

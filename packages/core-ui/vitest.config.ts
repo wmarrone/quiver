@@ -8,6 +8,18 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/__tests__/**/*.{test,spec}.{ts,tsx}'],
     setupFiles: ['./src/__tests__/setup.ts'],
+    coverage: {
+      enabled: true,
+      provider: 'v8',
+      include: ['src/components/bullseye/bullseye-chart.tsx'],
+      thresholds: {
+        perFile: true,
+        statements: 90,
+        branches: 90,
+        functions: 90,
+        lines: 90,
+      },
+    },
   },
   resolve: {
     alias: {

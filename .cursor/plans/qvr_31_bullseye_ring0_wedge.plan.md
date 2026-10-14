@@ -4,28 +4,28 @@ overview: "Highlight the selected Bullseye band wedge in the center zone for eve
 todos:
   - id: engine-highlight
     content: "Keep the winning band and the over side on an equal-sides tie, including a total of exactly 0. Leave ringForError unchanged."
-    status: pending
+    status: completed
   - id: chart-wedge
     content: "Draw the ring-0 wedge through isHighlightCell and an Object.hasOwn sector lookup. Keep equal radii."
-    status: pending
+    status: completed
   - id: engine-tests
     content: "Cover total 4, total 0, and each catalog breakpoint edge in bullseyeEngine.test.ts."
-    status: pending
+    status: completed
   - id: chart-tests
     content: "Cover a ring-0 wedge, a null highlight, and ring 1 and above."
-    status: pending
+    status: completed
   - id: coverage
     content: "Add a 90% per-file coverage floor for bullseye-chart.tsx in the core-ui Vitest config."
-    status: pending
+    status: completed
   - id: docs
     content: "Update the engineering and clinical specs, remove the known-gap row, and run pnpm updocs."
-    status: pending
+    status: completed
 isProject: false
 ---
 
 # QVR-31 — Bullseye ring-0 wedge highlight
 
-**Status:** Plan review fold, 2026-10-14. Still the plan only. No application code until a follow-up says this revision is approved.
+**Status:** Mark approved this plan on 2026-10-14 at 11:44 AM CT, tip `aebe9f79`. Implemented on `fix/qvr-31-bullseye-ring0-wedge`. Mark deletes this file before merging.
 
 **Work item:** QVR-31 (legacy FIX-58).
 
@@ -46,6 +46,9 @@ isProject: false
 | Bob 4 | `computeBullseye` is the only place that decides exact-zero behavior. |
 | BH-31P-1 | Sector lookup uses `Object.hasOwn`. |
 | BH-31P-2 | 4 dB is an interior example. The catalog first breakpoint is 5 dB. |
+| Bob, implementation | The center wedge is asserted to paint after the center disk. A positive tie (`over == under > 0`) selects over. Delta −4 at 1000 Hz is mid / under / ring 0. |
+| BH-31P-3 | The clinical and engineering docs say the perfect-fit low / over highlight is only the tie-break default. |
+| BH-31P-4 | `@vitest/coverage-v8` is committed with `pnpm-lock.yaml`. |
 
 Bob’s card items 5 and 6 were not on PR 21, in this repo, in Slack, or in mail. They are not folded.
 
