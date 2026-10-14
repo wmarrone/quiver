@@ -11,7 +11,11 @@ import {
   normalizeEmailDomainPattern,
   type MarketingSupportListColumnKey,
 } from '../marketingSupportLists.js'
-import { emailField, nameField, slugField } from './_fields.js'
+import {
+  containsDisallowedMarketingListNameCharacter,
+  MARKETING_LIST_NAME_MAX_CODE_POINTS,
+} from '../marketingListName.js'
+import { emailField, slugField } from './_fields.js'
 
 const quiverTypeKeySchema = z.enum(
   QUIVER_APPOINTMENT_TYPES.map((t) => t.key) as [string, ...string[]],
@@ -150,9 +154,29 @@ export const marketingSupportListWebhookWriteSchema = z
   })
   .strict()
 
+/**
+ * Trim and NFC only. Length is Unicode code points, not UTF-16 units.
+ * Internal spaces stay. Display collapsing lives on `marketingListDisplayName`.
+ */
+export const marketingListNameField = z
+  .string()
+  .transform((raw) => raw.trim().normalize('NFC'))
+  .refine((value) => Array.from(value).length >= 1, { message: 'name is required' })
+  .refine((value) => Array.from(value).length <= MARKETING_LIST_NAME_MAX_CODE_POINTS, {
+    message: 'name is too long',
+  })
+  .refine((value) => !containsDisallowedMarketingListNameCharacter(value), {
+    message: 'name contains characters that are not allowed',
+  })
+
+export const marketingGuestStartResponseSchema = z.object({
+  grantSlug: slugField,
+  listName: z.string().optional(),
+})
+
 export const createMarketingSupportListRequestSchema = z
   .object({
-    name: nameField(120, 'name is required'),
+    name: marketingListNameField,
     description: z.string().trim().max(2000).optional(),
     status: marketingSupportListStatusSchema.optional(),
     streamDedupe: z.boolean().optional(),
@@ -164,7 +188,7 @@ export const createMarketingSupportListRequestSchema = z
 
 export const patchMarketingSupportListRequestSchema = z
   .object({
-    name: nameField(120, 'name is required').optional(),
+    name: marketingListNameField.optional(),
     description: z.string().trim().max(2000).nullable().optional(),
     status: marketingSupportListStatusSchema.optional(),
     streamDedupe: z.boolean().optional(),

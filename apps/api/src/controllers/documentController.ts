@@ -21,6 +21,7 @@ import {
   isViewableDocumentContentType,
   patchDocumentRequestSchema,
 } from '@quiver/types'
+import { contentDisposition } from '../http/contentDisposition.js'
 import { Document } from '../entities/Document'
 import { Equipment } from '../entities/Equipment'
 import { Location } from '../entities/Location'
@@ -413,11 +414,6 @@ async function loadHostsForDocuments(
   return map
 }
 
-function contentDispositionHeader(disposition: 'attachment' | 'inline', fileName: string): string {
-  const safeName = fileName.replace(/["\r\n]/g, '')
-  return `${disposition}; filename="${safeName}"`
-}
-
 function parseDispositionQuery(
   req: Request,
   res: Response,
@@ -575,7 +571,14 @@ export function createDocumentController(
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
           return
         }
-        if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, hostType, host.hostId))) {
+        if (
+          !(await hostVisibleInNonclinicalScope(
+            dataSource,
+            p.nonclinicalScope,
+            hostType,
+            host.hostId,
+          ))
+        ) {
           sendOutOfUnitScopeNotFound(res, 'Host not found')
           return
         }
@@ -676,7 +679,12 @@ export function createDocumentController(
           return
         }
       } else if (
-        !(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, hostType, host.hostId))
+        !(await hostVisibleInNonclinicalScope(
+          dataSource,
+          p.nonclinicalScope,
+          hostType,
+          host.hostId,
+        ))
       ) {
         sendOutOfUnitScopeNotFound(res, 'Host not found')
         return
@@ -907,7 +915,7 @@ export function createDocumentController(
         d.contentType.length > 0 ? d.contentType : (obj.contentType ?? 'application/octet-stream')
       res.status(200)
       res.setHeader('Content-Type', contentType)
-      res.setHeader('Content-Disposition', contentDispositionHeader(disposition, d.fileName))
+      res.setHeader('Content-Disposition', contentDisposition(disposition, d.fileName))
       res.setHeader('Cache-Control', 'private, no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.setHeader('Content-Length', String(obj.bytes.byteLength))

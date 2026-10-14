@@ -1654,7 +1654,26 @@ export {
   summarizeCriteria,
 } from './marketingSupportListSummary.js'
 export {
+  APEX_DOCUMENT_TITLE,
+  MARKETING_LIST_DOWNLOAD_HEADING,
+  MARKETING_LIST_NAME_EDITOR_HINT,
+  MARKETING_LIST_NAME_FALLBACK,
+  MARKETING_LIST_NAME_MAX_CODE_POINTS,
+  listFilename,
+  marketingListCopyName,
+  marketingListDisplayName,
+  marketingListDownloadPresentation,
+  marketingListInviteFirstLine,
+  marketingListInviteSubject,
+  marketingListOtpNamingLine,
+  marketingListOtpSubject,
+  truncateForDisplay,
+  truncateToCodePoints,
+} from './marketingListName.js'
+export {
   createMarketingSupportListRequestSchema,
+  marketingGuestStartResponseSchema,
+  marketingListNameField,
   marketingSupportListActivateRequestSchema,
   marketingSupportListBulkActivateRequestSchema,
   marketingSupportListColumnsResponseSchema,
