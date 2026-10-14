@@ -855,6 +855,38 @@ describe('staff marketing invite guards', () => {
     expect(invite).not.toHaveBeenCalled()
   })
 
+  it('names the staff membership csv and keeps that name out of the audit', async () => {
+    grantFeature(true)
+    const { dataSource } = fakeDb({
+      lists: [listRow({ name: 'North Clinic Recall' })],
+      memberships: [memberRow()],
+      patients: [patientRow()],
+      featureGrants: [{ orgId: 7, featureKey: 'marketing.support_lists', enabled: true }],
+    })
+    const res = await request(staffApp(dataSource, true))
+      .get(`/api/marketing/support-lists/${LIST_SLUG}/membership.csv`)
+      .expect(200)
+    expect(res.headers['content-disposition']).toMatch(
+      /^attachment; filename="north-clinic-recall_\d{4}-\d{2}-\d{2}\.csv"$/,
+    )
+    expect(res.text).toContain('Ada')
+    expect(JSON.stringify(staffAudits)).not.toContain('North Clinic Recall')
+  })
+
+  it('returns 403 for membership csv when canAccessPhi is false', async () => {
+    grantFeature(true)
+    const { dataSource } = fakeDb({
+      lists: [listRow({ name: 'North Clinic Recall' })],
+      memberships: [memberRow()],
+      patients: [patientRow()],
+    })
+    const res = await request(staffApp(dataSource, false))
+      .get(`/api/marketing/support-lists/${LIST_SLUG}/membership.csv`)
+      .expect(403)
+    expect(res.text).not.toContain('North Clinic Recall')
+    expect(res.text).not.toContain('Ada')
+  })
+
   it('leaves actor_grant_id null on invite and revoke', async () => {
     grantFeature(true)
     vi.spyOn(workflowEmailService, 'sendMarketingCsvInvite').mockResolvedValue()

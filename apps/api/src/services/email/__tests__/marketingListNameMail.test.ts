@@ -97,6 +97,23 @@ describe('marketing list mail', () => {
     )
   })
 
+  it('scopes the marketing code to the configured SES identity', async () => {
+    process.env.SES_IDENTITY_ARN = 'arn:aws:ses:us-east-2:000000000000:identity/example.com'
+    try {
+      await workflowEmailService.sendMarketingListOtp({
+        to: 'guest@example.com',
+        code: '123456',
+        listName: 'North Clinic Recall',
+      })
+    } finally {
+      delete process.env.SES_IDENTITY_ARN
+    }
+    const input = sentInputs()[0]
+    expect(input?.SourceArn).toBe('arn:aws:ses:us-east-2:000000000000:identity/example.com')
+    expect(input?.FromArn).toBe('arn:aws:ses:us-east-2:000000000000:identity/example.com')
+    expect(input).not.toHaveProperty('RawMessage')
+  })
+
   it('sends a hostile name as a clean truncated simple UTF-8 message', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
