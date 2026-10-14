@@ -15,7 +15,7 @@ todos:
     content: Assert the three ids imported from @quiver/types, and leave Bullseye and ASI snapshots unchanged
     status: pending
   - id: stored-rows
-    content: Option (i) inherits QVR-69's dryRun flag, gates, and no-rollback reading
+    content: Stored rows use the shared QVR-69 backfill; link that section and name the re-run test
     status: pending
   - id: tests-docs
     content: Named business-rule tests, 90% floor on new and changed modules, docs, and updocs
@@ -56,7 +56,7 @@ After QVR-69 commit 2a, `parseAudgData` lives on the schema in `@quiver/types`. 
 - SupplementaryData stays on the raw capture. The parsed object has no field for it.
 - The three records are asserted by the id `HIMSA_13_RECORD_IDS` already assigns in `@quiver/types`. This slice does not copy the XML, the `.bin` files, or the id list. Mark approved the fixtures on 2026-10-14. There is no licence re-scope.
 - Commit 1a (web) is deployed before commit 1b (API).
-- Stored rows are an open choice, pending a Mark/LeBron ruling. Both options are in [Stored rows](#stored-rows). The implementation does not pick, and it does not run a backfill from the implementation PR.
+- Stored rows get the Weber and AdditionalMasking backfill. Mark, 2026-10-14 16:01 CT. It is Mark-gated, it is the same `runClinicalMeasuresBackfill` run as QVR-69, QVR-70, and QVR-71, and there is no rollback. The rules live in QVR-69's [Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). This slice links that section. It does not copy it, and it does not run the backfill from the implementation PR.
 - TypeScript only.
 
 ## Review notes folded in
@@ -171,26 +171,11 @@ Old web plus commit 1b still draws the chart, because Zod strips unknown keys, a
 
 ## Stored rows
 
-**Pending Mark/LeBron ruling.** Two ways to treat rows already stored. This plan records both. The implementation picks neither until Mark and LeBron rule, and it does not run a backfill from the implementation PR. The card then records which option, and the other one is dropped.
+**Mark, 2026-10-14 16:01 CT.** Stored rows get the Weber and AdditionalMasking backfill. It is Mark-gated. It folds into the same `runClinicalMeasuresBackfill` run as QVR-69, QVR-70, and QVR-71. There is no rollback. That is Mark's ruling. It replaces the sentence in QVR-69's [Rollback waiver](qvr_69_audiogram_parser_66a.plan.md#rollback-waiver) that still calls this backfill optional and records Ford's reading.
 
-**(i) Mark-gated backfill.** This option inherits QVR-69's [Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). It does not add a second writer, a second flag, or different count names. `runClinicalMeasuresBackfill` takes that one `dryRun` flag.
+The mechanism is QVR-69's [Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill): the one `dryRun` flag, `audg_projection_would_change` and `audg_projection_changed`, the live re-derive, `audg_stimulus_undetermined`, the prod gates, BH-66-7, and BH-66-8. This slice does not restate that section, and it does not add a second flag, a second count name, a second writer, or a second run. Weber and AdditionalMasking are written by that run once commit 1b is in its image. A row whose `weber` or `additionalMasking` would appear, or does appear, is part of that run's count. The card comment stays the counts, with no patient data. The implementation PR does not fire the run.
 
-- `dryRun: true` uses the same projector and does not call the measure writer. The summary integer is `audg_projection_would_change`.
-- `dryRun: false` is the writing run. The summary integer is `audg_projection_changed`. The writer compares stored AUDG `data` with the projected value and does not update the row when the two are byte-identical.
-
-The backfill re-fetches live through `harvestAllNoahClinicalPatients` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) lines 1130–1140) and never rebuilds from `cdr_source_capture`, so a re-run only reproduces the result exactly while the vendor's data is unchanged.
-
-The audit summary is the one in that section: operator, environment, start and end in UTC, `commitSha` from `QUIVER_COMMIT_SHA`, and `markGoUrl` on the writing run only. This slice does not add those fields a second time. A row whose `weber` or `additionalMasking` would appear, or does appear, is the count. The card comment is that integer and nothing else.
-
-A prod dry run is refused when `getEnvName()` is prod and the commit SHA, the operator, or the environment is missing. `markGoUrl` is not part of that check. In prod the dry run is a one-off ECS `RunTask` on the commit-1b image, the same shape as [scripts/cd/run-cdr-harvest-task.sh](scripts/cd/run-cdr-harvest-task.sh): register that image and run it once. The service stays on the current image. Do not call `syncClinicalMeasures` on the running service for this dry run, because that process is still the current image. The one-off process calls `runClinicalMeasuresBackfill` with `dryRun: true`.
-
-A prod writing run is refused when the commit SHA, the operator, or the environment is missing, or when `markGoUrl` is missing. Releasing the commit-1b image onto the service and running the writing pass are one Mark-gated step, only after commit 1a is serving. The implementation PR does not fire either job.
-
-Re-run safety test. With the vendor payload held fixed, a second writing backfill reports `audg_projection_changed = 0` and leaves `cdr_patient_measure.data` byte-identical to the bytes from the first run.
-
-**Mark, 2026-10-14 15:42 CT.** No rollback. The same decision covers option (i). This backfill only adds parsed fields and changes no scoring. That is Ford's reading, flagged to Mark. Recovery is fix the code and re-run the corrected backfill through this same writer. Do not add `cdr_audg_projection_prior`, a migration, a restore mode, or a purge mode.
-
-**(ii) New harvests only.** Commit 1b writes `weber` and `additionalMasking` when a harvest projects the action. Stored rows stay as they are. This slice does not run `runClinicalMeasuresBackfill` for these keys and does not add a count, because nothing rewrites existing `data`. A row gains the keys the next time that action is harvested.
+**Bob — name the re-run test.** The re-run safety test in that section is named `second backfill leaves data byte-identical`. With the vendor payload held fixed, a second writing backfill reports `audg_projection_changed = 0` and leaves `cdr_patient_measure.data` byte-identical to the bytes from the first run.
 
 ## Scoring and the measure ear
 
@@ -236,7 +221,7 @@ Inline XML uses fake frequencies and the token `SYNTHETIC-SUPPLEMENTARY` inside 
 Update [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md), then `pnpm updocs`. The page is in the operator-docs manifest (`noah-clinical-measures`).
 
 - §3.1 — `Weber` and `AdditionalMasking` are public elements of `HIMSAAudiometricStandard`. `SupplementaryData` is left on the raw capture.
-- §6.1 — the projection keeps optional `weber` (ear `binaural`, lateralization separate) and `additionalMasking`. Neither is scored. Neither is drawn. Tone-point masking is unchanged. The web-then-API sentence names commit 1a before commit 1b. The stored-row choice stays out of this page until Mark and LeBron rule. New harvests writing the keys is true under both options, and that is the sentence the page carries.
+- §6.1 — the projection keeps optional `weber` (ear `binaural`, lateralization separate) and `additionalMasking`. Neither is scored. Neither is drawn. Tone-point masking is unchanged. The web-then-API sentence names commit 1a before commit 1b. Stored rows are rewritten by the same clinical-measures backfill as the other audiogram slices. Mark, 2026-10-14 16:01 CT. There is no rollback.
 
 Operators read that page in `/admin/docs`. Describe the behavior in complete sentences. Do not link a Linear card, `AGENTS.md`, or this plan.
 
@@ -267,12 +252,12 @@ Unrecognized lateralization is not logged. AdditionalMasking's `StimulusSignalOu
 2a. Expected `weber` and `additionalMasking` for the three ids imported from `@quiver/types` (`HIMSA_13_RECORD_IDS`). Parsed-field snapshot extension. Bullseye and ASI maps stay equal to the parent snapshot. Mark approved the fixtures on 2026-10-14. The three-record test is required CI.
 2b. [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md), `pnpm updocs`, and the coverage include.
 
-The implementation PR states the deploy order (QVR-69 commit 2a, then commit 1a, then commit 1b) and that the stored-row choice is pending a Mark/LeBron ruling. If they pick option (i), it states the inherited backfill: the prod dry run is a one-off ECS `RunTask` on the commit-1b image while the service stays on the current image, gated on the commit SHA, the operator, and the environment, and the service release plus the writing run are one Mark-gated step. It states Ford's reading that Mark's no-rollback decision covers option (i), flagged to Mark. It does not run a backfill.
+The implementation PR states the deploy order (QVR-69 commit 2a, then commit 1a, then commit 1b) and that stored rows are rewritten by the backfill in QVR-69's [Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill), the same run as QVR-69, QVR-70, and QVR-71. It states Mark's ruling of 2026-10-14 16:01 CT: that run is Mark-gated and has no rollback. It names `second backfill leaves data byte-identical`. It does not run the backfill.
 
 ## Out of scope
 
-Display and key entries (QVR-68). Parsing `SupplementaryData`. Point status (QVR-70). SPL→HL (QVR-71). New measures (QVR-67). QA seeding (QVR-61). Changes to Bullseye or ASI formulas. New symbol kinds, including any reuse of `bc_*_masked` for AdditionalMasking. A second `AudgDataV1`, a second classifier, a second id list, or a second copy of the HIMSA pack. A new backfill writer. Option (i) uses the writer QVR-69 names. Any Python.
+Display and key entries (QVR-68). Parsing `SupplementaryData`. Point status (QVR-70). SPL→HL (QVR-71). New measures (QVR-67). QA seeding (QVR-61). Changes to Bullseye or ASI formulas. New symbol kinds, including any reuse of `bc_*_masked` for AdditionalMasking. A second `AudgDataV1`, a second classifier, a second id list, or a second copy of the HIMSA pack. A second backfill writer or a separate Weber run. Any Python.
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; both stored-row options are written and the choice is pending a Mark/LeBron ruling; option (i) inherits QVR-69's single `dryRun` flag, re-fetches live and reproduces exactly only while the vendor's data is unchanged, runs the prod dry run as a one-off ECS `RunTask` on the commit-1b image while the service stays on the current image, refuses that dry run without the commit SHA, the operator, or the environment, and records Ford's reading that Mark's no-rollback decision covers it, flagged to Mark; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
+The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; stored rows are rewritten by the same Mark-gated backfill as QVR-69 through QVR-71, with no rollback, which is Mark's ruling of 2026-10-14 16:01 CT; that run is the one linked from QVR-69's Backfill section, including BH-66-7, BH-66-8, and `audg_stimulus_undetermined`; `second backfill leaves data byte-identical` is the named re-run test; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
