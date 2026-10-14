@@ -1,6 +1,6 @@
 ---
 name: QVR-70 audiogram parser 66b
-overview: "Slice 66b of the HIMSA audiogram parser. CouldNotTest, DidNotTest, and NotMeasurable stay on AudgDataV1 and are never plotted or scored as thresholds. This page extends the QVR-69 plan at b5307988. It does not copy AudgDataV1, the classifier, or the HIMSA manifest."
+overview: "Slice 66b of the HIMSA audiogram parser. CouldNotTest, DidNotTest, and NotMeasurable stay on AudgDataV1 and are never plotted or scored as thresholds. A point with no TonePointStatus is not a threshold and is not scored. This page extends the QVR-69 plan at 9bfb3625. It does not copy AudgDataV1, the classifier, the HIMSA manifest, or that plan's Backfill section."
 todos:
   - id: characterize
     content: Land the inline-XML test of today's wrong D4 plotting and scoring as its own commit, before the fix
@@ -12,13 +12,13 @@ todos:
     content: Commit 1b is the API status write and the scoring switch, and deploys as 2b
     status: pending
   - id: missing-status-ruling
-    content: "Pending Mark/LeBron ruling — both missing-TonePointStatus branches are written; ship the named test for the one they pick"
+    content: "Mark 2026-10-14 4:03 PM CT — a status-less point is not a threshold and is excluded from scoring"
     status: pending
   - id: fixture
     content: Extend the shared manifest expectations for the 10 D4 records, including Format500CNTDNT
     status: pending
   - id: backfill-summary
-    content: Inherit QVR-69's single dryRun flag, prod gates, and one-off RunTask on the new image
+    content: Link to QVR-69 Backfill; a status change uses those counts and adds none
     status: pending
   - id: tests-docs
     content: Named business-rule tests, including missing stimulus is not AC, 90% floor, docs, and updocs
@@ -28,7 +28,7 @@ isProject: false
 
 # QVR-70 — Audiogram parser 66b
 
-Slice 2 of 4. It branches from `feature/qvr-69-audiogram-parser-66a` and lands after that slice's shared schema, classifier, and manifest. The QVR-69 plan this page follows is `b5307988`. QVR-71 (SPL→HL) and QVR-72 (Weber/masking) import the status enum from the same file. They do not declare another one. QVR-68 wraps the status marker this slice owns. QVR-67 waits. QVR-61 imports the id list from `@quiver/types`. It does not import an `apps/api` test file.
+Slice 2 of 4. It branches from `feature/qvr-69-audiogram-parser-66a` and lands after that slice's shared schema, classifier, and manifest. The QVR-69 plan this page follows is `9bfb3625`. QVR-71 (SPL→HL) and QVR-72 (Weber/masking) import the status enum from the same file. They do not declare another one. QVR-68 wraps the status marker this slice owns. QVR-67 waits. QVR-61 imports the id list from `@quiver/types`. It does not import an `apps/api` test file.
 
 No application code lands with this plan. The Python port stays out of quiver and out of noah-tools. Do not add a `.py` file, including under `_sandbox/`.
 
@@ -36,7 +36,7 @@ No new PHI surface. Parse and display stay behind the existing PHI gate. Fixture
 
 ## What is wrong today
 
-Checked against the QVR-69 plan at `b5307988`. The parser citations match that tree. QVR-69 moves the schema and does not change this defect.
+Checked against the QVR-69 plan at `9bfb3625`. The parser citations match that tree. QVR-69 moves the schema and does not change this defect.
 
 `mapTonePointsFromHimsa` in [sunoNoahHimsaProjections.ts](apps/api/src/cdr/adapters/suno/sunoNoahHimsaProjections.ts) (line 231) copies `TonePointStatus` onto the point as a free string (line 246). A point is dropped only when frequency or level is missing (line 239). `CouldNotTest`, `DidNotTest`, and `NotMeasurable` are stored and then treated as hearing thresholds at whatever placeholder `StimulusLevel` the vendor sent. That is D4: 10 records, including HIMSA's `Format500CNTDNT`.
 
@@ -57,16 +57,16 @@ The private-blob path writes only `NoResponse` or `Normal` ([sunoNoahPrivateAudi
 - On `audgDataV1.ts`, a new field is optional. A new enum value has a tolerant-parse mapping and ships web-first. This slice follows that QVR-69 rule. `CouldNotTest`, `DidNotTest`, `NotMeasurable`, and `Unrecognized` are the new values.
 - `Normal` and `NoResponse` are thresholds. `CouldNotTest`, `DidNotTest`, `NotMeasurable`, and `Unrecognized` are not. A non-threshold point stays on the ear, is omitted from the threshold line, and is omitted from the Bullseye and ASI inputs.
 - An unknown status string is `Unrecognized`. It is not a threshold. The point stays. `parseAudgData` still returns the document. A new vendor status never blanks the chart and never deletes the measure.
-- A missing `TonePointStatus` is **pending Mark/LeBron ruling**. Both branches are written below. The implementation ships one of them, with its named test, after the ruling is on the card. It does not ship both, and it does not pick before the ruling.
+- A missing `TonePointStatus` is not a threshold and is not scored. Mark, 2026-10-14 4:03 PM CT. The format-502 schema requires the element, so a missing value is a malformed point and has no default. This matches BH-69-3: a missing input is not treated as the ordinary case. The point stays on the ear. The measure stays.
 - `NoResponse` keeps the current arrow, the current place on the line, and its current place in scoring. `isNoResponseStatus` remains the matcher for that word, including the existing substring check, so a status that already drew an arrow still draws it.
-- A missing or empty `StimulusSignalOutput` never counts as AC (BH-70-2, the same rule as QVR-69 BH-69-3). This slice does not restore the `!= null` guard.
+- A missing or empty `StimulusSignalOutput` stays QVR-69 BH-69-3. This slice does not restore the `!= null` guard.
 - The chart marker for the three non-threshold HIMSA statuses is owned here. One symbol kind, `status_marker`, with the labels `CNT`, `DNT`, and `NM`. The marker sits in a status lane at the bottom of that frequency column. Its Y is not `levelDb`. QVR-68's key wraps this kind. It does not declare a second kind.
 - The threshold line breaks at a non-threshold frequency. Neighboring real thresholds do not connect across it.
 - Bullseye and ASI scoring formulas stay as they are. The non-threshold point is removed from the point array before `levelAtRemFrequency` and `resolveLevelAtFrequency`. ASI may still interpolate a gap between remaining real thresholds. That interpolation is the existing gap rule. The placeholder `levelDb` is not an input to it.
 - HIMSA non-threshold status wins at that frequency over a private-blob `Normal` or `NoResponse`. The private path does not grow a CNT parser.
 - The insert-phone regression snapshot from QVR-69 stays byte-identical (BH-66-1). This slice does not regenerate it.
-- Prod release of this slice's API image onto the service (deploy name 2b) and the writing backfill are one Mark-gated step. The prod dry run is earlier, on a one-off task, and does not change scores. There is no production window where the new scorer is live on the service and the stored rows are still the old projection.
-- Stored rows are rewritten only by `CdrHarvestService.runClinicalMeasuresBackfill`, using the one `dryRun` flag QVR-69 defines. No second flag and no second writer. There is no rollback.
+- Prod release of this slice's API image onto the service (deploy name 2b) and the writing backfill are one Mark-gated step, as [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill) defines it. The prod dry run is earlier and does not change scores. There is no production window where the new scorer is live on the service and the stored rows are still the old projection.
+- Stored rows are rewritten only by the writer in [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). This slice adds no flag, no count, and no writer.
 - TypeScript only.
 
 ## Review notes folded in
@@ -75,35 +75,29 @@ The private-blob path writes only `NoResponse` or `Normal` ([sunoNoahPrivateAudi
 
 **Bob — QVR-61 imports from `@quiver/types`.** QVR-61 imports `HIMSA01`–`HIMSA31` from `himsa13Ids.ts`. It does not import the `apps/api` test manifest. This slice adds expected status fields on that manifest. It does not publish a second id list.
 
-**Bob — score window.** Follow QVR-69. The prod release of the commit-1b image onto the service (deploy name 2b) and the writing `runClinicalMeasuresBackfill` are one Mark-gated step. Mark's go covers that writing run. It does not cover the dry run. Web deploy 2a may ship earlier. It does not change scores. Do not put the 2b image on the service and write the backfill later. If 2b were on the service first, CNT, DNT, and NotMeasurable placeholders would drop out of Bullseye and ASI on read while the stored status strings were still the old projection. The prod dry run does not open that window: it is a one-off task, and the service stays on the current image.
+**Bob — score window.** Follow QVR-69. The prod release of the commit-1b image onto the service (deploy name 2b) and the writing backfill are one Mark-gated step. The gates and the one-off task are in [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). Web deploy 2a may ship earlier. It does not change scores. Do not put the 2b image on the service and write the backfill later. If 2b were on the service first, CNT, DNT, and NotMeasurable placeholders, and a point stored with no status, would drop out of Bullseye and ASI on read while the stored status strings were still the old projection.
 
-**Bob — missing `TonePointStatus` is pending Mark/LeBron ruling.** Defaulting a missing status to `Normal` and scoring it is one branch. Treating it as not a threshold is the other. Both are specified in [Missing status](#missing-status). Each has a named test. The scoring commit includes the test for the branch they choose and does not include the other. Until the ruling is on the card, commit 1b does not land.
+**Bob — link the backfill, do not copy it.** The flag, the count names, the live re-fetch, the stimulus re-derive, `audg_stimulus_undetermined`, the re-run test, the prod gates, BH-66-7, and BH-66-8 are defined once in [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). This page links there. A status change uses those counts. This slice adds no integer of its own.
 
-**Bob — tolerant enum, unknown is not a threshold, the measure stays.** `status` is `z.string()` today. This slice makes it an enum. `parseAudgData` preprocesses, then parses, in the same place QVR-69 makes the stimulus and ear parses tolerant. A string outside the known HIMSA tokens becomes `Unrecognized` and the rest of the document is kept. `Unrecognized` is not a threshold. The tone point stays on the ear. `projectAudgFromHimsa` still returns the measure when every point on an ear is non-threshold. A Zod failure on status is not a reason `parseAudgData` returns null. An empty string is a string that matches no known token, so it is `Unrecognized` in both missing-status branches.
+**Mark — a status-less point is not a threshold.** Ruling, 2026-10-14 4:03 PM CT, in [Missing status](#missing-status). `TonePointStatus` is required by the format-502 schema. A point with no status has no default. It is excluded from scoring, consistent with BH-69-3. The named test is `a status-less point is excluded from scoring`.
 
-**BH-70-1 — audit summary, no rollback.** This slice copies QVR-69's [Backfill](#backfill) conventions. It does not add a second flag or rename the counts. `runClinicalMeasuresBackfill` takes one `dryRun` flag. `dryRun: true` counts `audg_projection_would_change`. `dryRun: false` counts `audg_projection_changed`. No patient data.
+**Bob — tolerant enum, unknown is not a threshold, the measure stays.** `status` is `z.string()` today. This slice makes it an enum. `parseAudgData` preprocesses, then parses, in the same place QVR-69 makes the stimulus and ear parses tolerant. A string outside the known HIMSA tokens becomes `Unrecognized` and the rest of the document is kept. `Unrecognized` is not a threshold. The tone point stays on the ear. `projectAudgFromHimsa` still returns the measure when every point on an ear is non-threshold. A Zod failure on status is not a reason `parseAudgData` returns null. An empty string is a string that matches no known token, so it is `Unrecognized`.
 
-A prod dry run does not start when `getEnvName()` is prod and the commit SHA, the operator, or the environment is missing. It does not require `markGoUrl`. A prod writing run does not start when any of those three is missing or `markGoUrl` is missing. In prod the dry run is a one-off ECS `RunTask` on the commit-1b image while the service stays on the current image.
-
-Mark decided on 2026-10-14 at 15:42 CT that these backfills have no rollback. QVR-69's plan at `b5307988` records that waiver. Recovery is to fix the code and re-run the corrected `runClinicalMeasuresBackfill`. This slice does not add `cdr_audg_projection_prior`, a restore mode, or a test that changes a source record and expects the prior projection to come back.
-
-**Bob — the write compares before it updates.** With the vendor payload held fixed, a second writing backfill reports `audg_projection_changed = 0` and leaves `cdr_patient_measure.data` byte-identical to the bytes from the first run. The named test is `a second backfill changes nothing`.
-
-**Bob — live vendor, not the capture.** The backfill re-fetches live through `harvestAllNoahClinicalPatients` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) lines 1130–1140) and never rebuilds from `cdr_source_capture`, so a re-run only reproduces the result exactly while the vendor's data is unchanged.
-
-**BH-70-2 — missing or empty stimulus is not AC.** `isAcScoringEar` stays the QVR-69 predicate: true only when `stimulusOutput` is the literal `AC` and `earSide` is `left` or `right`. Null conditions, a missing field, `''`, and whitespace are not `AC`. The named test is `missing StimulusSignalOutput is not air conduction`. It is pure. It does not read `created_at`, a deploy instant, or a database row. It calls both extractors with a synthetic ear whose tone point is `Normal` at a finite level, once with the field missing, once with `''`, and once with whitespace. Both extractors return no thresholds for that ear. A CNT point on that ear is also absent. Status filtering does not become a path that scores a missing stimulus.
+**BH-70-2 — status filtering does not score a missing stimulus.** `isAcScoringEar` and the test `missing StimulusSignalOutput is not air conduction` stay QVR-69's BH-69-3. This slice does not restore the `!= null` guard. A CNT point, and a status-less point, on an ear with a missing stimulus are also absent from both score maps.
 
 **Blackhat — BH-66-1.** The regression input and the snapshot hold the HIMSA synthetic records, or inline synthetic points with fake levels. No names, dates of birth, dates of service, or real patient numbers. This plan does not use an Arrow export.
 
 ## Missing status
 
-`mapTonePointsFromHimsa` today stores `'Unknown'` when `TonePointStatus` is not a string (line 246), and the extractors still score that level. That behavior is the ruling. An explicit unknown string, including the literal `Unknown` and `''`, is `Unrecognized` in both branches.
+`TonePointStatus` is required in the format-502 schema. A point with no status is malformed. Mark, 2026-10-14 4:03 PM CT: do not assume a default. The point counts as not-a-threshold and is excluded from scoring, consistent with BH-69-3.
 
-**Branch A — test name `missing TonePointStatus scores as Normal`.** An absent element and a non-string value canonicalize to `Normal`. The point is a threshold. It is plotted at `levelDb` with the conduction symbol, and both extractors include that level. This is today's score for a point the vendor sent with a level and no status word.
+`mapTonePointsFromHimsa` today stores `'Unknown'` when `TonePointStatus` is not a string (line 246), and the extractors still score that level. That default is what this ruling removes.
 
-**Branch B — test name `missing TonePointStatus is not a threshold`.** An absent element and a non-string value canonicalize to `Unrecognized`. The point stays on the ear. It is a status marker, not a threshold symbol, and both extractors omit that level. `parseAudgData` still returns the document. `projectAudgFromHimsa` still returns the measure.
+An absent element and a non-string value canonicalize to `Unrecognized`. The point stays on the ear. It is a status marker, not a threshold symbol. Both extractors omit that level. `parseAudgData` still returns the document. `projectAudgFromHimsa` still returns the measure. An explicit unknown string, including `''`, the literal `Unknown`, and `CNT`, is the same `Unrecognized` result.
 
-Commit 1b ships the branch Mark and LeBron name on the card, and its named test. The other test is not added and not skipped. The insert-phone regression snapshot stays unchanged under either branch. If the chosen branch would edit that snapshot, stop and record that on the card.
+Named test: `a status-less point is excluded from scoring`. The fixture is a synthetic ear with one tone point that has a frequency and a finite level and no `TonePointStatus`, and a second point whose status is a non-string. Both canonical statuses are `Unrecognized`. `toChartSeries` assigns `status_marker`. The Bullseye map and the ASI map omit both levels. An explicit `Normal` on the same ear is still scored.
+
+The insert-phone regression snapshot stays unchanged. If this ruling would edit that snapshot, stop and record that on the card.
 
 ## Status enum
 
@@ -118,7 +112,7 @@ audgTonePointStatusSchema =
 
 | Input | Result | Threshold |
 | --- | --- | --- |
-| Absent or non-string | Branch A `Normal`, or Branch B `Unrecognized` | the branch |
+| Absent or non-string | `Unrecognized` | no |
 | Normalized form contains `noresponse` (`isNoResponseStatus`) | `NoResponse` | yes |
 | `normal` | `Normal` | yes |
 | `couldnottest` | `CouldNotTest` | no |
@@ -159,7 +153,7 @@ The count-the-dots overlay reads the ASI curve, not raw tone points. Once the ex
 
 Commit 1b. In both extractors, build the frequency list from `ear.tonePoints.filter(isToneThreshold)` after `isAcScoringEar`. Pass that list to `levelAtRemFrequency` and to `tonePointsToFreqLevels`. A placeholder must not be the measured value, the nearest-frequency snap, or an interpolation anchor.
 
-The named score assertion compares the Bullseye map and the ASI map of an ear that contains CNT, DNT, and NotMeasurable points with the maps of the same ear after those points are removed. The two maps are equal. `NoResponse` remains in the kept map. `Unrecognized` is absent from both. The missing-status branch's named test decides the absent-element row.
+The named score assertion compares the Bullseye map and the ASI map of an ear that contains CNT, DNT, and NotMeasurable points with the maps of the same ear after those points are removed. The two maps are equal. `NoResponse` remains in the kept map. `Unrecognized` is absent from both. `a status-less point is excluded from scoring` covers the absent element and the non-string.
 
 Do not edit `bullseyeEngine.ts` or `asiEngine.ts`. Do not edit [bullseyeAudgUtils.ts](apps/web/src/components/bullseye/bullseyeAudgUtils.ts). That helper still builds a display audiogram from the already filtered left and right maps.
 
@@ -183,8 +177,8 @@ Named assertions (R10.1, R10.2, R10.4, R10.5). The characterization commit locks
 - The threshold series does not connect the neighboring numeric levels across that frequency.
 - `NoResponse` still sets `noResponse`, still uses its conduction symbol, and still contributes its level to both maps.
 - The status string `VendorFutureStatus` canonicalizes to `Unrecognized`, `parseAudgData` returns the ear, and both score maps omit that level.
-- `missing StimulusSignalOutput is not air conduction` (BH-70-2): missing field, `''`, and whitespace, each with a `Normal` point, yield no thresholds from either extractor. The test does not mention `created_at`.
-- The missing-status test named by the ruling, and not the other one.
+- QVR-69's `missing StimulusSignalOutput is not air conduction` still passes. A status-less point on that ear is also absent from both maps.
+- `a status-less point is excluded from scoring`: absent `TonePointStatus` and a non-string status are `Unrecognized`, draw `status_marker`, and are absent from both score maps. An explicit `Normal` beside them is scored.
 - `Format500CNTDNT` matches the extended manifest expectation.
 - The insert-phone Bullseye map and ASI map equal the QVR-69 snapshot.
 - After `enrichAudgFromPrivateBlob`, a HIMSA `CouldNotTest` at a frequency the private blob would store as `Normal` is still `CouldNotTest`, and that level is absent from both scores.
@@ -196,7 +190,7 @@ Deploy names are QVR-69's, written in the implementation PR and in [docs/noah-cl
 1. Release the web image from commit 1a. Its deploy name is 2a: tolerant status parse, line break, and `status_marker`. This commit does not write the new status values and does not switch scoring.
 2. Release the API image from commit 1b. Its deploy name is 2b: the projection writes the canonical statuses and the extractors filter. 2a is serving before this image.
 3. If QVR-69's web image is not serving yet, one web image carries that slice's stimulus and ear tolerance and this slice's status tolerance. There is still one `parseAudgData`.
-4. Post the prod dry-run count from a one-off ECS `RunTask` on the commit-1b image while the service stays on the current image. That dry run is gated on the commit SHA, the operator, and the environment. It does not require Mark's go. Then release that image onto the service and run the writing backfill as one Mark-gated step. See [Backfill](#backfill).
+4. Post the prod dry-run count, then release the commit-1b image onto the service and run the writing backfill as one Mark-gated step. The gates, the one-off task, and the counts are [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). This slice's image is the commit-1b image (deploy name 2b).
 
 Stored rows already use `normal` and `Normal`. The tolerant parse accepts both, plus the spaced forms (`No Response`, `Could Not Test`, `Did Not Test`, `Not Measurable`), before the enum is applied. Old web plus a new API still parses, because today's schema is `z.string()`, and it still draws the placeholder as a threshold. That is why 2a ships first.
 
@@ -204,33 +198,16 @@ There is no changelog file in the repo. The PR body is the release note. The per
 
 ## Backfill
 
-Do not run prod from the implementation PR. This slice copies the QVR-69 backfill section. The flag and the count names are defined there once. This slice does not add a second flag or rename the counts.
+Do not run prod from the implementation PR. The flag, the count names, the live re-fetch, the stimulus re-derive, `audg_stimulus_undetermined`, the re-run test, the prod gates, BH-66-7, and BH-66-8 are defined once in [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). This slice links there. It does not copy that section, add a flag, or rename a count.
 
-`runClinicalMeasuresBackfill` takes one `dryRun` flag. There is no second mode name.
-
-- `dryRun: true` uses the same projector and does not call the measure writer. The summary integer is `audg_projection_would_change`.
-- `dryRun: false` is the writing run. The summary integer is `audg_projection_changed`. The writer compares stored AUDG `data` with the projected value and does not update the row when the two are byte-identical.
-
-The backfill re-fetches live through `harvestAllNoahClinicalPatients` ([CdrHarvestService.ts](apps/api/src/services/cdr/CdrHarvestService.ts) lines 1130–1140) and never rebuilds from `cdr_source_capture`, so a re-run only reproduces the result exactly while the vendor's data is unchanged.
-
-Re-run safety test. With the vendor payload held fixed, a second writing backfill reports `audg_projection_changed = 0` and leaves `cdr_patient_measure.data` byte-identical to the bytes from the first run. The named test is `a second backfill changes nothing`. That test is what forces the compare before the update.
-
-The summary records, with no patient data, the fields QVR-69 defines: `operatorSlug`, `environment` from [getEnvName](apps/api/src/config/env.ts), `startedAt` and `finishedAt` in UTC, `commitSha` from `QUIVER_COMMIT_SHA`, and QVR-69's `missingStimulusBefore` and `missingStimulusAfter`. `markGoUrl` is required on the writing run only. The dry run starts without it. One run records `audg_projection_would_change` or `audg_projection_changed`, not both names. A status-only change is counted on whichever of those two the run is. The card comment is those integers and nothing else.
-
-A prod dry run is refused when `getEnvName()` is prod and the commit SHA, the operator, or the environment is missing. `markGoUrl` is not part of that check. In prod the dry run is a one-off ECS `RunTask` on the commit-1b image, the same shape as [scripts/cd/run-cdr-harvest-task.sh](scripts/cd/run-cdr-harvest-task.sh): register that image and run it once. The service stays on the current image. Do not call `syncClinicalMeasures` on the running service for this dry run, because that process is still the current image. The one-off process calls `runClinicalMeasuresBackfill` with `dryRun: true`.
-
-A prod writing run is refused when the commit SHA, the operator, or the environment is missing, or when `markGoUrl` is missing. End is written when the run finishes. The implementation PR does not fire either job.
-
-The card gets `audg_projection_would_change` from the prod dry run before anyone writes. Releasing the 1b image onto the service and running the writing pass are one Mark-gated step, only after the web image is serving. The writing pass records `audg_projection_changed` from the rows it changed.
-
-**No rollback.** Mark, 2026-10-14 15:42 CT, as QVR-69 records it. These backfills do not save prior `data` and do not grow a restore mode. If a prod write is wrong, fix the code and re-run the corrected `runClinicalMeasuresBackfill`. That re-run uses the same `dryRun` flag and the same dry-run-then-write order.
+A status change is one of those counts. Canonicalizing `CouldNotTest`, `DidNotTest`, or `NotMeasurable`, and excluding a status-less point, moves `audg_projection_would_change` on the dry run and `audg_projection_changed` on the write. This slice adds no status-specific integer. The image for this slice's step is the commit-1b image, deploy name 2b.
 
 ## Docs and coverage
 
 Update, then `pnpm updocs`, because each of these is in the operator-docs manifest:
 
-- [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md) §6.1 — tone-point status is the enum above, CNT, DNT, and NotMeasurable are stored and are not thresholds, `NoResponse` still plots with its arrow, the 2a-then-2b sentence, and that a bad backfill is corrected by fixing the code and re-running it.
-- [docs/arrow-speech-index-engineering.md](docs/arrow-speech-index-engineering.md) and [docs/bullseye-engineering.md](docs/bullseye-engineering.md) — the extractor skips points for which `isToneThreshold` is false, and a missing or empty stimulus is not AC. Scoring formulas do not change.
+- [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md) §6.1 — tone-point status is the enum above, CNT, DNT, and NotMeasurable are stored and are not thresholds, a status-less point is not a threshold, `NoResponse` still plots with its arrow, and the 2a-then-2b sentence. Recovery for a bad backfill is the re-run [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill) already records.
+- [docs/arrow-speech-index-engineering.md](docs/arrow-speech-index-engineering.md) and [docs/bullseye-engineering.md](docs/bullseye-engineering.md) — the extractor skips points for which `isToneThreshold` is false, including a status-less point. Scoring formulas do not change. The missing-stimulus rule stays QVR-69's BH-69-3.
 
 No new route, no new feature key, no `packages/api-client` method. The AUDG payload already travels on the patient-detail and Bullseye/ASI responses. The UI change is the chart in `@quiver/core-ui`, which those screens already import. No new PHI read, so no new `req.audit.log` call. The harvest audit stays the one the backfill already emits. No PHI in `details`.
 
@@ -242,7 +219,7 @@ The line-break and marker list are data `toChartSeries` returns. [audiogram-char
 
 | Card | Relationship to this slice |
 | --- | --- |
-| QVR-69 | Owns `AudgDataV1`, `classifyStimulusSignalOutput`, `isAcScoringEar`, `himsa13Ids.ts`, and the test manifest. This slice edits `status` on that schema and adds expected fields on those snapshots. It keeps BH-69-3. It uses that plan's summary names and its live-client backfill. It does not add a restore table. |
+| QVR-69 | Owns `AudgDataV1`, `classifyStimulusSignalOutput`, `isAcScoringEar`, `himsa13Ids.ts`, the test manifest, and [Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill), including `audg_stimulus_undetermined`, BH-66-7, and BH-66-8. This slice edits `status` on that schema and adds expected fields on those snapshots. It keeps BH-69-3. It does not restate that backfill. |
 | QVR-71 SPL→HL | Reads `levelDb` on threshold points only. A non-threshold placeholder is not converted and not scored. The unit field goes on the same tone point. This slice does not add it. |
 | QVR-72 Weber/masking | Uses `masked` and `maskingLevelDb` on threshold points, and `earSide: 'binaural'` from QVR-69. A CNT, DNT, or NotMeasurable status is not a masking flag. |
 | QVR-68 | Wraps `status_marker` in the key. Hiding the marker is that card. This slice always draws it. |
@@ -252,11 +229,11 @@ The line-break and marker list are data `toChartSeries` returns. [audiogram-char
 
 1. Inline synthetic XML that asserts today's wrong D4 values: CNT, DNT, and NotMeasurable are plotted as thresholds and scored. Its own commit. Green on unfixed code. Lands before 1a.
 1a. Web only. Deploy name 2a. Tolerant status parse, line break, and `status_marker`. The API does not write the new status values in this commit, and it does not switch scoring. The no-response arrow test stays green.
-1b. API. Deploy name 2b. Projection writes canonical status. Extractors filter with `isToneThreshold` after `isAcScoringEar`. Update the characterization expectations. Add the named tests, including `missing StimulusSignalOutput is not air conduction` and the one missing-status test the ruling names. This commit waits on the Mark/LeBron ruling.
+1b. API. Deploy name 2b. Projection writes canonical status. Extractors filter with `isToneThreshold` after `isAcScoringEar`. Update the characterization expectations. Add `a status-less point is excluded from scoring`. QVR-69's `missing StimulusSignalOutput is not air conduction` stays green.
 2. Manifest expectations for the 10 D4 records, including `Format500CNTDNT`, and the unchanged insert-phone snapshot assertion. This commit uses the pack QVR-69 committed. It does not skip the fixture test.
 3. Docs, `pnpm updocs`, and a check that the QVR-69 coverage includes still name the files this slice edited.
 
-The implementation PR states the 2a-before-2b deploy order, that the prod dry run is a one-off ECS `RunTask` on the 1b image while the service stays on the current image and does not require Mark's go, and that the service release and the writing backfill are one Mark-gated step. It states that recovery is a corrected re-run. It does not describe a restore mode.
+The implementation PR states the 2a-before-2b deploy order, that a status-less point is excluded from scoring, and that the prod dry run and the writing backfill follow [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill). It does not restate that section.
 
 ## Out of scope
 
@@ -264,4 +241,4 @@ Stimulus classification, sound-field and binaural symbols (QVR-69). SPL→HL (QV
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: the 10 D4 manifest expectations are extended and `Format500CNTDNT` passes; CNT, DNT, and NotMeasurable are never scored and never plotted as thresholds; status markers render and the NoResponse arrow is unchanged; the insert-phone regression snapshot is unchanged; an unknown status parses, stays on the measure, and is not a threshold; the missing-status ruling is on the card and only that branch's named test is in the suite; `missing StimulusSignalOutput is not air conduction` passes for a missing field, `''`, and whitespace; `runClinicalMeasuresBackfill` has one `dryRun` flag; the dry run counts `audg_projection_would_change` and the write counts `audg_projection_changed`; `a second backfill changes nothing`, with the vendor payload held fixed, shows `audg_projection_changed = 0` and byte-identical `data`; the backfill re-fetches live through `harvestAllNoahClinicalPatients` and never rebuilds from `cdr_source_capture`, so a re-run only reproduces the result exactly while the vendor's data is unchanged; the prod dry run is a one-off ECS `RunTask` on the 1b image while the service stays on the current image, and it is refused without the commit SHA, the operator, or the environment, and it does not require `markGoUrl`; the service release and the writing run are one Mark-gated step, and the writing run is also refused without `markGoUrl`; there is no rollback; the prod step has not been run; the card note is counts only.
+The card's done-when list, plus the notes above. In particular: the 10 D4 manifest expectations are extended and `Format500CNTDNT` passes; CNT, DNT, and NotMeasurable are never scored and never plotted as thresholds; status markers render and the NoResponse arrow is unchanged; the insert-phone regression snapshot is unchanged; an unknown status parses, stays on the measure, and is not a threshold; `a status-less point is excluded from scoring` passes for an absent element and a non-string, and that point is not stored as `Normal`; QVR-69's `missing StimulusSignalOutput is not air conduction` still passes; the prod dry run and the writing backfill are the ones in [QVR-69 Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill), and a status change is counted there with no new integer; the prod step has not been run; the card note is counts only.
