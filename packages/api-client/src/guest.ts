@@ -1,14 +1,17 @@
-import type {
-  GuestClaimRequest,
-  GuestClaimResponse,
-  GuestItemDetailResponse,
-  GuestPacketResponse,
-  GuestSaveResponseRequest,
-  GuestStartEmailOtpResponse,
-  GuestSubmitItemResponse,
-  GuestVerifyRequest,
+import {
+  listFilename,
+  marketingGuestStartResponseSchema,
+  type GuestClaimRequest,
+  type GuestClaimResponse,
+  type GuestItemDetailResponse,
+  type GuestPacketResponse,
+  type GuestSaveResponseRequest,
+  type GuestStartEmailOtpResponse,
+  type GuestSubmitItemResponse,
+  type GuestVerifyRequest,
 } from '@quiver/types'
 import { parseProblemBody } from './errors.js'
+import { parseWithSchema } from './parseResponse.js'
 
 export type GuestFieldError = { questionId: string; message: string }
 
@@ -26,7 +29,7 @@ export class GuestApiError extends Error {
 
 /** Guest API client interface — implemented by delivery apps (FEAT-41/42). */
 export type MarketingGuestApi = {
-  start(grantSlug: string): Promise<{ grantSlug: string }>
+  start(grantSlug: string): Promise<{ grantSlug: string; listName?: string }>
   startEmailOtp(): Promise<{ attemptId: string; devCode?: string }>
   verify(body: { attemptId: string; code: string }): Promise<{ verified: boolean }>
   downloadCsv(): Promise<{ filename: string; csv: string }>
@@ -134,7 +137,10 @@ export function createMarketingGuestApi(config: GuestApiClientConfig): Marketing
   }
 
   return {
-    start: (grantSlug) => requestJson('POST', '/guest/marketing/start', { grantSlug }),
+    start: async (grantSlug) => {
+      const data = await requestJson<unknown>('POST', '/guest/marketing/start', { grantSlug })
+      return parseWithSchema(marketingGuestStartResponseSchema, data, 'guest.marketing.start')
+    },
     startEmailOtp: () => requestJson('POST', '/guest/marketing/verify/email/start'),
     verify: (body) => requestJson('POST', '/guest/marketing/verify', body),
     async downloadCsv() {
@@ -148,7 +154,7 @@ export function createMarketingGuestApi(config: GuestApiClientConfig): Marketing
       const disposition = res.headers.get('Content-Disposition') ?? ''
       const match = /filename="([^"]+)"/.exec(disposition)
       const csv = await res.text()
-      return { filename: match?.[1] ?? 'download.csv', csv }
+      return { filename: match?.[1] ?? listFilename('', new Date()), csv }
     },
   }
 }

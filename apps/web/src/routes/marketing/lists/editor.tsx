@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
+  MARKETING_LIST_NAME_EDITOR_HINT,
   MARKETING_SUPPORT_LIST_A_CRITERIA,
   MARKETING_SUPPORT_LIST_B_CRITERIA,
+  marketingListNameField,
   MARKETING_SUPPORT_LIST_COLUMNS,
   MARKETING_SUPPORT_LIST_DEFAULT_COLUMN_KEYS,
   MARKETING_SUPPORT_LIST_EMAIL_DOMAIN_LIMIT,
@@ -409,6 +411,7 @@ export default function MarketingSupportListEditorRoute() {
   const { xOrgContext } = useOrgContext()
 
   const [name, setName] = useState('')
+  const [nameError, setNameError] = useState<string | null>(null)
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<MarketingSupportListStatus>('draft')
   const [streamDedupe, setStreamDedupe] = useState(true)
@@ -511,31 +514,36 @@ export default function MarketingSupportListEditorRoute() {
     return <QueryError message="Could not load list." onRetry={() => void detail.refetch()} />
   }
 
-  const payload = {
-    name: name.trim() || 'Untitled list',
-    description: description.trim() || null,
-    status,
-    streamDedupe,
-    criteria: matchCriteria,
-    columnKeys,
-    webhook:
-      webhookUrl.trim().length === 0
-        ? null
-        : {
-            url: webhookUrl.trim(),
-            method: webhookMethod,
-            template: webhookTemplate,
-            headers: [
-              ...headerNames.map((headerName) => ({ name: headerName })),
-              ...(headerDraft.name.trim().length > 0
-                ? [{ name: headerDraft.name.trim(), value: headerDraft.value }]
-                : []),
-            ],
-          },
-  }
-
   const save = async () => {
     if (criteriaDraftBlocked) return
+    const parsedName = marketingListNameField.safeParse(name)
+    if (!parsedName.success) {
+      setNameError(parsedName.error.issues[0]?.message ?? 'name is required')
+      return
+    }
+    setNameError(null)
+    const payload = {
+      name: parsedName.data,
+      description: description.trim() || null,
+      status,
+      streamDedupe,
+      criteria: matchCriteria,
+      columnKeys,
+      webhook:
+        webhookUrl.trim().length === 0
+          ? null
+          : {
+              url: webhookUrl.trim(),
+              method: webhookMethod,
+              template: webhookTemplate,
+              headers: [
+                ...headerNames.map((headerName) => ({ name: headerName })),
+                ...(headerDraft.name.trim().length > 0
+                  ? [{ name: headerDraft.name.trim(), value: headerDraft.value }]
+                  : []),
+              ],
+            },
+    }
     if (isNew) {
       const created = await create.mutateAsync({
         ...payload,
@@ -708,6 +716,11 @@ export default function MarketingSupportListEditorRoute() {
               </Button>
             )}
           </div>
+          {nameError != null && (
+            <p className="text-destructive text-sm" role="alert">
+              {nameError}
+            </p>
+          )}
           {criteriaDraftBlocked && (
             <p className="text-destructive text-sm">
               {eventDelayDraftBlocked
@@ -770,10 +783,23 @@ export default function MarketingSupportListEditorRoute() {
         </TabsList>
 
         <TabsContent value="basics" className="flex max-w-xl flex-col gap-3">
-          <label className="text-sm font-medium">
-            Name
-            <Input className="mt-1" value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
+          <div className="flex flex-col gap-1">
+            <label className="text-sm font-medium" htmlFor="marketing-list-name">
+              Name
+            </label>
+            <Input
+              id="marketing-list-name"
+              className="mt-1"
+              value={name}
+              aria-invalid={nameError != null}
+              aria-describedby="marketing-list-name-hint"
+              onChange={(e) => setName(e.target.value)}
+            />
+            <p id="marketing-list-name-hint" className="text-muted-foreground text-sm">
+              {MARKETING_LIST_NAME_EDITOR_HINT}
+            </p>
+            {nameError != null && <p className="text-destructive text-sm">{nameError}</p>}
+          </div>
           <label className="text-sm font-medium">
             Description
             <Input

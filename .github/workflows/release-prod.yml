@@ -7,12 +7,14 @@ name: release-prod
 #      The tag is the only on:push.tags filter; the workflow itself rejects
 #      anything that doesn't match the calver shape so a typo'd `v0.1` can't
 #      sneak through.
-#   2. Pause for the `production` GitHub Environment's required-reviewer gate
-#      BEFORE any step runs (GitHub semantics — env gating fires at job start).
-#   3. Assume the deploy-prod role via OIDC. Trust is bound to
-#      `repo:arrow-audiology/quiver:environment:production`; that claim is only
-#      ever issued for jobs declaring `environment: production`, and the
-#      reviewer rule on that environment is the actual auth boundary.
+#   2. The `production` GitHub Environment has no required reviewers and no
+#      wait timer. The real gate is: only Mark can create v* tags (tag
+#      ruleset "release-tags"), the tagged commit must be on master (checked
+#      below), and the prod role trusts only
+#      environment:production:ref:refs/tags/v*. The repository OIDC subject
+#      customization includes ["repo","context","ref"], and the
+#      environment-only subject is removed.
+#   3. Assume the deploy-prod role via OIDC.
 #   4. Find the test ECR image whose tag matches `sha-<tag-commit>-*` and
 #      capture its digest. Fails closed if no test image exists for the commit
 #      being released — deploy-test must have shipped this commit first. That
@@ -62,8 +64,9 @@ jobs:
   release:
     name: release to prod
     runs-on: ubuntu-latest
-    # Reviewer gate fires here, before any step runs. Required reviewers +
-    # 5-min wait timer are configured on the GitHub environment itself.
+    # No required reviewers and no wait timer on this environment. The gate
+    # is the release-tags ruleset, the on-master check below, and the prod
+    # role's refs/tags/v* trust.
     environment: production
     timeout-minutes: 40
     env:
@@ -76,10 +79,10 @@ jobs:
       run:
         shell: bash
     steps:
-      # fetch-depth: 0 pulls full history + tags so the tag-shape check and
-      # any future git-describe substitutions have what they need. The
-      # checkout ref is the tag itself; GITHUB_SHA is the commit the tag
-      # points to.
+      # fetch-depth: 0 pulls full history so merge-base can tell whether the
+      # tag commit is on master, and so the tag-shape check and any future
+      # git-describe substitutions have what they need. The checkout ref is
+      # the tag itself; GITHUB_SHA is the commit the tag points to.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -100,6 +103,13 @@ jobs:
           echo "Release version: ${TAG}"
           echo "Tag commit: ${GITHUB_SHA}"
 
+      - name: Tag commit must be on master
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master \
+            || { echo "::error::tag ${GITHUB_REF_NAME} is not on master"; exit 1; }
+
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
@@ -114,8 +124,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # AWS via OIDC. Trust binds this to `environment: production` — the
-      # reviewer rule on that env (above) is the real authorization gate.
+      # AWS via OIDC. The prod role trusts the production environment subject
+      # and refs/tags/v*. This environment has no reviewer rule.
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_PROD_ROLE_ARN }}

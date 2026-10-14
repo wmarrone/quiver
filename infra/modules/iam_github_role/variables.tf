@@ -25,10 +25,11 @@ variable "sub_claims" {
       - 'repo:org/repo:ref:refs/heads/master'      — push to master, no environment
       - 'repo:org/repo:ref:refs/tags/v*'           — tag push (use StringLike wildcard)
 
-    Note: when a job declares `environment:`, GitHub overrides the sub claim
-    to the `:environment:NAME` form regardless of which ref triggered the run.
-    For env-scoped deploys, prefer the `:environment:NAME` claim — required-reviewer
-    rules on the GitHub Environment then become a real authorization gate.
+    Note: the repository OIDC subject customization includes ["repo","context","ref"],
+    so a job that declares `environment:` receives
+    `repo:org/repo:environment:NAME:ref:refs/...`. The environment-only subjects
+    are removed. Quiver's `production` environment has no required reviewers
+    and no wait timer.
   EOT
   type        = list(string)
 
@@ -39,7 +40,7 @@ variable "sub_claims" {
 }
 
 variable "managed_policy_arns" {
-  description = "AWS-managed (or customer-managed) policy ARNs to attach. For pr_plan use ['arn:aws:iam::aws:policy/ReadOnlyAccess']; for deploy use ['arn:aws:iam::aws:policy/AdministratorAccess'] until we tighten."
+  description = "AWS-managed (or customer-managed) policy ARNs to attach. A read-only role uses ['arn:aws:iam::aws:policy/ReadOnlyAccess']. Deploy roles use ['arn:aws:iam::aws:policy/AdministratorAccess'] until we tighten."
   type        = list(string)
   default     = []
 }
@@ -71,7 +72,7 @@ variable "state_kms_key_arn" {
 }
 
 variable "state_read_only" {
-  description = "If true, the role only gets s3:Get/List + kms:Decrypt against the state bucket (PR plan flows). If false, full read/write."
+  description = "If true, the role only gets s3:Get/List + kms:Decrypt against the state bucket. If false, full read/write."
   type        = bool
   default     = false
 }
