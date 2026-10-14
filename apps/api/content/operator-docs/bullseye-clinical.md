@@ -110,9 +110,7 @@ The Bullseye UI shows a circular chart with **six wedges** (three bands × upper
 
 **Color / sign:** **Overfit** vs **underfit** for that highlighted band (which direction contributed more weighted error).
 
-**Ring index (severity):** The engine maps the highlighted band’s total weighted error to an integer **ring** using the effective breakpoints. The catalog fallback, used when no valid platform setting or environment override is stored, is 5 / 10 / 15. **No error** (`totalError = 0`) clears the highlight entirely. Small non-zero errors can yield **`ring = 0`** (lowest severity bucket), which is different from “no highlight.”
-
-**Chart UI caveat:** The chart only **lights up band wedges** when `ring > 0`. When `ring === 0` but there is still error in the lowest bucket, tables show the band/sign while the wedge highlight may appear subdued—see engineering doc.
+**Ring index (severity):** The engine maps the highlighted band’s total weighted error to an integer **ring** using the effective breakpoints. The catalog fallback, used when no valid platform setting or environment override is stored, is 5 / 10 / 15. A total of 0 stays on the selected band in ring 0. On a perfect fit every band total is 0, so the low / over highlight is only the tie-break default (the earlier band wins, and equal sides choose over), not a measured overfit. A positive total at or under the first breakpoint (5 dB on the catalog fallback), including 4 dB, is also ring 0, and the chart lights that band’s wedge in the center. An unscored preview has no band selected, so the center stays unselected.
 
 **Config `rings`:** The effective ring count defines breakpoint slots. The catalog fallback is 3 rings. The SVG draws **`rings + 1`** concentric zones (a center plus one annulus per ring).
 

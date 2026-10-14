@@ -41,10 +41,9 @@ module "github_role_deploy_test" {
   source              = "../../modules/iam_github_role"
   role_name           = "github-actions-deploy-test"
   oidc_provider_arn   = module.github_oidc.provider_arn
-  # Environment-only subject is temporary. Drop it after OIDC subject
-  # customization includes ["repo","context","ref"].
+  # The repository OIDC subject customization includes ["repo","context","ref"].
+  # The environment-only subject is removed.
   sub_claims = [
-    "repo:arrow-audiology/quiver:environment:test",
     "repo:arrow-audiology/quiver:environment:test:ref:refs/heads/master",
   ]
   managed_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]

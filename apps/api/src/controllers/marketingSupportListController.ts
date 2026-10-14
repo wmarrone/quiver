@@ -17,6 +17,7 @@ import { MARKETING_AUDIT_ACTIONS } from '../audit/marketingAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseResourceSlugParam, requireSlugParam } from '../util/resourceSlug'
 import { parseOffsetListQuery } from '../util/offsetListQuery'
+import { marketingCsvDisposition } from '../http/contentDisposition.js'
 import { parseBody } from '../util/zodBody'
 import { CriteriaNotImplementedError } from '../services/marketing/candidateGraph.js'
 import { MarketingHandoffError } from '../services/marketing/marketingHandoff.js'
@@ -371,7 +372,8 @@ export function createMarketingSupportListController(
       const slug = requireSlugParam(req, res, 'List', 'format-or-missing')
       if (slug == null) return
       try {
-        const file = await service.buildMembershipCsv(p.effectiveOrgId, slug)
+        const now = new Date()
+        const file = await service.buildMembershipCsv(p.effectiveOrgId, slug, now)
         await service.handoff.recordCsvDownload(p.effectiveOrgId, slug, file.rowCount)
         await audit(req, p, MARKETING_AUDIT_ACTIONS.csvDownload, 0, {
           listSlug: slug,
@@ -380,7 +382,7 @@ export function createMarketingSupportListController(
         })
         res.status(200)
         res.setHeader('Content-Type', 'text/csv; charset=utf-8')
-        res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`)
+        res.setHeader('Content-Disposition', marketingCsvDisposition(file.filename, now))
         res.setHeader('Cache-Control', 'no-store')
         res.setHeader('X-Content-Type-Options', 'nosniff')
         res.send(file.body)

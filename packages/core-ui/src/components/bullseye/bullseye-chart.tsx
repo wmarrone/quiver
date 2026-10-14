@@ -85,6 +85,21 @@ function isHighlightCell(
   return highlight.bandId === bandId && highlight.sign === sign && highlight.ring === ring
 }
 
+function bandSector(bandId: string) {
+  if (!Object.hasOwn(BAND_SECTORS, bandId)) return null
+  return BAND_SECTORS[bandId as BullseyeBandId]
+}
+
+/** Over is the upper sector and under is the lower. One list for every ring. */
+function sectorHalves(bandId: string) {
+  const sector = bandSector(bandId)
+  if (sector == null) return []
+  return [
+    { angles: sector.top, sign: 'over' as const },
+    { angles: sector.bottom, sign: 'under' as const },
+  ]
+}
+
 export function BullseyeChart({ rings, breakpoints, highlight, className }: BullseyeChartProps) {
   const width = 400
   const height = 400
@@ -93,7 +108,7 @@ export function BullseyeChart({ rings, breakpoints, highlight, className }: Bull
   const maxR = width / 2 - 40
   const radiusStep = maxR / (rings + 1)
 
-  const activeHighlight = highlight != null && highlight.ring > 0 ? highlight : null
+  const activeHighlight = highlight
 
   return (
     <svg
@@ -120,30 +135,38 @@ export function BullseyeChart({ rings, breakpoints, highlight, className }: Bull
         const fill = ringFillColor(ring, rings)
 
         if (ring === 0) {
-          const isActive = activeHighlight?.ring === 0
+          const centerHighlight = activeHighlight?.ring === 0 ? activeHighlight : null
+          const lit = centerHighlight
+            ? sectorHalves(centerHighlight.bandId).find((half) =>
+                isHighlightCell(centerHighlight, centerHighlight.bandId, half.sign, ring),
+              )
+            : undefined
           return (
-            <circle
-              key="center"
-              cx={cx}
-              cy={cy}
-              r={outerR}
-              fill={isActive ? highlightFillColor(0, rings) : fill}
-              stroke={isActive ? 'var(--forest-deep)' : 'var(--night-steel)'}
-              strokeWidth={isActive ? 2.5 : 2}
-              filter="url(#bullseye-shadow)"
-            />
+            <g key="center" filter="url(#bullseye-shadow)">
+              <circle
+                cx={cx}
+                cy={cy}
+                r={outerR}
+                fill={fill}
+                stroke="var(--night-steel)"
+                strokeWidth={2}
+              />
+              {lit != null ? (
+                <path
+                  d={describeWedge(cx, cy, 0, outerR, lit.angles[0], lit.angles[1])}
+                  fill={highlightFillColor(ring, rings)}
+                  stroke="var(--forest-deep)"
+                  strokeWidth={2.5}
+                />
+              ) : null}
+            </g>
           )
         }
 
         return (
           <g key={`ring-${ring}`} filter="url(#bullseye-shadow)">
-            {BAND_ORDER.flatMap((bandId) => {
-              const sector = BAND_SECTORS[bandId]
-              const halves: Array<{ angles: [number, number]; sign: 'over' | 'under' }> = [
-                { angles: sector.top, sign: 'over' },
-                { angles: sector.bottom, sign: 'under' },
-              ]
-              return halves.map(({ angles, sign }) => {
+            {BAND_ORDER.flatMap((bandId) =>
+              sectorHalves(bandId).map(({ angles, sign }) => {
                 const isCell = isHighlightCell(activeHighlight, bandId, sign, ring)
                 return (
                   <path
@@ -154,8 +177,8 @@ export function BullseyeChart({ rings, breakpoints, highlight, className }: Bull
                     strokeWidth={isCell ? 2.5 : 1}
                   />
                 )
-              })
-            })}
+              }),
+            )}
           </g>
         )
       })}

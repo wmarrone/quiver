@@ -16,7 +16,7 @@ Driven by [.cursor/plans/00_aws-github-cicd-infra_32eaab02.plan.md](../../../.cu
 - **ACM**: two DNS-validated certs (`api.arwaud.com` in us-east-2, `app.arwaud.com` in us-east-1), validation records written cross-account into Management's `arwaud.com` zone.
 - **Route53**: `api.arwaud.com` A-alias → ALB; `app.arwaud.com` A-alias → CloudFront. Both written cross-account into Management's `arwaud.com` zone.
 - **Observability**: API + migration log groups (KMS-encrypted, 90d retention), on-call SNS topic with `quiveradminalerts@arrowaudiology.com` subscribed, baseline ALB / ECS / Aurora alarms.
-- **GitHub Actions OIDC**: provider (singleton in this account) plus `github-actions-deploy-test` (full deploy). The `test` environment allows that job only from `master`. Deploy-test trusts `environment:test` and `environment:test:ref:refs/heads/master`. The environment-only subject is temporary; remove it after the repository OIDC subject customization includes `repo`, `context`, and `ref`. There is no pull-request plan role. The state bucket is scoped to the `envs/test/` prefix.
+- **GitHub Actions OIDC**: provider (singleton in this account) plus `github-actions-deploy-test` (full deploy). The `test` environment allows that job only from `master`, and administrators cannot bypass that policy. Deploy-test trusts only `environment:test:ref:refs/heads/master`. The repository OIDC subject customization includes `repo`, `context`, and `ref`, and the environment-only subject is removed. There is no pull-request plan role. The state bucket is scoped to the `envs/test/` prefix.
 
 ## Providers
 

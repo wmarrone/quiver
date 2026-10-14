@@ -1,5 +1,8 @@
-# Last matching pattern wins. A directory pattern covers everything under it.
+# Last matching pattern wins. The default is first so a later rule can override it.
+# A directory pattern covers everything under it.
 # Owner on every line: @mark-arrowaud.
+
+* @mark-arrowaud
 
 /.github/ @mark-arrowaud
 /.cursor/ @mark-arrowaud
@@ -7,6 +10,9 @@
 /infra/ @mark-arrowaud
 /packages/ @mark-arrowaud
 /scripts/ @mark-arrowaud
+/.claude/ @mark-arrowaud
+/.vscode/ @mark-arrowaud
+/docs/ @mark-arrowaud
 
 /AGENTS.md @mark-arrowaud
 /package.json @mark-arrowaud

@@ -1,4 +1,10 @@
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses'
+import {
+  marketingListInviteFirstLine,
+  marketingListInviteSubject,
+  marketingListOtpNamingLine,
+  marketingListOtpSubject,
+} from '@quiver/types'
 import { getAwsRegion, getSesFromAddress, getSesIdentityArn } from '../../config/env'
 
 export type MagicLinkEmailParams = {
@@ -83,11 +89,45 @@ export class WorkflowEmailService {
     )
   }
 
-  async sendMarketingCsvInvite(params: { to: string; linkUrl: string }): Promise<void> {
+  async sendMarketingListOtp(params: {
+    to: string
+    code: string
+    listName: string
+  }): Promise<void> {
     const from = getSesFromAddress()
-    const subject = 'Your support list download'
+    const subject = marketingListOtpSubject(params.listName)
     const bodyText = [
-      'A marketing support list is ready for you to download.',
+      marketingListOtpNamingLine(params.listName),
+      '',
+      `Your verification code is: ${params.code}`,
+      '',
+      'This code expires in 15 minutes.',
+    ].join('\n')
+    const identityArn = getSesIdentityArn()
+    await getSesClient().send(
+      new SendEmailCommand({
+        Source: from,
+        Destination: { ToAddresses: [params.to] },
+        Message: {
+          Subject: { Data: subject, Charset: 'UTF-8' },
+          Body: { Text: { Data: bodyText, Charset: 'UTF-8' } },
+        },
+        ...(identityArn != null && identityArn.length > 0
+          ? { SourceArn: identityArn, FromArn: identityArn }
+          : {}),
+      }),
+    )
+  }
+
+  async sendMarketingCsvInvite(params: {
+    to: string
+    linkUrl: string
+    listName: string
+  }): Promise<void> {
+    const from = getSesFromAddress()
+    const subject = marketingListInviteSubject(params.listName)
+    const bodyText = [
+      marketingListInviteFirstLine(params.listName),
       '',
       'Open this page and request a verification code:',
       params.linkUrl,

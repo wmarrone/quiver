@@ -4,6 +4,7 @@ import {
   emailField,
   generateSlug,
   isMarketingSupportListColumnKey,
+  listFilename,
   type MarketingSupportListColumnKey,
   type MarketingSupportListDeliveryListResponse,
   type MarketingSupportListDownloadIssueResponse,
@@ -82,13 +83,13 @@ export function marketingGrantStatus(
 }
 
 export type MarketingInviteMailer = {
-  sendInvite(params: { to: string; linkUrl: string }): Promise<void>
+  sendInvite(params: { to: string; linkUrl: string; listName: string }): Promise<void>
 }
 
 export async function assertMarketingGrantRetrievable(
   dataSource: DataSource,
   grant: MarketingSupportListDownloadGrant,
-): Promise<void> {
+): Promise<MarketingSupportList> {
   const enabled = await isFeatureEnabledForOrg(dataSource, grant.orgId, 'marketing.support_lists')
   if (!enabled) throw new MarketingHandoffError('flag_off')
   if (grant.revokedAt != null) throw new MarketingHandoffError('revoked')
@@ -97,6 +98,7 @@ export async function assertMarketingGrantRetrievable(
     where: { id: grant.listId, orgId: grant.orgId, deactivatedAt: IsNull() },
   })
   if (list == null || list.status === 'paused') throw new MarketingHandoffError('paused')
+  return list
 }
 
 function defaultInviteMailer(): MarketingInviteMailer {
@@ -482,7 +484,11 @@ export function createMarketingHandoff(
       for (const row of created) {
         const linkUrl = `${getGuestApexBaseUrl()}/m#${row.slug}`
         try {
-          await mailer.sendInvite({ to: row.recipientEmail ?? '', linkUrl })
+          await mailer.sendInvite({
+            to: row.recipientEmail ?? '',
+            linkUrl,
+            listName: list.name,
+          })
         } catch {
           row.revokedAt = new Date()
           await grants.save(row)
@@ -549,7 +555,10 @@ export function createMarketingHandoff(
      * verified marketing session for this grant. Missing slugs and null graphs
      * are omitted. Already-activated rows keep their channel and timestamp.
      */
-    async downloadGrantCsv(grantId: number): Promise<{
+    async downloadGrantCsv(
+      grantId: number,
+      now = new Date(),
+    ): Promise<{
       csv: string
       filename: string
       orgId: number
@@ -600,7 +609,6 @@ export function createMarketingHandoff(
           csvRows.push({ graph, trigger: triggerFor(member) })
           included.add(member.id)
         }
-        const now = new Date()
         for (const member of members) {
           if (!included.has(member.id)) continue
           if (member.activatedAt == null) {
@@ -626,7 +634,7 @@ export function createMarketingHandoff(
         )
         return {
           csv: buildCsv(columnKeys, csvRows),
-          filename: `${paused.slug}.download.csv`,
+          filename: listFilename(paused.name, now),
           orgId: locked.orgId,
           grantId: locked.id,
           grantSlug: locked.slug,

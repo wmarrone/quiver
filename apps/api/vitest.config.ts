@@ -24,17 +24,21 @@ export const noahEsCertCoverageInclude = [
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/__tests__/**/*.test.ts'],
-    setupFiles: [path.join(dirname, 'src/__tests__/support/vitestSetup.ts')],
-    testTimeout: 30_000,
+    include: ['src/**/__tests__/**/*.test.ts', 'src/http/**/*.test.ts'],
+    // Unit `--coverage` measures the download filename helper. Noah ES
+    // certification files are measured by vitest.integration.config.ts.
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'text-summary'],
-      include: noahEsCertCoverageInclude,
+      include: ['src/http/contentDisposition.ts'],
       thresholds: {
-        branches: 90,
         perFile: true,
+        statements: 90,
+        branches: 90,
+        functions: 90,
+        lines: 90,
       },
     },
+    setupFiles: [path.join(dirname, 'src/__tests__/support/vitestSetup.ts')],
+    testTimeout: 30_000,
   },
 })
