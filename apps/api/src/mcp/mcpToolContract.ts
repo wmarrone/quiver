@@ -33,11 +33,14 @@ export type McpToolOutcome =
   | { kind: 'invalid'; detail: string }
   | { kind: 'denied' }
   | { kind: 'internal' }
+  | { kind: 'failed'; body: unknown }
   | { kind: 'ok'; body: unknown; principal: Principal }
 
 export type McpTool = {
   name: string
   description: string
+  /** Shown when `execute` throws. Not an audit row. */
+  failureMessage: string
   inputSchema: z.ZodType
   execute: (ctx: McpToolContext) => Promise<McpToolOutcome>
 }

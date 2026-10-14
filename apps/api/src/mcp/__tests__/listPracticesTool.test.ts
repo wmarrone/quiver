@@ -110,9 +110,20 @@ describe('executeListPractices', () => {
       },
     })
     expect(down).toEqual({
-      kind: 'ok',
-      principal: expect.objectContaining({ effectiveOrgSlug: 'home' }),
+      kind: 'failed',
       body: { status: 404, problem: { type: '/problems/not-found' } },
+    })
+    const forbidden = await executeListPractices({
+      ...base,
+      input: {},
+      handle: (req, res) => {
+        stamp(req)
+        respond({ type: '/problems/forbidden' }, 403)(req, res)
+      },
+    })
+    expect(forbidden).toEqual({
+      kind: 'failed',
+      body: { status: 403, problem: { type: '/problems/forbidden' } },
     })
   })
 

@@ -227,6 +227,9 @@ async function finishTool(
   if (outcome.kind === 'internal') {
     return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
   }
+  if (outcome.kind === 'failed') {
+    return { kind: 'reply', body: toolResult(id, outcome.body, true) }
+  }
   const authn = req.principal?.authn?.method === 'assistant_bearer' ? req.principal.authn : null
   const recorded: Principal = outcome.principal
   await req.audit!.log(
@@ -245,11 +248,6 @@ async function finishTool(
     recorded,
   )
   return { kind: 'reply', body: toolResult(id, outcome.body, false) }
-}
-
-function toolFailureMessage(tool: McpTool | null): string {
-  if (tool?.name === 'list_practices') return 'The practice list did not finish.'
-  return 'The practice read did not finish.'
 }
 
 async function handleMessage(
@@ -315,7 +313,7 @@ async function handleMessage(
   } catch {
     return {
       kind: 'reply',
-      body: toolResult(id, { error: toolFailureMessage(tool) }, true),
+      body: toolResult(id, { error: tool.failureMessage }, true),
     }
   }
   return finishTool(req, id, tool.name, outcome)

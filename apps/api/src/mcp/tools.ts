@@ -14,6 +14,7 @@ export {
 const getPracticeTool: McpTool = {
   name: 'get_practice',
   description: GET_PRACTICE_DESCRIPTION,
+  failureMessage: 'The practice read did not finish.',
   inputSchema: getPracticeInputSchema,
   execute: executeGetPractice,
 }
@@ -21,6 +22,7 @@ const getPracticeTool: McpTool = {
 const listPracticesTool: McpTool = {
   name: 'list_practices',
   description: LIST_PRACTICES_DESCRIPTION,
+  failureMessage: 'The practice list did not finish.',
   inputSchema: listPracticesInputSchema,
   execute: executeListPractices,
 }

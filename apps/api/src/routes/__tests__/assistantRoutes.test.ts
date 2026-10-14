@@ -328,6 +328,69 @@ describe('POST /mcp audit', () => {
     expect(audits).toEqual([])
   })
 
+  it('returns isError and writes no assistant.mcp row when list_practices hits a feature-gate 403', async () => {
+    const audits: string[] = []
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = {
+        log: async (event: AuditLogEvent) => {
+          audits.push(event.action)
+        },
+      } as never
+      req.principal = {
+        homeUserId: 7,
+        effectiveOrgId: 1,
+        effectiveOrgSlug: 'home',
+        authn: {
+          method: 'assistant_bearer',
+          via: 'direct',
+          grantId: 11,
+          grantSlug: 'grantslug',
+          oauthClientId: CLIENT,
+        },
+      } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async (_req: Request, _res: Response, next: NextFunction) => {
+            next()
+          },
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (req, res) => {
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            {
+              effectiveOrgId: 4,
+              effectiveOrgSlug: 'home',
+            }
+          res.statusCode = 403
+          res.end(JSON.stringify({ type: '/problems/forbidden' }))
+        },
+      }),
+    )
+    const res = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'list_practices', arguments: {} },
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(true)
+    expect(res.body.result.structuredContent).toEqual({
+      status: 403,
+      problem: { type: '/problems/forbidden' },
+    })
+    expect(audits).toEqual([])
+  })
+
   function protocolApp(
     authenticate: (req: Request, res: Response, next: NextFunction) => unknown,
     limiter: AssistantLimiter = new MemoryAssistantLimiter(),

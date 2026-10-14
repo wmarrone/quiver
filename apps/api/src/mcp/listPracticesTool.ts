@@ -54,8 +54,7 @@ export async function executeListPractices(options: McpToolContext): Promise<Mcp
   }
   if (listed.status !== 200) {
     return {
-      kind: 'ok',
-      principal: listed.principal,
+      kind: 'failed',
       body: { status: listed.status, problem: listed.body },
     }
   }
