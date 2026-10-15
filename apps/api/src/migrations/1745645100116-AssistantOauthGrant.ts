@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
-export class AssistantOauthGrant1745645100115 implements MigrationInterface {
-  name = 'AssistantOauthGrant1745645100115'
+export class AssistantOauthGrant1745645100116 implements MigrationInterface {
+  name = 'AssistantOauthGrant1745645100116'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

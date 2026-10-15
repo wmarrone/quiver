@@ -31,7 +31,12 @@ function isClinicalFeature(feature: FeatureKey): boolean {
   return productFamilyForFeature(feature) === 'clinical'
 }
 
-export function defaultFeatureEnabled(role: RoleKey, feature: FeatureKey, orgType: number): boolean {
+export function defaultFeatureEnabled(
+  role: RoleKey,
+  feature: FeatureKey,
+  orgType: number,
+): boolean {
+  if (feature === 'cdr.noah-deleted.read') return false
   if (feature === 'bullseye.simulator') {
     return role === 'platform_admin' || role === 'platform_user'
   }

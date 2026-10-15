@@ -99,6 +99,24 @@ function listDataSource(): DataSource {
   return { getRepository: () => ({ createQueryBuilder: () => qb }) } as unknown as DataSource
 }
 
+function patientDetailQuery(match: (params: Record<string, unknown>) => unknown) {
+  return () => {
+    const params: Record<string, unknown> = {}
+    const qb = {
+      where(_clause: string, next?: Record<string, unknown>) {
+        Object.assign(params, next)
+        return qb
+      },
+      andWhere(_clause: string, next?: Record<string, unknown>) {
+        Object.assign(params, next)
+        return qb
+      },
+      getOne: async () => match(params),
+    }
+    return qb
+  }
+}
+
 function detailDataSource(): DataSource {
   const patient = {
     id: 7,
@@ -141,6 +159,9 @@ function detailDataSource(): DataSource {
         return {
           findOne: async (options: { where?: { orgId?: number } }) =>
             options.where?.orgId === CALLER_ORG_ID ? patient : null,
+          createQueryBuilder: patientDetailQuery((params) =>
+            params.orgId === CALLER_ORG_ID && params.slug === patient.slug ? patient : null,
+          ),
         }
       }
       if (entity === CdrSourceCapture) {
@@ -219,6 +240,9 @@ describe('CDR Noah review routes', () => {
       getRepository: () => ({
         findOne: async (options: { where?: { orgId?: number } }) =>
           options.where?.orgId === CALLER_ORG_ID ? null : otherOrgPatient,
+        createQueryBuilder: patientDetailQuery((params) =>
+          params.orgId === CALLER_ORG_ID ? null : otherOrgPatient,
+        ),
         exist: async () => true,
         find: async () => [],
       }),

@@ -35,7 +35,10 @@ describe('buildOrgDetailNav', () => {
     const clinical = practice.find((g) => g.label === 'Clinical data')
     const titles = clinical?.items.map((i) => i.title) ?? []
     expect(titles).toContain('EHR lists')
-    expect(clinical?.items.find((i) => i.title === 'EHR lists')?.url).toBe('/admin/orgs/acme/ehr-lists')
+    expect(titles).not.toContain('Deleted in Noah')
+    expect(clinical?.items.find((i) => i.title === 'EHR lists')?.url).toBe(
+      '/admin/orgs/acme/ehr-lists',
+    )
 
     const network = buildOrgDetailNav({
       orgSlug: 'net-1',
@@ -61,7 +64,9 @@ describe('buildOrgDetailNav', () => {
     expect(clinical?.items.map((i) => i.title)).not.toContain('Bullseye')
     expect(analytics?.items.map((i) => i.title)).toEqual(['VCP Plans'])
     expect(analytics?.items.map((i) => i.title)).not.toContain('Bullseye Viewer')
-    expect(analytics?.items.find((i) => i.title === 'VCP Plans')?.url).toBe('/admin/orgs/acme/vcp/plans')
+    expect(analytics?.items.find((i) => i.title === 'VCP Plans')?.url).toBe(
+      '/admin/orgs/acme/vcp/plans',
+    )
     expect(orgDetailNavHasVcpPlans(groups)).toBe(true)
   })
 
@@ -117,5 +122,24 @@ describe('buildOrgDetailNav', () => {
     const label = groups[0]?.label ?? ''
     expect(label.endsWith('(Suno 1333)')).toBe(true)
     expect(label).toContain('…')
+  })
+
+  it('shows Deleted in Noah only when that feature is granted', () => {
+    const hidden = buildOrgDetailNav({
+      orgSlug: 'acme',
+      orgName: 'Acme Audiology',
+      orgType: AUD_PRACTICE,
+      features: ['cdr.clinical-review.read'],
+    })
+    const shown = buildOrgDetailNav({
+      orgSlug: 'acme',
+      orgName: 'Acme Audiology',
+      orgType: AUD_PRACTICE,
+      features: ['cdr.clinical-review.read', 'cdr.noah-deleted.read'],
+    })
+    const titles = (groups: ReturnType<typeof buildOrgDetailNav>) =>
+      groups.flatMap((group) => group.items.map((item) => item.title))
+    expect(titles(hidden)).not.toContain('Deleted in Noah')
+    expect(titles(shown)).toContain('Deleted in Noah')
   })
 })

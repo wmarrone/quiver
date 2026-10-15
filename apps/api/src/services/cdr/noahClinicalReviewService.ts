@@ -15,6 +15,7 @@ import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '../../entities/NoahEsActionLocator'
 import { offsetSkip, parseOffsetListQuery } from '../../util/offsetListQuery'
 import { parseBoolQuery } from '../../util/requestQuery'
+import { noahLinkActiveSql } from './activePatient'
 
 /** Current NOAH ES chart capture for this patient. Database column names, query alias `patient`. */
 export const NOAH_ES_CHART_PATIENT_EXISTS_SQL = `EXISTS (
@@ -59,9 +60,7 @@ export function groupNoahEsActions(
 export class NoahClinicalReviewService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async list(
-    input: NoahClinicalReviewListInput,
-  ): Promise<
+  async list(input: NoahClinicalReviewListInput): Promise<
     | {
         ok: true
         body: NoahClinicalReviewListResponse
@@ -83,6 +82,7 @@ export class NoahClinicalReviewService {
       .createQueryBuilder('patient')
       .where('patient.orgId = :orgId', { orgId: input.orgId })
       .andWhere(NOAH_ES_CHART_PATIENT_EXISTS_SQL, { noahEs: requireNoahEsEhrSystem().code })
+      .andWhere(noahLinkActiveSql('patient'))
     if (!includeDeactivated) {
       qb.andWhere('patient.deactivatedAt IS NULL')
     }
@@ -115,9 +115,13 @@ export class NoahClinicalReviewService {
     | { ok: true; body: NoahClinicalReviewDetailResponse; dataTypes: number[]; patientId: number }
     | NoahClinicalReviewFailure
   > {
-    const patient = await this.dataSource.getRepository(CdrPatient).findOne({
-      where: { orgId: input.orgId, slug: input.slug },
-    })
+    const patient = await this.dataSource
+      .getRepository(CdrPatient)
+      .createQueryBuilder('patient')
+      .where('patient.orgId = :orgId', { orgId: input.orgId })
+      .andWhere('patient.slug = :slug', { slug: input.slug })
+      .andWhere(noahLinkActiveSql('patient'))
+      .getOne()
     if (patient?.noahPatientGuid == null)
       return { ok: false, status: 404, message: 'Patient not found' }
     const noahEs = requireNoahEsEhrSystem().code
@@ -132,7 +136,7 @@ export class NoahClinicalReviewService {
     })
     if (!hasChart) return { ok: false, status: 404, message: 'Patient not found' }
     const locators = await this.dataSource.getRepository(NoahEsActionLocator).find({
-      where: { orgId: input.orgId, patientId: patient.id },
+      where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
     })
     const actionIds = locators.map((row) => row.actionId)
     const captures =

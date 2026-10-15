@@ -1,7 +1,9 @@
 import type { DataSource } from 'typeorm'
+import { IsNull } from 'typeorm'
+import { activeMeasureSql } from '../cdr/activeMeasure'
+import { resolveChartPatient } from '../cdr/activePatient'
 import type { ArrowSpeechIndexPreviewResponse } from '@quiver/types'
 
-import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
 import { remsDataV1Schema } from '../../cdr/adapters/suno/sunoNoahHimsaProjections'
 import { selectRemsInNoahSession } from '../bullseye/selectRemsInNoahSession'
@@ -34,20 +36,26 @@ export async function loadAsiMeasureContext(
   dataSource: DataSource,
   params: AsiLoadParams,
 ): Promise<AsiLoadResult> {
-  const patient = await dataSource.getRepository(CdrPatient).findOne({
-    where: { slug: params.patientSlug, orgId: params.orgId },
-  })
+  const patient = await resolveChartPatient(dataSource, params.orgId, params.patientSlug)
   if (patient == null) {
     return { ok: false, status: 404, title: 'Patient not found' }
   }
 
   const measureRepo = dataSource.getRepository(CdrPatientMeasure)
-  const audgMeasure = await measureRepo.findOne({
-    where: { slug: params.audgMeasureSlug, patientId: patient.id, orgId: params.orgId },
-  })
-  const remsMeasure = await measureRepo.findOne({
-    where: { slug: params.remsMeasureSlug, patientId: patient.id, orgId: params.orgId },
-  })
+  const audgMeasure = await measureRepo
+    .createQueryBuilder('measure')
+    .where('measure.slug = :slug', { slug: params.audgMeasureSlug })
+    .andWhere('measure.patientId = :patientId', { patientId: patient.id })
+    .andWhere('measure.orgId = :orgId', { orgId: params.orgId })
+    .andWhere(activeMeasureSql('measure'))
+    .getOne()
+  const remsMeasure = await measureRepo
+    .createQueryBuilder('measure')
+    .where('measure.slug = :slug', { slug: params.remsMeasureSlug })
+    .andWhere('measure.patientId = :patientId', { patientId: patient.id })
+    .andWhere('measure.orgId = :orgId', { orgId: params.orgId })
+    .andWhere(activeMeasureSql('measure'))
+    .getOne()
 
   if (audgMeasure == null) {
     return { ok: false, status: 404, title: 'Audiogram measure not found' }
@@ -70,6 +78,7 @@ export async function loadAsiMeasureContext(
         orgId: params.orgId,
         typeCode: 'REMS',
         visitId: remsMeasure.visitId,
+        deactivatedAt: IsNull(),
       },
     })
 
@@ -93,6 +102,7 @@ export async function loadAsiMeasureContext(
         patientId: patient.id,
         orgId: params.orgId,
         typeCode: 'REMS',
+        deactivatedAt: IsNull(),
       },
       order: { observedAt: 'DESC' },
     })

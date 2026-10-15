@@ -5,6 +5,7 @@ import {
   useClinicalMeasuresSyncRun,
   useSyncPatientClinicalMeasuresMutation,
 } from '@/hooks/useCdrPatients'
+import { liveCdrPatientDetail } from '@/lib/clinicalReview/liveCdrPatientDetail'
 import {
   buildClinicalMeasureRows,
   extractRemEarSide,
@@ -21,7 +22,7 @@ import {
   MEASURE_TYPE_BY_CODE,
   type CdrClinicalMeasuresSyncRunResponse,
   type CdrIngestionRunPatientMeasurePatient,
-  type CdrPatientDetailResponse,
+  type CdrPatientLiveDetailResponse,
   type CdrPatientMeasureItem,
 } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -126,14 +127,14 @@ function clinicalMeasuresSyncToastVariant(
 }
 
 type MeasuresCardProps = {
-  data: CdrPatientDetailResponse
+  data: CdrPatientLiveDetailResponse
   /** Platform operators can trigger a per-patient NOAH harvest. */
   showSyncClinicalMeasures?: boolean
 }
 
 export function MeasuresCard({ data, showSyncClinicalMeasures = false }: MeasuresCardProps) {
   const patientQuery = useCdrPatient(data.patient.slug)
-  const detail = patientQuery.data ?? data
+  const detail = liveCdrPatientDetail(patientQuery.data) ?? data
   const canPhi = detail.rawPayloadAccess === 'granted'
   const syncMutation = useSyncPatientClinicalMeasuresMutation(detail.patient.slug)
   const [activeRunSlug, setActiveRunSlug] = useState<string | null>(null)
@@ -181,9 +182,7 @@ export function MeasuresCard({ data, showSyncClinicalMeasures = false }: Measure
       toast.success(`Clinical measures sync started for ${ehrLabel}`)
     } catch (e) {
       toast.error(
-        e instanceof ApiError
-          ? (e.detail ?? e.title)
-          : 'Failed to start clinical measures sync',
+        e instanceof ApiError ? (e.detail ?? e.title) : 'Failed to start clinical measures sync',
       )
     }
   }
