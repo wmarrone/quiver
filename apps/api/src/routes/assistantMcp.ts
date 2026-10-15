@@ -211,27 +211,17 @@ function toolArguments(message: RpcRequest): unknown {
   return (params as { arguments?: unknown }).arguments ?? {}
 }
 
-async function finishTool(
+function auditablePrincipal(principal: Principal | null): principal is Principal {
+  return principal != null && principal.effectiveOrgSlug.length > 0
+}
+
+async function recordToolAudit(
   req: Request,
-  id: string | number | null,
   toolName: string,
-  outcome: McpToolOutcome,
-): Promise<RpcOutcome> {
-  if (outcome.kind === 'unauthorized') return { kind: 'unauthorized' }
-  if (outcome.kind === 'invalid') {
-    return { kind: 'reply', body: toolResult(id, { error: outcome.detail }, true) }
-  }
-  if (outcome.kind === 'denied') {
-    return { kind: 'reply', body: toolResult(id, CROSS_ORG_DENIED_TOOL_BODY, true) }
-  }
-  if (outcome.kind === 'internal') {
-    return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
-  }
-  if (outcome.kind === 'failed') {
-    return { kind: 'reply', body: toolResult(id, outcome.body, true) }
-  }
+  principal: Principal,
+  result?: 'error' | 'denied',
+): Promise<void> {
   const authn = req.principal?.authn?.method === 'assistant_bearer' ? req.principal.authn : null
-  const recorded: Principal = outcome.principal
   await req.audit!.log(
     {
       action: 'assistant.mcp',
@@ -242,11 +232,40 @@ async function finishTool(
         oauthClientId: authn?.oauthClientId ?? '',
         grantSlug: authn?.grantSlug ?? '',
         mcpTool: toolName,
-        effectiveOrgSlug: recorded.effectiveOrgSlug,
+        effectiveOrgSlug: principal.effectiveOrgSlug,
+        ...(result != null ? { result } : {}),
       },
     },
-    recorded,
+    principal,
   )
+}
+
+async function finishTool(
+  req: Request,
+  id: string | number | null,
+  toolName: string,
+  outcome: McpToolOutcome,
+): Promise<RpcOutcome> {
+  if (outcome.kind === 'unauthorized') return { kind: 'unauthorized' }
+  if (outcome.kind === 'invalid') {
+    return { kind: 'reply', body: toolResult(id, { error: outcome.detail }, true) }
+  }
+  if (outcome.kind === 'internal') {
+    return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
+  }
+  if (outcome.kind === 'denied') {
+    if (auditablePrincipal(outcome.principal)) {
+      await recordToolAudit(req, toolName, outcome.principal, 'denied')
+    }
+    return { kind: 'reply', body: toolResult(id, CROSS_ORG_DENIED_TOOL_BODY, true) }
+  }
+  if (outcome.kind === 'failed') {
+    if (auditablePrincipal(outcome.principal)) {
+      await recordToolAudit(req, toolName, outcome.principal, 'error')
+    }
+    return { kind: 'reply', body: toolResult(id, outcome.body, true) }
+  }
+  await recordToolAudit(req, toolName, outcome.principal)
   return { kind: 'reply', body: toolResult(id, outcome.body, false) }
 }
 

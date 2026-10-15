@@ -31,9 +31,9 @@ export const INTERNAL_TOOL_BODY = {
 export type McpToolOutcome =
   | { kind: 'unauthorized' }
   | { kind: 'invalid'; detail: string }
-  | { kind: 'denied' }
+  | { kind: 'denied'; principal: Principal | null }
   | { kind: 'internal' }
-  | { kind: 'failed'; body: unknown }
+  | { kind: 'failed'; body: unknown; principal: Principal }
   | { kind: 'ok'; body: unknown; principal: Principal }
 
 export type McpTool = {

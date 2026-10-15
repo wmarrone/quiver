@@ -17,20 +17,32 @@ type Part = { status: number; body: unknown; principal: Principal | null }
 const ORG_PROFILE = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[0])
 const LOCATIONS = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[1])
 const OPERATING_UNITS = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[2])
-const PRACTICES = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[3])
+
+const UNFILTERABLE_PART = {
+  status: 500,
+  problem: { type: '/problems/internal-error' },
+} as const
 
 function withSlug(path: string, slug: string | undefined): string {
   if (slug == null) return path
   return `${path}?ownerPracticeSlug=${encodeURIComponent(slug)}`
 }
 
-function filterOwned(body: unknown, slug: string): unknown {
-  if (!Array.isArray(body)) return body
+/** An array filtered to the composed org. A non-array is not returned. */
+function filterOwned(body: unknown, slug: string): unknown[] | null {
+  if (!Array.isArray(body)) return null
   return body.filter((row) => isRecord(row) && row['ownerOrgSlug'] === slug)
 }
 
 function problemPart(part: Part): { status: number; problem: unknown } {
   return { status: part.status, problem: part.body }
+}
+
+function listPart(part: Part, slug: string): { ok: boolean; body: unknown } {
+  if (part.status !== 200) return { ok: false, body: problemPart(part) }
+  const rows = filterOwned(part.body, slug)
+  if (rows == null) return { ok: false, body: UNFILTERABLE_PART }
+  return { ok: true, body: rows }
 }
 
 /** Slug from the composed call only. The outer `/mcp` principal is not a fallback. */
@@ -62,20 +74,16 @@ export async function executeGetPractice(options: McpToolContext): Promise<McpTo
     })
   const practice = await call(withSlug(ORG_PROFILE, slug))
   if (practice.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(practice.status, practice.body)) return { kind: 'denied' }
+  if (isCrossOrgDenied(practice.status, practice.body)) {
+    return { kind: 'denied', principal: practice.principal }
+  }
   const resolved = composedSlug(practice.principal)
   if (practice.principal == null || resolved == null) return { kind: 'internal' }
   if (slug == null && practice.status === 400) {
-    const scope = await call(PRACTICES)
-    if (scope.status === 401) return { kind: 'unauthorized' }
-    if (isCrossOrgDenied(scope.status, scope.body)) return { kind: 'denied' }
     return {
-      kind: 'ok',
+      kind: 'failed',
       principal: practice.principal,
-      body: {
-        practice: problemPart(practice),
-        practices: scope.status === 200 ? scope.body : problemPart(scope),
-      },
+      body: { practice: problemPart(practice) },
     }
   }
   const [locations, operatingUnits] = await Promise.all([
@@ -87,19 +95,18 @@ export async function executeGetPractice(options: McpToolContext): Promise<McpTo
     isCrossOrgDenied(locations.status, locations.body) ||
     isCrossOrgDenied(operatingUnits.status, operatingUnits.body)
   ) {
-    return { kind: 'denied' }
+    return { kind: 'denied', principal: practice.principal }
   }
-  return {
-    kind: 'ok',
-    principal: practice.principal,
-    body: {
-      practice: practice.status === 200 ? practice.body : problemPart(practice),
-      locations:
-        locations.status === 200 ? filterOwned(locations.body, resolved) : problemPart(locations),
-      operatingUnits:
-        operatingUnits.status === 200
-          ? filterOwned(operatingUnits.body, resolved)
-          : problemPart(operatingUnits),
-    },
+  const locationsPart = listPart(locations, resolved)
+  const unitsPart = listPart(operatingUnits, resolved)
+  const practiceOk = practice.status === 200
+  const body = {
+    practice: practiceOk ? practice.body : problemPart(practice),
+    locations: locationsPart.body,
+    operatingUnits: unitsPart.body,
   }
+  if (!practiceOk || !locationsPart.ok || !unitsPart.ok) {
+    return { kind: 'failed', principal: practice.principal, body }
+  }
+  return { kind: 'ok', principal: practice.principal, body }
 }

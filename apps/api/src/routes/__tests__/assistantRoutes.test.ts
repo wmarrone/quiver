@@ -239,14 +239,13 @@ describe('POST /mcp audit', () => {
               effectiveOrgId: 9,
               effectiveOrgSlug: 'composed',
             }
+          const url = req.url ?? ''
           res.statusCode = 200
-          res.end(
-            JSON.stringify({
-              id: 1,
-              practices: [{ orgSlug: 'home', isSelf: true }],
-              selfOrgSlug: 'home',
-            }),
-          )
+          if (url.startsWith('/api/locations') || url.startsWith('/api/operating-units')) {
+            res.end('[]')
+            return
+          }
+          res.end(JSON.stringify({ id: 1, name: 'Home' }))
         },
       }),
     )
@@ -265,6 +264,7 @@ describe('POST /mcp audit', () => {
       grantSlug: 'grantslug',
       effectiveOrgSlug: 'composed',
     })
+    expect(audits[0]?.details).not.toHaveProperty('result')
     expect(audits[0]?.orgId).toBe(9)
     expect(res.body.result.structuredContent.practice).toMatchObject({ id: 1 })
   })
@@ -328,14 +328,14 @@ describe('POST /mcp audit', () => {
     expect(audits).toEqual([])
   })
 
-  it('returns isError and writes no assistant.mcp row when list_practices hits a feature-gate 403', async () => {
-    const audits: string[] = []
+  it('returns isError and writes assistant.mcp when list_practices hits a feature-gate 403', async () => {
+    const audits: Array<{ action: string; details: Record<string, unknown> }> = []
     const app = express()
     app.use(express.json())
     app.use((req: Request, _res: Response, next: NextFunction) => {
       req.audit = {
         log: async (event: AuditLogEvent) => {
-          audits.push(event.action)
+          audits.push({ action: event.action, details: event.details ?? {} })
         },
       } as never
       req.principal = {
@@ -388,7 +388,19 @@ describe('POST /mcp audit', () => {
       status: 403,
       problem: { type: '/problems/forbidden' },
     })
-    expect(audits).toEqual([])
+    expect(audits).toEqual([
+      {
+        action: 'assistant.mcp',
+        details: {
+          authMethod: 'oauth_bearer_assistant',
+          oauthClientId: CLIENT,
+          grantSlug: 'grantslug',
+          mcpTool: 'list_practices',
+          effectiveOrgSlug: 'home',
+          result: 'error',
+        },
+      },
+    ])
   })
 
   function protocolApp(
@@ -413,7 +425,12 @@ describe('POST /mcp audit', () => {
               effectiveOrgId: 4,
               effectiveOrgSlug: 'home',
             }
+          const url = req.url ?? ''
           res.statusCode = 200
+          if (url.startsWith('/api/locations') || url.startsWith('/api/operating-units')) {
+            res.end('[]')
+            return
+          }
           res.end(JSON.stringify({ id: 1, practices: [] }))
         },
       }),

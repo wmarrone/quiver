@@ -1624,7 +1624,7 @@ describeDb('integration: assistant MCP over createApp', () => {
         .set('X-Org-Context', network.slug)
       expect(cookieNetwork.status).not.toBe(403)
       const networkTool = await call(toolCall(5, 'get_practice', { practiceSlug: network.slug }))
-      expect(networkTool.body.result.isError).toBe(false)
+      expect(networkTool.body.result.isError).toBe(cookieNetwork.status !== 200)
       expect(networkTool.body.result.structuredContent.practice).toEqual(
         asTool(cookieNetwork.status, cookieNetwork.body),
       )
@@ -1652,7 +1652,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       }
     })
 
-    it('writes one denial row per denied call and no new assistant.mcp row', async () => {
+    it('writes one org-context denial and one assistant.mcp row per denied call', async () => {
       const audits = AppDataSource.getRepository(AuditLog)
       const mcpBefore = await audits.count({
         where: { action: 'assistant.mcp', actorUserId: userId },
@@ -1664,12 +1664,30 @@ describeDb('integration: assistant MCP over createApp', () => {
       await call(toolCall(8, 'get_practice', { practiceSlug: unreachable.slug }))
       await call(toolCall(9, 'get_practice', { practiceSlug: platform.slug }))
       expect(await audits.count({ where: { action: 'assistant.mcp', actorUserId: userId } })).toBe(
-        mcpBefore,
+        mcpBefore + 3,
       )
       const deniedAfter =
         (await audits.count({ where: { actorUserId: userId, action: 'ACCESS_DENIED' } })) +
         (await audits.count({ where: { actorUserId: userId, action: 'CROSS_ORG_DENIED' } }))
       expect(deniedAfter).toBe(deniedBefore + 3)
+      const mcpRows = await audits.find({
+        where: { action: 'assistant.mcp', actorUserId: userId },
+        order: { id: 'DESC' },
+        take: 3,
+      })
+      for (const row of mcpRows) {
+        expect(row.details).toMatchObject({
+          authMethod: 'oauth_bearer_assistant',
+          mcpTool: 'get_practice',
+          result: 'denied',
+          effectiveOrgSlug: home.slug,
+        })
+        expect(row.effectiveOrgId).toBe(home.id)
+        const text = JSON.stringify(row.details)
+        expect(text).not.toContain('missingorg')
+        expect(text).not.toContain(unreachable.slug)
+        expect(text).not.toContain(platform.slug)
+      }
     })
 
     it('keeps each mixed-batch entry on its own org', async () => {
@@ -1697,22 +1715,24 @@ describeDb('integration: assistant MCP over createApp', () => {
         asTool(cookieHome.status, cookieHome.body),
       )
       expect(await audits.count({ where: { action: 'assistant.mcp', actorUserId: userId } })).toBe(
-        mcpBefore + 2,
+        mcpBefore + 3,
       )
       const mixedRows = await audits.find({
         where: { action: 'assistant.mcp', actorUserId: userId },
         order: { id: 'DESC' },
-        take: 2,
+        take: 3,
       })
       expect(
         mixedRows.map((row) => ({
           orgId: row.effectiveOrgId,
           slug: row.details['effectiveOrgSlug'],
+          result: row.details['result'] ?? null,
         })),
       ).toEqual(
         expect.arrayContaining([
-          { orgId: member.id, slug: member.slug },
-          { orgId: home.id, slug: home.slug },
+          { orgId: member.id, slug: member.slug, result: null },
+          { orgId: home.id, slug: home.slug, result: 'denied' },
+          { orgId: home.id, slug: home.slug, result: null },
         ]),
       )
     })

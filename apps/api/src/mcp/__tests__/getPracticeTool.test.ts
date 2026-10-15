@@ -134,7 +134,7 @@ describe('executeGetPractice', () => {
         })(req, res)
       },
     })
-    expect(again).toEqual({ kind: 'denied' })
+    expect(again).toEqual({ kind: 'denied', principal: null })
     expect(urls).toEqual(['/api/org-profile?ownerPracticeSlug=other'])
   })
 
@@ -159,8 +159,8 @@ describe('executeGetPractice', () => {
         })(req, res)
       },
     })
-    expect(outcome.kind).toBe('ok')
-    if (outcome.kind !== 'ok') return
+    expect(outcome.kind).toBe('failed')
+    if (outcome.kind !== 'failed') return
     expect(outcome.body).toMatchObject({ practice: { id: 4, name: 'Home' } })
     expect((outcome.body as { locations: unknown }).locations).toEqual([
       { ownerOrgSlug: 'member', name: 'HQ' },
@@ -197,11 +197,13 @@ describe('executeGetPractice', () => {
     expect(blank).toEqual({ kind: 'internal' })
   })
 
-  it('returns the practice list when the default profile is 400 and stops on 401', async () => {
+  it('returns only the profile problem when the default profile is 400 and stops on 401', async () => {
+    const urls: string[] = []
     const omitted = await executeGetPractice({
       ...base,
       input: {},
       handle: (req, res) => {
+        urls.push(req.url ?? '')
         stamp(req, 'home')
         respond({
           '/api/org-profile': { status: 400, body: { type: '/problems/bad-request' } },
@@ -209,11 +211,12 @@ describe('executeGetPractice', () => {
         })(req, res)
       },
     })
-    expect(omitted).toMatchObject({
-      kind: 'ok',
+    expect(urls).toEqual(['/api/org-profile'])
+    expect(omitted).toEqual({
+      kind: 'failed',
+      principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
       body: {
         practice: { status: 400, problem: { type: '/problems/bad-request' } },
-        practices: { practices: [], selfOrgSlug: 'home' },
       },
     })
     const unauthorized = await executeGetPractice({
@@ -227,18 +230,6 @@ describe('executeGetPractice', () => {
       }),
     })
     expect(unauthorized).toEqual({ kind: 'unauthorized' })
-    const scopeDenied = await executeGetPractice({
-      ...base,
-      input: {},
-      handle: (req, res) => {
-        stamp(req, 'home')
-        respond({
-          '/api/org-profile': { status: 400, body: { type: '/problems/bad-request' } },
-          '/api/ops-scope/practices': { status: 401, body: {} },
-        })(req, res)
-      },
-    })
-    expect(scopeDenied).toEqual({ kind: 'unauthorized' })
     const profileDenied = await executeGetPractice({
       ...base,
       input: {},
@@ -282,14 +273,15 @@ describe('executeGetPractice', () => {
         })(req, res)
       },
     })
-    expect(outcome.kind).toBe('ok')
-    if (outcome.kind !== 'ok') return
+    expect(outcome.kind).toBe('failed')
+    if (outcome.kind !== 'failed') return
     expect(outcome.principal?.effectiveOrgId).toBe(4)
     expect(outcome.principal?.effectiveOrgSlug).toBe('home')
     expect(outcome.body).toMatchObject({
-      locations: { not: 'an array' },
+      locations: { status: 500, problem: { type: '/problems/internal-error' } },
       practice: { status: 500, problem: { type: '/problems/upstream-error' } },
     })
+    expect(JSON.stringify(outcome.body)).not.toContain('an array')
     expect(getPracticeInputSchema.parse({ practiceSlug: 'AbC' })).toEqual({ practiceSlug: 'abc' })
   })
 
@@ -330,10 +322,13 @@ describe('executeGetPractice', () => {
         })(req, res)
       },
     })
-    expect(deniedLater).toEqual({ kind: 'denied' })
+    expect(deniedLater).toEqual({
+      kind: 'denied',
+      principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
+    })
   })
 
-  it('embeds a denied practice list, a failed locations read, and an omitted input', async () => {
+  it('keeps the other parts when a locations read fails, and stops on 401', async () => {
     const omittedInput = await executeGetPractice({
       ...base,
       input: undefined,
@@ -342,38 +337,6 @@ describe('executeGetPractice', () => {
       }),
     })
     expect(omittedInput).toEqual({ kind: 'unauthorized' })
-    const scopeCrossOrg = await executeGetPractice({
-      ...base,
-      input: {},
-      handle: (req, res) => {
-        stamp(req, 'home')
-        respond({
-          '/api/org-profile': { status: 400, body: { type: '/problems/bad-request' } },
-          '/api/ops-scope/practices': {
-            status: 403,
-            body: { type: '/problems/cross-org-denied' },
-          },
-        })(req, res)
-      },
-    })
-    expect(scopeCrossOrg).toEqual({ kind: 'denied' })
-    const scopeFailed = await executeGetPractice({
-      ...base,
-      input: {},
-      handle: (req, res) => {
-        stamp(req, 'home')
-        respond({
-          '/api/org-profile': { status: 400, body: { type: '/problems/bad-request' } },
-          '/api/ops-scope/practices': { status: 404, body: { type: '/problems/not-found' } },
-        })(req, res)
-      },
-    })
-    expect(scopeFailed).toMatchObject({
-      kind: 'ok',
-      body: {
-        practices: { status: 404, problem: { type: '/problems/not-found' } },
-      },
-    })
     const locationsFailed = await executeGetPractice({
       ...base,
       input: { practiceSlug: 'home' },
@@ -389,10 +352,12 @@ describe('executeGetPractice', () => {
         })(req, res)
       },
     })
-    expect(locationsFailed.kind).toBe('ok')
-    if (locationsFailed.kind !== 'ok') return
-    expect(locationsFailed.body).toMatchObject({
+    expect(locationsFailed.kind).toBe('failed')
+    if (locationsFailed.kind !== 'failed') return
+    expect(locationsFailed.body).toEqual({
+      practice: { id: 4 },
       locations: { status: 500, problem: { type: '/problems/upstream' } },
+      operatingUnits: [],
     })
   })
 

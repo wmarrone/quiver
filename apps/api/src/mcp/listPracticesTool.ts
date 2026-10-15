@@ -48,13 +48,16 @@ export async function executeListPractices(options: McpToolContext): Promise<Mcp
     timeoutMs: options.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(listed.status, listed.body)) return { kind: 'denied' }
+  if (isCrossOrgDenied(listed.status, listed.body)) {
+    return { kind: 'denied', principal: listed.principal }
+  }
   if (listed.principal == null || listed.principal.effectiveOrgSlug.length === 0) {
     return { kind: 'internal' }
   }
   if (listed.status !== 200) {
     return {
       kind: 'failed',
+      principal: listed.principal,
       body: { status: listed.status, problem: listed.body },
     }
   }

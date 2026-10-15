@@ -91,7 +91,7 @@ describe('executeListPractices', () => {
       input: {},
       handle: respond({ type: '/problems/cross-org-denied' }, 403),
     })
-    expect(denied).toEqual({ kind: 'denied' })
+    expect(denied).toEqual({ kind: 'denied', principal: null })
     const bad = await executeListPractices({
       ...base,
       input: {},
@@ -111,6 +111,7 @@ describe('executeListPractices', () => {
     })
     expect(down).toEqual({
       kind: 'failed',
+      principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
       body: { status: 404, problem: { type: '/problems/not-found' } },
     })
     const forbidden = await executeListPractices({
@@ -123,6 +124,7 @@ describe('executeListPractices', () => {
     })
     expect(forbidden).toEqual({
       kind: 'failed',
+      principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
       body: { status: 403, problem: { type: '/problems/forbidden' } },
     })
   })
