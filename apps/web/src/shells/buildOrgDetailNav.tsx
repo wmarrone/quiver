@@ -18,6 +18,7 @@ import {
   List,
   MapPin,
   Network,
+  Archive,
   RefreshCw,
   Stethoscope,
   Tags,
@@ -190,12 +191,19 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         url: `${base}/clinical-review`,
         icon: <Stethoscope className="size-4" />,
       },
-      {
-        title: 'Patient cohort cache',
-        url: `${base}/cohort-cache`,
-        icon: <RefreshCw className="size-4" />,
-      },
     )
+    if (canAccessFeature(ac, 'cdr.noah-deleted.read')) {
+      clinicalItems.push({
+        title: 'Deleted in Noah',
+        url: `${base}/clinical-review/deleted-in-noah`,
+        icon: <Archive className="size-4" />,
+      })
+    }
+    clinicalItems.push({
+      title: 'Patient cohort cache',
+      url: `${base}/cohort-cache`,
+      icon: <RefreshCw className="size-4" />,
+    })
     if (canAccessFeature(ac, 'bullseye.viewer')) {
       clinicalItems.push({
         title: 'Bullseye Viewer',

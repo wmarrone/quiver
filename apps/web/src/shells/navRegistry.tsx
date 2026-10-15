@@ -1,5 +1,6 @@
 import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
+  Archive,
   BadgeCheck,
   BookOpen,
   Building2,
@@ -216,6 +217,11 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     title: 'Clinical Data Review',
     url: '/clinical-review',
     icon: <Stethoscope className="size-4" />,
+  },
+  'cdr.noah-deleted.read': {
+    title: 'Deleted in Noah',
+    url: '/clinical-review/deleted-in-noah',
+    icon: <Archive className="size-4" />,
   },
   'vcp.calculator': {
     title: 'VCP Calculator',

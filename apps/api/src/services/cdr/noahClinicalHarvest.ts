@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { In } from 'typeorm'
+import { activePatientSql } from './activePatient'
 import type { PatientMeasuresHarvestState } from '@quiver/types'
 import { adaptSunoNoahAction } from '../../cdr/adapters/suno/noahClinicalAction'
 import { isProjectableClinicalAction } from '../../cdr/adapters/suno/noahExportTypeMap'
@@ -237,9 +237,7 @@ export function capPatientMeasurePatientsForSummary<T>(stats: readonly T[]): {
 }
 
 /** Sibling `truncated` / `omitted` on errors_summary; array stays an array. */
-export function patientMeasurePatientsSummaryFields(
-  stats: readonly NoahClinicalPatientStats[],
-): {
+export function patientMeasurePatientsSummaryFields(stats: readonly NoahClinicalPatientStats[]): {
   patient_measure_patients?: NoahClinicalPatientStats[]
   truncated?: true
   omitted?: number
@@ -275,10 +273,14 @@ export async function loadNoahEligibleLocalPatients(
   noahEhrIds: ReadonlySet<string>,
 ): Promise<CdrPatient[]> {
   if (noahEhrIds.size === 0) return []
-  return dataSource.getRepository(CdrPatient).find({
-    where: { orgId, ehrId: In([...noahEhrIds]) },
-    order: { id: 'ASC' },
-  })
+  return dataSource
+    .getRepository(CdrPatient)
+    .createQueryBuilder('patient')
+    .where('patient.orgId = :orgId', { orgId })
+    .andWhere('patient.ehrId IN (:...ehrIds)', { ehrIds: [...noahEhrIds] })
+    .andWhere(activePatientSql('patient'))
+    .orderBy('patient.id', 'ASC')
+    .getMany()
 }
 
 /**

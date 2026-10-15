@@ -72,6 +72,15 @@ export class NoahEsEvent {
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'tenant_id' })
   tenantId!: string | null
 
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'transmission_at' })
+  transmissionAt!: Date | null
+
+  @Column({ type: 'varchar', length: 36, nullable: true, name: 'merge_survivor_guid' })
+  mergeSurvivorGuid!: string | null
+
+  @Column({ type: 'text', nullable: true, name: 'reference_ids_json' })
+  referenceIdsJson!: string | null
+
   /** Lease holder that claimed this row. Reclaim updates match it. */
   @Column({ type: 'varchar', length: 128, nullable: true, name: 'claimed_by' })
   claimedBy!: string | null

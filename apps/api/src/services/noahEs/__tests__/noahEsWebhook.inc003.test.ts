@@ -95,6 +95,9 @@ describe('NOAH ES webhook increment', () => {
         href: selfHref,
         correlationId: 'corr-1',
         tenantId: 'tenant-a',
+        transmissionAt: new Date('2026-10-04T12:00:00.000Z'),
+        referenceIdsJson:
+          '[{"rel":"selfLegacyId","resourceId":"1"},{"rel":"self","resourceId":"patient-1"}]',
       },
     ])
 
@@ -134,6 +137,8 @@ describe('NOAH ES webhook increment', () => {
         href: null,
         correlationId: 'corr-perm',
         tenantId: 'tenant-a',
+        transmissionAt: new Date('2026-10-04T12:00:00.000Z'),
+        referenceIdsJson: null,
       },
     ])
 
@@ -261,10 +266,14 @@ describe('NOAH ES webhook increment', () => {
     expect(body.eventSubscriptions).toEqual([
       { type: 'PatientCreated', eventApi: true, rtmApi: false },
       { type: 'PatientUpdated', eventApi: true, rtmApi: false },
+      { type: 'PatientDeleted', eventApi: true, rtmApi: false },
+      { type: 'PatientMerged', eventApi: true, rtmApi: false },
       { type: 'ActionCreated', eventApi: true, rtmApi: false },
       { type: 'ActionUpdated', eventApi: true, rtmApi: false },
+      { type: 'ActionDeleted', eventApi: true, rtmApi: false },
       { type: 'AppPermissionsUpdated', eventApi: true, rtmApi: false },
     ])
+    expect(JSON.stringify(body.eventSubscriptions)).not.toContain('PatientFieldRequirementsUpdated')
   })
 
   it('subscribes only to names in the HIMSA EventSubscriptionType enum', () => {
@@ -280,8 +289,11 @@ describe('NOAH ES webhook increment', () => {
     ])
     for (const type of NOAH_ES_SUBSCRIBED_EVENT_TYPES) {
       expect(himsaEnum.has(type)).toBe(true)
-      expect(type).not.toMatch(/Deleted|Merged/)
     }
+    expect(NOAH_ES_SUBSCRIBED_EVENT_TYPES).toContain('PatientDeleted')
+    expect(NOAH_ES_SUBSCRIBED_EVENT_TYPES).toContain('PatientMerged')
+    expect(NOAH_ES_SUBSCRIBED_EVENT_TYPES).toContain('ActionDeleted')
+    expect(NOAH_ES_SUBSCRIBED_EVENT_TYPES).not.toContain('PatientFieldRequirementsUpdated')
     expect(noahEsEventHandlerKind('PatientUpdated')).toBe('patient')
     expect(noahEsEventHandlerKind('PatientDataChanged')).toBe('ignored')
   })

@@ -291,6 +291,86 @@ describe('NOAH ES webhook receiver', () => {
     expect(inserts.every((sql) => sql.includes('ON DUPLICATE KEY UPDATE id = id'))).toBe(true)
   })
 
+  it('returns an empty 401 for a bad signature on PatientDeleted and inserts nothing', async () => {
+    const harness = webhookHarness(connection())
+    const raw = Buffer.from(
+      JSON.stringify([
+        {
+          EventType: 'PatientDeleted',
+          NotificationEventId: 'del-1',
+          TenantId: 'tenant-a',
+          Event: { ResourceId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
+        },
+      ]),
+    )
+    const result = await harness.service.receive({
+      ip: '203.0.113.40',
+      connectionSlug: 'conn-slug',
+      contentType: 'application/json',
+      rawBody: raw,
+      signatureHeader: 'not-the-signature',
+    })
+    expect(result).toEqual({ status: 401 })
+    expect(harness.queries).toEqual([])
+  })
+
+  it('stores transmission_at only for a Z or offset timestamp', async () => {
+    const harness = webhookHarness(connection())
+    const inserted: unknown[][] = []
+    harness.dataSource.query.mockImplementation((async (sql: string, params: unknown[] = []) => {
+      harness.queries.push(sql)
+      if (sql.includes('INSERT INTO noah_es_event')) inserted.push(params)
+      if (sql.includes('SELECT notification_event_id')) return []
+      return { affectedRows: 1 }
+    }) as never)
+    const zoned = Buffer.from(
+      JSON.stringify([
+        {
+          EventType: 'PatientDeleted',
+          NotificationEventId: 'del-z',
+          TenantId: 'tenant-a',
+          TransmissionDate: '2026-10-04T12:00:00.0000000Z',
+          Event: { ResourceId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
+        },
+      ]),
+    )
+    const bare = Buffer.from(
+      JSON.stringify([
+        {
+          EventType: 'PatientDeleted',
+          NotificationEventId: 'del-bare',
+          TenantId: 'tenant-a',
+          TransmissionDate: '2026-10-04T12:00:00',
+          Event: { ResourceId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' },
+        },
+      ]),
+    )
+    expect(
+      (
+        await harness.service.receive({
+          ip: '203.0.113.41',
+          connectionSlug: 'conn-slug',
+          contentType: 'application/json',
+          rawBody: zoned,
+          signatureHeader: signed(zoned),
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await harness.service.receive({
+          ip: '203.0.113.41',
+          connectionSlug: 'conn-slug',
+          contentType: 'application/json',
+          rawBody: bare,
+          signatureHeader: signed(bare),
+        })
+      ).status,
+    ).toBe(200)
+    expect(inserted[0]?.[10]).toBeInstanceOf(Date)
+    expect(inserted[1]?.[10]).toBeNull()
+  })
+
   it('returns 503 when the insert fails and does not claim a 200', async () => {
     const harness = webhookHarness(connection())
     harness.dataSource.query.mockRejectedValueOnce(new Error('db'))
@@ -646,6 +726,7 @@ describe('capture retention and patient matching', () => {
       }),
     }
     const dataSource = {
+      query: async () => [],
       transaction: async (fn: (m: typeof manager) => Promise<unknown>) => fn(manager),
     }
     const harvest = new NoahEsHarvestService({

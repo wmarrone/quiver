@@ -124,8 +124,7 @@ function makeDualRepoManager(opts: {
   existingLinks?: LocationEhrLink[]
   existingLocation?: Location | null
 }) {
-  const existingLinks =
-    opts.existingLinks ?? (opts.existingLink != null ? [opts.existingLink] : [])
+  const existingLinks = opts.existingLinks ?? (opts.existingLink != null ? [opts.existingLink] : [])
   const linkFindOne = vi.fn().mockResolvedValue(existingLinks[0] ?? null)
   const linkFind = vi.fn().mockResolvedValue(existingLinks)
   const linkCreate = vi.fn((row: object) => row)
@@ -236,7 +235,14 @@ function callHarvestSaleItemKind(
 describe('CdrHarvestService HARVEST_ORDER', () => {
   it('places metadata kinds before patient and excludes patient-scale kinds from the prefix', () => {
     expect(new Set(METADATA_HARVEST_ORDER)).toEqual(
-      new Set(['clinic', 'ehr_user', 'appointment_type', 'tag', 'managed_care_plan', 'referral_source']),
+      new Set([
+        'clinic',
+        'ehr_user',
+        'appointment_type',
+        'tag',
+        'managed_care_plan',
+        'referral_source',
+      ]),
     )
     expect((METADATA_HARVEST_ORDER as readonly string[]).includes('patient')).toBe(false)
     expect((METADATA_HARVEST_ORDER as readonly string[]).includes('visit')).toBe(false)
@@ -301,13 +307,7 @@ describe('CdrHarvestService upsertHarvestLocation', () => {
     const closedAt = new Date('2024-01-01T00:00:00.000Z')
     const result = await (
       makeServiceDefault() as unknown as { upsertHarvestLocation: UpsertFn }
-    ).upsertHarvestLocation(
-      manager,
-      1,
-      1,
-      baseClinicPartial({ ehrDeactivatedAt: closedAt }),
-      '100',
-    )
+    ).upsertHarvestLocation(manager, 1, 1, baseClinicPartial({ ehrDeactivatedAt: closedAt }), '100')
     expect(result.isNew).toBe(true)
     expect(locationCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -478,7 +478,17 @@ function makeFactRepo(existing: Record<string, unknown> | null) {
   const save = vi.fn(async (row: object) => ({ id: existing?.id ?? 'new1', ...row }))
   const create = vi.fn((row: object) => row)
   const findOne = vi.fn(async () => existing)
-  return { save, create, findOne, manager: { getRepository: () => ({ findOne, create, save }) } }
+  const update = vi.fn(async (_criteria: unknown, patch: Record<string, unknown>) => {
+    if (existing != null) Object.assign(existing, patch)
+    return save(existing ?? patch)
+  })
+  return {
+    save,
+    create,
+    findOne,
+    update,
+    manager: { getRepository: () => ({ findOne, create, save, update }) },
+  }
 }
 
 describe('CdrHarvestService upsertFact equal-trust', () => {
@@ -695,15 +705,10 @@ describe('CdrHarvestService upsertFact equal-trust', () => {
     ).rejects.toThrow(/missing record stamp T/)
 
     await expect(
-      service.upsertFact(
-        manager,
-        CdrPatient,
-        1,
-        1,
-        { ehrId: 'p1', givenName: 'Ada' },
-        'cap1',
-        { channel: 'api', onMissingT: 'skip' },
-      ),
+      service.upsertFact(manager, CdrPatient, 1, 1, { ehrId: 'p1', givenName: 'Ada' }, 'cap1', {
+        channel: 'api',
+        onMissingT: 'skip',
+      }),
     ).resolves.toEqual({ isNew: false, id: null })
   })
 })
@@ -743,6 +748,10 @@ describe('CdrHarvestService projectFactRow writers', () => {
             findOne: vi.fn(async () => existing),
             create: vi.fn((row: object) => row),
             save,
+            update: vi.fn(async (_criteria: unknown, patch: Record<string, unknown>) => {
+              Object.assign(existing, patch)
+              return save(existing)
+            }),
           }
         }
         return { findOne: vi.fn(), create: vi.fn(), save: vi.fn() }
@@ -759,7 +768,15 @@ describe('CdrHarvestService projectFactRow writers', () => {
     }
 
     await expect(
-      service.projectFactRow(manager, HARVEST_ORG, HARVEST_RUN, 'patient', basePayload, 'cap1', false),
+      service.projectFactRow(
+        manager,
+        HARVEST_ORG,
+        HARVEST_RUN,
+        'patient',
+        basePayload,
+        'cap1',
+        false,
+      ),
     ).resolves.toBe('unchanged')
     expect(save).not.toHaveBeenCalled()
 
@@ -1020,7 +1037,10 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       }),
     } as unknown as SunoClient
 
-    await callHarvestSaleItemKind(makeService(withSaleItemRemapGate(dataSource)), { client, counts })
+    await callHarvestSaleItemKind(makeService(withSaleItemRemapGate(dataSource)), {
+      client,
+      counts,
+    })
 
     expect(counts.line_item.unchanged).toBe(1)
     expect(lineItemSave).not.toHaveBeenCalled()
@@ -1066,7 +1086,10 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       }),
     } as unknown as SunoClient
 
-    await callHarvestSaleItemKind(makeService(withSaleItemRemapGate(dataSource)), { client, counts })
+    await callHarvestSaleItemKind(makeService(withSaleItemRemapGate(dataSource)), {
+      client,
+      counts,
+    })
 
     expect(counts.line_item.updated).toBe(1)
     expect(lineItemSave).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 'inv1' }))
@@ -1086,7 +1109,10 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
       yield* []
     })
     const client = { listSaleItems } as unknown as SunoClient
-    const result = await callHarvestSaleItemKind(makeService(withSaleItemRemapGate()), { client, counts })
+    const result = await callHarvestSaleItemKind(makeService(withSaleItemRemapGate()), {
+      client,
+      counts,
+    })
     expect(result.error).toBeUndefined()
     expect(listSaleItems).toHaveBeenCalledTimes(3)
     const windows = listSaleItems.mock.calls.map((call) => {
@@ -1099,9 +1125,9 @@ describe('CdrHarvestService harvestSaleItemKind', () => {
     })
     expect(windows[0]?.from).toBe('2024-01-01T00:00:00.000Z')
     expect(windows[0]?.to).toBe('2024-12-31T00:00:00.000Z')
-    expect(windows.filter((w) => w.from === windows[0]?.from && w.to === windows[0]?.to)).toHaveLength(
-      1,
-    )
+    expect(
+      windows.filter((w) => w.from === windows[0]?.from && w.to === windows[0]?.to),
+    ).toHaveLength(1)
     expect(windows[1]!.span).toBeLessThan(windows[0]!.span)
     expect(windows[2]!.span).toBeLessThan(windows[0]!.span)
   })

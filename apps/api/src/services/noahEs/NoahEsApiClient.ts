@@ -21,6 +21,7 @@ import {
   readNoahEsPatientList,
   type NoahEsPatientListRead,
 } from './noahEsPatientRead'
+import { noteNoahEsDeprecationHeaders, type NoahEsApiRoute } from './noahEsDeprecationHeaders'
 
 export class NoahEsClientCredentialsRejected extends Error {
   readonly code = 'NOAH_ES_CLIENT_CREDENTIALS_REJECTED'
@@ -128,17 +129,22 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     idempotencyKey: string
   }): Promise<NoahEsAppConnectionResult> {
     const accessToken = await this.bearer()
-    const response = await himsaFetch(noahEsAppConnectionUrl(input.apiBaseUrl, input.tenantId), {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        'content-type': 'application/json',
-        accept: 'application/json',
-        'X-Api-Version': '1.0',
-        'X-Idempotent-ID': input.idempotencyKey,
+    const response = await himsaFetch(
+      noahEsAppConnectionUrl(input.apiBaseUrl, input.tenantId),
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'content-type': 'application/json',
+          accept: 'application/json',
+          'X-Api-Version': '1.0',
+          'X-Idempotent-ID': input.idempotencyKey,
+        },
+        body: JSON.stringify(input.body),
       },
-      body: JSON.stringify(input.body),
-    })
+      'app-connection',
+      this.options.target,
+    )
     if (response.status === 401 || response.status === 403) {
       this.clientCredentials = null
       throw new NoahEsClientCredentialsRejected()
@@ -158,14 +164,19 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     tenantId: string
   }): Promise<NoahEsCurrentAccessResult> {
     const accessToken = await this.bearer()
-    const response = await himsaFetch(noahEsAppConnectionUrl(input.apiBaseUrl, input.tenantId), {
-      method: 'GET',
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        accept: 'application/json',
-        'X-Api-Version': '1.0',
+    const response = await himsaFetch(
+      noahEsAppConnectionUrl(input.apiBaseUrl, input.tenantId),
+      {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          accept: 'application/json',
+          'X-Api-Version': '1.0',
+        },
       },
-    })
+      'app-connection',
+      this.options.target,
+    )
     if (response.status === 404) {
       return { status: 404, body: null }
     }
@@ -184,15 +195,20 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     tenantId: string
   }): Promise<NoahEsPatientListResult> {
     try {
-      const response = await himsaFetch(noahEsPatientsUrl(input.apiBaseUrl, input.tenantId), {
-        method: 'POST',
-        headers: {
-          ...(await this.jsonHeaders()),
-          'content-type': 'application/json',
-          'X-Idempotent-ID': noahEsPatientProbeIdempotencyKey(input.tenantId),
+      const response = await himsaFetch(
+        noahEsPatientsUrl(input.apiBaseUrl, input.tenantId),
+        {
+          method: 'POST',
+          headers: {
+            ...(await this.jsonHeaders()),
+            'content-type': 'application/json',
+            'X-Idempotent-ID': noahEsPatientProbeIdempotencyKey(input.tenantId),
+          },
+          body: '{}',
         },
-        body: '{}',
-      })
+        'patients',
+        this.options.target,
+      )
       if (response.status === 401 || response.status === 403) {
         this.clientCredentials = null
         return { kind: 'failed' }
@@ -215,6 +231,8 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       const response = await himsaFetch(
         noahEsPatientUrl(input.apiBaseUrl, input.tenantId, input.patientId),
         { method: 'GET', headers: await this.jsonHeaders() },
+        'patients',
+        this.options.target,
       )
       if (response.status === 401 || response.status === 403) {
         this.clientCredentials = null
@@ -243,6 +261,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     const page = await this.harvestSend({
       url: noahEsPatientSearchUrl(input.apiBaseUrl, input.tenantId, input.skip, input.take),
       method: 'POST',
+      route: 'patients',
       idempotencyKey: input.idempotencyKey,
       body: JSON.stringify(noahEsPatientSearchBody()),
       credentialsOnForbidden: true,
@@ -264,6 +283,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     take: number
   }): Promise<NoahEsHarvestPageResult> {
     return this.harvestPage({
+      route: 'sessions',
       url: noahEsSessionListUrl(
         input.apiBaseUrl,
         input.tenantId,
@@ -284,6 +304,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     take: number
   }): Promise<NoahEsHarvestPageResult> {
     return this.harvestPage({
+      route: 'actions',
       url: noahEsActionListUrl(
         input.apiBaseUrl,
         input.tenantId,
@@ -312,6 +333,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
         input.actionId,
       ),
       method: 'GET',
+      route: 'actions',
       credentialsOnForbidden: false,
     })
     if (result.kind === 'forbidden') return result
@@ -332,6 +354,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       const result = await this.harvestSend({
         url: noahEsEventSubscriptionCollectionUrl(input.apiBaseUrl, input.tenantId),
         method: 'POST',
+        route: 'event-subscription',
         body: JSON.stringify(input.body),
         idempotencyKey: noahEsEventSubscriptionIdempotencyKey(),
         credentialsOnForbidden: true,
@@ -354,7 +377,12 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
   }): Promise<{ subscriptionId: string; endpointUrl: string | null }> {
     const url = noahEsEventSubscriptionUrl(input.apiBaseUrl, input.tenantId, input.subscriptionId)
     const headers = await this.jsonHeaders()
-    const current = await himsaFetch(url, { method: 'GET', headers, redirect: 'manual' })
+    const current = await himsaFetch(
+      url,
+      { method: 'GET', headers, redirect: 'manual' },
+      'event-subscription',
+      this.options.target,
+    )
     if (current.status === 401 || current.status === 403) {
       throw new NoahEsClientCredentialsRejected()
     }
@@ -364,6 +392,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     const result = await this.harvestSend({
       url,
       method: 'PUT',
+      route: 'event-subscription',
       body: JSON.stringify({ ...input.body, eventSubscriptionId: input.subscriptionId }),
       headers: { 'If-Match': etag },
       credentialsOnForbidden: true,
@@ -381,6 +410,8 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     const response = await himsaFetch(
       noahEsEventSubscriptionByNameUrl(input.apiBaseUrl, input.tenantId, input.name),
       { method: 'GET', headers, redirect: 'manual' },
+      'event-subscription',
+      this.options.target,
     )
     if (response.status === 404) return null
     if (response.status === 401 || response.status === 403) {
@@ -399,6 +430,8 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     const response = await himsaFetch(
       noahEsEventSubscriptionUrl(input.apiBaseUrl, input.tenantId, input.subscriptionId),
       { method: 'DELETE', headers, redirect: 'manual' },
+      'event-subscription',
+      this.options.target,
     )
     if (response.status === 404) return
     if (response.status === 401 || response.status === 403) {
@@ -416,6 +449,8 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     const response = await himsaFetch(
       noahEsEventSubscriptionUrl(input.apiBaseUrl, input.tenantId, input.subscriptionId),
       { method: 'GET', headers, redirect: 'manual' },
+      'event-subscription',
+      this.options.target,
     )
     if (response.status === 404) return { found: false, endpointUrl: null }
     if (response.status === 401 || response.status === 403) {
@@ -430,12 +465,17 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     let response: Response
     try {
       const headers = await this.jsonHeaders()
-      response = await himsaFetch(url, {
-        method: 'GET',
-        headers,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS),
-      })
+      response = await himsaFetch(
+        url,
+        {
+          method: 'GET',
+          headers,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS),
+        },
+        'event-resource',
+        this.options.target,
+      )
     } catch {
       return { kind: 'retryable', retryAfterMs: null }
     }
@@ -453,10 +493,14 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
     }
   }
 
-  private async harvestPage(input: { url: string }): Promise<NoahEsHarvestPageResult> {
+  private async harvestPage(input: {
+    url: string
+    route: NoahEsApiRoute
+  }): Promise<NoahEsHarvestPageResult> {
     const result = await this.harvestSend({
       url: input.url,
       method: 'GET',
+      route: input.route,
       credentialsOnForbidden: false,
     })
     if (result.kind === 'forbidden') return result
@@ -468,6 +512,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
   private async harvestSend(input: {
     url: string
     method: 'GET' | 'POST' | 'PUT'
+    route: NoahEsApiRoute
     idempotencyKey?: string
     body?: string
     headers?: Record<string, string>
@@ -480,12 +525,17 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
           const headers = { ...(await this.jsonHeaders()), ...input.headers }
           if (input.body != null) headers['content-type'] = 'application/json'
           if (input.idempotencyKey != null) headers['X-Idempotent-ID'] = input.idempotencyKey
-          return himsaFetch(input.url, {
-            method: input.method,
-            headers,
-            body: input.body,
-            signal: AbortSignal.timeout(NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS),
-          })
+          return himsaFetch(
+            input.url,
+            {
+              method: input.method,
+              headers,
+              body: input.body,
+              signal: AbortSignal.timeout(NOAH_ES_HARVEST_REQUEST_TIMEOUT_MS),
+            },
+            input.route,
+            this.options.target,
+          )
         },
       })
     } catch (err) {
@@ -524,7 +574,7 @@ export class NoahEsApiClient implements NoahEsApiClientPort {
       client_id: material.clientId,
       client_secret: material.clientSecret,
     })
-    const response = await himsaFetch(tokenUrl.toString(), {
+    const response = await himsaTransport(tokenUrl.toString(), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body,
@@ -579,12 +629,23 @@ function retryAfterHeaderMs(response: Response): number | null {
 }
 
 /** A dropped connection or a body that is not JSON is an upstream failure with no HTTP status. */
-async function himsaFetch(url: string, init: RequestInit): Promise<Response> {
+async function himsaTransport(url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init)
   } catch (err) {
     throw new NoahEsUpstreamError(null, { cause: err })
   }
+}
+
+async function himsaFetch(
+  url: string,
+  init: RequestInit,
+  route: NoahEsApiRoute,
+  target: string,
+): Promise<Response> {
+  const response = await himsaTransport(url, init)
+  noteNoahEsDeprecationHeaders(response, { route, target })
+  return response
 }
 
 async function himsaJson(response: Response): Promise<unknown> {

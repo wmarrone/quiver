@@ -34,6 +34,10 @@ vi.mock('@/hooks/clinicalPracticeContext', () => ({
   useClinicalPracticeOptional: () => null,
 }))
 
+vi.mock('@/hooks/useNoahDeleted', () => ({
+  useNoahDeletedGranted: () => false,
+}))
+
 describe('AppointmentList', () => {
   beforeEach(() => {
     lastQuery = undefined

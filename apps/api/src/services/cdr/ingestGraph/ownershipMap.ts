@@ -42,6 +42,8 @@ export const PATIENT_OWNERSHIP = {
   ehrCreatedAt: PROVENANCE,
   ehrUpdatedAt: PROVENANCE,
   noahPatientGuid: API,
+  noahDeletedAt: EXCLUDE,
+  noahMergedIntoPatientId: EXCLUDE,
   preferredCommunicationMethod: API,
   doNotEmail: API,
   doNotMessage: API,

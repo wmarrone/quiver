@@ -6,6 +6,27 @@ import type { Org } from '../../../entities/Org'
 import { harvestAllNoahClinicalPatients, harvestNoahClinicalBatch } from '../noahClinicalHarvest'
 import { LostOrgIngestLeaseError } from '../orgIngestLease'
 
+function patientLookup(find: ReturnType<typeof vi.fn>) {
+  return {
+    find,
+    createQueryBuilder() {
+      const qb = {
+        where() {
+          return qb
+        },
+        andWhere() {
+          return qb
+        },
+        orderBy() {
+          return qb
+        },
+        getMany: () => find(),
+      }
+      return qb
+    },
+  }
+}
+
 describe('harvestAllNoahClinicalPatients', () => {
   it('loops patient batches until the round-robin cursor wraps', async () => {
     const patientsBatch1 = [
@@ -103,7 +124,7 @@ describe('harvestAllNoahClinicalPatients', () => {
     const result = await harvestAllNoahClinicalPatients({
       dataSource: {
         getRepository: (entity: unknown) => {
-          if (entity === CdrPatient) return { find }
+          if (entity === CdrPatient) return patientLookup(find)
           return { find: vi.fn() }
         },
       } as unknown as DataSource,
@@ -137,7 +158,7 @@ describe('harvestAllNoahClinicalPatients', () => {
     const result = await harvestAllNoahClinicalPatients({
       dataSource: {
         getRepository: (entity: unknown) => {
-          if (entity === CdrPatient) return { find }
+          if (entity === CdrPatient) return patientLookup(find)
           return { find: vi.fn() }
         },
       } as unknown as DataSource,

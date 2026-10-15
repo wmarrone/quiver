@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { IsNull } from 'typeorm'
+import { isActivePatient } from '../cdr/activePatient'
 import type { Principal } from '../../types/principal'
 import {
   emailField,
@@ -48,7 +49,7 @@ const KNOWLEDGE_PATIENT_REQUIRED = 'Knowledge verification requires a subject pa
 const SUBJECT_PATIENT_NOT_FOUND = 'Subject patient not found'
 const SUBJECT_PATIENT_DRAFT_ONLY = 'Subject patient can only be changed on draft assignments'
 
-async function resolveSubjectPatientId(
+export async function resolveSubjectPatientId(
   dataSource: DataSource,
   ownerOrgId: number,
   input: { subjectPatientId?: number | null; subjectPatientSlug?: string | null },
@@ -58,14 +59,14 @@ async function resolveSubjectPatientId(
     const patient = await dataSource.getRepository(CdrPatient).findOne({
       where: { slug, orgId: ownerOrgId, deactivatedAt: IsNull() },
     })
-    if (patient == null) throw new Error(SUBJECT_PATIENT_NOT_FOUND)
+    if (patient == null || !isActivePatient(patient)) throw new Error(SUBJECT_PATIENT_NOT_FOUND)
     return patient.id
   }
   if (typeof input.subjectPatientId === 'number') {
     const patient = await dataSource.getRepository(CdrPatient).findOne({
       where: { id: input.subjectPatientId, orgId: ownerOrgId, deactivatedAt: IsNull() },
     })
-    if (patient == null) throw new Error(SUBJECT_PATIENT_NOT_FOUND)
+    if (patient == null || !isActivePatient(patient)) throw new Error(SUBJECT_PATIENT_NOT_FOUND)
     return patient.id
   }
   return null

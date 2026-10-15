@@ -8,6 +8,7 @@ import { CdrLineItem } from '../../../entities/CdrLineItem'
 import { CdrPatient } from '../../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
 import { CdrVisit } from '../../../entities/CdrVisit'
+import { activePatientSql, isActivePatient } from '../../cdr/activePatient'
 import { MarketingSupportListMembership } from '../../../entities/MarketingSupportListMembership'
 import { evaluateMatch } from '../evaluateMatch.js'
 import {
@@ -112,6 +113,57 @@ function applyFind(rows: Row[], options: FindManyOptions<ObjectLiteral> | undefi
   return out
 }
 
+function matchesPatientClause(row: Row, clause: string, params?: Record<string, unknown>): boolean {
+  if (clause === activePatientSql('patient')) {
+    return isActivePatient({
+      ehrSystem: typeof row.ehrSystem === 'number' ? row.ehrSystem : null,
+      deactivatedAt: row.deactivatedAt instanceof Date ? row.deactivatedAt : null,
+      noahDeletedAt: row.noahDeletedAt instanceof Date ? row.noahDeletedAt : null,
+      noahMergedIntoPatientId:
+        typeof row.noahMergedIntoPatientId === 'number' ? row.noahMergedIntoPatientId : null,
+    })
+  }
+  if (clause.includes('.orgId = :orgId')) return row.orgId === params?.orgId
+  if (clause.includes('.id > :lastId')) return Number(row.id) > Number(params?.lastId)
+  if (clause.includes('.id IN (:...ids)')) {
+    const ids = params?.ids
+    return Array.isArray(ids) && ids.includes(row.id)
+  }
+  return true
+}
+
+function patientQueryBuilder(rows: Row[]) {
+  const filters: Array<(row: Row) => boolean> = []
+  let limit: number | null = null
+  const qb = {
+    where(clause: string, params?: Record<string, unknown>) {
+      filters.push((row) => matchesPatientClause(row, clause, params))
+      return qb
+    },
+    andWhere(clause: string, params?: Record<string, unknown>) {
+      filters.push((row) => matchesPatientClause(row, clause, params))
+      return qb
+    },
+    orderBy() {
+      return qb
+    },
+    take(n: number) {
+      limit = n
+      return qb
+    },
+    async getMany() {
+      const matched = rows
+        .filter((row) => filters.every((fn) => fn(row)))
+        .sort((a, b) => Number(a.id) - Number(b.id))
+      return limit == null ? matched : matched.slice(0, limit)
+    },
+    async getCount() {
+      return rows.filter((row) => filters.every((fn) => fn(row))).length
+    },
+  }
+  return qb
+}
+
 function fakeDataSource(tables: {
   patients: Row[]
   visits: Row[]
@@ -139,6 +191,7 @@ function fakeDataSource(tables: {
       find: async (options?: FindManyOptions<ObjectLiteral>) => applyFind(rows, options),
       count: async (options?: FindManyOptions<ObjectLiteral>) =>
         applyFind(rows, { where: options?.where }).length,
+      createQueryBuilder: () => patientQueryBuilder(rows),
     }
   }
   return { getRepository } as unknown as DataSource
@@ -493,11 +546,17 @@ describe('loadCandidateGraphs does not apply business predicates (B1)', () => {
         const repo = base.getRepository(entity as EntityTarget<ObjectLiteral>)
         if (entity !== CdrPatient) return repo
         return {
-          find: async (options?: FindManyOptions<ObjectLiteral>) => {
-            patientFinds += 1
-            return repo.find(options)
-          },
+          find: repo.find.bind(repo),
           count: repo.count.bind(repo),
+          createQueryBuilder() {
+            const qb = repo.createQueryBuilder()
+            const getMany = qb.getMany.bind(qb)
+            qb.getMany = async () => {
+              patientFinds += 1
+              return getMany()
+            }
+            return qb
+          },
         }
       },
     } as unknown as DataSource

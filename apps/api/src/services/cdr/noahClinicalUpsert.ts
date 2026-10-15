@@ -23,11 +23,12 @@ import { canonicalizeJson } from '../../cdr/adapters/suno/sunoPatientHashRecipe'
 import { noahSessionIdFromCapturePayload } from '../bullseye/noahSessionFromCapture'
 import type { EarSideKey } from '../../cdr/adapters/suno/sunoEarSide'
 import type { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import { CdrPatient } from '../../entities/CdrPatient'
+import type { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
 import type { CdrVisit } from '../../entities/CdrVisit'
 import type { Org } from '../../entities/Org'
+import { stampNoahPatientGuid } from '../noahEs/noahEsLifecycleWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
@@ -315,7 +316,23 @@ export async function upsertMeasureRow(params: {
           existing.dataSchemaVersion = params.measureResult.partial.dataSchemaVersion
         }
       }
-      await measureRepo.save(existing)
+      await measureRepo.update(
+        { id: existing.id },
+        {
+          data: existing.data as object,
+          visitId: existing.visitId,
+          deviceId: existing.deviceId,
+          observedAt: existing.observedAt,
+          ehrCreatedAt: existing.ehrCreatedAt,
+          ehrUpdatedAt: existing.ehrUpdatedAt,
+          sourceCaptureId: existing.sourceCaptureId,
+          noahSource: existing.noahSource,
+          ehrSessionId: existing.ehrSessionId,
+          classCode: existing.classCode,
+          typeCode: existing.typeCode,
+          dataSchemaVersion: existing.dataSchemaVersion,
+        },
+      )
     }
     return { wasNew, applied }
   }
@@ -606,7 +623,11 @@ export async function stampPatientNoahGuidFromSessions(
   if (patient.noahPatientGuid != null) {
     return patient.noahPatientGuid.toLowerCase() === guid.toLowerCase()
   }
-  patient.noahPatientGuid = guid
-  await dataSource.getRepository(CdrPatient).save(patient)
-  return true
+  const stamped = await stampNoahPatientGuid(dataSource, {
+    orgId: patient.orgId,
+    patientId: patient.id,
+    guid,
+  })
+  if (stamped) patient.noahPatientGuid = guid.toLowerCase()
+  return stamped
 }

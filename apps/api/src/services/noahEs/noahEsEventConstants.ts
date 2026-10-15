@@ -31,28 +31,63 @@ export const NOAH_ES_WEBHOOK_IP_WINDOW_MS = 60_000
 export const NOAH_ES_WEBHOOK_IP_MAX = 120
 
 /**
- * Values of HIMSA's `EventSubscriptionType` enum in the QA swagger.
- * `PatientUpdated` is the chart-change event; delete and merge events are not subscribed.
+ * Values of HIMSA's `EventSubscriptionType` enum in the QA swagger that Quiver applies.
+ * `PatientFieldRequirementsUpdated` is not subscribed.
  */
 export const NOAH_ES_SUBSCRIBED_EVENT_TYPES = [
   'PatientCreated',
   'PatientUpdated',
+  'PatientDeleted',
+  'PatientMerged',
   'ActionCreated',
   'ActionUpdated',
+  'ActionDeleted',
   'AppPermissionsUpdated',
 ] as const
 
 export type NoahEsSubscribedEventType = (typeof NOAH_ES_SUBSCRIBED_EVENT_TYPES)[number]
 
-export const NOAH_ES_PATIENT_EVENT_TYPES = new Set<string>(['PatientCreated', 'PatientUpdated'])
+export const NOAH_ES_HANDLER_KINDS = [
+  'patient',
+  'action',
+  'permissions',
+  'patient_deleted',
+  'patient_merged',
+  'action_deleted',
+  'field_requirements',
+  'ignored',
+] as const
 
-export const NOAH_ES_ACTION_EVENT_TYPES = new Set<string>(['ActionCreated', 'ActionUpdated'])
+export type NoahEsHandlerKind = (typeof NOAH_ES_HANDLER_KINDS)[number]
 
-export function noahEsEventHandlerKind(
-  eventType: string,
-): 'patient' | 'action' | 'permissions' | 'ignored' {
-  if (NOAH_ES_PATIENT_EVENT_TYPES.has(eventType)) return 'patient'
-  if (NOAH_ES_ACTION_EVENT_TYPES.has(eventType)) return 'action'
-  if (eventType === 'AppPermissionsUpdated') return 'permissions'
-  return 'ignored'
+const HANDLER_BY_TYPE: Record<string, NoahEsHandlerKind> = {
+  PatientCreated: 'patient',
+  PatientUpdated: 'patient',
+  PatientDeleted: 'patient_deleted',
+  PatientMerged: 'patient_merged',
+  ActionCreated: 'action',
+  ActionUpdated: 'action',
+  ActionDeleted: 'action_deleted',
+  AppPermissionsUpdated: 'permissions',
+  PatientFieldRequirementsUpdated: 'field_requirements',
+}
+
+export function noahEsEventHandlerKind(eventType: string): NoahEsHandlerKind {
+  const known = HANDLER_BY_TYPE[eventType]
+  if (known == null) return 'ignored'
+  switch (known) {
+    case 'patient':
+    case 'action':
+    case 'permissions':
+    case 'patient_deleted':
+    case 'patient_merged':
+    case 'action_deleted':
+    case 'field_requirements':
+    case 'ignored':
+      return known
+    default: {
+      const exhaustive: never = known
+      return exhaustive
+    }
+  }
 }

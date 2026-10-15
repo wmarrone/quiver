@@ -12,14 +12,14 @@ Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and
 
 `action` is exactly one of:
 
-| Action | Meaning |
-| --- | --- |
-| `keep` | Leave the value, unless the notes name a guard Increment-002 must apply. Used for measurements, clinical chronology, operational codes, env-bound config, and labels the ledger keeps. |
-| `scrub_fake` | Replace with a deterministic fake in Increment-002. Used for direct identifiers, external person keys, and free text that can name a person. |
-| `structural_remap` | Replace with a new value from a closed set so joins still work and production identifiers do not leave with the dump. Quiver primary keys, foreign keys, and slugs. |
-| `secrets_null` | Null the value. Ciphertext, secret previews, and open bags that cannot be allowlisted. |
-| `non_phi` | Already cleared as non-PHI. Inventory serials on a non-patient path, and the payment reference and charge id Mark cleared. |
-| `delete_rows` | Delete every row of the table. Increment-002 does not null the columns one by one. |
+| Action             | Meaning                                                                                                                                                                                |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `keep`             | Leave the value, unless the notes name a guard Increment-002 must apply. Used for measurements, clinical chronology, operational codes, env-bound config, and labels the ledger keeps. |
+| `scrub_fake`       | Replace with a deterministic fake in Increment-002. Used for direct identifiers, external person keys, and free text that can name a person.                                           |
+| `structural_remap` | Replace with a new value from a closed set so joins still work and production identifiers do not leave with the dump. Quiver primary keys, foreign keys, and slugs.                    |
+| `secrets_null`     | Null the value. Ciphertext, secret previews, and open bags that cannot be allowlisted.                                                                                                 |
+| `non_phi`          | Already cleared as non-PHI. Inventory serials on a non-patient path, and the payment reference and charge id Mark cleared.                                                             |
+| `delete_rows`      | Delete every row of the table. Increment-002 does not null the columns one by one.                                                                                                     |
 
 `semantic_role` is one of: `direct_identifier`, `quasi_identifier`, `external_person_key`, `external_catalog_key`, `quiver_surrogate`, `clinical_measurement`, `clinical_chronology`, `free_text`, `secret`, `session_or_token`, `env_bound_config`, `already_non_phi`, `operational_metadata`, `audit_metadata`.
 

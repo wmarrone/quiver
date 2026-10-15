@@ -65,6 +65,7 @@ export type NoahEsPatientHandling =
       match: 'guid' | 'patient_no' | 'name' | 'created' | 'created_without_birth_date'
     }
   | { kind: 'ambiguous' }
+  | { kind: 'guid_reuse' }
   | { kind: 'failed' }
 
 export type NoahEsResourcePage =
@@ -163,7 +164,7 @@ export async function runNoahEsBackfill(opts: {
         let actionListBlocked = false
         let actionListFailed = false
 
-        if (handling.kind === 'ambiguous') {
+        if (handling.kind === 'ambiguous' || handling.kind === 'guid_reuse') {
           noteMatch(counts, handling)
         } else if (handling.kind === 'actions') {
           noteMatch(counts, handling)
@@ -280,8 +281,8 @@ export async function runNoahEsBackfill(opts: {
 }
 
 function noteMatch(counts: NoahEsHarvestCounts, handling: NoahEsPatientHandling): void {
-  if (handling.kind === 'ambiguous') {
-    counts.patientsAmbiguous++
+  if (handling.kind === 'ambiguous' || handling.kind === 'guid_reuse') {
+    if (handling.kind === 'ambiguous') counts.patientsAmbiguous++
     return
   }
   if (handling.kind !== 'actions') return

@@ -26,6 +26,7 @@ export function isFeatureVisible(decision: FeatureDecision | undefined): boolean
 
 export const PHI_FEATURE_KEYS = [
   'cdr.clinical-review.read',
+  'cdr.noah-deleted.read',
   'bullseye.viewer',
   'bullseye.simulator',
   'guest-workflow-access',

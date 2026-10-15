@@ -1,6 +1,6 @@
 import { RawPayloadTrigger } from '@/components/clinicalReview/PatientDetail/RawPayloadTrigger'
 import { formatDate } from '@/lib/format'
-import type { CdrPatientDetailResponse } from '@quiver/types'
+import type { CdrPatientLiveDetailResponse } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
@@ -12,7 +12,7 @@ function Field({ label, value }: { label: string; value: string | null | undefin
   )
 }
 
-export function DemographicsCard({ data }: { data: CdrPatientDetailResponse }) {
+export function DemographicsCard({ data }: { data: CdrPatientLiveDetailResponse }) {
   const p = data.patient
   const clinicLabel =
     data.preferredClinic?.name ??
