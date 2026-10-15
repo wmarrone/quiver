@@ -647,4 +647,41 @@ describe('NOAH ES event drain', () => {
     await pass.run()
     expect(pass.fetchEventResource).toHaveBeenCalledTimes(1)
   })
+
+  it('finishes PatientFieldRequirementsUpdated as ignored and does not fetch', async () => {
+    const pass = harness([
+      event({
+        eventType: 'PatientFieldRequirementsUpdated',
+        href: `${base}/tenant-a/api/Patients/p1`,
+        resourceId: 'p1',
+      }),
+    ])
+    await pass.run()
+    expect(pass.fetchEventResource).not.toHaveBeenCalled()
+    expect(pass.persistPatient).not.toHaveBeenCalled()
+    expect(pass.updates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'ignored', outcome: 'field_requirements_logged' }),
+      ]),
+    )
+  })
+
+  it('fails a merge closed when no survivor guid is stored and does not fetch', async () => {
+    const pass = harness([
+      event({
+        eventType: 'PatientMerged',
+        href: `${base}/tenant-a/api/Patients/p1`,
+        resourceId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        mergeSurvivorGuid: null,
+      }),
+    ])
+    await pass.run()
+    expect(pass.fetchEventResource).not.toHaveBeenCalled()
+    expect(pass.updates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'failed', outcome: 'merge_parties_missing' }),
+      ]),
+    )
+    expect(pass.sql.some((row) => row.text.includes('noah_es_guid_tombstone'))).toBe(false)
+  })
 })

@@ -8,6 +8,7 @@ import {
   NOAH_ES_WEBHOOK_IP_WINDOW_MS,
 } from './noahEsEventConstants'
 import { noahEsSelfHref } from './noahEsEventHref'
+import { parseNoahReferenceIds, parseNoahTransmission } from './noahEsReferenceIds'
 import { noahEsWebhookSignatureMatches } from './noahEsWebhookSignature'
 import type { TypeOrmNoahEsStore } from './noahEsStore'
 
@@ -137,6 +138,8 @@ export type NoahEsIncomingEvent = {
   href: string | null
   correlationId: string | null
   tenantId: string | null
+  transmissionAt: Date | null
+  referenceIdsJson: string | null
 }
 
 export function normalizeEvent(entry: unknown): NoahEsIncomingEvent[] {
@@ -147,6 +150,7 @@ export function normalizeEvent(entry: unknown): NoahEsIncomingEvent[] {
   if (id == null || eventType == null) return []
   // ResourceId and References live on Event. Top-level copies apply only when Event is absent.
   const payload = eventBody(record) ?? record
+  const references = parseNoahReferenceIds(payload.References ?? payload.references)
   return [
     {
       notificationEventId: id,
@@ -155,6 +159,8 @@ export function normalizeEvent(entry: unknown): NoahEsIncomingEvent[] {
       href: noahEsSelfHref(payload.References ?? payload.references),
       correlationId: stringField(record, 'CorrelationId', 'correlationId'),
       tenantId: stringField(record, 'TenantId', 'tenantId'),
+      transmissionAt: parseNoahTransmission(record.TransmissionDate ?? record.transmissionDate),
+      referenceIdsJson: references.length > 0 ? JSON.stringify(references) : null,
     },
   ]
 }
@@ -199,7 +205,7 @@ async function insertEvents(
       skipped += 1
       continue
     }
-    placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    placeholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     params.push(
       connectionId,
       row.notificationEventId,
@@ -211,6 +217,8 @@ async function insertEvents(
       row.href,
       row.correlationId,
       row.tenantId,
+      row.transmissionAt,
+      row.referenceIdsJson,
     )
   }
   if (skipped > 0) {
@@ -233,7 +241,7 @@ async function insertEvents(
     `
     INSERT INTO noah_es_event (
       connection_id, notification_event_id, event_type, status, attempt, available_at,
-      resource_id, href, correlation_id, tenant_id
+      resource_id, href, correlation_id, tenant_id, transmission_at, reference_ids_json
     ) VALUES ${placeholders.join(', ')}
     ON DUPLICATE KEY UPDATE id = id
     `,

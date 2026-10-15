@@ -7,6 +7,9 @@ export type FieldPurpose =
   | 'noah_es_connection.grant_snapshot'
   | 'noah_es_connection.event_notification_secret'
   | 'marketing_support_list.webhook_header'
+  | 'assistant_oauth_grant.cognito_refresh'
+  | 'assistant_oauth_transaction.pkce_verifier'
+  | 'assistant_oauth_transaction.cognito_refresh'
 
 export type FieldRef = { purpose: FieldPurpose; subject: string }
 

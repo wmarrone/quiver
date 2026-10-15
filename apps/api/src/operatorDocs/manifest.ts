@@ -80,6 +80,18 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'identity',
   },
   {
+    slug: 'assistant-mcp-architecture',
+    title: 'Assistant MCP — architecture',
+    sourceFile: 'assistant-mcp-architecture.md',
+    group: 'identity',
+  },
+  {
+    slug: 'assistant-mcp-operations',
+    title: 'Assistant MCP — operations',
+    sourceFile: 'assistant-mcp-operations.md',
+    group: 'identity',
+  },
+  {
     slug: 'bullseye-clinical',
     title: 'Bullseye — clinical',
     sourceFile: 'bullseye-clinical.md',

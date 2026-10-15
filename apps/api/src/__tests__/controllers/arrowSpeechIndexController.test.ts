@@ -102,6 +102,27 @@ describe('arrowSpeechIndexController', () => {
   const measureRepo = {
     findOne: vi.fn(),
     find: vi.fn(),
+    createQueryBuilder() {
+      const params: Record<string, unknown> = {}
+      const qb = {
+        where(_clause: string, next?: Record<string, unknown>) {
+          Object.assign(params, next)
+          return qb
+        },
+        andWhere(_clause: string, next?: Record<string, unknown>) {
+          Object.assign(params, next)
+          return qb
+        },
+        getOne: async () => {
+          const row = (await measureRepo.findOne({
+            where: { slug: params.slug },
+          } as never)) as { deactivatedAt?: Date | null } | null
+          if (row != null && row.deactivatedAt != null) return null
+          return row
+        },
+      }
+      return qb
+    },
   } as unknown as Repository<CdrPatientMeasure>
 
   const dataSource = {

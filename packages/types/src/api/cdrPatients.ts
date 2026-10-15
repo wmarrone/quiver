@@ -162,7 +162,9 @@ export type CdrPatientInvoiceItem = {
   latestCapture: CdrSourceCaptureSummary | null
 }
 
-export type CdrPatientDetailResponse = {
+export type CdrPatientLiveDetailResponse = {
+  kind: 'patient'
+  noahPatientNotice: 'deleted_in_noah' | null
   patient: CdrPatientListItem & {
     middleName: string | null
     preferredName: string | null
@@ -188,6 +190,13 @@ export type CdrPatientDetailResponse = {
   latestCapture: CdrSourceCaptureSummary | null
   rawPayloadAccess: 'granted' | 'denied'
 }
+
+export type CdrPatientMergedDetailResponse = {
+  kind: 'merged'
+  mergedIntoPatientSlug: string
+}
+
+export type CdrPatientDetailResponse = CdrPatientLiveDetailResponse | CdrPatientMergedDetailResponse
 
 export type CdrPatientVisitListResponse = {
   items: CdrPatientVisitItem[]

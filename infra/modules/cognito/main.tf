@@ -170,3 +170,60 @@ resource "aws_cognito_user_pool_client" "app" {
     ignore_changes = [supported_identity_providers]
   }
 }
+
+resource "aws_cognito_resource_server" "quiver" {
+  identifier   = "quiver"
+  name         = "${var.name_prefix}-quiver"
+  user_pool_id = aws_cognito_user_pool.this.id
+
+  scope {
+    scope_name        = "api.read"
+    scope_description = "Read practice profile, locations, and operating units through the assistant."
+  }
+}
+
+resource "aws_cognito_user_pool_client" "assistant" {
+  name         = "${var.name_prefix}-assistant"
+  user_pool_id = aws_cognito_user_pool.this.id
+
+  generate_secret = true
+
+  callback_urls = var.assistant_callback_urls
+  logout_urls   = var.assistant_logout_urls
+
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_scopes                 = ["openid", "quiver/api.read"]
+
+  # Refresh only. The assistant client never accepts a password or SRP grant.
+  explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH"]
+
+  prevent_user_existence_errors = "ENABLED"
+  enable_token_revocation       = true
+
+  access_token_validity  = 15
+  id_token_validity      = 15
+  refresh_token_validity = 30
+
+  token_validity_units {
+    access_token  = "minutes"
+    id_token      = "minutes"
+    refresh_token = "days"
+  }
+
+  read_attributes  = ["email"]
+  write_attributes = []
+
+  depends_on = [aws_cognito_resource_server.quiver]
+
+  lifecycle {
+    ignore_changes = [supported_identity_providers]
+  }
+}
+
+check "spa_client_excludes_assistant_scope" {
+  assert {
+    condition     = !contains(aws_cognito_user_pool_client.app.allowed_oauth_scopes, "quiver/api.read")
+    error_message = "The SPA app client must not receive the quiver/api.read scope."
+  }
+}

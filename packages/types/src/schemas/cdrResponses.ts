@@ -24,14 +24,33 @@ export const cdrPatientListResponseSchema = offsetPageMetaSchema.extend({
 })
 
 /** Patient detail is large; validate envelope fields and keep nested arrays opaque. */
-export const cdrPatientDetailResponseSchema = z
+const cdrPatientLiveDetailSchema = z
   .object({
+    kind: z.literal('patient'),
+    noahPatientNotice: z.enum(['deleted_in_noah']).nullable(),
     patient: z.object({ slug: z.string() }).passthrough(),
     policies: z.array(z.unknown()),
     measures: z.array(z.unknown()),
     rawPayloadAccess: z.enum(['granted', 'denied']),
   })
   .passthrough()
+
+const cdrPatientMergedDetailSchema = z.object({
+  kind: z.literal('merged'),
+  mergedIntoPatientSlug: z.string().min(1),
+})
+
+export const cdrPatientDetailResponseSchema = z.preprocess(
+  (value) => {
+    if (value == null || typeof value !== 'object' || Array.isArray(value)) return value
+    const record = value as Record<string, unknown>
+    if (record.kind == null) {
+      return { ...record, kind: 'patient', noahPatientNotice: null }
+    }
+    return value
+  },
+  z.discriminatedUnion('kind', [cdrPatientLiveDetailSchema, cdrPatientMergedDetailSchema]),
+)
 
 export const cdrPatientSummaryRefSchema = z.object({
   slug: z.string(),

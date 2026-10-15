@@ -87,6 +87,7 @@ export type {
   ImpersonationCandidatesResponse,
   ListImpersonationCandidatesQuery,
 } from './me.js'
+export { createAssistantGrantApi, type AssistantGrantApi } from './assistantGrant.js'
 export {
   createGuestApi,
   createMarketingGuestApi,

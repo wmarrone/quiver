@@ -1,0 +1,274 @@
+import type { DataSource } from 'typeorm'
+import { noahOnlyPatientColumnSql } from './activePatient'
+import { noahSideMeasureOnLocatorSql } from './activeMeasure'
+
+export type NoahDeletedClock = 'noah' | 'received'
+
+export type NoahDeletedRow = {
+  kind: 'deleted_patient' | 'deleted_action' | 'merged_alias'
+  patientSlug: string
+  noahOnly: boolean
+  measureSlug: string
+  survivorPatientSlug: string | null
+  occurredAt: string
+  occurredAtSource: NoahDeletedClock
+  sourceTable: string
+  sourceId: string
+}
+
+type RawClock = {
+  patientSlug: string | null
+  measureSlug: string | null
+  survivorPatientSlug: string | null
+  noahOnly: number | boolean | null
+  occurredAt: Date | string | null
+  transmissionAt: Date | string | null
+  sourceId: number | string | null
+}
+
+function asDate(value: unknown): Date | null {
+  if (value == null) return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
+  if (typeof value !== 'string' || value.trim().length === 0) return null
+  const iso = value.includes('T') ? value.trim() : value.trim().replace(' ', 'T')
+  const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`
+  const parsed = new Date(zoned)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function clockOf(
+  transmissionAt: unknown,
+  occurredAt: unknown,
+): { occurredAt: string; occurredAtSource: NoahDeletedClock } | null {
+  const at = asDate(occurredAt)
+  if (at == null) return null
+  return {
+    occurredAt: at.toISOString(),
+    occurredAtSource: asDate(transmissionAt) != null ? 'noah' : 'received',
+  }
+}
+
+function logMissingActionClock(orgId: number, locatorId: string): void {
+  console.error(`[noah-es] deleted action clock missing orgId=${orgId} locatorId=${locatorId}`)
+}
+
+/**
+ * Practice-list views only. A chart view does not mark the org, so other
+ * patients' missing clocks can still log. The set drops the oldest org past
+ * the cap.
+ */
+const UNCLOCKED_ORG_LOG_CAP = 256
+const loggedUnclockedOrgs = new Set<number>()
+
+function rememberUnclockedOrg(orgId: number): boolean {
+  if (loggedUnclockedOrgs.has(orgId)) return false
+  if (loggedUnclockedOrgs.size >= UNCLOCKED_ORG_LOG_CAP) {
+    const oldest = loggedUnclockedOrgs.values().next().value
+    if (oldest != null) loggedUnclockedOrgs.delete(oldest)
+  }
+  loggedUnclockedOrgs.add(orgId)
+  return true
+}
+
+export function resetUnclockedActionLog(): void {
+  loggedUnclockedOrgs.clear()
+}
+
+const GUID_FALLBACK = `
+  LEFT JOIN noah_es_guid_tombstone g
+    ON g.org_id = p.org_id
+   AND g.noah_guid = p.noah_patient_guid
+   AND g.kind = 'deleted'
+`
+
+function slugClause(slug: string | null, alias: string): string {
+  return slug == null ? '' : ` AND ${alias}.slug = ?`
+}
+
+function patientFrom(slug: string | null): string {
+  return `
+    FROM cdr_patient p
+    JOIN noah_es_guid_tombstone g
+      ON g.org_id = p.org_id AND g.noah_guid = p.noah_patient_guid AND g.kind = 'deleted'
+    WHERE p.org_id = ? AND p.noah_deleted_at IS NOT NULL${slugClause(slug, 'p')}
+  `
+}
+
+function actionFrom(slug: string | null): string {
+  return `
+    FROM noah_es_action_locator l
+    JOIN cdr_patient p ON p.id = l.patient_id AND p.org_id = l.org_id
+    LEFT JOIN noah_es_action_tombstone a
+      ON a.org_id = l.org_id AND a.action_id = l.action_id
+    ${GUID_FALLBACK}
+    LEFT JOIN cdr_patient_measure m
+      ON m.org_id = l.org_id
+     AND m.patient_id = l.patient_id
+     AND ${noahSideMeasureOnLocatorSql('m', 'l')}
+    WHERE l.org_id = ?
+      AND l.removed_at IS NOT NULL
+      AND (a.id IS NOT NULL OR g.id IS NOT NULL)${slugClause(slug, 'p')}
+  `
+}
+
+function aliasFrom(slug: string | null): string {
+  return `
+    FROM noah_es_guid_tombstone g
+    JOIN cdr_patient p ON p.id = g.patient_id AND p.org_id = g.org_id
+    -- UQ_cdr_patient_org_noah_guid (migration 1745645100019) makes this one row per guid. Multiple NULLs stay allowed after a merge clears the guid.
+    JOIN cdr_patient survivor
+      ON survivor.org_id = g.org_id
+     AND survivor.noah_patient_guid = g.merged_into_guid
+    WHERE g.org_id = ? AND g.kind = 'merged' AND g.patient_id IS NOT NULL${slugClause(slug, 'p')}
+  `
+}
+
+function patientSql(slug: string | null, limited: boolean): string {
+  const limit = limited ? ' LIMIT ?' : ''
+  return `
+    SELECT p.slug AS patientSlug,
+           p.id AS sourceId,
+           '' AS measureSlug,
+           (${noahOnlyPatientColumnSql('p')}) AS noahOnly,
+           p.noah_deleted_at AS occurredAt,
+           g.transmission_at AS transmissionAt
+    ${patientFrom(slug)}
+    ORDER BY p.noah_deleted_at DESC, p.slug ASC, p.id ASC${limit}
+  `
+}
+
+function actionSql(slug: string | null, limited: boolean): string {
+  const limit = limited ? ' LIMIT ?' : ''
+  return `
+    SELECT l.id AS sourceId,
+           p.slug AS patientSlug,
+           COALESCE(m.slug, '') AS measureSlug,
+           l.removed_at AS occurredAt,
+           CASE WHEN a.id IS NOT NULL THEN a.transmission_at ELSE g.transmission_at END AS transmissionAt
+    ${actionFrom(slug)}
+    ORDER BY l.removed_at DESC, p.slug ASC, measureSlug ASC, l.id ASC${limit}
+  `
+}
+
+function aliasSql(slug: string | null, limited: boolean): string {
+  const limit = limited ? ' LIMIT ?' : ''
+  return `
+    SELECT g.id AS sourceId,
+           p.slug AS patientSlug,
+           '' AS measureSlug,
+           survivor.slug AS survivorPatientSlug,
+           g.event_at AS occurredAt,
+           g.transmission_at AS transmissionAt
+    ${aliasFrom(slug)}
+    ORDER BY g.event_at DESC, p.slug ASC, g.id ASC${limit}
+  `
+}
+
+function compareRows(a: NoahDeletedRow, b: NoahDeletedRow): number {
+  if (a.occurredAt !== b.occurredAt) return a.occurredAt < b.occurredAt ? 1 : -1
+  if (a.kind !== b.kind) return a.kind < b.kind ? -1 : 1
+  if (a.patientSlug !== b.patientSlug) return a.patientSlug < b.patientSlug ? -1 : 1
+  if (a.measureSlug !== b.measureSlug) return a.measureSlug < b.measureSlug ? -1 : 1
+  if (a.sourceTable !== b.sourceTable) return a.sourceTable < b.sourceTable ? -1 : 1
+  const aId = Number(a.sourceId)
+  const bId = Number(b.sourceId)
+  if (Number.isFinite(aId) && Number.isFinite(bId) && aId !== bId) return aId - bId
+  return a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0
+}
+
+function pushClock(
+  rows: NoahDeletedRow[],
+  kind: NoahDeletedRow['kind'],
+  row: RawClock,
+  sourceTable: string,
+): void {
+  const clock = clockOf(row.transmissionAt, row.occurredAt)
+  if (clock == null || row.patientSlug == null || row.sourceId == null) return
+  if (kind === 'merged_alias' && row.survivorPatientSlug == null) return
+  rows.push({
+    kind,
+    patientSlug: row.patientSlug,
+    noahOnly: row.noahOnly === true || row.noahOnly === 1,
+    measureSlug: row.measureSlug ?? '',
+    survivorPatientSlug: row.survivorPatientSlug,
+    sourceTable,
+    sourceId: String(row.sourceId),
+    ...clock,
+  })
+}
+
+async function logUnclockedActions(
+  dataSource: DataSource,
+  orgId: number,
+  patientSlug: string | null,
+): Promise<void> {
+  if (patientSlug == null && !rememberUnclockedOrg(orgId)) return
+  const params: unknown[] = [orgId]
+  if (patientSlug != null) params.push(patientSlug)
+  const missing = (await dataSource.query(
+    `SELECT l.id AS locatorId
+       FROM noah_es_action_locator l
+       JOIN cdr_patient p ON p.id = l.patient_id AND p.org_id = l.org_id
+       LEFT JOIN noah_es_action_tombstone a
+         ON a.org_id = l.org_id AND a.action_id = l.action_id
+       ${GUID_FALLBACK}
+      WHERE l.org_id = ? AND l.removed_at IS NOT NULL
+        AND a.id IS NULL AND g.id IS NULL${slugClause(patientSlug, 'p')}
+      LIMIT 32`,
+    params,
+  )) as Array<{ locatorId: number | string }>
+  for (const row of missing) logMissingActionClock(orgId, String(row.locatorId))
+}
+
+export async function listNoahDeletedRows(
+  dataSource: DataSource,
+  input: { orgId: number; offset: number; limit: number; patientSlug?: string | null },
+): Promise<{ rows: NoahDeletedRow[]; total: number }> {
+  const slug = input.patientSlug ?? null
+  const chart = slug != null
+  const fetchLimit = input.offset + input.limit
+  await logUnclockedActions(dataSource, input.orgId, slug)
+
+  const patientParams: unknown[] = [input.orgId]
+  const actionParams: unknown[] = [input.orgId]
+  const aliasParams: unknown[] = [input.orgId]
+  if (slug != null) {
+    patientParams.push(slug)
+    actionParams.push(slug)
+    aliasParams.push(slug)
+  }
+  if (!chart) {
+    patientParams.push(fetchLimit)
+    actionParams.push(fetchLimit)
+    aliasParams.push(fetchLimit)
+  }
+  const countParams = slug == null ? [input.orgId] : [input.orgId, slug]
+
+  const [patients, actions, aliases, patientCount, actionCount, aliasCount] = await Promise.all([
+    dataSource.query(patientSql(slug, !chart), patientParams) as Promise<RawClock[]>,
+    dataSource.query(actionSql(slug, !chart), actionParams) as Promise<RawClock[]>,
+    dataSource.query(aliasSql(slug, !chart), aliasParams) as Promise<RawClock[]>,
+    dataSource.query(`SELECT COUNT(*) AS n ${patientFrom(slug)}`, countParams) as Promise<
+      Array<{ n: number | string }>
+    >,
+    dataSource.query(`SELECT COUNT(*) AS n ${actionFrom(slug)}`, countParams) as Promise<
+      Array<{ n: number | string }>
+    >,
+    dataSource.query(`SELECT COUNT(*) AS n ${aliasFrom(slug)}`, countParams) as Promise<
+      Array<{ n: number | string }>
+    >,
+  ])
+
+  const rows: NoahDeletedRow[] = []
+  for (const row of patients) pushClock(rows, 'deleted_patient', row, 'cdr_patient')
+  for (const row of actions) pushClock(rows, 'deleted_action', row, 'noah_es_action_locator')
+  for (const row of aliases) pushClock(rows, 'merged_alias', row, 'noah_es_guid_tombstone')
+  rows.sort(compareRows)
+  const total =
+    Number(patientCount[0]?.n ?? 0) + Number(actionCount[0]?.n ?? 0) + Number(aliasCount[0]?.n ?? 0)
+  const chartRows = chart ? rows.filter((row) => row.kind !== 'deleted_patient') : rows
+  const page = chart
+    ? chartRows.slice(0, input.limit)
+    : rows.slice(input.offset, input.offset + input.limit)
+  return { rows: page, total }
+}

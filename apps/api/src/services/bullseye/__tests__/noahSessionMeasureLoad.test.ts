@@ -46,6 +46,25 @@ function dataSource(measures: CdrPatientMeasure[]): DataSource & { asked: unknow
     findOne: async ({ where }: { where: { slug?: string } }) =>
       measures.find((row) => row.slug === where.slug) ?? null,
     find: async () => measures.filter((row) => row.typeCode === 'REMS'),
+    createQueryBuilder() {
+      const params: Record<string, unknown> = {}
+      const qb = {
+        where(_clause: string, next?: Record<string, unknown>) {
+          Object.assign(params, next)
+          return qb
+        },
+        andWhere(_clause: string, next?: Record<string, unknown>) {
+          Object.assign(params, next)
+          return qb
+        },
+        getOne: async () => {
+          const row = measures.find((item) => item.slug === params.slug) ?? null
+          if (row?.deactivatedAt != null) return null
+          return row
+        },
+      }
+      return qb
+    },
   }
   return {
     asked,

@@ -7,6 +7,8 @@ import {
   cdrPatientListResponseSchema,
   cdrPatientVisitListResponseSchema,
   noahClinicalReviewDetailResponseSchema,
+  noahDeletedChartResponseSchema,
+  noahDeletedListResponseSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
   cdrVisitListResponseSchema,
@@ -35,6 +37,8 @@ import {
   type CdrPaymentListResponse,
   type CdrPaymentListSortKey,
   type CdrPatientDetailResponse,
+  type NoahDeletedChartResponse,
+  type NoahDeletedListResponse,
   type CdrPatientListResponse,
   type NoahClinicalReviewDetailResponse,
   type NoahClinicalReviewListResponse,
@@ -214,6 +218,11 @@ export type CdrApi = {
     body: PatchCdrEhrUserRequest,
     xOrgContext?: string,
   ): Promise<CdrEhrUserResponse>
+  listNoahDeleted(
+    query?: { page?: number; pageSize?: number },
+    xOrgContext?: string,
+  ): Promise<NoahDeletedListResponse>
+  getPatientNoahDeleted(slug: string, xOrgContext?: string): Promise<NoahDeletedChartResponse>
 }
 
 export function createCdrApi(client: ApiRequester): CdrApi {
@@ -485,6 +494,24 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         `/api/cdr/ehr-users/${encodeURIComponent(slug)}`,
         { ...ctx(xOrgContext), body },
       )
+    },
+    async listNoahDeleted(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/noah/deleted', {
+        ...ctx(xOrgContext),
+        query: {
+          ...(query?.page != null ? { page: query.page } : {}),
+          ...(query?.pageSize != null ? { pageSize: query.pageSize } : {}),
+        },
+      })
+      return parseWithSchema(noahDeletedListResponseSchema, raw, 'NoahDeletedListResponse')
+    },
+    async getPatientNoahDeleted(slug, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/patients/${encodeURIComponent(slug)}/noah-deleted`,
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(noahDeletedChartResponseSchema, raw, 'NoahDeletedChartResponse')
     },
   }
 }

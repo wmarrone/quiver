@@ -38,6 +38,19 @@ function patient(overrides: Partial<CdrPatient> = {}): CdrPatient {
   } as CdrPatient
 }
 
+function patientDetailQuery(row: CdrPatient) {
+  const qb = {
+    where() {
+      return qb
+    },
+    andWhere() {
+      return qb
+    },
+    getOne: async () => row,
+  }
+  return qb
+}
+
 function journalCapture(): CdrSourceCapture {
   return {
     slug: 'capslug',
@@ -120,7 +133,12 @@ describe('NoahClinicalReviewService', () => {
     function source(locators: NoahEsActionLocator[]): DataSource {
       return {
         getRepository(entity: unknown) {
-          if (entity === CdrPatient) return { findOne: async () => row }
+          if (entity === CdrPatient) {
+            return {
+              findOne: async () => row,
+              createQueryBuilder: () => patientDetailQuery(row),
+            }
+          }
           if (entity === CdrSourceCapture) {
             return {
               exist: async (options: {
@@ -168,7 +186,12 @@ describe('NoahClinicalReviewService', () => {
   it('returns 404 when the patient has a GUID but no current NOAH ES chart', async () => {
     const dataSource = {
       getRepository(entity: unknown) {
-        if (entity === CdrPatient) return { findOne: async () => patient() }
+        if (entity === CdrPatient) {
+          return {
+            findOne: async () => patient(),
+            createQueryBuilder: () => patientDetailQuery(patient()),
+          }
+        }
         if (entity === CdrSourceCapture) return { exist: async () => false }
         throw new Error('unexpected repository')
       },

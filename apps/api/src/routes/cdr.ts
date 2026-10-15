@@ -11,6 +11,7 @@ import { createCdrInvoiceController } from '../controllers/cdrInvoiceController'
 import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { createCdrVisitController } from '../controllers/cdrVisitController'
 import { createCdrNoahReviewController } from '../controllers/cdrNoahReviewController'
+import { createCdrNoahDeletedController } from '../controllers/cdrNoahDeletedController'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
@@ -50,9 +51,12 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const payments = createCdrPaymentController(d)
   const visits = createCdrVisitController(d)
   const noah = createCdrNoahReviewController(d.dataSource)
+  const noahDeleted = createCdrNoahDeletedController(d)
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
   // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
   // refs are redacted when canAccessPhi is false (see patientSummaryRef).
+  r.get('/noah/deleted', phi, noahDeleted.list)
+  r.get('/patients/:patientSlug/noah-deleted', phi, noahDeleted.chart)
   r.get('/noah/patients', noahRead, phi, noah.list)
   r.get('/noah/patients/:slug', noahRead, phi, noah.detail)
   r.get('/patients', read, phi, c.list)

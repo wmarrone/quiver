@@ -1,0 +1,862 @@
+import express, { type NextFunction, type Request, type Response } from 'express'
+import request from 'supertest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
+import { AssistantOAuthTransactionService } from '../../services/assistant/AssistantOAuthTransactionService'
+import {
+  MemoryAssistantLimiter,
+  type AssistantLimiter,
+} from '../../services/assistant/assistantLimiter'
+import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
+import { pkceS256Challenge } from '../../services/assistant/assistantCrypto'
+import { createAssistantAuthRouter } from '../assistantAuth'
+import { createAssistantMcpRouter } from '../assistantMcp'
+import { createAssistantOauthRouter } from '../assistantOauthToken'
+
+vi.mock('../../services/audit/AuditLogWriter', () => ({
+  appendAuditEvent: vi.fn(async () => undefined),
+}))
+
+vi.mock('../../services/auth/tokenExchange', () => ({
+  exchangeAuthorizationCode: vi.fn(),
+  refreshWithRefreshToken: vi.fn(async () => ({
+    accessToken: 'access-1',
+    refreshToken: 'cog-refresh',
+    idToken: 'should-not-leak',
+    expiresIn: 900,
+  })),
+  revokeRefreshToken: vi.fn(async () => undefined),
+}))
+
+import { appendAuditEvent, type AuditLogEvent } from '../../services/audit/AuditLogWriter'
+
+class MapCipher {
+  readonly plain = new Map<string, string>()
+  async encrypt(purpose: string, subject: string, plaintext: string): Promise<string> {
+    this.plain.set(`${purpose}|${subject}`, plaintext)
+    return `v1:${purpose}|${subject}`
+  }
+  async decrypt(purpose: string, subject: string, ciphertext: string): Promise<string> {
+    if (ciphertext !== `v1:${purpose}|${subject}`) throw new Error('cipher')
+    const value = this.plain.get(`${purpose}|${subject}`)
+    if (value == null) throw new Error('missing')
+    return value
+  }
+}
+
+const CLIENT = 'assistant-client'
+const REDIRECT = 'https://connector.example/cb'
+
+function world(orgType: number) {
+  const uow = new MemoryAssistantUnitOfWork()
+  const cipher = new MapCipher()
+  const revoked: string[] = []
+  const grants = new AssistantGrantService(uow, cipher, async (token) => {
+    revoked.push(token)
+  })
+  const txs = new AssistantOAuthTransactionService(
+    uow,
+    grants,
+    cipher,
+    async (token) => {
+      revoked.push(token)
+    },
+    () => new Date(),
+    async () => 3,
+  )
+  const dataSource = {
+    getRepository: () => ({
+      findOne: async () => ({
+        id: 7,
+        orgId: 3,
+        email: 'ada@example.com',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        org: { type: orgType, deactivatedAt: null },
+      }),
+    }),
+  }
+  return { uow, grants, txs, dataSource, revoked }
+}
+
+describe('assistant consent and token routes', () => {
+  beforeEach(() => {
+    vi.mocked(appendAuditEvent).mockClear()
+    process.env.ASSISTANT_OAUTH_REDIRECT_URIS = `${REDIRECT}|Example Connector`
+  })
+
+  afterEach(() => {
+    delete process.env.ASSISTANT_OAUTH_REDIRECT_URIS
+  })
+
+  it('refuses a platform-org Approve and creates no grant', async () => {
+    const env = world(PLATFORM_ORG_TYPE_CODE)
+    const verifier = 'connector-verifier-0123456789abcd'
+    const inserted = await env.txs.insertConnector({
+      redirectUri: REDIRECT,
+      connectorState: 'st',
+      codeChallenge: pkceS256Challenge(verifier),
+    })
+    const bound = await env.txs.bindCallback({
+      state: inserted.cognitoState,
+      cognitoRefresh: 'cog-refresh',
+      cognitoUsername: 'ada',
+      cognitoOriginJti: 'origin-1',
+      userId: 7,
+      nonce: inserted.nonce,
+    })
+    if (bound == null) throw new Error('bind')
+    const app = express()
+    app.use(
+      '/auth/assistant',
+      createAssistantAuthRouter({
+        dataSource: env.dataSource as never,
+        transactions: env.txs,
+        grants: env.grants,
+        idVerifier: {} as never,
+        accessVerifier: {} as never,
+        credentials: { clientId: CLIENT, clientSecret: 'secret' },
+        limiter: new MemoryAssistantLimiter(),
+        sessionSecret: 'session-secret-session-secret-session',
+        flagOn: async () => true,
+      }),
+    )
+    const res = await request(app)
+      .post('/auth/assistant/consent')
+      .set('Origin', 'http://localhost:3000')
+      .type('form')
+      .send({ slug: bound.row.slug, csrf: bound.csrfToken, decision: 'approve' })
+    expect(res.status).toBe(401)
+    expect(res.text).toContain('Platform operators cannot connect')
+    expect(env.uow.grants.rows.size).toBe(0)
+    expect(env.revoked).toContain('cog-refresh')
+    expect(appendAuditEvent).toHaveBeenCalledWith(
+      env.dataSource,
+      expect.objectContaining({
+        action: 'LOGIN_FAILURE',
+        details: { via: 'assistant_bearer', reason: 'operator_not_allowed' },
+      }),
+    )
+  })
+
+  it('returns unsupported_grant_type and accepts an unknown revoke', async () => {
+    const env = world(1)
+    const app = express()
+    app.use(
+      '/assistant/oauth',
+      createAssistantOauthRouter({
+        dataSource: env.dataSource as never,
+        transactions: env.txs,
+        grants: env.grants,
+        credentials: { clientId: CLIENT, clientSecret: 'secret' },
+        limiter: new MemoryAssistantLimiter(),
+        flagOn: async () => true,
+      }),
+    )
+    const token = await request(app)
+      .post('/assistant/oauth/token')
+      .type('form')
+      .send({ grant_type: 'client_credentials' })
+    expect(token.status).toBe(400)
+    expect(token.body).toEqual({ error: 'unsupported_grant_type' })
+    const revoke = await request(app)
+      .post('/assistant/oauth/revoke')
+      .type('form')
+      .send({ token: 'unknown' })
+    expect(revoke.status).toBe(200)
+    const off = express()
+    off.use(
+      '/assistant/oauth',
+      createAssistantOauthRouter({
+        dataSource: env.dataSource as never,
+        transactions: env.txs,
+        grants: env.grants,
+        credentials: { clientId: CLIENT, clientSecret: 'secret' },
+        limiter: new MemoryAssistantLimiter(),
+        flagOn: async () => false,
+      }),
+    )
+    expect(
+      (
+        await request(off)
+          .post('/assistant/oauth/token')
+          .type('form')
+          .send({ grant_type: 'refresh_token' })
+      ).status,
+    ).toBe(404)
+  })
+})
+
+describe('POST /mcp audit', () => {
+  it('writes one assistant.mcp row when get_practice succeeds', async () => {
+    const audits: Array<{
+      action: string
+      details: Record<string, unknown>
+      orgId: number | null
+    }> = []
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = {
+        log: async (
+          event: AuditLogEvent,
+          principal?: { effectiveOrgId?: number; effectiveOrgSlug?: string } | null,
+        ) => {
+          audits.push({
+            action: event.action,
+            details: event.details ?? {},
+            orgId: principal?.effectiveOrgId ?? null,
+          })
+        },
+      } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async (req: Request, _res: Response, next: NextFunction) => {
+            req.principal = {
+              homeUserId: 7,
+              actingAsUserId: null,
+              authn: {
+                method: 'assistant_bearer',
+                via: 'direct',
+                grantId: 11,
+                grantSlug: 'grantslug',
+                oauthClientId: CLIENT,
+              },
+            } as never
+            next()
+          },
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (req, res) => {
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            {
+              effectiveOrgId: 9,
+              effectiveOrgSlug: 'composed',
+            }
+          const url = req.url ?? ''
+          res.statusCode = 200
+          if (url.startsWith('/api/locations') || url.startsWith('/api/operating-units')) {
+            res.end('[]')
+            return
+          }
+          res.end(JSON.stringify({ id: 1, name: 'Home' }))
+        },
+      }),
+    )
+    const res = await request(app)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(res.status).toBe(200)
+    expect(audits.map((row) => row.action)).toEqual(['assistant.mcp'])
+    expect(audits[0]?.details).toMatchObject({
+      mcpTool: 'get_practice',
+      grantSlug: 'grantslug',
+      effectiveOrgSlug: 'composed',
+    })
+    expect(audits[0]?.details).not.toHaveProperty('result')
+    expect(audits[0]?.orgId).toBe(9)
+    expect(res.body.result.structuredContent.practice).toMatchObject({ id: 1 })
+  })
+
+  it('returns an internal error and writes no assistant.mcp row when the composed principal is missing', async () => {
+    const audits: string[] = []
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = {
+        log: async (event: AuditLogEvent) => {
+          audits.push(event.action)
+        },
+      } as never
+      req.principal = {
+        homeUserId: 7,
+        effectiveOrgId: 1,
+        effectiveOrgSlug: 'home',
+        authn: {
+          method: 'assistant_bearer',
+          via: 'direct',
+          grantId: 11,
+          grantSlug: 'grantslug',
+          oauthClientId: CLIENT,
+        },
+      } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async (_req: Request, _res: Response, next: NextFunction) => {
+            next()
+          },
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (_req, res) => {
+          res.statusCode = 200
+          res.end(JSON.stringify({ id: 4, name: 'Hidden' }))
+        },
+      }),
+    )
+    const res = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(true)
+    expect(res.body.result.structuredContent).toEqual({
+      type: '/problems/internal-error',
+      status: 500,
+    })
+    expect(JSON.stringify(res.body)).not.toContain('Hidden')
+    expect(audits).toEqual([])
+  })
+
+  it('returns isError and writes assistant.mcp when list_practices hits a feature-gate 403', async () => {
+    const audits: Array<{ action: string; details: Record<string, unknown> }> = []
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = {
+        log: async (event: AuditLogEvent) => {
+          audits.push({ action: event.action, details: event.details ?? {} })
+        },
+      } as never
+      req.principal = {
+        homeUserId: 7,
+        effectiveOrgId: 1,
+        effectiveOrgSlug: 'home',
+        authn: {
+          method: 'assistant_bearer',
+          via: 'direct',
+          grantId: 11,
+          grantSlug: 'grantslug',
+          oauthClientId: CLIENT,
+        },
+      } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async (_req: Request, _res: Response, next: NextFunction) => {
+            next()
+          },
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (req, res) => {
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            {
+              effectiveOrgId: 4,
+              effectiveOrgSlug: 'home',
+            }
+          res.statusCode = 403
+          res.end(JSON.stringify({ type: '/problems/forbidden' }))
+        },
+      }),
+    )
+    const res = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'list_practices', arguments: {} },
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(true)
+    expect(res.body.result.structuredContent).toEqual({
+      status: 403,
+      problem: { type: '/problems/forbidden' },
+    })
+    expect(audits).toEqual([
+      {
+        action: 'assistant.mcp',
+        details: {
+          authMethod: 'oauth_bearer_assistant',
+          oauthClientId: CLIENT,
+          grantSlug: 'grantslug',
+          mcpTool: 'list_practices',
+          effectiveOrgSlug: 'home',
+          result: 'error',
+        },
+      },
+    ])
+  })
+
+  function protocolApp(
+    authenticate: (req: Request, res: Response, next: NextFunction) => unknown,
+    limiter: AssistantLimiter = new MemoryAssistantLimiter(),
+  ) {
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate } as never,
+        limiter,
+        handle: (req, res) => {
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            {
+              effectiveOrgId: 4,
+              effectiveOrgSlug: 'home',
+            }
+          const url = req.url ?? ''
+          res.statusCode = 200
+          if (url.startsWith('/api/locations') || url.startsWith('/api/operating-units')) {
+            res.end('[]')
+            return
+          }
+          res.end(JSON.stringify({ id: 1, practices: [] }))
+        },
+      }),
+    )
+    return app
+  }
+
+  function acceptBearer(req: Request, res: Response, next: NextFunction) {
+    const authorization = req.headers.authorization
+    if (typeof authorization !== 'string' || !/^Bearer\s+\S+/i.test(authorization)) {
+      res.status(401).setHeader('WWW-Authenticate', 'Bearer').json({ status: 401 })
+      return
+    }
+    req.principal = {
+      homeUserId: 7,
+      actingAsUserId: null,
+      effectiveOrgSlug: 'home',
+      authn: {
+        method: 'assistant_bearer',
+        via: 'direct',
+        grantId: 11,
+        grantSlug: 'grantslug',
+        oauthClientId: CLIENT,
+      },
+    } as never
+    next()
+  }
+
+  it('requires a bearer on initialize and negotiates the protocol', async () => {
+    const app = protocolApp(acceptBearer)
+    const missing = await request(app)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26' },
+      })
+    expect(missing.status).toBe(401)
+    expect(String(missing.headers['www-authenticate'])).toContain('Bearer')
+    const init = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26' },
+      })
+    expect(init.status).toBe(200)
+    expect(init.body.result.protocolVersion).toBe('2025-03-26')
+    const latest = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'initialize',
+        params: { protocolVersion: '1999-01-01' },
+      })
+    expect(latest.body.result.protocolVersion).toBe('2025-06-18')
+  })
+
+  it('returns 202 for notifications, 200 JSON-RPC errors, and tool isError', async () => {
+    const app = protocolApp(acceptBearer)
+    const note = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    expect(note.status).toBe(202)
+    expect(note.text).toBe('')
+    const invalid = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ id: 3, method: 'initialize' })
+    expect(invalid.status).toBe(200)
+    expect(invalid.body.error.code).toBe(-32600)
+    const missingMethod = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 4, method: 'resources/list' })
+    expect(missingMethod.status).toBe(200)
+    expect(missingMethod.body.error.code).toBe(-32601)
+    const badTool = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: 'other_tool' },
+      })
+    expect(badTool.status).toBe(200)
+    expect(badTool.body.error.code).toBe(-32602)
+    const badArgs = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: { practiceSlug: '!!!' } },
+      })
+    expect(badArgs.status).toBe(200)
+    expect(badArgs.body.result.isError).toBe(true)
+    const listed = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
+    expect(listed.status).toBe(200)
+    expect(listed.body.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+      'get_practice',
+      'list_practices',
+    ])
+    const practiceTool = listed.body.result.tools[0] as {
+      description: string
+      inputSchema: { properties?: { practiceSlug?: unknown } }
+    }
+    expect(practiceTool.description).toContain('networks and stakeholders')
+    expect(practiceTool.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
+    expect(listed.body.result.tools[1].inputSchema.properties?.practiceSlug).toBeUndefined()
+  })
+
+  it('supports a batch and answers GET with 405', async () => {
+    const app = protocolApp(acceptBearer)
+    const batch = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        { jsonrpc: '2.0', id: 8, method: 'tools/list' },
+        { id: 9 },
+      ])
+    expect(batch.status).toBe(200)
+    expect(batch.body).toHaveLength(2)
+    expect(batch.body[0].result.tools[0].name).toBe('get_practice')
+    expect(batch.body[1].error.code).toBe(-32600)
+    const onlyNote = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([{ jsonrpc: '2.0', method: 'notifications/initialized' }])
+    expect(onlyNote.status).toBe(202)
+    const empty = await request(app).post('/mcp').set('Authorization', 'Bearer good').send([])
+    expect(empty.status).toBe(200)
+    expect(Array.isArray(empty.body)).toBe(false)
+    expect(empty.body.error.code).toBe(-32600)
+    const oversized = Array.from({ length: 11 }, (_, index) => ({
+      jsonrpc: '2.0',
+      id: index,
+      method: 'tools/list',
+    }))
+    const capped = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send(oversized)
+    expect(capped.status).toBe(200)
+    expect(Array.isArray(capped.body)).toBe(false)
+    expect(capped.body.error.code).toBe(-32600)
+    let slots = 0
+    const limited = protocolApp(acceptBearer, {
+      allow: async () => {
+        slots += 1
+        return slots < 2
+      },
+    })
+    const calls = await request(limited)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'get_practice', arguments: {} },
+        },
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'get_practice', arguments: {} },
+        },
+      ])
+    expect(calls.status).toBe(200)
+    expect(calls.body[0].result.isError).toBe(false)
+    expect(calls.body[1].error.code).toBe(-32000)
+    const foreign = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .set('Origin', 'https://evil.example')
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    expect(foreign.status).toBe(403)
+    expect(foreign.body.type).toBe('/problems/forbidden')
+    const get = await request(app).get('/mcp')
+    expect(get.status).toBe(405)
+    expect(get.headers['allow']).toBe('POST')
+  })
+
+  it('returns no tool data when authenticate throws or leaves the principal unset', async () => {
+    let handled = false
+    const throwing = express()
+    throwing.use(express.json())
+    throwing.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async () => {
+            throw new Error('verifier down')
+          },
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (_req, res) => {
+          handled = true
+          res.statusCode = 200
+          res.end(JSON.stringify({ practice: 'secret' }))
+        },
+      }),
+    )
+    const blown = await request(throwing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(blown.status).toBe(500)
+    expect(blown.body.type).toBe('/problems/internal-error')
+    expect(handled).toBe(false)
+    expect(JSON.stringify(blown.body)).not.toContain('secret')
+
+    const unset = protocolApp((_req, _res, next) => {
+      next()
+    })
+    const empty = await request(unset)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    expect(empty.status).toBe(500)
+    expect(empty.body.result).toBeUndefined()
+  })
+
+  it('rejects a bare body, a junk batch, a flag-off router, a thrown compose, and a tools/call 401', async () => {
+    const app = protocolApp(acceptBearer)
+    const init = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    expect(init.body.result.protocolVersion).toBe('2025-06-18')
+    const bare = await request(app).post('/mcp').set('Authorization', 'Bearer good').send({})
+    expect(bare.status).toBe(200)
+    expect(bare.body.error.code).toBe(-32600)
+    expect(bare.body.id).toBeNull()
+    const batchJunk = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([null, 'nope'])
+    expect(batchJunk.status).toBe(200)
+    expect(batchJunk.body[0].id).toBeNull()
+
+    const off = express()
+    off.use(express.json())
+    off.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => false,
+        bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: () => undefined,
+      }),
+    )
+    expect((await request(off).get('/mcp')).status).toBe(404)
+    expect(
+      (await request(off).post('/mcp').send({ jsonrpc: '2.0', id: 1, method: 'initialize' }))
+        .status,
+    ).toBe(404)
+
+    const blowing = express()
+    blowing.use(express.json())
+    blowing.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    blowing.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: () => {
+          throw new Error('compose down')
+        },
+      }),
+    )
+    const blew = await request(blowing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(blew.status).toBe(200)
+    expect(blew.body.result.isError).toBe(true)
+    expect(blew.body.result.structuredContent.error).toBe('The practice read did not finish.')
+    const listBlew = await request(blowing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'list_practices', arguments: {} },
+      })
+    expect(listBlew.body.result.structuredContent.error).toBe('The practice list did not finish.')
+
+    const unauthorized = express()
+    unauthorized.use(express.json())
+    unauthorized.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    unauthorized.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (_req, res) => {
+          res.statusCode = 401
+          res.end(JSON.stringify({ status: 401 }))
+        },
+      }),
+    )
+    const one = await request(unauthorized)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: {} },
+      })
+    expect(one.status).toBe(401)
+    expect(String(one.headers['www-authenticate'])).toContain('Bearer')
+    const batched = await request(unauthorized)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([
+        {
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: { name: 'get_practice', arguments: {} },
+        },
+      ])
+    expect(batched.status).toBe(401)
+  })
+
+  it('rejects an outer org header before the user charge and throttles with -32000', async () => {
+    const buckets: string[] = []
+    const app = protocolApp(acceptBearer, {
+      allow: async (bucket) => {
+        buckets.push(bucket)
+        return true
+      },
+    })
+    const rejected = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .set('X-Org-Context', '')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: { practiceSlug: 'home' } },
+      })
+    expect(rejected.status).toBe(400)
+    expect(rejected.body).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: -32600,
+        message: 'X-Org-Context not supported on /mcp; use practiceSlug',
+      },
+    })
+    expect(buckets).toEqual([])
+    const blocked = protocolApp(acceptBearer, { allow: async () => false })
+    const initialize = await request(blocked)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    expect(initialize.status).toBe(429)
+    expect(initialize.body.type).toBe('/problems/rate-limited')
+    const known = await request(blocked)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'get_practice', arguments: { practiceSlug: 'nope!' } },
+      })
+    expect(known.status).toBe(200)
+    expect(known.body.error.code).toBe(-32000)
+    const emptyBatch = await request(blocked)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send([])
+    expect(emptyBatch.status).toBe(429)
+    expect(emptyBatch.body.type).toBe('/problems/rate-limited')
+    const list = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'list_practices', arguments: { practiceSlug: 'home' } },
+      })
+    expect(list.status).toBe(200)
+    expect(list.body.result.isError).toBe(true)
+    expect(list.body.result.structuredContent.error).toBe(
+      'list_practices does not accept arguments',
+    )
+  })
+})

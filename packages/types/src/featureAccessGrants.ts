@@ -62,6 +62,7 @@ export function buildOrgGrantRows(
  */
 export const PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS = [
   'marketing.support_lists',
+  'cdr.noah-deleted.read',
 ] as const satisfies readonly FeatureKey[]
 
 /** Platform operators hold every catalog key as a real grant, except the C4 carve-out. */
