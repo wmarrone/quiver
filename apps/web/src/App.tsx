@@ -68,6 +68,7 @@ import { RequireFeatureLayout } from '@/routes/RequireFeatureLayout'
 import { RequireAnyFeatureLayout } from '@/routes/RequireAnyFeatureLayout'
 import { RequirePhiAccess } from '@/routes/RequirePhiAccess'
 import { NoAccessRoute } from '@/routes/NoAccess'
+import AssistantSettingsRoute from '@/routes/settings/assistant'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import FeeMappingsRoute from '@/routes/fee-mappings/index'
@@ -131,6 +132,7 @@ export default function App() {
               <Route element={<ShellSelector />}>
                 <Route path="/" element={<HomeRedirect />} />
                 <Route path="/no-access" element={<NoAccessRoute />} />
+                <Route path="/settings/assistant" element={<AssistantSettingsRoute />} />
                 <Route element={<RequireFeatureLayout feature="vcp.calculator" />}>
                   <Route path="/vcp" element={<VcpCalculatorRoute />} />
                 </Route>

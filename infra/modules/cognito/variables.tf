@@ -18,6 +18,26 @@ variable "callback_urls" {
   }
 }
 
+variable "assistant_callback_urls" {
+  description = "OAuth callback URLs for the assistant app client. Exact https URLs only; the connector redirect allowlist is a separate env list and ships empty."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.assistant_callback_urls) > 0 && alltrue([for u in var.assistant_callback_urls : can(regex("^https://", u))])
+    error_message = "assistant_callback_urls must be non-empty and every entry must use https://."
+  }
+}
+
+variable "assistant_logout_urls" {
+  description = "Post-logout URLs for the assistant app client. The SPA settings page, with no query string."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.assistant_logout_urls) > 0 && alltrue([for u in var.assistant_logout_urls : can(regex("^https://", u))])
+    error_message = "assistant_logout_urls must be non-empty and every entry must use https://."
+  }
+}
+
 variable "logout_urls" {
   description = "OAuth post-logout URLs. Plan §8.4 default: [\"https://app.<domain>/logged-out\"]."
   type        = list(string)

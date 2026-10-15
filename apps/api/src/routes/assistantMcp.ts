@@ -1,0 +1,431 @@
+import { Router } from 'express'
+import type { Request, Response } from 'express'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { z } from 'zod'
+import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../config/env'
+import type { AssistantBearerAuthenticator } from '../middleware/assistantBearer'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { chargeMcpPost } from '../mcp/mcpRateCharge'
+import {
+  CROSS_ORG_DENIED_TOOL_BODY,
+  findMcpTool,
+  INTERNAL_TOOL_BODY,
+  MCP_TOOLS,
+  type McpTool,
+  type McpToolOutcome,
+} from '../mcp/tools'
+import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
+import type { Principal } from '../types/principal'
+import { clientIpFromRequest } from '../util/request'
+
+export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18'] as const
+export const MCP_LATEST_PROTOCOL = '2025-06-18'
+export const MCP_MAX_BATCH = 10
+
+const ORG_HEADER_MESSAGE = 'X-Org-Context not supported on /mcp; use practiceSlug'
+const RATE_LIMIT_MESSAGE = 'Rate limit exceeded'
+
+const rpcId = z.union([z.string(), z.number(), z.null()])
+
+const rpcRequestSchema = z
+  .object({
+    jsonrpc: z.literal('2.0'),
+    method: z.string().min(1),
+    id: rpcId.optional(),
+    params: z.unknown().optional(),
+  })
+  .strict()
+
+type RpcRequest = z.infer<typeof rpcRequestSchema>
+
+export type AssistantMcpDeps = {
+  handle: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void
+  bearer: AssistantBearerAuthenticator
+  flagOn: () => Promise<boolean>
+  limiter: AssistantLimiter
+}
+
+function metadata(req: Request) {
+  const origin = getApiPublicBaseUrl()
+  const resource = `${origin}/mcp`
+  return {
+    resource,
+    authorization_servers: [origin],
+    scopes_supported: ['quiver/api.read', 'openid'],
+    bearer_methods_supported: ['header'],
+    resource_documentation: resource,
+    authorization_endpoint: `${origin}/auth/assistant/authorize`,
+    request_host: req.header('host') ?? '',
+  }
+}
+
+function authorizationServer() {
+  const origin = getApiPublicBaseUrl()
+  return {
+    issuer: origin,
+    authorization_endpoint: `${origin}/auth/assistant/authorize`,
+    token_endpoint: `${origin}/assistant/oauth/token`,
+    revocation_endpoint: `${origin}/assistant/oauth/revoke`,
+    response_types_supported: ['code'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'],
+    scopes_supported: ['openid', 'quiver/api.read'],
+  }
+}
+
+function originAllowed(req: Request): boolean {
+  const origin = req.header('origin')
+  if (origin == null || origin.length === 0) return true
+  return getAssistantOauthRedirectAllowlist().some((entry) => {
+    try {
+      return new URL(entry.uri).origin === origin
+    } catch {
+      return false
+    }
+  })
+}
+
+function wwwAuthenticate(res: Response): void {
+  res.setHeader(
+    'WWW-Authenticate',
+    `Bearer resource_metadata="${getApiPublicBaseUrl()}/.well-known/oauth-protected-resource"`,
+  )
+}
+
+function negotiateProtocol(requested: unknown): string {
+  if (
+    typeof requested === 'string' &&
+    (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+  ) {
+    return requested
+  }
+  return MCP_LATEST_PROTOCOL
+}
+
+function rpcError(id: string | number | null, code: number, message: string) {
+  return { jsonrpc: '2.0' as const, id, error: { code, message } }
+}
+
+function toolResult(id: string | number | null, body: unknown, isError: boolean) {
+  return {
+    jsonrpc: '2.0' as const,
+    id,
+    result: {
+      content: [{ type: 'text', text: JSON.stringify(body) }],
+      structuredContent: body,
+      isError,
+    },
+  }
+}
+
+function requestId(message: { id?: string | number | null }): string | number | null {
+  return message.id === undefined ? null : message.id
+}
+
+function isNotification(message: RpcRequest): boolean {
+  return message.id === undefined
+}
+
+type RpcOutcome = { kind: 'unauthorized' } | { kind: 'reply'; body: Record<string, unknown> }
+
+type Prepared =
+  | { kind: 'invalid'; id: string | number | null }
+  | { kind: 'notification' }
+  | { kind: 'message'; message: RpcRequest; tool: McpTool | null }
+
+export function createAssistantDiscoveryRouter(deps: Pick<AssistantMcpDeps, 'flagOn'>): Router {
+  const r = Router()
+  const send = async (res: Response, body: unknown, enabled: () => Promise<boolean>) => {
+    if (!(await enabled())) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    res.json(body)
+  }
+  r.get('/oauth-protected-resource', (req, res) => {
+    void send(res, metadata(req), deps.flagOn)
+  })
+  r.get('/oauth-protected-resource/mcp', (req, res) => {
+    void send(res, metadata(req), deps.flagOn)
+  })
+  r.get('/oauth-authorization-server', (_req, res) => {
+    void send(res, authorizationServer(), deps.flagOn)
+  })
+  return r
+}
+
+async function authenticateOrStop(
+  deps: AssistantMcpDeps,
+  req: Request,
+  res: Response,
+): Promise<boolean> {
+  let authenticated = false
+  try {
+    await deps.bearer.authenticate(
+      req,
+      res,
+      () => {
+        authenticated = true
+      },
+      { surface: 'mcp' },
+    )
+  } catch {
+    if (!res.headersSent) {
+      sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Assistant authentication failed')
+    }
+    return false
+  }
+  if (!authenticated || res.headersSent) return false
+  if (req.principal == null || req.audit == null) {
+    sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Assistant authentication failed')
+    return false
+  }
+  return true
+}
+
+function knownTool(message: RpcRequest): McpTool | null {
+  if (message.method !== 'tools/call') return null
+  const params = message.params
+  if (params == null || typeof params !== 'object') return null
+  const name = (params as { name?: unknown }).name
+  if (typeof name !== 'string') return null
+  return findMcpTool(name) ?? null
+}
+
+function prepareEntry(entry: unknown): Prepared {
+  const parsed = rpcRequestSchema.safeParse(entry)
+  if (!parsed.success) {
+    const id =
+      entry != null && typeof entry === 'object' && 'id' in entry
+        ? requestId(entry as { id?: string | number | null })
+        : null
+    return { kind: 'invalid', id }
+  }
+  if (isNotification(parsed.data)) return { kind: 'notification' }
+  return { kind: 'message', message: parsed.data, tool: knownTool(parsed.data) }
+}
+
+function toolArguments(message: RpcRequest): unknown {
+  const params = message.params
+  if (params == null || typeof params !== 'object') return {}
+  return (params as { arguments?: unknown }).arguments ?? {}
+}
+
+function auditablePrincipal(principal: Principal | null): principal is Principal {
+  return principal != null && principal.effectiveOrgSlug.length > 0
+}
+
+async function recordToolAudit(
+  req: Request,
+  toolName: string,
+  principal: Principal,
+  result?: 'error' | 'denied',
+): Promise<void> {
+  const authn = req.principal?.authn?.method === 'assistant_bearer' ? req.principal.authn : null
+  await req.audit!.log(
+    {
+      action: 'assistant.mcp',
+      resourceType: 'assistant_oauth_grant',
+      resourceId: authn?.grantId ?? 0,
+      details: {
+        authMethod: 'oauth_bearer_assistant',
+        oauthClientId: authn?.oauthClientId ?? '',
+        grantSlug: authn?.grantSlug ?? '',
+        mcpTool: toolName,
+        effectiveOrgSlug: principal.effectiveOrgSlug,
+        ...(result != null ? { result } : {}),
+      },
+    },
+    principal,
+  )
+}
+
+async function finishTool(
+  req: Request,
+  id: string | number | null,
+  toolName: string,
+  outcome: McpToolOutcome,
+): Promise<RpcOutcome> {
+  if (outcome.kind === 'unauthorized') return { kind: 'unauthorized' }
+  if (outcome.kind === 'invalid') {
+    return { kind: 'reply', body: toolResult(id, { error: outcome.detail }, true) }
+  }
+  if (outcome.kind === 'internal') {
+    return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
+  }
+  if (outcome.kind === 'denied') {
+    if (auditablePrincipal(outcome.principal)) {
+      await recordToolAudit(req, toolName, outcome.principal, 'denied')
+    }
+    return { kind: 'reply', body: toolResult(id, CROSS_ORG_DENIED_TOOL_BODY, true) }
+  }
+  if (outcome.kind === 'failed') {
+    if (auditablePrincipal(outcome.principal)) {
+      await recordToolAudit(req, toolName, outcome.principal, 'error')
+    }
+    return { kind: 'reply', body: toolResult(id, outcome.body, true) }
+  }
+  await recordToolAudit(req, toolName, outcome.principal)
+  return { kind: 'reply', body: toolResult(id, outcome.body, false) }
+}
+
+async function handleMessage(
+  deps: AssistantMcpDeps,
+  req: Request,
+  message: RpcRequest,
+  tool: McpTool | null,
+): Promise<RpcOutcome> {
+  const id = requestId(message)
+  if (message.method === 'initialize') {
+    const params = message.params
+    const requested =
+      params != null && typeof params === 'object' && 'protocolVersion' in params
+        ? (params as { protocolVersion?: unknown }).protocolVersion
+        : undefined
+    return {
+      kind: 'reply',
+      body: {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: negotiateProtocol(requested),
+          capabilities: { tools: {} },
+          serverInfo: { name: 'quiver-assistant', version: '1' },
+        },
+      },
+    }
+  }
+  if (message.method === 'tools/list') {
+    return {
+      kind: 'reply',
+      body: {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          tools: MCP_TOOLS.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: z.toJSONSchema(tool.inputSchema),
+          })),
+        },
+      },
+    }
+  }
+  if (message.method !== 'tools/call') {
+    return { kind: 'reply', body: rpcError(id, -32601, 'Method not found') }
+  }
+  if (tool == null) {
+    return { kind: 'reply', body: rpcError(id, -32602, 'Unknown tool') }
+  }
+  const authorization =
+    typeof req.headers.authorization === 'string' ? req.headers.authorization : ''
+  let outcome: McpToolOutcome
+  try {
+    outcome = await tool.execute({
+      handle: (innerReq, innerRes, next) => {
+        deps.handle(innerReq, innerRes, next ?? (() => undefined))
+      },
+      authorization,
+      remoteAddress: clientIpFromRequest(req),
+      input: toolArguments(message),
+    })
+  } catch {
+    return {
+      kind: 'reply',
+      body: toolResult(id, { error: tool.failureMessage }, true),
+    }
+  }
+  return finishTool(req, id, tool.name, outcome)
+}
+
+function orgHeaderPresent(req: Request): boolean {
+  return req.headers['x-org-context'] !== undefined
+}
+
+export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
+  const r = Router()
+  r.get('/', async (_req, res) => {
+    if (!(await deps.flagOn())) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    res.setHeader('Allow', 'POST')
+    res.status(405).end()
+  })
+  r.post('/', async (req, res) => {
+    if (!(await deps.flagOn())) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    if (!originAllowed(req)) {
+      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Origin rejected')
+      return
+    }
+    const ok = await authenticateOrStop(deps, req, res)
+    if (!ok) return
+    if (orgHeaderPresent(req)) {
+      res.status(400).json(rpcError(null, -32600, ORG_HEADER_MESSAGE))
+      return
+    }
+    const userId = req.principal?.homeUserId
+    if (userId == null) {
+      sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Assistant authentication failed')
+      return
+    }
+    const body: unknown = req.body
+    if (Array.isArray(body) && (body.length === 0 || body.length > MCP_MAX_BATCH)) {
+      const granted = await chargeMcpPost(deps.limiter, userId, 0)
+      if (granted === 0) {
+        sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
+        return
+      }
+      res.status(200).json(rpcError(null, -32600, 'Invalid Request'))
+      return
+    }
+    const entries = Array.isArray(body) ? body : [body]
+    const prepared = entries.map(prepareEntry)
+    const knownIndexes = prepared.flatMap((entry, index) =>
+      entry.kind === 'message' && entry.tool != null ? [index] : [],
+    )
+    const granted = await chargeMcpPost(deps.limiter, userId, knownIndexes.length)
+    if (knownIndexes.length === 0 && granted === 0) {
+      sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
+      return
+    }
+    const grantedKnown = new Set(knownIndexes.slice(0, granted))
+    if (!Array.isArray(body) && prepared[0]?.kind === 'notification') {
+      res.status(202).end()
+      return
+    }
+    const responses: Record<string, unknown>[] = []
+    for (let index = 0; index < prepared.length; index += 1) {
+      const entry = prepared[index]!
+      if (entry.kind === 'notification') continue
+      if (entry.kind === 'invalid') {
+        responses.push(rpcError(entry.id, -32600, 'Invalid Request'))
+        continue
+      }
+      if (entry.tool != null && !grantedKnown.has(index)) {
+        responses.push(rpcError(requestId(entry.message), -32000, RATE_LIMIT_MESSAGE))
+        continue
+      }
+      const result = await handleMessage(deps, req, entry.message, entry.tool)
+      if (result.kind === 'unauthorized') {
+        wwwAuthenticate(res)
+        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+        return
+      }
+      responses.push(result.body)
+    }
+    if (!Array.isArray(body)) {
+      res.status(200).json(responses[0])
+      return
+    }
+    if (responses.length === 0) {
+      res.status(202).end()
+      return
+    }
+    res.status(200).json(responses)
+  })
+  return r
+}

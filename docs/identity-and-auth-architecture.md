@@ -1,6 +1,6 @@
 # Identity & Authentication — Architectural Reference
 
-> Last reviewed against code: 2026-05-14
+> Last reviewed against code: 2026-10-07
 >
 > Audience: engineers, architects, and security reviewers who need a faithful description of the implemented system.
 >
@@ -235,6 +235,8 @@ Backing store for `express-session`. Keyed by `sid`, value is the serialized ses
 | `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Billing CDR facts and billing captures  | **Named exception (ADR-0009).** Pre-launch only, one org at a time, and that purge has been run for the practices that had billing content — do not run it again. `cdr-billing-reprocess` hard-deletes `cdr_payment`, `cdr_adjustment`, `cdr_line_item`, `cdr_invoice`, and `cdr_source_capture` rows for `invoice_feed`, `line_item_feed`, `payment_feed`, `refund_feed`, `adjustment_feed`, `hearing_aid_feed`, harvest `line_item`, and break-glass `invoice` / `payment`. Device rows stay (`invoice_id` / `line_item_id` null via `ON DELETE SET NULL`). Not patients, visits, devices, measures, or any IWMS table. |
 | `noah_es_write_echo`                    | **Named exception.** Expired echo rows are hard-deleted by the NOAH ES catch-up. They are a short-lived suppression key, not an org-graph or audit row. Captures, projections, and `noah_es_event` rows are not deleted.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `assistant_oauth_grant`                 | Soft-revoked (`status = revoked`). The row stays so a later Disconnect can retry a failed Cognito revoke.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `assistant_oauth_transaction`           | **Named exception.** Pending authorization rows are hard-deleted by expiry cleanup once the Cognito refresh is revoked or was never stored. They are a short-lived consent record, not an org-graph or audit row.                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ---
 
@@ -371,10 +373,26 @@ type Principal = {
    * target org’s locations (not auto-unrestricted). Operators not impersonating stay unrestricted.
    */
   nonclinicalScope: NonclinicalScope
+  /**
+   * Server-only. Absent means a session cookie. `assistant_bearer` is set by the
+   * assistant authenticator. `via: 'mcp'` is set only for a request the composition
+   * helper built. `GET /auth/session` does not include this field.
+   */
+  authn?:
+    | { method: 'session' }
+    | {
+        method: 'assistant_bearer'
+        via: 'direct' | 'mcp'
+        oauthClientId: string
+        grantId: number
+        grantSlug: string
+      }
 }
 ```
 
 `Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches the user and resolves the active home org** on every request: when `session.activeOrgId` points at an active `user_org_membership`, `orgId` / `orgSlug` / `isAdmin` / `isProvider` / `roleKeys` come from that membership; otherwise they fall back to `user.org_id` (default org) and the denormalized user-row flags. Deactivation of the user or the resolved org returns `401` with `/problems/auth-required`.
+
+An `Authorization: Bearer` header on `/api` never falls through to that cookie path. The assistant authenticator either sets `req.principal` with `authn.method = 'assistant_bearer'` or rejects the request. It does not clear `activeOrgId` and it does not save the session. Impersonation middleware returns immediately for that method. Bearer on the assistant path uses the user's default home org and does not read a session hat. The assistant broker, the tools, and the flag are described in [Assistant MCP — architecture](assistant-mcp-architecture.md).
 
 [createImpersonationMiddleware](../apps/api/src/middleware/impersonation.ts) runs next: when `req.session.actingAsUserId` is set for a **platform operator** session, it reloads the target user and resolves their home org via `session.activeOrgId` (same membership rules as a normal login) and **replaces** the effective identity fields (`userId`, `orgId`, `roleKeys`, `isAdmin`, `isProvider`, `orgType`, …) while leaving `home*` pointing at the operator. Principal middleware does not clear an `activeOrgId` that belongs to the impersonation target.
 
@@ -768,6 +786,7 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
 - Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
+- Assistant: `assistant.connect`, `assistant.disconnect`, `assistant.mcp`, `assistant.api`. A verified assistant-token denial stays `LOGIN_FAILURE` with `details.via = assistant_bearer`. `bad_token` writes at most one such row per IP per minute. `actingAsUserId` is null. Details carry the grant slug and a reason, never a token. An inner composed request writes no `assistant.api` row and no `assistant.mcp` row. The one exception is the org-context denial on that composed request: `ACCESS_DENIED` or `CROSS_ORG_DENIED`. A successful tool call writes one `assistant.mcp` from the outer `POST /mcp`, using the effective org of the first composed call that completed, and omits `details.result`. A finished tool error writes one `assistant.mcp` row with `details.result` set to `error`. A cross-org denial also writes one `assistant.mcp` row with `details.result` set to `denied` and `details.effectiveOrgSlug` set to the org that stayed bound. A tool call whose composed principal or slug is missing returns an internal-error tool result and writes no `assistant.mcp` row. A direct allowlisted GET writes `assistant.api`.
 
 ### 8.5 Reads
 
@@ -802,15 +821,19 @@ All `/api/*` routes are mounted behind the **principal → impersonation → org
 
 All `/api/me/*` routes sit behind the same `/api` principal + impersonation + org-context stack as other authenticated APIs.
 
-| Method | Path                             | Purpose                                                                      |
-| ------ | -------------------------------- | ---------------------------------------------------------------------------- |
-| GET    | `/api/me`                        | Session principal plus optional `impersonation` block for the SPA banner     |
-| GET    | `/api/me/orgs`                   | Caller's active org memberships (org switcher / login picker)                |
-| POST   | `/api/me/active-org`             | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
-| GET    | `/api/me/feature-access`         | `{ features, decisions }` for the acting user's own org                      |
-| GET    | `/api/me/impersonate/candidates` | Operator only — paginated user search in a selected org                      |
-| POST   | `/api/me/impersonate`            | Operator only — start impersonation (`{ userId }`); sets session field       |
-| DELETE | `/api/me/impersonate`            | Operator or impersonated session — stop impersonation                        |
+| Method | Path                                 | Purpose                                                                      |
+| ------ | ------------------------------------ | ---------------------------------------------------------------------------- |
+| GET    | `/api/me`                            | Session principal plus optional `impersonation` block for the SPA banner     |
+| GET    | `/api/me/orgs`                       | Caller's active org memberships (org switcher / login picker)                |
+| POST   | `/api/me/active-org`                 | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
+| GET    | `/api/me/feature-access`             | `{ features, decisions }` for the acting user's own org                      |
+| GET    | `/api/me/impersonate/candidates`     | Operator only — paginated user search in a selected org                      |
+| POST   | `/api/me/impersonate`                | Operator only — start impersonation (`{ userId }`); sets session field       |
+| DELETE | `/api/me/impersonate`                | Operator or impersonated session — stop impersonation                        |
+| GET    | `/api/me/assistant-grant`            | Cookie session. `{ enabled: false }` when the flag is off; otherwise status  |
+| POST   | `/api/me/assistant-grant/disconnect` | Revoke the caller's assistant grant. 404 when the flag is off; 204 when on   |
+
+Assistant browser, token, discovery, and MCP routes are outside `/api`. They are listed in [Assistant MCP — architecture](assistant-mcp-architecture.md). While `platform.assistant_mcp` is off they answer 404, except the GET above.
 
 ### 9.3 Org administration (`requireFeature` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
@@ -884,6 +907,10 @@ All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env
 | `SESSION_COOKIE_DOMAIN`                                       | no                                      | unset                                     | Session cookie `Domain` attr                                                     |
 | `SESSION_SECRET`                                              | conditional                             | —                                         | If ≥ 32 chars, used directly; otherwise loaded from Secrets Manager              |
 | `COGNITO_APP_CLIENT_SECRET`                                   | conditional                             | —                                         | Used only when the app client is confidential and Secrets Manager is unavailable |
+| `COGNITO_ASSISTANT_APP_CLIENT_ID`                             | no                                      | unset                                     | Assistant Cognito app client. Unset skips assistant-client updates on IdP attach |
+| `COGNITO_ASSISTANT_APP_CLIENT_SECRET`                         | conditional                             | —                                         | Local fallback for the assistant client secret                                   |
+| `ASSISTANT_OAUTH_REDIRECT_URIS`                               | no                                      | empty                                     | Exact connector redirect allowlist. Empty is valid and ships empty               |
+| `PLATFORM_ASSISTANT_MCP`                                      | no                                      | unset                                     | Exact `true` or `false` overrides the platform setting. Anything else is ignored |
 | `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                          |
 | `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                               |
 | `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | yes (in production via Secrets Manager) | —                                         | TypeORM connection                                                               |
@@ -893,11 +920,12 @@ All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env
 
 Names are constructed by static helpers on [SecretsLoader](../apps/api/src/services/secrets/SecretsLoader.ts):
 
-| Helper                            | Name template                     | Contents                          |
-| --------------------------------- | --------------------------------- | --------------------------------- |
-| `secretNameDbCredentials(env)`    | `quiver/{env}/db-credentials`     | DB user / password (JSON)         |
-| `secretNameSessionSecret(env)`    | `quiver/{env}/session-secret`     | Express session signing secret    |
-| `secretNameCognitoAppClient(env)` | `quiver/{env}/cognito-app-client` | `{ clientId, clientSecret }` JSON |
+| Helper                                     | Name template                               | Contents                                                         |
+| ------------------------------------------ | ------------------------------------------- | ---------------------------------------------------------------- |
+| `secretNameDbCredentials(env)`             | `quiver/{env}/db-credentials`               | DB user / password (JSON)                                        |
+| `secretNameSessionSecret(env)`             | `quiver/{env}/session-secret`               | Express session signing secret                                   |
+| `secretNameCognitoAppClient(env)`          | `quiver/{env}/cognito-app-client`           | `{ clientId, clientSecret }` JSON                                |
+| `secretNameCognitoAssistantAppClient(env)` | `quiver/{env}/cognito-assistant-app-client` | Assistant client `{ clientId, clientSecret }` JSON. Central CMK. |
 
 Only **system-wide** secrets live here. There is deliberately no helper for a per-org or per-auth-domain name: org-scoped values (OIDC client secrets, EHR bearer tokens, portal passwords) are encrypted columns instead — see [Secrets and encryption](secrets-and-encryption.md).
 
@@ -940,7 +968,7 @@ All three routes require `requireOperator()`. Audit actions: `platform_setting.u
 
 **Storage boundary:** `value_json` is plaintext and operator-visible on purpose. Secrets never belong here — system-wide secrets stay in Secrets Manager (§10.2); org-scoped secrets stay in KMS-encrypted columns (ADR-0005 / [Secrets and encryption](secrets-and-encryption.md)). Scalar keys are strings, numbers, or booleans. Json keys are closed, non-secret objects. Each json key names a Zod schema used for the write, the environment override, and the database read. `bullseye.defaultChart` is `{ rings, breakpoints }`. A row or environment value that fails that schema is rejected: the effective value falls back, `rejectedSources` lists `database` and/or `env`, and the raw rejected value is neither returned nor copied into audit details. Audit `before` for a rejected row is `{ invalid: true, reason: 'schema' }`.
 
-The catalog includes the Suno API client tunables, background-work and NOAH ES tunables, and `bullseye.defaultChart`. Scalar keys stay schema-less on read. A json catalog entry requires a schema.
+The catalog includes the Suno API client tunables, background-work and NOAH ES tunables, `bullseye.defaultChart`, and the boolean `platform.assistant_mcp` (default false). `getAssistantMcp()` does not use the 60-second cache: an exact `true` or `false` environment value wins, otherwise the database row, otherwise the catalog default. Scalar keys stay schema-less on read. A json catalog entry requires a schema.
 
 ---
 

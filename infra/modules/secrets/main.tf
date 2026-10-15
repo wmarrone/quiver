@@ -1,4 +1,4 @@
-# Three static secrets per env. Their *values* are populated out-of-band by an
+# Four static secrets per env. Their *values* are populated out-of-band by an
 # operator (`aws secretsmanager put-secret-value`) so they never live in Terraform
 # state — see the runbook in `docs/runbooks/migration-release-contract.md` (TBD).
 #
@@ -34,6 +34,13 @@ resource "aws_secretsmanager_secret" "session_secret" {
 resource "aws_secretsmanager_secret" "cognito_app_client" {
   name                    = "${local.name_prefix}/cognito-app-client"
   description             = "Cognito app-client secret for ${var.env}. JSON: { client_id, client_secret }."
+  kms_key_id              = var.kms_key_arn
+  recovery_window_in_days = var.recovery_window_days
+}
+
+resource "aws_secretsmanager_secret" "cognito_assistant_app_client" {
+  name                    = "${local.name_prefix}/cognito-assistant-app-client"
+  description             = "Cognito assistant app-client secret for ${var.env}. JSON: { clientId, clientSecret }. Central CMK. Value is written after apply, not by Terraform."
   kms_key_id              = var.kms_key_arn
   recovery_window_in_days = var.recovery_window_days
 }

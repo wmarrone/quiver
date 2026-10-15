@@ -74,13 +74,20 @@ const bullseyeSettingsSchema = z
   })
   .strict()
 
-/** PUT body — full matrix replace. Every group, including `bullseye`, is required. */
+const platformSettingsGroupSchema = z
+  .object({
+    assistantMcp: z.boolean(),
+  })
+  .strict()
+
+/** PUT body — full matrix replace. Every group, including `platform`, is required. */
 export const putPlatformSettingsRequestSchema = z
   .object({
     suno: sunoSettingsWriteSchema,
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
     bullseye: bullseyeSettingsSchema,
+    platform: platformSettingsGroupSchema,
   })
   .strict()
 
@@ -100,6 +107,7 @@ export const platformSettingsMetaPayloadSchema = z
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
     bullseye: bullseyeSettingsSchema,
+    platform: platformSettingsGroupSchema,
     sources: sourcesSchema,
     rejectedSources: rejectedSourcesSchema,
   })

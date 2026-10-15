@@ -6,7 +6,7 @@ Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and
 
 ## How to read an entry
 
-`classification-map.yaml` has `map_version` (integer; first publication was `1`, the NOAH re-inventory is `2`, and Mark’s 2026-10-13 relaxation is `3`) and `entries`. A column or path entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`. A `delete_rows` entry names the `table` and has neither `column` nor `path`.
+`classification-map.yaml` has `map_version` (integer; first publication was `1`, the NOAH re-inventory is `2`, Mark’s 2026-10-13 relaxation is `3`, and the assistant OAuth tables are `4`) and `entries`. A column or path entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`. A `delete_rows` entry names the `table` and has neither `column` nor `path`.
 
 `column` is the TypeORM physical name: the decorator `name` when set, otherwise the TypeScript property name. There is no snake-case naming strategy. `path` is a dot path whose first segment is that physical column. Array elements use `[]`. Notes explain the role. They do not contain SQL, sample names, sample dates of birth, sample record numbers, ciphertext, or secrets.
 
@@ -69,7 +69,7 @@ Sex, gender, marital status, and the patient title code stay (`keep`, `operation
 
 ## Rows deleted instead of nulled
 
-`delete_rows` is table-scoped. The map has one table-level entry, with no `column` and no `path`, for `auth_otp_attempt`, `express_session`, `guest_verification_attempt`, `marketing_guest_otp_attempt`, and `rate_limit_hit`. Every physical column of those tables repeats `delete_rows` so coverage still names the column. Increment-002 deletes the rows. It does not null the columns.
+`delete_rows` is table-scoped. The map has one table-level entry, with no `column` and no `path`, for `assistant_oauth_grant`, `assistant_oauth_transaction`, `auth_otp_attempt`, `express_session`, `guest_verification_attempt`, `marketing_guest_otp_attempt`, and `rate_limit_hit`. `assistant_oauth_grant` and `assistant_oauth_transaction` are deleted because they hold refresh ciphertext, PKCE verifiers, and token hashes. Every physical column of those tables repeats `delete_rows` so coverage still names the column. Increment-002 deletes the rows. It does not null the columns.
 
 ## Guards on values that stay
 

@@ -46,4 +46,19 @@ export type Principal = {
    * under X-Org-Context; unit-scoped home grants are intersected with the target org.
    */
   nonclinicalScope: NonclinicalScope
+  /**
+   * How this request authenticated. Absent means a staff session.
+   * Server-only: not copied into `GET /auth/session`.
+   */
+  authn?: PrincipalAuthn
 }
+
+export type PrincipalAuthn =
+  | { method: 'session' }
+  | {
+      method: 'assistant_bearer'
+      grantId: number
+      grantSlug: string
+      oauthClientId: string
+      via: 'direct' | 'mcp'
+    }

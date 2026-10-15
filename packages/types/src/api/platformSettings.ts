@@ -30,6 +30,9 @@ export type PlatformSettingsPayload = {
   bullseye: {
     defaultChart: BullseyeDefaultChart
   }
+  platform: {
+    assistantMcp: boolean
+  }
 }
 
 export type PlatformSettingSource = 'env' | 'database' | 'default'

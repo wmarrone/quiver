@@ -23,6 +23,7 @@ interface SiteHeaderProps {
   user?: UserItem
   onSignOut?: () => void | Promise<void>
   orgSwitcher?: OrgSwitcherConfig
+  extraMenuItems?: ReactNode
 }
 
 export function SiteHeader({
@@ -33,6 +34,7 @@ export function SiteHeader({
   user,
   onSignOut,
   orgSwitcher,
+  extraMenuItems,
 }: SiteHeaderProps) {
   const brand = title
   const hasBrand = brand != null
@@ -77,7 +79,13 @@ export function SiteHeader({
         <div className="[&_[data-slot=button]]:text-sidebar-foreground [&_[data-slot=button]:hover]:bg-sidebar-accent [&_[data-slot=button]:hover]:text-sidebar-accent-foreground ml-auto flex items-center gap-2">
           {onThemeToggle && <ThemeToggle theme={theme} onToggle={onThemeToggle} />}
           {user && (
-            <HeaderUser user={user} onSignOut={onSignOut} orgSwitcher={orgSwitcher} tone="header" />
+            <HeaderUser
+              user={user}
+              onSignOut={onSignOut}
+              orgSwitcher={orgSwitcher}
+              extraMenuItems={extraMenuItems}
+              tone="header"
+            />
           )}
         </div>
       </div>

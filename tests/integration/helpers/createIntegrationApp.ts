@@ -26,6 +26,7 @@ import {
 } from 'jose'
 import type { DataSource } from 'typeorm'
 import { createApp } from '../../../apps/api/src/app'
+import { CognitoAccessTokenVerifier } from '../../../apps/api/src/services/cognito/CognitoAccessTokenVerifier'
 import {
   buildCognitoIssuerIdToken,
   CognitoIdTokenVerifier,
@@ -39,6 +40,9 @@ const secretsMock = mockClient(SecretsManagerClient)
 const cognitoMock = mockClient(CognitoIdentityProviderClient)
 const kmsMock = mockClient(KMSClient)
 
+/** Distinct from the SPA client so assistant access tokens cannot be SPA tokens. */
+export const INTEGRATION_ASSISTANT_CLIENT_ID = 'assistantclientid'
+
 export type IntegrationAppResult = {
   app: Express
   secretsMock: typeof secretsMock
@@ -48,9 +52,19 @@ export type IntegrationAppResult = {
   idTokenVerifier: CognitoIdTokenVerifier
 }
 
-function wireDefaultSecretsMocks(): void {
+function wireDefaultSecretsMocks(options?: { omitAssistantSecret?: boolean }): void {
   secretsMock.on(GetSecretValueCommand).callsFake((input) => {
     const id = input.SecretId ?? ''
+    // The assistant secret name contains "cognito-app-client". Match it first.
+    if (id.includes('cognito-assistant-app-client')) {
+      if (options?.omitAssistantSecret) return { SecretString: '{}' }
+      return {
+        SecretString: JSON.stringify({
+          clientId: INTEGRATION_ASSISTANT_CLIENT_ID,
+          clientSecret: 'assistant-integration-secret',
+        }),
+      }
+    }
     if (id.includes('cognito-app-client')) {
       return {
         SecretString: JSON.stringify({
@@ -106,12 +120,15 @@ function wireDefaultCognitoMocks(): void {
  * Full Express app wiring against the given `DataSource`, with remote JWKS disabled and
  * AWS SDK clients mocked via `aws-sdk-client-mock`.
  */
-export async function createIntegrationApp(dataSource: DataSource): Promise<IntegrationAppResult> {
+export async function createIntegrationApp(
+  dataSource: DataSource,
+  options?: { omitAssistantSecret?: boolean },
+): Promise<IntegrationAppResult> {
   applyIntegrationAuthEnv()
   secretsMock.reset()
   cognitoMock.reset()
   kmsMock.reset()
-  wireDefaultSecretsMocks()
+  wireDefaultSecretsMocks(options)
   wireDefaultCognitoMocks()
   wireDefaultKmsMocks()
 
@@ -150,6 +167,17 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
   const cognitoSdk = new CognitoIdentityProviderClient({ region })
   const cognitoProvisioning = createCognitoProvisioningService(region, pool, clientId, cognitoSdk)
 
+  const accessVerifier = CognitoAccessTokenVerifier.forTestJwks({
+    issuer,
+    assistantClientId: INTEGRATION_ASSISTANT_CLIENT_ID,
+    jwks,
+  })
+  const assistantIdVerifier = CognitoIdTokenVerifier.forTestJwks({
+    issuer,
+    audience: INTEGRATION_ASSISTANT_CLIENT_ID,
+    jwks,
+  })
+
   const { app } = await createApp({
     dataSource,
     secrets,
@@ -158,6 +186,8 @@ export async function createIntegrationApp(dataSource: DataSource): Promise<Inte
     cognitoTestOverrides: {
       idTokenVerifier,
       cognitoProvisioning,
+      accessVerifier,
+      assistantIdVerifier,
     },
   })
 

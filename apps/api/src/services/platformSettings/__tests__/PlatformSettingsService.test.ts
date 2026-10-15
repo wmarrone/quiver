@@ -255,6 +255,7 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: { assistantMcp: false },
     })
     expect(onDelete).toHaveBeenCalled()
     expect(onInsert).toHaveBeenCalled()
@@ -269,6 +270,7 @@ describe('PlatformSettingsService', () => {
       'noahEs.maxConcurrentEventDrains',
       'noahEs.subscriptionCheckIntervalMinutes',
       'noahEs.webhookMaxPerConnectionHour',
+      'platform.assistant_mcp',
       'suno.apiBaseUrl',
       'suno.appBaseUrl',
       'suno.autoSyncIntervalMinutes',
@@ -315,6 +317,7 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: { assistantMcp: false },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
     expect(result.envOverriddenKeys).toEqual(['suno.pageDelayMs'])
@@ -377,6 +380,7 @@ describe('PlatformSettingsService', () => {
       subscriptionCheckIntervalMinutes: 360,
     },
     bullseye: { defaultChart: { rings: 2, breakpoints: [4, 9] } },
+    platform: { assistantMcp: false },
   }
 
   it('uses the catalog chart when env is unset and no row is stored', async () => {
@@ -561,6 +565,7 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: chart },
+      platform: { assistantMcp: false },
     })
     expect(changed.changes['bullseye.defaultChart']).toEqual({
       before: fallbackChart,
@@ -594,6 +599,7 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: chart },
+      platform: { assistantMcp: false },
     })
     expect(unchanged.changes['bullseye.defaultChart']).toBeUndefined()
   })

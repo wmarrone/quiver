@@ -277,6 +277,53 @@ describe('CognitoProvisioningService', () => {
     expect(upd?.CallbackURLs).toEqual(['http://localhost:3000/auth/callback'])
   })
 
+  it('attachIdpToAppClient updates the assistant client with its own callbacks and scope', async () => {
+    const assistantId = 'assistant-client'
+    const both = new CognitoProvisioningService(
+      new CognitoIdentityProviderClient({ region: 'us-east-2' }),
+      userPool,
+      appClientId,
+      assistantId,
+    )
+    cognitoMock
+      .on(DescribeUserPoolClientCommand)
+      .resolvesOnce({
+        UserPoolClient: {
+          ClientId: appClientId,
+          ClientName: 'spa',
+          SupportedIdentityProviders: ['COGNITO'],
+          CallbackURLs: ['https://api.example/auth/callback'],
+          AllowedOAuthScopes: ['openid', 'email', 'profile'],
+          AllowedOAuthFlows: ['code'],
+        },
+      } as never)
+      .resolvesOnce({
+        UserPoolClient: {
+          ClientId: assistantId,
+          ClientName: 'assistant',
+          SupportedIdentityProviders: ['COGNITO'],
+          CallbackURLs: ['https://api.example/auth/assistant/callback'],
+          AllowedOAuthScopes: ['openid', 'quiver/api.read'],
+          AllowedOAuthFlows: ['code'],
+          WriteAttributes: [],
+        },
+      } as never)
+    cognitoMock.on(UpdateUserPoolClientCommand).resolves({} as never)
+    const r = await both.attachIdpToAppClient('idp-new')
+    expect(r).toEqual({ attached: true })
+    const updates = cognitoMock.commandCalls(UpdateUserPoolClientCommand)
+    expect(updates).toHaveLength(2)
+    const spa = updates[0]!.args[0].input
+    const assistant = updates[1]!.args[0].input
+    expect(spa.ClientId).toBe(appClientId)
+    expect(spa.AllowedOAuthScopes).toEqual(['openid', 'email', 'profile'])
+    expect(spa.AllowedOAuthScopes).not.toContain('quiver/api.read')
+    expect(assistant.ClientId).toBe(assistantId)
+    expect(assistant.CallbackURLs).toEqual(['https://api.example/auth/assistant/callback'])
+    expect(assistant.AllowedOAuthScopes).toEqual(['openid', 'quiver/api.read'])
+    expect(assistant.WriteAttributes).toEqual([])
+  })
+
   it('attachIdpToAppClient is no-op when provider already listed', async () => {
     cognitoMock.on(DescribeUserPoolClientCommand).resolves({
       UserPoolClient: {

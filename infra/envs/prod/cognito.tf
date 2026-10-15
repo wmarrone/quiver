@@ -10,6 +10,9 @@ module "cognito" {
   callback_urls = ["https://${local.api_domain}/auth/callback"]
   logout_urls   = ["https://${local.app_domain}/logged-out"]
 
+  assistant_callback_urls = ["https://${local.api_domain}/auth/assistant/callback"]
+  assistant_logout_urls   = ["https://${local.app_domain}/settings/assistant"]
+
   mfa_configuration      = "OPTIONAL"
   advanced_security_mode = "ENFORCED"
   deletion_protection    = "ACTIVE"

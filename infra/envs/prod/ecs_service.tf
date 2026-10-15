@@ -87,9 +87,13 @@ module "ecs_service" {
     QUIVER_VERSION = var.api_version
     AWS_REGION     = local.aws_region
 
-    COGNITO_USER_POOL_ID   = module.cognito.user_pool_id
-    COGNITO_APP_CLIENT_ID  = module.cognito.app_client_id
-    COGNITO_OAUTH_BASE_URL = module.cognito.oauth_base_url
+    COGNITO_USER_POOL_ID            = module.cognito.user_pool_id
+    COGNITO_APP_CLIENT_ID           = module.cognito.app_client_id
+    COGNITO_OAUTH_BASE_URL          = module.cognito.oauth_base_url
+    COGNITO_ASSISTANT_APP_CLIENT_ID = module.cognito.assistant_app_client_id
+    # Connector redirect allowlist ships empty. Mark adds one exact URI later.
+    # Do not set PLATFORM_ASSISTANT_MCP; the catalog default keeps the flag off.
+    ASSISTANT_OAUTH_REDIRECT_URIS = ""
 
     API_PUBLIC_BASE_URL  = "https://${local.api_domain}"
     HIMSA_NOAH_ES_TARGET = local.himsa_noah_es_target

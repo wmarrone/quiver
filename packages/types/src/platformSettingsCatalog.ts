@@ -255,6 +255,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: BULLSEYE_FALLBACK_CHART,
     envVar: 'BULLSEYE_DEFAULT_CHART',
   },
+  {
+    key: 'platform.assistant_mcp',
+    group: 'platform',
+    field: 'assistantMcp',
+    label: 'Assistant MCP',
+    helpText:
+      'When on, a signed-in user can connect an assistant that reads practice, location, and operating-unit data. Off by default.',
+    valueKind: 'boolean',
+    defaultValue: false,
+    envVar: 'PLATFORM_ASSISTANT_MCP',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -277,6 +288,7 @@ export const PLATFORM_SETTING_KEYS = [
   'noahEs.eventBacklogAlarmSeconds',
   'noahEs.subscriptionCheckIntervalMinutes',
   'bullseye.defaultChart',
+  'platform.assistant_mcp',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

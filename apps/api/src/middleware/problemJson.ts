@@ -19,6 +19,7 @@ export const PROBLEM_TYPES = {
   guestVerificationFailed: '/problems/guest-verification-failed',
   validationFailed: '/problems/validation-failed',
   internalError: '/problems/internal-error',
+  rateLimited: '/problems/rate-limited',
 } as const
 
 /**

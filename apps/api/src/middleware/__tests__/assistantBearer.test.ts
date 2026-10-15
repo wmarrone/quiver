@@ -1,0 +1,329 @@
+import type { NextFunction, Request, Response } from 'express'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { AccessTokenVerificationError } from '../../services/cognito/CognitoAccessTokenVerifier'
+import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
+import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
+import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
+import { createComposedRequest } from '../../mcp/composeRequest'
+import { AssistantBearerAuthenticator } from '../assistantBearer'
+
+vi.mock('../../services/users/UserOrgMembershipService', () => ({
+  resolveHomeOrgForUser: vi.fn(),
+}))
+
+vi.mock('../../services/authz/resolveNonclinicalScope', () => ({
+  attachNonclinicalScope: vi.fn(async () => undefined),
+}))
+
+import { resolveHomeOrgForUser } from '../../services/users/UserOrgMembershipService'
+
+const CLIENT = 'assistant-client'
+
+function mockRes() {
+  const res = {
+    headersSent: false,
+    statusCode: 200,
+    body: undefined as unknown,
+    headers: {} as Record<string, unknown>,
+    status(code: number) {
+      this.statusCode = code
+      return this
+    },
+    type() {
+      return this
+    },
+    json(body: unknown) {
+      this.body = body
+      this.headersSent = true
+      return this
+    },
+    setHeader(name: string, value: unknown) {
+      this.headers[name.toLowerCase()] = value
+      return this
+    },
+  }
+  return res
+}
+
+function mockReq(overrides: Record<string, unknown> = {}) {
+  return {
+    method: 'GET',
+    baseUrl: '/api',
+    path: '/org-profile',
+    headers: { authorization: 'Bearer good' },
+    ip: '203.0.113.10',
+    ...overrides,
+  } as unknown as Request
+}
+
+describe('AssistantBearerAuthenticator', () => {
+  const audits: Array<{ action: string; details: Record<string, unknown> }> = []
+  let user: Record<string, unknown> | null
+  let home: {
+    orgId: number
+    orgSlug: string
+    orgType: number
+    isAdmin: boolean
+    isProvider: boolean
+  } | null
+  let grants: AssistantGrantService
+  let authenticator: AssistantBearerAuthenticator
+  let flag = true
+  const limiter = new MemoryAssistantLimiter()
+
+  beforeEach(async () => {
+    audits.length = 0
+    flag = true
+    user = {
+      id: 7,
+      orgId: 3,
+      cognitoSub: 'sub-1',
+      deactivatedAt: null,
+      email: 'ada@example.com',
+    }
+    home = { orgId: 3, orgSlug: 'practice', orgType: 1, isAdmin: false, isProvider: false }
+    vi.mocked(resolveHomeOrgForUser).mockImplementation(async () => home as never)
+    const uow = new MemoryAssistantUnitOfWork()
+    const cipher = {
+      async encrypt(_p: string, subject: string, plaintext: string) {
+        return `enc:${subject}:${plaintext}`
+      },
+      async decrypt(_p: string, _subject: string, ciphertext: string) {
+        const marker = ':enc:'
+        void marker
+        const idx = ciphertext.lastIndexOf(':')
+        return ciphertext.slice(idx + 1)
+      },
+    }
+    grants = new AssistantGrantService(uow, cipher, async () => undefined)
+    await grants.installOn(uow.grants, {
+      userId: 7,
+      actorOrgId: 3,
+      oauthClientId: CLIENT,
+      cognitoUsername: 'ada',
+      cognitoRefresh: 'cog',
+      cognitoOriginJti: 'origin-1',
+    })
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async () => user,
+      }),
+    }
+    authenticator = new AssistantBearerAuthenticator({
+      dataSource: dataSource as never,
+      verifier: {
+        verify: async (token: string) => {
+          if (token === 'bad') throw new AccessTokenVerificationError('bad_token')
+          if (token === 'scope') throw new AccessTokenVerificationError('wrong_scope')
+          if (token === 'client') throw new AccessTokenVerificationError('wrong_client')
+          if (token === 'plain') throw new Error('verifier blew up')
+          if (token === 'stale') {
+            return {
+              sub: 'sub-1',
+              clientId: CLIENT,
+              originJti: 'other',
+              iat: 1,
+              username: 'ada',
+              scope: 'openid quiver/api.read',
+            }
+          }
+          if (token === 'iat') {
+            return {
+              sub: 'sub-1',
+              clientId: CLIENT,
+              originJti: null,
+              iat: Math.floor(Date.now() / 1000),
+              username: 'ada',
+              scope: 'openid quiver/api.read',
+            }
+          }
+          return {
+            sub: 'sub-1',
+            clientId: CLIENT,
+            originJti: 'origin-1',
+            iat: Math.floor(Date.now() / 1000),
+            username: 'ada',
+            scope: 'openid quiver/api.read',
+          }
+        },
+      } as never,
+      grants,
+      oauthClientId: CLIENT,
+      flagOn: async () => flag,
+      limiter,
+      resourceMetadataUrl: 'https://api.example/.well-known/oauth-protected-resource',
+      audit: async (_req, event) => {
+        audits.push({ action: event.action, details: event.details })
+      },
+    })
+  })
+
+  async function run(req: Request, surface: 'read' | 'mcp' = 'read') {
+    const res = mockRes()
+    let nexted = false
+    const next: NextFunction = () => {
+      nexted = true
+    }
+    await authenticator.authenticate(req, res as unknown as Response, next, { surface })
+    return { res, nexted }
+  }
+
+  it('writes assistant.api for a direct allowlisted read and nothing for a composed call', async () => {
+    const direct = await run(mockReq())
+    expect(direct.nexted).toBe(true)
+    expect(direct.res.statusCode).toBe(200)
+    expect(audits.map((row) => row.action)).toEqual(['assistant.api'])
+    const principal = (mockReq() as Request).principal
+    void principal
+    const composed = createComposedRequest({
+      url: '/api/org-profile',
+      authorization: 'Bearer good',
+      remoteAddress: '203.0.113.50',
+      xOrgContext: 'practice',
+    })
+    composed.req.method = 'GET'
+    Object.assign(composed.req, { baseUrl: '/api', path: '/org-profile' })
+    audits.length = 0
+    const inner = await run(composed.req, 'read')
+    expect(inner.nexted).toBe(true)
+    expect(inner.res.body).toBeUndefined()
+    expect(audits).toEqual([])
+    expect(composed.req.principal?.authn).toMatchObject({ via: 'mcp', method: 'assistant_bearer' })
+    expect(composed.req.principal?.actingAsUserId).toBeNull()
+  })
+
+  it('rejects an allowlist miss before verification and without an audit row', async () => {
+    audits.length = 0
+    const miss = await run(mockReq({ path: '/me/assistant-grant' }))
+    expect(miss.res.statusCode).toBe(401)
+    expect(miss.nexted).toBe(false)
+    expect(audits).toEqual([])
+    const head = await run(mockReq({ method: 'HEAD' }))
+    expect(head.res.statusCode).toBe(401)
+    const slash = await run(mockReq({ path: '/org-profile/' }))
+    expect(slash.res.statusCode).toBe(401)
+    const oddCase = await run(mockReq({ path: '/Org-profile' }))
+    expect(oddCase.res.statusCode).toBe(401)
+    expect(audits).toEqual([])
+  })
+
+  it('fails closed for a platform home org on every call', async () => {
+    home = {
+      orgId: 1,
+      orgSlug: 'platform',
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      isAdmin: true,
+      isProvider: false,
+    }
+    const result = await run(mockReq())
+    expect(result.res.statusCode).toBe(401)
+    expect(result.nexted).toBe(false)
+    expect(audits.at(-1)).toMatchObject({
+      action: 'LOGIN_FAILURE',
+      details: { via: 'assistant_bearer', reason: 'operator_not_allowed', oauthClientId: CLIENT },
+    })
+  })
+
+  it('audits verified denials and dedupes bad_token', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    flag = false
+    const off = await run(mockReq({ ip: '203.0.113.1', headers: { authorization: 'Bearer good' } }))
+    expect(off.res.statusCode).toBe(401)
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'flag_off' })
+    flag = true
+    user = null
+    const unknown = await run(mockReq({ ip: '203.0.113.2' }))
+    expect(unknown.res.body).toMatchObject({ status: 401 })
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'user_unknown' })
+    user = { id: 7, orgId: 3, deactivatedAt: new Date(), email: 'ada@example.com' }
+    await run(mockReq({ ip: '203.0.113.3' }))
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'user_deactivated' })
+    user = { id: 8, orgId: 3, deactivatedAt: null, email: 'other@example.com' }
+    await run(mockReq({ ip: '203.0.113.4' }))
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'grant_revoked' })
+    user = { id: 7, orgId: 3, deactivatedAt: null, email: 'ada@example.com' }
+    await run(mockReq({ ip: '203.0.113.5', headers: { authorization: 'Bearer stale' } }))
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'stale_token' })
+    home = null
+    await run(mockReq({ ip: '203.0.113.6', headers: { authorization: 'Bearer iat' } }))
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'org_deactivated' })
+    home = { orgId: 3, orgSlug: 'practice', orgType: 1, isAdmin: false, isProvider: false }
+    await run(mockReq({ ip: '203.0.113.7', headers: { authorization: 'Bearer scope' } }))
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'wrong_scope' })
+    await run(mockReq({ ip: '203.0.113.8', headers: { authorization: 'Bearer client' } }))
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'wrong_client' })
+    await run(mockReq({ ip: '203.0.113.9', headers: { authorization: 'Bearer plain' } }))
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'bad_token' })
+    const before = audits.length
+    await run(mockReq({ ip: '198.51.100.9', headers: { authorization: 'Bearer bad' } }))
+    await run(mockReq({ ip: '198.51.100.9', headers: { authorization: 'Bearer bad' } }))
+    const badRows = audits.slice(before).filter((row) => row.details['reason'] === 'bad_token')
+    expect(badRows).toHaveLength(1)
+    expect(info).toHaveBeenCalledWith(
+      expect.stringContaining('assistant_bearer_bad_token_suppressed'),
+    )
+    info.mockRestore()
+  })
+
+  it('rate limits before audit and requires a bearer token on MCP', async () => {
+    const denying = new AssistantBearerAuthenticator({
+      dataSource: { getRepository: () => ({ findOne: async () => user }) } as never,
+      verifier: {
+        verify: async () => {
+          throw new Error('should not verify')
+        },
+      } as never,
+      grants,
+      oauthClientId: CLIENT,
+      flagOn: async () => true,
+      limiter: { allow: async (bucket: string) => !bucket.startsWith('ip:') },
+      resourceMetadataUrl: 'https://api.example/.well-known/oauth-protected-resource',
+      audit: async (_req, event) => {
+        audits.push({ action: event.action, details: event.details })
+      },
+    })
+    const res = mockRes()
+    await denying.authenticate(mockReq(), res as unknown as Response, () => undefined, {
+      surface: 'read',
+    })
+    expect(res.statusCode).toBe(429)
+    expect(audits.filter((row) => row.action === 'LOGIN_FAILURE')).toEqual([])
+    const blank = await run(mockReq({ headers: { authorization: 'Bearer   ' } }), 'mcp')
+    expect(blank.res.statusCode).toBe(401)
+    const missing = await run(mockReq({ headers: {} }), 'mcp')
+    expect(missing.res.statusCode).toBe(401)
+    expect(String(missing.res.headers['www-authenticate'])).toContain('resource_metadata')
+    const userLimited = new AssistantBearerAuthenticator({
+      dataSource: { getRepository: () => ({ findOne: async () => user }) } as never,
+      verifier: {
+        verify: async () => ({
+          sub: 'sub-1',
+          clientId: CLIENT,
+          originJti: 'origin-1',
+          iat: Math.floor(Date.now() / 1000),
+          username: 'ada',
+          scope: 'openid quiver/api.read',
+        }),
+      } as never,
+      grants,
+      oauthClientId: CLIENT,
+      flagOn: async () => true,
+      limiter: { allow: async (bucket: string) => !bucket.startsWith('user:mcp:') },
+      resourceMetadataUrl: 'https://api.example/.well-known/oauth-protected-resource',
+      audit: async () => undefined,
+    })
+    const limited = mockRes()
+    let nexted = false
+    await userLimited.authenticate(
+      mockReq(),
+      limited as unknown as Response,
+      () => {
+        nexted = true
+      },
+      { surface: 'mcp' },
+    )
+    expect(nexted).toBe(true)
+    expect(limited.statusCode).not.toBe(429)
+  })
+})

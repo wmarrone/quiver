@@ -14,16 +14,13 @@ import {
   TokenExpiredError,
   TokenUseError,
 } from './types'
+import {
+  buildCognitoIssuerIdToken,
+  buildCognitoJwksUrl,
+  sharedCognitoRemoteJwks,
+} from './cognitoJwks'
 
-const REMOTE_JWKS_CACHE_MS = 10 * 60 * 1000
-
-export function buildCognitoIssuerIdToken(region: string, userPoolId: string): string {
-  return `https://cognito-idp.${region}.amazonaws.com/${userPoolId}`
-}
-
-export function buildCognitoJwksUrl(region: string, userPoolId: string): string {
-  return `${buildCognitoIssuerIdToken(region, userPoolId)}/.well-known/jwks.json`
-}
+export { buildCognitoIssuerIdToken, buildCognitoJwksUrl, sharedCognitoRemoteJwks }
 
 /**
  * Verifies Cognito **ID tokens** (not access tokens) for the Managed Login flow.
@@ -49,8 +46,7 @@ export class CognitoIdTokenVerifier {
     userPoolId: string
     appClientId: string
   }): CognitoIdTokenVerifier {
-    const url = new URL(buildCognitoJwksUrl(options.region, options.userPoolId))
-    const jwks = createRemoteJWKSet(url, { cacheMaxAge: REMOTE_JWKS_CACHE_MS })
+    const jwks = sharedCognitoRemoteJwks(options.region, options.userPoolId)
     return new CognitoIdTokenVerifier(
       buildCognitoIssuerIdToken(options.region, options.userPoolId),
       options.appClientId,

@@ -149,6 +149,7 @@ describe('createPrincipalMiddleware', () => {
       homeIsProvider: false,
       homeRoleKeys: rk,
       actingAsUserId: null,
+      authn: { method: 'session' },
       nonclinicalScope: { kind: 'none' },
     })
   })

@@ -1,8 +1,10 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { assistantUnitCoverageInclude } from './scripts/assistantCoverageFiles'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
+const assistantSources = assistantUnitCoverageInclude()
 
 /** Certification follow-up files measured at 90% branch coverage. */
 export const noahEsCertCoverageInclude = [
@@ -40,5 +42,16 @@ export default defineConfig({
     },
     setupFiles: [path.join(dirname, 'src/__tests__/support/vitestSetup.ts')],
     testTimeout: 30_000,
+    ...(process.env.ASSISTANT_COVERAGE === '1'
+      ? {
+          coverage: {
+            enabled: true,
+            provider: 'v8' as const,
+            reporter: ['json'],
+            reportsDirectory: process.env.ASSISTANT_COVERAGE_DIR ?? 'coverage/unit',
+            include: assistantSources,
+          },
+        }
+      : {}),
   },
 })

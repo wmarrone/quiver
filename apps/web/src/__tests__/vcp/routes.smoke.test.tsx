@@ -222,6 +222,10 @@ vi.mock('@/providers/ApiClientProvider', async (importOriginal) => {
           operationalScopeOrgCount: 1,
         })),
       },
+      assistantGrant: {
+        get: vi.fn().mockResolvedValue({ enabled: false }),
+        disconnect: vi.fn(),
+      },
       auth: {
         logout: vi.fn(),
       },
