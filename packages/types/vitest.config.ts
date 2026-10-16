@@ -6,7 +6,7 @@ export default defineConfig({
     include: ['src/**/__tests__/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/marketingListName.ts'],
+      include: ['src/marketingListName.ts', 'src/audiogram/audgDataV1.ts'],
       thresholds: {
         perFile: true,
         statements: 90,

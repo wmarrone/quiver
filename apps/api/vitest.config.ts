@@ -31,7 +31,12 @@ export default defineConfig({
     // certification files are measured by vitest.integration.config.ts.
     coverage: {
       provider: 'v8',
-      include: ['src/http/contentDisposition.ts'],
+      include: [
+        'src/http/contentDisposition.ts',
+        'src/cdr/adapters/suno/stimulusSignalOutput.ts',
+        'src/services/cdr/audgBackfillAccounting.ts',
+        'src/jobs/clinical-measures-backfill/args.ts',
+      ],
       thresholds: {
         perFile: true,
         statements: 90,

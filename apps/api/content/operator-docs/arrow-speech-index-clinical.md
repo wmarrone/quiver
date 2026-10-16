@@ -50,6 +50,8 @@ The ASI section within Bullseye shows the patient's **audiogram** (both ears) wi
 
 This is a classic SII teaching visualization — it connects the abstract index value to the audiogram picture.
 
+Sound-field thresholds can appear on the chart and are not part of the Arrow Speech Index.
+
 ### How this differs from the printed count-the-dots chart
 
 ANSI S3.5 defines the **math and band-importance tables** for the Speech Intelligibility Index — not a fixed picture of dots. The familiar **printed count-the-dots chart** (Mueller-Killion) is a clinical **shortcut**: 100 fixed dots, each worth about 1%, laid out for an average conversational speech spectrum (~55–60 dB SPL).

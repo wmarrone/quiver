@@ -6,6 +6,7 @@ import { earFromHimsaSide, projectAudgFromHimsa } from '../sunoNoahHimsaProjecti
 import { projectAudgFromPrivateData } from '../sunoNoahPrivateAudiogramProjections'
 import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import {
+  audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
   UNRECOGNIZED_STIMULUS_LOG_CAP,
 } from '../stimulusSignalOutput'
@@ -110,6 +111,16 @@ describe('classifyStimulusSignalOutput', () => {
     expect(seen[0]!.length).toBeLessThanOrEqual(UNRECOGNIZED_STIMULUS_LOG_CAP)
     expect(seen[0]!.startsWith('Acoustic')).toBe(true)
     expect(result.logValue).toBe(seen[0])
+  })
+
+  it('reads a whole-word audiogram ear and leaves other text unset', () => {
+    expect(audgEarSideFromHimsaText('Left')).toBe('left')
+    expect(audgEarSideFromHimsaText('RIGHT')).toBe('right')
+    expect(audgEarSideFromHimsaText('Binaural')).toBe('binaural')
+    expect(audgEarSideFromHimsaText('unknown')).toBe('unknown')
+    expect(audgEarSideFromHimsaText('InsertPhoneRight')).toBeUndefined()
+    expect(audgEarSideFromHimsaText('   ')).toBeUndefined()
+    expect(audgEarSideFromHimsaText(null)).toBeUndefined()
   })
 
   it('keeps binaural off the measure ear catalog', () => {
