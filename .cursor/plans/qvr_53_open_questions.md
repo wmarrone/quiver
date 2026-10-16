@@ -2,6 +2,8 @@
 
 Plan only. No application code in this change.
 
+Rulings are in [qvr_53_lebron_rulings.md](qvr_53_lebron_rulings.md) and [qvr_53_bob_rulings.md](qvr_53_bob_rulings.md). The build contract is [qvr_53.plan.md](qvr_53.plan.md). This file is the question list those rulings answer.
+
 Checked against master `32d54ea4` (merge of PR #24). The card's basis commit is `8fc48def`. `git diff 8fc48def..32d54ea4` is empty for `packages/types/src/schemas/questionnaires.ts`, `packages/core-ui/src/components/questionnaire/QuestionField.tsx`, `packages/core-ui/src/components/questionnaire/renderers.tsx`, `apps/web/src/routes/admin/questionnaires/`, and `apps/api/src/services/questionnaires/scoring.ts`. The line numbers below are the current file.
 
 Step 2 (`.cursor/plans/qvr_53.plan.md`) waits on answers to the questions below.
