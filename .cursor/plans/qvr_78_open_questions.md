@@ -1,6 +1,8 @@
 # QVR-78 open questions
 
-Step 1 only. `.cursor/plans/qvr_78.plan.md` was not written. The open set is wider than Mark's seven decisions on the card, so step 2 did not start.
+Step 1 record. Brief v6 (`.cursor/plans/qvr_78_brief_v6.md`) replaced v5 and closed the two conflicts below (Config/trail SSE-S3, and the `quiver-dev` pool name). The build plan is `.cursor/plans/qvr_78.plan.md`. Mark's decisions 1–7 stay open.
+
+The findings under "Citations" and "Closed by the code" are unchanged. The two items under "Code disagrees with the brief" are the v5 conflicts v6 closed. They are not still open.
 
 Checked against `origin/master` `32d54ea4` (2026-10-16). The card's file:line pin is `66d47f54`. `git diff 66d47f54..32d54ea4` is empty for `infra/`, `.github/`, and `AWS_ARCHITECTURE.md`. No Terraform was applied and no AWS role was assumed. GitHub reads below are `gh api` only.
 
@@ -51,9 +53,11 @@ GitHub, re-read 2026-10-16, still matches the card's OIDC sentence: `use_default
 
 ## Code disagrees with the brief
 
-These two are open. No choice is made here.
+These two were open against v5. Brief v6 closes both. The plan follows v6. The text below is the v5 finding, kept so the ruling has its evidence.
 
 ### 1. New Config bucket encryption, and the trail bucket staying SSE-S3
+
+Closed by v6 ruling 1: dedicated `alias/qvr-audit-logs` CMK, hand row 001c-pre, ordered row 001e-kms. See the plan.
 
 The brief (001c) says the new bucket `aa-config-delivery-<suffix>` uses SSE-S3. The brief (001e) says the imported trail bucket `aa-central-audit-logs-2026` stays SSE-S3, with the import showing no change except the lifecycle.
 
@@ -67,6 +71,8 @@ The repo says the opposite for sensitive S3:
 Config snapshots and the org trail are sensitive. The brief's SSE-S3 sentences and the repo's CMK rule are both explicit. This note does not pick SSE-S3, and it does not pick a CMK migration of the trail bucket. 001c and 001e cannot be planned until this is decided.
 
 ### 2. Which pool the brief calls `quiver-dev`
+
+Closed by v6 ruling 2: MFA covers `quiver-prod` and `quiver-test`. `DevLocal-ArrowAudiology` is decision 4. See the plan.
 
 Increment 002 and open decision 4 say a prod pool named `quiver-dev`: delete it or harden it (MFA `ON`, minimum length at least 12), after a PR records user count, last sign-in, app clients, and references.
 
