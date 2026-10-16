@@ -1,3 +1,9 @@
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import {
+  parseClinicalMeasuresCommitSha,
+  parseClinicalMeasuresMarkGoUrl,
+} from '../../services/cdr/clinicalMeasuresBackfillGate'
+
 export type ClinicalMeasuresBackfillJobArgs = {
   orgSlug: string
   dryRun: boolean
@@ -24,7 +30,9 @@ function envFlag(value: string | undefined): boolean {
 
 /**
  * Command is `node dist/jobs/clinical-measures-backfill/run.js --org <slug>`.
- * Dry run, operator, and commit SHA are environment overrides, not extra flags.
+ * Dry run, operator, commit SHA, and Mark's go link are environment overrides.
+ * A present SHA must be 40 hex characters. A present go link must be https
+ * on github.com or linear.app. Empty values stay unset.
  */
 export function parseClinicalMeasuresBackfillArgs(
   argv: readonly string[],
@@ -44,16 +52,25 @@ export function parseClinicalMeasuresBackfillArgs(
     orgSlug,
     dryRun: envFlag(env.CLINICAL_MEASURES_BACKFILL_DRY_RUN),
     operatorSlug,
-    commitSha: commitSha.length > 0 ? commitSha : null,
-    markGoUrl: markGoUrl.length > 0 ? markGoUrl : null,
+    commitSha: commitSha.length > 0 ? parseClinicalMeasuresCommitSha(commitSha) : null,
+    markGoUrl: markGoUrl.length > 0 ? parseClinicalMeasuresMarkGoUrl(markGoUrl) : null,
   }
 }
 
-export type ActiveOperator = { id: number; slug: string }
+export type ActiveOperator = {
+  id: number
+  slug: string
+  isAdmin: boolean
+  cognitoSub: string | null
+  homeOrgType: number
+}
 
 /**
- * Operator must be a real user.slug with deactivatedAt null.
- * Callers exit before the vendor call and before inserting a run row.
+ * CLI stand-in for `isOperator`. A task has no session, so there is no
+ * `actingAsUserId` to reject. The slug is self-declared; the RunTask principal
+ * in CloudTrail is the authoritative actor. The row must still be an active
+ * platform-org admin with a cognito subject. Callers run this before the
+ * vendor call and before inserting a run row.
  */
 export async function requireActiveOperator(
   findActiveBySlug: (slug: string) => Promise<ActiveOperator | null>,
@@ -62,6 +79,12 @@ export async function requireActiveOperator(
   const user = await findActiveBySlug(slug)
   if (user == null) {
     throw new Error('clinical measures backfill operator is not an active user')
+  }
+  const cognitoSub = user.cognitoSub?.trim() ?? ''
+  if (!user.isAdmin || user.homeOrgType !== PLATFORM_ORG_TYPE_CODE || cognitoSub.length === 0) {
+    throw new Error(
+      'clinical measures backfill operator must be a platform org admin with a cognito subject',
+    )
   }
   return user
 }

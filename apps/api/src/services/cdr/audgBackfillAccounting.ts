@@ -55,21 +55,71 @@ function isStoredOmission(ear: Record<string, unknown> | undefined): boolean {
   return omittedStimulus(ear.stimulusOutput)
 }
 
-export function accountAudgPair(stored: unknown, projected: unknown): AudgBackfillCounts {
-  const storedEars = earsOf(stored)
-  const projectedEars = earsOf(projected)
-  const counts = emptyAudgBackfillCounts()
-  const width = Math.max(storedEars.length, projectedEars.length)
-  for (let i = 0; i < width; i++) {
-    const storedEar = storedEars[i]
-    const projectedEar = projectedEars[i]
-    const omission = isStoredOmission(storedEar)
-    if (omission) counts.missingStimulusBefore++
-    if (projectedEar != null && omittedStimulus(projectedEar.stimulusOutput)) {
-      counts.audg_stimulus_undetermined++
+type EarBucket = 'left' | 'right' | 'other'
+
+function earBucket(ear: Record<string, unknown>): EarBucket {
+  if (ear.earSide === 'left' || ear.earSide === 'right') return ear.earSide
+  return 'other'
+}
+
+/**
+ * Pair within one ear. A stored ear with a stimulus matches that stimulus
+ * first, so AC and BC on the same side survive a reorder. Anything else takes
+ * the next unused projected ear on that side.
+ */
+function pairsForBucket(
+  storedEars: Record<string, unknown>[],
+  projectedEars: Record<string, unknown>[],
+): Array<[Record<string, unknown> | undefined, Record<string, unknown> | undefined]> {
+  const projected = projectedEars.map((ear) => ({ ear, used: false }))
+  const pairs: Array<[Record<string, unknown> | undefined, Record<string, unknown> | undefined]> =
+    []
+  for (const storedEar of storedEars) {
+    const stimulus = storedEar.stimulusOutput
+    let match =
+      typeof stimulus === 'string' && stimulus.trim().length > 0
+        ? projected.find((row) => !row.used && row.ear.stimulusOutput === stimulus)
+        : undefined
+    if (match == null) {
+      match = projected.find((row) => !row.used)
     }
-    if (omission && (projectedEar == null || omittedStimulus(projectedEar.stimulusOutput))) {
-      counts.missingStimulusAfter++
+    if (match != null) {
+      match.used = true
+      pairs.push([storedEar, match.ear])
+    } else {
+      pairs.push([storedEar, undefined])
+    }
+  }
+  for (const row of projected) {
+    if (!row.used) pairs.push([undefined, row.ear])
+  }
+  return pairs
+}
+
+export function accountAudgPair(stored: unknown, projected: unknown): AudgBackfillCounts {
+  const storedBy: Record<EarBucket, Record<string, unknown>[]> = {
+    left: [],
+    right: [],
+    other: [],
+  }
+  const projectedBy: Record<EarBucket, Record<string, unknown>[]> = {
+    left: [],
+    right: [],
+    other: [],
+  }
+  for (const ear of earsOf(stored)) storedBy[earBucket(ear)].push(ear)
+  for (const ear of earsOf(projected)) projectedBy[earBucket(ear)].push(ear)
+  const counts = emptyAudgBackfillCounts()
+  for (const side of ['left', 'right', 'other'] as const) {
+    for (const [storedEar, projectedEar] of pairsForBucket(storedBy[side], projectedBy[side])) {
+      const omission = isStoredOmission(storedEar)
+      if (omission) counts.missingStimulusBefore++
+      if (projectedEar != null && omittedStimulus(projectedEar.stimulusOutput)) {
+        counts.audg_stimulus_undetermined++
+      }
+      if (omission && (projectedEar == null || omittedStimulus(projectedEar.stimulusOutput))) {
+        counts.missingStimulusAfter++
+      }
     }
   }
   if (projected != null && !audgDataBytesEqual(stored, projected)) {

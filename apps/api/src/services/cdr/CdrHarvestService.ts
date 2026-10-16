@@ -55,8 +55,6 @@ import { CdrVisit } from '../../entities/CdrVisit'
 import { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import {
-  getCommitSha,
-  getEnvName,
   getSunoAppointmentBackfillEarliestEpoch,
   getSunoNoahPatientBatchSize,
 } from '../../config/env'
@@ -124,6 +122,13 @@ import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
 import { drainFeedImportCandidates, listFeedImportCandidates } from './sunoFeed/feedCandidates'
 import { feedImportBudgetMs, shouldSkipFeedDrainResidual } from './sunoFeed/feedImportConstants'
 import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
+import {
+  assertClinicalMeasuresBackfillStart,
+  clinicalMeasuresProjectionCountName,
+  resolveClinicalMeasuresBackfillOptions,
+  type ClinicalMeasuresBackfillOptions,
+  type ResolvedClinicalMeasuresBackfill,
+} from './clinicalMeasuresBackfillGate'
 
 const FEED_DRAIN_RESIDUAL_KINDS = new Set<string>([
   'patient',
@@ -322,60 +327,7 @@ function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
   }
 }
 
-export type ClinicalMeasuresBackfillOptions = {
-  dryRun?: boolean
-  operatorSlug?: string | null
-  markGoUrl?: string | null
-  commitSha?: string | null
-}
-
-export type ResolvedClinicalMeasuresBackfill = {
-  dryRun: boolean
-  operatorSlug: string | null
-  markGoUrl: string | null
-  commitSha: string | null
-  environment: string
-}
-
-export function resolveClinicalMeasuresBackfillOptions(
-  options?: ClinicalMeasuresBackfillOptions,
-): ResolvedClinicalMeasuresBackfill {
-  const operator = options?.operatorSlug?.trim() ?? ''
-  const markGo = options?.markGoUrl?.trim() ?? ''
-  const sha = (options?.commitSha ?? getCommitSha())?.trim() ?? ''
-  return {
-    dryRun: options?.dryRun === true,
-    operatorSlug: operator.length > 0 ? operator : null,
-    markGoUrl: markGo.length > 0 ? markGo : null,
-    commitSha: sha.length > 0 ? sha : null,
-    environment: getEnvName(),
-  }
-}
-
-export function clinicalMeasuresProjectionCountName(
-  dryRun: boolean,
-): 'audg_projection_would_change' | 'audg_projection_changed' {
-  return dryRun ? 'audg_projection_would_change' : 'audg_projection_changed'
-}
-
-/** Prod refuses to start a dry run or a write when the gate fields are missing. */
-export function assertClinicalMeasuresBackfillStart(
-  backfill: ResolvedClinicalMeasuresBackfill,
-): void {
-  if (getEnvName() !== 'prod') return
-  if (
-    backfill.commitSha == null ||
-    backfill.operatorSlug == null ||
-    backfill.environment.length === 0
-  ) {
-    throw new Error(
-      'Prod clinical measures backfill requires the commit SHA, the operator, and the environment',
-    )
-  }
-  if (!backfill.dryRun && backfill.markGoUrl == null) {
-    throw new Error("Prod clinical measures writing run requires a link to Mark's go")
-  }
-}
+export type { ClinicalMeasuresBackfillOptions, ResolvedClinicalMeasuresBackfill }
 
 export type CdrHarvestServiceDeps = {
   dataSource: DataSource
@@ -611,7 +563,7 @@ export class CdrHarvestService {
         await runRepo.save(created)
         return created
       },
-      awaitCompletion: false,
+      awaitCompletion: options?.awaitCompletion === true,
       work: (held, lease) =>
         this.executeClinicalMeasuresBackfillBackground(
           org,
@@ -624,6 +576,13 @@ export class CdrHarvestService {
         console.error('CDR clinical measures backfill background failed', err)
       },
     })
+
+    if (options?.awaitCompletion === true) {
+      const settled = await runRepo.findOneBy({ id: (run as CdrIngestionRun).id })
+      if (settled?.status === 'failed') {
+        throw new Error(`clinical measures backfill run ${(run as CdrIngestionRun).slug} failed`)
+      }
+    }
 
     return { runSlug: (run as CdrIngestionRun).slug }
   }
@@ -1200,6 +1159,7 @@ export class CdrHarvestService {
         initialState: { nextPatientId: null, fullPassCompletedAt: null },
         onAbort: () => lease.throwIfAborted(),
         dryRun: backfill.dryRun,
+        skipUnchangedAudg: true,
       })
       noahClinicalStats = backfillResult.stats
       const projectionKey = clinicalMeasuresProjectionCountName(backfill.dryRun)

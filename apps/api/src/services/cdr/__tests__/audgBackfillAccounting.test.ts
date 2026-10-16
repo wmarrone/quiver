@@ -40,6 +40,47 @@ describe('audg backfill accounting', () => {
     expect(accountAudgPair(['not-an-ear'], { ears: 'nope' }).missingStimulusBefore).toBe(0)
   })
 
+  it('pairs a reordered ear by side instead of list position', () => {
+    const counts = accountAudgPair(
+      {
+        ears: [
+          { earSide: 'right', stimulusOutput: '  ' },
+          { earSide: 'left', stimulusOutput: 'AC' },
+        ],
+      },
+      {
+        ears: [
+          { earSide: 'left', stimulusOutput: '' },
+          { earSide: 'right', stimulusOutput: 'AC' },
+        ],
+      },
+    )
+    expect(counts.missingStimulusBefore).toBe(1)
+    expect(counts.missingStimulusAfter).toBe(0)
+    expect(counts.audg_stimulus_undetermined).toBe(1)
+  })
+
+  it('pairs two traces on one side by stimulus when the list order flips', () => {
+    const counts = accountAudgPair(
+      {
+        ears: [
+          { earSide: 'left', stimulusOutput: 'AC' },
+          { earSide: 'left', stimulusOutput: null },
+        ],
+      },
+      {
+        ears: [
+          { earSide: 'left', stimulusOutput: '' },
+          { earSide: 'left', stimulusOutput: 'AC' },
+          { earSide: 'right', stimulusOutput: ' ' },
+        ],
+      },
+    )
+    expect(counts.missingStimulusBefore).toBe(1)
+    expect(counts.missingStimulusAfter).toBe(1)
+    expect(counts.audg_stimulus_undetermined).toBe(2)
+  })
+
   it('adds count rows', () => {
     const total = emptyAudgBackfillCounts()
     addAudgBackfillCounts(total, {

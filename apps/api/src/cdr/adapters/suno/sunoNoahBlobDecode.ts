@@ -1,4 +1,5 @@
 import Bzip2 from 'compressjs/lib/Bzip2'
+import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../noahEs/noahEsLimits'
 
 /** Strip optional UTF-8 BOM. */
 function stripBom(text: string): string {
@@ -76,11 +77,28 @@ export function decompressXceedWrappedBlob(base64: string): string | null {
   }
 
   const compressed = raw.subarray(headerEnd + 2)
-  if (compressed.length < 4) return null
+  if (compressed.length < 4 || compressed.length > NOAH_ES_CAPTURE_STRING_CAP_BYTES) return null
 
   try {
-    const decompressed = Bzip2.decompressFile(Array.from(compressed))
-    return Buffer.from(decompressed).toString('utf8')
+    const chunks: number[] = []
+    let written = 0
+    const output = {
+      writeByte(byte: number) {
+        if (written >= NOAH_ES_CAPTURE_STRING_CAP_BYTES) {
+          throw new Error('noah blob exceeds capture cap')
+        }
+        chunks.push(byte & 0xff)
+        written++
+      },
+    }
+    // compressjs inflates through writeByte. Throwing at the cap stops the
+    // walk; the published type only lists the input buffer.
+    const decompress = Bzip2.decompressFile as (
+      input: number[],
+      output?: { writeByte: (byte: number) => void },
+    ) => void
+    decompress(Array.from(compressed), output)
+    return Buffer.from(chunks).toString('utf8')
   } catch {
     return null
   }

@@ -126,6 +126,11 @@ export async function harvestNoahClinicalBatch(params: {
    * Re-fetch and count. Do not stamp Noah GUIDs, upsert captures, or write measures.
    */
   dryRun?: boolean
+  /**
+   * Backfill only. A live harvest and the ES webhook leave this unset so a
+   * later visit can still attach to a byte-identical audiogram.
+   */
+  skipUnchangedAudg?: boolean
 }): Promise<{
   stats: NoahClinicalPatientStats[]
   decodeFailures: number
@@ -173,9 +178,8 @@ export async function harvestNoahClinicalBatch(params: {
       }
 
       console.info(
-        `CDR NOAH harvest org=${params.org.id} patient=${patient.id} ehrId=${patient.ehrId} ` +
-          `noahSessionsPatientEhrId=${noahSessionsPatientEhrId} sessions=${sessions.length} ` +
-          `responseBytes≈${patientStats.responseBytes}`,
+        `CDR NOAH harvest org=${params.org.id} patient=${patient.id} ` +
+          `sessions=${sessions.length} responseBytes≈${patientStats.responseBytes}`,
       )
 
       const decodeTimeoutMs = decodeTimeoutForPatient(
@@ -229,6 +233,7 @@ export async function harvestNoahClinicalBatch(params: {
           devicesForMeasures,
           counters: upsertCounters,
           auditSource: 'harvest',
+          skipUnchangedAudg: params.skipUnchangedAudg === true,
         })
       }
 
@@ -247,7 +252,7 @@ export async function harvestNoahClinicalBatch(params: {
     }
 
     console.info(
-      `CDR NOAH harvest done org=${params.org.id} patientEhrId=${patientStats.patientEhrId} ` +
+      `CDR NOAH harvest done org=${params.org.id} patient=${patient.id} ` +
         `sessions=${patientStats.sessions} actionsSeen=${patientStats.actionsSeen} ` +
         `projectable=${patientStats.actionsProjectable} measuresWritten=${patientStats.measuresWritten} ` +
         `skipped=${patientStats.skipped} decodeFailures=${patientStats.decodeFailures} status=${patientStats.status}` +
@@ -387,6 +392,7 @@ export async function harvestAllNoahClinicalPatients(params: {
   harvestBatch?: typeof harvestNoahClinicalBatch
   onAbort?: () => void | Promise<void>
   dryRun?: boolean
+  skipUnchangedAudg?: boolean
 }): Promise<NoahClinicalBackfillResult> {
   const harvestBatch = params.harvestBatch ?? harvestNoahClinicalBatch
   let selectBatch = params.selectBatch
@@ -435,6 +441,7 @@ export async function harvestAllNoahClinicalPatients(params: {
       actorUserId: params.actorUserId,
       onAbort: params.onAbort,
       dryRun: params.dryRun,
+      skipUnchangedAudg: params.skipUnchangedAudg,
     })
     allStats.push(...batchResult.stats)
     if (batchResult.audg != null) addAudgBackfillCounts(audg, batchResult.audg)

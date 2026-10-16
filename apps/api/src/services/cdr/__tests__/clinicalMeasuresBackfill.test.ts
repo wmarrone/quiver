@@ -1,25 +1,30 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource, EntityTarget } from 'typeorm'
+import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { extractAsiMeasurements } from '../../../services/arrowSpeechIndex/asiMeasureExtract'
 import { extractBullseyeMeasurements } from '../../../services/bullseye/bullseyeMeasureExtract'
+import { CdrIngestAcquireLatch } from '../../../entities/CdrIngestAcquireLatch'
+import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
+import { CdrPatient } from '../../../entities/CdrPatient'
+import { CdrPatientDevice } from '../../../entities/CdrPatientDevice'
 import { CdrPatientMeasure } from '../../../entities/CdrPatientMeasure'
 import { CdrSourceCapture } from '../../../entities/CdrSourceCapture'
-import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
-import type { CdrPatient } from '../../../entities/CdrPatient'
+import { CdrVisit } from '../../../entities/CdrVisit'
 import type { Org } from '../../../entities/Org'
+import { Org as OrgEntity } from '../../../entities/Org'
+import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import { CdrOrgIngestLease } from '../../../entities/CdrOrgIngestLease'
+import { CdrHarvestService } from '../CdrHarvestService'
 import { harvestNoahClinicalBatch } from '../noahClinicalHarvest'
-import { releaseOrgIngestLease } from '../orgIngestLease'
-import {
-  assertClinicalMeasuresBackfillStart,
-  clinicalMeasuresProjectionCountName,
-  resolveClinicalMeasuresBackfillOptions,
-} from '../CdrHarvestService'
+import { clinicalMeasuresProjectionCountName } from '../clinicalMeasuresBackfillGate'
 import { audgDataBytesEqual, stableJson } from '../audgBackfillAccounting'
+import { upsertMeasureRow } from '../noahClinicalUpsert'
 import {
   parseClinicalMeasuresBackfillArgs,
   requireActiveOperator,
 } from '../../../jobs/clinical-measures-backfill/args'
+
+const COMMIT_SHA = 'a'.repeat(40)
 
 const MINIMAL_REMS = {
   noahStandardVersion: '500',
@@ -161,7 +166,12 @@ const run = {
   startedAt: new Date('2026-10-16T00:00:00.000Z'),
 } as CdrIngestionRun
 
-async function runBatch(ds: DataSource, stimulus: string | null, dryRun: boolean) {
+async function runBatch(
+  ds: DataSource,
+  stimulus: string | null,
+  dryRun: boolean,
+  skipUnchangedAudg = false,
+) {
   async function* listNoahSessionsForPatient() {
     yield sessionFor(himsaAction(stimulus))
   }
@@ -177,7 +187,241 @@ async function runBatch(ds: DataSource, stimulus: string | null, dryRun: boolean
     counts: { seen: 0, written: 0, skipped: 0 },
     actorUserId: 4,
     dryRun,
+    skipUnchangedAudg,
   })
+}
+
+const audPracticeType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const durableWrites = new Set(['lease.insert', 'run.save', 'run.update', 'lease.delete'])
+
+function backfillHarness(opts: { failVendor: boolean }) {
+  const writes: string[] = []
+  const leases: Array<{ orgId: number; holder: string }> = []
+  const runs: Array<Record<string, unknown>> = []
+  const measure = {
+    id: 3,
+    data: structuredClone(STORED_OTHER),
+    noahSource: 'suno_api',
+  }
+  const capture = {
+    raw_payload: { vendor: 'not-the-live-air-conductor-payload' },
+    superseded_at: null,
+    seen_count: 2,
+  }
+  const connection = {
+    id: 9,
+    orgId: 1,
+    bearerTokenCiphertext: 'cipher',
+    harvestState: { cursor: 'stay-put' },
+    lastSyncAt: '2020-01-01T00:00:00.000Z' as string | Date,
+  }
+  let connectionUpdates = 0
+  const orgRow = {
+    id: 1,
+    slug: 'clinic-slug',
+    type: audPracticeType,
+    ehrSystem: 1,
+    ehrPracticeId: 'p',
+    deactivatedAt: null,
+  }
+  const localPatient = {
+    id: 7,
+    orgId: 1,
+    ehrId: '100',
+    ehrSystem: 1,
+    slug: 'patient-slug-secret',
+    noahPatientGuid: null,
+  }
+
+  function repo(entity: EntityTarget<unknown>) {
+    if (entity === OrgEntity) {
+      return {
+        findOne: async () => orgRow,
+        findOneBy: async () => orgRow,
+        findOneByOrFail: async () => orgRow,
+      }
+    }
+    if (entity === OrgEhrConnection) {
+      return {
+        findOne: async () => connection,
+        findOneBy: async () => connection,
+        update: async (_id: unknown, patch: Record<string, unknown>) => {
+          connectionUpdates += 1
+          Object.assign(connection, patch)
+          writes.push('connection.update')
+          return { affected: 1 }
+        },
+      }
+    }
+    if (entity === CdrIngestionRun) {
+      return {
+        create: (row: Record<string, unknown>) => ({ ...row }),
+        save: async (row: Record<string, unknown>) => {
+          row.id = 'run-1'
+          row.slug = 'backfillrunslug00000001'
+          runs.push(row)
+          writes.push('run.save')
+          return row
+        },
+        update: async (id: unknown, patch: Record<string, unknown>) => {
+          const row = runs.find((item) => item.id === id)
+          if (row != null) Object.assign(row, patch)
+          writes.push('run.update')
+          return { affected: 1 }
+        },
+        findOne: async (query?: { where?: { status?: string; id?: string } }) => {
+          const status = query?.where?.status
+          const id = query?.where?.id
+          return (
+            runs.find(
+              (item) =>
+                (status == null || item.status === status) && (id == null || item.id === id),
+            ) ?? null
+          )
+        },
+        findOneBy: async (where: { id?: string; status?: string }) =>
+          runs.find(
+            (item) =>
+              (where.id == null || item.id === where.id) &&
+              (where.status == null || item.status === where.status),
+          ) ?? null,
+      }
+    }
+    if (entity === CdrIngestAcquireLatch) {
+      return { findOne: async () => ({ id: 1 }) }
+    }
+    if (entity === CdrOrgIngestLease) {
+      return {
+        findOne: async () => null,
+        find: async () => leases,
+        insert: async (row: { orgId: number; holder: string }) => {
+          leases.push({ orgId: row.orgId, holder: row.holder })
+          writes.push('lease.insert')
+        },
+        delete: async (where: { orgId?: number; holder?: string }) => {
+          const before = leases.length
+          const next = leases.filter(
+            (row) => row.orgId !== where.orgId || row.holder !== where.holder,
+          )
+          leases.splice(0, leases.length, ...next)
+          writes.push('lease.delete')
+          return { affected: before - next.length }
+        },
+        update: async () => ({ affected: 1 }),
+      }
+    }
+    if (entity === CdrPatient) {
+      const qb = {
+        where: () => qb,
+        andWhere: () => qb,
+        orderBy: () => qb,
+        getMany: async () => [localPatient],
+      }
+      return { createQueryBuilder: () => qb }
+    }
+    if (entity === CdrPatientMeasure) {
+      return {
+        findOne: async () => measure,
+        update: async () => {
+          writes.push('measure.update')
+        },
+        save: async () => {
+          writes.push('measure.save')
+        },
+        create: (row: unknown) => row,
+      }
+    }
+    if (entity === CdrSourceCapture) {
+      return {
+        findOne: async () => capture,
+        save: async () => {
+          writes.push('capture.save')
+        },
+        update: async () => {
+          writes.push('capture.update')
+        },
+      }
+    }
+    if (entity === CdrVisit || entity === CdrPatientDevice) {
+      return {
+        find: async () => {
+          writes.push(entity === CdrVisit ? 'visit.find' : 'device.find')
+          throw new Error('dry run loaded a visit or device')
+        },
+      }
+    }
+    return {
+      find: async () => [],
+      findOne: async () => null,
+      save: async () => {
+        writes.push('other.save')
+      },
+      update: async () => {
+        writes.push('other.update')
+      },
+    }
+  }
+
+  const dataSource = {
+    getRepository: repo,
+    createQueryRunner() {
+      writes.push('guid.stamp')
+      return {
+        connect: async () => undefined,
+        startTransaction: async () => undefined,
+        commitTransaction: async () => undefined,
+        rollbackTransaction: async () => undefined,
+        release: async () => undefined,
+        query: async () => [],
+      }
+    },
+    async transaction(
+      work: (manager: {
+        getRepository: typeof repo
+        query: () => Promise<unknown>
+      }) => Promise<unknown>,
+    ) {
+      return work({
+        getRepository: repo,
+        query: async () => ({ affected: 1, insertId: 99 }),
+      })
+    },
+  }
+
+  async function* listPatients() {
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    if (opts.failVendor) throw new Error('vendor down')
+    yield { id: '100' }
+  }
+  async function* listNoahSessionsForPatient() {
+    yield {
+      patient_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      ...sessionFor(himsaAction('AirConductorLeft')),
+    }
+  }
+
+  const service = new CdrHarvestService({
+    dataSource: dataSource as unknown as DataSource,
+    encryptedFields: { decrypt: async () => 'token' } as never,
+    platformSettings: {} as never,
+    createSunoClient: () =>
+      ({
+        listPatients,
+        listNoahSessionsForPatient,
+        getPatient: async () => ({}),
+      }) as never,
+  })
+
+  return {
+    service,
+    writes,
+    leases,
+    runs,
+    measure,
+    capture,
+    connection,
+    connectionUpdates: () => connectionUpdates,
+  }
 }
 
 describe('clinical measures backfill', () => {
@@ -185,46 +429,51 @@ describe('clinical measures backfill', () => {
     vi.unstubAllEnvs()
   })
 
-  it('dry run leaves captures, harvest state, and measures unchanged', async () => {
-    const measure = {
-      id: 3,
-      data: structuredClone(STORED_OTHER),
-    }
-    const capture = {
-      raw_payload: { vendor: 'not-the-live-air-conductor-payload' },
-      superseded_at: null,
-      seen_count: 2,
-    }
-    const harvestState = { cursor: 'stay-put' }
-    const connection = { harvestState, lastSyncAt: '2020-01-01T00:00:00.000Z' }
-    const writes: WriteLog = []
-    const leases = [{ orgId: 1, holder: 'backfill-holder' }]
-    const ds = dataSourceFor({ measure, capture, writes, leases })
-
-    const result = await runBatch(ds, 'AirConductorLeft', true)
-
-    expect(writes.filter((w) => w !== 'lease.delete')).toEqual([])
-    expect(capture.raw_payload).toEqual({ vendor: 'not-the-live-air-conductor-payload' })
-    expect(capture.superseded_at).toBeNull()
-    expect(capture.seen_count).toBe(2)
-    expect(connection.harvestState).toEqual({ cursor: 'stay-put' })
-    expect(connection.lastSyncAt).toBe('2020-01-01T00:00:00.000Z')
-    expect(audgDataBytesEqual(measure.data, STORED_OTHER)).toBe(true)
-    expect(result.audg.projectionCount).toBe(1)
-    expect(result.audg.audg_stimulus_undetermined).toBe(0)
-
-    const summary = {
-      [clinicalMeasuresProjectionCountName(true)]: result.audg.projectionCount,
-      audg_stimulus_undetermined: result.audg.audg_stimulus_undetermined,
-    }
-    expect(summary).toEqual({
-      audg_projection_would_change: 1,
-      audg_stimulus_undetermined: 0,
+  it('dry run leaves the connection row, the lease, and the stored summary unchanged', async () => {
+    const harness = backfillHarness({ failVendor: false })
+    const { runSlug } = await harness.service.runClinicalMeasuresBackfill(1, 4, {
+      dryRun: true,
+      awaitCompletion: true,
+      operatorSlug: 'operator-slug',
+      commitSha: COMMIT_SHA,
     })
-    expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
 
-    await releaseOrgIngestLease(ds, 1, 'backfill-holder')
-    expect(leases).toEqual([])
+    expect(runSlug).toBe('backfillrunslug00000001')
+    expect(harness.writes.filter((write) => !durableWrites.has(write))).toEqual([])
+    expect(harness.connectionUpdates()).toBe(0)
+    expect(harness.connection.harvestState).toEqual({ cursor: 'stay-put' })
+    expect(harness.connection.lastSyncAt).toBe('2020-01-01T00:00:00.000Z')
+    expect(harness.capture.raw_payload).toEqual({ vendor: 'not-the-live-air-conductor-payload' })
+    expect(harness.capture.seen_count).toBe(2)
+    expect(audgDataBytesEqual(harness.measure.data, STORED_OTHER)).toBe(true)
+    expect(harness.leases).toEqual([])
+
+    const stored = harness.runs[0]?.errorsSummary as {
+      patient_measure_backfill?: Record<string, unknown>
+    }
+    const summary = stored.patient_measure_backfill
+    expect(summary?.[clinicalMeasuresProjectionCountName(true)]).toBe(1)
+    expect(summary).not.toHaveProperty('audg_projection_changed')
+    expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
+  })
+
+  it('a failed dry run still releases the lease and does not touch the connection', async () => {
+    const harness = backfillHarness({ failVendor: true })
+    await expect(
+      harness.service.runClinicalMeasuresBackfill(1, 4, {
+        dryRun: true,
+        awaitCompletion: true,
+        operatorSlug: 'operator-slug',
+        commitSha: COMMIT_SHA,
+      }),
+    ).rejects.toThrow(/failed/)
+    expect(harness.leases).toEqual([])
+    expect(harness.connectionUpdates()).toBe(0)
+    expect(harness.connection.lastSyncAt).toBe('2020-01-01T00:00:00.000Z')
+    expect(harness.runs[0]?.status).toBe('failed')
+    expect(harness.writes).not.toContain('connection.update')
+    expect(harness.writes).not.toContain('measure.update')
+    expect(harness.writes).not.toContain('capture.save')
   })
 
   it('live payload re-derives a stored OTHER ear', async () => {
@@ -248,7 +497,7 @@ describe('clinical measures backfill', () => {
     const writes: WriteLog = []
     const ds = dataSourceFor({ measure, capture, writes, leases: [] })
 
-    const result = await runBatch(ds, 'AirConductorLeft', false)
+    const result = await runBatch(ds, 'AirConductorLeft', false, true)
     const written = measure.data as {
       ears: Array<{ stimulusOutput?: string; earSide?: string; transducer?: string }>
     }
@@ -264,7 +513,7 @@ describe('clinical measures backfill', () => {
     expect(asi.audiogramPrimary.left[1000]?.valueDb).toBe(40)
 
     const firstBytes = stableJson(measure.data)
-    const again = await runBatch(ds, 'AirConductorLeft', false)
+    const again = await runBatch(ds, 'AirConductorLeft', false, true)
     expect(again.audg.projectionCount).toBe(0)
     expect(stableJson(measure.data)).toBe(firstBytes)
     expect(writes.filter((w) => w === 'measure.update')).toHaveLength(1)
@@ -308,50 +557,98 @@ describe('clinical measures backfill', () => {
     expect(JSON.stringify(summary)).not.toContain('FROM_CAPTURE_ONLY')
   })
 
-  it('refuses a prod dry run without SHA, operator, or a writing run without the go link', () => {
-    vi.stubEnv('QUIVER_ENV', 'prod')
-    expect(() =>
-      assertClinicalMeasuresBackfillStart(
-        resolveClinicalMeasuresBackfillOptions({ dryRun: true, operatorSlug: 'op' }),
-      ),
-    ).toThrow(/commit SHA/)
-    expect(() =>
-      assertClinicalMeasuresBackfillStart(
-        resolveClinicalMeasuresBackfillOptions({
-          dryRun: true,
-          commitSha: 'abc',
-          operatorSlug: 'op',
-        }),
-      ),
-    ).not.toThrow()
-    expect(() =>
-      assertClinicalMeasuresBackfillStart(
-        resolveClinicalMeasuresBackfillOptions({
-          dryRun: false,
-          commitSha: 'abc',
-          operatorSlug: 'op',
-        }),
-      ),
-    ).toThrow(/Mark/)
+  it('attaches a later visit when the audiogram bytes are unchanged outside the backfill', async () => {
+    const data = structuredClone(STORED_OTHER)
+    const observedAt = new Date('2024-12-20T20:00:00.000Z')
+    const measure = {
+      id: 3,
+      data,
+      noahSource: 'suno_api',
+      visitId: null as number | null,
+      deviceId: null,
+      observedAt,
+      ehrCreatedAt: null,
+      ehrUpdatedAt: null,
+      sourceCaptureId: 'old',
+      deactivatedAt: null,
+      ehrSessionId: null,
+      classCode: 'AUD',
+      typeCode: 'AUDG',
+      dataSchemaVersion: 1,
+    }
+    const writes: string[] = []
+    const measureRepo = {
+      findOne: async () => measure,
+      update: async (_where: unknown, patch: { visitId?: number | null }) => {
+        writes.push('measure.update')
+        if (patch.visitId !== undefined) measure.visitId = patch.visitId
+      },
+      create: (row: unknown) => row,
+    }
+    const visit = {
+      id: 44,
+      scheduledAt: observedAt,
+      startedAt: new Date('2024-12-20T19:00:00.000Z'),
+      endedAt: new Date('2024-12-20T21:00:00.000Z'),
+    }
+    const call = (skipUnchangedAudg: boolean) =>
+      upsertMeasureRow({
+        dataSource: {} as DataSource,
+        manager: { getRepository: () => measureRepo } as never,
+        org,
+        run,
+        patient,
+        measureResult: {
+          partial: {
+            ehrId: '8001',
+            classCode: 'AUD',
+            typeCode: 'AUDG',
+            data,
+            observedAt,
+            ehrCreatedAt: null,
+            ehrUpdatedAt: null,
+          },
+          capture: { id: 1 } as never,
+          observedAt,
+          earSide: 'left',
+        },
+        visits: [visit] as never,
+        devicesForMeasures: [],
+        auditSource: 'harvest',
+        clinicalSource: 'suno_api',
+        prewrittenCapture: { captureId: 'cap-new', wasNew: true },
+        skipUnchangedAudg,
+      })
+
+    await call(false)
+    expect(measure.visitId).toBe(44)
+    expect(writes).toEqual(['measure.update'])
+
+    measure.visitId = null
+    writes.length = 0
+    await call(true)
+    expect(measure.visitId).toBeNull()
+    expect(writes).toEqual([])
   })
 
-  it('checks the operator against an active user before a run row exists', async () => {
+  it('checks the operator against an active platform admin before a run row exists', async () => {
     const args = parseClinicalMeasuresBackfillArgs(['--org', 'clinic-slug'], {
       CLINICAL_MEASURES_BACKFILL_DRY_RUN: 'true',
       CLINICAL_MEASURES_BACKFILL_OPERATOR: 'operator-slug',
-      QUIVER_COMMIT_SHA: 'abc123',
+      QUIVER_COMMIT_SHA: COMMIT_SHA,
     })
-    expect(args).toMatchObject({
-      orgSlug: 'clinic-slug',
-      dryRun: true,
-      operatorSlug: 'operator-slug',
-      commitSha: 'abc123',
-    })
+    expect(args.commitSha).toBe(COMMIT_SHA)
     await expect(requireActiveOperator(async () => null, args.operatorSlug)).rejects.toThrow(
       /active user/,
     )
     const user = await requireActiveOperator(
-      async () => ({ id: 9, slug: 'operator-slug' }),
+      async () => ({
+        id: 9,
+        slug: 'operator-slug',
+        isAdmin: true,
+        cognitoSub: 'cognito-sub',
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      }),
       args.operatorSlug,
     )
     expect(user.id).toBe(9)

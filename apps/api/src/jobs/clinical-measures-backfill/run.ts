@@ -33,7 +33,15 @@ async function main(): Promise<void> {
       const user = await AppDataSource.getRepository(User).findOne({
         where: { slug, deactivatedAt: IsNull() },
       })
-      return user == null ? null : { id: user.id, slug: user.slug }
+      if (user == null) return null
+      const home = await AppDataSource.getRepository(Org).findOne({ where: { id: user.orgId } })
+      return {
+        id: user.id,
+        slug: user.slug,
+        isAdmin: user.isAdmin,
+        cognitoSub: user.cognitoSub,
+        homeOrgType: home?.type ?? -1,
+      }
     }, args.operatorSlug)
 
     const org = await AppDataSource.getRepository(Org).findOne({ where: { slug: args.orgSlug } })
@@ -56,6 +64,7 @@ async function main(): Promise<void> {
       operatorSlug: operator.slug,
       commitSha: args.commitSha,
       markGoUrl: args.markGoUrl,
+      awaitCompletion: true,
     })
     console.log(
       `[clinical-measures-backfill] org=${args.orgSlug} dryRun=${args.dryRun} run=${runSlug}`,

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { isAcScoringEar } from '@quiver/types'
 import { extractAsiMeasurements } from '../../../../services/arrowSpeechIndex/asiMeasureExtract'
 import { extractBullseyeMeasurements } from '../../../../services/bullseye/bullseyeMeasureExtract'
+import { buildMeasureCaptureFromClinicalAction } from '../sunoPatientMeasureProjections'
 import { earFromHimsaSide, projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
 import { projectAudgFromPrivateData } from '../sunoNoahPrivateAudiogramProjections'
 import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
@@ -193,6 +194,49 @@ describe('audiogram scoring after classification', () => {
     expect(data?.ears[0]?.stimulusOutput).toBe('AC')
     expect(data?.ears[0]?.earSide).toBe('left')
     expect(data?.ears[0]?.transducer).toBeUndefined()
+  })
+})
+
+describe('harvest unrecognized stimulus', () => {
+  it('warns with the sanitized token and does not log the stripped control character', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const result = buildMeasureCaptureFromClinicalAction({
+      source: 'suno_api',
+      canonicalEhrId: '11111111-1111-1111-1111-111111111111',
+      dataType: 1,
+      typeOfData: null,
+      actionDescription: null,
+      actionDate: new Date('2024-12-20T20:00:00Z'),
+      sessionDate: null,
+      noahPatientGuid: null,
+      sunoRowId: '1',
+      actionId: '11111111-1111-1111-1111-111111111111',
+      normalized: {
+        HIMSAAudiometricStandard: {
+          ToneThresholdAudiogram: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'not-a-token\u0001' },
+              TonePoints: [{ StimulusFrequency: '1000', StimulusLevel: '40' }],
+            },
+          ],
+        },
+      },
+      sourceUsed: 'decoded_detail_data',
+      captureFields: {
+        id: 1,
+        action_id: '11111111-1111-1111-1111-111111111111',
+        action_date: '2024-12-20T20:00:00Z',
+        data_type: 1,
+        data_type_display: null,
+        session_id: null,
+        patient_id: null,
+      },
+    })
+    expect(result).not.toBeNull()
+    const text = warn.mock.calls.map((call) => String(call[0])).join(' ')
+    expect(text).toContain('not-a-token')
+    expect(text).not.toContain('\u0001')
+    warn.mockRestore()
   })
 })
 

@@ -8,10 +8,12 @@ import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import { createCdrPatientController } from '../cdrPatientController'
 
 const runClinicalMeasuresForPatient = vi.fn()
+const runClinicalMeasuresBackfill = vi.fn()
 
 vi.mock('../../services/cdr/CdrHarvestService', () => ({
   CdrHarvestService: class {
     runClinicalMeasuresForPatient = (...args: unknown[]) => runClinicalMeasuresForPatient(...args)
+    runClinicalMeasuresBackfill = (...args: unknown[]) => runClinicalMeasuresBackfill(...args)
   },
 }))
 
@@ -75,6 +77,44 @@ describe('cdrPatientController syncClinicalMeasures gate', () => {
       }),
     )
     expect(runClinicalMeasuresForPatient).not.toHaveBeenCalled()
+    expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
+  })
+
+  it('syncs one patient through the live harvest and does not start the backfill', async () => {
+    runClinicalMeasuresForPatient.mockResolvedValue({ runSlug: 'patient-run' })
+    const patient = { id: 7, slug: 'patslug1234567890123456', ehrId: '9', orgId: 2 }
+    const ds = {
+      getRepository: (entity: unknown) => {
+        if (entity === CdrPatient) {
+          return { findOne: vi.fn().mockResolvedValue(patient) }
+        }
+        if (entity === OrgEhrConnection) {
+          return {
+            findOne: vi.fn().mockResolvedValue({
+              patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+            }),
+          }
+        }
+        throw new Error(`unexpected ${String(entity)}`)
+      },
+    } as unknown as DataSource
+    const c = createCdrPatientController({
+      dataSource: ds,
+      encryptedFields: {} as never,
+      platformSettings: {} as never,
+    })
+    const { res, status } = makeRes()
+    await c.syncClinicalMeasures(
+      {
+        params: { slug: 'patslug1234567890123456' },
+        principal: testPrincipal({ userId: 1, orgId: 2, effectiveOrgId: 2 }),
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(status.current).toBe(202)
+    expect(runClinicalMeasuresForPatient).toHaveBeenCalledWith(2, 7, 1)
+    expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
   })
 
   it('getClinicalMeasuresSyncRun copies omitted as a sibling of the still-array', async () => {
@@ -129,9 +169,7 @@ describe('cdrPatientController syncClinicalMeasures gate', () => {
       }),
     )
     expect(
-      Array.isArray(
-        (body.current as { patientMeasurePatients: unknown }).patientMeasurePatients,
-      ),
+      Array.isArray((body.current as { patientMeasurePatients: unknown }).patientMeasurePatients),
     ).toBe(true)
   })
 })

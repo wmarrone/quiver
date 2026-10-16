@@ -91,11 +91,16 @@ export function buildMeasureCaptureFromClinicalAction(
 
   switch (route.typeCode) {
     case 'AUDG': {
+      const warnUnrecognized = (sanitized: string) => {
+        console.warn(`CDR NOAH unrecognized StimulusSignalOutput token=${sanitized}`)
+      }
       const himsaAudg =
-        clinical.normalized != null ? projectAudgFromHimsa(clinical.normalized, earSide) : null
+        clinical.normalized != null
+          ? projectAudgFromHimsa(clinical.normalized, earSide, warnUnrecognized)
+          : null
       const { audg, usedPrivate } =
         clinical.rawSunoAction != null
-          ? enrichAudgFromPrivateBlob(clinical.rawSunoAction, himsaAudg)
+          ? enrichAudgFromPrivateBlob(clinical.rawSunoAction, himsaAudg, warnUnrecognized)
           : { audg: himsaAudg, usedPrivate: false }
       if (audg == null) return null
       if (usedPrivate) {

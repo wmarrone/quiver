@@ -104,10 +104,10 @@ module "cdr_harvest" {
 }
 
 # One-off clinical measures backfill. Not the scheduled harvest, and not an
-# API service change. Launch is a RunTask from the deploy role only:
-# private subnets, harvest task security group, assign_public_ip = false.
-# Secrets stay in this task definition. Overrides are the command, the dry-run
-# flag, the operator slug, and QUIVER_COMMIT_SHA.
+# API service change. Launch with scripts/cd/run-clinical-measures-backfill-task.sh,
+# which reads private_subnet_ids and task_security_group_id and sets
+# assignPublicIp to DISABLED. Secrets stay in this task definition. Overrides
+# are the command, the dry-run flag, the operator slug, and QUIVER_COMMIT_SHA.
 resource "aws_ecs_task_definition" "clinical_measures_backfill" {
   family                   = "${local.name_prefix}-api-clinical-measures-backfill"
   cpu                      = 1024

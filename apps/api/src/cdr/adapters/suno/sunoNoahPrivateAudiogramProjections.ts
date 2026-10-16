@@ -217,6 +217,7 @@ export function shouldEnrichFromPrivateBlob(audg: AudgDataV1 | null, action: unk
 export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
+  onUnrecognized?: (sanitized: string) => void,
 ): { audg: AudgDataV1 | null; usedPrivate: boolean } {
   if (!shouldEnrichFromPrivateBlob(himsaAudg, action)) {
     if (himsaAudg != null) {
@@ -231,7 +232,7 @@ export function enrichAudgFromPrivateBlob(
     }
     return { audg: null, usedPrivate: false }
   }
-  const privateAudg = projectAudgFromPrivateData(parsed)
+  const privateAudg = projectAudgFromPrivateData(parsed, onUnrecognized)
   return pickBetterAudg(himsaAudg, privateAudg)
 }
 
