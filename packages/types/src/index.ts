@@ -1778,3 +1778,4 @@ export {
   type AudgStimulusOutput,
   type AudgTransducer,
 } from './audiogram/audgDataV1.js'
+export { HIMSA_13_RECORD_IDS, type Himsa13RecordId } from './audiogram/himsa13Ids.js'
