@@ -75,6 +75,6 @@ export type AudgTransducer = z.infer<typeof audgTransducerSchema>
 export function isAcScoringEar(ear: {
   stimulusOutput?: string | null
   earSide?: string | null
-}): boolean {
+}): ear is { stimulusOutput: 'AC'; earSide: 'left' | 'right' } {
   return ear.stimulusOutput === 'AC' && (ear.earSide === 'left' || ear.earSide === 'right')
 }

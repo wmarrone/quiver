@@ -2,6 +2,7 @@ import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
 import { earFromHimsaSide, type AudgDataV1 } from './sunoNoahHimsaProjections'
 import { decodePrivateBlobFromAction } from './sunoNoahXmlDecode'
+import { audgEarSideFromHimsaText, classifyStimulusSignalOutput } from './stimulusSignalOutput'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
   if (value == null) return []
@@ -24,15 +25,6 @@ function parseBool(v: unknown): boolean | null {
   return null
 }
 
-function normalizeStimulusOutput(raw: unknown): 'AC' | 'BC' | 'OTHER' | undefined {
-  if (typeof raw !== 'string') return undefined
-  const upper = raw.trim().toUpperCase()
-  if (upper === 'AC') return 'AC'
-  if (upper === 'BC') return 'BC'
-  if (upper.length > 0) return 'OTHER'
-  return undefined
-}
-
 function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unknown> | null {
   if (isRecord(parsed.PuretoneAudiometryExam)) return parsed.PuretoneAudiometryExam
   const wrapper = parsed.PrivateDataAudiogram_Rev5 ?? parsed.PrivateDataAudiogram
@@ -47,7 +39,10 @@ function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unkno
   return null
 }
 
-export function projectAudgFromPrivateData(parsed: Record<string, unknown>): AudgDataV1 | null {
+export function projectAudgFromPrivateData(
+  parsed: Record<string, unknown>,
+  onUnrecognized?: (sanitized: string) => void,
+): AudgDataV1 | null {
   const exam = findPuretoneExam(parsed)
   if (exam == null) return null
 
@@ -57,8 +52,12 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
     .map((trace) => {
       if (!isRecord(trace)) return null
       const params = isRecord(trace.Parameters) ? trace.Parameters : {}
-      const earSide = earFromHimsaSide(params.StimulusSide, 'unknown')
-      const stimulusOutput = normalizeStimulusOutput(params.StimulusOutput)
+      const classified = classifyStimulusSignalOutput(params.StimulusOutput, onUnrecognized)
+      const earSide =
+        classified.earSide ??
+        audgEarSideFromHimsaText(params.StimulusSide) ??
+        earFromHimsaSide(params.StimulusSide, 'unknown')
+      const stimulusOutput = classified.stimulusOutput
       const pointsContainer = isRecord(trace.Points) ? trace.Points : trace
       const pointsRaw = asArray(pointsContainer.PuretoneAudiometry_Point ?? pointsContainer.Point)
       const tonePoints = pointsRaw
@@ -84,6 +83,7 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
       return {
         earSide,
         stimulusOutput,
+        transducer: classified.transducer,
         hearingInstrumentCondition:
           typeof params.HACondition === 'string' ? params.HACondition : undefined,
         tonePoints,

@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import { projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
 
-/**
- * Today's classifier, recorded before the fix. AirConductor misses the
- * substring "ac", FreeField is not a known class, and Binaural is not an ear.
- */
+/** Inline synthetic HIMSA XML. No patient data. */
 function projectXml(xml: string) {
   const parsed = parseNoahXmlToJson(xml)
   expect(parsed).not.toBeNull()
@@ -29,21 +26,25 @@ function toneXml(stimulus: string, earSide?: string): string {
   </HIMSAAudiometricStandard>`
 }
 
-describe('unfixed StimulusSignalOutput characterization', () => {
-  it('classifies AirConductorLeft as OTHER', () => {
+describe('StimulusSignalOutput classification', () => {
+  it('classifies AirConductorLeft as headphone air conduction', () => {
     const data = projectXml(toneXml('AirConductorLeft'))
-    expect(data?.ears[0]?.stimulusOutput).toBe('OTHER')
+    expect(data?.ears[0]?.stimulusOutput).toBe('AC')
     expect(data?.ears[0]?.earSide).toBe('left')
+    expect(data?.ears[0]?.transducer).toBe('headphone')
   })
 
-  it('classifies FreeFieldLeft as OTHER', () => {
+  it('classifies FreeFieldLeft as sound field', () => {
     const data = projectXml(toneXml('FreeFieldLeft'))
-    expect(data?.ears[0]?.stimulusOutput).toBe('OTHER')
+    expect(data?.ears[0]?.stimulusOutput).toBe('SF')
     expect(data?.ears[0]?.earSide).toBe('left')
+    expect(data?.ears[0]?.transducer).toBe('sound_field')
   })
 
-  it('classifies an EarSide of Binaural as unknown', () => {
+  it('classifies an EarSide of Binaural as binaural', () => {
     const data = projectXml(toneXml('AirConductor', 'Binaural'))
-    expect(data?.ears[0]?.earSide).toBe('unknown')
+    expect(data?.ears[0]?.earSide).toBe('binaural')
+    expect(data?.ears[0]?.stimulusOutput).toBe('AC')
+    expect(data?.ears[0]?.transducer).toBe('headphone')
   })
 })

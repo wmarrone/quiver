@@ -1,4 +1,4 @@
-import type { ArrowSpeechIndexBandSource } from '@quiver/types'
+import { isAcScoringEar, type ArrowSpeechIndexBandSource } from '@quiver/types'
 
 import {
   SII_OCTAVE_FREQUENCIES,
@@ -49,8 +49,7 @@ function extractAudiogramAtFrequencies(
   if (audg == null) return out
 
   for (const ear of audg.ears) {
-    if (ear.earSide !== 'left' && ear.earSide !== 'right') continue
-    if (ear.stimulusOutput != null && ear.stimulusOutput !== 'AC') continue
+    if (!isAcScoringEar(ear)) continue
     const side = ear.earSide
     const points = tonePointsToFreqLevels(ear.tonePoints)
     for (const freq of frequencies) {
