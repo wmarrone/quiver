@@ -1764,12 +1764,17 @@ export type {
 } from './api/marketingSupportLists.js'
 export {
   audgDataV1Schema,
+  audgEarSideSchema,
   audgEarV1Schema,
   audgSpeechPointV1Schema,
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
   audgTonePointV1Schema,
+  audgTransducerSchema,
+  isAcScoringEar,
   type AudgDataV1,
+  type AudgEarSide,
   type AudgEarV1,
   type AudgStimulusOutput,
+  type AudgTransducer,
 } from './audiogram/audgDataV1.js'

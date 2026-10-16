@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { isAcScoringEar } from '@quiver/types'
 import {
   AUDIOGRAM_CLINICAL_ASPECT_RATIO,
   AUDIOGRAM_DB_HL_DOMAIN,
@@ -147,19 +148,74 @@ describe('audg-data', () => {
     expect(clampAudiogramDbHl(25)).toBe(25)
   })
 
-  it('treats a non-BC stimulus as an air-conduction symbol', () => {
+  it('draws OTHER with an unknown symbol, not an air-conduction mark', () => {
     expect(
       resolvePointSymbol({
         earSide: 'left',
         stimulusOutput: 'OTHER',
         masked: false,
       }),
-    ).toBe('ac_left_cross')
+    ).toBe('unknown_cross')
   })
 
   it('earDisplayLabel maps left and right', () => {
     expect(earDisplayLabel('left', 0)).toBe('Left')
     expect(earDisplayLabel('right', 1)).toBe('Right')
     expect(earDisplayLabel('unknown', 2)).toBe('Ear 3')
+    expect(earDisplayLabel('left', 0, 'AC', 'headphone')).toBe('Left AC, headphone')
+    expect(earDisplayLabel('left', 0, 'AC', 'insert')).toBe('Left AC, insert')
+    expect(earDisplayLabel('left', 0, 'SF')).toBe('Left SF')
+    expect(earDisplayLabel('binaural', 0, 'AC')).toBe('Binaural')
+    expect(earDisplayLabel('left', 0, 'OTHER')).toBe('Left')
+    expect(earDisplayLabel('left', 0, 'OTHER')).not.toContain('OTHER')
+  })
+
+  it('accepts SF, binaural, and an unknown stimulus without scoring OTHER as AC', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'SF',
+          transducer: 'sound_field',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 25, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'binaural',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 20, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'NotAClass',
+          tonePoints: [{ frequencyHz: 2000, levelDb: 40, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'sideways',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 500, levelDb: 15, status: 'Normal', masked: false }],
+        },
+      ],
+    })
+    expect(audg?.ears[0]?.stimulusOutput).toBe('SF')
+    expect(audg?.ears[1]?.earSide).toBe('binaural')
+    expect(audg?.ears[2]?.stimulusOutput).toBe('OTHER')
+    expect(audg?.ears[3]?.earSide).toBe('unknown')
+    expect(isAcScoringEar(audg!.ears[2]!)).toBe(false)
+    expect(isAcScoringEar(audg!.ears[1]!)).toBe(false)
+    expect(isAcScoringEar(audg!.ears[0]!)).toBe(false)
+    const series = toChartSeries(audg!)
+    expect(series.find((s) => s.stimulusOutput === 'OTHER')?.points[0]?.symbolKind).toBe(
+      'unknown_cross',
+    )
+    expect(series.find((s) => s.stimulusOutput === 'SF')?.points[0]?.symbolKind).toBe('sf')
+    expect(series.find((s) => s.earSide === 'binaural')?.points[0]?.symbolKind).toBe('binaural')
+    expect(series.find((s) => s.earSide === 'binaural')?.label).toBe('Binaural')
+    for (const seriesRow of series) {
+      expect(seriesRow.label.includes('OTHER')).toBe(false)
+      if (seriesRow.stimulusOutput === 'OTHER') {
+        expect(seriesRow.points.every((p) => !p.symbolKind.startsWith('ac_'))).toBe(true)
+      }
+    }
   })
 })

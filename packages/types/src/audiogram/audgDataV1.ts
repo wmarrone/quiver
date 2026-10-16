@@ -1,7 +1,12 @@
 import { z } from 'zod'
 
 /** Closed stimulus class stored on an audiogram ear. */
-export const audgStimulusOutputSchema = z.enum(['AC', 'BC', 'OTHER'])
+export const audgStimulusOutputSchema = z.enum(['AC', 'BC', 'SF', 'OTHER'])
+
+/** Audiogram point ear. This is not the device or measure ear catalog. */
+export const audgEarSideSchema = z.enum(['left', 'right', 'binaural', 'unknown'])
+
+export const audgTransducerSchema = z.enum(['headphone', 'insert', 'bone', 'sound_field'])
 
 export const audgTonePointV1Schema = z.object({
   frequencyHz: z.number(),
@@ -12,8 +17,9 @@ export const audgTonePointV1Schema = z.object({
 })
 
 export const audgEarV1Schema = z.object({
-  earSide: z.enum(['left', 'right', 'unknown']),
+  earSide: audgEarSideSchema,
   stimulusOutput: audgStimulusOutputSchema.optional(),
+  transducer: audgTransducerSchema.optional(),
   hearingInstrumentCondition: z.string().optional(),
   conditions: z.record(z.string(), z.unknown()).optional(),
   tonePoints: z.array(audgTonePointV1Schema),
@@ -26,8 +32,9 @@ export const audgSpeechPointV1Schema = z.object({
 })
 
 export const audgSpeechSectionV1Schema = z.object({
-  earSide: z.enum(['left', 'right', 'unknown']),
+  earSide: audgEarSideSchema,
   stimulusOutput: audgStimulusOutputSchema.optional(),
+  transducer: audgTransducerSchema.optional(),
   hearingInstrumentCondition: z.string().optional(),
   conditions: z.record(z.string(), z.unknown()).optional(),
   points: z.array(audgSpeechPointV1Schema),
@@ -58,3 +65,16 @@ export const audgDataV1Schema = z.object({
 export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
 export type AudgEarV1 = z.infer<typeof audgEarV1Schema>
 export type AudgStimulusOutput = z.infer<typeof audgStimulusOutputSchema>
+export type AudgEarSide = z.infer<typeof audgEarSideSchema>
+export type AudgTransducer = z.infer<typeof audgTransducerSchema>
+
+/**
+ * Bullseye and ASI air-conduction scoring. True only for literal AC on a
+ * left or right ear. A missing stimulus is not air conduction.
+ */
+export function isAcScoringEar(ear: {
+  stimulusOutput?: string | null
+  earSide?: string | null
+}): boolean {
+  return ear.stimulusOutput === 'AC' && (ear.earSide === 'left' || ear.earSide === 'right')
+}

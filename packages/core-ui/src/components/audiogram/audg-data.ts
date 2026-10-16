@@ -30,6 +30,8 @@ export type AudiogramSymbolKind =
   | 'bc_right_bracket_masked'
   | 'bc_left_bracket'
   | 'bc_left_bracket_masked'
+  | 'sf'
+  | 'binaural'
   | 'unknown_circle'
   | 'unknown_cross'
   | 'unknown_square'
@@ -46,8 +48,9 @@ export type AudiogramChartPoint = {
 export type AudiogramChartSeries = {
   key: string
   label: string
-  earSide: 'left' | 'right' | 'unknown'
+  earSide: AudgEarV1['earSide']
   stimulusOutput?: AudgEarV1['stimulusOutput']
+  transducer?: AudgEarV1['transducer']
   color: string
   points: AudiogramChartPoint[]
 }
@@ -110,8 +113,38 @@ export const AUDIOGRAM_SEVERITY_BANDS = [
 /** @deprecated Use AUDIOGRAM_FREQUENCY_TICKS_HZ */
 export const STANDARD_AUDIO_FREQS_HZ = AUDIOGRAM_FREQUENCY_TICKS_HZ
 
+const KNOWN_STIMULUS = new Set(['AC', 'BC', 'SF', 'OTHER'])
+const KNOWN_EAR = new Set(['left', 'right', 'binaural', 'unknown'])
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value != null && !Array.isArray(value)
+}
+
+function tolerateSection(section: unknown): unknown {
+  if (!isPlainRecord(section)) return section
+  const next = { ...section }
+  if (typeof next.stimulusOutput === 'string' && !KNOWN_STIMULUS.has(next.stimulusOutput)) {
+    next.stimulusOutput = 'OTHER'
+  }
+  if (typeof next.earSide === 'string' && !KNOWN_EAR.has(next.earSide)) {
+    next.earSide = 'unknown'
+  }
+  return next
+}
+
+function tolerateAudgEnums(data: unknown): unknown {
+  if (!isPlainRecord(data)) return data
+  const next: Record<string, unknown> = { ...data }
+  for (const key of ['ears', 'speechDiscrimination', 'speechReception', 'uncomfortableLevel']) {
+    const sections = next[key]
+    if (!Array.isArray(sections)) continue
+    next[key] = sections.map(tolerateSection)
+  }
+  return next
+}
+
 export function parseAudgData(data: unknown): AudgDataV1 | null {
-  const result = audgDataV1Schema.safeParse(data)
+  const result = audgDataV1Schema.safeParse(tolerateAudgEnums(data))
   return result.success ? result.data : null
 }
 
@@ -130,37 +163,38 @@ export function isNoResponseStatus(status: string): boolean {
   return normalized === 'noresponse' || normalized.includes('noresponse')
 }
 
+function unknownSymbol(params: {
+  masked: boolean
+  earSide: AudgEarV1['earSide']
+  unknownEarHint?: 'left' | 'right'
+}): AudiogramSymbolKind {
+  if (params.masked) return 'unknown_square'
+  if (params.earSide === 'right' || params.unknownEarHint === 'right') return 'unknown_circle'
+  if (params.earSide === 'left' || params.unknownEarHint === 'left') return 'unknown_cross'
+  return 'unknown_circle'
+}
+
 export function resolvePointSymbol(params: {
   earSide: AudgEarV1['earSide']
   stimulusOutput?: AudgEarV1['stimulusOutput']
   masked: boolean
   unknownEarHint?: 'left' | 'right'
 }): AudiogramSymbolKind {
-  const conduction = params.stimulusOutput === 'BC' ? 'BC' : 'AC'
-  const ear =
-    params.earSide === 'unknown'
-      ? params.unknownEarHint === 'left'
-        ? 'left'
-        : params.unknownEarHint === 'right'
-          ? 'right'
-          : 'unknown'
-      : params.earSide
-
-  if (params.earSide === 'unknown') {
-    if (params.masked) return 'unknown_square'
-    if (params.unknownEarHint === 'right') return 'unknown_circle'
-    if (params.unknownEarHint === 'left') return 'unknown_cross'
-    return 'unknown_circle'
+  if (params.earSide === 'binaural') return 'binaural'
+  if (params.stimulusOutput === 'SF') return 'sf'
+  if (params.stimulusOutput !== 'AC' && params.stimulusOutput !== 'BC') {
+    return unknownSymbol(params)
   }
+  if (params.earSide === 'unknown') return unknownSymbol(params)
 
-  if (conduction === 'BC') {
-    if (ear === 'right') {
+  if (params.stimulusOutput === 'BC') {
+    if (params.earSide === 'right') {
       return params.masked ? 'bc_right_bracket_masked' : 'bc_right_bracket'
     }
     return params.masked ? 'bc_left_bracket_masked' : 'bc_left_bracket'
   }
 
-  if (ear === 'right') {
+  if (params.earSide === 'right') {
     return params.masked ? 'ac_right_triangle' : 'ac_right_circle'
   }
   return params.masked ? 'ac_left_square' : 'ac_left_cross'
@@ -170,10 +204,16 @@ export function earDisplayLabel(
   earSide: AudgEarV1['earSide'],
   index: number,
   stimulusOutput?: AudgEarV1['stimulusOutput'],
+  transducer?: AudgEarV1['transducer'],
 ): string {
+  if (earSide === 'binaural') return 'Binaural'
   const earName = earSide === 'left' ? 'Left' : earSide === 'right' ? 'Right' : `Ear ${index + 1}`
-  if (stimulusOutput == null) return earName
-  return `${earName} ${stimulusOutput}`
+  if (stimulusOutput === 'AC' && transducer === 'headphone') return `${earName} AC, headphone`
+  if (stimulusOutput === 'AC' && transducer === 'insert') return `${earName} AC, insert`
+  if (stimulusOutput === 'AC') return `${earName} AC`
+  if (stimulusOutput === 'SF') return `${earName} SF`
+  if (stimulusOutput === 'BC') return `${earName} BC`
+  return earName
 }
 
 function seriesColor(earSide: AudgEarV1['earSide'], unknownIndex: number): string {
@@ -220,9 +260,10 @@ export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
     const key = `${ear.earSide}-${ear.stimulusOutput ?? 'na'}-${index}`
     results.push({
       key,
-      label: earDisplayLabel(ear.earSide, earIndex, ear.stimulusOutput),
+      label: earDisplayLabel(ear.earSide, earIndex, ear.stimulusOutput, ear.transducer),
       earSide: ear.earSide,
       stimulusOutput: ear.stimulusOutput,
+      transducer: ear.transducer,
       color: seriesColor(ear.earSide, earIndex),
       points,
     })

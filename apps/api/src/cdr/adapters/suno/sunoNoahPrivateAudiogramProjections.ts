@@ -235,13 +235,22 @@ export function enrichAudgFromPrivateBlob(
   return pickBetterAudg(himsaAudg, privateAudg)
 }
 
+function asMeasureEarSide(side: string | undefined): EarSideKey | null {
+  if (side === 'left' || side === 'right') return side
+  return null
+}
+
 export function deriveMeasureEarSideFromAudg(audg: AudgDataV1): EarSideKey {
-  const acEar = audg.ears.find((e) => e.stimulusOutput === 'AC' && e.earSide !== 'unknown')
-  if (acEar != null) return acEar.earSide
-  const known = audg.ears.find((e) => e.earSide !== 'unknown')
-  if (known != null) return known.earSide
-  const speechEar = [...(audg.speechDiscrimination ?? []), ...(audg.speechReception ?? [])].find(
-    (s) => s.earSide !== 'unknown',
+  const acEar = audg.ears.find(
+    (e) => e.stimulusOutput === 'AC' && asMeasureEarSide(e.earSide) != null,
   )
-  return speechEar?.earSide ?? 'unknown'
+  const fromAc = asMeasureEarSide(acEar?.earSide)
+  if (fromAc != null) return fromAc
+  const known = audg.ears.find((e) => asMeasureEarSide(e.earSide) != null)
+  const fromKnown = asMeasureEarSide(known?.earSide)
+  if (fromKnown != null) return fromKnown
+  const speechEar = [...(audg.speechDiscrimination ?? []), ...(audg.speechReception ?? [])].find(
+    (s) => asMeasureEarSide(s.earSide) != null,
+  )
+  return asMeasureEarSide(speechEar?.earSide) ?? 'unknown'
 }

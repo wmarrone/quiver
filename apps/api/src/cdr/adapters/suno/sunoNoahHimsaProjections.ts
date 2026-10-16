@@ -579,7 +579,8 @@ export function projectSpchFromHimsaAudiogram(
   )
   const sections = [...discrimination, ...reception]
   if (sections.length === 0) return null
-  const earSide = sections.find((s) => s.earSide !== 'unknown')?.earSide ?? fallbackEar
+  const sided = sections.find((s) => s.earSide === 'left' || s.earSide === 'right')
+  const earSide = sided?.earSide ?? fallbackEar
   return {
     examType: 'speech_audiometry',
     earSide,
