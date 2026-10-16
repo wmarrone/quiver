@@ -147,6 +147,16 @@ describe('audg-data', () => {
     expect(clampAudiogramDbHl(25)).toBe(25)
   })
 
+  it('treats a non-BC stimulus as an air-conduction symbol', () => {
+    expect(
+      resolvePointSymbol({
+        earSide: 'left',
+        stimulusOutput: 'OTHER',
+        masked: false,
+      }),
+    ).toBe('ac_left_cross')
+  })
+
   it('earDisplayLabel maps left and right', () => {
     expect(earDisplayLabel('left', 0)).toBe('Left')
     expect(earDisplayLabel('right', 1)).toBe('Right')
