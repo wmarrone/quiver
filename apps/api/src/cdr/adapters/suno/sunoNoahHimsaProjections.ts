@@ -1,4 +1,14 @@
 import { z } from 'zod'
+import {
+  audgDataV1Schema,
+  audgEarV1Schema,
+  audgSpeechPointV1Schema,
+  audgSpeechSectionV1Schema,
+  audgStimulusOutputSchema,
+  type AudgDataV1,
+  type AudgEarV1,
+  type AudgStimulusOutput,
+} from '@quiver/types'
 import { isRecord } from './guards'
 import {
   computeTargetSpl,
@@ -32,59 +42,16 @@ function parseBool(v: unknown): boolean | null {
   return null
 }
 
-export const audgStimulusOutputSchema = z.enum(['AC', 'BC', 'OTHER'])
-
-const audgTonePointV1Schema = z.object({
-  frequencyHz: z.number(),
-  levelDb: z.number(),
-  status: z.string(),
-  masked: z.boolean(),
-  maskingLevelDb: z.number().optional(),
-})
-
-export const audgEarV1Schema = z.object({
-  earSide: z.enum(['left', 'right', 'unknown']),
-  stimulusOutput: audgStimulusOutputSchema.optional(),
-  hearingInstrumentCondition: z.string().optional(),
-  conditions: z.record(z.string(), z.unknown()).optional(),
-  tonePoints: z.array(audgTonePointV1Schema),
-})
-
-export const audgSpeechPointV1Schema = z.object({
-  stimulusLevelDb: z.number().optional(),
-  scorePercent: z.number().optional(),
-  status: z.string().optional(),
-})
-
-export const audgSpeechSectionV1Schema = z.object({
-  earSide: z.enum(['left', 'right', 'unknown']),
-  stimulusOutput: audgStimulusOutputSchema.optional(),
-  hearingInstrumentCondition: z.string().optional(),
-  conditions: z.record(z.string(), z.unknown()).optional(),
-  points: z.array(audgSpeechPointV1Schema),
-})
-
-export const audgDataV1Schema = z.object({
-  noahStandardVersion: z.string(),
-  projectionSource: z.enum(['himsa', 'private_blob']).optional(),
-  audiometer: z
-    .object({
-      makeModel: z.string().optional(),
-      serialNumber: z.string().optional(),
-      lastCalibration: z.string().optional(),
-    })
-    .optional(),
-  ears: z.array(audgEarV1Schema),
-  speechDiscrimination: z.array(audgSpeechSectionV1Schema).optional(),
-  speechReception: z.array(audgSpeechSectionV1Schema).optional(),
-  uncomfortableLevel: z.array(audgEarV1Schema).optional(),
-  ptaAverages: z
-    .object({
-      left: z.array(z.number()).optional(),
-      right: z.array(z.number()).optional(),
-    })
-    .optional(),
-})
+export {
+  audgDataV1Schema,
+  audgEarV1Schema,
+  audgSpeechPointV1Schema,
+  audgSpeechSectionV1Schema,
+  audgStimulusOutputSchema,
+  type AudgDataV1,
+  type AudgEarV1,
+  type AudgStimulusOutput,
+}
 
 const remsPointV1Schema = z.object({
   frequencyHz: z.number(),
@@ -165,7 +132,6 @@ export const uslgDataV1Schema = z.object({
     .optional(),
 })
 
-export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
 export type RemsDataV1 = z.infer<typeof remsDataV1Schema>
 export type TympDataV1 = z.infer<typeof tympDataV1Schema>
 export type SpchDataV1 = z.infer<typeof spchDataV1Schema>

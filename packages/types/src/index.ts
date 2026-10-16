@@ -1762,3 +1762,14 @@ export type {
   MarketingSupportListDownloadListResponse,
   MarketingSupportListDeliveryListResponse,
 } from './api/marketingSupportLists.js'
+export {
+  audgDataV1Schema,
+  audgEarV1Schema,
+  audgSpeechPointV1Schema,
+  audgSpeechSectionV1Schema,
+  audgStimulusOutputSchema,
+  audgTonePointV1Schema,
+  type AudgDataV1,
+  type AudgEarV1,
+  type AudgStimulusOutput,
+} from './audiogram/audgDataV1.js'
