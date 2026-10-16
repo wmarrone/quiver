@@ -13,15 +13,24 @@ import { collectNoahSessionsForPatient } from '../../cdr/adapters/suno/sunoNoahP
 import type { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
+import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
 import { CdrVisit } from '../../entities/CdrVisit'
 import type { Org } from '../../entities/Org'
 import { getSunoNoahDecodeTimeoutMs } from '../../config/env'
+import { buildMeasureCaptureFromClinicalAction } from '../../cdr/adapters/suno/sunoPatientMeasureProjections'
 import {
   emptyNoahClinicalUpsertCounters,
+  measureLookupEhrSystem,
   scopeFromMeasuresOnly,
   stampPatientNoahGuidFromSessions,
   upsertNoahClinicalAction,
 } from './noahClinicalUpsert'
+import {
+  accountAudgPair,
+  addAudgBackfillCounts,
+  emptyAudgBackfillCounts,
+  type AudgBackfillCounts,
+} from './audgBackfillAccounting'
 import { LostOrgIngestLeaseError } from './orgIngestLease'
 
 export type NoahClinicalPatientStats = {
@@ -113,9 +122,18 @@ export async function harvestNoahClinicalBatch(params: {
   measuresOnly?: boolean
   /** Cooperative cancel — throw to stop the walk (lost-lease abort). */
   onAbort?: () => void | Promise<void>
-}): Promise<{ stats: NoahClinicalPatientStats[]; decodeFailures: number }> {
+  /**
+   * Re-fetch and count. Do not stamp Noah GUIDs, upsert captures, or write measures.
+   */
+  dryRun?: boolean
+}): Promise<{
+  stats: NoahClinicalPatientStats[]
+  decodeFailures: number
+  audg: AudgBackfillCounts
+}> {
   const stats: NoahClinicalPatientStats[] = []
   let totalDecodeFailures = 0
+  const audg = emptyAudgBackfillCounts()
   const scope = scopeFromMeasuresOnly(params.measuresOnly)
 
   for (const patient of params.patients) {
@@ -150,7 +168,9 @@ export async function harvestNoahClinicalBatch(params: {
       patientStats.responseBytes = estimateNoahResponseBytes(sessions)
       patientStats.sessions = sessions.length
 
-      await stampPatientNoahGuidFromSessions(params.dataSource, patient, sessions)
+      if (!params.dryRun) {
+        await stampPatientNoahGuidFromSessions(params.dataSource, patient, sessions)
+      }
 
       console.info(
         `CDR NOAH harvest org=${params.org.id} patient=${patient.id} ehrId=${patient.ehrId} ` +
@@ -168,17 +188,35 @@ export async function harvestNoahClinicalBatch(params: {
       const projectable = flat.filter(({ action }) => isProjectableAction(action))
       patientStats.actionsProjectable = projectable.length
 
-      const visits = await params.dataSource.getRepository(CdrVisit).find({
-        where: { orgId: params.org.id, patientId: patient.id },
-      })
+      const visits = params.dryRun
+        ? []
+        : await params.dataSource.getRepository(CdrVisit).find({
+            where: { orgId: params.org.id, patientId: patient.id },
+          })
 
-      const devicesForMeasures = await params.dataSource.getRepository(CdrPatientDevice).find({
-        where: { orgId: params.org.id, patientId: patient.id },
-      })
+      const devicesForMeasures = params.dryRun
+        ? []
+        : await params.dataSource.getRepository(CdrPatientDevice).find({
+            where: { orgId: params.org.id, patientId: patient.id },
+          })
 
       for (const { action, session } of projectable) {
         const clinical = adaptSunoNoahAction(action, session, patient.ehrId, decodeTimeoutMs)
         if (clinical == null) continue
+
+        const projected = buildMeasureCaptureFromClinicalAction(clinical)
+        if (projected?.partial.typeCode === 'AUDG') {
+          const stored = await params.dataSource.getRepository(CdrPatientMeasure).findOne({
+            where: {
+              orgId: params.org.id,
+              ehrSystem: measureLookupEhrSystem(patient, params.org),
+              ehrId: projected.partial.ehrId,
+            },
+          })
+          addAudgBackfillCounts(audg, accountAudgPair(stored?.data, projected.partial.data))
+        }
+
+        if (params.dryRun) continue
 
         await upsertNoahClinicalAction({
           dataSource: params.dataSource,
@@ -218,7 +256,7 @@ export async function harvestNoahClinicalBatch(params: {
     stats.push(patientStats)
   }
 
-  return { stats, decodeFailures: totalDecodeFailures }
+  return { stats, decodeFailures: totalDecodeFailures, audg }
 }
 
 export const PATIENT_MEASURE_PATIENTS_CAP = 50
@@ -332,6 +370,7 @@ export type NoahClinicalBackfillResult = {
   patientsProcessed: number
   batchCount: number
   decodeFailures: number
+  audg: AudgBackfillCounts
 }
 
 /** Process every patient in the org, batching to bound memory per patient. */
@@ -347,6 +386,7 @@ export async function harvestAllNoahClinicalPatients(params: {
   selectBatch?: NoahSelectBatchFn
   harvestBatch?: typeof harvestNoahClinicalBatch
   onAbort?: () => void | Promise<void>
+  dryRun?: boolean
 }): Promise<NoahClinicalBackfillResult> {
   const harvestBatch = params.harvestBatch ?? harvestNoahClinicalBatch
   let selectBatch = params.selectBatch
@@ -368,6 +408,7 @@ export async function harvestAllNoahClinicalPatients(params: {
   let batchCount = 0
   let patientsProcessed = 0
   let totalDecodeFailures = 0
+  const audg = emptyAudgBackfillCounts()
 
   while (true) {
     await params.onAbort?.()
@@ -379,11 +420,12 @@ export async function harvestAllNoahClinicalPatients(params: {
         patientsProcessed,
         batchCount,
         decodeFailures: totalDecodeFailures,
+        audg,
       }
     }
 
     batchCount++
-    const { stats, decodeFailures } = await harvestBatch({
+    const batchResult = await harvestBatch({
       dataSource: params.dataSource,
       org: params.org,
       run: params.run,
@@ -392,10 +434,12 @@ export async function harvestAllNoahClinicalPatients(params: {
       counts: params.counts,
       actorUserId: params.actorUserId,
       onAbort: params.onAbort,
+      dryRun: params.dryRun,
     })
-    allStats.push(...stats)
+    allStats.push(...batchResult.stats)
+    if (batchResult.audg != null) addAudgBackfillCounts(audg, batchResult.audg)
     patientsProcessed += batch.patients.length
-    totalDecodeFailures += decodeFailures
+    totalDecodeFailures += batchResult.decodeFailures
     state = batch.nextState
 
     if (state.nextPatientId == null) break
@@ -407,5 +451,6 @@ export async function harvestAllNoahClinicalPatients(params: {
     patientsProcessed,
     batchCount,
     decodeFailures: totalDecodeFailures,
+    audg,
   }
 }

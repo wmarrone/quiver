@@ -82,10 +82,11 @@ module "ecs_service" {
   aws_region = local.aws_region
 
   environment = {
-    NODE_ENV       = "production"
-    QUIVER_ENV     = local.env
-    QUIVER_VERSION = var.api_version
-    AWS_REGION     = local.aws_region
+    NODE_ENV          = "production"
+    QUIVER_ENV        = local.env
+    QUIVER_VERSION    = var.api_version
+    QUIVER_COMMIT_SHA = var.api_commit_sha
+    AWS_REGION        = local.aws_region
 
     COGNITO_USER_POOL_ID            = module.cognito.user_pool_id
     COGNITO_APP_CLIENT_ID           = module.cognito.app_client_id

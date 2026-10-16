@@ -31,6 +31,7 @@ import type { Org } from '../../entities/Org'
 import { stampNoahPatientGuid } from '../noahEs/noahEsLifecycleWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
+import { audgDataBytesEqual } from './audgBackfillAccounting'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { mergeNoahMeasureByRank, type NoahMeasureMergeApplied } from './noahMeasureSourceRank'
 import { resolveDeviceForMeasure } from './resolveDeviceForMeasure'
@@ -267,6 +268,14 @@ export async function upsertMeasureRow(params: {
       ehrId: params.measureResult.partial.ehrId,
     },
   })
+
+  if (
+    existing != null &&
+    params.measureResult.partial.typeCode === 'AUDG' &&
+    audgDataBytesEqual(existing.data, params.measureResult.partial.data)
+  ) {
+    return { wasNew, applied: 'skip' }
+  }
 
   const incomingMerge = {
     data: params.measureResult.partial.data,

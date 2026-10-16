@@ -55,6 +55,8 @@ import { CdrVisit } from '../../entities/CdrVisit'
 import { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import {
+  getCommitSha,
+  getEnvName,
   getSunoAppointmentBackfillEarliestEpoch,
   getSunoNoahPatientBatchSize,
 } from '../../config/env'
@@ -320,6 +322,61 @@ function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
   }
 }
 
+export type ClinicalMeasuresBackfillOptions = {
+  dryRun?: boolean
+  operatorSlug?: string | null
+  markGoUrl?: string | null
+  commitSha?: string | null
+}
+
+export type ResolvedClinicalMeasuresBackfill = {
+  dryRun: boolean
+  operatorSlug: string | null
+  markGoUrl: string | null
+  commitSha: string | null
+  environment: string
+}
+
+export function resolveClinicalMeasuresBackfillOptions(
+  options?: ClinicalMeasuresBackfillOptions,
+): ResolvedClinicalMeasuresBackfill {
+  const operator = options?.operatorSlug?.trim() ?? ''
+  const markGo = options?.markGoUrl?.trim() ?? ''
+  const sha = (options?.commitSha ?? getCommitSha())?.trim() ?? ''
+  return {
+    dryRun: options?.dryRun === true,
+    operatorSlug: operator.length > 0 ? operator : null,
+    markGoUrl: markGo.length > 0 ? markGo : null,
+    commitSha: sha.length > 0 ? sha : null,
+    environment: getEnvName(),
+  }
+}
+
+export function clinicalMeasuresProjectionCountName(
+  dryRun: boolean,
+): 'audg_projection_would_change' | 'audg_projection_changed' {
+  return dryRun ? 'audg_projection_would_change' : 'audg_projection_changed'
+}
+
+/** Prod refuses to start a dry run or a write when the gate fields are missing. */
+export function assertClinicalMeasuresBackfillStart(
+  backfill: ResolvedClinicalMeasuresBackfill,
+): void {
+  if (getEnvName() !== 'prod') return
+  if (
+    backfill.commitSha == null ||
+    backfill.operatorSlug == null ||
+    backfill.environment.length === 0
+  ) {
+    throw new Error(
+      'Prod clinical measures backfill requires the commit SHA, the operator, and the environment',
+    )
+  }
+  if (!backfill.dryRun && backfill.markGoUrl == null) {
+    throw new Error("Prod clinical measures writing run requires a link to Mark's go")
+  }
+}
+
 export type CdrHarvestServiceDeps = {
   dataSource: DataSource
   encryptedFields: EncryptedFieldService
@@ -517,7 +574,10 @@ export class CdrHarvestService {
   async runClinicalMeasuresBackfill(
     orgId: number,
     actorUserId: number | null,
+    options?: ClinicalMeasuresBackfillOptions,
   ): Promise<{ runSlug: string }> {
+    const backfill = resolveClinicalMeasuresBackfillOptions(options)
+    assertClinicalMeasuresBackfillStart(backfill)
     assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
     await assertNoRunningIngestForOrg(this.deps.dataSource, orgId)
@@ -558,6 +618,7 @@ export class CdrHarvestService {
           connection,
           held as CdrIngestionRun,
           lease,
+          backfill,
         ),
       onUnhandledError: (err) => {
         console.error('CDR clinical measures backfill background failed', err)
@@ -1118,6 +1179,7 @@ export class CdrHarvestService {
     connection: OrgEhrConnection,
     run: CdrIngestionRun,
     lease: AttendedIngestLease,
+    backfill: ResolvedClinicalMeasuresBackfill,
   ): Promise<void> {
     const counts = emptyKindCounts()
     let noahClinicalStats: NoahClinicalPatientStats[] = []
@@ -1137,12 +1199,25 @@ export class CdrHarvestService {
         batchSize,
         initialState: { nextPatientId: null, fullPassCompletedAt: null },
         onAbort: () => lease.throwIfAborted(),
+        dryRun: backfill.dryRun,
       })
       noahClinicalStats = backfillResult.stats
+      const projectionKey = clinicalMeasuresProjectionCountName(backfill.dryRun)
+      const finishedAt = new Date().toISOString()
       const backfillMeta = {
         patientsProcessed: backfillResult.patientsProcessed,
         batchCount: backfillResult.batchCount,
         decodeFailures: backfillResult.decodeFailures,
+        operatorSlug: backfill.operatorSlug,
+        environment: backfill.environment,
+        startedAt: run.startedAt.toISOString(),
+        finishedAt,
+        commitSha: backfill.commitSha,
+        ...(backfill.markGoUrl != null ? { markGoUrl: backfill.markGoUrl } : {}),
+        missingStimulusBefore: backfillResult.audg.missingStimulusBefore,
+        missingStimulusAfter: backfillResult.audg.missingStimulusAfter,
+        audg_stimulus_undetermined: backfillResult.audg.audg_stimulus_undetermined,
+        [projectionKey]: backfillResult.audg.projectionCount,
       }
 
       const patientFailures = noahClinicalStats.filter((s) => s.status === 'failed').length
@@ -1179,12 +1254,14 @@ export class CdrHarvestService {
           },
         })
 
-        await manager.getRepository(OrgEhrConnection).update(connection.id, {
-          lastSyncAt: new Date(),
-          lastSyncRunId: run.id,
-          lastSyncStatus: status,
-          harvestState: nextHarvestState as object,
-        })
+        if (!backfill.dryRun) {
+          await manager.getRepository(OrgEhrConnection).update(connection.id, {
+            lastSyncAt: new Date(),
+            lastSyncRunId: run.id,
+            lastSyncStatus: status,
+            harvestState: nextHarvestState as object,
+          })
+        }
       })
     } catch (e) {
       if (e instanceof LostOrgIngestLeaseError) throw e
@@ -1198,11 +1275,13 @@ export class CdrHarvestService {
           ...patientMeasurePatientsSummaryFields(noahClinicalStats),
         },
       })
-      await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
-        lastSyncAt: new Date(),
-        lastSyncRunId: run.id,
-        lastSyncStatus: 'failed',
-      })
+      if (!backfill.dryRun) {
+        await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+          lastSyncAt: new Date(),
+          lastSyncRunId: run.id,
+          lastSyncStatus: 'failed',
+        })
+      }
     }
   }
 

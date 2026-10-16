@@ -33,6 +33,23 @@ variable "api_image_tag" {
   default     = "bootstrap"
 }
 
+variable "api_commit_sha" {
+  description = "Full git commit SHA exposed as QUIVER_COMMIT_SHA. Deploy workflows pass GITHUB_SHA. The backfill summary reads this variable; it does not parse the image tag."
+  type        = string
+  default     = ""
+}
+
+variable "clinical_measures_backfill_image_digest" {
+  description = "Immutable digest for the one-off clinical-measures backfill task. Independent of the API service image so a dry run can use the 2b digest while the service stays on the current image. Null follows api_image_digest."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.clinical_measures_backfill_image_digest == null || can(regex("^sha256:[a-f0-9]{64}$", var.clinical_measures_backfill_image_digest))
+    error_message = "clinical_measures_backfill_image_digest, when set, must look like sha256:<64 hex chars>."
+  }
+}
+
 variable "api_version" {
   description = "Human-readable build version (calver `vYYYY.MM.DD.N`, e.g. v2026.05.16.1). The release-prod workflow injects this from the triggering tag. Surfaced in the SPA footer, the API X-Quiver-Version response header, and the /healthz body. Defaults to 'unknown' on first apply (before the release workflow has ever run)."
   type        = string
