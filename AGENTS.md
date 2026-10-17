@@ -11,7 +11,7 @@ These same pages are operator and developer documentation. Allowlisted files und
 - `docs/dev/engineering-standards.md` is the live **code-quality** contract — layering, validation, config, observability, testing, and CI rules, numbered so a reviewer can cite one. Implement from it. It defers to this file and to identity architecture on anything authz, PHI, or tenancy related, so the two cannot disagree.
 - `docs/dev/audit.md` and the other `docs/dev/*audit*.md` files are **findings logs**: what is still open, not how the system works. They are not the live contract. Do not implement new behavior from them. Use identity §8 for audit.
 
-Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`.
+Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Linear cards and delivery stages live in `.cursor/rules/quiver-delivery.mdc` (always on). Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`.
 
 ## Starting a change
 
@@ -50,6 +50,15 @@ Read the page in the right-hand column **before** changing the area on the left.
 | NOAH ES direct connection / webhook receiver / event drain                     | `docs/noah-es-architecture.md`, `docs/noah-es-connection-operations.md`, and `docs/adr/0015-noah-es-webhook-event-receiver.md`                    |
 | Clinical measures / Bullseye and ASI inputs / which NOAH source to use         | `docs/adr/0016-noah-es-primary-clinical-source.md` and `docs/noah-clinical-measures.md`                                                           |
 | Marketing support lists / patient outreach lists                               | `docs/marketing-support-lists-architecture.md` and `docs/marketing-support-lists-operations.md`                                                   |
+| A Linear card, delivery stage, research brief, or plan/build pull request      | `.cursor/rules/quiver-delivery.mdc`                                                                                                               |
+
+## Linear cards and delivery
+
+Attended sessions use Linear. Stages, Mark's gates, who acts at each stage, artifacts, and what may be written on a card live in [`.cursor/rules/quiver-delivery.mdc`](.cursor/rules/quiver-delivery.mdc). Do not re-derive them here.
+
+When I name a card, fetch it from Linear, read its comments and linked cards, open its research brief and plan if they exist, and summarize where it stands before doing anything.
+
+Connect with your own Linear account (OAuth). [`.cursor/mcp.json`](.cursor/mcp.json) has the server URL only. `/load-card` runs that read-and-summarize. Only Mark merges, and only Mark moves a card into Ready to Plan, Build Plan Approved, or Review & Merge.
 
 ## Implementation done bar
 
