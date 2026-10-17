@@ -94,9 +94,9 @@ The transaction column sums to 35 blocks across 14 controller files. Every other
 
 ### Request middleware that also loads entities
 
-These files are out of scope for QVR-81. They run on the request path and call `getRepository` themselves. A layering ratchet aimed at controllers would miss them, and folding them into the QVR-81 allowlist would mix a session refactor into the extraction. They belong on a separate identity card, and that card gets its own security review.
+These five files run on the request path and call `getRepository` themselves. Extracting them is out of QVR-81. That work is a separate identity card, and that card gets its own security review. A facilities slice does not move them.
 
-A craft note asked for a frozen lint list of these files inside QVR-81. That list is deferred to the identity card. It is not part of the 38-path allowlist, and this card does not add a second allowlist for them.
+They are on the same TypeORM lint rule as the handlers, under `apps/api/src/middleware/**`, with their own frozen list. The frozen list is not part of the 38-path allowlist, and it does not change that count. CI fails when the frozen list gains an entry, and it fails when a listed file already has zero hits, until that entry is deleted. The five paths are the whole list:
 
 | File | Line | What it loads |
 | --- | ---: | --- |
@@ -227,7 +227,7 @@ CI runs `pnpm lint` (`.github/workflows/ci-pr.yml` line 26). The flat config is 
 
 `dependency-cruiser` is named as a future check for package boundaries (`docs/dev/engineering-standards.md` lines 104 and 436). It is not installed. Adding it only for this rule is a new tool. The recommendation is to stay on ESLint.
 
-One rule, scoped to `apps/api/src/controllers/**/*.ts` and `apps/api/src/routes/**/*.ts`:
+One rule, scoped to `apps/api/src/controllers/**/*.ts`, `apps/api/src/routes/**/*.ts`, and `apps/api/src/middleware/**/*.ts`:
 
 - Flag `getRepository` and `createQueryBuilder` call expressions.
 - Flag `AppDataSource`.
@@ -245,9 +245,9 @@ Do not turn the TypeORM ban on for `apps/api/src/services/`. Services are the la
 
 **Shrink-only allowlist.** The TypeORM allowlist is a committed file of the 38 paths. CI fails when that file gains a path. CI also fails when a listed file has zero hits, and it keeps failing until the entry is deleted. Report the file count on the PR. That count is the measurement to pair with QVR-80. Count files, not ORM lines. A file that is already bypassing will add and remove call sites while it is edited, and that noise is not a new bypass. Removing a path from the list is the shrink. New controllers are not on the list, so they fail the lint until they follow `cdrAppointmentTypeController.ts`.
 
-The allowlist file is named in `.github/CODEOWNERS` (the default owner today is line 5). Adding a path is a review that includes the security reviewer. CI greps `apps/api/src/controllers` and `apps/api/src/routes` and rejects an `eslint-disable` that silences this rule. A disable comment is not a way onto the list.
+The allowlist file is named in `.github/CODEOWNERS` (the default owner today is line 5). Adding a path is a review that includes the security reviewer. CI greps `apps/api/src/controllers`, `apps/api/src/routes`, and `apps/api/src/middleware` and rejects an `eslint-disable` that silences this rule. A disable comment is not a way onto either list.
 
-The initial file set is the 33 controller files plus `routes/questionnaires.ts`, `routes/auth.ts`, `routes/guest.ts`, `routes/assistantAuth.ts`, and `routes/assistantOauthToken.ts`. Middleware in section 1 stays off this list. It is the identity card described there.
+The handler allowlist is the 33 controller files plus `routes/questionnaires.ts`, `routes/auth.ts`, `routes/guest.ts`, `routes/assistantAuth.ts`, and `routes/assistantOauthToken.ts`. That is the 38. The middleware frozen list is a second committed list, the five files in section 1, with the same two CI failures: an added entry fails, and a listed file that is already clean fails until the entry is deleted. Extraction of those five files still waits for the identity card. The lint only stops a sixth middleware file from calling TypeORM unnoticed.
 
 Web, care, apex, and ztheme need no rule. They do not import TypeORM.
 
@@ -269,7 +269,7 @@ The risk is a behavior-preserving refactor that drops a predicate, or one that a
 
 **PHI predicates that live only in the handler.**
 
-- Patient list and detail: `cdrPatientController.ts` lines 94, 178, 412, and 520. A service method that takes an optional org id, or that forgets the argument, returns another tenant’s chart.
+- Patient list and detail: `cdrPatientController.ts` lines 94, 178, 412, and 520. A service method that takes an optional org id, or that forgets `TenantScope.orgIds`, returns another tenant’s chart. The patient methods pass `orgIds: [effectiveOrgId]`.
 - Visits: `cdrVisitController.ts` line 113. The query joins the patient row (lines 101–104). An unscoped visit query is an unscoped demographic query.
 - Invoices and payments: `cdrInvoiceController.ts` line 68, the line-count query at line 104, the line-item list at line 307, and `cdrPaymentController.ts` line 79. These routes are reachable without `requirePhiAccess` (`cdr.ts` lines 67–71). The org predicate is what keeps one practice’s ledger off another practice’s session. Patient names on the payload make a dropped predicate a PHI disclosure, not only a money disclosure.
 - Billing search confirms a patient without returning the name. When `q` is set, invoices match `patient.givenName`, `patient.familyName`, `patient.displayFullName`, and `patient.ehrId` (lines 73–77). Line items match the same patient columns plus line description, CPT, and serial (lines 312–316). Payments match the same patient columns plus payment fields (lines 84–88). `patientSummaryRef` (`cdrInvoiceSerialize.ts` lines 82–90) can hide the name in the JSON and still let the filter succeed. A session with `canAccessPhi === false` can learn that a named person is a patient and can read the slug, amounts, dates, clinic, staff, and line description. This is a live leak. It is fixed as its own change, QVR-82, before any extraction starts. The fix removes those patient columns from `q` when `canAccessPhi` is false and keeps the invoice, charge, and line fields. The test uses a synthetic patient name: the non-PHI search returns 0 rows, and the same search with PHI access returns the row.
@@ -293,13 +293,13 @@ The risk is a behavior-preserving refactor that drops a predicate, or one that a
 
 **Money.** Invoice and payment predicates above, plus the search leak. VCP actuals choose the location set in the controller before the money service runs (`vcpPlannerController.ts` lines 96–118). Vendor-contract scope joins (`vendorContractController.ts` line 134) decide which locations a contract applies to. The financial dashboard service is already the safe pattern for money reads.
 
-**Nonclinical scope is a second filter next to org id.** Operating-unit list applies org ids at line 197 and then, when `nonclinicalScope.kind === 'units'`, restricts to granted unit ids (line 199). Location, equipment, and license handlers call `assertNonclinicalAccess` and `resolveOpsScopeOrgIds` in the controller (location list at lines 376–384). A service that accepts `orgId` and forgets the unit grant widens access inside the org. The unit grant is a required argument on those methods.
+**Nonclinical scope is a second filter next to the org set.** Operating-unit list applies org ids at line 197 and then, when `nonclinicalScope.kind === 'units'`, restricts to granted unit ids (line 199). Location, equipment, and license handlers call `assertNonclinicalAccess` and `resolveOpsScopeOrgIds` in the controller (location list at lines 376–384). A service that takes one org id and forgets the unit grant widens access inside the org. Both values travel in the required `TenantScope` (S3).
 
 **Tests that freeze the wrong seam.** Mocked repositories will fail as soon as the call leaves the controller. Treating that failure as a behavior change encourages the author to keep a query in the controller so the mock still hits. Section 3 is the mitigation: characterize the HTTP body first, on real MySQL, and replace the mock in the same PR.
 
-**Middleware.** `principal.ts` line 50, `orgContext.ts` line 39, and `impersonation.ts` line 86 are how every staff request becomes a principal. They are out of scope here. The identity card that owns them gets its own security review. Extracting them in a drive-by with a facilities slice would change session behavior for the whole API.
+**Middleware.** `principal.ts` line 50, `orgContext.ts` line 39, and `impersonation.ts` line 86 are how every staff request becomes a principal. Moving those queries is the identity card. The QVR-81 lint still freezes the five middleware files so a new one cannot call TypeORM without an entry on that list.
 
-**Errors that carry HTTP.** `CdrOrgNotEligibleError` (`apps/api/src/services/cdrAccess.ts` lines 9–12) has `status = 422` and `problemType`. `cdrPatientController.ts` lines 629–639 maps failures by comparing `error.message` to `'Patient missing EHR id'` and `'Org EHR connection not configured'`. There is no production error middleware. The only four-argument `app.use` found is in a test, `apps/api/src/routes/__tests__/assistantConnectConsentToken.test.ts` line 707. Slice 0, before extraction order 1, adds one `DomainError` and one middleware so later slices stop inventing a status code on the service.
+**Errors that carry HTTP.** `CdrOrgNotEligibleError` (`apps/api/src/services/cdrAccess.ts` lines 9–12) has `status = 422` and `problemType`. `cdrPatientController.ts` lines 629–639 maps failures by comparing `error.message` to `'Patient missing EHR id'` and `'Org EHR connection not configured'`. The staff app has no terminal error middleware. Production does have one router-level error middleware: `apps/api/src/routes/noahEsWebhook.ts` line 58 calls `finishWebhookError` (lines 69–78). Slice 0, before extraction order 1, adds one `DomainError` and one staff middleware so later slices stop inventing a status code on the service. The webhook handler stays where it is (S5).
 
 ## 5. Recommended scope and prioritization
 
@@ -311,11 +311,24 @@ The rulings below are the service shape and the order. Mark still has the two pr
 
 **S2. No HTTP in services.** No `express` import, no `Request` or `Response`, no status codes. The second shrink-only rule in section 3 is this ruling. The fourteen production importers are the allowlist. `UserOrgMembershipService.ts` lines 25 and 31 are in scope of the type clause even though they do not import `express`.
 
-**S3. Required scope arguments, applied in the query.** Tenant-scoped methods take a required `orgId: number`. It is not optional, not nullable, and there is no default-org fallback. Methods that return or search patient identity take a required `canAccessPhi: boolean`. Methods that apply a unit grant take the nonclinical scope as a required argument. The org predicate is applied only through `scopedQuery(em, Entity, scope)`. No inline `orgId = :orgId` in new code, no loading rows and filtering them in JavaScript. The literal string `orgId = :orgId` occurs 20 times in controller source (user 7, patient 4, invoice 3, location 2, and one each in visit, payment, document, and membership). A review note that cited 65 of those clauses does not match this tree. Inline org predicates also appear as `org_id = :orgId`, as `In(scopeOrgIds)`, and as `where: { orgId }`. The ruling covers that whole set: they move into `scopedQuery`, and the signature does not make `orgId` optional.
+**S3. One required `TenantScope`, applied in the query.** A single `orgId: number` does not match the handlers that already filter by a set. Fourteen controller files put a set of org ids into `IN` or `In(`: contact, document, equipment, external credential, location, location tag, operating unit, ops license, org, org profile, VCP planner, vendor, vendor contract, and auth-domain membership. Examples: `locationController.ts` line 384 (`l.orgId IN (:...orgIds)`), `documentController.ts` lines 139–197 (host `switch`), `vcpPlannerController.ts` line 118 (`orgId: In(rollup.orgIds)`). A re-check counts 49 such lines. This pass counts 55 lines with `orgId IN (:...`, `orgId: In(`, or `id: In(scopeOrgIds|orgIds|opsScopeOrgIds)` in those same 14 files. The type does not depend on that gap.
 
-`patientSummaryRef` (`cdrInvoiceSerialize.ts` line 82) loses its default. `canPhi` is required. The current default `true` fails open.
+Tenant-scoped methods take one required scope value:
 
-Operator-wide reads (org list, relationship list, feature defaults, EHR connection by slug) do not take `effectiveOrgId`. They are built only behind `requireOperator()`, they are listed as deliberately unscoped in the parity table, and they are never called from a non-operator path. `GuestScope` is a separate value `{ assignmentId }`. A staff service does not accept it.
+```ts
+type TenantScope = {
+  orgIds: number[] // non-empty
+  nonclinical: NonclinicalScope // apps/api/src/services/authz/resolveNonclinicalScope.ts line 22
+}
+```
+
+`scopedQuery(em, Entity, scope)` is the only way to apply it. `orgIds` has at least one id. An empty list is not a valid scope, and there is no default org. A single-org handler passes `[effectiveOrgId]`. A portfolio handler passes the resolved set, the way `resolveOpsScopeOrgIds` feeds `locationController.ts` line 380 today. `nonclinical` is the existing `NonclinicalScope` (`unrestricted`, `none`, or `units`). Omitting it is not allowed. When `kind === 'units'`, the predicate also restricts to the granted unit ids, as `operatingUnitController.ts` line 199 does now.
+
+Methods that return or search patient identity also take a required `canAccessPhi: boolean`, beside `TenantScope`, so a default inside the scope object cannot fail open. `patientSummaryRef` (`cdrInvoiceSerialize.ts` line 82) loses its default. `canPhi` is required. The current default `true` fails open.
+
+No inline `orgId = :orgId` in new code, and no loading rows and filtering them in JavaScript. The literal string `orgId = :orgId` occurs 20 times in controller source (user 7, patient 4, invoice 3, location 2, and one each in visit, payment, document, and membership). That count is the exact string. A re-check of every inline org-predicate form counts 116 lines in 26 files. A recount of the equality form, `orgId IN (:...`, `orgId: In(`, and an `orgId:` bound to `effectiveOrgId`, in controller source only, is 116 lines in 23 files. Adding the route files that match those same patterns brings the total to 124 lines in 26 files. The ruling follows the wider set: those predicates move into `scopedQuery`.
+
+Operator-wide reads (org list, relationship list, feature defaults, EHR connection by slug) do not take a `TenantScope`. They take the result of `operatorScope()`, and that function is called only from a path already behind `requireOperator()`. Grep for `operatorScope(` is how a reviewer finds every deliberately unscoped read. They are listed as deliberately unscoped in the parity table, and they are never called from a non-operator path. `operatorScope()` is not a `TenantScope` with an empty `orgIds`. `GuestScope` is a separate value `{ assignmentId }`. A staff service does not accept it.
 
 There is no per-entity repository class. `repositories/` stays the audit-log file it is today.
 
@@ -323,9 +336,11 @@ There is no per-entity repository class. `repositories/` stays the audit-log fil
 
 Audit for a state change is written in the same transaction as the change. If the audit insert fails, the change rolls back. Audit for a read or a reveal is written before the data is returned, and a failure fails the request closed. Moved audit calls are unconditional. `if (req.audit)` is not copied forward. The four skips in `externalCredentialController.ts` (lines 598, 768, 871, 932) are the pattern this ruling removes.
 
-**S5. Domain errors, before the first extraction.** Slice 0 lands before extraction order 1. It is a typed `DomainError` base with `kind` of `not_found`, `conflict`, `validation`, `forbidden`, or `unprocessable`, and no HTTP fields. One terminal middleware maps `kind` to `sendProblem`, logs once, and turns an unmapped error into a 500 problem document. One supertest throws from a service and asserts `application/problem+json`. Existing error classes are rebased when a slice touches them, starting with `CdrOrgNotEligibleError` (`cdrAccess.ts` lines 9–12). The string compare at `cdrPatientController.ts` lines 629–639 is replaced when the patient slice moves, by throwing a `DomainError` of the matching kind. Slice 0 does not change the `/auth` response shape.
+**S5. Domain errors, before the first extraction.** Slice 0 lands before extraction order 1. It is a typed `DomainError` base with `kind` of `not_found`, `conflict`, `validation`, `forbidden`, or `unprocessable`, and no HTTP fields. One terminal staff middleware maps `kind` to `sendProblem`, logs once, and turns an unmapped error into a 500 problem document. One supertest throws from a service and asserts `application/problem+json`. Existing error classes are rebased when a slice touches them, starting with `CdrOrgNotEligibleError` (`cdrAccess.ts` lines 9–12). The string compare at `cdrPatientController.ts` lines 629–639 is replaced when the patient slice moves, by throwing a `DomainError` of the matching kind. Slice 0 does not change the `/auth` response shape.
 
-**S6. The allowlist counts files.** It starts at 38. CI fails when it gains a path and when a listed file is already clean. The ORM line count (406, of which 35 are transaction openers) is informational. It is not the ratchet.
+The NOAH ES webhook keeps its own error middleware. `createNoahEsWebhookRouter` installs a four-argument `router.use` at `apps/api/src/routes/noahEsWebhook.ts` line 58. The file’s own comment (lines 11–13) says every path finishes the response and nothing calls `next()`. The GET and POST handlers already catch and call `finishWebhookError` (lines 34–36 and 53–55). That function (lines 69–78) answers with an empty body: 413 when the raw parser rejects the payload, 503 otherwise. The staff middleware speaks `application/problem+json`. Folding the webhook into it would change the public receiver’s status and body. Slice 0 leaves `finishWebhookError` in place. The webhook router is not on the 38-path extraction list.
+
+**S6. The allowlist counts files.** The handler list starts at 38. The middleware frozen list starts at 5 and is a separate file, so the 38 does not become 43. Each list fails CI when it gains a path and when a listed file is already clean. The ORM line count (406, of which 35 are transaction openers) is informational. It is not the ratchet.
 
 **S7. Order and PR shape.** One controller per PR, except the pairs named in the order below. Each extraction PR does four things, in order: (a) the HTTP characterization from section 3, committed before the move, including the wrong-org denial; (b) the queries move into the S1 service; (c) the allowlist entry is deleted; (d) the new service file is at 90% or better line coverage. No response, guard, or audit change rides along, except the declared predecessors below. A guard that moves or changes inside an extraction PR is a hard stop. The parity table shows it before and after.
 
@@ -334,7 +349,7 @@ Audit for a state change is written in the same transaction as the change. If th
 These are small behavior changes. They are not folded into a “move the query” PR. Each one says, in the PR body, what status or body changes.
 
 1. **QVR-82, before any extraction.** When `canAccessPhi` is false, drop patient name and EHR id columns from billing `q` on invoices (lines 73–77), line items (lines 312–316), and payments (lines 84–88). Keep the invoice, charge, and line fields. Test: a non-PHI search for a synthetic patient name returns 0 rows; the same search with PHI access returns the row. Whether a stable patient slug plus a line-item CPT or description counts as PHI for a non-PHI session is a separate product call (section 6). It does not block the column removal.
-2. **Slice 0, before extraction order 1.** `DomainError` and one error middleware (S5). This is layering infrastructure. It is not a query extraction, and QVR-82 does not wait on it.
+2. **Slice 0, before extraction order 1.** `DomainError` and one staff error middleware (S5). The NOAH ES webhook error handler at `noahEsWebhook.ts` line 58 stays. This is layering infrastructure. It is not a query extraction, and QVR-82 does not wait on it.
 3. **Before the impersonation slice.** Refuse credential reveal and rotate when `actingAsUserId != null`. Add `requireOperator()` on the impersonation mounts in `me.ts` (lines 14–16). Callers who already fail `isOperator` still receive 403. The platform-admin refusal and `IMPERSONATION_STARTED` are not changed by this predecessor; they move intact during the extraction, with the denial test in section 4.
 4. **Before the `me` slice.** `setActiveOrg` returns 403 for an unknown slug and for a non-member. Today those are 404 (lines 176–178) and 403 (lines 182–190).
 
@@ -344,7 +359,7 @@ Every extraction PR, including the tail:
 
 - **Guard parity.** The PR body has a table of each route guard, each in-handler check (`isOperator`, the platform-admin refusal, `canAccessPhi` redaction, `assertNonclinicalAccess`, unit-scope narrowing, host visibility), and each audit action with its details. The table shows where each one lived before and after. Guards stay unless the PR moves them intact. Operator-wide reads are rows in that table marked deliberately unscoped.
 - **Pin first.** The characterization commit from section 3. Real MySQL. No mocked `getRepository`. The test fails if the guard is dropped.
-- **Filter in the WHERE.** S3. Required `orgId`, required `canAccessPhi` where patient identity is in play, required nonclinical scope where a unit grant applies. `patientSummaryRef`’s `canPhi` is required. Audit calls are unconditional.
+- **Filter in the WHERE.** S3. Required `TenantScope` (`orgIds` non-empty, `nonclinical` present). Required `canAccessPhi` where patient identity is in play. `patientSummaryRef`’s `canPhi` is required. Deliberately unscoped reads call `operatorScope()` and show that call in the parity table. Audit calls are unconditional.
 - **No behavior change.** Same status, same bodies, same 404-versus-403, same audit names and details, same operator-directory unscoping. Staff services that read `effectiveOrgId` are not used on `/guest`. The predecessors above are the only declared exceptions, and they land in their own PRs.
 - **Allowlist hygiene.** The allowlist file is in `CODEOWNERS`. Adding a path needs security review. `eslint-disable` does not silence the rule.
 
@@ -352,7 +367,7 @@ Every extraction PR, including the tail:
 
 - Land QVR-82 before any handler extraction.
 - Land slice 0 (S5) before extraction order 1.
-- Record the 38 paths as the shrink-only allowlist and turn on both ESLint rules from section 3, including the manager/`EntityManager` clause, the clean-file failure, the `dataSource.manager.find` fixture, the `CODEOWNERS` line, and the `eslint-disable` grep. Report the file count on each PR.
+- Record the 38 handler paths as the shrink-only allowlist, and the 5 middleware paths as the separate frozen list. Turn on both ESLint rules from section 3, including `middleware/**`, the manager/`EntityManager` clause, the clean-file failure on each list, the `dataSource.manager.find` fixture, the `CODEOWNERS` line, and the `eslint-disable` grep. Report the handler file count on each PR. The middleware list stays at 5 until the identity card deletes an entry.
 - Extract in the order below. One controller per PR except where the order names a pair. Each slice starts with the HTTP characterization, then moves the queries, then deletes that path from the allowlist.
 - Leave response shapes, guards, and audit actions where they are, apart from the four predecessors. The extraction slice is the location of the query. The platform-admin refusal and its audit move intact.
 
@@ -368,7 +383,7 @@ Every extraction PR, including the tail:
 - A repository class for every entity. S3 leaves TypeORM in the service.
 - Web, care, apex, and ztheme. They have no model layer.
 - `routes/health.ts`. It is the probe, with a commented permanent exemption.
-- Middleware in section 1 (`principal.ts`, `orgContext.ts`, `impersonation.ts`, `guestPrincipal.ts`, `assistantBearer.ts`), the session store, and job runners. They are a separate identity card with its own security review. The frozen lint list that would have held them inside QVR-81 is deferred to that card.
+- Extracting the five middleware files in section 1, the session store, and job runners. Those five stay on the frozen lint list. Moving their queries is a separate identity card with its own security review.
 - Controllers in the “already follow the pattern” table. Do not restyle them in this effort.
 - Services that already call TypeORM, except for the express-import ratchet in S2.
 - Any change to JSON bodies, status codes, or which feature key guards a route, beyond the predecessors in this section.
@@ -421,13 +436,13 @@ These were open in the first draft. They are recorded here so a later reader doe
 - **Service shape.** S1 through S6 in section 5, including the Blackhat addenda on `canAccessPhi`, `patientSummaryRef`, operator-wide reads, and audit. S7’s order is the table in section 5.
 - **Allowlist unit.** Files. The ratchet number is 38. ORM lines are not the ratchet. 406 matching lines include 35 transaction openers; 371 is the rest of that same search.
 - **Route files.** Six call TypeORM. Five are on the allowlist. `health.ts` is the exempt sixth. The figure of eight route files does not match this tree.
-- **`orgId = :orgId`.** 20 occurrences in controller source. The ruling still moves every inline org predicate into `scopedQuery`. The count of 65 for that exact string is not in this tree.
+- **`orgId = :orgId`.** 20 occurrences in controller source. That exact string is 20. Every inline org-predicate form is the wider set in S3 (a re-check: 116 lines in 26 files). The count of 65 for the exact string is not in this tree. The scope type is `TenantScope`, because 14 controller files filter by a set of org ids.
 - **`UserOrgMembershipService.ts`.** Uses `Express.Request` at lines 25 and 31 and does not import `express`. The express ban includes that type use. Fourteen production files do import `express`; tests under `services/**/__tests__` are excluded from that count.
 - **Factories.** 20 files export `create*Service`. 31 files export `class *Service`. Those counts are the `*Service` names only.
 - **Questionnaires.** `createQuestionnairesController` (`questionnaires.ts` line 31) moves to `controllers/` in extraction order 11.
 - **Pins.** HTTP characterization on real MySQL is the pin. Mocked `getRepository` tests are replaced in the same PR and listed under Deviations.
-- **Operator directories.** Confirmed unscoped on purpose, only behind `requireOperator()`, listed in the parity table, never reused from a non-operator path.
-- **Middleware.** Out of QVR-81. Separate identity card, with its own security review. The request for a frozen lint list inside this card is deferred to that card.
+- **Operator directories.** Confirmed unscoped on purpose. They call `operatorScope()`, which is only built behind `requireOperator()`, are listed in the parity table, and are never reused from a non-operator path.
+- **Middleware.** Query extraction is the identity card. The same TypeORM rule covers `middleware/**` with a frozen list of the five files, separate from the 38, with the same add-and-clean CI failures.
 - **`/auth` shape.** Unchanged by the layering work. The new test locks the shared 200 and the shared body shape. Rate limiters stay on the router.
 - **Credentials.** Decrypt only in the service at reveal time. Ciphertext and plaintext stay out of logs and out of every response except the reveal body. `Cache-Control: no-store` stays.
 - **Impersonation route.** `requireOperator()` is added on `me.ts` before the extraction. The platform-admin refusal and `IMPERSONATION_STARTED` move intact, with a denial test.
