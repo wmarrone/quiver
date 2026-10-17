@@ -2,6 +2,8 @@
 
 Research only. This page recommends. It does not choose a threshold, an exemption, or a merge policy. Those stay with Mark (questions M1–M3 on the card, plus the questions in §6).
 
+This revision answers the craftsmanship review on the same file. The Linear comment `c92d3da6` is not on pull request 35, so the items below follow that review as restated for this pass. Coverage figures are unchanged.
+
 Principle on the card: a rule that contains a number is measured and gated by tooling. An agent's own report of that number is not the gate. The coverage numbers below were produced by Vitest on this commit. They are not typed in from a prior PR description.
 
 Commit measured: `32d54ea4575861b8138b0cfd7e1e25ed115e6e09` (`master`). Tooling: Node v24.22.0, Vitest 3.2.4, `@vitest/coverage-v8` 3.2.4 (`apps/api/package.json` lines 74 and 80). Provider: v8. The integration suite was not run. No coverage output was committed.
@@ -123,12 +125,12 @@ The integration job already starts an ephemeral MySQL 8.4 and sets `QUIVER_INTEG
 
 Pull-request permissions, from the repo and from the live rulesets:
 
-- `ci-pr.yml` does not declare `permissions`. The integration job already uploads an artifact (lines 82–86), so today's default token can publish that artifact. A new step that comments on the PR needs `pull-requests: write`. A step that only writes the GitHub job summary does not. Prefer an explicit `permissions` block on the job that gains the new step, with `contents: read` plus only the scope that step uses.
-- The org-level default for `GITHUB_TOKEN` was not readable with this run's credentials (the Actions permissions API returned 403). Whether a comment step works without an explicit `permissions` block is unanswered here.
+- `ci-pr.yml` does not declare `permissions`. The integration job already uploads an artifact (lines 82–86) and sets no `retention-days`. A coverage or criterion check should set `permissions: contents: read` and should not take `pull-requests: write`, a secret, or an AWS role. The summary belongs in an artifact (§4), not a pull-request comment.
+- The org-level default for `GITHUB_TOKEN` was not readable with this run's credentials (the Actions permissions API returned 403). The recommendation does not depend on that default. Set `contents: read` on the workflow.
 - Ruleset `master-baseline` (active) requires these check names, which match the job names in `ci-pr.yml`: `lint, typecheck, build, unit tests` (line 13), `API integration tests` (line 32), `migration contract lint` (line 89), `terraform fmt & validate (test)` and `(prod)` (line 103). A new job name does not block merge until that ruleset lists it. A gate folded into one of those existing names blocks on the next red run.
 - Ruleset `master-review` (active) requires one approving review, code-owner review, last-push approval, and resolved review threads. `master-baseline`'s pull-request rule has `required_approving_review_count` 0. Both rulesets are active, so the stricter review rule applies together with the status checks.
 - `CODEOWNERS` assigns `* @mark-arrowaud` (`.github/CODEOWNERS` line 4), including `/docs/` (line 15). A docs-only PR still needs that review under `master-review`.
-- Deploy workflows assume AWS via OIDC (`id-token: write` in the two deploy files cited above). A coverage comment does not need that scope. Do not copy the deploy permissions onto the PR job.
+- Deploy workflows assume AWS via OIDC (`id-token: write` in the two deploy files cited above). A coverage artifact does not need that scope. Do not copy the deploy permissions onto the PR job.
 
 There is no in-repo branch-protection file. The ruleset contents were read from GitHub for this brief and can change without a commit.
 
@@ -140,9 +142,29 @@ Packages with no test script are listed in §1: care, ztheme, email-branding, th
 
 ### Skipped suites that CI does not fail
 
-Eighteen API files under `apps/api/src/__tests__/` set `describe.skip` when `QUIVER_INTEGRATION_DB` is not `1`. Example: `apps/api/src/__tests__/users/users.api.integration.test.ts` lines 23–24. The unit include loads those files (`apps/api/vitest.config.ts` line 29). The unit CI job does not set the flag (`ci-pr.yml` lines 26–29). This measurement reported 17 skipped files and 159 skipped tests, which is that path.
+Eighteen API files under `apps/api/src/__tests__/` set `describe.skip` when `QUIVER_INTEGRATION_DB` is not `1`. Example: `apps/api/src/__tests__/users/users.api.integration.test.ts` lines 23–24. The unit include loads those files (`apps/api/vitest.config.ts` line 29). The unit CI job does not set the flag (`ci-pr.yml` lines 26–29). This measurement reported 17 skipped files and 159 skipped tests. The eighteenth file is not fully skipped: `apps/api/src/__tests__/entities/entity.integration.test.ts` skips the database block at line 45 and still runs `describe('Org entity (in-memory, no DB)')` at line 640.
 
-`assertIntegrationEnabledInCi` throws when `CI` is set and the flag is not (`apps/api/src/__tests__/support/integrationDbGuard.ts` lines 20–32). The root integration setup calls it (`tests/integration/setup.ts` line 8) and otherwise uses `describe.skip` (`tests/integration/setup.ts` line 12). The integration Vitest include is `tests/integration/**/*.test.ts` plus Noah certification tests, and assistant tests only when `ASSISTANT_COVERAGE=1` (`apps/api/vitest.integration.config.ts` lines 49–51). It does not include `apps/api/src/**/*.integration.test.ts`. Those eighteen files therefore skip during unit CI and are not collected by the integration job. The guard that was added so a missing flag cannot green-wash CI does not wrap them.
+`assertIntegrationEnabledInCi` throws when `CI` is set and the flag is not (`apps/api/src/__tests__/support/integrationDbGuard.ts` lines 20–32). The root integration setup calls it (`tests/integration/setup.ts` line 8) and otherwise uses `describe.skip` (`tests/integration/setup.ts` line 12). The integration Vitest include is `tests/integration/**/*.test.ts` plus Noah certification tests, and assistant tests only when `ASSISTANT_COVERAGE=1` (`apps/api/vitest.integration.config.ts` lines 49–51). It does not include `apps/api/src/**/*.integration.test.ts`. Those eighteen files therefore skip their database blocks during unit CI and are not collected by the integration job. The guard that was added so a missing flag cannot green-wash CI does not wrap them.
+
+A glob of `*.integration.test.ts` still misses two of the eighteen. Their names are `apps/api/src/__tests__/cdr/ehrLists.api.test.ts` (skip at line 97) and `apps/api/src/__tests__/cdr/ehrUsers.api.test.ts` (skip at line 119). The integration job needs an explicit path list, not a suffix glob.
+
+Scope suites, which have to be fixed rather than deleted:
+
+- `apps/api/src/__tests__/nonclinicalScope/ouAccessSubdivision.api.integration.test.ts` — skip at line 23, suite at line 125. The test at line 139 expects 403 on grant escalation (lines 261, 266, and 269).
+- `apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts` — skip at line 25, suite at line 135. Cross-org create is rejected at line 208. A practice outside coverage is rejected at line 342.
+
+Denial cases inside the same skip, which also have to be fixed rather than deleted. None of these files is named `*.denial.test.ts`. The unit denial files `financialDashboard.denial.test.ts` and `rptSetupSuggestions.denial.test.ts` are not in this eighteen:
+
+- `users.api.integration.test.ts` suite at line 189. 403 at lines 227 and 640.
+- `orgRelationships.api.integration.test.ts` suite at line 107. `ACCESS_DENIED` at line 159.
+- `orgNetwork.api.integration.test.ts` suite at line 76. Non-operator rejection at line 135.
+- `guestWorkflow.api.integration.test.ts` suite at line 204. Guest cookie rejected on `/api` at line 270. PHI denial at line 338.
+- `operatingUnits.api.integration.test.ts` suite at line 120. 403 at line 172.
+- `orgProfile.api.integration.test.ts` suite at line 105. 403 at line 330.
+- `locationTags.api.integration.test.ts` suite at line 100. 403 at line 148.
+- `contactsVendors.api.integration.test.ts` suite at line 105. 403 at line 152.
+
+The other skipped blocks can be fixed by an owner or deleted: `groupMembershipCascade.integration.test.ts` (line 104), `practiceGroupFlip.integration.test.ts` (line 75), `questionnaireCore.api.integration.test.ts` (line 141), `locations.api.integration.test.ts` (line 88), `retireFranchiseAndBuyingGroup.integration.test.ts` (line 12), the two EHR files above, and the database block in `entity.integration.test.ts` (line 45). Deleting a scope or denial file above would delete the only proof of that refusal.
 
 No `it.skip`, `it.todo`, or snapshot matcher (`toMatchSnapshot` / `toMatchInlineSnapshot`) showed up in a search of `*.test.ts` and `*.test.tsx`. Every one of the 619 test files contains an `expect(` or `assert.` call, so "a file with no assertion" is not the current shape. Weak tests are inside files that do assert something.
 
@@ -195,31 +217,50 @@ Practical limits:
 
 ### Mapping AC ids to tests
 
-Feasible as a presence check. Not sufficient as a proof the test encodes the requirement.
+Feasible as a presence check on test titles. Not sufficient as a proof the test encodes the requirement.
 
-Vitest 3.2.4 `TestOptions` has timeout, retry, repeats, concurrent, sequential, and shuffle (`node_modules/.pnpm/@vitest+runner@3.2.4/node_modules/@vitest/runner/dist/tasks.d-CkscK4of.d.ts` lines 319–342). It has no `tags` field. `TaskMeta` is an empty interface (line 116). The test context has `annotate(message, type?)` (lines 533–540). Annotations show up in reporters. The JSON reporter also prints the full test name, including tests that collected as skipped.
+Vitest 3.2.4 `TestOptions` has timeout, retry, repeats, concurrent, sequential, and shuffle (`node_modules/.pnpm/@vitest+runner@3.2.4/node_modules/@vitest/runner/dist/tasks.d-CkscK4of.d.ts` lines 319–342). It has no `tags` field. `TaskMeta` is an empty interface (line 116). The test context has `annotate(message, type?)` (lines 533–540). The default reporter prints those annotations (`node_modules/vitest/dist/chunks/index.VByaPkjc.js` lines 312–315). The JSON reporter does not. Its `assertionResults` objects carry `ancestorTitles`, `fullName`, `status`, `title`, `duration`, `failureMessages`, `location`, and `meta` (same file, lines 1717–1734). There is no annotations field. `StatusMap` maps `pass` to `"passed"` and `skip` to `"skipped"` (lines 1678–1686). A gate that reads the JSON report therefore cannot see `annotate()`, and a skipped test is a different status from a passed one.
 
-A CI script can therefore:
+Recommend the id in the test title, as the full token `QVR-<n>-AC<k>:` (for example `QVR-53-AC3:`). A script reads the JSON reports from the unit job and the integration job, keeps rows whose `status` is `"passed"`, and matches that token exactly. A bare `AC<n>` is the wrong token. In this domain AC means air conduction: the audiogram test title at `packages/core-ui/src/components/audiogram/__tests__/audg-data.test.ts` line 98 says "ANSI AC", and the QVR-69 plan uses AC the same way (`.cursor/plans/qvr_69_audiogram_parser_66a.plan.md` line 15). No current test title contains `AC` followed by a digit. The prefix still has to be the whole `QVR-<n>-AC<k>:` so a later air-conduction title cannot satisfy the check.
 
-1. Read AC ids from a machine-readable list that travels with the spec.
-2. Read ids cited by tests, either from a static scan of `it` / `test` titles (sees tests that never load) or from `annotate('QVR-53-AC3', 'ac')` plus the JSON reporter (sees what actually collected).
-3. Fail when an id in the spec has no citing test. List tests with no id as plumbing.
+The script fails in both directions. A passed title whose id is not in the criterion list fails. A criterion with no passed test fails. Tests whose titles cite no id stay plumbing: they still count toward coverage, and they do not satisfy a criterion. Do not fail today's 619 files for lacking an id.
 
-There is nowhere to read the ids from today. The template uses checkboxes, and the cards are not in the tree (§3, requirement template lines 62–66). Until a spec file in the diff carries ids, the checker has an empty left-hand side and can only report that every current test is plumbing.
+The ids themselves are not in the tree. The requirement template uses checkbox prose (`/.claude/skills/quiver-requirement/reference/requirement_template.md` lines 62–66). A search of `.cursor/plans/` found no `criteria:` key. The QVR-69 plan frontmatter is the shape already in use: `name`, `overview`, and `todos` (`.cursor/plans/qvr_69_audiogram_parser_66a.plan.md` lines 1–27). QVR-79's research brief (pull request 33, not on `master` at the commit measured here) recommends adding `criteria:` to that frontmatter and reading the plan from the base branch (that brief's lines 13, 233, and 258). Recommend the same key, read from the base ref, not from the pull-request head and not from the pull-request body. Until that key exists, the checker has an empty left-hand side.
 
-The charter already says R10.1, R10.2, and R10.4 are not mechanizable (`docs/dev/engineering-standards.md` lines 441–442). An id in the title does not make a SQL-fragment assertion into a requirement test. The presence check answers "which criteria have no test." Review, and optionally mutation testing, still answers "would this test fail if the requirement were unmet."
+A criterion test calls the real HTTP route or the public service. It may mock an external system (the EHR, the clock, S3, SES, Cognito). It does not mock an internal module, and it does not assert SQL text. R10.2 already says that (charter lines 391–394). The SQL-fragment test at `apps/api/src/services/noahEs/__tests__/noahEsCertFollowup.unit.test.ts` lines 190–201 is the pattern to refuse once a file carries a criterion id. Recommend a lint scoped to files that contain a `QVR-<n>-AC<k>:` title: fail on a mock of an internal module, and fail on an assertion whose expected text is SQL. Untagged files stay out of that lint.
+
+The charter already says R10.1, R10.2, and R10.4 are not mechanizable (`docs/dev/engineering-standards.md` lines 441–442). An id in the title does not make a SQL-fragment assertion into a requirement test. The presence check answers "which criteria have a passed test." For a security criterion, the proof that the test can fail is a mutation that removes the guard (§5). Review still answers the rest of "would this test fail if the requirement were unmet."
 
 `eslint-plugin-vitest` is not installed. `expect-expect` and `no-disabled-tests` would be a small addition. They would not have flagged the samples above, because those tests do call `expect`.
+
+### Expected values copied from production constants
+
+A rule number asserted as the imported constant moves when the constant moves. The test stays green. Contract strings are a different case: the assertion is "this field is that catalog value," and the constant is the contract.
+
+Recount on this commit, with the TypeScript parser. Every `*.test.ts` and `*.test.tsx`. Imports from vitest, Testing Library, `node:`, react, supertest, and msw are ignored, as are specifiers whose path contains `__tests__`, `fixture`, `support`, or `mocks`. Matchers are `toBe`, `toEqual`, `toStrictEqual`, `toMatchObject`, `toContain`, and `toContainEqual`. An assertion counts when the expected argument is an imported production binding, a property access rooted at one, or an object or array value that is one. The binding is then classified from its `export const` initializer.
+
+That scan is 133 assertions in 49 files:
+
+- 33 assertions in 17 files resolve to an exported number or a numeric expression. These are the rule-number copies. Examples: `apps/api/src/util/__tests__/offsetListQuery.test.ts` lines 12 and 23 expect `CDR_LIST_DEFAULT_PAGE_SIZE` and `CDR_LIST_MAX_PAGE_SIZE` (`packages/types/src/api/offsetPage.ts` lines 7–10). `apps/api/src/services/vcp/__tests__/vcpPlannerCloseRateActuals.test.ts` line 80 and `apps/api/src/services/vcp/__tests__/vcpPlannerTnsActuals.test.ts` lines 56 and 98 expect `NEW_PATIENT_TIME_ON_DAYS` (90) and `TNS_SALE_FOLLOW_UP_MONTHS` (1) from `apps/api/src/services/vcp/vcpVisitDuration.ts` lines 3 and 6. `apps/api/src/services/cdr/sunoFeed/__tests__/feedImportBudget.test.ts` lines 14 and 16 expect the imported budgets. Line 13 of that file is the other shape: the expected side is the literal `20 * 60 * 1000`.
+- 94 assertions in 29 files resolve to a string, an array, an object, or an alias. These are the contract values. Examples: `POLICY_LIST_SOURCE_PRACTICE_WIDE` is the string `practice_wide` (`packages/types/src/cdr/harvestState.ts` line 39), expected at `apps/api/src/services/cdr/__tests__/harvestState.test.ts` line 130. `APEX_DOCUMENT_TITLE` is `'Arrow Apex'` (`packages/types/src/marketingListName.ts` line 20), expected at `apps/apex/src/MarketingDownloadPage.test.tsx` line 98.
+- 6 assertions in 4 files pass an entity class to the matcher (`apps/api/src/services/bullseye/__tests__/noahSessionMeasureLoad.test.ts` lines 125 and 135, `apps/api/src/services/cdr/__tests__/billingReprocess.test.ts` lines 111 and 177, `apps/api/src/services/cdr/__tests__/ingestRunRegistry.test.ts` line 31, `apps/api/src/services/cdr/__tests__/staleIngestRuns.test.ts` line 29). They are not numeric rules.
+
+A narrower cut, where the entire expected argument is the imported name, is 81 assertions in 35 files. The review's 91 assertions in 40 files, with about 40 of them contract values, was not reproduced. Under this scan the contract set is the larger one.
+
+`apps/api/src/services/cdr/__tests__/staleIngestRuns.test.ts` line 44 is the pattern to keep for a rule number: the expected side is the literal `6 * 60 * 60 * 1000`, and the imported constant is the value under test. Recommend a lint on criterion tests only: a numeric expected value in a `QVR-<n>-AC<k>:` test is a literal taken from the spec, not an imported production constant. Leave the 94 contract assertions alone.
 
 ## 4. Risks
 
 - A third-party coverage service that uploads source, Cobertura, or HTML would receive application code and whatever strings the fixtures contain. R9.9 and R10.7 already forbid `_sandbox/`, `_localdata/`, and real patient payloads in tests (`docs/dev/engineering-standards.md` lines 365–366 and 416–417). That rule does not bind a vendor upload. Recommend keeping the report inside GitHub: percentages, package names, and file paths. Do not paste uncovered source into a PR comment. Do not send the report to Codecov, Coveralls, or a similar host.
-- `GITHUB_TOKEN` on the PR job should stay `contents: read` unless a comment is chosen, in which case add `pull-requests: write` and nothing broader. Do not reuse the deploy role. The OIDC deploy token can assume AWS (`deploy-test.yml` lines 46–48). A coverage bot does not need it.
-- The integration workflow puts a database password in the job env for the ephemeral MySQL service (`ci-pr.yml` lines 38–56). A coverage step that prints the environment would publish that. The step should print the coverage table only.
+- The pull-request job should declare `permissions: contents: read`. It should not take `pull-requests: write`, a secret, or the deploy role. The OIDC deploy token can assume AWS (`deploy-test.yml` lines 46–48). A coverage check does not need it. `ci-pr.yml` already triggers on `pull_request` only (lines 3–4). A search of `.github/workflows` finds no `pull_request_target` and no `workflow_run`. Keep it that way. Actions added for this gate should be pinned by commit SHA. The steps already in the file use floating tags (`actions/checkout@v5` at line 17, `pnpm/action-setup@v5` at line 20, `actions/setup-node@v5` at line 21, `actions/upload-artifact@v4` at line 82, `hashicorp/setup-terraform@v4` at line 115). Re-pinning those tags is the separate CI-hardening card, not this one.
+- The integration workflow puts a database password in the job env for the ephemeral MySQL service (`ci-pr.yml` lines 38–56). A coverage step that prints the environment would publish that. The new step prints the summary JSON only. It does not receive a new secret. Pull-request titles, bodies, and plan text are untrusted: pass them through the environment or a file, and do not interpolate them into a shell command. Criterion ids are read from the plan file on the base ref, not from the pull-request body.
+- The published record is a summary JSON artifact: package, file path, line percent, branch percent, criterion id, and pass or fail. No source excerpt. Set `retention-days` in the 7–14 day range. The current `assistant-coverage` upload sets no retention (lines 82–86). Do not post the summary as a pull-request comment.
+- The baseline file is committed, so `CODEOWNERS` already covers it (`*` at `.github/CODEOWNERS` line 4, `/docs/` at line 15). The pull-request job reads that file from the base SHA and fails if the measured number is lower. It does not write the file. Writing it from the pull-request job would need `contents: write`, which this gate should not have. A raise is a later commit reviewed under CODEOWNERS, with the numbers taken from the CI artifact rather than typed by an agent.
 - Raising coverage by asserting mocks, SQL text, or SVG path commands makes the 90% number go up and the requirement stay untested. The Bullseye chart file is already inside a 90% gate (`packages/core-ui/vitest.config.ts` lines 11–21) and its tests lock path geometry (sample in §3). A gate without a separate look at assertion quality will reward that pattern. The charter states this at R10.4 (lines 403–406).
 - Gating whole-package line coverage at 90% on the next PR blocks API (61.57%) and web (61.47%) immediately, and core-ui, apex, and api-client by a wider margin. That matches the card's starting note.
 - A changed-line gate on the eighteen skipped integration files fails for edits to those routes even when the skipped tests would have covered them, because the tests do not run.
-- Publishing per-file uncovered line numbers into a public comment can point at clinical modules. File paths of `src/services/cdr/` are not PHI. Source excerpts from those files can be. Keep excerpts out.
+- Publishing per-file uncovered line numbers into a public comment can point at clinical modules. File paths of `src/services/cdr/` are not PHI. Source excerpts from those files can be. Keep excerpts out of the artifact.
+- A 90% branch floor on every file a pull request changes will fail a one-line edit to a controller while controllers sit at 56.18% branches (§1). That is the QVR-79 per-file rule, and it is stricter than a changed-line floor. Untouched files stay on the measured ratchet, so the package does not have to reach 90% in one step. Mark still decides whether that fail-on-touch behavior is the gate (M1).
 
 ## 5. Recommended scope
 
@@ -227,17 +268,18 @@ Must, Could, and Out are recommendations for the build that follows Mark's answe
 
 ### Must
 
-- Gate **new and changed lines** at 90% on packages that already have a Vitest harness (api, web, apex, types, core-ui, api-client), using Cobertura or the v8 JSON from the existing provider compared to the pull-request diff. Do not turn on a whole-repo 90% line gate while API and web lines are about 62%.
-- Ratchet each package's overall floor from the measured number in §1, and never lower it. Name the metric. Branch coverage is what the assistant and Noah gates already use, and it is the figure in the 70s. Line coverage is what shows the untested UI mass. Recommend reporting both, and gating changed **lines** plus a branch floor on `apps/api/src/services/` and `apps/api/src/cdr/`, where R10.3 already says the domain rules sit (charter lines 398–399). Controllers at 37.54% lines should not set the package floor by themselves.
-- Put the number on the PR from the job log or the job summary, and keep the existing `assistant-coverage` artifact. Link that run from the card. Agents do not type the percentage.
-- Fold the new failure into an existing required check name, or add the new name to ruleset `master-baseline` in the same change. A job GitHub does not require will not block.
-- Teach the process docs the principle: a numeric rule names its measurement and its gate. Update the stale "no coverage configuration" sentences in R9.3 and R10.3 when the gate lands. Add the inventory table, with the "checked today" column kept current.
-- For AC ids: once a spec in the diff lists ids, fail the check when an id has no test title or `annotate` citation. Report tests with no id as plumbing. Do not fail the build because today's 619 files have no id. That would block every PR until a mechanical rename, and the rename would not make the assertions requirement-derived.
-- Run the eighteen `describe.skip` API integration files in the integration job, or make unit CI throw the way `assertIntegrationEnabledInCi` already does for `tests/integration`. Coverage of those routes is not real while they skip.
+- Merge the unit coverage JSON and the integration coverage JSON before any threshold runs. Gate on that merged map. Fail the job when either file is missing. The assistant script already fails on a missing file and already merges more than one JSON (`apps/api/scripts/checkAssistantCoverage.ts` lines 85–93). Today's integration include is only the Noah certification paths, plus assistant files when `ASSISTANT_COVERAGE=1` (`apps/api/vitest.integration.config.ts` lines 53–63), so the merge is not a whole-API number until both jobs emit coverage for the same source set. Report lines and branches. Do not turn on a whole-repo 90% line gate while API and web lines are about 62%.
+- Keep a per-package and per-file baseline, committed, written from a CI measurement, and read from the base branch on the pull request. Never lower a number. Untouched files are compared to that baseline. A new file, one the baseline does not contain, is held to 90% lines and 90% branches. Changed lines are held to 90%. `thresholds.autoUpdate` is the wrong tool for this: it rewrites a whole-project or per-glob floor (`node_modules/vitest/dist/chunks/reporters.d.BFLkQcL6.d.ts` lines 1328–1358 and 1430–1448) and it does not know the pull-request diff.
+- Align R10.3 with the per-file wording QVR-79 already recommends. The charter heading is still "per package" (`docs/dev/engineering-standards.md` line 398) and the status line still says no coverage configuration exists (lines 347–348 and 401). The recommended sentence: 90% branch coverage per file on every file the pull request adds or changes, measured on the combined unit and MySQL runs, never lowered. Untouched files keep the measured ratchet. QVR-79 states that at lines 223 and 254 of its brief. Update R9.3's status line to the same rule when the gate lands. The practical effect is in §4: editing a controller at 56.18% branches fails until that file reaches 90% branches.
+- Put the summary JSON in an artifact with `retention-days` of 7 to 14, under `permissions: contents: read`, on `pull_request` only, with actions pinned by SHA and no secrets (§4). Link that run from the card. Agents do not type the percentage. Fold the failure into an existing required check name, or add the new name to ruleset `master-baseline` in the same change. A job GitHub does not require will not block.
+- Teach the process docs the principle: a numeric rule names its measurement and its gate. Add the inventory table, with the "checked today" column kept current.
+- Criterion ids live in a `criteria:` key in the plan frontmatter, the key QVR-79 recommends, read from the base branch. The check counts only passed tests from the unit JSON and the integration JSON, matches the full `QVR-<n>-AC<k>:` token, fails when a cited id is not in `criteria:`, and fails when a criterion has no passed test. Do not match a bare `AC<n>`. Do not fail the build because today's 619 files have no id.
+- A criterion test goes through the real HTTP route or the public service and mocks only external systems. Untagged tests count toward coverage only. Lint tagged files against an internal mock and against an SQL-text assertion. In those same tests, a rule number is a literal from the spec, not an imported production constant (§3).
+- Do not turn the coverage ratchet on until the eighteen skipped database blocks are on the integration job. That is a separate card, ahead of this gate. The include is an explicit list of those paths, because a `*.integration.test.ts` glob misses `ehrLists.api.test.ts` and `ehrUsers.api.test.ts`. Once they are collected, fail CI when any file on the list is fully skipped. Fix each file with an owner, or delete it, except the scope suites and the denial cases named in §3, which are fixed. This overlaps the live CI-hardening gaps (SHA-pinning the actions already in `ci-pr.yml`, a `permissions` block on that workflow, and the skipped denial cases). That card is Mark's decision. This brief does not absorb it.
 
 ### Could
 
-- Mutation testing on `apps/api/src/services/cdr` and `apps/api/src/services` only, as a report. The card already places this at Could. It is the tool that catches a test which cannot fail. It is expensive and noisy as a merge blocker.
+- Mutation testing as the proof for a security criterion: the test goes red when the guard is removed. The card already places mutation at Could. It is expensive and noisy as a general merge blocker. Scope it to security criteria, not to every file. QVR-79's brief calls that named change "removing the guard" (its lines 251 and 253). The charter has no R10.8 yet.
 - `eslint-plugin-vitest` rules `expect-expect` and `no-disabled-tests`.
 - A review checklist, not a linter, for tests whose only expects are `toHaveBeenCalled*`, SQL fragments, or snapshot-like path strings. A lint that bans `toHaveBeenCalled` will also flag legitimate "this collaborator was not invoked" checks, such as `listPracticesTool.test.ts` line 40 (`calls` stays 0).
 - `eslint` `max-lines` as a warning near 500, matching R3.7's "review signal" rather than a hard fail.
@@ -257,16 +299,15 @@ Must, Could, and Out are recommendations for the build that follows Mark's answe
 
 From the card, unanswered by the repo:
 
-- M1. Gate overall coverage, or new and changed lines, and at what level right now? §5 recommends changed lines at 90% plus a ratchet from the §1 floors. The metric (lines, branches, or both) is still Mark's.
+- M1. Gate overall coverage, or new and changed lines, and at what level right now? §5 recommends 90% on changed lines, 90% lines and branches on new files, 90% branches on every file the pull request adds or changes, and a never-drop ratchet for untouched files. A one-line controller edit then waits on that file reaching 90% branches (§4). Whether that fail-on-touch is acceptable while controllers are at 56.18% branches is still Mark's.
 - M2. Which packages are exempt or have their own floor? Care, ztheme, email-branding, the OTP lambda, eslint-config, tsconfig, and infra have no line-coverage harness. Apex has one test file and 20.22% lines. Migrations and sample data were excluded from the API number.
 - M3. Is a drop a hard block, or can Mark merge with a written reason? `master-review` already requires Mark's code-owner review. It does not have a bypass phrase for a red required check. A bypass would be a ruleset or admin change, not a test change.
 
 Also unanswered from code:
 
-- Where will AC ids live so CI can see them? The requirement template has checkbox prose, and the cards are outside the repo. A checker cannot map ids that are not in the diff.
-- Are tests with no AC id only reported, or do they eventually fail the build? §5 recommends report-only for the existing suite.
-- Should the coverage comment include file paths of uncovered changed lines, or only percentages? §4 recommends paths and percentages, and no source text.
-- Does the org's default `GITHUB_TOKEN` already allow `pull-requests: write`? This run could not read that setting.
-- Should the eighteen skipped `apps/api/src/__tests__` integration files be fixed inside QVR-80 or as a separate CI correction? The coverage numbers depend on the answer.
+- QVR-79 lists `criteria:` as a later addition, and no plan has that key today. §5 recommends adopting it and reading it from the base branch. Whether that key is in scope for the implementation card is still open on QVR-79 (its question 8).
+- Are tests with no AC id only reported, or do they eventually fail the build? §5 recommends report-only for the existing suite. They count toward coverage either way.
+- The summary artifact carries file paths and percentages, and no source text (§4). The org default for `GITHUB_TOKEN` was not readable (the Actions permissions API returned 403). The recommendation does not depend on that default: set `contents: read` explicitly, and do not comment on the pull request.
+- The eighteen skipped database blocks are a separate card ahead of the coverage gate (§5). Which of the non-scope, non-denial files are deleted, and who owns the ones that stay, is not answered by the tree.
 - R7.4's 30s stop grace and the 30-minute work-queue rate are Terraform literals with no value check. Is a policy-as-code assertion in scope, or only coverage and AC ids?
 - The charter's 4 KB sentence and the 3,072-byte constant are different numbers. Which one is the rule to gate?
