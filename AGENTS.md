@@ -58,7 +58,7 @@ Attended sessions use Linear. Stages, Mark's gates, who acts at each stage, arti
 
 When I name a card, fetch it from Linear, read its comments and linked cards, open its research brief and plan if they exist, and summarize where it stands before doing anything.
 
-Connect with your own Linear account (OAuth). [`.cursor/mcp.json`](.cursor/mcp.json) has the server URL only. `/load-card` runs that read-and-summarize. Only Mark merges, and only Mark moves a card into Ready to Plan, Build Plan Approved, or Review & Merge.
+Connect with your own Linear account (OAuth). [`.cursor/mcp.json`](.cursor/mcp.json) has the server URL only. `/load-card` runs that read-and-summarize. Only Mark merges. Agents never move a card into or past Ready to Plan, Build Plan Approved, Review & Merge, Released, or Done.
 
 ## Implementation done bar
 
