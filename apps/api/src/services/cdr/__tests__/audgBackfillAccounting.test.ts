@@ -125,6 +125,9 @@ describe('audg backfill accounting', () => {
       audg_level_unit_spl: 4,
       audg_level_unit_unknown: 5,
       projectionCount: 3,
+      audg_weber_only_created: 1,
+      audg_masking_only_created: 1,
+      audg_weber_and_masking_only_created: 1,
     })
     expect(total).toEqual({
       missingStimulusBefore: 2,
@@ -134,6 +137,9 @@ describe('audg backfill accounting', () => {
       audg_level_unit_spl: 4,
       audg_level_unit_unknown: 5,
       projectionCount: 3,
+      audg_weber_only_created: 1,
+      audg_masking_only_created: 1,
+      audg_weber_and_masking_only_created: 1,
     })
   })
 
@@ -167,5 +173,80 @@ describe('audg backfill accounting', () => {
     expect(counts.audg_level_unit_unknown).toBe(1)
     expect(accountAudgPair(null, null).audg_level_unit_spl).toBe(0)
     expect(accountAudgPair(null, null).audg_level_unit_unknown).toBe(0)
+  })
+
+  it('counts a new Weber-only, masking-only, or both-only row separately', () => {
+    const weber = {
+      ears: [],
+      weber: { earSide: 'binaural', points: [{ frequencyHz: 500, lateralization: 'left' }] },
+    }
+    const masking = {
+      ears: [],
+      additionalMasking: [{ frequencyHz: 2000, maskingLevelDb: 55 }],
+    }
+    const both = { ears: [], weber: weber.weber, additionalMasking: masking.additionalMasking }
+
+    const weberCounts = accountAudgPair(undefined, weber)
+    expect(weberCounts.projectionCount).toBe(1)
+    expect(weberCounts.audg_weber_only_created).toBe(1)
+    expect(weberCounts.audg_masking_only_created).toBe(0)
+    expect(weberCounts.audg_weber_and_masking_only_created).toBe(0)
+
+    const maskingCounts = accountAudgPair(null, masking)
+    expect(maskingCounts.projectionCount).toBe(1)
+    expect(maskingCounts.audg_weber_only_created).toBe(0)
+    expect(maskingCounts.audg_masking_only_created).toBe(1)
+
+    const bothCounts = accountAudgPair(undefined, both)
+    expect(bothCounts.audg_weber_and_masking_only_created).toBe(1)
+    expect(bothCounts.audg_weber_only_created).toBe(0)
+    expect(bothCounts.audg_masking_only_created).toBe(0)
+    expect(bothCounts.projectionCount).toBe(1)
+  })
+
+  it('does not count an existing row or a tone audiogram as a collection-only create', () => {
+    const weberOnly = {
+      ears: [],
+      weber: { earSide: 'binaural', points: [{ frequencyHz: 500, lateralization: 'midline' }] },
+      additionalMasking: [],
+    }
+    const stored = { ears: [{ earSide: 'left', stimulusOutput: 'AC' }] }
+    const existing = accountAudgPair(stored, weberOnly)
+    expect(existing.projectionCount).toBe(1)
+    expect(existing.audg_weber_only_created).toBe(0)
+
+    const withTone = accountAudgPair(undefined, {
+      ears: [{ earSide: 'left', stimulusOutput: 'AC' }],
+      weber: weberOnly.weber,
+    })
+    expect(withTone.audg_weber_only_created).toBe(0)
+    expect(withTone.projectionCount).toBe(1)
+
+    const withSpeech = accountAudgPair(undefined, {
+      ears: [],
+      speechDiscrimination: [{ earSide: 'left', points: [] }],
+      weber: weberOnly.weber,
+    })
+    expect(withSpeech.audg_weber_only_created).toBe(0)
+
+    expect(accountAudgPair(undefined, weberOnly).audg_weber_only_created).toBe(1)
+    const emptyEars = accountAudgPair(undefined, { ears: [] })
+    expect(emptyEars.projectionCount).toBe(1)
+    expect(emptyEars.audg_weber_only_created).toBe(0)
+    expect(emptyEars.audg_masking_only_created).toBe(0)
+    expect(emptyEars.audg_weber_and_masking_only_created).toBe(0)
+    expect(
+      accountAudgPair(undefined, {
+        ears: [],
+        ptaAverages: { left: [10] },
+        weber: weberOnly.weber,
+      }).audg_weber_only_created,
+    ).toBe(0)
+
+    const again = accountAudgPair(weberOnly, weberOnly)
+    expect(again.projectionCount).toBe(0)
+    expect(again.audg_weber_only_created).toBe(0)
+    expect(again.audg_masking_only_created).toBe(0)
+    expect(again.audg_weber_and_masking_only_created).toBe(0)
   })
 })

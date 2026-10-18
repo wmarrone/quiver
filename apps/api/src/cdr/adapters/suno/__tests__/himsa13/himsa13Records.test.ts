@@ -177,7 +177,6 @@ describe('HIMSA 1.3 stand-in records', () => {
     }
   })
 
-<<<<<<< HEAD
   it('HIMSA12 format 100 stores hl, has no SPL point, and stays out of both audiogram maps', () => {
     const rows = HIMSA_13_RECORDS.filter((row) => row.format === 100)
     expect(rows.map((row) => row.id)).toEqual(['HIMSA12'])

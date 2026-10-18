@@ -122,6 +122,7 @@ import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
 import { drainFeedImportCandidates, listFeedImportCandidates } from './sunoFeed/feedCandidates'
 import { feedImportBudgetMs, shouldSkipFeedDrainResidual } from './sunoFeed/feedImportConstants'
 import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
+import { AUDG_COLLECTION_ONLY_CREATED_NOTE } from './audgBackfillAccounting'
 import {
   assertClinicalMeasuresBackfillStart,
   clinicalMeasuresAudgSummaryCounts,
@@ -1174,6 +1175,7 @@ export class CdrHarvestService {
         commitSha: backfill.commitSha,
         ...(backfill.markGoUrl != null ? { markGoUrl: backfill.markGoUrl } : {}),
         ...clinicalMeasuresAudgSummaryCounts(backfill.dryRun, backfillResult.audg),
+        audg_collection_only_created_note: AUDG_COLLECTION_ONLY_CREATED_NOTE,
       }
 
       const patientFailures = noahClinicalStats.filter((s) => s.status === 'failed').length
