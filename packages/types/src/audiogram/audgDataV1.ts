@@ -8,6 +8,50 @@ export const audgEarSideSchema = z.enum(['left', 'right', 'binaural', 'unknown']
 
 export const audgTransducerSchema = z.enum(['headphone', 'insert', 'bone', 'sound_field'])
 
+export const AUDG_TONE_POINT_STATUSES = [
+  'Normal',
+  'NoResponse',
+  'CouldNotTest',
+  'DidNotTest',
+  'NotMeasurable',
+  'Unrecognized',
+] as const
+
+export const audgTonePointStatusSchema = z.enum(AUDG_TONE_POINT_STATUSES)
+
+export type AudgTonePointStatus = z.infer<typeof audgTonePointStatusSchema>
+
+/**
+ * Matcher for the no-response word, including the existing substring check.
+ * A status that already drew an arrow still draws it.
+ */
+export function isNoResponseStatus(status: string): boolean {
+  const normalized = status.replace(/\s+/g, '').toLowerCase()
+  return normalized === 'noresponse' || normalized.includes('noresponse')
+}
+
+/**
+ * One canonicalizer for HIMSA tone points, the private-blob boolean, and
+ * parseAudgData. Unknown strings stay on the point as Unrecognized.
+ */
+export function canonicalizeTonePointStatus(raw: unknown): AudgTonePointStatus {
+  if (typeof raw !== 'string') return 'Unrecognized'
+  const normalized = raw.replace(/\s+/g, '').toLowerCase()
+  if (normalized.length === 0) return 'Unrecognized'
+  if (isNoResponseStatus(raw)) return 'NoResponse'
+  if (normalized === 'normal') return 'Normal'
+  if (normalized === 'couldnottest') return 'CouldNotTest'
+  if (normalized === 'didnottest') return 'DidNotTest'
+  if (normalized === 'notmeasurable') return 'NotMeasurable'
+  return 'Unrecognized'
+}
+
+/** True only for Normal and NoResponse. A missing status is not a threshold. */
+export function isToneThreshold(status: unknown): boolean {
+  const canonical = canonicalizeTonePointStatus(status)
+  return canonical === 'Normal' || canonical === 'NoResponse'
+}
+
 export const audgTonePointV1Schema = z.object({
   frequencyHz: z.number(),
   levelDb: z.number(),

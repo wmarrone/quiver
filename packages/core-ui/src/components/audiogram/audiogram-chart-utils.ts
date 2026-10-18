@@ -19,6 +19,7 @@ export type PlottedPointHit = {
   status: string
   masked: boolean
   earSide: AudiogramChartSeries['earSide']
+  statusLabel?: string
 }
 
 export function frequencyToPlotX(
@@ -66,6 +67,7 @@ export function findNearestPlottedPoint(
 
   for (const s of series) {
     for (const p of s.points) {
+      if (p.symbolKind === 'status_marker' || p.levelDb == null) continue
       const { x, y } = plotPointToScreen(p.frequencyHz, p.levelDb, plotWidth, plotHeight, margin)
       const dx = pointerX - x
       const dy = pointerY - y
