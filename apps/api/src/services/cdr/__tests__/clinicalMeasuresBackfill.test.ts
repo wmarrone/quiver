@@ -210,15 +210,31 @@ const run = {
   startedAt: new Date('2026-10-16T00:00:00.000Z'),
 } as CdrIngestionRun
 
+function himsaActionWithWeber(stimulus: string) {
+  const action = himsaAction(stimulus)
+  const standard = action.decoded_detail_data.HIMSAAudiometricStandard as Record<string, unknown>
+  standard.Weber = {
+    AudMeasurementConditions: { StimulusSignalOutput: 'BoneConductorLeft' },
+    TonePoints: [{ StimulusFrequency: 500, WeberValue: 'Left' }],
+  }
+  standard.AdditionalMasking = {
+    StimulusFrequency: 2000,
+    MaskingLevel: 55,
+  }
+  standard.SupplementaryData = 'SYNTHETIC-SUPPLEMENTARY'
+  return action
+}
+
 async function runBatch(
   ds: DataSource,
   stimulus: string | null,
   dryRun: boolean,
   skipUnchangedAudg = false,
   tonePoints?: Array<Record<string, unknown>>,
+  action: unknown = himsaAction(stimulus, tonePoints),
 ) {
   async function* listNoahSessionsForPatient() {
-    yield sessionFor(himsaAction(stimulus, tonePoints))
+    yield sessionFor(action)
   }
   return harvestNoahClinicalBatch({
     dataSource: ds,
@@ -709,6 +725,51 @@ describe('clinical measures backfill', () => {
       expect(JSON.stringify(summary)).not.toContain('VendorFutureStatus')
       expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
     }
+  })
+
+  it('retains Weber and AdditionalMasking and a second run changes nothing', async () => {
+    const measure = {
+      id: 3,
+      data: structuredClone(STORED_OTHER),
+      noahSource: 'suno_api',
+      visitId: null,
+      deviceId: null,
+      observedAt: new Date('2024-12-20T20:00:00.000Z'),
+      ehrCreatedAt: null,
+      ehrUpdatedAt: null,
+      sourceCaptureId: 'old',
+      deactivatedAt: null,
+    }
+    const capture = {
+      raw_payload: { StimulusSignalOutput: 'FROM_CAPTURE_ONLY' },
+      superseded_at: null,
+      seen_count: 1,
+    }
+    const writes: WriteLog = []
+    const ds = dataSourceFor({ measure, capture, writes, leases: [] })
+    const action = himsaActionWithWeber('AirConductorLeft')
+
+    const first = await runBatch(ds, 'AirConductorLeft', false, true, undefined, action)
+    const written = measure.data as {
+      ears: Array<{ stimulusOutput?: string }>
+      weber?: { earSide?: string; points?: Array<{ lateralization?: string }> }
+      additionalMasking?: Array<{ frequencyHz?: number; maskingLevelDb?: number }>
+    }
+    expect(first.audg.projectionCount).toBe(1)
+    expect(clinicalMeasuresProjectionCountName(false)).toBe('audg_projection_changed')
+    expect(written.ears[0]?.stimulusOutput).toBe('AC')
+    expect(written.weber?.earSide).toBe('binaural')
+    expect(written.weber?.points?.[0]?.lateralization).toBe('left')
+    expect(written.additionalMasking).toEqual([{ frequencyHz: 2000, maskingLevelDb: 55 }])
+    expect(JSON.stringify(written)).not.toContain('SYNTHETIC-SUPPLEMENTARY')
+    expect(JSON.stringify(written)).not.toContain('FROM_CAPTURE_ONLY')
+    expect(JSON.stringify(capture.raw_payload)).not.toContain('BoneConductorLeft')
+
+    const firstBytes = stableJson(measure.data)
+    const again = await runBatch(ds, 'AirConductorLeft', false, true, undefined, action)
+    expect(again.audg.projectionCount).toBe(0)
+    expect(stableJson(measure.data)).toBe(firstBytes)
+    expect(writes.filter((entry) => entry === 'measure.update')).toHaveLength(1)
   })
 
   it('undetermined stimulus stays out of Bullseye and ASI', async () => {

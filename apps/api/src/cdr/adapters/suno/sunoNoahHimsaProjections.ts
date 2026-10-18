@@ -12,6 +12,7 @@ import {
   type AudgStimulusOutput,
 } from '@quiver/types'
 import { isRecord } from './guards'
+import { mapWeberAndAdditionalMasking } from './audgWeberMasking'
 import {
   audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
@@ -367,12 +368,15 @@ export function projectAudgFromHimsa(
     onUnrecognized,
   )
   const ptaAverages = mapPtaAverages(std)
+  const weberMasking = mapWeberAndAdditionalMasking(std, onUnrecognized)
 
   if (
     ears.length === 0 &&
     speechDiscrimination.length === 0 &&
     speechReception.length === 0 &&
-    uncomfortableLevel.length === 0
+    uncomfortableLevel.length === 0 &&
+    weberMasking.weber == null &&
+    weberMasking.additionalMasking == null
   ) {
     return null
   }
@@ -399,6 +403,10 @@ export function projectAudgFromHimsa(
     speechReception: speechReception.length > 0 ? speechReception : undefined,
     uncomfortableLevel: uncomfortableLevel.length > 0 ? uncomfortableLevel : undefined,
     ptaAverages,
+    ...(weberMasking.weber != null ? { weber: weberMasking.weber } : {}),
+    ...(weberMasking.additionalMasking != null
+      ? { additionalMasking: weberMasking.additionalMasking }
+      : {}),
   }
 }
 
