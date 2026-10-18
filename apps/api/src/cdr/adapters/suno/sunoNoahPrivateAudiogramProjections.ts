@@ -1,3 +1,4 @@
+import { canonicalizeTonePointStatus, isToneThreshold } from '@quiver/types'
 import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
 import { earFromHimsaSide, type AudgDataV1 } from './sunoNoahHimsaProjections'
@@ -71,7 +72,7 @@ export function projectAudgFromPrivateData(
           return {
             frequencyHz: freq,
             levelDb: level,
-            status: noResponse ? 'NoResponse' : 'Normal',
+            status: canonicalizeTonePointStatus(noResponse ? 'NoResponse' : 'Normal'),
             masked: parseBool(pt.Masked) ?? false,
             maskingLevelDb: maskingLevelDb ?? undefined,
           }
@@ -214,6 +215,40 @@ export function shouldEnrichFromPrivateBlob(audg: AudgDataV1 | null, action: unk
   return false
 }
 
+function overlayHimsaNonThresholdStatuses(chosen: AudgDataV1, himsa: AudgDataV1): AudgDataV1 {
+  const pending = himsa.ears.flatMap((ear) =>
+    ear.tonePoints
+      .filter((point) => !isToneThreshold(point.status))
+      .map((point) => ({ ear, point })),
+  )
+  if (pending.length === 0) return chosen
+
+  const ears = chosen.ears.map((ear) => ({ ...ear, tonePoints: [...ear.tonePoints] }))
+  for (const { ear: himsaEar, point } of pending) {
+    let target = ears.find(
+      (ear) => ear.earSide === himsaEar.earSide && ear.stimulusOutput === himsaEar.stimulusOutput,
+    )
+    if (target == null) {
+      target = {
+        earSide: himsaEar.earSide,
+        stimulusOutput: himsaEar.stimulusOutput,
+        transducer: himsaEar.transducer,
+        hearingInstrumentCondition: himsaEar.hearingInstrumentCondition,
+        tonePoints: [],
+      }
+      ears.push(target)
+    }
+    const index = target.tonePoints.findIndex((row) => row.frequencyHz === point.frequencyHz)
+    if (index >= 0) {
+      const previous = target.tonePoints[index]!
+      target.tonePoints[index] = { ...previous, status: point.status }
+    } else {
+      target.tonePoints.push(point)
+    }
+  }
+  return { ...chosen, ears }
+}
+
 export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
@@ -233,7 +268,12 @@ export function enrichAudgFromPrivateBlob(
     return { audg: null, usedPrivate: false }
   }
   const privateAudg = projectAudgFromPrivateData(parsed, onUnrecognized)
-  return pickBetterAudg(himsaAudg, privateAudg)
+  const picked = pickBetterAudg(himsaAudg, privateAudg)
+  if (himsaAudg == null || picked.audg == null) return picked
+  return {
+    audg: overlayHimsaNonThresholdStatuses(picked.audg, himsaAudg),
+    usedPrivate: picked.usedPrivate,
+  }
 }
 
 function asMeasureEarSide(side: string | undefined): EarSideKey | null {

@@ -5,6 +5,7 @@ import {
   isAcScoringEar,
   isNoResponseStatus,
   isToneThreshold,
+  toneThresholdPoints,
 } from '../audgDataV1.js'
 
 describe('isAcScoringEar', () => {
@@ -55,6 +56,36 @@ describe('canonicalizeTonePointStatus', () => {
     for (const status of ['CouldNotTest', 'DidNotTest', 'NotMeasurable', 'Unrecognized', '']) {
       expect(isToneThreshold(status)).toBe(false)
     }
+    const kept = toneThresholdPoints([
+      { frequencyHz: 500, levelDb: 20, status: 'Normal' },
+      { frequencyHz: 1000, levelDb: 91, status: 'CouldNotTest' },
+      { frequencyHz: 2000, levelDb: null, status: 'NoResponse' },
+      { frequencyHz: 4000, status: 'normal' },
+      { frequencyHz: 8000, levelDb: Number.NaN, status: 'NoResponse' },
+    ])
+    expect(kept).toEqual([{ frequencyHz: 500, levelDb: 20, status: 'Normal' }])
+  })
+
+  it('parses a stored normal string and a spaced non-threshold without dropping the document', () => {
+    const parsed = audgDataV1Schema.parse({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 15, status: 'normal', masked: false },
+            { frequencyHz: 1000, status: 'Could Not Test', masked: false },
+            { frequencyHz: 2000, levelDb: 40, masked: true },
+          ],
+        },
+      ],
+    })
+    expect(parsed.ears[0]?.tonePoints.map((point) => point.status)).toEqual([
+      'Normal',
+      'CouldNotTest',
+      'Unrecognized',
+    ])
+    expect(parsed.ears[0]?.tonePoints[1]?.levelDb).toBeUndefined()
   })
 })
 

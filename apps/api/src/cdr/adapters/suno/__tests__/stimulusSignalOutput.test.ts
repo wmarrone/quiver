@@ -34,9 +34,14 @@ function projectXml(xml: string, onUnrecognized?: (sanitized: string) => void) {
   return projectAudgFromHimsa(parsed!, 'unknown', onUnrecognized)
 }
 
-function toneXml(stimulus: string | null, earSide = 'Left'): string {
+function toneXml(
+  stimulus: string | null,
+  earSide = 'Left',
+  status: string | null = 'Normal',
+): string {
   const stimulusXml =
     stimulus == null ? '' : `<StimulusSignalOutput>${stimulus}</StimulusSignalOutput>`
+  const statusXml = status == null ? '' : `<TonePointStatus>${status}</TonePointStatus>`
   return `<HIMSAAudiometricStandard Version="500">
     <ToneThresholdAudiogram>
       <EarSide>${earSide}</EarSide>
@@ -44,7 +49,7 @@ function toneXml(stimulus: string | null, earSide = 'Left'): string {
       <TonePoints>
         <StimulusFrequency>1000</StimulusFrequency>
         <StimulusLevel>40</StimulusLevel>
-        <TonePointStatus>Normal</TonePointStatus>
+        ${statusXml}
       </TonePoints>
     </ToneThresholdAudiogram>
   </HIMSAAudiometricStandard>`
@@ -166,15 +171,17 @@ describe('audiogram scoring after classification', () => {
 
   it('missing StimulusSignalOutput is not air conduction', () => {
     for (const stimulus of [null, '', '   ']) {
-      const data = projectXml(toneXml(stimulus))
-      expect(data?.ears[0]?.stimulusOutput).toBeUndefined()
-      expect(data?.ears[0]?.earSide).toBe('left')
-      const bullseye = extractBullseyeMeasurements(data, [MINIMAL_REMS])
-      const asi = extractAsiMeasurements(data, [])
-      expect(bullseye?.audiogram.left[1000]).toBeUndefined()
-      expect(bullseye?.audiogram.right[1000]).toBeUndefined()
-      expect(asi.audiogramPrimary.left[1000]).toBeUndefined()
-      expect(asi.audiogramPrimary.right[1000]).toBeUndefined()
+      for (const status of ['Normal', 'CouldNotTest', null]) {
+        const data = projectXml(toneXml(stimulus, 'Left', status))
+        expect(data?.ears[0]?.stimulusOutput).toBeUndefined()
+        expect(data?.ears[0]?.earSide).toBe('left')
+        const bullseye = extractBullseyeMeasurements(data, [MINIMAL_REMS])
+        const asi = extractAsiMeasurements(data, [])
+        expect(bullseye?.audiogram.left[1000]).toBeUndefined()
+        expect(bullseye?.audiogram.right[1000]).toBeUndefined()
+        expect(asi.audiogramPrimary.left[1000]).toBeUndefined()
+        expect(asi.audiogramPrimary.right[1000]).toBeUndefined()
+      }
     }
   })
 

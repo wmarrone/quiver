@@ -1783,6 +1783,7 @@ export {
   isAcScoringEar,
   isNoResponseStatus,
   isToneThreshold,
+  toneThresholdPoints,
   AUDG_TONE_POINT_STATUSES,
   type AudgDataV1,
   type AudgEarSide,

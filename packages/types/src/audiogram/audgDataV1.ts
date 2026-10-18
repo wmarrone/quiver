@@ -52,10 +52,22 @@ export function isToneThreshold(status: unknown): boolean {
   return canonical === 'Normal' || canonical === 'NoResponse'
 }
 
+export function toneThresholdPoints<T extends { status?: unknown; levelDb?: number | null }>(
+  points: readonly T[],
+): Array<T & { levelDb: number }> {
+  const kept: Array<T & { levelDb: number }> = []
+  for (const point of points) {
+    if (!isToneThreshold(point.status)) continue
+    if (point.levelDb == null || !Number.isFinite(point.levelDb)) continue
+    kept.push(point as T & { levelDb: number })
+  }
+  return kept
+}
+
 export const audgTonePointV1Schema = z.object({
   frequencyHz: z.number(),
-  levelDb: z.number(),
-  status: z.string(),
+  levelDb: z.number().optional(),
+  status: z.preprocess(canonicalizeTonePointStatus, audgTonePointStatusSchema),
   masked: z.boolean(),
   maskingLevelDb: z.number().optional(),
 })

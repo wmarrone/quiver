@@ -97,6 +97,35 @@ describe('D4 chart status', () => {
     expect(hasPlottableAudiogram(audg)).toBe(true)
   })
 
+  it('a status-less point is excluded from scoring', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 25, masked: false },
+            { frequencyHz: 1000, levelDb: 30, status: 4, masked: false },
+            { frequencyHz: 2000, levelDb: 35, status: 'Normal', masked: false },
+          ],
+        },
+      ],
+    })
+    expect(audg?.ears[0]?.tonePoints.map((point) => point.status)).toEqual([
+      'Unrecognized',
+      'Unrecognized',
+      'Normal',
+    ])
+    const points = toChartSeries(audg!)[0]?.points ?? []
+    expect(points.map((point) => point.symbolKind)).toEqual([
+      'status_marker',
+      'status_marker',
+      'ac_left_cross',
+    ])
+    expect(points.map((point) => point.levelDb)).toEqual([null, null, 35])
+  })
+
   it('opens the chart for a CouldNotTest-only ear', () => {
     const data = {
       noahStandardVersion: '500',
