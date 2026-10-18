@@ -8,28 +8,17 @@ Linear MCP is not signed in on this cloud agent. The locked spec is the copy the
 
 ## Open questions
 
-This plan adds no questions of its own. Three questions are still with Mark. They change no test wording. This plan does not decide them.
-
-**M2. Who approves a change in meaning.** Blackhat's recommendation, recorded on the card and not adopted here, is that a domain owner may approve meaning, and a flagged entry still needs security review plus Mark's merge. The repo has one owner on every path (`.github/CODEOWNERS:5` and `/packages/` at `:11`).
-
-Where it touches this plan: the entry `owner` field is a domain label (`platform`, `finance`, or `clinical`). It is not an approval workflow and it is not a GitHub login. The definition files and `DEFINITION_VERSION` sit under `packages/definitions/`, with an explicit CODEOWNERS line for `@mark-arrowaud` (AC22). This plan adds no finance or clinical owner. A later answer that names another owner is a CODEOWNERS change of its own, not a test change.
-
-**M5. Whether the financial operations page names both the bucket date and the completion clock.** The sentence is `docs/financial-month-to-date-operations.md:49` ("finished months in UTC").
-
-Where it touches this plan: generated sentences in `docs/vcp-planner-data-and-attribution.md` and `docs/financial-month-to-date-architecture.md` already have to name the bucket date and the completion clock, because those are R22 fields (AC21). The operations page is not edited. It stays on the operator-docs manifest and its prose stays as it is until Mark answers M5.
-
-**M8. Whether a location-limited org admin may edit the appointment-type mapping for the whole org.** The card says the fix lives on QVR-84, and QVR-83-AC8 pins the guards as they stand after that merge.
-
-Where it touches this plan: this card does not change `PATCH /api/cdr/appointment-types/:slug`. AC8's route table is whatever QVR-84 merged, including the unrestricted check in that plan's decision M2 and its Callers section for the PATCH. This plan does not re-decide who may PATCH. If that guard is different when QVR-84 merges, AC8's expected table follows the merge.
+M2 (who approves a change in meaning): pending Mark.
 
 ## Slices, and which QVR-84 pieces each one waits on
 
-QVR-84 is one plan. If it merges as one pull request, slices 6b and 7 wait for that merge and slices 1 through 6a do not. The pieces below are the ones a slice actually calls. "None" means the slice can merge while QVR-84 is still open.
+QVR-84 is one plan. If it merges as one pull request, slices 6b and 7 wait for that merge. Slices 0 through 6a do not. The pieces below are the ones a slice actually calls. "None" means the slice can merge while QVR-84 is still open.
 
 The version takeover is slice 7 only. QVR-84 decision A2 sets both `oldVersion` and `newVersion` from `PATIENT_COHORT_COMPUTATION_VERSION` until a column exists. The function that does that is `startCohortRecompute` (QVR-84 Units, Starter). Slice 7 is where the column takes over that function. The worker check in QVR-84 "Version check at claim" stays: the worker compares its constant with the payload's `newVersion` and writes nothing on a mismatch.
 
 | Slice | Ships | Merges after | QVR-84 pieces that must already be on master |
 | --- | --- | --- | --- |
+| 0 | M5. Doc only: `docs/financial-month-to-date-operations.md` names the bucket date and the completion clock, in place of "finished months in UTC". Then `pnpm updocs`. | Nothing on this card. | None. |
 | 1 | AC1–AC5. Tests only. | Nothing on this card. | None. |
 | 2 | AC14. Own pull request. | Slice 1. | None. |
 | 3 | AC27. Own pull request. | Slice 1. Independent of slice 2. | None. |
@@ -60,6 +49,8 @@ Slices 2 and 3 are the deliberate behavior changes. They are not part of the par
 | D13 | `VCP_FACT_DEFINITIONS` and its barrel re-exports go away in slice 6a. `VcpPlannerFacts` stays in `@quiver/types`. It is a response shape. | AC17. |
 | D14 | Helpers return a predicate or a SQL fragment. They do not append `org_id` or `location_id`. Callers keep today's scoped queries. `scopedQuery` is not in this tree (brief BH-83-7). This card does not invent it. | BH-83-7. R18 is not a move of the scope resolver. |
 | D15 | DuckDB stays out. No application import exists. R0.3. | R14. |
+| D16 | M5, LeBron. Slice 0 rewrites the first sentence of "Why this page does not match the VCP Planner" in `docs/financial-month-to-date-operations.md`. The page names both clocks: the bucket date is the civil day of `issued_at`, stored at UTC midnight, and the completion clock is America/Chicago, so a month is finished only after that clock has completed it. Those finished months still come from a nightly snapshot. The phrase "finished months in UTC" does not remain. The rest of that section stays. No route, client, or screen changes. The page is on the operator-docs manifest, so the slice runs `pnpm updocs`. The manifest list is not edited. | LeBron, on the card. |
+| D17 | M8 is QVR-84 M2. Only an org admin with full location access can edit the org-wide appointment-type mapping. Membership `none` and `units` are 403 (QVR-84-AC4). This card does not change `PATCH /api/cdr/appointment-types/:slug`. AC8 pins the guards QVR-84 merged, and that PATCH row is the QVR-84-AC4 check. | QVR-84-AC4. Mark, via QVR-84 M2. |
 
 ## Registry
 
@@ -131,7 +122,9 @@ A generator writes the marked blocks between `<!-- definition: <id> -->` and `<!
 - `docs/vcp-planner-data-and-attribution.md`
 - `docs/financial-month-to-date-architecture.md`
 
-The block text is the entry's `plainLanguage` plus the bucket date, completion clock, and grain. Hand-edited prose outside the markers stays. The drift test regenerates and diffs. Both pages are on the operator-docs manifest (`apps/api/src/operatorDocs/manifest.ts`). The implementation runs `pnpm updocs`. The manifest list is not edited, and the manifest test stays as it is (AC21). `docs/financial-month-to-date-operations.md` is not edited (M5). `docs/research/QVR-83.md` is not edited.
+The block text is the entry's `plainLanguage` plus the bucket date, completion clock, and grain. Hand-edited prose outside the markers stays. The drift test regenerates and diffs. Both pages are on the operator-docs manifest (`apps/api/src/operatorDocs/manifest.ts`). The implementation runs `pnpm updocs`. The manifest list is not edited, and the manifest test stays as it is (AC21). `docs/research/QVR-83.md` is not edited.
+
+`docs/financial-month-to-date-operations.md` is slice 0, not a generated marker block (D16). A doc test fails if "finished months in UTC" is still in that file, or if the bucket date or the completion clock is unnamed. Slice 0's `pnpm updocs` refreshes the in-product copy. Slice 6a runs `pnpm updocs` again for the two generated pages.
 
 Slice 2 updates the calculator sentence that still says "no sale in 30 days" (`ArchimedesActualsPanel.tsx` around the tested-not-sold card) to 90 days, and updates the type comment at `vcpPlanner.ts:215–216`. Slice 6a points that card at the registry label so the screen and the entry cannot drift again.
 
@@ -200,7 +193,7 @@ Guards are not moved (AC8). Feature keys, `requirePhiAccess`, `assertNonclinical
 
 `/vcp/planner` and `/admin/orgs/:slug/vcp/planner` redirect to the plans list and do not call these APIs.
 
-`PATCH /api/cdr/appointment-types/:slug` is unchanged on this card (M8, AC8). Its screens stay `/appointment-types` and `/admin/orgs/:slug/appointment-types`.
+`PATCH /api/cdr/appointment-types/:slug` is unchanged on this card (D17). QVR-84-AC4 is the rule: only an org admin with full location access can edit the org-wide mapping, and membership `none` and `units` are 403. AC8 pins that merged guard. The screens stay `/appointment-types` and `/admin/orgs/:slug/appointment-types`.
 
 ### Allowed keys
 
@@ -214,7 +207,7 @@ The shape test walks every object in the JSON. A key that is not on that object'
 
 One unit test lists method, path, and the guard set for every route under `/api/vcp`, `/api/archimedes`, `/api/financial`, `/api/rpt`, `/api/marketing`, and `/api/cdr/appointment-types`. The expected set is taken after QVR-84 merges. On master today, before that merge, the financial and marketing rows are the routers cited above, and `POST /api/rpt/patient-cohorts/recompute` is `org-admin.locations.manage` plus the unrestricted check inside `rptController.ts:626`. QVR-84 adds the session allow-list and moves that POST and the new GET into `rptCohortRecomputeController`, and it adds `assertUnrestrictedNonclinical` on the appointment-type PATCH. Slice 6b pins that merged table. `financialDashboard.denial.test.ts` and `financialDashboard.guards.test.ts` are not edited.
 
-A QVR-83 pull request that adds, drops, or swaps one of those guards fails this test. The appointment-type mapping's org-wide reach is not re-specified here (M8).
+A QVR-83 pull request that adds, drops, or swaps one of those guards fails this test. The PATCH row in that table is QVR-84-AC4 (D17). This card does not add its own PATCH cases.
 
 ## Units
 
@@ -320,14 +313,14 @@ The membership-`none` user in AC2, AC5, and AC24 is a non-admin in an org that u
 | AC28 | Schema test, and AC21 if the text is in the doc block | The three provisional entries have non-empty plain language and the provisional marker. | The marker or the statement is cleared before SME sign-off. |
 | Web | `ArchimedesActualsPanel` | The tested-not-sold caption says 90 days after slice 2, and it reads the registry label after slice 6a. | The caption still says 30 days. |
 | Web | Admin background work | A dry-run enqueue does not show the already-running toast. A write without a receipt shows the dry-run refusal and does not show success. | The write button ignores the 422. |
+| M5 | Doc test on `docs/financial-month-to-date-operations.md`. Slice 0. | The VCP paragraph names the bucket date (civil `issued_at` at UTC midnight) and the completion clock (America/Chicago). "finished months in UTC" is absent. | That phrase returns, or either clock is unnamed. |
 
 ## Tests out
 
 - A test that a long range returns 400. There is no month cap (R29).
 - A test that org admins lose recompute. R30 keeps it.
-- A test that decides M8. The PATCH guard is QVR-84's, pinned by AC8 after that merge, not re-specified here.
-- A test that edits `docs/financial-month-to-date-operations.md`. M5 is open.
-- A test that adds a domain owner to CODEOWNERS. M2 is open.
+- A new PATCH denial test. QVR-84-AC4 already covers full location access. AC8 only pins the merged guard (D17).
+- A domain-owner line in CODEOWNERS. The definition path stays `@mark-arrowaud` (AC22).
 - A second lock implementation, a `GET_LOCK` call, or an in-memory mutex.
 - A per-change "Mark's go" flag, table, or header.
 - A TypeScript-versus-SQL parity test kept after the search finds no production caller (R14, AC6).
@@ -384,8 +377,8 @@ The six window call sites and the raw-SQL status sites are behavior-tested on CI
 
 ## Docs
 
+- Slice 0: `docs/financial-month-to-date-operations.md` names the bucket date and the completion clock, replacing "finished months in UTC" (D16). Then `pnpm updocs`. Manifest entries stay.
 - The two generated pages and `pnpm updocs`, in slice 6a. Manifest entries stay.
-- `docs/financial-month-to-date-operations.md` stays (M5).
 - `docs/vcp-planner-performance.md` gains one sentence in slice 7: a read does not rewrite a month stored under an older definition version, and a manual operator or CLI write requires a dry-run receipt. That page is not in the operator-docs manifest. QVR-84 already owns the queue-wait sentences. This card does not restate them.
 - No new ADR. The version constant and the column are the mechanism QVR-84 A2 left for this card. R0.3 is unchanged. DuckDB stays out.
 
@@ -405,6 +398,6 @@ Not this pull request.
 2. No route gains, loses, or swaps a guard. AC8 is the table. Forecast stays a financial aggregate without `requirePhiAccess`. Opportunity visits keep `requirePhiAccess`.
 3. `packages/api-client` methods the screens already import stay the callers. The new dry-run action on `/admin/background-work` is a client method that screen imports. No other screen grows a client call.
 4. The screens in the callers table keep loading, empty, and error. The calculator caption matches the 90-day rule. The operator dry-run refusal is not the already-running toast. Org switch and logout are untouched, so the React Query reset stays as it is.
-5. The two generated docs, then `pnpm updocs`. The operations page and the manifest list stay.
+5. Slice 0 updates `docs/financial-month-to-date-operations.md` so it names the bucket date and the completion clock and no longer says "finished months in UTC", then `pnpm updocs`. Slice 6a does the same for the two generated pages. The manifest list stays.
 6. Cohort writes stamp the version and emit the QVR-84 audit pair with column-backed versions. No PHI in `details`. The read path does not write a new version.
 7. The test table above, on CI MySQL where the row says so, plus the Coverage at review table in the implementation pull request. Any listed file under 90% blocks that merge. A helper unit test alone is not done. The implementation does not edit coverage config.
