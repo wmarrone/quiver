@@ -7,7 +7,11 @@ import {
   type AudgDataV1,
 } from './sunoNoahHimsaProjections'
 import { decodePrivateBlobFromAction } from './sunoNoahXmlDecode'
-import { audgEarSideFromHimsaText, classifyStimulusSignalOutput } from './stimulusSignalOutput'
+import {
+  audgEarSideFromHimsaText,
+  classifyStimulusSignalOutput,
+  readStimulusDbWeighting,
+} from './stimulusSignalOutput'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
   if (value == null) return []
@@ -28,6 +32,14 @@ function parseBool(v: unknown): boolean | null {
   if (v === 'true' || v === '1') return true
   if (v === 'false' || v === '0') return false
   return null
+}
+
+function stimulusDbWeightingRaw(record: Record<string, unknown> | null): unknown {
+  if (record == null) return undefined
+  if ('StimulusdBWeighting' in record) return record.StimulusdBWeighting
+  if ('stimulusdBWeighting' in record) return record.stimulusdBWeighting
+  if ('stimulusDbWeighting' in record) return record.stimulusDbWeighting
+  return undefined
 }
 
 function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unknown> | null {
@@ -58,6 +70,7 @@ export function projectAudgFromPrivateData(
       if (!isRecord(trace)) return null
       const params = isRecord(trace.Parameters) ? trace.Parameters : {}
       const classified = classifyStimulusSignalOutput(params.StimulusOutput, onUnrecognized)
+      const weighting = readStimulusDbWeighting(stimulusDbWeightingRaw(params), onUnrecognized)
       const earSide =
         classified.earSide ??
         audgEarSideFromHimsaText(params.StimulusSide) ??
@@ -76,6 +89,7 @@ export function projectAudgFromPrivateData(
           return {
             frequencyHz: freq,
             levelDb: level,
+            levelUnit: weighting.levelUnit,
             status: canonicalizeTonePointStatus(noResponse ? 'NoResponse' : 'Normal'),
             masked: parseBool(pt.Masked) ?? false,
             maskingLevelDb: maskingLevelDb ?? undefined,

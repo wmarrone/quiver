@@ -1,4 +1,4 @@
-import type { AudgEarSide, AudgStimulusOutput, AudgTransducer } from '@quiver/types'
+import type { AudgEarSide, AudgLevelUnit, AudgStimulusOutput, AudgTransducer } from '@quiver/types'
 
 export type StimulusClassification = {
   stimulusOutput?: AudgStimulusOutput
@@ -78,6 +78,31 @@ export function classifyStimulusSignalOutput(
   const logValue = sanitizeUnrecognizedStimulus(trimmed)
   onUnrecognized?.(logValue)
   return { stimulusOutput: 'OTHER', logValue }
+}
+
+export type StimulusDbWeightingRead = {
+  levelUnit: AudgLevelUnit
+  /** Sanitized unrecognized token. Present only when a string token is not HL or SPL. */
+  logValue?: string
+}
+
+/**
+ * Whole-token StimulusdBWeighting read. An absent element is the HIMSA format
+ * 500 default, hearing level. Empty, whitespace, and any other token fail closed.
+ */
+export function readStimulusDbWeighting(
+  raw: unknown,
+  onUnrecognized?: (sanitized: string) => void,
+): StimulusDbWeightingRead {
+  if (raw === undefined) return { levelUnit: 'hl' }
+  if (typeof raw !== 'string') return { levelUnit: 'unknown' }
+  const trimmed = raw.trim()
+  const token = trimmed.toLowerCase()
+  if (token === 'hl') return { levelUnit: 'hl' }
+  if (token === 'spl') return { levelUnit: 'spl' }
+  const logValue = sanitizeUnrecognizedStimulus(trimmed)
+  onUnrecognized?.(logValue)
+  return { levelUnit: 'unknown', logValue }
 }
 
 /** Whole-word audiogram ear. Does not return the device or measure ear catalog. */

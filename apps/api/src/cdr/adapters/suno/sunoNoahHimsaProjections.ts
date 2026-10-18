@@ -12,7 +12,11 @@ import {
   type AudgStimulusOutput,
 } from '@quiver/types'
 import { isRecord } from './guards'
-import { audgEarSideFromHimsaText, classifyStimulusSignalOutput } from './stimulusSignalOutput'
+import {
+  audgEarSideFromHimsaText,
+  classifyStimulusSignalOutput,
+  readStimulusDbWeighting,
+} from './stimulusSignalOutput'
 import {
   computeTargetSpl,
   parseSignalLevelDb,
@@ -179,8 +183,17 @@ function hearingConditionFromAudMeasurementConditions(
   return typeof raw === 'string' ? raw : undefined
 }
 
+function stimulusDbWeightingRaw(record: Record<string, unknown> | null): unknown {
+  if (record == null) return undefined
+  if ('StimulusdBWeighting' in record) return record.StimulusdBWeighting
+  if ('stimulusdBWeighting' in record) return record.stimulusdBWeighting
+  if ('stimulusDbWeighting' in record) return record.stimulusDbWeighting
+  return undefined
+}
+
 function mapTonePointsFromHimsa(
   pointsRaw: unknown[],
+  levelUnit: z.infer<typeof audgEarV1Schema>['tonePoints'][number]['levelUnit'],
 ): z.infer<typeof audgEarV1Schema>['tonePoints'] {
   return pointsRaw
     .map((pt) => {
@@ -196,6 +209,7 @@ function mapTonePointsFromHimsa(
       return {
         frequencyHz: freq,
         ...(level != null ? { levelDb: level } : {}),
+        ...(levelUnit != null ? { levelUnit } : {}),
         status,
         masked: maskedField ?? (maskingFreq != null && maskingFreq === freq && maskingFreq > 0),
         maskingLevelDb: maskingLevelDb ?? undefined,
@@ -244,7 +258,8 @@ function mapAudiogramEarSections(
       onUnrecognized,
     )
     const pointsRaw = asArray(ag.TonePoints ?? ag.TonePoint)
-    const tonePoints = mapTonePointsFromHimsa(pointsRaw)
+    const weighting = readStimulusDbWeighting(stimulusDbWeightingRaw(audConditions), onUnrecognized)
+    const tonePoints = mapTonePointsFromHimsa(pointsRaw, weighting.levelUnit)
     if (tonePoints.length === 0) continue
     ears.push({
       earSide: tone.earSide,
