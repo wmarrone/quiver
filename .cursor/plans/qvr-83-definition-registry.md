@@ -2,19 +2,24 @@
 
 Plan only. No application code in this change.
 
-Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md`). The brief's line cites were checked at `52f024fb`. The API, web, types, and CODEOWNERS paths this plan names did not change between those two commits. QVR-84's approved plan is `.cursor/plans/qvr-84-audit-before-write.md` on `cursor/qvr-84-audit-before-write-plan-a606` at `37a7bb85`. This plan links to that file's sections. It does not copy them, and it does not add a second lock or a second audit.
+Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md`). The brief's line cites were checked at `52f024fb`. The API, web, types, and CODEOWNERS paths this plan names did not change between those two commits. QVR-84's approved plan is [qvr-84-audit-before-write.md at `37a7bb85`](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md). Links below use that blob. This plan does not copy those sections, and it does not add a second lock or a second audit.
 
 Linear MCP is not signed in on this cloud agent. The locked spec is the copy the session named (`/cursor/stores/bot/reviews/qvr83-card.md`): R14–R32 and QVR-83-AC1–AC28, including AC23a–d. The brief is evidence. It is not a work order. Where the brief still says a version bump waits for a per-change go, R31 and AC23 replace that sentence.
 
 ## Open questions
 
-None. M2 (who approves a change in meaning), Mark, 12:06 AM CT Oct 18: only Mark approves a change in meaning for now. The owner label and CODEOWNERS stay on @mark-arrowaud, and no domain owner is added.
+M2 is answered in D18. These four are not decided here:
+
+- A person running the no-flag precompute command, and whether that run must dry-run first. pending LeBron.
+- Who enqueues work-queue `vcp.precompute` when `requestedByUserId` is null. pending LeBron.
+- Whether a read shows the stored definition version in the response JSON. pending LeBron.
+- Whether a definition bump invalidates planner metric snapshots in that same run. pending LeBron.
 
 ## Slices, and which QVR-84 pieces each one waits on
 
-QVR-84 is one plan. If it merges as one pull request, slices 6b and 7 wait for that merge. Slices 0 through 6a do not. The pieces below are the ones a slice actually calls. "None" means the slice can merge while QVR-84 is still open.
+QVR-84 is one plan. If it merges as one pull request, slices 6b, 7, and the recompute half of slice 8 wait for that merge. Slices 0 through 6a, and the allowed-key half of slice 8, do not. "None" means the slice can merge while QVR-84 is still open.
 
-The version takeover is slice 7 only. QVR-84 decision A2 sets both `oldVersion` and `newVersion` from `PATIENT_COHORT_COMPUTATION_VERSION` until a column exists. The function that does that is `startCohortRecompute` (QVR-84 Units, Starter). Slice 7 is where the column takes over that function. The worker check in QVR-84 "Version check at claim" stays: the worker compares its constant with the payload's `newVersion` and writes nothing on a mismatch.
+Slice 7 is where the column takes over [`startCohortRecompute`](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#units). See Version takeover.
 
 | Slice | Ships | Merges after | QVR-84 pieces that must already be on master |
 | --- | --- | --- | --- |
@@ -22,13 +27,15 @@ The version takeover is slice 7 only. QVR-84 decision A2 sets both `oldVersion` 
 | 1 | AC1–AC5. Tests only. | Nothing on this card. | None. |
 | 2 | AC14. Own pull request. | Slice 1. | None. |
 | 3 | AC27. Own pull request. | Slice 1. Independent of slice 2. | None. |
-| 4 | AC6. Own labeled commit, first commit of the dedupe pull request. | Slice 1. The search runs in that pull request before the delete. | None. |
-| 5 | AC9–AC13, AC15, AC16. The rest of the dedupe pull request. | Slices 1, 2, and 3, so the behavior changes are not inside the parity diff. Slice 4 is the first commit of this same pull request. | None. Does not touch routes, the lock, or the audit. |
-| 6a | AC12's literal check, AC17–AC21, AC28. The registry. | Slice 5, so the computations already share one helper before they import entries. | None. |
-| 6b | AC8. The route-guard table. | Slice 6a can be earlier. This slice waits on the guards. | QVR-84 Callers for `POST` and `GET /api/rpt/patient-cohorts/recompute` and for the appointment-type PATCH, plus "Non-session allow-list". The table is the merged result of those sections. |
-| 7 | AC22–AC25, including AC23a–d. Column, stamp, and the version takeover. | Slices 1–6a. 6b can merge beside it once QVR-84 has. | `cohortRecomputeLock.ts`, `cohortRecomputeAudit.ts`, `requireAuditLog.ts`, `startCohortRecompute.ts` (the version function), `runGuardedCohortRecompute.ts` including "Version check at claim", the `{ fence: { holder } }` option on `materializeOrgMonth` ("Fence inside the month write"), nightly `precomputeOrgCohorts` calling the guarded runner ("Nightly writers"), and the `rpt.patient_cohorts_recompute` kind ("Work-queue kind"). |
+| 4 | AC6. Own labeled commit, first commit of the dedupe pull request. Blackhat reviews this pull request before Mark merges (R19, M2). | Slice 1. The search runs in that pull request before the delete. | None. |
+| 5 | AC9–AC13, AC15, AC16. The rest of the dedupe pull request. Blackhat reviews this pull request before Mark merges (R15, R16, R18). | Slices 1, 2, and 3, so the behavior changes are not inside the parity diff. Slice 4 is the first commit of this same pull request. | None. Does not touch routes, the lock, or the audit. |
+| 6a | AC12's literal check, AC17–AC21, AC28. The registry, including `resolveNonclinicalScope.ts` importing `scope.nonclinical-unit-grants`. Blackhat reviews this pull request before Mark merges (R19, M2). | Slice 5, so the computations already share one helper before they import entries. | None. |
+| 6b | AC8. The route-guard table. | Slice 6a can be earlier. This slice waits on the guards. | [Callers](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#callers) and [Non-session allow-list](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#non-session-allow-list). The table is the merged result of those sections. |
+| 7 | AC22–AC25, including AC23a–d. Column, stamp, and the version takeover. Blackhat reviews this pull request before Mark merges (R19, M2). | Slices 1–6a. 6b can merge beside it once QVR-84 has. | [Units](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#units) (`cohortRecomputeLock`, `cohortRecomputeAudit`, `requireAuditLog`, `startCohortRecompute`, `runGuardedCohortRecompute`), [Version check at claim](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#version-check-at-claim), [Fence inside the month write](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#fence-inside-the-month-write), [Nightly writers](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#nightly-writers), and [Work-queue kind](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#work-queue-kind). |
+| 8 | AC7. Allowed keys for planner actuals, Archimedes hydrate and breakout, and both month-to-date routes. | Nothing on QVR-84. Can merge beside slice 1. | None. |
+| 8 | AC7, recompute half. The reply is 202 `{ slug }` and no other key (D8). | The allowed-key half can merge first. This half waits on QVR-84. | [Answered questions](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#answered-questions) (Question 1) and [Callers](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#callers). |
 
-Slices 2 and 3 are the deliberate behavior changes. They are not part of the parity rule in AC9. Slice 5 does not contain them.
+Slices 2 and 3 are the deliberate behavior changes. They are not part of the parity rule in AC9. Slice 5 does not contain them. Slices 4 and 5 are one pull request, and Blackhat reviews that pull request once, covering both commits.
 
 ## Decision ledger
 
@@ -36,22 +43,22 @@ Slices 2 and 3 are the deliberate behavior changes. They are not part of the par
 | --- | --- | --- |
 | D1 | The registry package is `packages/definitions` (`@quiver/definitions`). It depends on `@quiver/types` and on nothing in `apps/`. Types do not depend on it (R1.1, R1.3). Public response types stay in `@quiver/types` (R1.2). | AC22. R1. |
 | D2 | An entry has exactly the R22 fields: `id`, `version`, `owner`, `effectiveDate`, `dependents`, `bucketDate`, `completionClock`, `grain`, `plainLanguage`, `reviewStatus`. The computation is a separate export in the same module. The flagged set is a separate id list, not an eleventh field. | AC19. |
-| D3 | One integer, `DEFINITION_VERSION`, is the deployed definition version. It is the constant QVR-84 calls `PATIENT_COHORT_COMPUTATION_VERSION`. Slice 7 moves it to `packages/definitions/src/version.ts` and re-exports it from the path QVR-84 chose, so the worker check still imports one symbol. Per-entry `version` moves with it when that entry's computation changes. | AC22. QVR-84 A2. |
-| D4 | `oldVersion` is read from `definition_version` on the cohort rows the run will rewrite. `newVersion` stays the deployed constant. `startCohortRecompute` is the only place that pair is set. | Slice 7. QVR-84 A2, Invariant 8. |
-| D5 | The column is nullable. The migration adds it and drops it. It does not `UPDATE` existing rows and does not rewrite `patient_id`. Null means "not stamped". A run whose rows share one non-null version uses that as `oldVersion`. No rows, or all null, records `oldVersion` equal to `newVersion`. Mixed versions record the minimum and stamp every rewritten row with `newVersion`. The audit keeps two numbers. | AC22. QVR-84 Question 6, A8. |
-| D6 | `PLANNER_SNAPSHOT_COMPUTATION_VERSION` stays the planner-slice version (`vcpPlannerMetricSnapshot.ts:30`). This card does not write it from `DEFINITION_VERSION`. Cohort rows gain `definition_version`. A definition bump does not by itself invalidate a fresh snapshot. | AC22 names the cohort tables. The snapshot mismatch test at `planner-civil-date.test.ts:325` stays. |
-| D7 | The stored version is not added to planner or financial JSON. A read shows the stored figure through the existing aggregate and the stored version through the cohort row. AC7's allowed keys stay the current response types. | AC7, AC25. |
-| D8 | Recompute's HTTP shape after QVR-84 is **202** `{ slug }`. AC7's "204 with no body" is the pre-QVR-84 handler at `rptController.ts:692`. Slice 6b and slice 7 do not put that back. The shape test's allowed key list for that route is exactly `slug`. | QVR-84 Question 1. |
-| D9 | Screen recomputes and the nightly job do not require a dry run. A manual operator run and a manual CLI run do, whatever the version. The receipt is a `vcp.precompute` work row with `dryRun: true`, not a new lock and not a recompute intent, completion, or skip. QVR-84 Question 5 still holds for that path: no lock, no cohort audit, no cohort write. | AC23a. QVR-84 Question 5, Question 9. |
-| D10 | The scheduled nightly command stays `node dist/jobs/precompute/run.js` with no flags (`infra/envs/prod/vcp_precompute.tf:15` and the test env twin). This card does not edit Terraform. That no-flag entry is the nightly writer. Manual CLI is `--org` or `--apply`. | AC23d. No terraform apply in this card. |
-| D11 | The read path never applies a new version. With the flag off it writes nothing. With the flag on, a missing month goes through `runGuardedCohortRecompute` (QVR-84's follow-up in Question 9). A month whose stored version differs from the deployed constant is returned as stored. | AC23a for the read-time fill, AC25. |
+| D3 | One integer, `DEFINITION_VERSION`, is the deployed definition version. It is the constant QVR-84 calls `PATIENT_COHORT_COMPUTATION_VERSION`. Slice 7 moves it to `packages/definitions/src/version.ts` and re-exports it from the path QVR-84 chose, so the worker check still imports one symbol. Per-entry `version` moves with it when that entry's computation changes. | AC22. [Decision ledger](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#decision-ledger) A2. |
+| D4 | `oldVersion` is read from `definition_version` on the cohort rows the run will rewrite. `newVersion` stays the deployed constant. `startCohortRecompute` is the only place that pair is set. | Slice 7. [Decision ledger](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#decision-ledger) A2. [Invariants](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#invariants). |
+| D5 | The column is nullable. The migration adds it and drops it. It does not `UPDATE` existing rows and does not rewrite `patient_id`. Null means "not stamped". A run whose rows share one non-null version uses that as `oldVersion`. No rows, or all null, records `oldVersion` equal to `newVersion`. Mixed versions record the minimum and stamp every rewritten row with `newVersion`. The audit keeps two numbers. | AC22. [Decision ledger](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#decision-ledger) A8. [Answered questions](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#answered-questions) Question 6. |
+| D6 | Not decided. pending LeBron. Slice 7 does not retarget `PLANNER_SNAPSHOT_COMPUTATION_VERSION` until that answer. | BH-83-11. R31. |
+| D7 | Not decided. pending LeBron. Slice 8's allowed-key lists stay the current response types until that answer. | AC25. |
+| D8 | Recompute's HTTP shape after QVR-84 is **202** `{ slug }`. AC7's "204 with no body" is the pre-QVR-84 handler at `rptController.ts:692`. The recompute half of slice 8 asserts `{ slug }` only. Slice 6b and slice 7 do not put 204 back. | [Answered questions](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#answered-questions) Question 1. |
+| D9 | Screen recomputes and the nightly job do not require a dry run. A manual operator run and a manual CLI run do, whatever the version. The receipt is a `vcp.precompute` work row with `dryRun: true`, not a new lock and not a recompute intent, completion, or skip. The dry-run path takes no lock, writes no cohort audit, and writes no cohort rows. | AC23a. [Answered questions](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#answered-questions) Questions 5 and 9. |
+| D10 | The nightly writer includes `--org` (R21, AC23). It does not require a dry-run receipt. The scheduled command stays `node dist/jobs/precompute/run.js` with no flags (`infra/envs/prod/vcp_precompute.tf:15` and the test env twin). This card does not edit Terraform. `--org` is not a manual CLI run. | AC23d. R21. |
+| D11 | The read path never applies a new version. With the flag off it writes nothing. With the flag on, a missing month goes through `runGuardedCohortRecompute`, which writes and audits ([Answered questions](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#answered-questions), Question 9). A month whose stored version differs from the deployed constant is returned as stored. | AC23a for the read-time fill, AC25. |
 | D12 | Coverage config is not edited. AC26's files are the Coverage at review list. QVR-80 owns the vitest include list, and QVR-80's M1 is still open. | User instruction for this plan. Brief section 5. |
 | D13 | `VCP_FACT_DEFINITIONS` and its barrel re-exports go away in slice 6a. `VcpPlannerFacts` stays in `@quiver/types`. It is a response shape. | AC17. |
 | D14 | Helpers return a predicate or a SQL fragment. They do not append `org_id` or `location_id`. Callers keep today's scoped queries. `scopedQuery` is not in this tree (brief BH-83-7). This card does not invent it. | BH-83-7. R18 is not a move of the scope resolver. |
 | D15 | DuckDB stays out. No application import exists. R0.3. | R14. |
 | D16 | M5, LeBron. Slice 0 rewrites the first sentence of "Why this page does not match the VCP Planner" in `docs/financial-month-to-date-operations.md`. The page names both clocks: the bucket date is the civil day of `issued_at`, stored at UTC midnight, and the completion clock is America/Chicago, so a month is finished only after that clock has completed it. Those finished months still come from a nightly snapshot. The phrase "finished months in UTC" does not remain. The rest of that section stays. No route, client, or screen changes. The page is on the operator-docs manifest, so the slice runs `pnpm updocs`. The manifest list is not edited. | LeBron, on the card. |
 | D17 | M8 is QVR-84 M2. Only an org admin with full location access can edit the org-wide appointment-type mapping. Membership `none` and `units` are 403 (QVR-84-AC4). This card does not change `PATCH /api/cdr/appointment-types/:slug`. AC8 pins the guards QVR-84 merged, and that PATCH row is the QVR-84-AC4 check. | QVR-84-AC4. Mark, via QVR-84 M2. |
-| D18 | M2, Mark, 12:06 AM CT Oct 18. Only Mark approves a change in meaning, for now. Every entry's `owner` is `@mark-arrowaud`. CODEOWNERS for `packages/definitions/` stays `@mark-arrowaud`. No finance, clinical, or other domain owner is added. | Mark, 18 Oct. AC22. |
+| D18 | M2, Mark, 12:06 AM CT Oct 18. Only Mark approves a change in meaning, for now. Every entry's `owner` is `@mark-arrowaud`. CODEOWNERS for `packages/definitions/` stays `@mark-arrowaud`. No finance, clinical, or other domain owner is added. Entries that control access or filtering still get Blackhat review before Mark merges. That review is required on slices 4, 5, 6a, and 7. | Mark, 18 Oct. R15, R16, R18, R19. AC22. |
 
 ## Registry
 
@@ -112,7 +119,12 @@ Call sites after slice 5, importing the entry in slice 6a:
 
 The literal check (AC12, AC19) is a unit test in the definitions package. It scans `apps/` and `packages/` and fails on `'HAID'`, on `('draft','canceled')` and the same pair in either order, on a sale-window `DATE_ADD` … `INTERVAL ? DAY` or `MONTH`, and on a hand-typed device or serial code array. Allowed sources for `'HAID'` are `packages/types/src/productTypes.ts` and `packages/definitions/`. Paths under `tests/`, `__tests__/`, and `*.test.ts` are exempt. The financial code-list check fails a literal array outside the registry even if the letters match.
 
-The version-bump check hashes each computation export. A synthetic diff that changes a hash and not `DEFINITION_VERSION` fails. The same diff with the bump passes (AC22). A prose-only change does not bump. A flagged-entry check fails a synthetic diff that changes a flagged computation unless that diff also changes the named scope test or the names list passed into the checker (AC20). The live test requires the scope-test file's hash to change. The "names" branch is the checker's argument, covered by the fixture, so a later gate can pass a pull-request body without this card editing the workflow.
+The live checks for AC20 and AC22 run under `pnpm test`. They compare the working tree to a committed snapshot, `packages/definitions/baselines/definition-hashes.json`. The snapshot stores each computation export's hash, `DEFINITION_VERSION`, and, for each flagged entry, the hash of its named scope-test file. The test recomputes those hashes from the files on disk.
+
+- AC22 fails when a computation hash differs from the snapshot and the committed `DEFINITION_VERSION` was not bumped in that same tree. The same change with the bump, and an updated snapshot, passes. A prose-only change does not bump.
+- AC20 fails when a flagged computation hash differs and the named scope-test file's hash does not. The same change with that file's hash changed, and an updated snapshot, passes.
+
+Synthetic diffs still exercise the checker function. `.github/workflows/ci-pr.yml` checks out with `actions/checkout@v5` and no `fetch-depth`, so the clone is depth 1. These checks do not read git history and do not need a workflow edit. A check that read the pull-request body, which is the "names" half of AC20 when the test file itself does not change, would need a workflow change. That belongs on QVR-80 or an INFRA card. This card does not add it. The names argument stays a fixture of the checker function.
 
 CODEOWNERS gains `/packages/definitions/ @mark-arrowaud` after the `/packages/` line. Last matching pattern wins. The test resolves `packages/definitions/src/version.ts` to exactly `@mark-arrowaud`, and a synthetic file with a later line for a different owner fails.
 
@@ -131,19 +143,14 @@ Slice 2 updates the calculator sentence that still says "no sale in 30 days" (`A
 
 ## Version takeover
 
-QVR-84, until this slice:
+Slice 7 changes one assignment inside `startCohortRecompute` ([Units](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#units)):
 
-- Decision A2. Both versions on the intent are `PATIENT_COHORT_COMPUTATION_VERSION`.
-- "Version check at claim". After the first renew and before any month write, the runner compares its constant with the payload's `newVersion`. A mismatch returns `version_changed`, writes a failed completion, and writes no cohort rows.
-- Invariant 8. The body cannot change the versions.
-
-Slice 7 changes one assignment inside `startCohortRecompute`:
-
-- `newVersion` remains that constant, now defined in `packages/definitions/src/version.ts`.
+- `newVersion` remains the deployed constant, now defined in `packages/definitions/src/version.ts`.
 - `oldVersion` is the stored `definition_version` for that org and those months, by the rule in D5.
-- The worker check is not rewritten. A body `version` stays `z.unknown().optional()` and ignored (QVR-84 A3 and AC8). QVR-83's "Versions come from the server" case is that same AC8 case, asserted again with the column: the stamped value equals the deployed constant, and a body version of `999` or `'from-the-client'` does not appear on the row or in the audit.
 
-`materializeOrgMonth` stamps `definition_version` on the member insert and the watermark upsert, inside the transaction that already runs the fence when `options.fence` is present (QVR-84 "Fence inside the month write"). The stamp is the worker's constant. Callers that omit `fence` still write, which is how QVR-84 left the lazy signature. Production fills go through the guarded runner, which passes the fence. This card does not add a holder argument of its own.
+[Version check at claim](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#version-check-at-claim) and [Invariants](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#invariants) stay as QVR-84 wrote them. Slice 7 asserts the stamped column equals the deployed constant, and that a body version of `999` or `'from-the-client'` does not appear on the row or in the audit ([Tests in](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#tests-in), AC8).
+
+`materializeOrgMonth` stamps `definition_version` on the member insert and the watermark upsert, inside the transaction that already runs the fence when `options.fence` is present ([Fence inside the month write](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#fence-inside-the-month-write)). The stamp is the worker's constant. Callers that omit `fence` still write, which is how QVR-84 left the lazy signature. Production fills go through the guarded runner, which passes the fence. This card does not add a holder argument of its own.
 
 Migration `1745645100117-CohortDefinitionVersion.ts` (next index after `1745645100116`):
 
@@ -158,20 +165,20 @@ Every writer that reaches `materializeOrgMonth` is one of these. Slice 7 does no
 
 | Writer | Entry | Dry run | Actor |
 | --- | --- | --- | --- |
-| Org-admin screens | `POST /api/rpt/patient-cohorts/recompute`, then the QVR-84 worker | Not required (AC23b) | The session user, via `req.audit.log` (QVR-84 A5) |
-| Nightly | `precomputeAllOrgs` → `runGuardedCohortRecompute`, one org at a time, including `--org` on the scheduled no-flag command | Not required (AC23d) | `systemActor` `vcp-nightly:` plus `getEnvName()` (QVR-84 Audit identity) |
-| Work-queue `vcp.precompute` with `requestedByUserId` null | Same runner | Not required | `work-queue:vcp.precompute:` plus `getEnvName()` |
-| Manual operator | `/admin/background-work` enqueue with `requestedByUserId` set | Required | That operator as `actorUserId` (QVR-84 A5) |
-| Manual CLI | `jobs/precompute/run.ts` with `--org` or `--apply` | Required | Fixed system actor for the CLI, job name plus environment, never a borrowed user id |
-| Read-time fill | `ensureOrgCohortMonthsImpl` | Does not apply a new version (AC25) | No audit, because it does not write in the cases AC25 allows through |
+| Org-admin screens | `POST /api/rpt/patient-cohorts/recompute`, then the QVR-84 worker | Not required (AC23b) | The session user, via `req.audit.log` ([Decision ledger](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#decision-ledger) A5) |
+| Nightly, including `--org` | `precomputeAllOrgs` → `runGuardedCohortRecompute`, one org at a time (D10, R21, AC23) | Not required (AC23d) | `systemActor` `vcp-nightly:` plus `getEnvName()` ([Audit identity](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#audit-identity)) |
+| Work-queue `vcp.precompute` with `requestedByUserId` null | pending LeBron | pending LeBron | pending LeBron |
+| Manual operator | `/admin/background-work` enqueue with `requestedByUserId` set | Required | That operator as `actorUserId` ([Decision ledger](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#decision-ledger) A5) |
+| Manual CLI | `jobs/precompute/run.ts` when the invocation is not the nightly job and not `--org` (D10) | Required | Fixed system actor for the CLI, job name plus environment, never a borrowed user id |
+| Read-time fill | `ensureOrgCohortMonthsImpl` (D11) | Does not apply a new version (AC25). Flag off: no write. Flag on and the month is missing: the guarded runner writes. Flag on and the stored version differs: no write. | When it writes, the guarded runner's actor, and that write is audited. When it does not write, no audit. |
 
-AC23a runs once per writer. The screen and the nightly job succeed under the lock, the intent-before-write, and the stamp, with no recorded go from Mark. The manual operator and the CLI are refused with no row change when the receipt is missing, including when the deployed version is newer than the stored rows. The read-time fill does not rewrite version-1 rows when version 2 is deployed.
+AC23a runs once per writer that this table decides. The screen and the nightly job, including `--org`, succeed under the lock, the intent-before-write, and the stamp, with no recorded go from Mark. The manual operator and the manual CLI are refused with no row change when the receipt is missing, including when the deployed version is newer than the stored rows. The read-time fill does not rewrite version-1 rows when version 2 is deployed. With the flag on, a missing month goes through the guarded runner, which writes and audits. The flag is on by default outside prod ([Answered questions](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#answered-questions), Question 9).
 
-The receipt (D9): `POST` enqueue or CLI `--dry-run` inserts a `vcp.precompute` work row whose payload is `{ dryRun: true, org, from, to, definitionVersion }` and whose `requestedByUserId` is the operator, or null for the CLI. The handler returns before `runGuardedCohortRecompute`. No lock, no intent, no cohort write. Apply requires a succeeded row for the same org, window, and `DEFINITION_VERSION`. A newer `DEFINITION_VERSION` invalidates it. The seven org-admin screens do not gain a dry-run step.
+The receipt (D9): `POST` enqueue or CLI `--dry-run` inserts a `vcp.precompute` work row whose payload is `{ dryRun: true, org, from, to, definitionVersion }` and whose `requestedByUserId` is the operator, or null for the CLI. The handler returns before `runGuardedCohortRecompute`. No lock, no intent, no cohort write. Apply requires a succeeded row for the same org, window, and `DEFINITION_VERSION`. A newer `DEFINITION_VERSION` invalidates it. The screens in [QVR-84 Callers → Screens](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#screens) do not gain a dry-run step.
 
 A second recompute for an org that holds `rpt_org_cohort_recompute_lock` is refused and changes no rows, including across two API processes on one database. The test uses QVR-84's lock repository. A thrown run releases in `finally`. An expired row can be taken. A different org is not blocked. There is no month cap. Two orgs in one nightly invocation are two runs, two locks, and two audit pairs.
 
-The audit pair is QVR-84's intent and completion (`cohortRecomputeAudit.ts`). This card adds the column-backed versions to the `toMatchObject` fields that plan already lists: who, months, org, `oldVersion`, `newVersion`, environment, commit SHA, then `outcome` and the three counts. Neither entry holds patient data or `lockHolder`. A forced intent failure changes no rows. An interrupted run leaves the intent and no completion. A failed run leaves a completion with `outcome: 'failed'`.
+The audit pair is QVR-84's intent and completion (`cohortRecomputeAudit.ts`, [Audit identity](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#audit-identity)). This card adds the column-backed versions to the `toMatchObject` fields that plan already lists: who, months, org, `oldVersion`, `newVersion`, environment, commit SHA, then `outcome` and the three counts. Neither entry holds patient data or `lockHolder`. A forced intent failure changes no rows. An interrupted run leaves the intent and no completion. A failed run leaves a completion with `outcome: 'failed'`.
 
 ## Callers
 
@@ -188,7 +195,7 @@ Guards are not moved (AC8). Feature keys, `requirePhiAccess`, `assertNonclinical
 | `GET /api/vcp/planner/actuals` | Tested-not-sold window (slice 2), channel tie-break (slice 3), shared HAID and status fragments (slice 5), allowed keys (AC7). | `/vcp` and `/vcp/plans/:slug/units/:unitSlug` (`ArchimedesCalculatorView`). `/vcp/plans/:slug` (`VcpPlanDetailView`). Admin twins: `/admin/orgs/:slug/vcp/plans/:planSlug` and `/admin/orgs/:slug/vcp/plans/:planSlug/units/:unitSlug`. The tested-not-sold sentence is on `ArchimedesActualsPanel`, inside the calculator. |
 | `GET /api/archimedes/planner/hydrate` | Allowed keys (AC7). The hook `useArchimedesPlannerHydrate` has no screen caller. The route stays. | None. The client method is `plannerHydrate`. |
 | `GET /api/archimedes/planner/breakout` | Allowed keys (AC7). No screen calls `plannerBreakout`. The server uses it from plan create and refresh. | `/vcp/plans` and `/admin/orgs/:slug/vcp/plans` call `POST /api/vcp/plans/from-breakout` (`VcpPlansListView`). `/vcp/plans/:slug` and the admin plan detail call `POST /api/vcp/plans/:slug/refresh-from-actuals` (`VcpPlanDetailView`). |
-| `POST /api/rpt/patient-cohorts/recompute` and `GET /api/rpt/patient-cohorts/recomputes/:slug` | QVR-84 owns the 202, the status read, the lock, and the audit. Slice 7 changes the version fields inside `startCohortRecompute`. | The seven screens in QVR-84 Callers: `/appointment-types`, `/admin/orgs/:slug/appointment-types`, `/admin/orgs/:slug/cohort-cache`, `/reporting-hours`, `/admin/orgs/:slug/reporting-hours`, `/locations`, `/admin/orgs/:slug/locations`. They all go through `useRecomputeRptPatientCohortsMutation`. This card does not change the toasts, the poll, or `onRefreshSucceeded`. |
+| `POST /api/rpt/patient-cohorts/recompute` and `GET /api/rpt/patient-cohorts/recomputes/:slug` | QVR-84 owns the 202, the status read, the lock, and the audit. Slice 7 changes the version fields inside `startCohortRecompute`. Slice 8's recompute half asserts 202 `{ slug }`. | [QVR-84 Callers → Screens](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#screens). This card does not change the toasts, the poll, or `onRefreshSucceeded`. |
 | `POST /api/marketing/support-lists/:slug/run` and the preview routes on that router | `liveHaidDevices` reads the catalog code. Output for a HAID device stays. An `ACC` device still does not match. | `/marketing/lists`, `/marketing/lists/:slug`. |
 | Operator enqueue of `vcp.precompute` | Slice 7 requires a dry-run receipt before a write when `requestedByUserId` is set. | `/admin/background-work` (`AdminBackgroundWorkRoute`, the planner-snapshot action). |
 
@@ -202,7 +209,7 @@ The shape test walks every object in the JSON. A key that is not on that object'
 
 - Forecast response: `view`, `asOf`, `opportunityVisits`, `billingQueue`, `upcomingInvoiced`. Visit bucket: `locationSlug`, `locationName`, `unattributed`, `visitCount`, `invoicedCents`. Billing-queue and upcoming-invoiced rows: `locationSlug`, `locationName`, `unattributed`, `invoiceCount`, `invoicedCents`.
 - Month-to-date, planner actuals, hydrate, and breakout: the keys of `FinancialMonthToDateResponse`, `VcpPlannerActualsResponse`, `ArchimedesPlannerHydrateResponse`, and `ArchimedesPlannerBreakoutResponse`, including each nested row type. The test writes those lists out. Adding a key fails.
-- Recompute, after QVR-84: `slug` only, status 202 (D8).
+- Recompute, after QVR-84: `slug` only, status 202 (D8). That assertion is the recompute half of slice 8. Whether a stored-version key is added to any other response is pending LeBron (D7).
 
 ### Route-guard table (slice 6b)
 
@@ -216,12 +223,12 @@ A QVR-83 pull request that adds, drops, or swaps one of those guards fails this 
 | --- | --- | --- |
 | Version constant | `packages/definitions/src/version.ts` | `DEFINITION_VERSION`, re-exported as `PATIENT_COHORT_COMPUTATION_VERSION` from QVR-84's module. |
 | Entries and helpers | `packages/definitions/src/entries/` and `packages/definitions/src/sql.ts` | R22 objects, flagged ids, retired ids, SQL fragments. No I/O. |
-| Checks | `packages/definitions/src/checks.ts` | Literal scan, version-bump diff, flagged-entry diff, CODEOWNERS resolution, secret grep. Pure functions. The tests feed synthetic diffs. |
+| Checks | `packages/definitions/src/checks.ts` | Literal scan, version-bump diff, flagged-entry diff, CODEOWNERS resolution, secret grep. Pure functions. Live AC20 and AC22 compare against `packages/definitions/baselines/definition-hashes.json` under `pnpm test`. Synthetic diffs cover the function. |
 | Doc generator | `packages/definitions/src/docs.ts` | Marker blocks for the two pages. |
 | Column | migration `1745645100117` and the two cohort entities | Nullable `definition_version`. |
-| Stamp and read gate | `vcpPlannerPatientCohortFacts.ts` | Stamp inside `materializeOrgMonth`. `ensureOrgCohortMonthsImpl` refuses a version mismatch and, when the flag is on and the month is missing, calls the guarded runner. |
+| Stamp and read gate | `vcpPlannerPatientCohortFacts.ts` | Stamp inside `materializeOrgMonth`. `ensureOrgCohortMonthsImpl` refuses a version mismatch. Flag off: no write. Flag on and the month is missing: the guarded runner, which writes and audits (D11). |
 | Version function | `startCohortRecompute.ts` | `oldVersion` from the column, `newVersion` from the constant. |
-| Dry-run branch | `scheduledWorkHandlers.ts` and `jobs/precompute/run.ts` | `dryRun: true` returns before the runner. CLI `--org` and `--apply` refuse without a receipt. The no-flag command does not. |
+| Dry-run branch | `scheduledWorkHandlers.ts` and `jobs/precompute/run.ts` | `dryRun: true` returns before the runner. `--org` is the nightly writer and does not require a receipt (D10). A manual CLI run that is not `--org` refuses without a receipt. The no-flag command's local use is pending LeBron. |
 | Operator screen | `apps/web/src/routes/admin/background-work/index.tsx` | A dry-run action and a refusal message that is not the already-running toast. Loading, empty, and error stay on the existing page. |
 
 `rptController.ts` does not gain a handler. QVR-84 already moved the recompute HTTP methods. Controllers stay free of TypeORM (R3.2).
@@ -238,13 +245,13 @@ A QVR-83 pull request that adds, drops, or swaps one of those guards fails this 
 8. On a same-timestamp tie the lower `visit_id` wins for the channel split, the cohort, and close rate.
 9. `materializeOrgMonth` stamps `DEFINITION_VERSION` on every member row and every watermark row it writes.
 10. `startCohortRecompute` is the only writer of the audit versions. `oldVersion` comes from the column. `newVersion` comes from the deployed constant. The request body cannot set either.
-11. The worker still refuses the run when its constant differs from the payload `newVersion` (QVR-84 "Version check at claim").
+11. The worker still refuses the run when its constant differs from the payload `newVersion` ([Version check at claim](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#version-check-at-claim)).
 12. A cohort write happens only after that run's intent has committed, only while QVR-84's fence sees the same holder, and only under `rpt_org_cohort_recompute_lock`.
-13. The read path does not write when the lazy flag is off, and it does not rewrite a month stored under a different definition version when the flag is on.
-14. The nightly no-flag command rewrites trailing months after the new version is deployed. It does not rewrite at merge. Screen and nightly writers do not wait on a per-change go.
+13. The read path does not write when the lazy flag is off, and it does not rewrite a month stored under a different definition version when the flag is on. With the flag on, a missing month goes through the guarded runner, which writes and audits (D11).
+14. The nightly job, including `--org`, rewrites trailing months after the new version is deployed. It does not rewrite at merge. Screen and nightly writers do not wait on a per-change go.
 15. A manual operator or CLI write without a matching dry-run receipt changes no rows.
 16. One HTTP run and one nightly iteration each cover one org.
-17. Audit details and the registry contain no patient data, no `lockHolder`, and no secret. A bot or non-session principal is 403 before the lock (QVR-84 "Non-session allow-list").
+17. Audit details and the registry contain no patient data, no `lockHolder`, and no secret. A bot or non-session principal is 403 before the lock ([Non-session allow-list](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#non-session-allow-list)).
 18. The migration's `down` drops the column and does not delete `patient_id` rows.
 19. `VCP_FACT_DEFINITIONS` has no remaining exporter. `facts.test.ts` is not the importer proof.
 
@@ -255,11 +262,11 @@ A QVR-83 pull request that adds, drops, or swaps one of those guards fails this 
 | A second lock or a second audit | Not added. Slice 7 calls `cohortRecomputeLock`, `cohortRecomputeAudit`, and `runGuardedCohortRecompute`. |
 | Version taken from the client | Body `version` stays ignored. The stamp and `newVersion` are the build constant. |
 | Both audit versions copied from the constant after the column exists | `startCohortRecompute` reads `oldVersion` from the column. A test with stored version 1 and deployed version 2 fails if the intent says 2 and 2. |
-| Read path rewrites history | Version mismatch returns the stored row. Flag off writes nothing. |
+| Read path rewrites history | Version mismatch returns the stored row. Flag off writes nothing. Flag on and the month is missing: the guarded runner writes and audits (D11). |
 | Lazy fill grabs an in-process map | A missing month, flag on, calls the guarded runner, which takes the database lock. |
-| Dry run writes an intent or takes the lock | The `dryRun` branch returns first. QVR-84 Question 5. |
-| Manual CLI or operator write skips the receipt | `--org`, `--apply`, and `requestedByUserId` refuse. The no-flag ECS command does not. That command is the scheduled task. A person who runs that exact command locally is on the nightly path. Closing that hole would change `vcp_precompute.tf`, which this card does not edit. |
-| Nightly actor blank or a user id | Unchanged from QVR-84 Audit identity. AC23c asserts the string. |
+| Dry run writes an intent or takes the lock | The `dryRun` branch returns first ([Answered questions](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#answered-questions), Question 5). |
+| Manual CLI or operator write skips the receipt | A manual operator run, and a manual CLI run that is not `--org`, refuse without a receipt. `--org` is the nightly writer and does not use the receipt (D10). A person running the no-flag command is pending LeBron. |
+| Nightly actor blank or a user id | Unchanged from [Audit identity](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#audit-identity). AC23c asserts the string. |
 | Guard drift | Slice 6b's table. Denial files stay. |
 | Rule literal typed back in | The scan fails CI under `pnpm test`. |
 | Flagged predicate edited with no scope test | The checker fails. |
@@ -267,8 +274,8 @@ A QVR-83 pull request that adds, drops, or swaps one of those guards fails this 
 | Registry reads the database or the environment | The import-boundary test fails. |
 | Entry carries a patient, a practice, or a secret | The schema test and the grep fail. |
 | Generated prose edited by hand | The drift test fails. |
-| `definition_version` added to a JSON response | AC7's key list fails. |
-| Snapshot version overloaded | Not written by this card (D6). |
+| `definition_version` added to a JSON response | pending LeBron (D7). Slice 8 does not add the key until that answer. |
+| Snapshot version overloaded | pending LeBron (D6). Slice 7 does not retarget the snapshot version until that answer. |
 | PHI in fixtures | Synthetic ids and amounts only (R20, R10.7). No `_sandbox`, no `_localdata`. |
 
 ## Tests in
@@ -285,7 +292,7 @@ The membership-`none` user in AC2, AC5, and AC24 is a non-admin in an org that u
 | AC4 | Same file | A financial user without PHI access gets 200 and only the allowed keys. No banned key. | A patient or visit id is added. |
 | AC5 | Supertest both opportunity-visit routes | A PHI user sees the allowed rows. The audit action is `financial_dashboard.opportunity_visits.read`. No PHI, and membership `none`, are 403. | `requirePhiAccess` or the audit action is removed. |
 | AC6 | The dedupe pull request's search note, plus AC1–AC5 | `isFinancialForecastOpportunity` and the `{@link}` are deleted only if the search shows no production caller. Tests and barrels do not count. The grep test and the fold test are removed. | The function is deleted while a production caller remains, or the forecast tests are weakened. Fallback: an executed MySQL parity test of both copies, and the TypeScript function stays. |
-| AC7 | Supertest the aggregate routes | Key lists above. Recompute body is `{ slug }` and 202 after QVR-84. | An aggregate gains a key, or recompute grows a body field. |
+| AC7 | Supertest the aggregate routes. Slice 8. | Key lists above, in the half that does not wait on QVR-84. The recompute half asserts `{ slug }` and 202, and it waits on QVR-84. | An aggregate gains a key, or recompute grows a body field. |
 | AC8 | Route-table unit test | The post-QVR-84 guard set. The two financial denial files are untouched. | A QVR-83 pull request changes a guard. |
 | AC9 | `planner-civil-date.test.ts` | Excluded rows stay excluded: visit not completed, arrived, or ready; draft invoice; canceled invoice; non-HAID line; deactivated invoice; deactivated line. The status list is still `draft` and `canceled`. Same rows count after the dedupe. | A status is added or dropped, or a raw site stops applying it. |
 | AC10 | VCP and financial scope tests, same fixture family | Non-PHI is 403 on PHI routes. Unit scope sees only granted locations, never location 0, and `locationId=0` is 404. Membership `none` is 403 with the feature key. Cohort entry fails if a hearing-test key or visit status is added or dropped. Runs in every pull request that dedupes or moves a flagged rule. | Location 0 leaks, unit grants are skipped, or the cohort-entry list changes. |
@@ -298,17 +305,17 @@ The membership-`none` user in AC2, AC5, and AC24 is a non-admin in an org that u
 | AC17 | Importer test | Each dependent imports its entry module. Fails if the only importers are the test and the barrels. `facts.test.ts` does not satisfy it. | A service redefines the rule locally. |
 | AC18 | Import-boundary test, plus AC8 | The registry graph has no database, env, or settings import. No route writes a definition. | A definition becomes config. |
 | AC19 | Schema test and grep | Exactly the R22 keys. The grep rejects digit-like ids, real-looking identifiers, and secret patterns in the registry, generated docs, fixtures, and seeds. | An extra field, or a secret, lands in the tree. |
-| AC20 | Checker fixtures | A flagged computation change with no scope-test change and no named test fails. The same change with the test file changed passes. | A flagged id is dropped from the list, or a bare change passes. |
+| AC20 | `pnpm test` against `packages/definitions/baselines/definition-hashes.json` | A flagged computation whose hash differs from the snapshot fails unless that entry's named scope-test file hash also differs and the snapshot is updated. | A flagged id is dropped from the list, or a bare change passes. |
 | AC21 | Docs drift test | Regenerated marker blocks match the committed pages. The manifest test is unchanged. | The prose is hand-edited or an entry changes without a regenerate. |
-| AC22 | Migration up/down/up, migration lint, CODEOWNERS test, version-bump fixtures | The column exists, `patient_id` is untouched, the owner is `@mark-arrowaud`, a computation change without a bump fails, the same change with a bump passes. `materializeOrgMonth` stamps the constant. | The `down` disappears, the migration rewrites patients, the stamp stops, or the owner line moves. |
-| AC23a | Recompute integration, once per writer, CI MySQL | Stored version 1, deployed version 2. Screen and nightly succeed with lock, intent, and stamp, and with no per-change go. Operator and CLI without a receipt write nothing. The read does not rewrite. Body version is ignored. Depends on QVR-84 AC8 for "versions come from the server". | A new-version write skips the lock, the intent, or the stamp, or a manual write proceeds with no receipt, or the nightly job starts requiring a go. |
+| AC22 | Migration up/down/up, migration lint, CODEOWNERS test, and `pnpm test` against `packages/definitions/baselines/definition-hashes.json` | The column exists, `patient_id` is untouched, the owner is `@mark-arrowaud`. A computation hash that differs from the snapshot fails unless `DEFINITION_VERSION` is bumped and the snapshot is updated. `materializeOrgMonth` stamps the constant. | The `down` disappears, the migration rewrites patients, the stamp stops, the owner line moves, or a computation changes with no bump. |
+| AC23a | Recompute integration, once per decided writer, CI MySQL | Stored version 1, deployed version 2. Screen and nightly, including `--org`, succeed with lock, intent, and stamp, and with no per-change go. Operator and manual CLI without a receipt write nothing. The read does not rewrite a stored month. Flag on and the month missing: the guarded runner writes and audits. Body version is ignored. Depends on [Tests in](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#tests-in) AC8 for "versions come from the server". The null-`requestedByUserId` work-queue row is pending LeBron and is not in this case. | A new-version write skips the lock, the intent, or the stamp, or a manual write proceeds with no receipt, or the nightly job starts requiring a go, or a missing month with the flag on writes with no audit. |
 | AC23b | Route integration | Same-version org admin with full nonclinical access gets 202, the lock, and the intent first. No dry run. | The screen path demands a dry run, or it writes with no lock or no intent. |
 | AC23c | `precomputeAllOrgs` | Intent and completion `systemActor` is the job name plus environment. Not blank. Not a user id. The lock is taken per org. | The actor is blank or a user id, or the lock or the pair is skipped. |
 | AC23d | Job integration, synthetic rows | First nightly run after version 2 is deployed rewrites the trailing months. Rows read version 2. Each org has an intent and a completion with old 1, new 2, months, counts, and outcome. | It rewrites at merge, skips old rows, stamps a version that is not the build constant, or writes with no audit pair. |
 | AC23 lock | Two apps, one MySQL | Second recompute for that org is refused and changes nothing. The other org proceeds. A throw releases the lock while it is still unexpired. An expired lock can be taken. | The lock is in memory, not released, or not expiring. This drives QVR-84's repository. |
 | AC23 audit | The QVR-84 AC5 harness, plus versions | Intent `toMatchObject` includes old and new definition versions, environment, and commit SHA. Completion adds counts and outcome. Intent failure writes nothing. Interrupted run has no completion. No patient keys. | The intent moves after the write, drops a field, or a failed run stays silent. |
 | AC24 | Route integration | Location-limited org admin is 403. Membership `none` is 403. Setup is asserted first. Full nonclinical access succeeds and is audited. An injected non-session principal is 403 with no lock and no audit (QVR-84 allow-list). | The unrestricted check or the feature guard changes, a bot is accepted, or a success is not audited. |
-| AC25 | Config unit test and read-path integration | Unset flag in prod is off. A read of a missing month writes nothing. A read of a version-1 month while version 2 is deployed writes nothing and leaves version 1 on the row. | The prod default flips on, or the read materializes under the new version. |
+| AC25 | Config unit test and read-path integration | Unset flag in prod is off, and a missing month writes nothing. Outside prod the flag defaults on, and a missing month goes through the guarded runner, which writes and audits. A read of a version-1 month while version 2 is deployed writes nothing and leaves version 1 on the row. | The prod default flips on, the missing-month path writes with no audit, or the read rewrites a stored month under the new version. |
 | AC26 | Coverage at review, not a config edit | The files listed below are measured with CLI flags. Under 90% blocks the implementation merge. | See Coverage at review. |
 | AC27 | New cases in `planner-civil-date.test.ts`. Own pull request. | Null appointment type with the higher `visit_id` loses to the TPA row with the lower `visit_id`. The mirrored pair counts as private. Cohort, close rate, and channel agree on the winning visit. | The order puts `appointment_type_id` before `visit_id`. |
 | AC28 | Schema test, and AC21 if the text is in the doc block | The three provisional entries have non-empty plain language and the provisional marker. | The marker or the statement is cleared before SME sign-off. |
@@ -326,9 +333,9 @@ The membership-`none` user in AC2, AC5, and AC24 is a non-admin in an org that u
 - A per-change "Mark's go" flag, table, or header.
 - A TypeScript-versus-SQL parity test kept after the search finds no production caller (R14, AC6).
 - Rewriting the five SQL-text asserts against the new SQL string (AC12).
-- A test that `user_location` grants or denies recompute. Full access is `nonclinicalScope.kind === 'unrestricted'` (QVR-84 M2b).
-- Overloading `PLANNER_SNAPSHOT_COMPUTATION_VERSION` (D6).
-- Putting `definitionVersion` on a response body (D7).
+- A test that `user_location` grants or denies recompute. Full access is `nonclinicalScope.kind === 'unrestricted'` ([Decision ledger](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#decision-ledger) M2b).
+- A test that locks snapshot invalidation. That timing is pending LeBron (D6).
+- A test that locks a stored-version key on a JSON response. That shape is pending LeBron (D7).
 - An end-to-end bearer call as the only proof of the bot refusal. The route test injects the principal, as QVR-84 does.
 - Editing `vitest.config.ts`, `vitest.integration.config.ts`, package-script coverage commands, or the CI workflow's coverage steps (D12, QVR-80).
 - Terraform apply, an IAM change, or assuming an AWS role. The plan cites `vcp_precompute.tf` and does not edit it.
@@ -380,8 +387,8 @@ The six window call sites and the raw-SQL status sites are behavior-tested on CI
 
 - Slice 0: `docs/financial-month-to-date-operations.md` names the bucket date and the completion clock, replacing "finished months in UTC" (D16). Then `pnpm updocs`. Manifest entries stay.
 - The two generated pages and `pnpm updocs`, in slice 6a. Manifest entries stay.
-- `docs/vcp-planner-performance.md` gains one sentence in slice 7: a read does not rewrite a month stored under an older definition version, and a manual operator or CLI write requires a dry-run receipt. That page is not in the operator-docs manifest. QVR-84 already owns the queue-wait sentences. This card does not restate them.
-- No new ADR. The version constant and the column are the mechanism QVR-84 A2 left for this card. R0.3 is unchanged. DuckDB stays out.
+- `docs/vcp-planner-performance.md` gains one sentence in slice 7: a read does not rewrite a month stored under an older definition version; with the lazy flag on, a missing month goes through the guarded runner; a manual operator or manual CLI write requires a dry-run receipt; `--org` does not. That page is not in the operator-docs manifest. QVR-84 already owns the queue-wait sentences in [Docs](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#docs). This card does not restate them.
+- No new ADR. The version constant and the column are the mechanism [Decision ledger](https://github.com/arrow-audiology/quiver/blob/37a7bb855a8d47a46c52516cd70b9690341cd87d/.cursor/plans/qvr-84-audit-before-write.md#decision-ledger) A2 left for this card. R0.3 is unchanged. DuckDB stays out.
 
 ## Build notes
 
@@ -390,6 +397,8 @@ These land in the implementation pull requests. This plan pull request does not 
 - Slice 2's commit message says it is the tested-not-sold window change (R23). Slice 3's says it is the channel tie-break (R27). The dedupe pull request does not contain either diff.
 - The AC6 commit records the repo-wide search and the result. Tests and barrel exports are listed as ignored. If the search finds a production caller, that commit stops and the fallback parity test replaces the delete.
 - Slice 7's pull request names the QVR-84 head it was built against, and it says `startCohortRecompute` is the version function the column took over.
+- Slices 4 and 5 share one pull request. Blackhat reviews that pull request, and the pull requests for slices 6a and 7, before Mark merges (R15, R16, R18, R19, D18).
+- AC20 and AC22 do not edit `.github/workflows/ci-pr.yml`. A pull-request-body check for the "names" half of AC20 is a note for QVR-80 or an INFRA card.
 
 ## Done bar for the implementation pull requests
 
@@ -400,5 +409,5 @@ Not this pull request.
 3. `packages/api-client` methods the screens already import stay the callers. The new dry-run action on `/admin/background-work` is a client method that screen imports. No other screen grows a client call.
 4. The screens in the callers table keep loading, empty, and error. The calculator caption matches the 90-day rule. The operator dry-run refusal is not the already-running toast. Org switch and logout are untouched, so the React Query reset stays as it is.
 5. Slice 0 updates `docs/financial-month-to-date-operations.md` so it names the bucket date and the completion clock and no longer says "finished months in UTC", then `pnpm updocs`. Slice 6a does the same for the two generated pages. The manifest list stays.
-6. Cohort writes stamp the version and emit the QVR-84 audit pair with column-backed versions. No PHI in `details`. The read path does not write a new version.
+6. Cohort writes stamp the version and emit the QVR-84 audit pair with column-backed versions. No PHI in `details`. The read path does not rewrite a stored month onto a new definition version. With the lazy flag on, a missing month writes through the guarded runner, and that write is audited.
 7. The test table above, on CI MySQL where the row says so, plus the Coverage at review table in the implementation pull request. Any listed file under 90% blocks that merge. A helper unit test alone is not done. The implementation does not edit coverage config.
