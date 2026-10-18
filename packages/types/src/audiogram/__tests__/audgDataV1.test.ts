@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   audgDataV1Schema,
   canonicalizeTonePointStatus,
+  hearingLevelDb,
   isAcScoringEar,
   isNoResponseStatus,
   isToneThreshold,
@@ -145,5 +146,38 @@ describe('audgDataV1Schema', () => {
     expect(parsed.ears[0]?.stimulusOutput).toBe('SF')
     expect(parsed.ears[0]?.earSide).toBe('binaural')
     expect(parsed.ears[0]?.transducer).toBe('sound_field')
+  })
+
+  it('keeps levelUnit optional and rejects a token outside the enum', () => {
+    const point = { frequencyHz: 1000, levelDb: 40, status: 'Normal', masked: false }
+    const base = {
+      noahStandardVersion: '500',
+      ears: [{ earSide: 'left', tonePoints: [point] }],
+    }
+    expect(audgDataV1Schema.parse(base).ears[0]?.tonePoints[0]?.levelUnit).toBeUndefined()
+    expect(
+      audgDataV1Schema.parse({
+        ...base,
+        ears: [{ earSide: 'left', tonePoints: [{ ...point, levelUnit: 'spl' }] }],
+      }).ears[0]?.tonePoints[0]?.levelUnit,
+    ).toBe('spl')
+    expect(
+      audgDataV1Schema.safeParse({
+        ...base,
+        ears: [{ earSide: 'left', tonePoints: [{ ...point, levelUnit: 'dB' }] }],
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('hearingLevelDb', () => {
+  it('uses the raw level for hearing level and withholds SPL and unknown', () => {
+    expect(hearingLevelDb({ levelDb: 40 })).toBe(40)
+    expect(hearingLevelDb({ levelDb: 40, levelUnit: 'hl' })).toBe(40)
+    expect(hearingLevelDb({ levelDb: 40, levelUnit: null })).toBe(40)
+    expect(hearingLevelDb({ levelDb: 40, levelUnit: 'spl' })).toBeNull()
+    expect(hearingLevelDb({ levelDb: 40, levelUnit: 'unknown' })).toBeNull()
+    expect(hearingLevelDb({ levelDb: Number.NaN, levelUnit: 'hl' })).toBeNull()
+    expect(hearingLevelDb({ levelDb: 40, levelUnit: 'nope' as never })).toBeNull()
   })
 })

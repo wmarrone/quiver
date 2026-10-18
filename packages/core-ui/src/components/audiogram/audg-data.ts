@@ -5,6 +5,7 @@ import {
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
   canonicalizeTonePointStatus,
+  hearingLevelDb,
   isNoResponseStatus,
   isToneThreshold,
   type AudgDataV1,
@@ -134,9 +135,21 @@ export const STANDARD_AUDIO_FREQS_HZ = AUDIOGRAM_FREQUENCY_TICKS_HZ
 
 const KNOWN_STIMULUS = new Set(['AC', 'BC', 'SF', 'OTHER'])
 const KNOWN_EAR = new Set(['left', 'right', 'binaural', 'unknown'])
+const KNOWN_LEVEL_UNIT = new Set(['hl', 'spl', 'unknown'])
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value)
+}
+
+function tolerateTonePoint(point: unknown): unknown {
+  if (!isPlainRecord(point)) return point
+  const next: Record<string, unknown> = {
+    ...point,
+    status: canonicalizeTonePointStatus(point.status),
+  }
+  if (!('levelUnit' in point)) return next
+  if (typeof point.levelUnit === 'string' && KNOWN_LEVEL_UNIT.has(point.levelUnit)) return next
+  return { ...next, levelUnit: 'unknown' }
 }
 
 function tolerateSection(section: unknown): unknown {
@@ -149,11 +162,6 @@ function tolerateSection(section: unknown): unknown {
     next.earSide = 'unknown'
   }
   return next
-}
-
-function tolerateTonePoint(point: unknown): unknown {
-  if (!isPlainRecord(point)) return point
-  return { ...point, status: canonicalizeTonePointStatus(point.status) }
 }
 
 function tolerateToneSection(section: unknown): unknown {
@@ -179,8 +187,16 @@ export function parseAudgData(data: unknown): AudgDataV1 | null {
   return result.success ? result.data : null
 }
 
-function hasFrequency(frequencyHz: number): boolean {
+function isChartableFrequency(frequencyHz: number): boolean {
   return Number.isFinite(frequencyHz) && frequencyHz > 0
+}
+
+function chartHearingLevel(point: {
+  levelDb?: number | null
+  levelUnit?: 'hl' | 'spl' | 'unknown' | null
+}): number | null {
+  if (point.levelDb == null || !Number.isFinite(point.levelDb)) return null
+  return hearingLevelDb({ levelDb: point.levelDb, levelUnit: point.levelUnit })
 }
 
 export function hasPlottableAudiogram(data: unknown): boolean {
@@ -188,9 +204,9 @@ export function hasPlottableAudiogram(data: unknown): boolean {
   if (audg == null) return false
   return audg.ears.some((ear) =>
     ear.tonePoints.some((p) => {
-      if (!hasFrequency(p.frequencyHz)) return false
+      if (!isChartableFrequency(p.frequencyHz)) return false
       if (!isToneThreshold(p.status)) return true
-      return p.levelDb != null && Number.isFinite(p.levelDb)
+      return chartHearingLevel(p) != null
     }),
   )
 }
@@ -215,6 +231,59 @@ export function audiogramPointCaption(point: AudiogramChartPoint): {
     levelText: point.levelDb == null ? null : `${point.levelDb} dB HL`,
     statusText: point.noResponse ? 'No response' : point.status,
   }
+}
+
+function withheldCounts(audg: AudgDataV1): { spl: number; unknown: number } {
+  let spl = 0
+  let unknown = 0
+  for (const ear of audg.ears) {
+    for (const point of ear.tonePoints) {
+      if (!isChartableFrequency(point.frequencyHz) || chartHearingLevel(point) != null) continue
+      if (point.levelDb == null || !Number.isFinite(point.levelDb)) continue
+      if (point.levelUnit === 'spl') spl += 1
+      else if (point.levelUnit === 'unknown') unknown += 1
+    }
+  }
+  return { spl, unknown }
+}
+
+function withheldCountPhrase(count: number, phrase: string): string {
+  const noun = count === 1 ? 'point' : 'points'
+  return `${count} ${noun} withheld (${phrase})`
+}
+
+/** Caption for levels left off the dB HL chart. The vendor token is not included. */
+export function withheldLevelNote(audg: AudgDataV1): string | null {
+  const { spl, unknown } = withheldCounts(audg)
+  const parts: string[] = []
+  if (spl > 0) parts.push(withheldCountPhrase(spl, 'dB SPL'))
+  if (unknown > 0) parts.push(withheldCountPhrase(unknown, 'level unit not recognised'))
+  if (parts.length === 0) return null
+  return `${parts.join('. ')}.`
+}
+
+export type WithheldSplRow = {
+  label: string
+  frequencyHz: number
+  levelDb: number
+}
+
+/** SPL levels withheld from the dB HL table. Unknown units are counted, not listed here. */
+export function withheldSplRows(audg: AudgDataV1): WithheldSplRow[] {
+  const rows: WithheldSplRow[] = []
+  for (const [index, ear] of audg.ears.entries()) {
+    for (const point of ear.tonePoints) {
+      if (point.levelUnit !== 'spl') continue
+      if (!isChartableFrequency(point.frequencyHz) || point.levelDb == null) continue
+      if (!Number.isFinite(point.levelDb)) continue
+      rows.push({
+        label: earDisplayLabel(ear.earSide, index, ear.stimulusOutput, ear.transducer),
+        frequencyHz: point.frequencyHz,
+        levelDb: point.levelDb,
+      })
+    }
+  }
+  return rows
 }
 
 function unknownSymbol(params: {
@@ -289,7 +358,13 @@ export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
   const results: AudiogramChartSeries[] = []
   for (const [index, ear] of audg.ears.entries()) {
     const rawPoints = ear.tonePoints
-      .filter((p) => hasFrequency(p.frequencyHz))
+      .flatMap((p) => {
+        if (!isChartableFrequency(p.frequencyHz)) return []
+        if (!isToneThreshold(p.status)) return [p]
+        const level = chartHearingLevel(p)
+        if (level == null) return []
+        return [{ ...p, levelDb: level }]
+      })
       .sort((a, b) => a.frequencyHz - b.frequencyHz)
     if (rawPoints.length === 0) continue
 

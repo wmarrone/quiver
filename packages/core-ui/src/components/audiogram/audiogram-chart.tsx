@@ -19,6 +19,7 @@ import {
   type AudiogramChartSeries,
   type AudiogramSpeechDot,
   type AudiogramSpeechThresholdPoint,
+  type WithheldSplRow,
 } from './audg-data.js'
 import {
   AudiogramHitTargetsProvider,
@@ -47,6 +48,10 @@ export type AudiogramChartProps = {
   speechDots?: AudiogramSpeechDot[]
   /** Optional better-ear effective threshold curve (dB HL) for the dots overlay. */
   speechThresholdCurve?: AudiogramSpeechThresholdPoint[]
+  /** Levels withheld from the dB HL series. Does not include the vendor token. */
+  caption?: string
+  /** SPL rows for the screen-reader table. They are absent from the dB HL table. */
+  withheldSpl?: WithheldSplRow[]
 }
 
 type ChartDotProps = {
@@ -148,6 +153,8 @@ function AudiogramChartBody({
   showSeverityBands = false,
   speechDots,
   speechThresholdCurve,
+  caption,
+  withheldSpl = [],
 }: AudiogramChartProps) {
   const containerRef = React.useRef<HTMLDivElement>(null)
   const targetsRef = useAudiogramHitTargetsRef()
@@ -185,7 +192,7 @@ function AudiogramChartBody({
     setHoverHit(null)
   }, [])
 
-  if (series.length === 0) {
+  if (series.length === 0 && caption == null) {
     return <p className="text-muted-foreground text-sm">No threshold points to display.</p>
   }
 
@@ -208,6 +215,8 @@ function AudiogramChartBody({
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
     >
+      <p className="sr-only">Intensity (dB HL)</p>
+      {caption != null ? <p className="text-muted-foreground mb-2 text-xs">{caption}</p> : null}
       <ChartContainer
         config={chartConfig}
         className={cn('max-h-[520px] min-h-[320px] w-full', className)}
@@ -315,6 +324,27 @@ function AudiogramChartBody({
           )}
         </tbody>
       </table>
+      {withheldSpl.length > 0 ? (
+        <table className="sr-only">
+          <caption>Levels withheld from the dB HL chart</caption>
+          <thead>
+            <tr>
+              <th scope="col">Series</th>
+              <th scope="col">Frequency (Hz)</th>
+              <th scope="col">Level (dB SPL)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {withheldSpl.map((row) => (
+              <tr key={`${row.label}-${row.frequencyHz}-${row.levelDb}`}>
+                <td>{row.label}</td>
+                <td>{formatFrequencyHz(row.frequencyHz)}</td>
+                <td>{row.levelDb}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
     </div>
   )
 }
