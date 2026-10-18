@@ -136,6 +136,8 @@ export const STANDARD_AUDIO_FREQS_HZ = AUDIOGRAM_FREQUENCY_TICKS_HZ
 const KNOWN_STIMULUS = new Set(['AC', 'BC', 'SF', 'OTHER'])
 const KNOWN_EAR = new Set(['left', 'right', 'binaural', 'unknown'])
 const KNOWN_LEVEL_UNIT = new Set(['hl', 'spl', 'unknown'])
+const KNOWN_LATERALIZATION = new Set(['left', 'right', 'midline', 'unknown'])
+const KNOWN_TRANSDUCER = new Set(['headphone', 'insert', 'bone', 'sound_field'])
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value)
@@ -170,6 +172,48 @@ function tolerateToneSection(section: unknown): unknown {
   return { ...next, tonePoints: next.tonePoints.map(tolerateTonePoint) }
 }
 
+function dropUnknownTransducer(record: Record<string, unknown>): void {
+  if (typeof record.transducer === 'string' && !KNOWN_TRANSDUCER.has(record.transducer)) {
+    delete record.transducer
+  }
+}
+
+function tolerateWeber(weber: unknown): unknown {
+  if (!isPlainRecord(weber)) return weber
+  const next: Record<string, unknown> = { ...weber }
+  if (next.earSide !== 'binaural') next.earSide = 'binaural'
+  dropUnknownTransducer(next)
+  if (Array.isArray(next.points)) {
+    next.points = next.points.map((point) => {
+      if (!isPlainRecord(point)) return point
+      if (
+        typeof point.lateralization !== 'string' ||
+        !KNOWN_LATERALIZATION.has(point.lateralization)
+      ) {
+        return { ...point, lateralization: 'unknown' }
+      }
+      return point
+    })
+  }
+  return next
+}
+
+function tolerateAdditionalMasking(rows: unknown): unknown {
+  if (!Array.isArray(rows)) return rows
+  return rows.map((row) => {
+    if (!isPlainRecord(row)) return row
+    const next: Record<string, unknown> = { ...row }
+    if (typeof next.earSide === 'string' && !KNOWN_EAR.has(next.earSide)) {
+      next.earSide = 'unknown'
+    }
+    if (typeof next.stimulusOutput === 'string' && !KNOWN_STIMULUS.has(next.stimulusOutput)) {
+      next.stimulusOutput = 'OTHER'
+    }
+    dropUnknownTransducer(next)
+    return next
+  })
+}
+
 function tolerateAudgEnums(data: unknown): unknown {
   if (!isPlainRecord(data)) return data
   const next: Record<string, unknown> = { ...data }
@@ -178,6 +222,10 @@ function tolerateAudgEnums(data: unknown): unknown {
     if (!Array.isArray(sections)) continue
     const toneSection = key === 'ears' || key === 'uncomfortableLevel'
     next[key] = sections.map(toneSection ? tolerateToneSection : tolerateSection)
+  }
+  if (next.weber != null) next.weber = tolerateWeber(next.weber)
+  if (next.additionalMasking != null) {
+    next.additionalMasking = tolerateAdditionalMasking(next.additionalMasking)
   }
   return next
 }

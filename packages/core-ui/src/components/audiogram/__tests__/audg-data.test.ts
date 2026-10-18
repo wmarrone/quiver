@@ -389,4 +389,128 @@ describe('audg-data', () => {
     )
     expect(hasPlottableAudiogram(audg)).toBe(false)
   })
+
+  it('retains weber and additionalMasking and leaves the chart series on ears', () => {
+    const earsOnly = {
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 25, status: 'Normal', masked: false }],
+        },
+      ],
+    }
+    const legacy = parseAudgData(earsOnly)
+    expect(legacy?.weber).toBeUndefined()
+    expect(legacy?.additionalMasking).toBeUndefined()
+
+    const audg = parseAudgData({
+      ...earsOnly,
+      weber: {
+        earSide: 'left',
+        transducer: 'speaker',
+        points: [
+          { frequencyHz: 500, lateralization: 'Leftish' },
+          { frequencyHz: 1000, lateralization: 'midline' },
+          { frequencyHz: 2000 },
+        ],
+      },
+      additionalMasking: [
+        {
+          frequencyHz: 1000,
+          maskingLevelDb: 40,
+          earSide: 'sideways',
+          stimulusOutput: 'NotAClass',
+          transducer: 'loudspeaker',
+        },
+        { frequencyHz: 2000, maskingLevelDb: 30, earSide: 'right', stimulusOutput: 'BC' },
+      ],
+    })
+    expect(audg?.weber?.earSide).toBe('binaural')
+    expect(audg?.weber?.transducer).toBeUndefined()
+    expect(audg?.weber?.points.map((point) => point.lateralization)).toEqual([
+      'unknown',
+      'midline',
+      'unknown',
+    ])
+    expect(audg?.additionalMasking?.[0]).toMatchObject({
+      frequencyHz: 1000,
+      maskingLevelDb: 40,
+      earSide: 'unknown',
+      stimulusOutput: 'OTHER',
+    })
+    expect(audg?.additionalMasking?.[0]?.transducer).toBeUndefined()
+    expect(audg?.additionalMasking?.[1]?.earSide).toBe('right')
+    expect(audg?.additionalMasking?.[1]?.stimulusOutput).toBe('BC')
+    expect(toChartSeries(audg!)).toEqual(toChartSeries(legacy!))
+    expect(isAcScoringEar(audg!.additionalMasking![0]!)).toBe(false)
+
+    const kept = parseAudgData({
+      ...earsOnly,
+      weber: {
+        earSide: 'binaural',
+        transducer: 'bone',
+        points: [{ frequencyHz: 500, lateralization: 'left' }],
+      },
+      additionalMasking: [
+        {
+          frequencyHz: 750,
+          maskingLevelDb: 20,
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+        },
+      ],
+    })
+    expect(kept?.weber?.transducer).toBe('bone')
+    expect(kept?.weber?.points[0]?.lateralization).toBe('left')
+    expect(kept?.additionalMasking?.[0]?.transducer).toBe('headphone')
+  })
+
+  it('does not parse a weber or additionalMasking value of the wrong shape', () => {
+    const ears = [
+      {
+        earSide: 'right',
+        stimulusOutput: 'AC',
+        tonePoints: [{ frequencyHz: 500, levelDb: 15, status: 'Normal', masked: false }],
+      },
+    ]
+    expect(
+      parseAudgData({
+        noahStandardVersion: '500',
+        ears,
+        weber: 'not-a-weber',
+      }),
+    ).toBeNull()
+    expect(
+      parseAudgData({
+        noahStandardVersion: '500',
+        ears,
+        additionalMasking: { frequencyHz: 500, maskingLevelDb: 10 },
+      }),
+    ).toBeNull()
+    expect(
+      parseAudgData({
+        noahStandardVersion: '500',
+        ears,
+        weber: { earSide: 'binaural', points: ['not-a-point'] },
+      }),
+    ).toBeNull()
+    expect(
+      parseAudgData({
+        noahStandardVersion: '500',
+        ears,
+        additionalMasking: ['not-a-point'],
+      }),
+    ).toBeNull()
+    expect(
+      parseAudgData({
+        noahStandardVersion: '500',
+        ears,
+        weber: { earSide: 'binaural', transducer: 'bone' },
+      }),
+    ).toBeNull()
+  })
 })

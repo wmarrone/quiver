@@ -94,6 +94,33 @@ export const audgTonePointV1Schema = z
     })
   })
 
+/** Where the patient heard a Weber tone. This is not the Weber ear. */
+export const audgWeberLateralizationSchema = z.enum(['left', 'right', 'midline', 'unknown'])
+
+export const audgWeberPointV1Schema = z.object({
+  frequencyHz: z.number(),
+  lateralization: audgWeberLateralizationSchema,
+})
+
+/**
+ * Weber is one binaural collection. Lateralization lives on each point so a
+ * point cannot be stored as a left or right ear.
+ */
+export const audgWeberV1Schema = z.object({
+  earSide: z.literal('binaural'),
+  transducer: audgTransducerSchema.optional(),
+  points: z.array(audgWeberPointV1Schema),
+})
+
+/** AdditionalMasking is a sibling of tone-point masking, not a replacement. */
+export const audgAdditionalMaskingPointV1Schema = z.object({
+  frequencyHz: z.number(),
+  maskingLevelDb: z.number(),
+  earSide: audgEarSideSchema.optional(),
+  stimulusOutput: audgStimulusOutputSchema.optional(),
+  transducer: audgTransducerSchema.optional(),
+})
+
 export const audgEarV1Schema = z.object({
   earSide: audgEarSideSchema,
   stimulusOutput: audgStimulusOutputSchema.optional(),
@@ -138,6 +165,8 @@ export const audgDataV1Schema = z.object({
       right: z.array(z.number()).optional(),
     })
     .optional(),
+  weber: audgWeberV1Schema.optional(),
+  additionalMasking: z.array(audgAdditionalMaskingPointV1Schema).optional(),
 })
 
 export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
@@ -147,6 +176,9 @@ export type AudgStimulusOutput = z.infer<typeof audgStimulusOutputSchema>
 export type AudgEarSide = z.infer<typeof audgEarSideSchema>
 export type AudgTransducer = z.infer<typeof audgTransducerSchema>
 export type AudgLevelUnit = z.infer<typeof audgLevelUnitSchema>
+export type AudgWeberV1 = z.infer<typeof audgWeberV1Schema>
+export type AudgWeberLateralization = z.infer<typeof audgWeberLateralizationSchema>
+export type AudgAdditionalMaskingPointV1 = z.infer<typeof audgAdditionalMaskingPointV1Schema>
 
 /**
  * Bullseye and ASI air-conduction scoring. True only for literal AC on a

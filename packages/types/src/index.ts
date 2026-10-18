@@ -1770,6 +1770,7 @@ export type {
   MarketingSupportListDeliveryListResponse,
 } from './api/marketingSupportLists.js'
 export {
+  audgAdditionalMaskingPointV1Schema,
   audgDataV1Schema,
   audgEarSideSchema,
   audgEarV1Schema,
@@ -1780,6 +1781,9 @@ export {
   audgTonePointStatusSchema,
   audgTonePointV1Schema,
   audgTransducerSchema,
+  audgWeberLateralizationSchema,
+  audgWeberPointV1Schema,
+  audgWeberV1Schema,
   canonicalizeTonePointStatus,
   hearingLevelDb,
   isAcScoringEar,
@@ -1794,6 +1798,9 @@ export {
   type AudgStimulusOutput,
   type AudgTonePointStatus,
   type AudgTonePointV1,
+  type AudgAdditionalMaskingPointV1,
   type AudgTransducer,
+  type AudgWeberLateralization,
+  type AudgWeberV1,
 } from './audiogram/audgDataV1.js'
 export { HIMSA_13_RECORD_IDS, type Himsa13RecordId } from './audiogram/himsa13Ids.js'
