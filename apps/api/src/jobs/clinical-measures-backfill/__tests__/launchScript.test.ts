@@ -2,6 +2,33 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+/** Two-entry HCL `resources` list for one statement. A bare `"*"` or an extra ARN fails. */
+function resourceEntries(policy: string, sid: string): string[] {
+  const sidAt = policy.indexOf(`sid     = "${sid}"`)
+  const nextSid = policy.indexOf('sid     =', sidAt + 1)
+  const statement = policy.slice(sidAt, nextSid === -1 ? undefined : nextSid)
+  const start = statement.indexOf('resources = [')
+  const end = statement.indexOf(']', start)
+  return statement
+    .slice(start + 'resources = ['.length, end)
+    .split('\n')
+    .map((line) => line.trim().replace(/,$/, ''))
+    .filter((line) => line.length > 0)
+}
+
+/**
+ * Exact lists from test and prod `iam_github.tf`. The RunTask revision suffix
+ * `:*` is the family pin Terraform already writes. It is not a `"*"` resource.
+ */
+const RUN_TASK_RESOURCES = [
+  'aws_ecs_task_definition.clinical_measures_backfill.arn',
+  '"arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.clinical_measures_backfill.family}:*"',
+]
+const PASS_ROLE_RESOURCES = [
+  'aws_iam_role.cdr_harvest_task.arn',
+  'module.ecs_service.execution_role_arn',
+]
+
 describe('clinical measures backfill launch script', () => {
   const root = join(__dirname, '../../../../../../')
   const script = readFileSync(
@@ -20,8 +47,8 @@ describe('clinical measures backfill launch script', () => {
     expect(script).not.toContain('terraform apply')
     expect(script).not.toMatch(/subnet-[0-9a-f]/)
     expect(script).toContain('--org')
-    expect(script).toContain('CLINICAL_MEASURES_BACKFILL_DRY_RUN')
-    expect(script).toContain('${CLINICAL_MEASURES_BACKFILL_DRY_RUN:-true}')
+    expect(script).toContain('DRY_RUN="${CLINICAL_MEASURES_BACKFILL_DRY_RUN:-true}"')
+    expect(script).not.toContain('CLINICAL_MEASURES_BACKFILL_DRY_RUN:-false')
     expect(script).toContain('CLINICAL_MEASURES_BACKFILL_OPERATOR')
     expect(script).toContain('QUIVER_COMMIT_SHA')
     expect(script).toContain('CLINICAL_MEASURES_BACKFILL_MARK_GO_URL')
@@ -63,11 +90,16 @@ describe('clinical measures backfill launch script', () => {
       expect(policy).toContain('variable = "ecs:cluster"')
       expect(policy).toContain('sid     = "PassBackfillRoles"')
       expect(policy).toContain('actions = ["iam:PassRole"]')
-      expect(policy).toContain('aws_iam_role.cdr_harvest_task.arn')
-      expect(policy).toContain('module.ecs_service.execution_role_arn')
-      const passRole = policy.slice(policy.indexOf('PassBackfillRoles'))
-      expect(passRole).not.toContain('AdministratorAccess')
-      expect(passRole).not.toContain('Resource')
+      const runTaskResources = resourceEntries(policy, 'RunClinicalMeasuresBackfill')
+      const passRoleResources = resourceEntries(policy, 'PassBackfillRoles')
+      expect(runTaskResources).toEqual(RUN_TASK_RESOURCES)
+      expect(passRoleResources).toEqual(PASS_ROLE_RESOURCES)
+      for (const entry of [...runTaskResources, ...passRoleResources]) {
+        expect(entry).not.toBe('"*"')
+        expect(entry).not.toContain('"*"')
+      }
+      expect(passRoleResources.join('\n')).not.toContain('*')
+      expect(policy.slice(policy.indexOf('PassBackfillRoles'))).not.toContain('AdministratorAccess')
       expect(iam).toContain('name   = "ecs-run-clinical-measures-backfill"')
       expect(iam).toContain(
         envName === 'prod'

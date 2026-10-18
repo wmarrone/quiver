@@ -212,6 +212,8 @@ describe('HIMSA 1.3 stand-in records', () => {
     // Format502AudSample, GSI 2.11, and OtoAccess 2.2 are not on the id list
     // QVR-69 checked in. Do not invent a point for a stand-in. When a name
     // lands on that list, this assertion fails until the value loop below runs.
+    // Exact-name matching may miss a spelling variant (QVR-88). The parsed-value
+    // assertion stays open until the licensed names are on HIMSA_13_RECORD_IDS.
     expect(present.map((row) => row.name)).toEqual([])
     for (const row of present) {
       const xml = readRecord(row.manifest.xmlFile)

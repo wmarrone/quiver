@@ -365,8 +365,15 @@ describe('Weber and AdditionalMasking', () => {
 </HIMSAAudiometricStandard>`
     const parsed = parseNoahXmlToJson(xml)
     const standard = parsed!.HIMSAAudiometricStandard as Record<string, unknown>
-    expect(Array.isArray(standard.AdditionalMasking)).toBe(true)
-    expect(Array.isArray((standard.Weber as Record<string, unknown>).WeberPoint)).toBe(true)
+    const weber = standard.Weber as Record<string, unknown>
+    expect(standard.AdditionalMasking).toEqual([
+      {
+        AudMeasurementConditions: { StimulusSignalOutput: 'InsertPhoneRight' },
+        TonePoints: [{ StimulusFrequency: 1000, MaskingLevel: 55 }],
+      },
+      { StimulusFrequency: 2000, MaskingDBLevel: 60 },
+    ])
+    expect(weber.WeberPoint).toEqual([{ StimulusFrequency: 500, WeberValue: 'Left' }])
     const projected = projectAudgFromHimsa(parsed!, 'unknown')
     expect(projected?.weber?.earSide).toBe('binaural')
     expect(projected?.weber?.points).toEqual([{ frequencyHz: 500, lateralization: 'left' }])
@@ -381,6 +388,30 @@ describe('Weber and AdditionalMasking', () => {
       { frequencyHz: 2000, maskingLevelDb: 60 },
     ])
     expect(JSON.stringify(projected)).not.toContain('SYNTHETIC-SUPPLEMENTARY')
+  })
+
+  it('parses one WeberPoints element as an array of points and projects it', () => {
+    const xml = `<?xml version="1.0"?>
+<HIMSAAudiometricStandard Version="500">
+  <Weber>
+    <WeberPoints>
+      <StimulusFrequency>250</StimulusFrequency>
+      <WeberValue>Right</WeberValue>
+    </WeberPoints>
+  </Weber>
+</HIMSAAudiometricStandard>`
+    const parsed = parseNoahXmlToJson(xml)
+    const standard = parsed!.HIMSAAudiometricStandard as Record<string, unknown>
+    const weber = standard.Weber as Record<string, unknown>
+    expect(weber.WeberPoints).toEqual([{ StimulusFrequency: 250, WeberValue: 'Right' }])
+    expect(weber).not.toHaveProperty('WeberPoint')
+    const projected = projectAudgFromHimsa(parsed!, 'unknown')
+    expect(projected?.ears).toEqual([])
+    expect(projected?.weber).toEqual({
+      earSide: 'binaural',
+      points: [{ frequencyHz: 250, lateralization: 'right' }],
+    })
+    expect(projected?.additionalMasking).toBeUndefined()
   })
 
   it('keeps HIMSA weber and additionalMasking when the private projection wins', () => {

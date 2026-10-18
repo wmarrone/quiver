@@ -193,7 +193,9 @@ Extend the shared test QVR-69 adds under [apps/api/src/cdr/adapters/suno/__tests
 | `GSI 2.11` | Parsed `weber` and `additionalMasking` from that file |
 | `OtoAccess 2.2` | Parsed `weber` and `additionalMasking` from that file |
 
-The assertion is the parsed value, not the spelling of a child tag. Each of the three ids has at least one retained value: a Weber point, an AdditionalMasking point, or both, matching what that file contains. If one of the three names is missing from the manifest, or a named record has neither element, stop and say so on the card. Do not invent a point, and do not skip the record.
+The assertion is the parsed value, not the spelling of a child tag. Each of the three ids has at least one retained value: a Weber point, an AdditionalMasking point, or both, matching what that file contains. Do not invent a point, and do not map a licensed name onto a placeholder id.
+
+**Still open (QVR-88).** The checked-in pack does not use `Format502AudSample`, `GSI 2.11`, or `OtoAccess 2.2`. LeBron ruled that the parsed-value assertions wait until those licensed names are on `HIMSA_13_RECORD_IDS`. The guard test `retains parsed Weber and AdditionalMasking for the three named HIMSA records` expects the names to be absent and fails when a name appears without a parsed-value assertion. Exact-name matching may miss a spelling variant. The "values asserted" done item stays open until those names land.
 
 The snapshot QVR-69 writes gains `weber` and `additionalMasking` on those three ids only, as parsed fields (BH-66-4). The other 28 records' snapshots stay byte-for-byte. On all 31 records, the Bullseye frequency map and the ASI frequency map stay equal to the parent snapshot. QVR-70's status column and QVR-71's level-unit column, if they are already on the snapshot, stay as those slices wrote them.
 
@@ -201,7 +203,7 @@ Inline synthetic XML, in the commit-1b mapper test, proves the rules. The three-
 
 Named assertions (R10.1, R10.2, R10.4, R10.5). A regenerated snapshot is not the proof.
 
-- Each of the three ids from `HIMSA_13_RECORD_IDS` retains the Weber and AdditionalMasking values in that record, and the Weber collection's `earSide` is `binaural`.
+- Still open (QVR-88): each of the three licensed names, once it is on `HIMSA_13_RECORD_IDS`, retains the Weber and AdditionalMasking values in that record, and the Weber collection's `earSide` is `binaural`. Until then the guard test expects the names to be absent. Exact-name matching may miss a spelling variant.
 - `a masker with no stimulus value stays unset`. Null conditions, a missing `StimulusSignalOutput`, `''`, and whitespace leave `stimulusOutput`, `earSide`, and `transducer` off that AdditionalMasking point. The frequency and the masking level remain.
 - A tone point's `masked` and `maskingLevelDb` are unchanged by an `AdditionalMasking` sibling with a different level.
 - `BoneConductorLeft` on Weber's conditions still stores Weber `earSide` `binaural`. The lateralization stays whatever the Weber value says.
@@ -221,7 +223,7 @@ Inline XML uses fake frequencies and the token `SYNTHETIC-SUPPLEMENTARY` inside 
 Update [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md), then `pnpm updocs`. The page is in the operator-docs manifest (`noah-clinical-measures`).
 
 - §3.1 — `Weber` and `AdditionalMasking` are public elements of `HIMSAAudiometricStandard`. `SupplementaryData` is left on the raw capture.
-- §6.1 — the projection keeps optional `weber` (ear `binaural`, lateralization separate) and `additionalMasking`. Neither is scored. Neither is drawn. Tone-point masking is unchanged. The web-then-API sentence names commit 1a before commit 1b. Stored rows are rewritten by the same clinical-measures backfill as the other audiogram slices. Mark, 2026-10-14 16:01 CT. There is no rollback.
+- §6.1 — the projection keeps optional `weber` (ear `binaural`, lateralization separate) and `additionalMasking`. Neither is scored. Neither is drawn. Tone-point masking is unchanged. A collection-only row has no tone points, speech points, uncomfortable-level points, or PTA averages. The web-then-API sentence names commit 1a before commit 1b. Stored rows are rewritten by the same clinical-measures backfill as the other audiogram slices. Mark, 2026-10-14 16:01 CT. There is no rollback.
 
 Operators read that page in `/admin/docs`. Describe the behavior in complete sentences. Do not link a Linear card, `AGENTS.md`, or this plan.
 
@@ -249,7 +251,7 @@ Unrecognized lateralization is not logged. AdditionalMasking's `StimulusSignalOu
 
 1a. Web only. Optional `weber` and `additionalMasking` on the shared schema, the tolerant `parseAudgData` preprocess, and a test that `toChartSeries` still iterates `ears` only. The API does not write the keys in this commit. Lands after QVR-69 commit 2a, which is what taught the web `binaural`.
 1b. API. `audgWeberMasking.ts`, the call from `projectAudgFromHimsa`, `retainHimsaWeberAndMasking`, the `isArray` names, and the inline synthetic tests, including `a masker with no stimulus value stays unset`. Deploys only after commit 1a is serving. Same order as QVR-69 commit 2b after commit 2a.
-2a. Expected `weber` and `additionalMasking` for the three ids imported from `@quiver/types` (`HIMSA_13_RECORD_IDS`). Parsed-field snapshot extension. Bullseye and ASI maps stay equal to the parent snapshot. Mark approved the fixtures on 2026-10-14. The three-record test is required CI.
+2a. The guard test for `Format502AudSample`, `GSI 2.11`, and `OtoAccess 2.2` stays in CI. Parsed-value assertions for those three stay open until the licensed names are on `HIMSA_13_RECORD_IDS` (QVR-88). Exact-name matching may miss a spelling variant. Do not map them onto placeholder ids. Bullseye and ASI maps stay equal to the parent snapshot. Mark approved the fixtures on 2026-10-14.
 2b. [docs/noah-clinical-measures.md](docs/noah-clinical-measures.md), `pnpm updocs`, and the coverage include.
 
 The implementation PR states the deploy order (QVR-69 commit 2a, then commit 1a, then commit 1b) and that stored rows are rewritten by the backfill in QVR-69's [Backfill](qvr_69_audiogram_parser_66a.plan.md#backfill), the same run as QVR-69, QVR-70, and QVR-71. It states Mark's ruling of 2026-10-14 16:01 CT: that run is Mark-gated and has no rollback. It names `second backfill leaves data byte-identical`. It does not run the backfill.
@@ -260,4 +262,4 @@ Display and key entries (QVR-68). Parsing `SupplementaryData`. Point status (QVR
 
 ## Done when
 
-The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the three records are asserted by ids imported from `@quiver/types`; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; stored rows are rewritten by the same Mark-gated backfill as QVR-69 through QVR-71, with no rollback, which is Mark's ruling of 2026-10-14 16:01 CT; that run is the one linked from QVR-69's Backfill section, including BH-66-7, BH-66-8, and `audg_stimulus_undetermined`; `second backfill leaves data byte-identical` is the named re-run test; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.
+The card's done-when list, plus the notes above. In particular: `weber` and `additionalMasking` are optional on the shared `AudgDataV1`; commit 1a ships before commit 1b; the "values asserted" item for `Format502AudSample`, `GSI 2.11`, and `OtoAccess 2.2` stays open until those licensed names are on `HIMSA_13_RECORD_IDS` (QVR-88), and exact-name matching may miss a spelling variant; the guard test stays; `a masker with no stimulus value stays unset`; Bullseye and ASI snapshots are unchanged; stored rows are rewritten by the same Mark-gated backfill as QVR-69 through QVR-71, with no rollback, which is Mark's ruling of 2026-10-14 16:01 CT; that run is the one linked from QVR-69's Backfill section, including BH-66-7, BH-66-8, and `audg_stimulus_undetermined`; `second backfill leaves data byte-identical` is the named re-run test; BH-66-1 and BH-66-4 hold for this slice's fixture and snapshot extensions; the 90% per-file floor covers every new or changed module.

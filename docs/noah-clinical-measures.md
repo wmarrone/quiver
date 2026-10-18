@@ -131,7 +131,7 @@ Ship the web image that retains `weber` and `additionalMasking` before the API i
 
 Stored audiogram rows are rewritten by the same clinical-measures backfill as the other audiogram slices. Mark ruled on 2026-10-14 at 16:01 CT that this run is gated and that there is no rollback.
 
-A document that has only Weber, only additional masking, or both, and no tone, speech, or uncomfortable-level points, becomes an audiogram row that did not exist before. The backfill summary counts those new rows as `audg_weber_only_created`, `audg_masking_only_created`, and `audg_weber_and_masking_only_created`. The same rows are included in `audg_projection_would_change` on a dry run and in `audg_projection_changed` on a writing run. They add nothing to Bullseye or the Arrow Speech Index.
+A document that has only Weber, only additional masking, or both, and no tone points, speech points, uncomfortable-level points, or PTA averages, becomes an audiogram row that did not exist before. The backfill summary counts those new rows as `audg_weber_only_created`, `audg_masking_only_created`, and `audg_weber_and_masking_only_created`. The same rows are included in `audg_projection_would_change` on a dry run and in `audg_projection_changed` on a writing run. They add nothing to Bullseye or the Arrow Speech Index.
 
 ### 6.2 REMS
 
