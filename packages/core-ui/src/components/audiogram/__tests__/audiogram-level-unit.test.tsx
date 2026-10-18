@@ -137,4 +137,31 @@ describe('SPL is never drawn as HL', () => {
       ),
     ).toBeTruthy()
   })
+
+  it('omits the SPL trace from a private-blob exam and keeps the HL trace', () => {
+    // Same ears PRIVATE_SPL_AND_HL_TRACE projects in stimulusSignalOutput.test.ts.
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      projectionSource: 'private_blob',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 40, levelUnit: 'spl', status: 'Normal', masked: false },
+          ],
+        },
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 2000, levelDb: 25, levelUnit: 'hl', status: 'Normal', masked: false },
+          ],
+        },
+      ],
+    })
+    const series = toChartSeries(audg!)
+    expect(series.flatMap((row) => row.points.map((point) => point.frequencyHz))).toEqual([2000])
+    expect(series.some((row) => row.points.some((point) => point.levelDb === 40))).toBe(false)
+  })
 })

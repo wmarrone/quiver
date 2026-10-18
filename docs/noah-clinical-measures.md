@@ -108,7 +108,7 @@ On the Suno path, a private-blob merge adds bone-conduction ears, masking levels
 
 Bullseye and the Arrow Speech Index score an ear only when the stimulus is the literal value `AC` and the ear is left or right. Bone, sound field, binaural, `OTHER`, and a missing stimulus do not score. A hearing-level unit does not turn a missing stimulus into air conduction.
 
-`levelDb` is the raw stimulus level from `StimulusLevel`. `levelUnit` is `hl`, `spl`, or `unknown`. A stored row that has not been rewritten has no `levelUnit`, and that absence means hearing level. A newly projected record with no `StimulusdBWeighting` element stores `hl`, the HIMSA format 500 default for that element. An empty element, whitespace, or any token other than a whole `HL` or `SPL` stores `unknown`.
+`levelDb` is the raw stimulus level from `StimulusLevel`. `levelUnit` is `hl`, `spl`, or `unknown`. A stored row that has not been rewritten has no `levelUnit`, and that absence means hearing level. A newly projected record with no `StimulusdBWeighting` element stores `hl`, the HIMSA format 500 default for that element. An empty element, whitespace, or any token other than a whole `HL` or `SPL` stores `unknown`. An empty element or whitespace is not written to the unrecognized-token log. Any other unrecognized token is sanitized, and the log names the field it came from: `StimulusSignalOutput` or `StimulusdBWeighting`.
 
 An SPL point is labelled dB SPL and left off the dB HL chart. An unrecognized unit is labelled and left off the same chart. Neither enters the Bullseye audiogram map or either Arrow Speech Index audiogram map. The chart axis stays dB HL. SPL is not converted to hearing level. A later conversion extends `hearingLevelDb`. Callers keep using that one function.
 

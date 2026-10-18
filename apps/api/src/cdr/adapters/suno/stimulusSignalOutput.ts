@@ -28,6 +28,12 @@ const BY_SIDE: Record<string, Exclude<AudgEarSide, 'unknown'>> = {
 /** Cap and strip controls before an unrecognized token is logged. No PHI. */
 export const UNRECOGNIZED_STIMULUS_LOG_CAP = 64
 
+/** Field name on the unrecognized-token log. Blank tokens are not logged. */
+export type UnrecognizedTokenLog = {
+  field: 'StimulusSignalOutput' | 'StimulusdBWeighting'
+  token: string
+}
+
 function isStrippedControl(code: number): boolean {
   if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true
   if (code === 0x200e || code === 0x200f || code === 0x2028 || code === 0x2029) return true
@@ -53,7 +59,7 @@ export function sanitizeUnrecognizedStimulus(raw: string): string {
  */
 export function classifyStimulusSignalOutput(
   raw: unknown,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): StimulusClassification {
   if (typeof raw !== 'string') return {}
   const trimmed = raw.trim()
@@ -76,7 +82,9 @@ export function classifyStimulusSignalOutput(
   }
 
   const logValue = sanitizeUnrecognizedStimulus(trimmed)
-  onUnrecognized?.(logValue)
+  if (logValue.length > 0) {
+    onUnrecognized?.({ field: 'StimulusSignalOutput', token: logValue })
+  }
   return { stimulusOutput: 'OTHER', logValue }
 }
 
@@ -104,7 +112,7 @@ export function stimulusDbWeightingRaw(record: Record<string, unknown> | null): 
  */
 export function readStimulusDbWeighting(
   raw: unknown,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): StimulusDbWeightingRead {
   if (raw === undefined) return { levelUnit: 'hl' }
   if (typeof raw !== 'string') return { levelUnit: 'unknown' }
@@ -113,7 +121,9 @@ export function readStimulusDbWeighting(
   if (token === 'hl') return { levelUnit: 'hl' }
   if (token === 'spl') return { levelUnit: 'spl' }
   const logValue = sanitizeUnrecognizedStimulus(trimmed)
-  onUnrecognized?.(logValue)
+  if (logValue.length > 0) {
+    onUnrecognized?.({ field: 'StimulusdBWeighting', token: logValue })
+  }
   return { levelUnit: 'unknown', logValue }
 }
 

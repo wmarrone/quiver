@@ -12,8 +12,39 @@ import {
   readStimulusDbWeighting,
   stimulusDbWeightingRaw,
   UNRECOGNIZED_STIMULUS_LOG_CAP,
+  type UnrecognizedTokenLog,
 } from '../stimulusSignalOutput'
 import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../noahEs/noahEsLimits'
+
+/** Private-blob exam. The 1000 Hz trace is SPL; the 2000 Hz trace is HL. */
+const PRIVATE_SPL_AND_HL_TRACE = {
+  PuretoneAudiometryExam: {
+    Traces: {
+      PuretoneAudiometry_Trace: [
+        {
+          Parameters: {
+            StimulusSide: 'Left',
+            StimulusOutput: 'AC',
+            StimulusdBWeighting: 'spl',
+          },
+          Points: {
+            PuretoneAudiometry_Point: { StimulusFrequency: 1000, StimulusDBLevel: 40 },
+          },
+        },
+        {
+          Parameters: {
+            StimulusSide: 'Right',
+            StimulusOutput: 'AC',
+            StimulusdBWeighting: 'HL',
+          },
+          Points: {
+            PuretoneAudiometry_Point: { StimulusFrequency: 2000, StimulusDBLevel: 25 },
+          },
+        },
+      ],
+    },
+  },
+}
 
 const MINIMAL_REMS = {
   noahStandardVersion: '500',
@@ -30,7 +61,7 @@ const MINIMAL_REMS = {
   ],
 }
 
-function projectXml(xml: string, onUnrecognized?: (sanitized: string) => void) {
+function projectXml(xml: string, onUnrecognized?: (event: UnrecognizedTokenLog) => void) {
   const parsed = parseNoahXmlToJson(xml)
   expect(parsed).not.toBeNull()
   return projectAudgFromHimsa(parsed!, 'unknown', onUnrecognized)
@@ -133,17 +164,28 @@ describe('classifyStimulusSignalOutput', () => {
   })
 
   it('logs Acoustic only as the sanitized value', () => {
-    const seen: string[] = []
+    const seen: UnrecognizedTokenLog[] = []
     const dirty = `Acoustic\n\u202E\u200E${'x'.repeat(80)}`
-    const result = classifyStimulusSignalOutput(dirty, (value) => seen.push(value))
+    const result = classifyStimulusSignalOutput(dirty, (event) => seen.push(event))
     expect(result.stimulusOutput).toBe('OTHER')
     expect(seen).toHaveLength(1)
-    expect([...seen[0]!].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20)).toBe(false)
-    expect(seen[0]!.includes('\u202E')).toBe(false)
-    expect(seen[0]!.includes('\u200E')).toBe(false)
-    expect(seen[0]!.length).toBeLessThanOrEqual(UNRECOGNIZED_STIMULUS_LOG_CAP)
-    expect(seen[0]!.startsWith('Acoustic')).toBe(true)
-    expect(result.logValue).toBe(seen[0])
+    expect(seen[0]!.field).toBe('StimulusSignalOutput')
+    const token = seen[0]!.token
+    expect([...token].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20)).toBe(false)
+    expect(token.includes('\u202E')).toBe(false)
+    expect(token.includes('\u200E')).toBe(false)
+    expect(token.length).toBeLessThanOrEqual(UNRECOGNIZED_STIMULUS_LOG_CAP)
+    expect(token.startsWith('Acoustic')).toBe(true)
+    expect(result.logValue).toBe(token)
+  })
+
+  it('does not log a stimulus token that sanitizes to empty', () => {
+    const spy = vi.fn()
+    expect(classifyStimulusSignalOutput('\u0001', spy)).toMatchObject({
+      stimulusOutput: 'OTHER',
+      logValue: '',
+    })
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it('reads a whole-word audiogram ear and leaves other text unset', () => {
@@ -350,11 +392,22 @@ describe('readStimulusDbWeighting', () => {
     expect(camel?.ears[0]?.tonePoints[0]?.levelUnit).toBe('spl')
   })
 
-  it('unknown StimulusdBWeighting fails closed', () => {
-    const seen: string[] = []
-    const spy = (value: string) => seen.push(value)
+  it('tags HLX as StimulusdBWeighting and does not log a blank token', () => {
+    const spy = vi.fn()
     expect(readStimulusDbWeighting('', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
     expect(readStimulusDbWeighting('   ', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
+    expect(spy).not.toHaveBeenCalled()
+    expect(readStimulusDbWeighting('HLX', spy)).toEqual({ levelUnit: 'unknown', logValue: 'HLX' })
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(spy).toHaveBeenCalledWith({ field: 'StimulusdBWeighting', token: 'HLX' })
+  })
+
+  it('unknown StimulusdBWeighting fails closed', () => {
+    const seen: UnrecognizedTokenLog[] = []
+    const spy = (event: UnrecognizedTokenLog) => seen.push(event)
+    expect(readStimulusDbWeighting('', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
+    expect(readStimulusDbWeighting('   ', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
+    expect(seen).toEqual([])
     expect(readStimulusDbWeighting('HLX', spy)).toEqual({ levelUnit: 'unknown', logValue: 'HLX' })
     expect(readStimulusDbWeighting('SPLHL', spy)).toEqual({
       levelUnit: 'unknown',
@@ -366,14 +419,18 @@ describe('readStimulusDbWeighting', () => {
     const dirty = `HL\u2028X\u202E\u2066${'y'.repeat(80)}`
     const read = readStimulusDbWeighting(dirty, spy)
     expect(read.levelUnit).toBe('unknown')
-    expect(read.logValue).toBe(seen.at(-1))
+    expect(read.logValue).toBe(seen.at(-1)?.token)
+    expect(seen.at(-1)?.field).toBe('StimulusdBWeighting')
     expect(read.logValue!.includes('\u2028')).toBe(false)
     expect(read.logValue!.includes('\u202E')).toBe(false)
     expect(read.logValue!.includes('\u2066')).toBe(false)
     expect(read.logValue!.length).toBeLessThanOrEqual(UNRECOGNIZED_STIMULUS_LOG_CAP)
     expect(
       seen.filter(
-        (value) => value.includes('\u2028') || value.includes('\u202E') || value.includes('\u2066'),
+        (event) =>
+          event.token.includes('\u2028') ||
+          event.token.includes('\u202E') ||
+          event.token.includes('\u2066'),
       ),
     ).toEqual([])
 
@@ -432,30 +489,28 @@ describe('readStimulusDbWeighting', () => {
     expect(scoredAt1000(legacy)).toEqual({ bullseye: 40, asiPrimary: 40, asiStrict: 40 })
   })
 
-  it('reads a private-blob weighting element and stores hl when it is absent', () => {
-    const seen: string[] = []
-    const spl = projectAudgFromPrivateData(
-      {
-        PuretoneAudiometryExam: {
-          Traces: {
-            PuretoneAudiometry_Trace: {
-              Parameters: {
-                StimulusSide: 'Left',
-                StimulusOutput: 'AC',
-                StimulusdBWeighting: 'spl',
-              },
-              Points: {
-                PuretoneAudiometry_Point: { StimulusFrequency: 1000, StimulusDBLevel: 40 },
-              },
-            },
-          },
-        },
-      },
-      (value) => seen.push(value),
-    )
-    expect(spl?.ears[0]?.tonePoints[0]?.levelUnit).toBe('spl')
+  it('keeps a private-blob SPL trace out of both scoring maps', () => {
+    const seen: UnrecognizedTokenLog[] = []
+    const spl = projectAudgFromPrivateData(PRIVATE_SPL_AND_HL_TRACE, (event) => seen.push(event))
+    expect(spl?.ears[0]?.tonePoints[0]).toMatchObject({
+      frequencyHz: 1000,
+      levelDb: 40,
+      levelUnit: 'spl',
+    })
+    expect(spl?.ears[1]?.tonePoints[0]).toMatchObject({
+      frequencyHz: 2000,
+      levelDb: 25,
+      levelUnit: 'hl',
+    })
     expect(seen).toEqual([])
-    expect(scoredAt1000(spl).bullseye).toBeUndefined()
+    const bullseye = extractBullseyeMeasurements(spl, [MINIMAL_REMS])
+    const asi = extractAsiMeasurements(spl, [])
+    expect(bullseye?.audiogram.left[1000]).toBeUndefined()
+    expect(bullseye?.audiogram.right[2000]).toBe(25)
+    expect(asi.audiogramPrimary.left[1000]).toBeUndefined()
+    expect(asi.audiogramStrict.left[1000]).toBeUndefined()
+    expect(asi.audiogramPrimary.right[2000]?.valueDb).toBe(25)
+    expect(asi.audiogramStrict.right[2000]?.valueDb).toBe(25)
 
     const camel = projectAudgFromPrivateData({
       PuretoneAudiometryExam: {
@@ -502,10 +557,9 @@ describe('readStimulusDbWeighting', () => {
 })
 
 describe('harvest unrecognized stimulus', () => {
-  it('warns with the sanitized token and does not log the stripped control character', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const result = buildMeasureCaptureFromClinicalAction({
-      source: 'suno_api',
+  function audgAction(conditions: Record<string, unknown>) {
+    return {
+      source: 'suno_api' as const,
       canonicalEhrId: '11111111-1111-1111-1111-111111111111',
       dataType: 1,
       typeOfData: null,
@@ -519,13 +573,13 @@ describe('harvest unrecognized stimulus', () => {
         HIMSAAudiometricStandard: {
           ToneThresholdAudiogram: [
             {
-              AudMeasurementConditions: { StimulusSignalOutput: 'not-a-token\u0001' },
+              AudMeasurementConditions: conditions,
               TonePoints: [{ StimulusFrequency: '1000', StimulusLevel: '40' }],
             },
           ],
         },
       },
-      sourceUsed: 'decoded_detail_data',
+      sourceUsed: 'decoded_detail_data' as const,
       captureFields: {
         id: 1,
         action_id: '11111111-1111-1111-1111-111111111111',
@@ -535,11 +589,44 @@ describe('harvest unrecognized stimulus', () => {
         session_id: null,
         patient_id: null,
       },
-    })
+    }
+  }
+
+  it('warns with the sanitized token and does not log the stripped control character', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const result = buildMeasureCaptureFromClinicalAction(
+      audgAction({ StimulusSignalOutput: 'not-a-token\u0001' }),
+    )
     expect(result).not.toBeNull()
-    const text = warn.mock.calls.map((call) => String(call[0])).join(' ')
-    expect(text).toContain('not-a-token')
-    expect(text).not.toContain('\u0001')
+    expect(warn).toHaveBeenCalledWith(
+      'CDR NOAH unrecognized StimulusSignalOutput token=not-a-token',
+    )
+    warn.mockRestore()
+  })
+
+  it('tags a weighting token and does not log an empty or whitespace element', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const blank of ['', '   ']) {
+      const stored = buildMeasureCaptureFromClinicalAction(
+        audgAction({
+          StimulusSignalOutput: 'AirConductorLeft',
+          StimulusdBWeighting: blank,
+        }),
+      )
+      const point = (stored?.partial.data as { ears?: { tonePoints?: { levelUnit?: string }[] }[] })
+        .ears?.[0]?.tonePoints?.[0]
+      expect(point?.levelUnit).toBe('unknown')
+    }
+    expect(warn).not.toHaveBeenCalled()
+
+    buildMeasureCaptureFromClinicalAction(
+      audgAction({
+        StimulusSignalOutput: 'AirConductorLeft',
+        StimulusdBWeighting: 'HLX',
+      }),
+    )
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('CDR NOAH unrecognized StimulusdBWeighting token=HLX')
     warn.mockRestore()
   })
 })

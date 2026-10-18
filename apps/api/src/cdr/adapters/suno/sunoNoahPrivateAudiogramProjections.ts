@@ -12,6 +12,7 @@ import {
   classifyStimulusSignalOutput,
   readStimulusDbWeighting,
   stimulusDbWeightingRaw,
+  type UnrecognizedTokenLog,
 } from './stimulusSignalOutput'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
@@ -51,7 +52,7 @@ function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unkno
 
 export function projectAudgFromPrivateData(
   parsed: Record<string, unknown>,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgDataV1 | null {
   const exam = findPuretoneExam(parsed)
   if (exam == null) return null
@@ -286,7 +287,7 @@ function overlayHimsaNonThresholdStatuses(chosen: AudgDataV1, himsa: AudgDataV1)
 export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): { audg: AudgDataV1 | null; usedPrivate: boolean } {
   if (!shouldEnrichFromPrivateBlob(himsaAudg, action)) {
     if (himsaAudg != null) {

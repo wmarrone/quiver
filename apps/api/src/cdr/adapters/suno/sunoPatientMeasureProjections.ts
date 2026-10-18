@@ -15,6 +15,7 @@ import {
   deriveMeasureEarSideFromAudg,
   enrichAudgFromPrivateBlob,
 } from './sunoNoahPrivateAudiogramProjections'
+import type { UnrecognizedTokenLog } from './stimulusSignalOutput'
 import {
   buildSunoNoahActionSlimCapture,
   type SunoNoahActionSlimCapture,
@@ -91,8 +92,9 @@ export function buildMeasureCaptureFromClinicalAction(
 
   switch (route.typeCode) {
     case 'AUDG': {
-      const warnUnrecognized = (sanitized: string) => {
-        console.warn(`CDR NOAH unrecognized StimulusSignalOutput token=${sanitized}`)
+      const warnUnrecognized = (event: UnrecognizedTokenLog) => {
+        if (event.token.length === 0) return
+        console.warn(`CDR NOAH unrecognized ${event.field} token=${event.token}`)
       }
       const himsaAudg =
         clinical.normalized != null

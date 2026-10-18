@@ -17,6 +17,7 @@ import {
   classifyStimulusSignalOutput,
   readStimulusDbWeighting,
   stimulusDbWeightingRaw,
+  type UnrecognizedTokenLog,
 } from './stimulusSignalOutput'
 import {
   computeTargetSpl,
@@ -215,7 +216,7 @@ function classifiedToneEar(
   earElement: unknown,
   audConditions: Record<string, unknown> | null,
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): Pick<AudgDataV1['ears'][number], 'earSide' | 'stimulusOutput' | 'transducer'> {
   const classified = classifyStimulusSignalOutput(
     stimulusRawFromConditions(audConditions),
@@ -238,7 +239,7 @@ function classifiedToneEar(
 function mapAudiogramEarSections(
   sections: unknown[],
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgDataV1['ears'] {
   const ears: AudgDataV1['ears'] = []
   for (const ag of sections) {
@@ -273,7 +274,7 @@ function mapSpeechSections(
   sections: unknown[],
   pointsKey: string,
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): z.infer<typeof audgSpeechSectionV1Schema>[] {
   const out: z.infer<typeof audgSpeechSectionV1Schema>[] = []
   for (const ag of sections) {
@@ -337,7 +338,7 @@ function mapPtaAverages(std: Record<string, unknown>): AudgDataV1['ptaAverages']
 export function projectAudgFromHimsa(
   normalized: Record<string, unknown>,
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgDataV1 | null {
   const std = normalized.HIMSAAudiometricStandard
   if (!isRecord(std)) return null
