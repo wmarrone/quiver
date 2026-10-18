@@ -2,11 +2,11 @@
 
 Plan only. No application code in this change.
 
-Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md` and no schema). The card's basis commit is `ab1698a`. On this tip, `recomputePatientCohorts` is still `apps/api/src/controllers/rptController.ts:622-693`, and `patchMapping` still audits after the save with `resourceId: p.userId` (`apps/api/src/controllers/cdrAppointmentTypeController.ts:12-78`). Round 2 folds the send-back on plan head `2c1c241b`.
+Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md` and no schema). The card's basis commit is `ab1698a`. On this tip, `recomputePatientCohorts` is still `apps/api/src/controllers/rptController.ts:622-693`, and `patchMapping` still audits after the save with `resourceId: p.userId` (`apps/api/src/controllers/cdrAppointmentTypeController.ts:12-78`). Round 2 folds the send-back on plan head `2c1c241b`. Round 3 folds Bob's re-check of head `9e259604`. Blackhat is OK at that SHA. F3 and the doc notes are folded here. Blackhat does not re-review this round.
 
 Linear MCP is not signed in on this cloud agent, so this plan did not read the live card. The locked spec is the copy the session named. `docs/research/QVR-83.md` is evidence that the cohort definition-version column is still absent. It is not a work order.
 
-The nine questions are answered. Blackhat BH-84-P1 through P8 and Bob's ten items are folded below. This file is the build contract for the implementation pull request.
+The nine questions are answered. Blackhat BH-84-P1 through P8 and Bob's ten items are folded below, then Bob's round-3 re-check. This file is the build contract for the implementation pull request.
 
 ## Round 2 folds
 
@@ -28,6 +28,21 @@ The nine questions are answered. Blackhat BH-84-P1 through P8 and Bob's ten item
 | Bob 10 | Coverage |
 | Wording | Wording fixes |
 
+## Round 3 folds
+
+Bob's re-check of `9e259604`. Blackhat's F1 and F2 are the same gaps as Bob 4 and Bob 3. F3 is the `lockHolder` wording. No CI or vitest coverage config changes in this card.
+
+| Id | Where this plan answers it |
+| --- | --- |
+| Bob 1 | Coverage — the 90% list, checked at review until QVR-80 |
+| Bob 2 | Fence inside the month write — `{ fence: { holder } }` |
+| Bob 3, Blackhat F2 | Status follows the lock — this run's holder |
+| Bob 4, Blackhat F1 | One completion per run |
+| Bob 5 | Work-queue kind — first-pass drain |
+| Wording | Units — `scheduledWorkHandlers.ts` |
+| Blackhat F3 | Audit identity — the builder rejects `lockHolder` |
+| Notes | Docs — light kind, and the 409 after a nightly takeover |
+
 ## Answered questions
 
 **Question 1. The HTTP recompute runs off the request.**
@@ -48,7 +63,7 @@ The nightly loop keeps going. It skips cohort recompute for the locked org, writ
 
 **Question 3. Two TTLs. Renewal checks expiry and owner.**
 
-Pending, from the 202 until the worker claims: `COHORT_RECOMPUTE_PENDING_TTL_MS = 45 * 60 * 1000`. That is the 30-minute EventBridge cadence plus 15 minutes for task start and one pass of at most eight items (`runWorkQueueTick.ts:114`). This kind is **light**, so the tick does not defer it behind the six-hour ingest lease (Work-queue kind).
+Pending, from the 202 until the worker claims: `COHORT_RECOMPUTE_PENDING_TTL_MS = 45 * 60 * 1000`. That is the 30-minute EventBridge cadence plus 15 minutes for the task to start and for this kind's own first pass. The budget is not "one pass of eight mixed items." `listDuePendingWork` orders by `id ASC` (`scheduledWorkQueue.ts:415-419`), and a light weight only skips the ingest lease. This kind is drained in its own first pass, the way NOAH events already are (Work-queue kind). If that pass still misses the window, the claim fails closed with `lock_expired_before_start`.
 
 Running, from the claim until `finally`: `COHORT_RECOMPUTE_RUNNING_TTL_MS = 5 * 60 * 1000`, renewed every `COHORT_RECOMPUTE_LOCK_RENEW_MS = 60 * 1000`. A live writer keeps the lock by renewal. A dead holder frees the org within five minutes (AC3).
 
@@ -64,7 +79,7 @@ Action `RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED`. No patient data. Unattended acto
 
 **Question 6. The completion entry repeats the intent and adds counts.**
 
-Both rows carry `details.runSlug`. The completion repeats who (actor, home org, effective org, acting-as), months (`from`, `to`), org, `oldVersion`, `newVersion`, environment, and the intent's commit SHA. It adds `outcome` (`succeeded` or `failed`), `monthsVisited`, `rowsDeleted`, and `rowsInserted`. Counts only. No patient ids. No `lockHolder`.
+Both rows carry `details.runSlug`. The completion repeats who (actor, home org, effective org, acting-as), months (`from`, `to`), org, `oldVersion`, `newVersion`, environment, and the intent's commit SHA. It adds `outcome` (`succeeded` or `failed`), `monthsVisited`, `rowsDeleted`, and `rowsInserted`. Counts only. No patient ids. The audit builder rejects a details object that contains `lockHolder`.
 
 **Question 7. Retry the completion insert once.**
 
@@ -76,7 +91,7 @@ Only recompute writes two (intent and completion).
 
 **Question 9. Lazy fill stays out of scope.**
 
-`ensureOrgCohortMonths` and `inFlightEnsures` stay as they are while `isVcpPlannerLazyMaterialize` is off in prod. Follow-up, written into `docs/vcp-planner-performance.md`: if that flag is ever turned on, `ensureOrgCohortMonths` must take `rpt_org_cohort_recompute_lock` before `materializeOrgMonth`. The in-process map is not that lock.
+`ensureOrgCohortMonths` and `inFlightEnsures` stay as they are while `isVcpPlannerLazyMaterialize` is off in prod. The lazy call `materializeOrgMonth(dataSource, orgId, year, month)` at `vcpPlannerPatientCohortFacts.ts:136` stays a four-argument call, with no holder. Follow-up, written into `docs/vcp-planner-performance.md`: if that flag is ever turned on, `ensureOrgCohortMonths` must take `rpt_org_cohort_recompute_lock` before `materializeOrgMonth`. The in-process map is not that lock.
 
 ## Wording fixes
 
@@ -103,7 +118,7 @@ Only recompute writes two (intent and completion).
 | A5 | HTTP intent uses `req.audit.log`, which already stores acting-as (identity §8.2). Worker and nightly completions use `appendAuditEvent` after it accepts `actingAsUserId`. Unattended rows set `details.systemActor` to the job name plus environment. An operator-requested `vcp.precompute` names that operator as `actorUserId`. | BH-84-P6. Bob 5. Bob 6. QVR-83-AC23c. |
 | A6 | Appointment-type action stays `cdr_appointment_type.update`. Resource id is the type's numeric primary key. `details.typeSlug` keeps the public slug. | AC2. |
 | A7 | Allow-list: `authn == null \|\| authn.method === 'session'`. Anything else is 403 before the lock and before either audit, on POST and on GET. | BH-84-P7. |
-| A8 | Recompute `details` may carry `runSlug`, months, versions, environment, commit SHA, outcome, reason, `systemActor`, and the three counts. No patient data. No `lockHolder`. | AC5. BH-84-P8. |
+| A8 | Recompute `details` may carry `runSlug`, months, versions, environment, commit SHA, outcome, reason, `systemActor`, and the three counts. No patient data. The audit builder rejects a details object that contains `lockHolder`. | AC5. BH-84-P8. Blackhat F3. |
 | N1 | One org per run. HTTP and the status read use `principal.effectiveOrgId`. The controller does not read `X-Org-Context`. | AC7. |
 | Q4 | Second recompute is `409 /problems/conflict` at the lock, before an intent. | Question 4. BH-84-P2. |
 
@@ -120,8 +135,9 @@ Bob 7. `rptController.ts` is 832 lines and does not gain the POST or the GET. `a
 | Guarded runner | `apps/api/src/services/rpt/runGuardedCohortRecompute.ts` | The only caller of `recomputeOrgMonths` for this card. Used by the work-queue handler and by `precomputeOrgCohorts`. Owns the renew timer, the cohort-lock stop, the optional ingest-lease `throwIfLostLease`, the version check, the completion retry, and the `finally` release. |
 | Status | `apps/api/src/services/rpt/cohortRecomputeStatus.ts` | Read by slug, org, and kind. Derives the status from the lock. |
 | HTTP | `apps/api/src/controllers/rptCohortRecomputeController.ts` | Thin POST and GET: authz, parse, one service call, map to HTTP. |
-| Payload and kind | `apps/api/src/services/workQueue/scheduledWorkPayload.ts` | Kind list, weight, strict payload schema, `workOutcomeFailed`. |
-| Insert and interrupt | `apps/api/src/services/workQueue/scheduledWorkQueue.ts` | Plain insert for this kind. Terminal interrupt. Shutdown releases the cohort lock. |
+| Payload and kind | `apps/api/src/services/workQueue/scheduledWorkPayload.ts` | Kind list, weight, and the strict payload schema. |
+| Work-queue handler | `apps/api/src/services/workQueue/scheduledWorkHandlers.ts` | `runPatientCohortRecompute` is the handler for this kind. `dispatchScheduledWork` gains that case and calls `runGuardedCohortRecompute`. `workOutcomeFailed` lives in this file (`scheduledWorkHandlers.ts:44`). It does not move to `scheduledWorkPayload.ts`. |
+| Insert and interrupt | `apps/api/src/services/workQueue/scheduledWorkQueue.ts` | Plain insert for this kind. Terminal interrupt. Shutdown releases the cohort lock. The general due-query excludes this kind. |
 
 `CdrAppointmentTypeMappingService.updateMapping` splits into `findActiveForOrg` and `applyMapping` (Bob 8). The controller loads, returns 404, calls `requireAuditLog`, then `applyMapping`.
 
@@ -166,9 +182,11 @@ What staff see:
 
 | Caller | Behavior |
 | --- | --- |
-| `pnpm vcp:nightly` → `precomputeAllOrgs` → `precomputeOrgCohorts` | Calls `runGuardedCohortRecompute` in process, one org at a time (`precomputeVcpPlanner.ts:170`). The runner acquires, renews, writes intent and completion, and releases in `finally`. A held lock skips the cohort fill, writes the skip audit, and continues hours, snapshot, and the next org. Dry run does none of this. `systemActor` is `vcp-nightly:` plus `getEnvName()`. |
+| `pnpm vcp:nightly` → `precomputeAllOrgs` → `precomputeOrgCohorts` | Calls `runGuardedCohortRecompute` in process, one org at a time (`precomputeVcpPlanner.ts:170`). The runner acquires, renews, writes intent and completion, and releases in `finally`. A held lock skips the cohort fill, writes the skip audit, and continues hours, snapshot, and the next org. An expired HTTP handoff is a takeover: nightly acquires, and the old pending work row stays until the next queue tick fails it. Dry run does none of this. `systemActor` is `vcp-nightly:` plus `getEnvName()`. |
 | Work queue `vcp.precompute` | Same runner, one org id. Unattended `systemActor` is `work-queue:vcp.precompute:` plus `getEnvName()`. When `requestedByUserId` is set (operator screen, `operatorBackgroundWorkController.ts`), that user is `actorUserId` and `systemActor` is omitted. |
 | Work queue `rpt.patient_cohorts_recompute` | The HTTP worker. It does not acquire. It calls the runner with the payload's holder. |
+
+After a nightly takeover, a new POST can receive **409** for up to one queue cycle. While nightly still holds the lock, acquire refuses. After nightly releases, the old pending row still occupies the unique open slot, so the plain insert refuses until the next tick's first pass claims that row and fails it with `lock_expired_before_start`. The 409 clears on its own. Staff retry. No one deletes the row by hand.
 
 `POST /api/rpt/provider-assignments/suggestions/apply` is unchanged. It already calls `assertUnrestrictedNonclinical` when the body includes appointment types (`rptController.ts:779-785`).
 
@@ -190,7 +208,7 @@ The insert sets `expires_at` to database `NOW(3)` plus 45 minutes. A second POST
 
 The worker's first act after `markWorkRunning` is a renew that sets `expires_at` to `NOW(3)` plus five minutes, with `AND expires_at > NOW(3) AND holder = ?`. That renew is the switch from the pending TTL to the running TTL. Zero rows means the handoff expired. The handler returns `lock_expired_before_start`, writes a failed completion with that reason, and writes no cohort rows.
 
-When a later POST takes over an expired handoff, `startCohortRecompute` first marks the old pending row `failed` with outcome `lock_expired_before_start` and writes that run's failed completion from its stored payload. Then it writes the new intent and inserts the new row. The old slug's status read is `failed`.
+When a later POST takes over an expired handoff, `startCohortRecompute` updates the old row only with `WHERE status = 'pending'` (the same condition `markWorkRunning` already uses, `scheduledWorkQueue.ts:434-449`). The outcome on that update is `lock_expired_before_start`. It writes that run's failed completion only when the update affected exactly one row and no completion exists yet for that `runSlug`. Zero rows means the worker already claimed it, and this request writes no completion for the old run. Then it writes the new intent and inserts the new row. See "One completion per run."
 
 ### Plain insert, lock refuses first
 
@@ -209,14 +227,21 @@ This kind does not call `enqueueScheduledWork`. `insertCohortRecomputeWork` is a
 BH-84-P3 and Bob 2.
 
 - Add `rpt.patient_cohorts_recompute` to `SCHEDULED_WORK_KINDS` and to the hard-coded list in `isScheduledWorkKind` (`scheduledWorkPayload.ts:61-67`). Missing it makes dispatch return `unknown_kind`.
-- `scheduledWorkWeight` returns `'light'` for this kind by name. It does not fall through to the heavy default (`:55-59`). Light means `runOne` does not take the six-hour ingest lease (`runWorkQueueTick.ts:134-153`), so a harvest does not push the run past the 45-minute handoff.
-- `interruptRows` (`scheduledWorkQueue.ts:515-555`) does not re-enqueue this kind. Visit dates stay the only kind that copies a payload forward. This kind's interrupt is terminal: status `interrupted`, outcome `interrupted`, no successor, no empty payload. The reclaimer writes a failed completion from the stored payload so the intent is not silent. Staff retry with a new click.
-- `shutdownWorkQueue` (`runWorkQueueTick.ts:210-217`) releases the cohort lock for in-flight rows of this kind, matching the payload `lockHolder`. It does not delete a row owned by someone else.
-- The handler parses the payload with a strict Zod schema (holder, months, actor ids, versions, environment, commit SHA, `runSlug`). A malformed payload returns `malformed_payload` and writes no cohort rows.
+- `scheduledWorkWeight` returns `'light'` for this kind by name. It does not fall through to the heavy default (`:55-59`). Light means `runOne` does not take the six-hour ingest lease (`runWorkQueueTick.ts:134-153`). Light does not move the row ahead of a heavy `vcp.precompute` with a lower id. The first pass below is what keeps the 45-minute budget.
+- `runWorkQueueTick` drains this kind in its own first pass, the same shape as NOAH (`runWorkQueueTick.ts:76`, `drainDue(…, 'noah_es.drain_events')`). Order in the tick: the NOAH pass, then `drainDue(…, 'rpt.patient_cohorts_recompute')`, then the two general drains. The general drains exclude this kind as well as `noah_es.drain_events`. `listDuePendingWork` takes a single `excludeKind` today (`scheduledWorkQueue.ts:411-413`), so that argument becomes a list. The dedicated pass uses the same cap of 8. A pending recompute whose id sits behind eight heavy rows is still claimed in that pass. Rows left past the cap wait for the next tick's first pass, not for the heavy rows in this tick. A claim that misses the 45 minutes still returns `lock_expired_before_start` and writes no cohort rows.
+- `interruptRows` (`scheduledWorkQueue.ts:515-555`) does not re-enqueue this kind. Visit dates stay the only kind that copies a payload forward. This kind's interrupt is terminal: status `interrupted`, outcome `interrupted`, no successor, no empty payload. The reclaimer writes a failed completion from the stored payload only when none exists yet for that `runSlug`. Staff retry with a new click.
+- `shutdownWorkQueue` (`runWorkQueueTick.ts:210-217`) releases the cohort lock for in-flight rows of this kind, matching the payload `lockHolder`. It does not delete a row owned by someone else. It writes a failed completion only when none exists yet for that `runSlug`.
+- The handler is `runPatientCohortRecompute` in `scheduledWorkHandlers.ts`. It parses the payload with a strict Zod schema (holder, months, actor ids, versions, environment, commit SHA, `runSlug`) and calls `runGuardedCohortRecompute`. A malformed payload returns `malformed_payload` and writes no cohort rows.
 
 ### Fence inside the month write
 
-BH-84-P4. The renew timer is not the fence. Inside `materializeOrgMonth`'s transaction, before the member delete:
+BH-84-P4 and Bob 2. The renew timer is not the fence. The fence is an option the guarded runner must pass. `materializeOrgMonth` keeps writing when the option is absent, which is the lazy path.
+
+`recomputeOrgMonths` already takes `{ throwIfLostLease }`. Add `fence?: { holder: string }` on that options object. `runGuardedCohortRecompute` always passes `fence: { holder }` with this run's holder. `recomputeOrgMonths` forwards it. The signature of the month write becomes `materializeOrgMonth(dataSource, orgId, year, month, options?: { throwIfLostLease?: () => void; fence?: { holder: string } })`. The call at `rptPatientCohortsService.ts:108` that passes `stop` as a bare function moves that callback onto `options.throwIfLostLease`. Callers that omit `fence` do not run the lock `SELECT`.
+
+The lazy fill stays a four-argument call (`vcpPlannerPatientCohortFacts.ts:136`). This card does not add a holder there. QVR-83-AC22 stamps the definition version inside this same function. The optional fence stays optional so that stamp does not force a holder onto the lazy path.
+
+When `options.fence` is present, the transaction runs this before the member delete:
 
 ```sql
 SELECT holder, expires_at
@@ -227,7 +252,7 @@ FOR UPDATE
 
 Abort the transaction unless `holder` matches and `expires_at > NOW(3)`. The row lock is held until commit, so a takeover waits. Production uses `NOW(3)` from that connection. Tests bind the injected clock in place of `NOW(3)` for that call.
 
-A renew that affects zero rows sets the lost flag immediately. A renew that throws does not. It sets the lost flag once the last successful renew is older than four minutes. The next month is not started. The in-transaction fence still runs, so a takeover between timer ticks aborts that month even if the flag was not set yet.
+A renew that affects zero rows sets the lost flag immediately. A renew that throws does not. It sets the lost flag once the last successful renew is older than four minutes. The next month is not started. The in-transaction fence still runs for a runner that passed `fence`, so a takeover between timer ticks aborts that month even if the flag was not set yet. The AC3 fence test drives `runGuardedCohortRecompute` and fails if that runner stops passing `{ fence: { holder } }`.
 
 ### Version check at claim
 
@@ -241,7 +266,15 @@ The status reader still refuses `succeeded` unless a completion row for that `ru
 
 ### Status follows the lock
 
-Bob 4. `reclaimStaleRunningWork` waits `WORK_QUEUE_HEARTBEAT_STALE_MS` (six hours, `scheduledWorkPayload.ts:5`) before it notices a dead worker. The status reader does not. For this kind, a `pending` or `running` row whose lock is missing or whose `expires_at <= NOW(3)`, and which has no successful completion, is returned as `interrupted`. The GET does not write the row. The next tick's reclaimer for this kind uses the same lock check and then takes the terminal interrupt path (no successor). A test kills the worker, advances the clock past the running TTL, and reads `interrupted` without waiting six hours.
+Bob 4 and Blackhat F2. `reclaimStaleRunningWork` waits `WORK_QUEUE_HEARTBEAT_STALE_MS` (six hours, `scheduledWorkPayload.ts:5`) before it notices a dead worker. The status reader does not. The lock table is keyed on `org_id` only (L1), so "the org has a lock" is the wrong check. After a crash, the nightly job or another POST can hold a fresh lock for the same org. The dead run would stay `pending` or `running` until the tick reclaimed it.
+
+For this kind, derive `interrupted` when the row is `pending` or `running`, it has no successful completion, and no unexpired lock row has **this run's** `lockHolder` from the stored payload. A missing row, an expired row, and a row owned by a different holder all count. The GET does not write the work row. The next tick's reclaimer for this kind uses that same holder check, then takes the terminal interrupt path (no successor) and writes a failed completion only when none exists for that `runSlug`. Other kinds keep the six-hour heartbeat reclaim.
+
+### One completion per run
+
+Bob 4 and Blackhat F1. One completion entry per `runSlug`. Four paths can write a failed completion for the same run: the worker (`lock_expired_before_start`), the takeover in `startCohortRecompute`, the reclaimer, and shutdown. A worker that crashes after the succeeded completion and before `finishWorkItem` must not gain a second, failed completion from the reclaimer.
+
+The takeover update is conditional on `status = 'pending'`. It writes the failed completion only when that update affected exactly one row and no completion exists yet. The worker writes `lock_expired_before_start` only after `markWorkRunning` claims the row, and only when no completion exists yet. The reclaimer and shutdown write a failed completion only when none exists for that `runSlug`. "None exists" means no `RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED` row whose `details.runSlug` is that slug. A crash between the conditional update and the completion insert leaves the orphan intent Question 7 already accepts. A later path still writes only when none exists. The test crashes the worker after the succeeded completion and asserts exactly one completion afterward.
 
 ## Audit identity
 
@@ -255,7 +288,7 @@ HTTP intent acting-as comes from `req.audit.log` and the principal. The worker c
 
 Unattended nightly and skip rows: `actorUserId` null, `details.systemActor` exactly `vcp-nightly:<env>` or `work-queue:vcp.precompute:<env>` from `getEnvName()`. The value is never blank and never a user id (QVR-83-AC23c). An operator-requested `vcp.precompute` sets `actorUserId` to `requestedByUserId` and does not set `systemActor`.
 
-`lockHolder` is not a details key. The audit builder drops it if a caller passes it.
+`lockHolder` is not a details key. The audit builder rejects a details object that contains `lockHolder`. It does not drop the key and write the rest. Every caller in this card uses that builder. The rejection is the same rule as A8, the units table, and the attack-surface row.
 
 ## Non-session allow-list
 
@@ -279,10 +312,11 @@ A real bearer token never reaches `/api/rpt` (`ASSISTANT_BEARER_READ_ROUTES` den
 12. The appointment-type resource id is the type's primary key. The 404 for an unknown slug happens after the scope check and before the audit.
 13. Intent, completion, skip, status JSON, and error logs contain no patient data and no `lockHolder`.
 14. Derived status is `succeeded` only when the work row succeeded and the completion for that `runSlug` says `succeeded`. Lost lock, failed completion, version mismatch, and interrupt do not report `succeeded`.
-15. A `pending` or `running` row with a missing or expired lock is derived as `interrupted` without waiting six hours.
-16. A nightly lock conflict skips only that org's cohort fill, writes one skip audit with `systemActor`, and continues.
+15. A `pending` or `running` row is derived as `interrupted` when no unexpired lock has this run's `lockHolder`. A different holder's lock does not keep the dead run looking active. The reader does not wait six hours.
+16. A nightly lock conflict skips only that org's cohort fill, writes one skip audit with `systemActor`, and continues. After a nightly takeover, a new POST can be 409 for up to one queue cycle, and that 409 clears on its own.
 17. `rptController.ts` does not gain a route handler. The new controller stays thin (R3.2, R3.4).
-18. Lazy cohort fill does not take this lock in this card.
+18. Lazy cohort fill does not take this lock in this card. `materializeOrgMonth` without `fence` still writes. Only the guarded runner passes `{ fence: { holder } }`.
+19. At most one completion row exists for a `runSlug`. The worker, takeover, reclaimer, and shutdown write a failed completion only when none exists yet. Takeover also requires the pending update to affect exactly one row. The worker writes only after it claims the row.
 
 ## Attack surface
 
@@ -294,14 +328,16 @@ A real bearer token never reaches `/api/rpt` (`ASSISTANT_BEARER_READ_ROUTES` den
 | Renew of an expired row | Predicate `expires_at > NOW(3)`. An abandoned holder does not get the lock back for free. |
 | `ON DUPLICATE KEY UPDATE` merge | Plain insert. Lock refuse happens first. A duplicate key does not return the first slug as 202. |
 | Heavy weight and empty requeue | Kind is light and registered. Interrupt is terminal. Malformed payload writes nothing. |
-| Fence only on a timer flag | `SELECT … FOR UPDATE` inside the month transaction. A thrown renew becomes lost after four minutes. |
+| Fence only on a timer flag | The runner passes `{ fence: { holder } }` into `materializeOrgMonth`. The lazy call does not. A thrown renew becomes lost after four minutes. |
 | Version drift while queued | Mismatch fails closed with no cohort write. |
 | Acting-as dropped on the worker | `appendAuditEvent` stores the argument. Both rows carry `runSlug`. |
 | Blank nightly actor | `systemActor` is the job name plus environment. Operator-requested precompute names the operator. |
 | Status `succeeded` after a lost lock | `workOutcomeFailed` plus the reader's completion check. |
-| `running` for six hours after a crash | Derived `interrupted` from lock expiry. |
+| `running` for six hours after a crash | Derived `interrupted` when this run's holder is missing, expired, or replaced. |
 | Cross-org or cross-kind status | Filter is slug, effective org, and this kind. Miss is 404. |
-| `lockHolder` leaks | Builder rejects it. It is absent from logs and the status JSON. |
+| `lockHolder` leaks | The audit builder rejects a details object that contains `lockHolder`. It is absent from logs and the status JSON. |
+| Two completions for one run | Takeover updates only `pending`. Reclaimer and shutdown write a failed completion only when none exists. |
+| Recompute stuck behind heavy rows | This kind has its own first pass. The general drains exclude it. |
 | Non-session principal | Allow-list, tested by injecting the principal at the route. |
 | PHI | A8 allow-list. Tests assert the keys. |
 
@@ -318,10 +354,10 @@ Shared fixture for AC4 and AC6: a practice org that uses nonclinical grants, plu
 | AC3 | Two apps, one MySQL, supertest | A holds org 1. B's POST is **409** and changes no rows. B acquires org 2 while A holds org 1. The proof is the lock row the other connection reads. | The lock is in-memory, global, or gone. |
 | AC3 finally | `runWorkQueueTick`, clock frozen | The handler throws. A later acquire of that org succeeds while `expires_at` is still in the future. | A missing `finally` is hidden by expiry. |
 | AC3 renew | `runWorkQueueTick`, injected clock | Multi-month run. Clock advances past five minutes between months and the renew timer has run: the same holder still owns the lock and later months write. A second case loses the lock after month 1: month 2 is not written, completion is `failed`, derived status is not `succeeded`. | The test only renews once at the start, or a lost lock still writes. |
-| AC3 fence | `runGuardedCohortRecompute` on CI MySQL | Takeover between timer ticks aborts the next month and that month's rows are unchanged. Renew throws until the last success is older than four minutes: the run stops. | The fence is only the timer flag, or a thrown renew is ignored. |
+| AC3 fence | `runGuardedCohortRecompute` on CI MySQL | The runner passes `{ fence: { holder } }`. Takeover between timer ticks aborts the next month and that month's rows are unchanged. Renew throws until the last success is older than four minutes: the run stops. `materializeOrgMonth` without `fence` still writes one month (the lazy signature). | The runner stops passing `fence`, the fence is only the timer flag, or a thrown renew is ignored. |
 | P1 wait | Supertest, then `runWorkQueueTick` | Second POST at minute 10 of the pending window is 409 with no new intent. Enqueue, advance 31 minutes, run the tick: the run succeeds and the holder is unchanged. Advance past 45 minutes before claim: no cohort write, failed completion `lock_expired_before_start`, status is not `succeeded`. | The pending TTL is five minutes, or an expired holder can renew. |
 | P2 | Supertest | Pending row and held lock already exist. Second POST is 409, inserts no intent and no lock, and the pending payload's `lockHolder` is unchanged. A plain-insert duplicate (pending row, lock already expired, takeover not used) releases the new lock and writes a failed completion. The returned slug is not the first run's slug. | The handler calls `enqueueScheduledWork` and treats the merged slug as 202. |
-| P3 | `reclaimStaleRunningWork` and `interruptRunningForHolder` | A running row of this kind leaves no new pending row. Status is `interrupted`. A failed completion exists. An empty or malformed payload writes no cohort rows. | Interrupt re-queues with `{}`. |
+| P3 | `reclaimStaleRunningWork` and `interruptRunningForHolder` | A running row of this kind leaves no new pending row. Status is `interrupted`. A failed completion is written only when none exists for that `runSlug`. An empty or malformed payload writes no cohort rows. | Interrupt re-queues with `{}`, or a second completion is written. |
 | AC4 | Supertest PATCH | `units` and `none` return 403 and the mapping is unchanged. Practice-wide returns 200 and the AC2 row exists. Setup assertion runs first. | The scope check is removed, or `none` is untested. |
 | AC5 | `runWorkQueueTick` | Intent failure: no work row, no completion. Success: intent and completion `toMatchObject` on who, acting-as, `runSlug`, months, org, versions, environment, commit SHA, and the completion adds `outcome: 'succeeded'` plus the three counts. Thrown recompute: completion `failed`, status not `succeeded`. Stop after the intent: that `runSlug` has no completion. No patient keys and no `lockHolder`. | Pairing has no run id, acting-as is null, or a failed run reads `succeeded`. |
 | AC5 retry | `runWorkQueueTick` | First completion insert throws, the retry commits, status `succeeded`. Both throw: status `failed`, outcome `completion_audit_failed`, no `succeeded`. | `workOutcomeFailed` ignores `completion_audit_failed`. |
@@ -329,16 +365,18 @@ Shared fixture for AC4 and AC6: a practice org that uses nonclinical grants, plu
 | AC7 | `precomputeAllOrgs` | Two orgs: acquire and release in order, two intents, two `systemActor` values `vcp-nightly:<env>`. When org 1's lock is held, org 1's cohort function is not called, its skip row has `systemActor` and `reason: 'lock_held'`, and org 2 still gets a lock and an intent. An operator-requested `vcp.precompute` sets `actorUserId` to that operator. A 36-month POST returns **202** and the intent records `from` and `to`. | One audit spans two orgs, the skip is silent, or `systemActor` is blank. |
 | AC8 | Supertest POST, then the worker | Body `version: 999` and body `version: 'from-the-client'` both return 202. Intent versions equal the constant. The worker copies them when its constant matches. A worker constant that differs writes no rows and a failed completion with `reason: 'version_changed'` and `workerCommitSha`. | The body version is read, or a mismatched build still writes. |
 | Q1 compensate | Supertest, insert forced to throw | Lock row for that holder is gone, completion is `failed`, response is not 202. | The lock sticks or the route returns 202. |
-| Bob 4 | Supertest GET, clock past the running TTL, row left `running` | Derived status is `interrupted`. It does not stay `running`. | The reader waits for the six-hour heartbeat reclaim. |
+| Bob 4 | Supertest GET, clock past the running TTL, row left `running` | Derived status is `interrupted`. It does not stay `running`. A second case leaves the row `running` while a different holder owns an unexpired lock for that org: derived status is still `interrupted`. | The reader waits for the six-hour heartbeat reclaim, or any lock on the org keeps the dead run `running`. |
+| F1 completion | `runWorkQueueTick`, then the reclaimer | The worker writes the succeeded completion and crashes before `finishWorkItem`. After the reclaimer, that `runSlug` has exactly one completion, and it is `succeeded`. A takeover whose pending update affects 0 rows writes no completion. A takeover that affects 1 row writes one failed completion only when none exists. | The reclaimer appends a failed completion beside the succeeded one, or the takeover updates a `running` row. |
+| Bob 5 drain | `runWorkQueueTick` | Eight pending heavy rows have lower ids than one pending recompute. The first pass claims the recompute. The heavy rows are not required to finish first. | This kind waits in the general `id ASC` drain. |
 | Web | `RptPatientCohortRefreshCard` and `usePatientCohortFullRefresh` | 409 shows the already-running sentence. 202 shows the queued sentence, including the 45-minute wait. The button stays busy until the terminal status. `onRefreshSucceeded` and both cache invalidations run only when status is `succeeded`. The timeout sentence is gone. | Invalidation or the unsaved-changes clear runs on the 202, or the 409 uses the generic toast. |
 
 Unit tests that stay, and are not the AC proof: the month-walk test in `rptPatientCohortsService.test.ts`, and `packages/types/src/api/__tests__/rptPatientCohorts.test.ts` extended so `version` accepts a number and a string and another extra key still fails.
 
 ## Coverage
 
-Bob 10. The 90% gate is an include list (`apps/api/vitest.config.ts:34-48` for unit files; `apps/api/vitest.integration.config.ts` for CI MySQL files, the `noahEsCertCoveragePaths` shape). New files are unmeasured until they are added. Thresholds do not move down.
+Bob 10 and Bob 1. The 90% bar is a per-file list. This card does not change CI coverage config, `apps/api/vitest.config.ts`, `apps/api/vitest.integration.config.ts`, `apps/web/vitest.config.ts`, package-script coverage commands, or `.github/workflows/ci-pr.yml`. Build-tool changes stay on QVR-80. QVR-80 is what makes this list a CI gate. Until that lands, the reviewer checks the list. Thresholds do not move down, and this card does not add a threshold.
 
-Add these to the integration per-file 90% branch list, because their proof is a CI MySQL test:
+New files:
 
 - `apps/api/src/services/rpt/cohortRecomputeLock.ts`
 - `apps/api/src/services/rpt/cohortRecomputeAudit.ts`
@@ -346,20 +384,22 @@ Add these to the integration per-file 90% branch list, because their proof is a 
 - `apps/api/src/services/rpt/runGuardedCohortRecompute.ts`
 - `apps/api/src/services/rpt/cohortRecomputeStatus.ts`
 - `apps/api/src/controllers/rptCohortRecomputeController.ts`
+- `apps/api/src/services/audit/requireAuditLog.ts`
+
+Changed files, including the five the round-2 list missed:
+
+- `apps/api/src/services/workQueue/scheduledWorkHandlers.ts` (`runPatientCohortRecompute`, and `workOutcomeFailed`)
+- `apps/api/src/services/vcp/precomputeVcpPlanner.ts`
+- `apps/api/src/services/vcp/vcpPlannerPatientCohortFacts.ts`
+- `apps/api/src/services/rpt/rptPatientCohortsService.ts`
+- `apps/api/src/services/audit/AuditLogWriter.ts`
 - `apps/api/src/controllers/cdrAppointmentTypeController.ts`
 - `apps/api/src/services/cdr/cdrAppointmentTypeMappingService.ts`
-
-Add these to the unit per-file 90% list in `apps/api/vitest.config.ts`:
-
-- `apps/api/src/services/audit/requireAuditLog.ts`
-- `apps/api/src/services/workQueue/scheduledWorkPayload.ts` (kind, weight, payload schema, `workOutcomeFailed`)
-
-`scheduledWorkQueue.ts` and `runWorkQueueTick.ts` gain the interrupt, plain-insert, and outcome branches. Those branches are covered by the P3 and AC5-retry integration tests. Add both files to the integration per-file branch list. If a pre-existing branch in either file misses 90%, cover that branch in this change. Do not lower the threshold.
-
-Add a per-file 90% include to `apps/web/vitest.config.ts` for:
-
-- `src/hooks/useRptPatientCohorts.ts`
-- `src/components/reporting/RptPatientCohortRefreshCard.tsx`
+- `apps/api/src/services/workQueue/scheduledWorkPayload.ts`
+- `apps/api/src/services/workQueue/scheduledWorkQueue.ts`
+- `apps/api/src/services/workQueue/runWorkQueueTick.ts`
+- `apps/web/src/hooks/useRptPatientCohorts.ts`
+- `apps/web/src/components/reporting/RptPatientCohortRefreshCard.tsx`
 
 ## Tests out
 
@@ -371,14 +411,15 @@ Add a per-file 90% include to `apps/web/vitest.config.ts` for:
 - A test that a dry run writes a skip audit.
 - An end-to-end bearer call as the only proof of the allow-list. The route test injects the principal.
 - Terraform apply, IAM changes, and assuming an AWS role. The plan cites `work_queue.tf` and does not edit it.
+- Edits to vitest coverage config, package-script coverage commands, or the CI workflow's coverage env. That is QVR-80.
 - PHI fixtures, screenshots, or log excerpts in the pull request.
 
 ## Docs
 
-- `docs/vcp-planner-performance.md` — 202, 45-minute queue wait, five-minute running TTL, light kind, nightly skip, no month cap, and the Question 9 follow-up. Not in the operator-docs manifest.
+- `docs/vcp-planner-performance.md` — 202, 45-minute queue wait, five-minute running TTL, light kind, nightly skip, no month cap, and the Question 9 follow-up. Not in the operator-docs manifest. One sentence on the light kind: this kind does not take `cdr_org_ingest_lease`, so it drops the ADR-0011 serialization that keeps nightly precompute from writing beside a queued heavy run. A nightly snapshot may read cohort months while a recompute is mid-window. Each month write commits on its own, so one month is consistent, and the snapshot may mix months from before and after the rewrite. That mix is accepted. The next nightly run rewrites the snapshot. A second sentence: after a nightly takeover, a new POST can receive 409 for up to one queue cycle, and that 409 clears on its own.
 - `docs/identity-and-auth-architecture.md` §8.4 — the three new action names, and a note that `RPT_PATIENT_COHORTS_RECOMPUTED` is retired. Manifest page. Implementation runs `pnpm updocs`.
 - `docs/clinical-data-repository-architecture.md` §11 — one appointment-type audit row, before the save, resource id the type. Same `pnpm updocs`. The page's note that `appendAuditEvent` does not carry acting-as is updated, because this card adds that argument.
-- `docs/vcp-planner-data-and-attribution.md` — the queued sentence, the 45-minute wait, and the 409 sentence. Manifest page. Same `pnpm updocs`.
+- `docs/vcp-planner-data-and-attribution.md` — the queued sentence, the 45-minute wait, and the 409 sentence, including that after a nightly takeover a new POST can receive 409 for up to one queue cycle and that it clears on its own. Manifest page. Same `pnpm updocs`.
 
 ## Done bar for the implementation pull request
 
@@ -390,4 +431,4 @@ Not this pull request.
 4. The seven screens share the hook. Staff see the queued wait. The button stays busy. `onRefreshSucceeded` and cache invalidation run only after `succeeded`. The 409 sentence is on the card and the full-refresh hook.
 5. The doc edits above, then `pnpm updocs`.
 6. Intent and completion share `runSlug` and acting-as. The skip and unattended nightly rows carry `systemActor`. No PHI and no `lockHolder` in `details` or the status JSON.
-7. The test table and the coverage list. A helper unit test alone is not done.
+7. The test table and the coverage list. The list is checked at review until QVR-80 enforces it. A helper unit test alone is not done. This pull request does not edit coverage config.
