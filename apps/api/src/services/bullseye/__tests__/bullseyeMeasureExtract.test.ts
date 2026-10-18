@@ -302,7 +302,7 @@ describe('bullseye measure edge cases', () => {
       ],
     )
     expect(extracted?.audiogram.left[1000]).toBe(40)
-    expect(extracted?.audiogram.left[750]).toBeUndefined()
+    expect(extracted?.audiogram.left).not.toHaveProperty('750')
     expect(extracted?.audiogram.left[2000]).toBeUndefined()
     expect(extracted?.audiogram.right[1000]).toBeUndefined()
     expect(

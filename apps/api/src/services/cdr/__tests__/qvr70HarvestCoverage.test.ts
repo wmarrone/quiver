@@ -100,7 +100,7 @@ const CONNECTION = {
   },
   patientCsvImportedAt: new Date('2026-09-08T00:00:00.000Z'),
   billingIdsRemappedAt: new Date('2026-09-09T00:00:00.000Z'),
-} as OrgEhrConnection
+} as unknown as OrgEhrConnection
 
 const RUN = {
   id: 8,
@@ -108,7 +108,7 @@ const RUN = {
   orgId: 10,
   actorUserId: 5,
   startedAt: new Date('2026-10-01T00:00:00.000Z'),
-} as CdrIngestionRun
+} as unknown as CdrIngestionRun
 
 function emptyCounts(): KindCounts {
   const zero = { seen: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, written: 0 }
@@ -208,8 +208,10 @@ function dataSource(): DataSource {
   const ds = {
     getRepository: (entity: { name?: string }) => repo(entity.name ?? ''),
     transaction: async (
-      fn: (manager: { getRepository: DataSource['getRepository'] }) => Promise<unknown>,
-    ) => fn({ getRepository: (entity: { name?: string }) => repo(entity.name ?? '') }),
+      fn: (manager: {
+        getRepository: (entity: { name?: string }) => ReturnType<typeof repo>
+      }) => Promise<unknown>,
+    ) => fn({ getRepository: (entity) => repo(entity.name ?? '') }),
   }
   return ds as unknown as DataSource
 }
@@ -296,7 +298,7 @@ describe('changed-file harvest coverage', () => {
     ).resolves.toEqual({ runSlug: 'run-coverage' })
 
     const lost = service(() => {
-      throw new LostOrgIngestLeaseError()
+      throw new LostOrgIngestLeaseError(10, 'coverage')
     })
     await expect(lost.runHarvest(10, 5, { leaseHeldByCaller: true })).rejects.toBeInstanceOf(
       LostOrgIngestLeaseError,
@@ -560,7 +562,7 @@ describe('changed-file harvest coverage', () => {
     await expect(
       priv(
         service(() => {
-          throw new LostOrgIngestLeaseError()
+          throw new LostOrgIngestLeaseError(10, 'coverage')
         }),
       ).executeClinicalMeasuresBackfillBackground(
         ORG,
@@ -782,7 +784,7 @@ describe('changed-file harvest coverage', () => {
         RUN,
         client({
           listAppointments: () => {
-            throw new LostOrgIngestLeaseError()
+            throw new LostOrgIngestLeaseError(10, 'coverage')
           },
         }),
         counts,
@@ -813,7 +815,7 @@ describe('changed-file harvest coverage', () => {
     await expect(
       priv(
         service(() => {
-          throw new LostOrgIngestLeaseError()
+          throw new LostOrgIngestLeaseError(10, 'coverage')
         }),
       ).executeAppointmentBackfillBackground(
         ORG,
@@ -861,7 +863,7 @@ describe('changed-file harvest coverage', () => {
     await expect(
       priv(
         service(() => {
-          throw new LostOrgIngestLeaseError()
+          throw new LostOrgIngestLeaseError(10, 'coverage')
         }),
       ).executeClinicalMeasuresForPatientBackground(
         ORG,
@@ -898,7 +900,7 @@ describe('changed-file harvest coverage', () => {
     const ds = unseenPatient['deps' as never] as { dataSource: DataSource }
     const original = ds.dataSource.getRepository.bind(ds.dataSource)
     ds.dataSource.getRepository = ((entity: { name?: string }) => {
-      const base = original(entity)
+      const base = original(entity as never)
       if (entity.name === 'CdrPatient') return { ...base, findOne: async () => null }
       return base
     }) as DataSource['getRepository']
