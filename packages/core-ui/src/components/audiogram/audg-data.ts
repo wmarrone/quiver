@@ -432,3 +432,8 @@ export function frequencyTickValues(_series: AudiogramChartSeries[]): number[] {
 export function formatFrequencyHz(hz: number): string {
   return String(hz)
 }
+
+/** Recharts frequency tick. Accepts the numeric tick or the string Recharts sometimes passes. */
+export function formatAudiogramFrequencyTick(value: unknown): string {
+  return formatFrequencyHz(Number(value))
+}

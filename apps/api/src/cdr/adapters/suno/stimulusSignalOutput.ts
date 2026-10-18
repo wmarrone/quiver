@@ -87,6 +87,18 @@ export type StimulusDbWeightingRead = {
 }
 
 /**
+ * Raw StimulusdBWeighting value. An empty element is kept (it is not the HIMSA
+ * default). The first present key wins, including an empty string.
+ */
+export function stimulusDbWeightingRaw(record: Record<string, unknown> | null): unknown {
+  if (record == null) return undefined
+  if ('StimulusdBWeighting' in record) return record.StimulusdBWeighting
+  if ('stimulusdBWeighting' in record) return record.stimulusdBWeighting
+  if ('stimulusDbWeighting' in record) return record.stimulusDbWeighting
+  return undefined
+}
+
+/**
  * Whole-token StimulusdBWeighting read. An absent element is the HIMSA format
  * 500 default, hearing level. Empty, whitespace, and any other token fail closed.
  */

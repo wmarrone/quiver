@@ -10,6 +10,7 @@ import {
   audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
   readStimulusDbWeighting,
+  stimulusDbWeightingRaw,
   UNRECOGNIZED_STIMULUS_LOG_CAP,
 } from '../stimulusSignalOutput'
 import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../noahEs/noahEsLimits'
@@ -285,6 +286,17 @@ describe('audiogram scoring after classification', () => {
     expect(data?.ears[0]?.earSide).toBe('left')
     expect(data?.ears[0]?.transducer).toBeUndefined()
     expect(data?.ears[0]?.tonePoints[0]?.levelUnit).toBe('hl')
+  })
+})
+
+describe('stimulusDbWeightingRaw', () => {
+  it('reads the first present weighting key and keeps an empty element', () => {
+    expect(stimulusDbWeightingRaw(null)).toBeUndefined()
+    expect(stimulusDbWeightingRaw({})).toBeUndefined()
+    expect(stimulusDbWeightingRaw({ StimulusdBWeighting: '' })).toBe('')
+    expect(stimulusDbWeightingRaw({ stimulusdBWeighting: 'spl' })).toBe('spl')
+    expect(stimulusDbWeightingRaw({ stimulusDbWeighting: 'HL' })).toBe('HL')
+    expect(stimulusDbWeightingRaw({ StimulusdBWeighting: '', stimulusDbWeighting: 'SPL' })).toBe('')
   })
 })
 

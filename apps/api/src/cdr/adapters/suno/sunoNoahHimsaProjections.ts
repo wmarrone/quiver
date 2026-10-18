@@ -16,6 +16,7 @@ import {
   audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
   readStimulusDbWeighting,
+  stimulusDbWeightingRaw,
 } from './stimulusSignalOutput'
 import {
   computeTargetSpl,
@@ -181,14 +182,6 @@ function hearingConditionFromAudMeasurementConditions(
     conditions.HearingInstrumentCondition ??
     conditions.HACondition
   return typeof raw === 'string' ? raw : undefined
-}
-
-function stimulusDbWeightingRaw(record: Record<string, unknown> | null): unknown {
-  if (record == null) return undefined
-  if ('StimulusdBWeighting' in record) return record.StimulusdBWeighting
-  if ('stimulusdBWeighting' in record) return record.stimulusdBWeighting
-  if ('stimulusDbWeighting' in record) return record.stimulusDbWeighting
-  return undefined
 }
 
 function mapTonePointsFromHimsa(

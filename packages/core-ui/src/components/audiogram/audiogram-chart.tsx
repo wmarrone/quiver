@@ -14,6 +14,7 @@ import {
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisTicks,
   audiogramPointCaption,
+  formatAudiogramFrequencyTick,
   formatFrequencyHz,
   type AudiogramChartPoint,
   type AudiogramChartSeries,
@@ -62,6 +63,29 @@ type ChartDotProps = {
   seriesKey: string
   seriesLabel: string
   earSide: AudiogramChartSeries['earSide']
+}
+
+// Recharts `dot` is a function, not a component.
+// eslint-disable-next-line react-refresh/only-export-components -- dot callback
+export function audiogramSeriesDot(series: AudiogramChartSeries) {
+  return (props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>) =>
+    renderAudiogramSeriesDot(series, props)
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- dot callback
+export function renderAudiogramSeriesDot(
+  series: Pick<AudiogramChartSeries, 'key' | 'label' | 'earSide' | 'color'>,
+  props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>,
+) {
+  return (
+    <ChartDot
+      {...props}
+      stroke={props.stroke ?? series.color}
+      seriesKey={series.key}
+      seriesLabel={series.label}
+      earSide={series.earSide}
+    />
+  )
 }
 
 function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: ChartDotProps) {
@@ -237,7 +261,7 @@ function AudiogramChartBody({
             domain={AUDIOGRAM_FREQUENCY_DOMAIN}
             allowDataOverflow
             ticks={frequencyTicks}
-            tickFormatter={(v) => formatFrequencyHz(Number(v))}
+            tickFormatter={formatAudiogramFrequencyTick}
             label={{
               value: 'Frequency (Hz)',
               position: 'insideBottom',
@@ -275,15 +299,7 @@ function AudiogramChartBody({
               stroke={s.color}
               strokeWidth={1.5}
               connectNulls={false}
-              dot={(props) => (
-                <ChartDot
-                  {...props}
-                  stroke={s.color}
-                  seriesKey={s.key}
-                  seriesLabel={s.label}
-                  earSide={s.earSide}
-                />
-              )}
+              dot={audiogramSeriesDot(s)}
               activeDot={false}
               isAnimationActive={false}
             />

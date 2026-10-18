@@ -11,6 +11,7 @@ import {
   audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
   readStimulusDbWeighting,
+  stimulusDbWeightingRaw,
 } from './stimulusSignalOutput'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
@@ -32,14 +33,6 @@ function parseBool(v: unknown): boolean | null {
   if (v === 'true' || v === '1') return true
   if (v === 'false' || v === '0') return false
   return null
-}
-
-function stimulusDbWeightingRaw(record: Record<string, unknown> | null): unknown {
-  if (record == null) return undefined
-  if ('StimulusdBWeighting' in record) return record.StimulusdBWeighting
-  if ('stimulusdBWeighting' in record) return record.stimulusdBWeighting
-  if ('stimulusDbWeighting' in record) return record.stimulusDbWeighting
-  return undefined
 }
 
 function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unknown> | null {
