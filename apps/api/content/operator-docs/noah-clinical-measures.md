@@ -43,6 +43,9 @@ A NOAH action also has a separate **private data slot**, written by the module t
 - **`UncomfortableLevel[]`** — UCL audiograms with full conditions and tone points.
 - **`FrequenciesUsedForToneAverage`** — left and right pure-tone-average frequency lists.
 - **`ToneNotes`** — audiometer make, model, serial, and last calibration, when present.
+- **`Weber`** — a public element. The projection keeps it as optional `weber`. The collection ear is `binaural`, and lateralization (where the patient heard the tone) is a separate field on each point.
+- **`AdditionalMasking`** — a public element. The projection keeps it as optional `additionalMasking` points, each with a frequency and a masking level. This collection is separate from the masking level on a tone point.
+- **`SupplementaryData`** stays on the raw capture. The projection does not parse it.
 
 **Masking levels and bone conduction are public data.** They are part of `HIMSAAudiometricStandard`, and the public projection reads them. Suno's private-blob enrichment existed because Suno's decode of this XML often drops whole subtrees, not because the detail exists only in private data.
 
@@ -108,6 +111,8 @@ On the Suno path, a private-blob merge adds bone-conduction ears, masking levels
 
 Bullseye and the Arrow Speech Index score an ear only when the stimulus is the literal value `AC` and the ear is left or right. Bone, sound field, binaural, `OTHER`, and a missing stimulus do not score. A hearing-level unit does not turn a missing stimulus into air conduction.
 
+The projection also keeps optional `weber` and `additionalMasking`. Weber's ear is `binaural`, and lateralization is stored separately from that ear. Additional masking is a sibling of the masking already stored on a tone point. Neither collection is scored, and neither is drawn on the chart. Tone-point masking is unchanged.
+
 `levelDb` is the raw stimulus level from `StimulusLevel`. `levelUnit` is `hl`, `spl`, or `unknown`. A stored row that has not been rewritten has no `levelUnit`, and that absence means hearing level. A newly projected record with no `StimulusdBWeighting` element stores `hl`, the HIMSA format 500 default for that element. An empty element, whitespace, or any token other than a whole `HL` or `SPL` stores `unknown`. An empty element or whitespace is not written to the unrecognized-token log. Any other unrecognized token is sanitized, and the log names the field it came from: `StimulusSignalOutput` or `StimulusdBWeighting`.
 
 An SPL point is labelled dB SPL and left off the dB HL chart. An unrecognized unit is labelled and left off the same chart. Neither enters the Bullseye audiogram map or either Arrow Speech Index audiogram map. The chart axis stays dB HL. SPL is not converted to hearing level. A later conversion extends `hearingLevelDb`. Callers keep using that one function.
@@ -121,6 +126,10 @@ The clinical-measures backfill summary records `audg_tone_status_unrecognized` o
 Ship the web image that accepts `SF`, `binaural`, and `transducer` before the API image that writes those values. An API image that writes them while the web image still rejects them blanks the audiogram chart. The same order applies to tone-point status: ship the web image that parses these statuses (deploy 2a) before the API image that writes them and stops scoring the non-threshold points (deploy 2b). Releasing that API image onto the service and running the clinical-measures backfill are one step, and only after the web image is serving. A bad status backfill is corrected by fixing the projection and running that same backfill again. There is no separate restore.
 
 Ship the web image that omits `spl` and `unknown` from the dB HL series and shows the withheld-level caption before the API image that writes `levelUnit`. Release that API image in the same step as the clinical-measures labelling backfill. Do not put the API image in production and run the backfill later. An old web image ignores `levelUnit` and would draw raw SPL on the dB HL axis. The backfill is the existing clinical-measures writer. It has no rollback: if a run writes the wrong projection, fix the code and run the corrected backfill. The production write waits for an explicit go.
+
+Ship the web image that retains `weber` and `additionalMasking` before the API image that writes those keys. An API image that writes them while the web image still drops unknown keys removes Weber and additional masking on the client. The chart itself still draws from the ears.
+
+Stored audiogram rows are rewritten by the same clinical-measures backfill as the other audiogram slices. Mark ruled on 2026-10-14 at 16:01 CT that this run is gated and that there is no rollback.
 
 ### 6.2 REMS
 
