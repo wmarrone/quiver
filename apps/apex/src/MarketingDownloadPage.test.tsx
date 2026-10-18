@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APEX_DOCUMENT_TITLE } from '@quiver/types'
@@ -60,7 +60,7 @@ describe('MarketingDownloadPage', () => {
     const heading = await openReady('North Clinic Recall')
     expect(heading).toHaveTextContent('Download support list: North Clinic Recall')
     expect(heading).toHaveAttribute('title', 'North Clinic Recall')
-    expect(document.title).toBe('North Clinic Recall')
+    await waitFor(() => expect(document.title).toBe('North Clinic Recall'))
     expect(heading.querySelector('script')).toBeNull()
 
     startEmailOtp.mockResolvedValue({ attemptId: 'attempt-1' })
@@ -71,7 +71,7 @@ describe('MarketingDownloadPage', () => {
     const downloaded = await screen.findByRole('heading')
     expect(downloaded).toHaveTextContent('Download support list: North Clinic Recall')
     expect(downloaded).toHaveAttribute('title', 'North Clinic Recall')
-    expect(document.title).toBe('North Clinic Recall')
+    await waitFor(() => expect(document.title).toBe('North Clinic Recall'))
   })
 
   it('truncates a long heading and keeps the full name on the title', async () => {
@@ -79,7 +79,7 @@ describe('MarketingDownloadPage', () => {
     const heading = await openReady(full)
     expect(heading).toHaveTextContent(`Download support list: ${'a'.repeat(79)}…`)
     expect(heading).toHaveAttribute('title', full)
-    expect(document.title).toBe(`${'a'.repeat(79)}…`)
+    await waitFor(() => expect(document.title).toBe(`${'a'.repeat(79)}…`))
   })
 
   it('renders a hostile name as text', async () => {
@@ -119,7 +119,7 @@ describe('MarketingDownloadPage', () => {
     cleanup()
 
     await openReady('North Clinic Recall')
-    expect(document.title).toBe('North Clinic Recall')
+    await waitFor(() => expect(document.title).toBe('North Clinic Recall'))
     cleanup()
     expect(document.title).toBe(APEX_DOCUMENT_TITLE)
   })
