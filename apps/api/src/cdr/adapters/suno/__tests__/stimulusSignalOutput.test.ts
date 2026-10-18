@@ -137,6 +137,18 @@ describe('classifyStimulusSignalOutput', () => {
 })
 
 describe('audiogram scoring after classification', () => {
+  it('insert-phone regression snapshot is unchanged', () => {
+    const insert = projectXml(toneXml('InsertPhoneLeft'))
+    expect(extractBullseyeMeasurements(insert, [MINIMAL_REMS])?.audiogram).toEqual({
+      left: { 1000: 40 },
+      right: {},
+    })
+    expect(extractAsiMeasurements(insert, []).audiogramPrimary).toEqual({
+      left: { 1000: { valueDb: 40, source: 'measured' } },
+      right: {},
+    })
+  })
+
   it('gives AirConductor and InsertPhone the same Bullseye and ASI maps', () => {
     const air = projectXml(toneXml('AirConductorLeft'))
     const insert = projectXml(toneXml('InsertPhoneLeft'))

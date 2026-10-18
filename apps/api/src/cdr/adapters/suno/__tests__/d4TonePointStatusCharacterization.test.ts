@@ -88,6 +88,44 @@ function rightMaps(data: ReturnType<typeof projectXml>) {
 }
 
 describe('D4 tone point status', () => {
+  it('Format500CNTDNT', () => {
+    const data = projectXml(`<HIMSAAudiometricStandard Version="500">
+      <ToneThresholdAudiogram>
+        <AudMeasurementConditions>
+          <StimulusSignalOutput>AirConductorRight</StimulusSignalOutput>
+        </AudMeasurementConditions>
+        <TonePoints>
+          <StimulusFrequency>500</StimulusFrequency>
+          <StimulusLevel>15</StimulusLevel>
+          <TonePointStatus>Normal</TonePointStatus>
+        </TonePoints>
+        <TonePoints>
+          <StimulusFrequency>1000</StimulusFrequency>
+          <StimulusLevel>88</StimulusLevel>
+          <TonePointStatus>CouldNotTest</TonePointStatus>
+        </TonePoints>
+        <TonePoints>
+          <StimulusFrequency>2000</StimulusFrequency>
+          <StimulusLevel>77</StimulusLevel>
+          <TonePointStatus>DidNotTest</TonePointStatus>
+        </TonePoints>
+      </ToneThresholdAudiogram>
+    </HIMSAAudiometricStandard>`)
+    expect(data?.ears[0]?.tonePoints.map((point) => point.status)).toEqual([
+      'Normal',
+      'CouldNotTest',
+      'DidNotTest',
+    ])
+    const bullseye = extractBullseyeMeasurements(data, [MINIMAL_REMS])
+    const asi = extractAsiMeasurements(data, [])
+    expect(bullseye?.audiogram.right[500]).toBe(15)
+    expect(bullseye?.audiogram.right[1000]).toBeUndefined()
+    expect(bullseye?.audiogram.right[2000]).toBeUndefined()
+    expect(asi.audiogramPrimary.right[1000]?.valueDb).not.toBe(88)
+    expect(asi.audiogramPrimary.right[2000]?.valueDb).not.toBe(77)
+    expect(asi.audiogramPrimary.right[500]?.valueDb).toBe(15)
+  })
+
   it('keeps CouldNotTest, DidNotTest, and NotMeasurable on the ear and out of both score maps', () => {
     const data = projectXml(D4_XML)
     const ear = data?.ears[0]
