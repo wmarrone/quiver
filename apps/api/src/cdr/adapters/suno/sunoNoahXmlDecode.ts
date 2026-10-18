@@ -1,4 +1,5 @@
 import { XMLParser } from 'fast-xml-parser'
+import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../noahEs/noahEsLimits'
 import { decodePrivateBlobBase64, mergeNoahNormalized } from './sunoNoahBlobDecode'
 import { isRecord } from './guards'
 
@@ -18,6 +19,7 @@ const xmlParser = new XMLParser({
   attributeNamePrefix: '@',
   removeNSPrefix: true,
   trimValues: true,
+  processEntities: false,
   isArray: (_name, jpath) => {
     const arrayPaths = [
       'ToneThresholdAudiogram',
@@ -57,6 +59,8 @@ function decodeBase64Utf8(value: string): string {
 }
 
 export function parseNoahXmlToJson(xml: string): Record<string, unknown> | null {
+  if (Buffer.byteLength(xml, 'utf8') > NOAH_ES_CAPTURE_STRING_CAP_BYTES) return null
+  if (/<!doctype/i.test(xml)) return null
   try {
     const parsed = xmlParser.parse(xml)
     if (isRecord(parsed)) return parsed

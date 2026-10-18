@@ -153,6 +153,31 @@ export function AudiogramSymbol({
         />
       )
       break
+    case 'sf':
+      marker = (
+        <text
+          x={cx}
+          y={cy}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={color}
+          fontSize={12}
+          fontWeight={700}
+        >
+          S
+        </text>
+      )
+      break
+    case 'binaural':
+      marker = (
+        <polygon
+          points={`${cx},${cy - s} ${cx + s},${cy} ${cx},${cy + s} ${cx - s},${cy}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+        />
+      )
+      break
     default:
       marker = <circle cx={cx} cy={cy} r={s} fill="none" stroke={color} strokeWidth={sw} />
   }

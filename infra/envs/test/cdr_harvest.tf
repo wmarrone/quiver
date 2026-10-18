@@ -102,3 +102,60 @@ module "cdr_harvest" {
   schedule_timezone   = "America/Chicago"
   enabled             = true
 }
+
+# One-off clinical measures backfill. Not the scheduled harvest, and not an
+# API service change. Launch with scripts/cd/run-clinical-measures-backfill-task.sh,
+# which reads private_subnet_ids and task_security_group_id and sets
+# assignPublicIp to DISABLED. Secrets stay in this task definition. Overrides
+# are the command, the dry-run flag, the operator slug, and QUIVER_COMMIT_SHA.
+resource "aws_ecs_task_definition" "clinical_measures_backfill" {
+  family                   = "${local.name_prefix}-api-clinical-measures-backfill"
+  cpu                      = 1024
+  memory                   = 2048
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  task_role_arn            = aws_iam_role.cdr_harvest_task.arn
+  execution_role_arn       = module.ecs_service.execution_role_arn
+
+  runtime_platform {
+    cpu_architecture        = "X86_64"
+    operating_system_family = "LINUX"
+  }
+
+  container_definitions = jsonencode([
+    {
+      name      = "clinical-measures-backfill"
+      image     = var.clinical_measures_backfill_image_digest != null ? "${module.ecr.repository_url}@${var.clinical_measures_backfill_image_digest}" : (var.api_image_digest != null ? "${module.ecr.repository_url}@${var.api_image_digest}" : "${module.ecr.repository_url}:${var.api_image_tag}")
+      essential = true
+      command   = ["node", "dist/jobs/clinical-measures-backfill/run.js"]
+      environment = [
+        { name = "NODE_ENV", value = "production" },
+        { name = "QUIVER_ENV", value = local.env },
+        { name = "AWS_REGION", value = local.aws_region },
+        { name = "DB_SSL_CA_PATH", value = "/opt/aws-rds/global-bundle.pem" },
+        { name = "APP_FIELDS_KMS_KEY_ARN", value = local.app_fields_kms_key_arn },
+      ]
+      secrets = [
+        { name = "DB_HOST", valueFrom = "${module.secrets.db_credentials_arn}:host::" },
+        { name = "DB_PORT", valueFrom = "${module.secrets.db_credentials_arn}:port::" },
+        { name = "DB_USER", valueFrom = "${module.secrets.db_credentials_arn}:username::" },
+        { name = "DB_PASSWORD", valueFrom = "${module.secrets.db_credentials_arn}:password::" },
+        { name = "DB_NAME", valueFrom = "${module.secrets.db_credentials_arn}:dbname::" },
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = module.observability.cdr_harvest_log_group_name
+          awslogs-region        = local.aws_region
+          awslogs-stream-prefix = "clinical-measures-backfill"
+          mode                  = "non-blocking"
+          max-buffer-size       = "1m"
+        }
+      }
+    }
+  ])
+
+  tags = {
+    Name = "${local.name_prefix}-api-clinical-measures-backfill"
+  }
+}

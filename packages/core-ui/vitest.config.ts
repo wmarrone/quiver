@@ -11,7 +11,11 @@ export default defineConfig({
     coverage: {
       enabled: true,
       provider: 'v8',
-      include: ['src/components/bullseye/bullseye-chart.tsx'],
+      include: [
+        'src/components/bullseye/bullseye-chart.tsx',
+        'src/components/audiogram/audg-data.ts',
+        'src/components/audiogram/audiogram-symbols.tsx',
+      ],
       thresholds: {
         perFile: true,
         statements: 90,

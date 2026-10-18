@@ -18,7 +18,7 @@ import {
   reugGainAtFrequency,
   reurSplAtFrequency,
 } from '../../cdr/adapters/suno/remTargetSpl'
-import type { BullseyeTargetProvenance } from '@quiver/types'
+import { isAcScoringEar, type BullseyeTargetProvenance } from '@quiver/types'
 
 export type BullseyeEarFreqValues = {
   left: Partial<Record<BullseyeFrequency, number>>
@@ -65,8 +65,7 @@ function extractAudiogramFromAudg(data: unknown): BullseyeEarFreqValues {
   if (audg == null) return out
 
   for (const ear of audg.ears) {
-    if (ear.earSide !== 'left' && ear.earSide !== 'right') continue
-    if (ear.stimulusOutput != null && ear.stimulusOutput !== 'AC') continue
+    if (!isAcScoringEar(ear)) continue
     const side = ear.earSide
     for (const freq of BULLSEYE_FREQUENCIES) {
       const level = levelAtBullseyeFrequency(ear.tonePoints, freq)

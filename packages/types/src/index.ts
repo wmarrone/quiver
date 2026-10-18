@@ -1762,3 +1762,20 @@ export type {
   MarketingSupportListDownloadListResponse,
   MarketingSupportListDeliveryListResponse,
 } from './api/marketingSupportLists.js'
+export {
+  audgDataV1Schema,
+  audgEarSideSchema,
+  audgEarV1Schema,
+  audgSpeechPointV1Schema,
+  audgSpeechSectionV1Schema,
+  audgStimulusOutputSchema,
+  audgTonePointV1Schema,
+  audgTransducerSchema,
+  isAcScoringEar,
+  type AudgDataV1,
+  type AudgEarSide,
+  type AudgEarV1,
+  type AudgStimulusOutput,
+  type AudgTransducer,
+} from './audiogram/audgDataV1.js'
+export { HIMSA_13_RECORD_IDS, type Himsa13RecordId } from './audiogram/himsa13Ids.js'

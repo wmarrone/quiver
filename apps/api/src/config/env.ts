@@ -137,6 +137,16 @@ export function isImpersonationAuthDomainsEnabled(): boolean {
  * `api_version` variable into the ECS task definition. Defaults to `dev`
  * for local runs where the env var is unset.
  */
+/**
+ * Git commit of the running image. The deploy workflow sets `QUIVER_COMMIT_SHA`
+ * from `GITHUB_SHA`. This is not parsed out of the calver image tag.
+ */
+export function getCommitSha(): string | null {
+  const sha = process.env.QUIVER_COMMIT_SHA
+  if (sha == null || sha.trim().length === 0) return null
+  return sha.trim()
+}
+
 export function getAppVersion(): string {
   const v = process.env.QUIVER_VERSION
   if (v == null || v.length === 0) {

@@ -104,6 +104,12 @@ The current decoder handles Suno's compression wrapper only, not this envelope, 
 
 On the Suno path, a private-blob merge adds bone-conduction ears, masking levels, and missing ears when Suno's public decode is incomplete. On NOAH ES that detail is expected in the public XML (§3.1).
 
+`AC` covers headphone and insert air conduction. Sound field is `SF`. A binaural point uses ear side `binaural`. `transducer` is `headphone`, `insert`, `bone`, or `sound_field`, and that value is the chart label. Sound-field thresholds can appear on the chart and are not part of the Arrow Speech Index.
+
+Bullseye and the Arrow Speech Index score an ear only when the stimulus is the literal value `AC` and the ear is left or right. Bone, sound field, binaural, `OTHER`, and a missing stimulus do not score.
+
+Ship the web image that accepts `SF`, `binaural`, and `transducer` before the API image that writes those values. An API image that writes them while the web image still rejects them blanks the audiogram chart.
+
 ### 6.2 REMS
 
 **Field semantics (NOAH HIMSA → REMS v1):**

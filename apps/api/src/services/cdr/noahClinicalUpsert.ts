@@ -31,6 +31,7 @@ import type { Org } from '../../entities/Org'
 import { stampNoahPatientGuid } from '../noahEs/noahEsLifecycleWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
+import { audgDataBytesEqual } from './audgBackfillAccounting'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { mergeNoahMeasureByRank, type NoahMeasureMergeApplied } from './noahMeasureSourceRank'
 import { resolveDeviceForMeasure } from './resolveDeviceForMeasure'
@@ -221,6 +222,11 @@ export async function upsertMeasureRow(params: {
    * and does not read it from the HIMSA body.
    */
   ehrSessionId?: string | null
+  /**
+   * Backfill writer only. Live harvest and the ES webhook omit this so a visit
+   * that becomes resolvable later is still written onto an unchanged audiogram.
+   */
+  skipUnchangedAudg?: boolean
 }): Promise<{ wasNew: boolean; applied: NoahMeasureMergeApplied }> {
   let captureId: string
   let wasNew: boolean
@@ -267,6 +273,15 @@ export async function upsertMeasureRow(params: {
       ehrId: params.measureResult.partial.ehrId,
     },
   })
+
+  if (
+    params.skipUnchangedAudg === true &&
+    existing != null &&
+    params.measureResult.partial.typeCode === 'AUDG' &&
+    audgDataBytesEqual(existing.data, params.measureResult.partial.data)
+  ) {
+    return { wasNew, applied: 'skip' }
+  }
 
   const incomingMerge = {
     data: params.measureResult.partial.data,
@@ -385,6 +400,7 @@ export async function upsertNoahClinicalAction(params: {
   devicesForMeasures: CdrPatientDevice[]
   counters: NoahClinicalUpsertCounters
   auditSource?: string
+  skipUnchangedAudg?: boolean
 }): Promise<void> {
   const auditSource = params.auditSource ?? 'harvest'
   const route = routeNoahClinicalDataType(
@@ -460,6 +476,7 @@ export async function upsertNoahClinicalAction(params: {
           devicesForMeasures: params.devicesForMeasures,
           auditSource,
           clinicalSource: params.clinical.source,
+          skipUnchangedAudg: params.skipUnchangedAudg === true,
         }),
       )
       if (applied !== 'skip') {
@@ -587,6 +604,7 @@ export async function upsertNoahClinicalAction(params: {
           devicesForMeasures: params.devicesForMeasures,
           auditSource,
           clinicalSource: params.clinical.source,
+          skipUnchangedAudg: params.skipUnchangedAudg === true,
         })
         if (applied !== 'skip') {
           params.counters.written++
