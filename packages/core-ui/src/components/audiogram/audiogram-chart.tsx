@@ -105,6 +105,7 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
     payload?.levelDb,
     payload?.masked,
     payload?.status,
+    payload?.symbolKind,
     registerTarget,
     seriesKey,
     seriesLabel,
