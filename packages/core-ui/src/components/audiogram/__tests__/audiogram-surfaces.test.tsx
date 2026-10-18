@@ -115,7 +115,7 @@ function computeResult(actualReason: string | null): ArrowSpeechIndexComputeResp
         dataNeededReason: actualReason,
       }),
     },
-  } as ArrowSpeechIndexComputeResponse
+  } as unknown as ArrowSpeechIndexComputeResponse
 }
 
 describe('audiogram chart surfaces', () => {
