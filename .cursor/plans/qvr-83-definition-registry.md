@@ -8,7 +8,7 @@ Linear MCP is not signed in on this cloud agent. The locked spec is the copy the
 
 ## Open questions
 
-M2 (who approves a change in meaning): pending Mark.
+None. M2 (who approves a change in meaning), Mark, 12:06 AM CT Oct 18: only Mark approves a change in meaning for now. The owner label and CODEOWNERS stay on @mark-arrowaud, and no domain owner is added.
 
 ## Slices, and which QVR-84 pieces each one waits on
 
@@ -51,6 +51,7 @@ Slices 2 and 3 are the deliberate behavior changes. They are not part of the par
 | D15 | DuckDB stays out. No application import exists. R0.3. | R14. |
 | D16 | M5, LeBron. Slice 0 rewrites the first sentence of "Why this page does not match the VCP Planner" in `docs/financial-month-to-date-operations.md`. The page names both clocks: the bucket date is the civil day of `issued_at`, stored at UTC midnight, and the completion clock is America/Chicago, so a month is finished only after that clock has completed it. Those finished months still come from a nightly snapshot. The phrase "finished months in UTC" does not remain. The rest of that section stays. No route, client, or screen changes. The page is on the operator-docs manifest, so the slice runs `pnpm updocs`. The manifest list is not edited. | LeBron, on the card. |
 | D17 | M8 is QVR-84 M2. Only an org admin with full location access can edit the org-wide appointment-type mapping. Membership `none` and `units` are 403 (QVR-84-AC4). This card does not change `PATCH /api/cdr/appointment-types/:slug`. AC8 pins the guards QVR-84 merged, and that PATCH row is the QVR-84-AC4 check. | QVR-84-AC4. Mark, via QVR-84 M2. |
+| D18 | M2, Mark, 12:06 AM CT Oct 18. Only Mark approves a change in meaning, for now. Every entry's `owner` is `@mark-arrowaud`. CODEOWNERS for `packages/definitions/` stays `@mark-arrowaud`. No finance, clinical, or other domain owner is added. | Mark, 18 Oct. AC22. |
 
 ## Registry
 
@@ -82,7 +83,7 @@ Stable ids, never reused, never a bare number. A retired id stays on a `RETIRED_
 | `scope.location-0` | describes `UNATTRIBUTED_LOCATION_ID`. The constant stays in `vcpAttributedLocation.ts`. | Yes | accepted |
 | `scope.nonclinical-unit-grants` | describes the rule. `resolveNonclinicalScope.ts` imports the entry and keeps the resolver. | Yes | accepted |
 
-`owner` is `finance` for the financial ids, `clinical` for the VCP clinical ids, and `platform` for the two scope ids. `effectiveDate` for the three provisional entries is `2026-10-17`, the date of Mark's rulings, not a patient date. Bucket date and completion clock are set on every entry. Cohort and close-rate entries use the civil test date as the bucket and `America/Chicago` completed months as the clock (`planMonths.ts:81–88`). Financial invoiced uses the civil `issued_at` as the bucket and the location zone through as-of as the clock.
+`owner` is `@mark-arrowaud` on every entry (D18). No domain owner is added. `effectiveDate` for the three provisional entries is `2026-10-17`, the date of Mark's rulings, not a patient date. Bucket date and completion clock are set on every entry. Cohort and close-rate entries use the civil test date as the bucket and `America/Chicago` completed months as the clock (`planMonths.ts:81–88`). Financial invoiced uses the civil `issued_at` as the bucket and the location zone through as-of as the clock.
 
 Plain language is descriptive. A schema test fails an entry whose `plainLanguage` starts with an imperative "do", "must", or "shall". The three provisional statements are:
 
@@ -320,7 +321,7 @@ The membership-`none` user in AC2, AC5, and AC24 is a non-admin in an org that u
 - A test that a long range returns 400. There is no month cap (R29).
 - A test that org admins lose recompute. R30 keeps it.
 - A new PATCH denial test. QVR-84-AC4 already covers full location access. AC8 only pins the merged guard (D17).
-- A domain-owner line in CODEOWNERS. The definition path stays `@mark-arrowaud` (AC22).
+- A domain-owner line in CODEOWNERS. Only Mark approves a change in meaning for now, and the owner label stays `@mark-arrowaud` (D18, AC22).
 - A second lock implementation, a `GET_LOCK` call, or an in-memory mutex.
 - A per-change "Mark's go" flag, table, or header.
 - A TypeScript-versus-SQL parity test kept after the search finds no production caller (R14, AC6).
