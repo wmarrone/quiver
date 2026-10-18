@@ -20,5 +20,8 @@ describe('clinical measures backfill launch script', () => {
     expect(script).toContain('CLINICAL_MEASURES_BACKFILL_DRY_RUN')
     expect(script).toContain('CLINICAL_MEASURES_BACKFILL_OPERATOR')
     expect(script).toContain('QUIVER_COMMIT_SHA')
+    expect(script).not.toContain('DB_PASSWORD')
+    expect(script).not.toContain('DB_HOST')
+    expect(script).not.toContain('valueFrom')
   })
 })

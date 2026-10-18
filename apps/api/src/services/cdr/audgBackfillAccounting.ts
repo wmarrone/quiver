@@ -1,7 +1,11 @@
+import { canonicalizeTonePointStatus } from '@quiver/types'
+
 export type AudgBackfillCounts = {
   missingStimulusBefore: number
   missingStimulusAfter: number
   audg_stimulus_undetermined: number
+  /** Tone points whose status is absent, not a string, or not a known status word. */
+  audg_tone_status_unrecognized: number
   projectionCount: number
 }
 
@@ -10,6 +14,7 @@ export function emptyAudgBackfillCounts(): AudgBackfillCounts {
     missingStimulusBefore: 0,
     missingStimulusAfter: 0,
     audg_stimulus_undetermined: 0,
+    audg_tone_status_unrecognized: 0,
     projectionCount: 0,
   }
 }
@@ -125,12 +130,38 @@ export function accountAudgPair(stored: unknown, projected: unknown): AudgBackfi
   if (projected != null && !audgDataBytesEqual(stored, projected)) {
     counts.projectionCount = 1
   }
+  counts.audg_tone_status_unrecognized = unrecognizedTonePointCount(projected)
   return counts
+}
+
+const TONE_POINT_SECTIONS = ['ears', 'uncomfortableLevel'] as const
+
+/**
+ * Points that leave scoring under the status-less ruling.
+ * Speech points stay a free string and are not counted.
+ * The token is not logged.
+ */
+function unrecognizedTonePointCount(data: unknown): number {
+  if (!isRecord(data)) return 0
+  let count = 0
+  for (const section of TONE_POINT_SECTIONS) {
+    const ears = data[section]
+    if (!Array.isArray(ears)) continue
+    for (const ear of ears) {
+      if (!isRecord(ear) || !Array.isArray(ear.tonePoints)) continue
+      for (const point of ear.tonePoints) {
+        if (!isRecord(point)) continue
+        if (canonicalizeTonePointStatus(point.status) === 'Unrecognized') count++
+      }
+    }
+  }
+  return count
 }
 
 export function addAudgBackfillCounts(target: AudgBackfillCounts, extra: AudgBackfillCounts): void {
   target.missingStimulusBefore += extra.missingStimulusBefore
   target.missingStimulusAfter += extra.missingStimulusAfter
   target.audg_stimulus_undetermined += extra.audg_stimulus_undetermined
+  target.audg_tone_status_unrecognized += extra.audg_tone_status_unrecognized
   target.projectionCount += extra.projectionCount
 }

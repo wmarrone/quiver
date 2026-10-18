@@ -53,7 +53,17 @@ const STORED_OTHER = {
   ],
 }
 
-function himsaAction(stimulus: string | null) {
+function himsaAction(
+  stimulus: string | null,
+  tonePoints: Array<Record<string, unknown>> = [
+    {
+      StimulusFrequency: '1000',
+      StimulusLevel: '40',
+      TonePointStatus: 'Normal',
+      Masked: 'false',
+    },
+  ],
+) {
   const conditions =
     stimulus == null
       ? {}
@@ -72,14 +82,7 @@ function himsaAction(stimulus: string | null) {
           {
             EarSide: 'Left',
             AudMeasurementConditions: conditions,
-            TonePoints: [
-              {
-                StimulusFrequency: '1000',
-                StimulusLevel: '40',
-                TonePointStatus: 'Normal',
-                Masked: 'false',
-              },
-            ],
+            TonePoints: tonePoints,
           },
         ],
       },
@@ -171,9 +174,10 @@ async function runBatch(
   stimulus: string | null,
   dryRun: boolean,
   skipUnchangedAudg = false,
+  tonePoints?: Array<Record<string, unknown>>,
 ) {
   async function* listNoahSessionsForPatient() {
-    yield sessionFor(himsaAction(stimulus))
+    yield sessionFor(himsaAction(stimulus, tonePoints))
   }
   return harvestNoahClinicalBatch({
     dataSource: ds,
@@ -396,7 +400,16 @@ function backfillHarness(opts: { failVendor: boolean }) {
   async function* listNoahSessionsForPatient() {
     yield {
       patient_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-      ...sessionFor(himsaAction('AirConductorLeft')),
+      ...sessionFor(
+        himsaAction('AirConductorLeft', [
+          {
+            StimulusFrequency: '1000',
+            StimulusLevel: '40',
+            TonePointStatus: 'VendorFutureStatus',
+            Masked: 'false',
+          },
+        ]),
+      ),
     }
   }
 
@@ -429,7 +442,7 @@ describe('clinical measures backfill', () => {
     vi.unstubAllEnvs()
   })
 
-  it('dry run leaves the connection row, the lease, and the stored summary unchanged', async () => {
+  it('dry run leaves captures, harvest state, and measures unchanged', async () => {
     const harness = backfillHarness({ failVendor: false })
     const { runSlug } = await harness.service.runClinicalMeasuresBackfill(1, 4, {
       dryRun: true,
@@ -444,17 +457,26 @@ describe('clinical measures backfill', () => {
     expect(harness.connection.harvestState).toEqual({ cursor: 'stay-put' })
     expect(harness.connection.lastSyncAt).toBe('2020-01-01T00:00:00.000Z')
     expect(harness.capture.raw_payload).toEqual({ vendor: 'not-the-live-air-conductor-payload' })
+    expect(harness.capture.superseded_at).toBeNull()
     expect(harness.capture.seen_count).toBe(2)
     expect(audgDataBytesEqual(harness.measure.data, STORED_OTHER)).toBe(true)
     expect(harness.leases).toEqual([])
+    expect(harness.writes).not.toContain('measure.update')
+    expect(harness.writes).not.toContain('measure.save')
+    expect(harness.writes).not.toContain('capture.save')
+    expect(harness.writes).not.toContain('capture.update')
+    expect(harness.writes).not.toContain('other.save')
+    expect(harness.writes).not.toContain('other.update')
 
     const stored = harness.runs[0]?.errorsSummary as {
       patient_measure_backfill?: Record<string, unknown>
     }
     const summary = stored.patient_measure_backfill
     expect(summary?.[clinicalMeasuresProjectionCountName(true)]).toBe(1)
+    expect(summary?.audg_tone_status_unrecognized).toBe(1)
     expect(summary).not.toHaveProperty('audg_projection_changed')
     expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
+    expect(JSON.stringify(summary)).not.toContain('VendorFutureStatus')
   })
 
   it('a failed dry run still releases the lease and does not touch the connection', async () => {
@@ -517,6 +539,89 @@ describe('clinical measures backfill', () => {
     expect(again.audg.projectionCount).toBe(0)
     expect(stableJson(measure.data)).toBe(firstBytes)
     expect(writes.filter((w) => w === 'measure.update')).toHaveLength(1)
+  })
+
+  it('second backfill leaves data byte-identical', async () => {
+    const measure = {
+      id: 3,
+      data: structuredClone(STORED_OTHER),
+      noahSource: 'suno_api',
+      visitId: null,
+      deviceId: null,
+      observedAt: new Date('2024-12-20T20:00:00.000Z'),
+      ehrCreatedAt: null,
+      ehrUpdatedAt: null,
+      sourceCaptureId: 'old',
+      deactivatedAt: null,
+    }
+    const capture = {
+      raw_payload: { StimulusSignalOutput: 'FROM_CAPTURE_ONLY' },
+      superseded_at: null,
+      seen_count: 1,
+    }
+    const ds = dataSourceFor({ measure, capture, writes: [], leases: [] })
+    await runBatch(ds, 'AirConductorLeft', false, true)
+    const firstBytes = stableJson(measure.data)
+    const again = await runBatch(ds, 'AirConductorLeft', false, true)
+    expect(again.audg.projectionCount).toBe(0)
+    expect(stableJson(measure.data)).toBe(firstBytes)
+  })
+
+  it('counts unrecognized tone points on a dry run and a write', async () => {
+    const tonePoints = [
+      { StimulusFrequency: '500', StimulusLevel: '20', Masked: 'false' },
+      {
+        StimulusFrequency: '1000',
+        StimulusLevel: '30',
+        TonePointStatus: 4,
+        Masked: 'false',
+      },
+      {
+        StimulusFrequency: '2000',
+        StimulusLevel: '35',
+        TonePointStatus: 'VendorFutureStatus',
+        Masked: 'false',
+      },
+      {
+        StimulusFrequency: '4000',
+        StimulusLevel: '40',
+        TonePointStatus: 'Normal',
+        Masked: 'false',
+      },
+      {
+        StimulusFrequency: '8000',
+        StimulusLevel: '45',
+        TonePointStatus: 'CouldNotTest',
+        Masked: 'false',
+      },
+    ]
+    for (const dryRun of [true, false]) {
+      const measure = {
+        id: 3,
+        data: structuredClone(STORED_OTHER),
+        noahSource: 'suno_api',
+        visitId: null,
+        deviceId: null,
+        observedAt: new Date('2024-12-20T20:00:00.000Z'),
+        ehrCreatedAt: null,
+        ehrUpdatedAt: null,
+        sourceCaptureId: 'old',
+        deactivatedAt: null,
+      }
+      const capture = {
+        raw_payload: { StimulusSignalOutput: 'FROM_CAPTURE_ONLY' },
+        superseded_at: null,
+        seen_count: 1,
+      }
+      const ds = dataSourceFor({ measure, capture, writes: [], leases: [] })
+      const result = await runBatch(ds, 'AirConductorLeft', dryRun, true, tonePoints)
+      expect(result.audg.audg_tone_status_unrecognized).toBe(3)
+      const summary = {
+        audg_tone_status_unrecognized: result.audg.audg_tone_status_unrecognized,
+      }
+      expect(JSON.stringify(summary)).not.toContain('VendorFutureStatus')
+      expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
+    }
   })
 
   it('undetermined stimulus stays out of Bullseye and ASI', async () => {
