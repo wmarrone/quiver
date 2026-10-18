@@ -203,14 +203,16 @@ describe('HIMSA 1.3 stand-in records', () => {
   })
 
   it('retains parsed Weber and AdditionalMasking for the three named HIMSA records', () => {
-    const present = QVR72_RECORD_NAMES.flatMap((name) => {
-      const idRow = HIMSA_13_RECORD_IDS.find((row) => row.name === name)
-      const manifest =
-        idRow == null ? undefined : HIMSA_13_RECORDS.find((row) => row.id === idRow.id)
+    const names: readonly string[] = HIMSA_13_RECORD_IDS.map((row) => row.name)
+    const wanted: readonly string[] = QVR72_RECORD_NAMES
+    const present = wanted.flatMap((name) => {
+      if (!names.includes(name)) return []
+      const manifest = HIMSA_13_RECORDS.find((row) => row.name === name)
       return manifest == null ? [] : [{ name, manifest }]
     })
     // Format502AudSample, GSI 2.11, and OtoAccess 2.2 are not on the id list
-    // QVR-69 checked in. Do not invent a point for a stand-in.
+    // QVR-69 checked in. Do not invent a point for a stand-in. When a name
+    // lands on that list, this assertion fails until the value loop below runs.
     expect(present.map((row) => row.name)).toEqual([])
     for (const row of present) {
       const xml = readRecord(row.manifest.xmlFile)
