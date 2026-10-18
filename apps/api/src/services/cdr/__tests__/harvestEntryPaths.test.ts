@@ -19,7 +19,7 @@ import * as appointmentHarvestWindows from '../appointmentHarvestWindows'
 import { CdrHarvestService, type KindCounts } from '../CdrHarvestService'
 import { resetIngestRunRegistryForTests } from '../ingestRunRegistry'
 import * as noahClinicalHarvest from '../noahClinicalHarvest'
-import { LostOrgIngestLeaseError } from '../orgIngestLease'
+import { LostOrgIngestLeaseError, type AttendedIngestLease } from '../orgIngestLease'
 import * as orgIngestLease from '../orgIngestLease'
 
 const AUD = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -325,10 +325,11 @@ function emptyCounts(): KindCounts {
   }
 }
 
-const LEASE = {
-  renew: async () => undefined,
-  throwIfAborted: () => undefined,
-  release: async () => undefined,
+const LEASE: AttendedIngestLease = {
+  holder: 'test-holder',
+  renew: async () => {},
+  throwIfAborted: () => {},
+  release: async () => {},
 }
 
 const BACKFILL = {
