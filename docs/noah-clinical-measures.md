@@ -108,7 +108,9 @@ On the Suno path, a private-blob merge adds bone-conduction ears, masking levels
 
 Bullseye and the Arrow Speech Index score an ear only when the stimulus is the literal value `AC` and the ear is left or right. Bone, sound field, binaural, `OTHER`, and a missing stimulus do not score.
 
-Ship the web image that accepts `SF`, `binaural`, and `transducer` before the API image that writes those values. An API image that writes them while the web image still rejects them blanks the audiogram chart.
+Tone-point status is `Normal`, `NoResponse`, `CouldNotTest`, `DidNotTest`, `NotMeasurable`, or `Unrecognized`. `CouldNotTest`, `DidNotTest`, `NotMeasurable`, and `Unrecognized` are stored on the point and are not thresholds. A point with no status is `Unrecognized` and is not a threshold. The chart draws those four with one status marker and the labels CNT, DNT, NM, and Unrecognized, in a lane at the bottom of the frequency column, and the threshold line breaks there. `NoResponse` still plots on the threshold line with its arrow and still scores. Speech-point status stays a free string.
+
+Ship the web image that accepts `SF`, `binaural`, and `transducer` before the API image that writes those values. An API image that writes them while the web image still rejects them blanks the audiogram chart. The same order applies to tone-point status: ship the web image that parses these statuses (deploy 2a) before the API image that writes them and stops scoring the non-threshold points (deploy 2b). Releasing that API image onto the service and running the clinical-measures backfill are one step, and only after the web image is serving. A bad status backfill is corrected by fixing the projection and running that same backfill again. There is no separate restore.
 
 ### 6.2 REMS
 

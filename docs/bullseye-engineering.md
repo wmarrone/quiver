@@ -190,7 +190,7 @@ Do **not** synthesize NAL targets from audiogram in v1.
 
 ### Audiogram extract
 
-From **AUDG** v1: air-conduction tone thresholds at `BULLSEYE_FREQUENCIES` per ear, and only when `isAcScoringEar` is true (literal `AC`, left or right). Sound field, bone, binaural, `OTHER`, and a missing stimulus are not scored. Used for display only in v1 scoring. Scoring formulas do not change.
+From **AUDG** v1: air-conduction tone thresholds at `BULLSEYE_FREQUENCIES` per ear, and only when `isAcScoringEar` is true (literal `AC`, left or right). Sound field, bone, binaural, `OTHER`, and a missing stimulus are not scored. The extractor then skips points for which `isToneThreshold` is false, including `CouldNotTest`, `DidNotTest`, `NotMeasurable`, `Unrecognized`, and a point with no status. Used for display only in v1 scoring. Scoring formulas do not change. The missing-stimulus rule is unchanged: a missing or empty stimulus is not air conduction.
 
 ---
 
