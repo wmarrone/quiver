@@ -567,3 +567,13 @@ Gate code is TypeScript in `@quiver/ci-gate` and `apps/api/scripts/`, plus the E
 - An in-repo bypass label, phrase, or input, a second bypass actor, or a bypass that is not limited to pull requests (M3, R20). The plan does not change the ruleset.
 - A ruleset required workflow pinned to a base ref. The residual is recorded under Attack surface.
 - `pnpm updocs`. The standards page is not in the operator-docs manifest.
+
+## Addendum: R21
+
+Build fold from the card (LeBron, from Blackhat BH-83P-1). It does not reopen the plan review. This pull request still has no code.
+
+R21 reads `packages/definitions/baselines/definition-hashes.json` at the pull request's base SHA, the same base the gate already checked. The workflow writes that blob to a file. The gate script reads the file. A read error, or a base that cannot be reached, fails closed.
+
+A file that is in the base blob and missing from the pull request is a deletion and fails. A file that is in the pull request and not in the base blob is allowed only until QVR-83 slice 6a lands. Slice 6a is the slice that writes this hash file. After that slice is on master, the allowance is gone.
+
+The fail-closed test is `QVR-80-R21: base definition-hashes read fails closed`, in `packages/ci-gate`. This card's measured rule gate carries that test. No QVR-83 slice does. QVR-83 slice 6a carries the hash file. QVR-83 slice 7 gates on R21 specifically. QVR-83-AC20 and QVR-83-AC22 stay in slice 7 and compare against the blob this read returned. Slice 7 does not merge until this read is on master.
