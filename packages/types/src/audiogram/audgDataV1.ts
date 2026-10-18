@@ -162,6 +162,7 @@ export function isAcScoringEar(ear: {
 /**
  * Hearing level for a chart Y or a scoring map.
  * Absent and `hl` use the raw `levelDb`. `spl` and `unknown` are withheld.
+ * A later conversion extends this function. Callers keep using it.
  */
 export function hearingLevelDb(point: {
   levelDb: number

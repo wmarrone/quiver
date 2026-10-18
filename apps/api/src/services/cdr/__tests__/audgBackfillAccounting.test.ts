@@ -122,6 +122,8 @@ describe('audg backfill accounting', () => {
       missingStimulusAfter: 1,
       audg_stimulus_undetermined: 1,
       audg_tone_status_unrecognized: 4,
+      audg_level_unit_spl: 4,
+      audg_level_unit_unknown: 5,
       projectionCount: 3,
     })
     expect(total).toEqual({
@@ -129,7 +131,41 @@ describe('audg backfill accounting', () => {
       missingStimulusAfter: 1,
       audg_stimulus_undetermined: 1,
       audg_tone_status_unrecognized: 4,
+      audg_level_unit_spl: 4,
+      audg_level_unit_unknown: 5,
       projectionCount: 3,
     })
+  })
+
+  it('counts projected ear tone points that leave the maps', () => {
+    const counts = accountAudgPair(
+      { ears: [{ earSide: 'left', stimulusOutput: 'AC', tonePoints: [{ levelDb: 40 }] }] },
+      {
+        ears: [
+          {
+            earSide: 'left',
+            stimulusOutput: 'AC',
+            tonePoints: [
+              { levelDb: 40, levelUnit: 'spl' },
+              { levelDb: 50, levelUnit: 'unknown' },
+              { levelDb: 60, levelUnit: 'hl' },
+              { levelDb: 70 },
+              'not-a-point',
+            ],
+          },
+          { earSide: 'right', stimulusOutput: 'AC' },
+        ],
+        uncomfortableLevel: [
+          {
+            earSide: 'left',
+            tonePoints: [{ levelDb: 90, levelUnit: 'spl' }],
+          },
+        ],
+      },
+    )
+    expect(counts.audg_level_unit_spl).toBe(1)
+    expect(counts.audg_level_unit_unknown).toBe(1)
+    expect(accountAudgPair(null, null).audg_level_unit_spl).toBe(0)
+    expect(accountAudgPair(null, null).audg_level_unit_unknown).toBe(0)
   })
 })

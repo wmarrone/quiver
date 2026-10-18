@@ -63,13 +63,15 @@ function himsaAction(
       Masked: 'false',
     },
   ],
+  weighting?: string,
 ) {
-  const conditions =
+  const conditions: Record<string, string> =
     stimulus == null
       ? {}
       : {
           StimulusSignalOutput: stimulus,
         }
+  if (weighting !== undefined) conditions.StimulusdBWeighting = weighting
   return {
     id: 8001,
     action_id: '11111111-1111-1111-1111-111111111111',
@@ -83,6 +85,45 @@ function himsaAction(
             EarSide: 'Left',
             AudMeasurementConditions: conditions,
             TonePoints: tonePoints,
+          },
+        ],
+      },
+    },
+  }
+}
+
+/** Two ears, one SPL point and one unrecognised point, so the summary has both counts. */
+function himsaSplAndUnknownAction() {
+  const point = {
+    StimulusFrequency: '1000',
+    StimulusLevel: '40',
+    TonePointStatus: 'Normal',
+    Masked: 'false',
+  }
+  return {
+    id: 8001,
+    action_id: '11111111-1111-1111-1111-111111111111',
+    data_type: 1,
+    action_date: '2024-12-20T20:00:00Z',
+    decoded_detail_data: {
+      HIMSAAudiometricStandard: {
+        '@Version': '500',
+        ToneThresholdAudiogram: [
+          {
+            EarSide: 'Left',
+            AudMeasurementConditions: {
+              StimulusSignalOutput: 'AirConductorLeft',
+              StimulusdBWeighting: 'SPL',
+            },
+            TonePoints: [point],
+          },
+          {
+            EarSide: 'Right',
+            AudMeasurementConditions: {
+              StimulusSignalOutput: 'AirConductorRight',
+              StimulusdBWeighting: 'HLX',
+            },
+            TonePoints: [{ ...point, StimulusFrequency: '2000', StimulusLevel: '55' }],
           },
         ],
       },
@@ -198,7 +239,11 @@ async function runBatch(
 const audPracticeType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const durableWrites = new Set(['lease.insert', 'run.save', 'run.update', 'lease.delete'])
 
-function backfillHarness(opts: { failVendor: boolean }) {
+function backfillHarness(opts: {
+  failVendor: boolean
+  action?: unknown
+  relationReads?: 'throw' | 'empty'
+}) {
   const writes: string[] = []
   const leases: Array<{ orgId: number; holder: string }> = []
   const runs: Array<Record<string, unknown>> = []
@@ -350,6 +395,7 @@ function backfillHarness(opts: { failVendor: boolean }) {
       return {
         find: async () => {
           writes.push(entity === CdrVisit ? 'visit.find' : 'device.find')
+          if (opts.relationReads === 'empty') return []
           throw new Error('dry run loaded a visit or device')
         },
       }
@@ -401,14 +447,15 @@ function backfillHarness(opts: { failVendor: boolean }) {
     yield {
       patient_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
       ...sessionFor(
-        himsaAction('AirConductorLeft', [
-          {
-            StimulusFrequency: '1000',
-            StimulusLevel: '40',
-            TonePointStatus: 'VendorFutureStatus',
-            Masked: 'false',
-          },
-        ]),
+        opts.action ??
+          himsaAction('AirConductorLeft', [
+            {
+              StimulusFrequency: '1000',
+              StimulusLevel: '40',
+              TonePointStatus: 'VendorFutureStatus',
+              Masked: 'false',
+            },
+          ]),
       ),
     }
   }
@@ -475,8 +522,48 @@ describe('clinical measures backfill', () => {
     expect(summary?.[clinicalMeasuresProjectionCountName(true)]).toBe(1)
     expect(summary?.audg_tone_status_unrecognized).toBe(1)
     expect(summary).not.toHaveProperty('audg_projection_changed')
+    expect(summary?.audg_level_unit_spl).toBe(0)
+    expect(summary?.audg_level_unit_unknown).toBe(0)
     expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
     expect(JSON.stringify(summary)).not.toContain('VendorFutureStatus')
+  })
+
+  it('records SPL and unknown point counts on the dry run and the write', async () => {
+    const action = himsaSplAndUnknownAction()
+    const dry = backfillHarness({ failVendor: false, action })
+    await dry.service.runClinicalMeasuresBackfill(1, 4, {
+      dryRun: true,
+      awaitCompletion: true,
+      operatorSlug: 'operator-slug',
+      commitSha: COMMIT_SHA,
+    })
+    const drySummary = (
+      dry.runs[0]?.errorsSummary as { patient_measure_backfill?: Record<string, unknown> }
+    ).patient_measure_backfill
+    expect(drySummary?.audg_level_unit_spl).toBe(1)
+    expect(drySummary?.audg_level_unit_unknown).toBe(1)
+    expect(drySummary).toHaveProperty('audg_projection_would_change')
+    expect(dry.writes.filter((write) => !durableWrites.has(write))).toEqual([])
+    expect(JSON.stringify(drySummary)).not.toContain('HLX')
+    expect(JSON.stringify(drySummary)).not.toContain('patient-slug-secret')
+
+    const write = backfillHarness({ failVendor: false, action, relationReads: 'empty' })
+    await write.service.runClinicalMeasuresBackfill(1, 4, {
+      dryRun: false,
+      awaitCompletion: true,
+      operatorSlug: 'operator-slug',
+      commitSha: COMMIT_SHA,
+      markGoUrl: 'https://github.com/arrow-audiology/quiver/pull/42',
+    })
+    const writeSummary = (
+      write.runs[0]?.errorsSummary as { patient_measure_backfill?: Record<string, unknown> }
+    ).patient_measure_backfill
+    expect(writeSummary?.audg_level_unit_spl).toBe(1)
+    expect(writeSummary?.audg_level_unit_unknown).toBe(1)
+    expect(writeSummary).toHaveProperty('audg_projection_changed')
+    expect(writeSummary).not.toHaveProperty('audg_projection_would_change')
+    expect(JSON.stringify(writeSummary)).not.toContain('HLX')
+    expect(JSON.stringify(writeSummary)).not.toContain('patient-slug-secret')
   })
 
   it('a failed dry run still releases the lease and does not touch the connection', async () => {
