@@ -2,51 +2,73 @@
 
 Plan only. No application code in this change.
 
-Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md` and no schema). The card's basis commit is `ab1698a`. On this tip, `recomputePatientCohorts` is still `apps/api/src/controllers/rptController.ts:622-693`, and `patchMapping` still audits after the save with `resourceId: p.userId` (`apps/api/src/controllers/cdrAppointmentTypeController.ts:12-78`).
+Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md` and no schema). The card's basis commit is `ab1698a`. On this tip, `recomputePatientCohorts` is still `apps/api/src/controllers/rptController.ts:622-693`, and `patchMapping` still audits after the save with `resourceId: p.userId` (`apps/api/src/controllers/cdrAppointmentTypeController.ts:12-78`). Round 2 folds the send-back on plan head `2c1c241b`.
 
-Linear MCP is not signed in on this cloud agent, so this plan did not read the live card, its comments, or its links. The locked spec is the copy at the path the session named. `docs/research/QVR-83.md` is evidence that the cohort definition-version column is still absent. It is not a work order.
+Linear MCP is not signed in on this cloud agent, so this plan did not read the live card. The locked spec is the copy the session named. `docs/research/QVR-83.md` is evidence that the cohort definition-version column is still absent. It is not a work order.
 
-The nine questions are answered. This file is the build contract for the implementation pull request.
+The nine questions are answered. Blackhat BH-84-P1 through P8 and Bob's ten items are folded below. This file is the build contract for the implementation pull request.
+
+## Round 2 folds
+
+| Id | Where this plan answers it |
+| --- | --- |
+| BH-84-P1, Bob 1 | Lock handoff — pending TTL and the staff wait |
+| BH-84-P2 | Lock handoff — plain insert, lock refuses first |
+| BH-84-P3, Bob 2 | Work-queue kind |
+| BH-84-P4 | Fence inside the month write |
+| BH-84-P5 | Version check at claim |
+| BH-84-P6, Bob 5, Bob 6 | Audit identity |
+| BH-84-P7 | Non-session allow-list |
+| BH-84-P8 | Status kind, PATCH `none`, lock-holder secrecy |
+| Bob 3 | Status never reports succeeded |
+| Bob 4 | Status follows the lock |
+| Bob 7 | Units |
+| Bob 8 | Appointment-type PATCH |
+| Bob 9 | Tests in |
+| Bob 10 | Coverage |
+| Wording | Wording fixes |
 
 ## Answered questions
 
 **Question 1. The HTTP recompute runs off the request.**
 
-There is no month cap, so the work does not stay inside the POST. The route does authz, takes the lock, writes the intent entry (fail closed), queues the run, and returns **202** with the run id. The run id is the existing `scheduled_work_item.slug` (opaque, 24 characters). The response does not include the numeric primary key.
+There is no month cap, so the work does not stay inside the POST. The route does authz, takes the lock, writes the intent entry (fail closed), inserts the run, and returns **202** with the run id. The run id is `scheduled_work_item.slug` (opaque, 24 characters). The response does not include the numeric primary key.
 
-The screens show **Recompute started** and learn the outcome from a status read by that slug. Cache invalidation moves from the POST success to a terminal `succeeded` status.
+The work queue drains on `rate(30 minutes)` (`infra/envs/prod/work_queue.tf:52`, `infra/envs/test/work_queue.tf:51`). The lock's first TTL covers that wait. The five-minute TTL starts when the worker claims the row. See "Lock handoff".
 
-The queued worker becomes the lock holder because the request generates the holder id, stores it on the lock row, and copies that same id into the work payload. The worker renews and releases that id. It does not acquire a second lock. See "Lock handoff" below.
+Screens tell staff the run is queued and can take about 45 minutes. They learn the outcome from the status read. Cache invalidation runs only after a derived status of `succeeded`.
 
-If the queue insert fails after the intent is written, the request releases the lock (holder match) and writes the intent's completion with `outcome: 'failed'`. It does not return 202.
+The worker becomes the lock holder because the request generates the holder id, stores it on the lock row, and copies that same id into the work payload. The worker renews and releases that id. It does not acquire a second lock.
+
+If the insert fails after the intent is written, the request releases the lock (holder match) and writes the intent's completion with `outcome: 'failed'`. It does not return 202.
 
 **Question 2. A held lock skips that org's cohort fill.**
 
 The nightly loop keeps going. It skips cohort recompute for the locked org, writes the skip audit (Question 5), and still runs the rest of that org (hours and the planner snapshot) and then the next org. The lock is a new table, `rpt_org_cohort_recompute_lock`. It does not reuse `cdr_org_ingest_lease`.
 
-**Question 3. Five-minute TTL, renewed every minute.**
+**Question 3. Two TTLs. Renewal checks expiry and owner.**
 
-`COHORT_RECOMPUTE_LOCK_TTL_MS = 5 * 60 * 1000`. `COHORT_RECOMPUTE_LOCK_RENEW_MS = 60 * 1000`. The holder renews until `finally`. An expired row can be taken over (AC3).
+Pending, from the 202 until the worker claims: `COHORT_RECOMPUTE_PENDING_TTL_MS = 45 * 60 * 1000`. That is the 30-minute EventBridge cadence plus 15 minutes for task start and one pass of at most eight items (`runWorkQueueTick.ts:114`). This kind is **light**, so the tick does not defer it behind the six-hour ingest lease (Work-queue kind).
 
-Why these numbers: a run has no month cap, so the TTL is not "long enough for the biggest range." Renewal is what keeps a live writer. Five minutes is long enough that one missed minute-tick still leaves four minutes before takeover, and short enough that a dead holder (no renewal) frees the org in minutes rather than the six hours of the ingest lease. A renew every minute is five chances inside the TTL, the same missed-tick grace the ingest lease gets from a 30-second renew against a six-hour TTL, scaled to a short TTL.
+Running, from the claim until `finally`: `COHORT_RECOMPUTE_RUNNING_TTL_MS = 5 * 60 * 1000`, renewed every `COHORT_RECOMPUTE_LOCK_RENEW_MS = 60 * 1000`. A live writer keeps the lock by renewal. A dead holder frees the org within five minutes (AC3).
 
-Renewal fails safe. The renew statement is `UPDATE ... SET expires_at = ? WHERE org_id = ? AND holder = ?`. Zero rows means the lock is lost. The holder sets a lost flag and stops before the next month write. It does not start another month, and it does not clear a row it no longer owns.
+Every renew and every fence requires `holder` match **and** `expires_at > NOW(3)`. An expired row does not renew, even if nobody else has taken it. A thrown renew counts as lost once the last successful renew is older than the running TTL minus one renew interval (four minutes).
 
 **Question 4. Refusal is 409.**
 
-`409` with problem type `/problems/conflict`. The refresh card and `usePatientCohortFullRefresh` both show **A recompute is already running for this org.** Other failures keep the existing failure toast.
+`409` with problem type `/problems/conflict`. The refresh card and `usePatientCohortFullRefresh` both show **A recompute is already running for this org.** The second request leaves no intent and no lock of its own. Other failures use **Patient cohort recompute failed.** The old sentence about a browser timeout is removed.
 
 **Question 5. A nightly lock skip writes one audit row.**
 
-Action `RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED`. No patient data. Actor user is null, `actor_org_id` is `getAuthSystemAuditOrgId()`, `effective_org_id` is the practice. Details are `reason: 'lock_held'` plus the org's month window (`from`, `to`). This is one row, not an intent/completion pair, because no cohort write was attempted. A dry run still takes no lock and writes no audit (CDR architecture §11).
+Action `RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED`. No patient data. Unattended actor user is null. `actor_org_id` is `getAuthSystemAuditOrgId()`. `effective_org_id` is the practice. `details.systemActor` is the fixed job name plus environment (Audit identity). Details also carry `reason: 'lock_held'` and the month window. This is one row, because no cohort write was attempted. A dry run still takes no lock and writes no audit.
 
 **Question 6. The completion entry repeats the intent and adds counts.**
 
-The completion row repeats every intent field: who (actor, home org, effective org, acting-as), months (`from`, `to`), org, `oldVersion`, `newVersion`, environment, and commit SHA. It adds `outcome` (`succeeded` or `failed`), `monthsVisited`, `rowsDeleted`, and `rowsInserted`. Counts only. No patient ids.
+Both rows carry `details.runSlug`. The completion repeats who (actor, home org, effective org, acting-as), months (`from`, `to`), org, `oldVersion`, `newVersion`, environment, and the intent's commit SHA. It adds `outcome` (`succeeded` or `failed`), `monthsVisited`, `rowsDeleted`, and `rowsInserted`. Counts only. No patient ids. No `lockHolder`.
 
 **Question 7. Retry the completion insert once.**
 
-One retry. If the second insert fails, log at error level (no patient data, no row payloads) and mark the run `failed` on the status read. The intent with no completion is the accepted evidence. The status read never reports success in that case. The HTTP 202, if it was already sent, is not rewritten; the status is what the screen trusts.
+One retry. If the second insert fails, the handler returns outcome `completion_audit_failed`. `workOutcomeFailed` treats that as failure, so `runOne` stores status `failed` (`runWorkQueueTick.ts:170-179`). The status read never reports `succeeded`. The intent with no completion is the accepted evidence. An error-level log names the org id, the run slug, and the error name.
 
 **Question 8. The appointment-type PATCH writes one before-write entry.**
 
@@ -56,236 +78,316 @@ Only recompute writes two (intent and completion).
 
 `ensureOrgCohortMonths` and `inFlightEnsures` stay as they are while `isVcpPlannerLazyMaterialize` is off in prod. Follow-up, written into `docs/vcp-planner-performance.md`: if that flag is ever turned on, `ensureOrgCohortMonths` must take `rpt_org_cohort_recompute_lock` before `materializeOrgMonth`. The in-process map is not that lock.
 
+## Wording fixes
+
+- Body `version` is `z.unknown().optional()`. AC8 sends both `999` and `'from-the-client'`. Every other extra key still fails `.strict()`.
+- `RPT_PATIENT_COHORTS_RECOMPUTED` (`rptController.ts:679`) is retired. Nothing else references it. The three new action names replace it.
+- The non-session check is the allow-list in BH-84-P7.
+- Status JSON `status` is the derived work-row status (`pending`, `running`, `succeeded`, `failed`, `interrupted`). Status JSON `outcome` is the work-row code (`completed`, `cohort_lock_lost`, `lock_expired_before_start`, `completion_audit_failed`, `version_changed`, `malformed_payload`, `interrupted`). The completion audit's `outcome` is only `succeeded` or `failed`. Those two words are not the status JSON `outcome`.
+
 ## Decision ledger
 
 | Id | Decision | Where it is locked |
 | --- | --- | --- |
-| M1 | Org admins keep `POST /api/rpt/patient-cohorts/recompute`. The route stays on `requireFeature('org-admin.locations.manage')` (`apps/api/src/routes/rpt.ts:7-24`). It does not become operator-only. | Mark, 17 Oct, 10:48 PM CT. AC6. |
-| M2 | Only an org admin with full location access can `PATCH /api/cdr/appointment-types/:slug`. | Mark, 17 Oct, 11:04 PM CT. AC4. |
-| M2b | Full location access is `nonclinicalScope.kind === 'unrestricted'` via `assertUnrestrictedNonclinical`. That is practice-wide, an operator who is not impersonating, an org that does not use nonclinical grants, or the practice-admin exception when the org has no active operating unit. `user_location` is not an access boundary (identity §6.3). | Identity §6.3. The UI already disables the mapping controls on `units` and `none` (`AppointmentTypeMappingAdmin.tsx:69-71`). The server check is the one that is missing. |
-| M3 | No month cap. One org per run. Per-org lock, then an audit written before the cohort write, failing closed. The HTTP run is queued (Question 1). | Mark, 17 Oct, 10:47 PM CT. AC1, AC3, AC5, AC7. Question 1. |
-| L1 | New table `rpt_org_cohort_recompute_lock` (`org_id` primary key, `holder`, `acquired_at`, `expires_at`). Not `GET_LOCK` (a pooled connection is not the connection `finally` runs on). Not `cdr_org_ingest_lease`. | Question 2. AC3. |
-| L2 | Acquire is one conditional statement: insert, or update where `expires_at` is in the past. Release deletes only `org_id` and `holder`. A takeover is not cleared by the previous holder's `finally`. | AC3. |
-| L3 | TTL 5 minutes, renew every minute, injected clock in tests. Lost renew stops the next month write. | Question 3. R10.7. |
-| A1 | Recompute audit is two rows. The intent is written after the lock is held and before the queue insert and before any cohort write. If the writer is missing or the insert throws, nothing is queued and no cohort row changes. The PATCH stays one before-write entry. | AC1, AC5. Question 8. |
-| A2 | Until a definition-version column exists, `oldVersion` and `newVersion` are both `PATIENT_COHORT_COMPUTATION_VERSION`. The cohort entities have `computed_at` and no version column. This card does not add the column. The worker copies the versions stored at intent time onto the completion row. | AC8. |
-| A3 | Optional body `version` is accepted and ignored. The schema is `.strict()` today (`packages/types/src/api/rptPatientCohorts.ts:25-36`). It grows optional `version` and stays strict for every other extra key. | AC8. |
-| A4 | Environment is `getEnvName()`. Commit SHA is `getCommitSha()`. A missing SHA is null. | AC5. R6.1. |
-| A5 | Who and org are audit columns. HTTP intent uses identity §8.2 (`homeUserId`, `homeOrgId`, `effectiveOrgId`, `actingAsUserId`). Resource type `rpt_org_monthly_cohort_materialized`, resource id the effective org id. The worker copies those fields onto the completion. Nightly and skip rows use a null actor user and `getAuthSystemAuditOrgId()`, with `effective_org_id` the practice. | AC5, AC7. Question 5. |
-| A6 | Appointment-type action stays `cdr_appointment_type.update`. Resource id is the type's numeric primary key. `details.typeSlug` keeps the public slug. `audit_log.resource_id` is an int. | AC2. |
-| A7 | `authn.method === 'assistant_bearer'` (direct or mcp) is 403 before the lock and before either audit. Absent `authn` remains a staff session. | AC6. |
-| A8 | Recompute `details` may carry months, versions, environment, commit SHA, outcome, and the three counts. No patient id, name, slug, date of birth, or clinical payload. The status JSON has the same ban. | AC5. Question 6. |
-| N1 | One org per run. HTTP uses `principal.effectiveOrgId`. The controller does not read `X-Org-Context`. The status read is the same org. The nightly loop stays one org per iteration. | AC7. Question 1. |
-| Q4 | Second recompute is `409 /problems/conflict`. Both screen entry points use the sentence in Question 4. | Question 4. AC3. |
+| M1 | Org admins keep `POST /api/rpt/patient-cohorts/recompute`. The route stays on `requireFeature('org-admin.locations.manage')` (`apps/api/src/routes/rpt.ts:7-24`). It does not become operator-only. | Mark, 17 Oct. AC6. |
+| M2 | Only an org admin with full location access can `PATCH /api/cdr/appointment-types/:slug`. Membership `none` and `units` both get 403. | Mark, 17 Oct. AC4. Bob 8. |
+| M2b | Full location access is `nonclinicalScope.kind === 'unrestricted'` via `assertUnrestrictedNonclinical`. `user_location` is not an access boundary (identity §6.3). | Identity §6.3. |
+| M3 | No month cap. One org per run. Per-org lock, then an audit written before the cohort write, failing closed. The HTTP run is queued. | Mark, 17 Oct. AC1, AC3, AC5, AC7. |
+| L1 | New table `rpt_org_cohort_recompute_lock` (`org_id` primary key, `holder`, `acquired_at`, `expires_at`). Not `GET_LOCK`. Not `cdr_org_ingest_lease`. | Question 2. AC3. |
+| L2 | Acquire inserts, or updates where `expires_at <= NOW(3)`. Release and renew match `holder` and, for renew, `expires_at > NOW(3)`. A takeover is not cleared by the previous holder's `finally`. | AC3. BH-84-P1. |
+| L3 | Pending TTL 45 minutes. Running TTL 5 minutes, renewed every minute, only while unexpired. Production uses the database clock. Tests pass an injected clock. | Question 3. BH-84-P1. BH-84-P4. |
+| A1 | Recompute audit is two rows, both with `details.runSlug`. The intent is written after the lock is held and before the insert and before any cohort write. The PATCH stays one before-write entry. | AC1, AC5. Question 8. Bob 5. |
+| A2 | Until a definition-version column exists, both versions on the intent are `PATIENT_COHORT_COMPUTATION_VERSION`. The worker refuses the run when its own constant differs. | AC8. BH-84-P5. |
+| A3 | Optional body `version` is `z.unknown().optional()` and is ignored. | AC8. Wording. |
+| A4 | Environment is `getEnvName()`. The intent's commit SHA is `getCommitSha()` of the POST. A missing SHA is null. | AC5. R6.1. |
+| A5 | HTTP intent uses `req.audit.log`, which already stores acting-as (identity §8.2). Worker and nightly completions use `appendAuditEvent` after it accepts `actingAsUserId`. Unattended rows set `details.systemActor` to the job name plus environment. An operator-requested `vcp.precompute` names that operator as `actorUserId`. | BH-84-P6. Bob 5. Bob 6. QVR-83-AC23c. |
+| A6 | Appointment-type action stays `cdr_appointment_type.update`. Resource id is the type's numeric primary key. `details.typeSlug` keeps the public slug. | AC2. |
+| A7 | Allow-list: `authn == null \|\| authn.method === 'session'`. Anything else is 403 before the lock and before either audit, on POST and on GET. | BH-84-P7. |
+| A8 | Recompute `details` may carry `runSlug`, months, versions, environment, commit SHA, outcome, reason, `systemActor`, and the three counts. No patient data. No `lockHolder`. | AC5. BH-84-P8. |
+| N1 | One org per run. HTTP and the status read use `principal.effectiveOrgId`. The controller does not read `X-Org-Context`. | AC7. |
+| Q4 | Second recompute is `409 /problems/conflict` at the lock, before an intent. | Question 4. BH-84-P2. |
+
+## Units
+
+Bob 7. `rptController.ts` is 832 lines and does not gain the POST or the GET. `apps/api/src/routes/rpt.ts` points both routes at a new controller. The old `recomputePatientCohorts` method is deleted. One guarded runner serves the worker and the nightly path.
+
+| Unit | File | Owns |
+| --- | --- | --- |
+| Lock repository | `apps/api/src/services/rpt/cohortRecomputeLock.ts` | Acquire, renew, release, and the in-transaction fence. Database clock in production, injected clock in tests. |
+| Recompute audit | `apps/api/src/services/rpt/cohortRecomputeAudit.ts` | Intent, completion, and skip builders. The A8 allow-list lives in this one module. Every paired entry sets `details.runSlug`. Builders reject a details object that contains `lockHolder` or a patient key. |
+| Fail-closed audit | `apps/api/src/services/audit/requireAuditLog.ts` | Throws `AuditUnavailableError` when `req.audit` or `req.audit.log` is missing, then awaits `log`. The PATCH and `startCohortRecompute` both use it. `auditContext.ts:12` always installs a writer on the app, so tests stub `log` to throw and, separately, delete `req.audit` before the handler. |
+| Starter | `apps/api/src/services/rpt/startCohortRecompute.ts` | Lock, intent, plain insert, compensate. No HTTP types. |
+| Guarded runner | `apps/api/src/services/rpt/runGuardedCohortRecompute.ts` | The only caller of `recomputeOrgMonths` for this card. Used by the work-queue handler and by `precomputeOrgCohorts`. Owns the renew timer, the cohort-lock stop, the optional ingest-lease `throwIfLostLease`, the version check, the completion retry, and the `finally` release. |
+| Status | `apps/api/src/services/rpt/cohortRecomputeStatus.ts` | Read by slug, org, and kind. Derives the status from the lock. |
+| HTTP | `apps/api/src/controllers/rptCohortRecomputeController.ts` | Thin POST and GET: authz, parse, one service call, map to HTTP. |
+| Payload and kind | `apps/api/src/services/workQueue/scheduledWorkPayload.ts` | Kind list, weight, strict payload schema, `workOutcomeFailed`. |
+| Insert and interrupt | `apps/api/src/services/workQueue/scheduledWorkQueue.ts` | Plain insert for this kind. Terminal interrupt. Shutdown releases the cohort lock. |
+
+`CdrAppointmentTypeMappingService.updateMapping` splits into `findActiveForOrg` and `applyMapping` (Bob 8). The controller loads, returns 404, calls `requireAuditLog`, then `applyMapping`.
 
 ## Callers
 
 ### `POST /api/rpt/patient-cohorts/recompute`
 
-Guard today: `requireFeature(dataSource, 'org-admin.locations.manage')` on the whole `/api/rpt` router, then `assertUnrestrictedNonclinical` inside the handler (`rptController.ts:626`). This card adds the human check, the lock, the intent, the queue insert, and **202**. It leaves the feature guard in place (M1).
+Guard: `requireFeature(dataSource, 'org-admin.locations.manage')` on the whole `/api/rpt` router, then the allow-list and `assertUnrestrictedNonclinical` in `rptCohortRecomputeController`. The handler calls `startCohortRecompute` and returns **202** `{ slug }`.
 
-The client method today returns `Promise<void>` and the hook treats fulfillment as a finished recompute (`packages/api-client/src/rpt.ts:62-65` and `:155-159`, `useRptPatientCohorts.ts:31-42`). Both change. `recomputePatientCohorts` returns `{ slug: string }`. The hook does not invalidate caches on that fulfillment.
+`packages/api-client` `recomputePatientCohorts` returns `{ slug: string }` (`packages/api-client/src/rpt.ts:62-65` and `:155-159` today return `Promise<void>`). `useRecomputeRptPatientCohortsMutation` does not invalidate caches when the POST fulfills.
 
 ### `GET /api/rpt/patient-cohorts/recomputes/:slug`
 
-New route on the same router, so it already requires `org-admin.locations.manage`. The handler repeats the human check and `assertUnrestrictedNonclinical`. Lookup is `slug` **and** `org_id = principal.effectiveOrgId`. A slug that exists for another org is **404**. The body is the public work row: `slug`, `status` (`pending`, `running`, `succeeded`, `failed`, `interrupted`), `outcome`, and, when finished, `monthsVisited`, `rowsDeleted`, `rowsInserted`. No `last_error` string, no patient fields, no numeric id.
+Same router guard, same allow-list, same unrestricted check. Lookup is `slug` **and** `org_id = principal.effectiveOrgId` **and** `kind = 'rpt.patient_cohorts_recompute'`. Any miss is **404**, including another kind's slug in the same org and another org's slug. The body is `slug`, derived `status`, work-row `outcome`, and the three counts when the completion exists. No `last_error`, no numeric id, no patient fields, no `lockHolder`.
 
-New client method `getPatientCohortRecompute(slug, xOrgContext)` on `createRptApi`. New hook `useRptPatientCohortRecomputeStatusQuery(slug)` used by the mutation hook below. No screen calls the client except through that hook.
+New client method `getPatientCohortRecompute(slug, xOrgContext)`. The mutation hook polls it. No screen calls the client except through that hook.
 
-### Screens that await the recompute today
+### Screens
 
-All of them go through `useRecomputeRptPatientCohortsMutation`. The hook owns polling and invalidation. `RptPatientCohortRefreshCard.handleRefresh` and `usePatientCohortFullRefresh.refreshFromEarliestData` own the toasts. `refreshFromEarliestData` resolves `true` only after status `succeeded`. A 202 does not resolve `true`.
+All seven routes go through `useRecomputeRptPatientCohortsMutation`. The hook owns polling and invalidation. `RptPatientCohortRefreshCard` and `usePatientCohortFullRefresh` own the toasts. `refreshFromEarliestData` resolves `true` only after derived status `succeeded`. `onRefreshSucceeded` (`RptPatientCohortRefreshCard.tsx:58-60`, `:96`, `:230`) fires only then, so `/appointment-types` clears its unsaved-changes guard only then (`AppointmentTypeMappingAdmin.tsx:72-79`, `:390-399`).
 
-| Screen | Route | What changes |
-| --- | --- | --- |
-| Appointment types | `/appointment-types` | `AppointmentTypeMappingAdmin` uses the refresh card (`{ from, to }`), `usePatientCohortFullRefresh` (`{}`), and `ReportingHoursSetupWizard` at step 2 (same empty-body refresh). Feature gate: `org-admin.users.manage` or `org-admin.locations.manage`. |
-| Admin appointment types | `/admin/orgs/:slug/appointment-types` | Same component, inside `AdminGate` and `RequireAnyFeatureLayout`. Org comes from the existing admin org context. |
-| Patient cohort cache | `/admin/orgs/:slug/cohort-cache` | `AdminOrgCohortCacheRoute` renders the refresh card only. Inside `AdminGate`. The API still requires `org-admin.locations.manage`. This screen does not call the PATCH. |
-| Reporting hours | `/reporting-hours` | `ReportingHoursAdmin` → `ReportingHoursSetupWizard` → `usePatientCohortFullRefresh`. Feature gate: `org-admin.locations.manage`. |
-| Admin reporting hours | `/admin/orgs/:slug/reporting-hours` | Same wizard, inside `AdminGate` and the locations-manage layout. |
-| Locations | `/locations` | `LocationList` mounts the wizard at step 1. Feature gate: `org-admin.locations.manage`. |
-| Admin locations | `/admin/orgs/:slug/locations` | Same `LocationList` / wizard, inside `AdminGate` and the locations-manage layout. |
+| Screen | Route |
+| --- | --- |
+| Appointment types | `/appointment-types` — refresh card (`{ from, to }`), full refresh (`{}`), wizard at step 2. |
+| Admin appointment types | `/admin/orgs/:slug/appointment-types` — same component, inside `AdminGate`. |
+| Patient cohort cache | `/admin/orgs/:slug/cohort-cache` — refresh card only. Inside `AdminGate`. Does not call the PATCH. |
+| Reporting hours | `/reporting-hours` — wizard → full refresh. |
+| Admin reporting hours | `/admin/orgs/:slug/reporting-hours` — same wizard. |
+| Locations | `/locations` — `LocationList` mounts the wizard at step 1. |
+| Admin locations | `/admin/orgs/:slug/locations` — same list and wizard. |
 
-Toast and cache rules for every one of those screens:
+What staff see:
 
-- **202:** toast **Recompute started**. Poll the status slug every 2 seconds until `succeeded`, `failed`, or `interrupted`, and stop on unmount.
-- **`succeeded`:** success toast, then invalidate `['rpt', 'patient-cohorts']` and `['vcp', 'planner', 'actuals']`. That invalidation is the one the mutation hook does today on POST success (`useRptPatientCohorts.ts:38-41`). It moves here.
-- **`failed` or `interrupted`:** the existing failure toast. Do not invalidate. Do not tell the user the recompute succeeded.
-- **409:** **A recompute is already running for this org.** on both the refresh card and the full-refresh hook.
-- Any other POST or poll failure: the existing failure toast.
-
-The refresh card already has loading, empty, and error states for the status table. Those stay. The button stays busy from the POST through the terminal status.
+- **202:** toast **Recompute queued. It starts on the next background pass (about 45 minutes).** The card keeps that sentence while the derived status is `pending`. The button stays busy from the POST through the terminal status.
+- Poll every 30 seconds while `pending`, then every 2 seconds while `running`. Stop on a terminal status or on unmount.
+- **`running`:** the card says **Recompute running.**
+- **`succeeded`:** success toast, then `onRefreshSucceeded`, then invalidate `['rpt', 'patient-cohorts']` and `['vcp', 'planner', 'actuals']`.
+- **`failed` or `interrupted`:** **Patient cohort recompute failed.** Do not invalidate. Do not call `onRefreshSucceeded`. Do not say the recompute succeeded.
+- **409:** **A recompute is already running for this org.**
 
 ### Nightly writers
 
 | Caller | Behavior |
 | --- | --- |
-| `pnpm vcp:nightly` → `apps/api/src/jobs/precompute/run.ts` → `precomputeAllOrgs` → `precomputeOrgCohorts` | In-process, one org at a time (`precomputeVcpPlanner.ts:170`). Acquires the cohort lock with its own holder, renews every minute, writes intent, calls `recomputeOrgMonths`, writes completion, releases in `finally`. A lost renew stops the next month and completes as `failed`. If the lock is held, skip the cohort fill, write `RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED`, and continue hours, snapshot, and the next org. Dry run does none of this. |
-| Work queue `vcp.precompute` (`runVcpPrecompute`) | Same `precomputeAllOrgs` path, one org id. The skip rule is the same. |
-| Work queue kind `rpt.patient_cohorts_recompute` (new) | The HTTP 202 worker. Described under "Lock handoff". |
+| `pnpm vcp:nightly` → `precomputeAllOrgs` → `precomputeOrgCohorts` | Calls `runGuardedCohortRecompute` in process, one org at a time (`precomputeVcpPlanner.ts:170`). The runner acquires, renews, writes intent and completion, and releases in `finally`. A held lock skips the cohort fill, writes the skip audit, and continues hours, snapshot, and the next org. Dry run does none of this. `systemActor` is `vcp-nightly:` plus `getEnvName()`. |
+| Work queue `vcp.precompute` | Same runner, one org id. Unattended `systemActor` is `work-queue:vcp.precompute:` plus `getEnvName()`. When `requestedByUserId` is set (operator screen, `operatorBackgroundWorkController.ts`), that user is `actorUserId` and `systemActor` is omitted. |
+| Work queue `rpt.patient_cohorts_recompute` | The HTTP worker. It does not acquire. It calls the runner with the payload's holder. |
 
-`POST /api/rpt/provider-assignments/suggestions/apply` can update appointment-type mappings. When the body includes appointment types it already calls `assertUnrestrictedNonclinical` (`rptController.ts:779-785`). This card does not change it.
+`POST /api/rpt/provider-assignments/suggestions/apply` is unchanged. It already calls `assertUnrestrictedNonclinical` when the body includes appointment types (`rptController.ts:779-785`).
 
 ### `PATCH /api/cdr/appointment-types/:slug`
 
-Guard today: `requireAnyFeature` of `org-admin.users.manage` or `org-admin.locations.manage` (`apps/api/src/routes/cdr.ts:35-38` and `:73`). This card adds `assertUnrestrictedNonclinical` and moves the one audit to before the save.
+`requireAnyFeature` of `org-admin.users.manage` or `org-admin.locations.manage` stays (`apps/api/src/routes/cdr.ts:35-38` and `:73`). The handler adds `assertUnrestrictedNonclinical`.
 
-| Caller | What it sends |
-| --- | --- |
-| `packages/api-client` `patchAppointmentTypeMapping` (`packages/api-client/src/cdr.ts:440-445`) | `PATCH /api/cdr/appointment-types/:slug`. Signature unchanged. |
-| `usePatchCdrAppointmentTypeMappingMutation` (`apps/web/src/hooks/useCdrAppointmentTypeMappings.ts:15-40`) | The only web caller. Still invalidates `['cdr', 'appointment-types']` on success. |
+`findActiveForOrg` then 404, then `requireAuditLog` with `resourceId` = `type.id`, then `applyMapping`. A missing writer or a thrown `log` means `applyMapping` is not called.
 
-Screens: `/appointment-types` and `/admin/orgs/:slug/appointment-types`, both through `AppointmentTypeMappingAdmin` (single-row key, single-row payer channel, and bulk apply at `AppointmentTypeMappingAdmin.tsx:121`). The controls are disabled when the session scope is `units` or `none`. A missing `nonclinicalScopeKind` is treated as unrestricted in the UI (`:69-71`). The server uses the resolved principal scope, not that fallback.
-
-No other client method calls this PATCH.
+Callers are unchanged: `patchAppointmentTypeMapping` (`packages/api-client/src/cdr.ts:440-445`) and `usePatchCdrAppointmentTypeMappingMutation` (`apps/web/src/hooks/useCdrAppointmentTypeMappings.ts:15-40`). Screens are `/appointment-types` and `/admin/orgs/:slug/appointment-types`. The UI disable on `units` and `none` (`AppointmentTypeMappingAdmin.tsx:69-71`) is not the control.
 
 ## Lock handoff
 
-The HTTP request and the worker share one holder id. The work-queue row's own `holder` column (set when the worker claims the row) is a different string. Cohort renewal and release use only the id from the payload.
+### Pending TTL and the staff wait
 
-1. After authz and month resolution, the request generates `lockHolder` (random, not a user id).
-2. `acquire` inserts the lock row for `effectiveOrgId` with that holder and `expires_at = now + 5 minutes`. A held, unexpired row returns busy. The route responds **409** and writes no intent.
-3. Intent audit. Fields are the ledger rows A2–A5 and A8. Failure here releases the lock and does not enqueue. No cohort write.
-4. `enqueueScheduledWork` for kind `rpt.patient_cohorts_recompute`. Payload: `lockHolder`, `from`, `to`, `oldVersion`, `newVersion`, `environment`, `commitSha`, `actorUserId`, `actorOrgId`, `effectiveOrgId`, `actingAsUserId`, `requestId`. No patient fields. The kind joins `SCHEDULED_WORK_KINDS` and `dispatchScheduledWork`. The existing work-queue process (`apps/api/src/jobs/work-queue/run.ts`) claims it. No new table and no new ECS service. `kind` is already `varchar(64)`.
-5. On a successful insert the route returns **202** `{ slug }` and does **not** release the lock. The worker's `finally` is the release for this path.
-6. If the insert throws, or the unique open slot (`org_id`, kind) is already pending: release the lock, write completion `outcome: 'failed'` (retry once, Question 7), and do not return 202. A unique-slot conflict is **409** with the Question 4 message, because a run for this org is already queued. Any other insert failure is **500**.
+BH-84-P1 and Bob 1. Between the 202 and the claim, nobody is inside the process to renew. A five-minute lock would die, a second click or the nightly job would take it, and the worker's first renew would fail. Most screen runs would fail that way.
 
-Worker (`runScheduledWorkHandler` for the new kind):
+The insert sets `expires_at` to database `NOW(3)` plus 45 minutes. A second POST during that window gets **409** at acquire, before it writes an intent. At minute 10 the lock is still held. At minute 31 the worker can still claim, switch the row to the five-minute TTL, and finish the recompute. Staff see the queued sentence above for that wait.
 
-1. Read `lockHolder` from the payload. Do not call `acquire`.
-2. Renew immediately. Zero rows means the lock was lost (the five minutes elapsed, or another holder took the expired row). Mark the work row `failed`, write the failed completion from the payload fields, and return without calling `recomputeOrgMonths`. `finally` releases only if `holder` still matches, which it will not, so the new holder stays.
-3. Start a one-minute renew timer. Each tick is the same conditional update. A lost renew sets the flag that `throwIfLostLock` checks before the next month, same shape as `throwIfLostLease` in `recomputeOrgMonths`.
-4. On success, write the completion with the repeated intent fields plus `monthsVisited`, `rowsDeleted`, `rowsInserted`, and `outcome: 'succeeded'`. `recomputeOrgMonths` must return those three counts. The completion insert retries once (Question 7). If both attempts throw, log an error-level line with org id, work slug, and the error name, mark the work row `failed`, and do not set `succeeded`.
-5. On a thrown recompute, write completion `outcome: 'failed'` with the counts of months already visited, then mark the work row `failed`.
-6. `finally`: clear the timer, then `DELETE FROM rpt_org_cohort_recompute_lock WHERE org_id = ? AND holder = ?`.
+The worker's first act after `markWorkRunning` is a renew that sets `expires_at` to `NOW(3)` plus five minutes, with `AND expires_at > NOW(3) AND holder = ?`. That renew is the switch from the pending TTL to the running TTL. Zero rows means the handoff expired. The handler returns `lock_expired_before_start`, writes a failed completion with that reason, and writes no cohort rows.
 
-The nightly in-process path uses the same acquire, renew, stop-on-loss, completion, and `finally` release. It does not enqueue.
+When a later POST takes over an expired handoff, `startCohortRecompute` first marks the old pending row `failed` with outcome `lock_expired_before_start` and writes that run's failed completion from its stored payload. Then it writes the new intent and inserts the new row. The old slug's status read is `failed`.
+
+### Plain insert, lock refuses first
+
+BH-84-P2. `enqueueScheduledWork` is `INSERT … ON DUPLICATE KEY UPDATE` (`scheduledWorkQueue.ts:152-178`). For a kind other than visit dates it keeps the existing payload and returns the existing slug. It does not throw. A second caller would get 202 for the first run, leave an orphan intent, and leave a lock nobody releases.
+
+This kind does not call `enqueueScheduledWork`. `insertCohortRecomputeWork` is a plain `INSERT`. HTTP passes no job-audit write (`recordJobAudit` does not apply). The lock acquire runs **before** the intent and **before** the insert.
+
+- Lock held: **409**. No intent. No insert. The existing payload's `lockHolder` is unchanged. The second request inserts no lock row.
+- Lock free, but a pending row still exists (the takeover case above is the only path that replaces it): a duplicate-key error from the plain insert is **409**, the new lock is released, and the new intent gets a failed completion. The existing payload is not rewritten.
+- Any other insert failure: release the lock, failed completion, **500**, no 202.
+
+`lockHolder` is compared inside the service. It is not logged and not copied into audit details.
+
+### Work-queue kind
+
+BH-84-P3 and Bob 2.
+
+- Add `rpt.patient_cohorts_recompute` to `SCHEDULED_WORK_KINDS` and to the hard-coded list in `isScheduledWorkKind` (`scheduledWorkPayload.ts:61-67`). Missing it makes dispatch return `unknown_kind`.
+- `scheduledWorkWeight` returns `'light'` for this kind by name. It does not fall through to the heavy default (`:55-59`). Light means `runOne` does not take the six-hour ingest lease (`runWorkQueueTick.ts:134-153`), so a harvest does not push the run past the 45-minute handoff.
+- `interruptRows` (`scheduledWorkQueue.ts:515-555`) does not re-enqueue this kind. Visit dates stay the only kind that copies a payload forward. This kind's interrupt is terminal: status `interrupted`, outcome `interrupted`, no successor, no empty payload. The reclaimer writes a failed completion from the stored payload so the intent is not silent. Staff retry with a new click.
+- `shutdownWorkQueue` (`runWorkQueueTick.ts:210-217`) releases the cohort lock for in-flight rows of this kind, matching the payload `lockHolder`. It does not delete a row owned by someone else.
+- The handler parses the payload with a strict Zod schema (holder, months, actor ids, versions, environment, commit SHA, `runSlug`). A malformed payload returns `malformed_payload` and writes no cohort rows.
+
+### Fence inside the month write
+
+BH-84-P4. The renew timer is not the fence. Inside `materializeOrgMonth`'s transaction, before the member delete:
+
+```sql
+SELECT holder, expires_at
+FROM rpt_org_cohort_recompute_lock
+WHERE org_id = ?
+FOR UPDATE
+```
+
+Abort the transaction unless `holder` matches and `expires_at > NOW(3)`. The row lock is held until commit, so a takeover waits. Production uses `NOW(3)` from that connection. Tests bind the injected clock in place of `NOW(3)` for that call.
+
+A renew that affects zero rows sets the lost flag immediately. A renew that throws does not. It sets the lost flag once the last successful renew is older than four minutes. The next month is not started. The in-transaction fence still runs, so a takeover between timer ticks aborts that month even if the flag was not set yet.
+
+### Version check at claim
+
+BH-84-P5. After a successful first renew and before any month write, the runner compares its `PATIENT_COHORT_COMPUTATION_VERSION` with the payload's `newVersion`. A mismatch returns `version_changed`, writes a failed completion, and writes no cohort rows. That completion repeats the intent fields, sets `outcome: 'failed'`, `reason: 'version_changed'`, and records the worker's own `getCommitSha()` as `workerCommitSha`. Counts are zero.
+
+### Status never reports succeeded
+
+Bob 3. `runOne` stores `succeeded` unless `workOutcomeFailed(outcome)` is true (`runWorkQueueTick.ts:170-179`). Today that function is only `handler_failed` and `unknown_kind` (`scheduledWorkHandlers.ts:44-46`). Extend it so these also count as failed: `cohort_lock_lost`, `lock_expired_before_start`, `completion_audit_failed`, `version_changed`, `malformed_payload`. The AC3-renew and AC5-retry tests drive `runWorkQueueTick` / `runOne`, not the handler alone.
+
+The status reader still refuses `succeeded` unless a completion row for that `runSlug` has `outcome: 'succeeded'`. A work row that says `succeeded` without that completion is returned as `failed`.
+
+### Status follows the lock
+
+Bob 4. `reclaimStaleRunningWork` waits `WORK_QUEUE_HEARTBEAT_STALE_MS` (six hours, `scheduledWorkPayload.ts:5`) before it notices a dead worker. The status reader does not. For this kind, a `pending` or `running` row whose lock is missing or whose `expires_at <= NOW(3)`, and which has no successful completion, is returned as `interrupted`. The GET does not write the row. The next tick's reclaimer for this kind uses the same lock check and then takes the terminal interrupt path (no successor). A test kills the worker, advances the clock past the running TTL, and reads `interrupted` without waiting six hours.
+
+## Audit identity
+
+BH-84-P6, Bob 5, and Bob 6.
+
+`appendAuditEvent` hard-codes `actingAsUserId: null` (`AuditLogWriter.ts:202`). Add an optional `actingAsUserId` argument and store it. Callers that omit it still write null. The worker and the nightly runner call it with `requestMethod: 'JOB'` and `requestPath: '/internal/cohort-recompute'`.
+
+Both the intent and the completion set `details.runSlug` to the work-item slug. A nightly in-process run generates its own opaque slug for the pair (it has no work row). The AC5 "no completion" assertion looks up by `runSlug`, not by org and months.
+
+HTTP intent acting-as comes from `req.audit.log` and the principal. The worker copies `actingAsUserId` from the payload into `appendAuditEvent`. An impersonation test asserts the completion column equals the intent column, and both details carry the same `runSlug`.
+
+Unattended nightly and skip rows: `actorUserId` null, `details.systemActor` exactly `vcp-nightly:<env>` or `work-queue:vcp.precompute:<env>` from `getEnvName()`. The value is never blank and never a user id (QVR-83-AC23c). An operator-requested `vcp.precompute` sets `actorUserId` to `requestedByUserId` and does not set `systemActor`.
+
+`lockHolder` is not a details key. The audit builder drops it if a caller passes it.
+
+## Non-session allow-list
+
+BH-84-P7. The check is `authn == null || authn.method === 'session'`. Any other method, including `assistant_bearer` for `direct` and `mcp`, is 403 on POST and GET. A future method fails closed. `PrincipalAuthn` today has only those two (`types/principal.ts:56-63`).
+
+A real bearer token never reaches `/api/rpt` (`ASSISTANT_BEARER_READ_ROUTES` denies by default), so an end-to-end bearer test would stay green if this check were deleted. The test injects `authn: { method: 'assistant_bearer', ... }` on the principal at the route, for POST and for GET.
 
 ## Invariants
 
-1. A cohort membership write from the queued worker or from `precomputeOrgCohorts` happens only after that run's intent has committed, and only while renew still finds the same `lockHolder`.
-2. A missing audit writer, or a thrown intent insert, leaves cohort tables unchanged, enqueues nothing, and releases the lock when the request had acquired it.
-3. The request releases the lock when the intent fails or the queue insert fails. After a successful enqueue, only the worker's `finally` releases it, and only when `holder` matches.
-4. A second recompute for the same org receives **409** and changes no rows. A different org is not blocked.
-5. An expired row can be taken. The previous holder's `finally` does not delete the new row. A lost renew writes no further month.
-6. One invocation reads and writes one org. The HTTP org and the status read org are `principal.effectiveOrgId`.
-7. There is no maximum month count. A long range is accepted, queued, and audited.
-8. `oldVersion` and `newVersion` on the intent equal `PATIENT_COHORT_COMPUTATION_VERSION` from the build that handled the POST. The body cannot change them. The completion copies the intent's values.
-9. `assistant_bearer` receives 403 and creates no lock, no intent, and no work row.
-10. An org admin whose resolved scope is `units` or `none` receives 403 on recompute, on the status read, and on the appointment-type PATCH, and none of those calls change a cohort or mapping row. The 403 fixtures are orgs that use nonclinical grants and have an active operating unit. The test asserts that setup before the status assertion (AC4, AC6).
-11. An unrestricted human org admin with the feature grant receives **202**, an intent row, and a queued work row (M1). The PATCH still returns 200 and one audit row (M2).
-12. The appointment-type audit resource id is the type's primary key. A 404 for an unknown slug happens before the audit and before the save. The PATCH writes one audit row.
-13. Intent, completion, skip audit, status JSON, and error logs contain no patient data. Completion counts are `monthsVisited`, `rowsDeleted`, and `rowsInserted`.
-14. The status read for a slug outside `effectiveOrgId` is 404.
-15. A failed completion insert, after one retry, leaves the run `failed`. The status read does not report `succeeded`. The orphaned intent is the evidence.
-16. A nightly lock conflict skips only that org's cohort fill and writes one skip audit. Hours, snapshot, and later orgs still run.
-17. The controller does not read `X-Org-Context` and does not touch TypeORM. Lock, enqueue, renewal, and completion live in services (R3.2, R3.4). `rptController.ts` is already past the 500-line review signal (R3.7). The new orchestration does not grow it further.
-18. Lazy cohort fill does not take this lock in this card. The performance doc records the follow-up (Question 9).
+1. A cohort membership write happens only after that run's intent has committed, only while the fence sees the same holder and an unexpired lock, and only when the worker's computation version equals the intent's `newVersion`.
+2. A missing audit writer, or a thrown intent insert, leaves cohort tables unchanged, inserts nothing, and releases a lock the request had acquired.
+3. The request releases the lock when the intent fails or the insert fails. After a successful insert, only the runner's `finally` releases it, and only when `holder` matches. Shutdown releases the same way.
+4. A second recompute for a held lock receives **409** before it writes an intent and inserts no lock row. A different org is not blocked.
+5. An expired row can be taken. The previous holder's `finally` does not delete the new row. Renew does not extend an expired row. A lost or throwing renew writes no further month.
+6. One invocation reads and writes one org. The status read is that org and this kind.
+7. There is no maximum month count.
+8. Intent versions equal the POST's build constant. The body cannot change them. A worker whose constant differs writes nothing.
+9. A principal that fails the allow-list receives 403 and creates no lock, no intent, and no work row.
+10. Membership `units` and `none` receive 403 on POST, GET, and PATCH, and no cohort or mapping row changes. Fixtures use nonclinical grants and an active operating unit. The test asserts that setup first.
+11. An unrestricted human with the feature grant receives **202**, an intent, and a pending work row (M1). The PATCH returns 200 and one audit row (M2).
+12. The appointment-type resource id is the type's primary key. The 404 for an unknown slug happens after the scope check and before the audit.
+13. Intent, completion, skip, status JSON, and error logs contain no patient data and no `lockHolder`.
+14. Derived status is `succeeded` only when the work row succeeded and the completion for that `runSlug` says `succeeded`. Lost lock, failed completion, version mismatch, and interrupt do not report `succeeded`.
+15. A `pending` or `running` row with a missing or expired lock is derived as `interrupted` without waiting six hours.
+16. A nightly lock conflict skips only that org's cohort fill, writes one skip audit with `systemActor`, and continues.
+17. `rptController.ts` does not gain a route handler. The new controller stays thin (R3.2, R3.4).
+18. Lazy cohort fill does not take this lock in this card.
 
 ## Attack surface
 
-| Surface | What goes wrong today | What the change closes |
-| --- | --- | --- |
-| Optional audit | Both handlers skip the audit when `req.audit` is missing, and both write it after the mutation. | Intent first, fail closed. A test removes the writer and asserts no queue row and no membership change. |
-| Appointment-type resource | `resourceId` is `p.userId`. | Resource id is the type primary key. One entry, before the save. |
-| Location scope on an org-wide mapping | Any caller who passes the feature guard can remap every type in the org. | `assertUnrestrictedNonclinical` before the read-for-update. AC4. |
-| Unbounded concurrent recompute | Any number of tasks can run `recomputeOrgMonths` for one org inside the request. | Shared row lock. Second caller gets 409 and changes nothing. |
-| Lock released before the worker runs | A request-scoped `finally` would drop the lock in the gap before the worker, and a second request could write. | The request keeps the lock after a successful enqueue. The worker renews the handed-off holder. |
-| Lock leak | A thrown queue insert, or a worker crash, could stick the row. | Failed enqueue releases in the request. The worker releases in `finally`. Expiry is five minutes without a renew. |
-| Lost lock mid-run | A long range outlives the TTL. Another task can take the row and both would write. | Minute renew. Zero-row renew stops the next month. |
-| Stolen release | `finally` deletes whatever row is there. | Delete matches `holder`. |
-| Cross-org by run id | A slug is unguessable but must not be a global key. A caller in org A who learns org B's slug must not read B's status. | Status query filters `org_id = effectiveOrgId`. Miss is 404. |
-| Cross-org write | A body org id, or one nightly lock covering two orgs, would. | Org comes from the principal or from the single id the loop already passes. |
-| Version spoof | `.strict()` 400s `version` today, which hides the bug AC8 describes. | Schema accepts `version`. Handler discards it. Intent shows the constant. |
-| Non-human principal | `assistant_bearer` can call `/api` with the user's grants. | 403 before lock and audit, on POST and on the status read. |
-| PHI in the audit or the status body | Cohort computation reads patient membership. | Allow-list in A8. Tests assert the details object and the status JSON have no patient keys. |
-| Queue insert failure after intent | The intent would claim a run that never starts, and the lock would stick. | Release, failed completion, no 202. |
-| Completion insert failure | A success status with no completion row would hide the gap. | One retry, then `failed` and an error log. Never `succeeded`. |
-| Nightly skip silence | A locked org could look like a successful empty fill. | One skip audit, cohort counts stay 0, the loop continues. |
-| Lazy fill | `inFlightEnsures` is process-local. Off in prod, so this card does not change it. | Follow-up note: turning the flag on requires this same lock first. |
-| Wizard apply | A different route, already unrestricted when appointment types are in the body. | No change. |
-
-## Implementation shape
-
-### Version constant
-
-Add `PATIENT_COHORT_COMPUTATION_VERSION` beside the cohort writer (`PLANNER_SNAPSHOT_COMPUTATION_VERSION` in `vcpPlannerMetricSnapshot.ts` is the precedent). The POST sets both audit versions from that constant. QVR-83 replaces that assignment when its column exists. This card does not look for the column.
-
-### Request schema and 202 body
-
-`recomputeRptPatientCohortsRequestSchema` gains optional `version` and stays strict otherwise. The controller drops `version` before the service sees the body.
-
-New types in `@quiver/types`: `RecomputeRptPatientCohortsResponse` `{ slug: string }` and `RptPatientCohortRecomputeStatusResponse` with `slug`, `status`, `outcome`, and the three nullable counts. The public handle is the slug.
-
-### Lock table
-
-Migration `1745645100117` (next after `AssistantOauthGrant1745645100116` on this tip; take the next free number if master moves). `CREATE TABLE` only, registered in `apps/api/src/db/data-source.ts`, so `pnpm migration:lint` stays expand-only. Columns: `org_id` PK, `holder` varchar(128), `acquired_at`, `expires_at`. No patient columns.
-
-Service: `acquireOrgCohortRecomputeLock`, `renewOrgCohortRecomputeLock`, `releaseOrgCohortRecomputeLock`, with an injected clock. Renew and release are conditional on `holder`.
-
-### HTTP handler order
-
-Principal present, reject non-session `authn`, `assertUnrestrictedNonclinical`, parse and drop `version`, resolve months, reject `from > to`, then the handoff steps above. A 403 does not acquire and does not write an intent. The existing `AUTHZ_FORBIDDEN` scope denial stays.
-
-`recomputeOrgMonths` returns `{ monthsVisited, rowsDeleted, rowsInserted }`. `materializeOrgMonth` reports the member rows it deleted and inserted. The HTTP handler does not call `recomputeOrgMonths`.
-
-### Appointment-type PATCH
-
-Order: principal, `assertUnrestrictedNonclinical`, slug param, parse body, load the org-scoped row, 404 if missing, one audit with `resourceId` = `type.id`, then `save`. If `req.audit` is missing or `log` throws, `save` is not called. The action string does not change.
-
-The list route is unchanged.
-
-### Docs
-
-- `docs/vcp-planner-performance.md` — HTTP recompute returns 202 and the work-queue worker holds the lock; the nightly fill uses the same lock, skips a held org, and has no month cap. Follow-up sentence for Question 9. This page is not in the operator-docs manifest.
-- `docs/identity-and-auth-architecture.md` §8.4 — `RPT_PATIENT_COHORTS_RECOMPUTE_INTENT`, `RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED`, and `RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED`. This page is in the manifest. The implementation runs `pnpm updocs`.
-- `docs/clinical-data-repository-architecture.md` §11 — the appointment-type update is one audit row, written before the save, resource id the type. Manifest page. Same `pnpm updocs`.
-- `docs/vcp-planner-data-and-attribution.md` — staff see "Recompute started", then the outcome from the status read, and "A recompute is already running for this org." when one is in progress. Manifest page. Same `pnpm updocs`.
-
-No new doc file. No training page.
+| Surface | What the change closes |
+| --- | --- |
+| Optional audit | `requireAuditLog` before enqueue and before `applyMapping`. AC1 removes the writer and asserts no work row and no membership change. |
+| Appointment-type resource | One before-write row. Resource id is the type primary key. `none` and `units` are 403. |
+| Five-minute lock against a 30-minute queue | 45-minute pending TTL. Second POST at minute 10 is 409. Claim at minute 31 still runs. Claim after 45 minutes writes nothing. |
+| Renew of an expired row | Predicate `expires_at > NOW(3)`. An abandoned holder does not get the lock back for free. |
+| `ON DUPLICATE KEY UPDATE` merge | Plain insert. Lock refuse happens first. A duplicate key does not return the first slug as 202. |
+| Heavy weight and empty requeue | Kind is light and registered. Interrupt is terminal. Malformed payload writes nothing. |
+| Fence only on a timer flag | `SELECT … FOR UPDATE` inside the month transaction. A thrown renew becomes lost after four minutes. |
+| Version drift while queued | Mismatch fails closed with no cohort write. |
+| Acting-as dropped on the worker | `appendAuditEvent` stores the argument. Both rows carry `runSlug`. |
+| Blank nightly actor | `systemActor` is the job name plus environment. Operator-requested precompute names the operator. |
+| Status `succeeded` after a lost lock | `workOutcomeFailed` plus the reader's completion check. |
+| `running` for six hours after a crash | Derived `interrupted` from lock expiry. |
+| Cross-org or cross-kind status | Filter is slug, effective org, and this kind. Miss is 404. |
+| `lockHolder` leaks | Builder rejects it. It is absent from logs and the status JSON. |
+| Non-session principal | Allow-list, tested by injecting the principal at the route. |
+| PHI | A8 allow-list. Tests assert the keys. |
 
 ## Tests in
 
-CI MySQL is `pnpm test:integration` (`apps/api/vitest.integration.config.ts`). Fixtures are synthetic orgs, users, and appointment types. No `_sandbox`, no `_localdata`, no patient names or real ids (R10.7). Each test is named for the rule. Each one fails if the guard it names is removed (R10.1, R10.2, R10.5).
+CI MySQL is `pnpm test:integration`. Fixtures are synthetic. No `_sandbox`, no `_localdata`, no patient names (R10.7). Each row names the entry point. Each one fails if its guard is removed (R10.1, R10.2, R10.5). `auditContext.ts:12` always sets `req.audit`, so "writer missing" means a test middleware deletes `req.audit`, and "writer throws" means `log` rejects. Both are required for AC1.
 
-Shared fixture for AC4 and AC6: a practice org that uses nonclinical grants, plus at least one active operating unit. The test asserts `orgUsesNonclinicalGrants` and the unit count before the HTTP call. Three memberships: `none`, `units` with one unit, and practice-wide (`unrestricted`).
+Shared fixture for AC4 and AC6: a practice org that uses nonclinical grants, plus one active operating unit. The test asserts that setup before the HTTP call. Memberships: `none`, `units`, and practice-wide.
 
-| AC | Test | Fails when |
-| --- | --- | --- |
-| AC1 | Recompute POST and PATCH, with `req.audit` missing and with `log` throwing. Cohort membership is unchanged, no `scheduled_work_item` row exists, and the appointment-type key and payer channel are unchanged. The POST is an error, not 202. | The save, the enqueue, or `recomputeOrgMonths` runs without a committed audit. |
-| AC2 | PATCH as an unrestricted admin. The one new `audit_log` row has `resource_type = cdr_appointment_type` and `resource_id` equal to that type's id, and `details.typeSlug` equal to the slug. `resource_id` is not the user id. There is no second audit row. | The resource id goes back to `p.userId`, or a completion row is added. |
-| AC3 | Two service instances, two connections, one CI database. Instance A holds org 1. Instance B's acquire for org 1 is refused and a POST from B returns **409** with no membership change. Instance B acquires org 2 while A still holds org 1. A's worker throws; a later acquire of org 1 succeeds. A's lock is expired via the injected clock; B's acquire succeeds and becomes the holder; A's `finally` leaves B's holder in place. The proof is the lock row a connection that did not acquire can `SELECT`. | The lock is in-memory, global, not released in `finally`, or never expires. A module-level `Map` leaves no row. |
-| AC3 renew | Worker renews with the payload `lockHolder` and the row's `expires_at` moves forward. A renew that affects 0 rows does not call `materializeOrgMonth`. The work row is `failed`. | Renewal is skipped, or a lost lock still writes a month. |
-| AC4 | On the fixture above: `units` admin PATCH returns 403 and the mapping columns are unchanged. Practice-wide admin PATCH returns 200 and the AC2 audit row exists. Setup assertion runs first. | The scope check is removed, or the fixture is not an org that uses grants. |
-| AC5 | Forced intent-insert failure: no membership change, no work row, no completion row. Success path, driven through the worker: intent `toMatchObject` on who, months, org, `oldVersion`, `newVersion`, environment, `commitSha`. Completion `toMatchObject` on those same fields plus `outcome: 'succeeded'`, `monthsVisited`, `rowsDeleted`, `rowsInserted`. Thrown recompute: completion `outcome: 'failed'`. Interrupted run: intent written, worker stopped before the completion writer. The intent row is present and no completion row exists. Details have no patient id, name, or slug key. | Intent moves after the write, intent does not fail closed, a required field is dropped, or a thrown run has no failed completion. |
-| AC5 retry | Completion insert throws once and the retry commits: status `succeeded`, one completion row. Both attempts throw: status `failed`, no completion row, an error-level log, and the status JSON is not `succeeded`. | The handler reports success with no completion, or it does not retry. |
-| AC6 | Same grant fixture. `units` → 403. `none` → 403. Unrestricted human → **202**, body `{ slug }`, intent row present, work row pending for that org. Status GET with that slug returns `pending` or a later status. `assistant_bearer` (direct and mcp) on POST and on GET → 403, no lock row, no recompute audit, no work row. A slug for another org returns **404**. | The check at `rptController.ts:626` is removed, a 202 is not audited, a non-session principal is accepted, or the status read ignores org. |
-| AC7 | HTTP body cannot name a second org. The intent `resource_id` is that principal's effective org only. `precomputeAllOrgs` over two synthetic orgs acquires and releases per org in order and writes two intents. The second org still runs when the first org's lock is already held: first org's cohort function is not called, a skip audit exists for it, and the second org gets its own lock and its own intent. A 36-month range on an org with no hearing-test rows returns **202**, and the intent records that `from` and `to`. | One lock or one audit covers both orgs, a held lock aborts the rest of the nightly org or the next org, or a long range is rejected. |
-| Q1 queue | Queue insert throws after the intent. The lock row is gone, a completion row says `failed`, the response is not 202, and no extra work row remains. | The lock sticks, or the route returns 202 without a row. |
-| Q4 toast | Web test for `RptPatientCohortRefreshCard` and `usePatientCohortFullRefresh`: a 409 surfaces "A recompute is already running for this org." A 202 surfaces "Recompute started" and does not invalidate the cohort or planner queries until the status read returns `succeeded`. | The 409 uses the generic failure toast, or invalidation runs on the 202. |
-| AC8 | POST body `{ from, to, version: 999 }` returns 202. Intent `oldVersion` and `newVersion` equal `PATIENT_COHORT_COMPUTATION_VERSION` and are not 999. A second request with `version: 'from-the-client'` behaves the same. The worker's completion copies those intent versions. | The handler or the worker reads the body version. |
+| Id | Entry point | Test | Fails when |
+| --- | --- | --- | --- |
+| AC1 | Supertest POST and PATCH | Delete `req.audit`, and separately make `log` throw. No membership change, no work row, no mapping change. POST is not 202. | Enqueue or `applyMapping` runs without a committed audit. |
+| AC2 | Supertest PATCH | One audit row, `resource_id` is the type id, `details.typeSlug` is the slug, not the user id. No second row. | Resource id returns to `p.userId`. |
+| AC3 | Two apps, one MySQL, supertest | A holds org 1. B's POST is **409** and changes no rows. B acquires org 2 while A holds org 1. The proof is the lock row the other connection reads. | The lock is in-memory, global, or gone. |
+| AC3 finally | `runWorkQueueTick`, clock frozen | The handler throws. A later acquire of that org succeeds while `expires_at` is still in the future. | A missing `finally` is hidden by expiry. |
+| AC3 renew | `runWorkQueueTick`, injected clock | Multi-month run. Clock advances past five minutes between months and the renew timer has run: the same holder still owns the lock and later months write. A second case loses the lock after month 1: month 2 is not written, completion is `failed`, derived status is not `succeeded`. | The test only renews once at the start, or a lost lock still writes. |
+| AC3 fence | `runGuardedCohortRecompute` on CI MySQL | Takeover between timer ticks aborts the next month and that month's rows are unchanged. Renew throws until the last success is older than four minutes: the run stops. | The fence is only the timer flag, or a thrown renew is ignored. |
+| P1 wait | Supertest, then `runWorkQueueTick` | Second POST at minute 10 of the pending window is 409 with no new intent. Enqueue, advance 31 minutes, run the tick: the run succeeds and the holder is unchanged. Advance past 45 minutes before claim: no cohort write, failed completion `lock_expired_before_start`, status is not `succeeded`. | The pending TTL is five minutes, or an expired holder can renew. |
+| P2 | Supertest | Pending row and held lock already exist. Second POST is 409, inserts no intent and no lock, and the pending payload's `lockHolder` is unchanged. A plain-insert duplicate (pending row, lock already expired, takeover not used) releases the new lock and writes a failed completion. The returned slug is not the first run's slug. | The handler calls `enqueueScheduledWork` and treats the merged slug as 202. |
+| P3 | `reclaimStaleRunningWork` and `interruptRunningForHolder` | A running row of this kind leaves no new pending row. Status is `interrupted`. A failed completion exists. An empty or malformed payload writes no cohort rows. | Interrupt re-queues with `{}`. |
+| AC4 | Supertest PATCH | `units` and `none` return 403 and the mapping is unchanged. Practice-wide returns 200 and the AC2 row exists. Setup assertion runs first. | The scope check is removed, or `none` is untested. |
+| AC5 | `runWorkQueueTick` | Intent failure: no work row, no completion. Success: intent and completion `toMatchObject` on who, acting-as, `runSlug`, months, org, versions, environment, commit SHA, and the completion adds `outcome: 'succeeded'` plus the three counts. Thrown recompute: completion `failed`, status not `succeeded`. Stop after the intent: that `runSlug` has no completion. No patient keys and no `lockHolder`. | Pairing has no run id, acting-as is null, or a failed run reads `succeeded`. |
+| AC5 retry | `runWorkQueueTick` | First completion insert throws, the retry commits, status `succeeded`. Both throw: status `failed`, outcome `completion_audit_failed`, no `succeeded`. | `workOutcomeFailed` ignores `completion_audit_failed`. |
+| AC6 | Supertest, principal injected at the route | `units` and `none` are 403 on POST and on GET. Unrestricted human POST is **202** `{ slug }`, intent present, work row pending. GET returns that slug. Injected `assistant_bearer` on POST and GET is 403 with no lock, no audit, and no work row. Another org's slug is 404. Another kind's slug in the same org is 404. | The allow-list is removed, the GET omits a 403 case, or the kind filter is missing. |
+| AC7 | `precomputeAllOrgs` | Two orgs: acquire and release in order, two intents, two `systemActor` values `vcp-nightly:<env>`. When org 1's lock is held, org 1's cohort function is not called, its skip row has `systemActor` and `reason: 'lock_held'`, and org 2 still gets a lock and an intent. An operator-requested `vcp.precompute` sets `actorUserId` to that operator. A 36-month POST returns **202** and the intent records `from` and `to`. | One audit spans two orgs, the skip is silent, or `systemActor` is blank. |
+| AC8 | Supertest POST, then the worker | Body `version: 999` and body `version: 'from-the-client'` both return 202. Intent versions equal the constant. The worker copies them when its constant matches. A worker constant that differs writes no rows and a failed completion with `reason: 'version_changed'` and `workerCommitSha`. | The body version is read, or a mismatched build still writes. |
+| Q1 compensate | Supertest, insert forced to throw | Lock row for that holder is gone, completion is `failed`, response is not 202. | The lock sticks or the route returns 202. |
+| Bob 4 | Supertest GET, clock past the running TTL, row left `running` | Derived status is `interrupted`. It does not stay `running`. | The reader waits for the six-hour heartbeat reclaim. |
+| Web | `RptPatientCohortRefreshCard` and `usePatientCohortFullRefresh` | 409 shows the already-running sentence. 202 shows the queued sentence, including the 45-minute wait. The button stays busy until the terminal status. `onRefreshSucceeded` and both cache invalidations run only when status is `succeeded`. The timeout sentence is gone. | Invalidation or the unsaved-changes clear runs on the 202, or the 409 uses the generic toast. |
 
-Unit tests that stay, and are not the AC proof: `rptPatientCohortsService.test.ts` (month walk, lost-lock stop, and the three counts) and the schema tests in `packages/types/src/api/__tests__/rptPatientCohorts.test.ts`, extended so a `version` field parses and an unknown other key still fails.
+Unit tests that stay, and are not the AC proof: the month-walk test in `rptPatientCohortsService.test.ts`, and `packages/types/src/api/__tests__/rptPatientCohorts.test.ts` extended so `version` accepts a number and a string and another extra key still fails.
+
+## Coverage
+
+Bob 10. The 90% gate is an include list (`apps/api/vitest.config.ts:34-48` for unit files; `apps/api/vitest.integration.config.ts` for CI MySQL files, the `noahEsCertCoveragePaths` shape). New files are unmeasured until they are added. Thresholds do not move down.
+
+Add these to the integration per-file 90% branch list, because their proof is a CI MySQL test:
+
+- `apps/api/src/services/rpt/cohortRecomputeLock.ts`
+- `apps/api/src/services/rpt/cohortRecomputeAudit.ts`
+- `apps/api/src/services/rpt/startCohortRecompute.ts`
+- `apps/api/src/services/rpt/runGuardedCohortRecompute.ts`
+- `apps/api/src/services/rpt/cohortRecomputeStatus.ts`
+- `apps/api/src/controllers/rptCohortRecomputeController.ts`
+- `apps/api/src/controllers/cdrAppointmentTypeController.ts`
+- `apps/api/src/services/cdr/cdrAppointmentTypeMappingService.ts`
+
+Add these to the unit per-file 90% list in `apps/api/vitest.config.ts`:
+
+- `apps/api/src/services/audit/requireAuditLog.ts`
+- `apps/api/src/services/workQueue/scheduledWorkPayload.ts` (kind, weight, payload schema, `workOutcomeFailed`)
+
+`scheduledWorkQueue.ts` and `runWorkQueueTick.ts` gain the interrupt, plain-insert, and outcome branches. Those branches are covered by the P3 and AC5-retry integration tests. Add both files to the integration per-file branch list. If a pre-existing branch in either file misses 90%, cover that branch in this change. Do not lower the threshold.
+
+Add a per-file 90% include to `apps/web/vitest.config.ts` for:
+
+- `src/hooks/useRptPatientCohorts.ts`
+- `src/components/reporting/RptPatientCohortRefreshCard.tsx`
 
 ## Tests out
 
-- A test that a long range returns 400. That would encode the month cap M3 removed.
+- A test that a long range returns 400.
 - A test that a non-operator org admin is denied recompute. M1 keeps that access.
-- A test that `user_location` membership grants or denies the PATCH. Identity §6.3 says that table is not the boundary.
-- A test that reads or writes a definition-version column. The column is not on this tip.
-- A test that lazy fill takes the cohort lock. Question 9 leaves that path unchanged. The doc sentence is the follow-up.
+- A test that `user_location` grants or denies the PATCH.
+- A test that reads or writes a definition-version column.
+- A test that lazy fill takes the cohort lock.
 - A test that a dry run writes a skip audit.
-- Terraform, IAM, KMS, and any AWS role assumption.
+- An end-to-end bearer call as the only proof of the allow-list. The route test injects the principal.
+- Terraform apply, IAM changes, and assuming an AWS role. The plan cites `work_queue.tf` and does not edit it.
 - PHI fixtures, screenshots, or log excerpts in the pull request.
+
+## Docs
+
+- `docs/vcp-planner-performance.md` — 202, 45-minute queue wait, five-minute running TTL, light kind, nightly skip, no month cap, and the Question 9 follow-up. Not in the operator-docs manifest.
+- `docs/identity-and-auth-architecture.md` §8.4 — the three new action names, and a note that `RPT_PATIENT_COHORTS_RECOMPUTED` is retired. Manifest page. Implementation runs `pnpm updocs`.
+- `docs/clinical-data-repository-architecture.md` §11 — one appointment-type audit row, before the save, resource id the type. Same `pnpm updocs`. The page's note that `appendAuditEvent` does not carry acting-as is updated, because this card adds that argument.
+- `docs/vcp-planner-data-and-attribution.md` — the queued sentence, the 45-minute wait, and the 409 sentence. Manifest page. Same `pnpm updocs`.
 
 ## Done bar for the implementation pull request
 
 Not this pull request.
 
-1. The public run handle is the work-item slug. No numeric id in the 202 body or the status body.
-2. POST and GET sit on the existing rpt feature guard, plus the human check and `assertUnrestrictedNonclinical`. The PATCH keeps its feature guard and gains the same scope check.
-3. `packages/api-client` grows `getPatientCohortRecompute`, and `recomputePatientCohorts` returns `{ slug }`. The screens import those methods through the hooks above.
-4. Every screen in the caller table shows Recompute started, polls to a terminal status, invalidates only after `succeeded`, and shows the 409 sentence from the refresh card and the full-refresh hook. Loading, empty, and error on the cohort card stay.
-5. The four doc edits above, then `pnpm updocs`.
-6. Intent, completion, and the nightly skip emit audit rows with actor, effective org, resource, and action. No PHI in `details` or in the status JSON.
-7. The test table above. A helper unit test alone is not done.
+1. The public run handle is the work-item slug. No numeric id in the 202 or the status body.
+2. POST and GET use the rpt feature guard, the allow-list, and `assertUnrestrictedNonclinical`. The PATCH keeps its feature guard and gains the scope check. Both HTTP handlers live in `rptCohortRecomputeController`.
+3. `recomputePatientCohorts` returns `{ slug }`. `getPatientCohortRecompute` is the status method the hook imports.
+4. The seven screens share the hook. Staff see the queued wait. The button stays busy. `onRefreshSucceeded` and cache invalidation run only after `succeeded`. The 409 sentence is on the card and the full-refresh hook.
+5. The doc edits above, then `pnpm updocs`.
+6. Intent and completion share `runSlug` and acting-as. The skip and unattended nightly rows carry `systemActor`. No PHI and no `lockHolder` in `details` or the status JSON.
+7. The test table and the coverage list. A helper unit test alone is not done.
