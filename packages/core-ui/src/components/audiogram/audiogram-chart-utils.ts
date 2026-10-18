@@ -79,6 +79,7 @@ export function findNearestPlottedPoint(
 
   for (const s of series) {
     for (const p of s.points) {
+      // A status marker is not a hover candidate, even when a level is present.
       if (p.symbolKind === 'status_marker' || p.levelDb == null) continue
       const { x, y } = plotPointToScreen(p.frequencyHz, p.levelDb, plotWidth, plotHeight, margin)
       const dx = pointerX - x

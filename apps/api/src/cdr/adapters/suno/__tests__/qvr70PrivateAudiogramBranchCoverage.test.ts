@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AudgDataV1 } from '@quiver/types'
+import { extractAsiMeasurements } from '../../../../services/arrowSpeechIndex/asiMeasureExtract'
+import { extractBullseyeMeasurements } from '../../../../services/bullseye/bullseyeMeasureExtract'
 import {
   actionHasPrivateBlob,
   deriveMeasureEarSideFromAudg,
@@ -229,6 +231,99 @@ describe('private audiogram projection branches', () => {
     expect(
       overlaid.audg?.ears.some((row) => row.earSide === 'right' && row.stimulusOutput === 'BC'),
     ).toBe(true)
+  })
+
+  it('overlays an unaided placeholder without scoring it, and leaves the aided threshold', () => {
+    const xml = Buffer.from(
+      `<?xml version="1.0"?><PuretoneAudiometryExam><Traces><PuretoneAudiometry_Trace><Parameters><StimulusSide>Left</StimulusSide><StimulusOutput>AC</StimulusOutput><HACondition>AIDED</HACondition></Parameters><Points><PuretoneAudiometry_Point><StimulusFrequency>1000</StimulusFrequency><StimulusDBLevel>30</StimulusDBLevel><NoResponse>false</NoResponse></PuretoneAudiometry_Point></Points></PuretoneAudiometry_Trace><PuretoneAudiometry_Trace><Parameters><StimulusSide>Left</StimulusSide><StimulusOutput>AC</StimulusOutput><HACondition>UNAIDED</HACondition></Parameters><Points><PuretoneAudiometry_Point><StimulusFrequency>1000</StimulusFrequency><StimulusDBLevel>95</StimulusDBLevel><NoResponse>false</NoResponse></PuretoneAudiometry_Point></Points></PuretoneAudiometry_Trace></Traces></PuretoneAudiometryExam>`,
+    ).toString('base64')
+    const himsa = audg({
+      ears: [
+        ear({
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          hearingInstrumentCondition: 'UNAIDED',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 95, status: 'CouldNotTest', masked: false }],
+        }),
+      ],
+    })
+    const overlaid = enrichAudgFromPrivateBlob({ privateBlob: xml }, himsa)
+    const aided = overlaid.audg?.ears.find((row) => row.hearingInstrumentCondition === 'AIDED')
+    const unaided = overlaid.audg?.ears.find((row) => row.hearingInstrumentCondition === 'UNAIDED')
+    expect(aided?.tonePoints.find((point) => point.frequencyHz === 1000)).toMatchObject({
+      levelDb: 30,
+      status: 'Normal',
+    })
+    expect(unaided?.tonePoints.find((point) => point.frequencyHz === 1000)?.status).toBe(
+      'CouldNotTest',
+    )
+    const rems = {
+      noahStandardVersion: '500',
+      earSide: 'left' as const,
+      targetGains: [{ frequencyHz: 1000, levelDb: 10 }],
+      curves: [],
+    }
+    expect(extractBullseyeMeasurements(overlaid.audg, [rems])?.audiogram.left[1000]).toBe(30)
+    expect(extractAsiMeasurements(overlaid.audg, []).audiogramPrimary.left[1000]?.valueDb).toBe(30)
+    expect(extractBullseyeMeasurements(overlaid.audg, [rems])?.audiogram.left[1000]).not.toBe(95)
+  })
+
+  it('does not copy an undetermined HIMSA stimulus onto a private air-conduction ear', () => {
+    const xml = Buffer.from(
+      `<?xml version="1.0"?><PuretoneAudiometryExam><Traces><PuretoneAudiometry_Trace><Parameters><StimulusSide>Left</StimulusSide><StimulusOutput>AC</StimulusOutput></Parameters><Points><PuretoneAudiometry_Point><StimulusFrequency>1000</StimulusFrequency><StimulusDBLevel>30</StimulusDBLevel><NoResponse>false</NoResponse></PuretoneAudiometry_Point></Points></PuretoneAudiometry_Trace></Traces></PuretoneAudiometryExam>`,
+    ).toString('base64')
+    const himsa = audg({
+      ears: [
+        ear({
+          earSide: 'left',
+          stimulusOutput: undefined,
+          tonePoints: [{ frequencyHz: 1000, levelDb: 95, status: 'CouldNotTest', masked: false }],
+        }),
+      ],
+    })
+    const overlaid = enrichAudgFromPrivateBlob({ privateBlob: xml }, himsa)
+    const ac = overlaid.audg?.ears.find((row) => row.stimulusOutput === 'AC')
+    expect(ac?.tonePoints.find((point) => point.frequencyHz === 1000)).toMatchObject({
+      levelDb: 30,
+      status: 'Normal',
+    })
+    expect(
+      overlaid.audg?.ears.some(
+        (row) =>
+          row.stimulusOutput == null &&
+          row.tonePoints.some((point) => point.status === 'CouldNotTest'),
+      ),
+    ).toBe(true)
+    const rems = {
+      noahStandardVersion: '500',
+      earSide: 'left' as const,
+      targetGains: [{ frequencyHz: 1000, levelDb: 10 }],
+      curves: [],
+    }
+    expect(extractBullseyeMeasurements(overlaid.audg, [rems])?.audiogram.left[1000]).toBe(30)
+    expect(extractAsiMeasurements(overlaid.audg, []).audiogramPrimary.left[1000]?.valueDb).toBe(30)
+  })
+
+  it('applies a non-threshold status to every same-side stimulus ear when aided class does not match', () => {
+    const xml = Buffer.from(
+      `<?xml version="1.0"?><PuretoneAudiometryExam><Traces><PuretoneAudiometry_Trace><Parameters><StimulusSide>Left</StimulusSide><StimulusOutput>AC</StimulusOutput><HACondition>AIDED</HACondition></Parameters><Points><PuretoneAudiometry_Point><StimulusFrequency>1000</StimulusFrequency><StimulusDBLevel>30</StimulusDBLevel><NoResponse>false</NoResponse></PuretoneAudiometry_Point></Points></PuretoneAudiometry_Trace><PuretoneAudiometry_Trace><Parameters><StimulusSide>Right</StimulusSide><StimulusOutput>BC</StimulusOutput></Parameters><Points><PuretoneAudiometry_Point><StimulusFrequency>1000</StimulusFrequency><StimulusDBLevel>20</StimulusDBLevel><NoResponse>false</NoResponse></PuretoneAudiometry_Point></Points></PuretoneAudiometry_Trace></Traces></PuretoneAudiometryExam>`,
+    ).toString('base64')
+    const himsa = audg({
+      ears: [
+        ear({
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          hearingInstrumentCondition: 'UNAIDED',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 95, status: 'NotMeasurable', masked: false }],
+        }),
+      ],
+    })
+    const overlaid = enrichAudgFromPrivateBlob({ privateBlob: xml }, himsa)
+    const aided = overlaid.audg?.ears.find((row) => row.hearingInstrumentCondition === 'AIDED')
+    expect(aided?.tonePoints.find((point) => point.frequencyHz === 1000)?.status).toBe(
+      'NotMeasurable',
+    )
+    expect(extractAsiMeasurements(overlaid.audg, []).audiogramPrimary.left[1000]).toBeUndefined()
   })
 
   it('derives a measure ear from AC, then any ear, then speech', () => {

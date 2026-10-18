@@ -306,14 +306,7 @@ export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
           masked: p.masked,
           noResponse: false,
           symbolKind: 'status_marker',
-          statusLabel:
-            status === 'CouldNotTest'
-              ? 'CNT'
-              : status === 'DidNotTest'
-                ? 'DNT'
-                : status === 'NotMeasurable'
-                  ? 'NM'
-                  : 'Unrecognized',
+          statusLabel: tonePointStatusMarkerLabel(status) ?? 'Unrecognized',
         })
         continue
       }

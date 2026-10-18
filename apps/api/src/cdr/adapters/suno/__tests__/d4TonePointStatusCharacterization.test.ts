@@ -1,3 +1,4 @@
+import { toneThresholdPoints } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import { extractAsiMeasurements } from '../../../../services/arrowSpeechIndex/asiMeasureExtract'
 import { extractBullseyeMeasurements } from '../../../../services/bullseye/bullseyeMeasureExtract'
@@ -167,6 +168,8 @@ describe('D4 tone point status', () => {
     </HIMSAAudiometricStandard>`)
     expect(data?.ears).toHaveLength(1)
     expect(data?.ears[0]?.tonePoints[0]?.status).toBe('CouldNotTest')
+    expect(data?.ears[0]?.tonePoints[0]?.levelDb).toBe(91)
+    expect(toneThresholdPoints(data?.ears[0]?.tonePoints ?? [])).toEqual([])
     expect(extractBullseyeMeasurements(data, [MINIMAL_REMS])?.audiogram.left[1000]).toBeUndefined()
     expect(extractAsiMeasurements(data, []).audiogramPrimary.left[1000]).toBeUndefined()
   })

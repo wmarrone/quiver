@@ -32,6 +32,10 @@ describe('canonicalizeTonePointStatus', () => {
     expect(canonicalizeTonePointStatus('No Response')).toBe('NoResponse')
     expect(isNoResponseStatus('NoResponse')).toBe(true)
     expect(isNoResponseStatus('contains noresponse inside')).toBe(true)
+    expect(canonicalizeTonePointStatus('contains noresponse inside')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('VendorNoResponseX')).toBe('Unrecognized')
+    expect(isNoResponseStatus('VendorNoResponseX')).toBe(true)
+    expect(isToneThreshold('VendorNoResponseX')).toBe(false)
     expect(isToneThreshold('Normal')).toBe(true)
     expect(isToneThreshold('No Response')).toBe(true)
   })
@@ -90,6 +94,42 @@ describe('canonicalizeTonePointStatus', () => {
 })
 
 describe('audgDataV1Schema', () => {
+  it('requires a level on a threshold and allows a non-threshold to omit one', () => {
+    expect(
+      audgDataV1Schema.safeParse({
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            tonePoints: [{ frequencyHz: 1000, status: 'Normal', masked: false }],
+          },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(
+      audgDataV1Schema.safeParse({
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            tonePoints: [{ frequencyHz: 1000, status: 'NoResponse', masked: false }],
+          },
+        ],
+      }).success,
+    ).toBe(false)
+    const placeholder = audgDataV1Schema.parse({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          tonePoints: [{ frequencyHz: 1000, status: 'CouldNotTest', masked: false }],
+        },
+      ],
+    })
+    expect(placeholder.ears[0]?.tonePoints[0]?.levelDb).toBeUndefined()
+    expect(placeholder.ears[0]?.tonePoints[0]?.status).toBe('CouldNotTest')
+  })
+
   it('parses SF, binaural, and an optional transducer', () => {
     const parsed = audgDataV1Schema.parse({
       noahStandardVersion: '500',

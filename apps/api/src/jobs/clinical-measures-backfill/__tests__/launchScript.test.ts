@@ -18,6 +18,7 @@ describe('clinical measures backfill launch script', () => {
     expect(script).not.toMatch(/subnet-[0-9a-f]/)
     expect(script).toContain('--org')
     expect(script).toContain('CLINICAL_MEASURES_BACKFILL_DRY_RUN')
+    expect(script).toContain('${CLINICAL_MEASURES_BACKFILL_DRY_RUN:-true}')
     expect(script).toContain('CLINICAL_MEASURES_BACKFILL_OPERATOR')
     expect(script).toContain('QUIVER_COMMIT_SHA')
     expect(script).not.toContain('DB_PASSWORD')

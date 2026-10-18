@@ -47,6 +47,30 @@ describe('audiogram chart geometry', () => {
     expect(findNearestPlottedPoint(rows, 10, 10, 100, -1)).toBeNull()
   })
 
+  it('skips a status marker that sits on the pointer and keeps the farther threshold', () => {
+    const plotWidth = 400
+    const plotHeight = 400
+    const target = plotPointToScreen(1000, 40, plotWidth, plotHeight, AUDIOGRAM_CHART_MARGIN)
+    const hit = findNearestPlottedPoint(
+      series([
+        point({
+          symbolKind: 'status_marker',
+          levelDb: 40,
+          status: 'CouldNotTest',
+          statusLabel: 'CNT',
+        }),
+        point({ frequencyHz: 1000, levelDb: 44, status: 'Normal' }),
+      ]),
+      target.x,
+      target.y,
+      plotWidth,
+      plotHeight,
+    )
+    expect(hit?.frequencyHz).toBe(1000)
+    expect(hit?.levelDb).toBe(44)
+    expect(hit?.status).toBe('Normal')
+  })
+
   it('skips status markers and points with no level', () => {
     const hit = findNearestPlottedPoint(
       series([

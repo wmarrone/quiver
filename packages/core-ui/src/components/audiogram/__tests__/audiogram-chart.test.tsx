@@ -77,7 +77,7 @@ describe('AudiogramChart', () => {
     expect(container.textContent).toContain('No threshold points to display.')
   })
 
-  it('draws thresholds, breaks the line at a status marker, and names the marker in the table', () => {
+  it('draws the CNT status marker, breaks the threshold line, and names the marker in the table', () => {
     const { container } = render(
       <AudiogramChart
         series={plottedSeries()}
@@ -89,6 +89,9 @@ describe('AudiogramChart', () => {
     )
     expect(container.querySelector('[data-audiogram-chart-root]')).not.toBeNull()
     expect(container.querySelector('.clinic-chart')).not.toBeNull()
+    const markers = container.querySelector('.audiogram-status-markers')
+    expect(markers).not.toBeNull()
+    expect(markers?.querySelector('text')?.textContent).toBe('CNT')
     expect(container.textContent).toContain('CNT')
     expect(container.textContent).toContain('20 dB HL')
     expect(container.textContent).toContain('No response')
