@@ -32,6 +32,18 @@ export function frequencyToPlotX(
   return marginLeft + ratio * plotWidth
 }
 
+/** Screen position for the nearest-point tooltip. Null when nothing is hovered. */
+export function audiogramHoverTooltipStyle(
+  hoverHit: { containerX: number; containerY: number } | null,
+  containerWidth: number,
+): { left: number; top: number } | null {
+  if (hoverHit == null) return null
+  return {
+    left: Math.min(hoverHit.containerX + 12, containerWidth - 200),
+    top: Math.max(hoverHit.containerY - 8, 4),
+  }
+}
+
 export function levelToPlotY(levelDb: number, plotHeight: number, marginTop: number): number {
   const ratio = (levelDb - AUDIOGRAM_DB_HL_DOMAIN[0]) / DB_RANGE
   return marginTop + ratio * plotHeight

@@ -24,6 +24,18 @@ describe('AudiogramNearestTooltip', () => {
     expect(container.textContent).toContain('No response')
   })
 
+  it('shows a non-response status word and a masked flag', () => {
+    const { container } = render(
+      <AudiogramNearestTooltip
+        hit={{ ...baseHit, status: 'CouldNotTest', masked: true }}
+        style={{ left: 2, top: 2 }}
+      />,
+    )
+    expect(container.textContent).toContain('1000 Hz · 40 dB HL')
+    expect(container.textContent).toContain('Status: CouldNotTest')
+    expect(container.textContent).toContain('Masked')
+  })
+
   it('names a status marker and does not present a placeholder as dB HL', () => {
     const { container } = render(
       <AudiogramNearestTooltip

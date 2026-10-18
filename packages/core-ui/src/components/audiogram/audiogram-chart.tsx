@@ -31,7 +31,7 @@ import { AudiogramGrid } from './audiogram-grid.js'
 import { AudiogramNearestTooltip } from './audiogram-nearest-tooltip.js'
 import { AudiogramSeverityBands } from './audiogram-severity-bands.js'
 import { AudiogramSymbol } from './audiogram-symbols.js'
-import { AUDIOGRAM_CHART_MARGIN } from './audiogram-chart-utils.js'
+import { AUDIOGRAM_CHART_MARGIN, audiogramHoverTooltipStyle } from './audiogram-chart-utils.js'
 import { AudiogramSpeechDotsLayer } from './audiogram-speech-dots.js'
 
 const FREQ_AXIS_ID = 'audiogram-frequency'
@@ -189,16 +189,10 @@ function AudiogramChartBody({
     return <p className="text-muted-foreground text-sm">No threshold points to display.</p>
   }
 
-  const tooltipStyle =
-    hoverHit != null
-      ? {
-          left: Math.min(
-            hoverHit.containerX + 12,
-            (containerRef.current?.clientWidth ?? 400) - 200,
-          ),
-          top: Math.max(hoverHit.containerY - 8, 4),
-        }
-      : null
+  const tooltipStyle = audiogramHoverTooltipStyle(
+    hoverHit,
+    containerRef.current?.clientWidth ?? 400,
+  )
 
   const seriesSummary = series.map((s) => s.label).join(', ')
   const ariaLabel =
@@ -292,7 +286,7 @@ function AudiogramChartBody({
           />
         </LineChart>
       </ChartContainer>
-      {hoverHit != null && tooltipStyle != null ? (
+      {tooltipStyle != null && hoverHit != null ? (
         <AudiogramNearestTooltip hit={hoverHit} style={tooltipStyle} />
       ) : null}
       <table className="sr-only">
