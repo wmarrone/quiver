@@ -1,6 +1,6 @@
 ---
 name: QVR-78 AWS security baseline
-overview: Plan only. One implementation PR per row from brief v6, with the round-1 send-back folded in. Mark applies the manual roots by hand. Mark's decisions 1–9 stay open. Items 8 and 9 are proposals.
+overview: Plan only. Decision 8 is accepted (Mark, 2026-10-17, 10:29 PM CT). Decision 6 names one distribution list and waits on Neo. Decisions 1–5, 7, and 9 stay open.
 todos:
   - id: 001a-pre-sa
     content: Hand root — Security-Audit OIDC provider and the two org-security roles
@@ -18,10 +18,10 @@ todos:
     content: GuardDuty on, alert topic, delete the unused security_baseline module
     status: pending
   - id: 001c-pre
-    content: Hand — alias/qvr-audit-logs key and policy. ADR and two-CMK docs wait on PENDING MARK DECISION 8
+    content: Hand — alias/qvr-audit-logs key and policy, plus the ADR, encryption rule, and architecture doc. Mark applies the key by hand
     status: pending
   - id: 001c
-    content: Config bucket and Security Hub FSBP. Waits on decision 8; decline uses the central CMK
+    content: Config bucket on the log key, recorders, Security Hub FSBP. Unblocked by decision 8
     status: pending
   - id: 001d
     content: Inspector on, and scan_on_push false
@@ -30,7 +30,7 @@ todos:
     content: Retention proposal (pending item 9), Aurora log imports, trail bucket lifecycle only
     status: pending
   - id: 001e-kms
-    content: Trail KMS switch after decision 8. Accept uses the log key and deletes the central CloudTrail Sid. Decline uses the central CMK and scopes that Sid
+    content: Trail onto the log key. (e) deletes the central CloudTrail Sid. Unblocked by decision 8
     status: pending
   - id: 002
     content: Separate plan PR — Cognito MFA, after decisions 4 and 5
@@ -44,24 +44,29 @@ Build contract for Ford. The row text is [brief v6](qvr_78_brief_v6.md). This pa
 
 Plan only. No `terraform apply`, no AWS role assumption, no workflow or Terraform edits in the plan PR. Mark merges. Each row is its own later PR, merged and checked before the next starts. Rows are not combined.
 
-Round 1 is folded here: Blackhat's send-back on PR 29 (`issuecomment-6216710033`), Bob's verdict (Linear `53b10df2`), and LeBron's nits. Round 2 (Bob `43fbaaee`, Blackhat `issuecomment-6217054038` on `212a6b75`) is folded below. There is no re-review after this. Decisions 1–9 stay PENDING MARK. The card default is what a row is specified against until Mark rules. Decision 8's scope is Blackhat's version.
+Round 1 is folded here: Blackhat's send-back on PR 29 (`issuecomment-6216710033`), Bob's verdict (Linear `53b10df2`), and LeBron's nits. Round 2 (Bob `43fbaaee`, Blackhat `issuecomment-6217054038` on `212a6b75`) is folded below. There is no re-review after this. Decision 8 is accepted. Decision 6 names one list and still waits on Neo before 001a merges. Decisions 1–5, 7, and 9 stay open. The card default is what an open row is specified against until Mark rules.
 
 Account ids stay in the files that already commit them (`infra/security-audit/variables.tf`, `infra/bootstrap/variables.tf`, `AWS_ARCHITECTURE.md`). This page uses the brief's placeholders.
 
 ## Recorded decisions this reverses
 
-**PENDING MARK DECISION 8.** Blackhat's ruling alone does not reverse an ADR. This number is Mark's decision 8. It is not ruling 8 in the table below (that ruling is state-bucket write access).
+Mark's decision 8 (2026-10-17, 10:29 PM CT) reverses both of these. Blackhat's ruling alone did not. This number is Mark's decision 8. It is not ruling 8 in the table below (that ruling is state-bucket write access). Cost is not a reason to defer the key.
 
-The section covers both of these, and neither is reversed in this plan PR:
+- The SSE-S3-to-KMS deferral. Brief v1–v5 left the trail bucket on SSE-S3. The Config bucket and the trail bucket use SSE-KMS on `alias/qvr-audit-logs`.
+- ADR-0019's two-CMK-class rule. The live text is still `.cursor/rules/aws-hipaa-cloud.mdc` lines 13–17 and `AWS_ARCHITECTURE.md` §3 lines 22–26 (two CMK classes; sensitive buckets use the central CMK). `docs/adr/` stops at ADR-0018. The follow-on writes ADR-0019 and updates those two pages. The earlier 001c-pre list also updates `docs/secrets-and-encryption.md` (`pnpm updocs`). That page stays in the follow-on. This note does not drop it.
 
-- The SSE-S3-to-KMS deferral. Brief v1–v5 left the trail bucket on SSE-S3. Brief v6 ruling 1 moves the Config bucket and the trail bucket to SSE-KMS on `alias/qvr-audit-logs`.
-- ADR-0019's two-CMK-class rule. The live rule is `.cursor/rules/aws-hipaa-cloud.mdc` lines 13–17 and `AWS_ARCHITECTURE.md` §3 lines 22–26 (two CMK classes; sensitive buckets use the central CMK). ADR-0019 is the proposed ADR that would reverse that rule. `docs/adr/` stops at ADR-0018, so ADR-0019 is not a file yet.
+Follow-ons, now unblocked: ADR-0019 for the log key, the encryption-rule update, the architecture-doc update, and `infra/security-audit/log_kms.tf`, which Mark applies by hand. This plan does not run apply. 001c and 001e-kms are unblocked. Digest exclusions and the KMS-deny rollback order are unchanged. Accepting the log key does not widen those denies onto `CloudTrail-Digest`, and (e) deletes `Allow CloudTrail Service`. It does not scope that Sid.
 
-Blackhat's round-2 ruling: an unused key does not reverse either decision. `log_kms.tf` may merge now, and Mark hand-applies it. This plan PR does not run apply. Using the key does wait. **Decision 8 blocks the 001c Config bucket's SSE on `alias/qvr-audit-logs` (001c does not merge until Mark rules) and all of 001e-kms ((c), (d), and (e)).** Bob's note (`43fbaaee`) also blocked 001c-pre. Blackhat's ruling narrows that: 001c-pre is not blocked. 001d and 001e are not blocked. The four doc paths stay out until Mark accepts. If he declines, the fallback under "Decision 8" applies and there is no third key class.
+## Accepted
+
+| # | Decision | What follows |
+| --- | --- | --- |
+| 8 | ACCEPTED by Mark, 2026-10-17, 10:29 PM CT. A separate audit-log CMK, `alias/qvr-audit-logs`. | `log_kms.tf` plus the doc follow-ons above. 001c puts the Config bucket on that key. 001e-kms moves the trail onto it and deletes the central CloudTrail Sid. No decline fallback. |
+| 6 | ACCEPTED by Mark, 2026-10-17, 10:30 PM CT, overriding the card default of his personal email. The one address is the M365 distribution list `quiveradminalerts@arrowaudiology.com`. | Exactly one subscriber, that list, on `budget_subscriber_emails` and on the SNS subscription. 001a does not merge until Neo confirms the list's members and that the list accepts external (AWS) senders. Empty, a second address, or any other address fails the check. |
 
 ## Pending Mark
 
-Card defaults are what the rows below are specified against. They are not rulings. Items 8 and 9 are proposals.
+Card defaults are what the open rows below are specified against. They are not rulings. Item 9 is still a proposal. Decisions 6 and 8 are in Accepted, above.
 
 | # | Decision | What this plan does while it is open |
 | --- | --- | --- |
@@ -70,14 +75,12 @@ Card defaults are what the rows below are specified against. They are not ruling
 | 3 | Trail object expiration (card default: 2190, floor 365) | `var.trail_log_expiration_days` default 2190, validation `>= 365`. |
 | 4 | `DevLocal-ArrowAudiology`: delete or harden | No change. 002 gathers the evidence the brief names and waits. |
 | 5 | Cognito (a) pool `ON` vs (b) app `amr` check | No flip. 002 describes both paths. |
-| 6 | Alert mailbox (card: Mark's email only) | Before-merge requirement for 001a, beside the GitHub environments. The plan does not invent the address. Mark supplies one address; 001a commits it. The check fails on an empty subscriber list or a second subscriber. 001b's SNS subscription uses that same one address. |
 | 7 | Drift roles call `secretsmanager:GetSecretValue` on db-credentials | No grant. `security-drift.yml` does not plan `envs/test` or `envs/prod`. The roles are still created, without that permission. |
-| 8 | PENDING MARK DECISION 8. The SSE-S3-to-KMS deferral, and ADR-0019's reversal of the two-CMK-class rule. Blackhat's ruling alone does not reverse an ADR. | `log_kms.tf` may land and be hand-applied. Decision 8 blocks 001c and all of 001e-kms. 001d and 001e proceed. Docs stay out until he accepts. Decline uses the central-CMK fallback. Bob had also blocked 001c-pre; Blackhat narrows that. |
 | 9 | Retention raises (proposal: 365) | Test observability and test Cognito to 365 (decision 2). Prod flow logs 90→365 via the network module default. Config history kept ≥ 1 year (`config_log_expiration_days` validation `>= 365`); ask Dwight about HITRUST. Until Mark rules, the 001e PR keeps the 365 proposal and its body says item 9 is open. |
 
 ## Conflicts, and where the plan puts them
 
-v6 closed the two v5 conflicts (SSE-S3 on the new Config bucket, and the pool formerly called `quiver-dev`). Round 1 closed the role-split, `config:*`, rollback, digest, and central-statement mismatches by following the send-back. Items 8 and 9 stay proposals.
+v6 closed the two v5 conflicts (SSE-S3 on the new Config bucket, and the pool formerly called `quiver-dev`). Round 1 closed the role-split, `config:*`, rollback, digest, and central-statement mismatches by following the send-back. Decision 8 is accepted. Item 9 stays a proposal. Decision 6 names the distribution list and still waits on Neo.
 
 Checked against the tree at this plan revision. Nothing below was applied, and no role was assumed.
 
@@ -87,10 +90,10 @@ Checked against the tree at this plan revision. Nothing below was applied, and n
 | Brief drift permissions on the management role are a short `List*` / `Describe*` / `Get*` / `budgets:View*` list. | No such role exists yet. | `quiver-org-security-mgmt-read` attaches `ReadOnlyAccess` and `SecurityAudit`, plus `cloudtrail:GetTrail` and `cloudtrail:GetTrailStatus`. The HIPAA read role does not get those managed policies. HIPAA holds PHI; its read role is the named Config reads only. |
 | Brief `config:*` on the apply role (`qvr_78_brief_v6.md` service-permissions bullet), on `quiver-org-security-mgmt`, and on `quiver-org-security-hipaa`. | No `config:*` in committed Terraform. Hipaa rule 4: `Resource: "*"` only when absolutely necessary. | Named Config actions, listed under 001a-pre-SA. Aggregator actions only on the Security-Audit apply role. Recorder and delivery-channel Put/Start/Stop/Delete use `Resource: "*"` because those APIs do not support resource-level permissions, and the PR says so. Management Config writes arrive in the 001c PR; Mark re-applies bootstrap before the 001c pipeline apply. |
 | 001c's "aggregator" is a Security Hub finding aggregator. | No `aws_securityhub_finding_aggregator` and no `aws_config_configuration_aggregator` in `infra/`. | 001c creates the Security Hub finding aggregator only. `config:PutConfigurationAggregator` is permission-only on the Security-Audit apply role. No Config aggregator resource. |
-| Brief 001e-kms (e): remove `Allow CloudTrail Service` or add `aws:SourceArn`. Round 1 said delete it outright. Round 2's decline fallback scopes it. | The statement is `infra/security-audit/main.tf:70-87`: principal `cloudtrail.amazonaws.com`, `GenerateDataKey*` / `DescribeKey` / `Decrypt`, `resources = ["*"]`, no conditions. No `aws_cloudtrail` resource exists. | If Mark accepts decision 8, delete the Sid. `get-key-policy` shows no `cloudtrail.amazonaws.com` principal. If he declines, keep the Sid and add `aws:SourceArn` = the `AA-Org-Trail` ARN plus the `aws:cloudtrail:arn` encryption context. `Enable IAM User Permissions` (`main.tf:58-66`) stays on both paths. |
+| Brief 001e-kms (e): remove `Allow CloudTrail Service` or add `aws:SourceArn`. Round 1 said delete it. Round 2 added a decline path that would scope it. | The statement is `infra/security-audit/main.tf:70-87`: principal `cloudtrail.amazonaws.com`, `GenerateDataKey*` / `DescribeKey` / `Decrypt`, `resources = ["*"]`, no conditions. No `aws_cloudtrail` resource exists. | Decision 8 is accepted, so the decline path is dropped. (e) deletes the Sid. `get-key-policy` shows no `cloudtrail.amazonaws.com` principal. `Enable IAM User Permissions` (`main.tf:58-66`) stays. Digest exclusions on the trail bucket are a separate check and stay. |
 | CloudTrail digest objects stay SSE-S3 when the trail uses a KMS key. A non-KMS PutObject deny blocks `CloudTrail-Digest` and breaks log-file validation. | The trail bucket is not in Terraform. Live `LogFileValidationEnabled` was not read. | `--pre cloudtrail` records `LogFileValidationEnabled`. When it is on, both KMS denies exclude `AWSLogs/*/CloudTrail-Digest/*`. The TLS deny stays bucket-wide. When it is off, the exclusion is absent, and turning validation on later adds the exclusion in the same change. |
 | Rollback `update-trail --kms-key-id ""` after (d) writes SSE-S3 into the new deny. | No trail resource in Terraform yet. | Before (d), revert the trail only. After (d), revert the bucket denies and default encryption first, then the trail, then `get-trail-status` within 15 minutes. |
-| `.cursor/rules/aws-hipaa-cloud.mdc` lines 13–17 and `AWS_ARCHITECTURE.md` §3 lines 22–26 say two CMK classes, and sensitive buckets use the central CMK. Ruling 1 adds a third key. Bob `43fbaaee` blocked 001c-pre as well as the bucket move. | Both files still say two classes. ADR-0018 is the last ADR. No `log_kms.tf` yet. The trail bucket is not in Terraform. | Blackhat's version. The unused key may land. Decision 8 blocks 001c and all of 001e-kms. Docs stay out until acceptance. Decline: no third class; Config and the trail use the central CMK, and (e) scopes the existing CloudTrail Sid instead of deleting it. |
+| `.cursor/rules/aws-hipaa-cloud.mdc` lines 13–17 and `AWS_ARCHITECTURE.md` §3 lines 22–26 say two CMK classes, and sensitive buckets use the central CMK. | Both files still say two classes. ADR-0018 is the last ADR. No `log_kms.tf` yet. The trail bucket is not in Terraform. `docs/secrets-and-encryption.md` is on the operator-docs manifest and was in the earlier follow-on list. | Decision 8 reverses that rule. 001c-pre writes ADR-0019, updates the encryption rule and `AWS_ARCHITECTURE.md` §3, and keeps the secrets-doc update the plan already named. Mark hand-applies `log_kms.tf`. 001c and 001e-kms use the log key. |
 | Raising `flow_logs_retention_days` changes prod. | Default 90 at `infra/modules/network/variables.tf:55-58`. Neither `envs/test/network.tf` nor `envs/prod/network.tf` sets it. Both pass `flow_logs_kms_key_arn = local.central_cmk_arn`. | Pending item 9. The 001e PR body says the prod flow-log change is that open item. Test observability (`observability.tf:9` = 90) and test Cognito (`cognito.tf:27` = 90) are the same proposal. |
 | 001a's `checks` job must not run the retention guard against today's defaults of 90. | `observability`, `cognito`, and `sftp_relay` `log_retention_days` sit beside the network variable. Cognito validation still allows 0 and 90 (`cognito/variables.tf` allow-list). | The guard job and the `org-security.yml` step land in 001e, with the variable edits that make the tree pass. Those edits are the item 9 proposal. |
 | `aa-config-delivery-<suffix>` has no suffix. | No bucket of that name in Terraform. | Name `aa-config-delivery-us-east-2`. |
@@ -106,28 +109,22 @@ Checked against the tree at this plan revision. Nothing below was applied, and n
 | Provider role ARN committed as one value. | No org-security root yet. | `management_assume_role_arn` and `hipaa_assume_role_arn` have no default. Apply passes the write role. Drift passes the read role. |
 | `security_baseline` has no caller. With the toggle on it forces EBS malware (`main.tf:23-29`, `enable = true`) and default standards (`variables.tf` default true, CIS + FSBP). | Module present, no caller. | 001b deletes the module and the `infra/README.md` bullet. Org-security does not copy those defaults. |
 | Service flags default false and no row was going to flip them. An "any flag" failure would fail 001b while later flags are still false. | No `infra/org-security/variables.tf` yet. The five names in the brief are `enable_guardduty`, `enable_config`, `enable_securityhub`, `enable_inspector`, `include_standard_app`. | Cumulative `verify-baseline`. Every flag that is true is checked live on every run. Every flag that is false prints `PENDING` and never `PASS`. `include_standard_app` prints `PENDING (decision 1)`. |
-| Brief build order puts 001c before 001d and 001e. | No `infra/org-security/` root, so nothing in the tree orders those rows. | Blackhat: 001d and 001e do not use the log key and can merge while 001c waits on decision 8. 001e-kms still waits with 001c. |
+| Brief build order puts 001c before 001d and 001e. | No `infra/org-security/` root, so nothing in the tree orders those rows. | 001c is unblocked. 001d and 001e still do not read the log key, so either may merge before 001c. 001e-kms still follows 001e and 001c-pre. |
 | `trust-negative` must not remain. | Workflow does not exist yet. | Removed in the 001b PR. |
 | ALB access-log lifecycle defaults to 90 (`ecs_alb` `access_logs_retention_days`, feature off). SFTP object expiration is 90 (`sftp_relay.tf:20`, module default at `sftp_relay/variables.tf` `object_retention_days`). State noncurrent versions expire at 90. | Those resources are not `aws_cloudwatch_log_group`. | Unchanged. The guard does not see them. |
-| Drift cannot `GetRole` the write roles across accounts, so a bare `AccessDenied` from `AssumeRole` is ambiguous when the role is missing. | Write roles do not exist yet. | The assume-denied step fails on an empty role-ARN variable. `AccessDenied` passes only when the ARN is set. A successful assume fails the job. |
+| Card decision 6 was Mark's personal email, and the plan refused to invent an address. | No budget resource exists yet. | Mark named `quiveradminalerts@arrowaudiology.com` (2026-10-17, 10:30 PM CT). The committed value is that one address. 001a does not merge until Neo confirms members and external AWS senders. |
 
 `infra/modules/aurora/master_password.tf:26` is `aws_secretsmanager_secret_version.db_credentials` (API secret `module.secrets.db_credentials_arn`). Decision 7 is about that secret. Both envs set `manage_master_user_password = false`.
 
 ## Decision 8
 
-Blackhat's version, from `issuecomment-6217054038`. Bob (`43fbaaee`) listed 001c-pre as blocked. This ruling narrows that.
+Accepted by Mark, 2026-10-17, 10:29 PM CT. Cost is not a reason to defer. The third CMK class is `alias/qvr-audit-logs` in Security-Audit. Blackhat's version, from `issuecomment-6217054038`, is the path. Bob (`43fbaaee`) listed 001c-pre as blocked. Blackhat narrowed that: `log_kms.tf` could land and be hand-applied before acceptance. Acceptance now unblocks the doc follow-on, 001c, and 001e-kms. 001d and 001e still do not read the log key, so either may merge before 001c. Nothing in the tree orders those rows. This plan does not run apply.
 
-**Decision 8 blocks the 001c Config bucket's SSE on `alias/qvr-audit-logs` (001c does not merge until Mark rules) and all of 001e-kms ((c), (d), and (e)).**
+The decline fallback is dropped. (e) deletes `Allow CloudTrail Service` (`infra/security-audit/main.tf:70-87`). It does not add `aws:SourceArn` to that Sid. `Enable IAM User Permissions` (`main.tf:58-66`) stays. Digest exclusions and both KMS-deny rollback orders are unchanged. Accepting the log key does not widen those denies onto `CloudTrail-Digest`.
 
-001c-pre may merge while decision 8 is open. Mark hand-applies `log_kms.tf` (key, alias, five-Sid policy). An unused key with that policy and `prevent_destroy` encrypts nothing, so it changes no recorded decision. This plan does not run apply. The four decision-8 doc paths stay out until Mark accepts. 001d and 001e do not use the key and can merge while 001c waits. The brief's order puts 001c first; nothing in the tree depends on that order.
+The five Sids, `prevent_destroy`, yearly rotation, and the apply role's `kms:DescribeKey`-only grant are in 001c-pre. No HIPAA root, no Management root, no deploy roles. Org-security reads the key with `data.aws_kms_alias`. The Config delivery channel uses the key ARN, not the alias. The bucket name is `aa-config-delivery-us-east-2`.
 
-Fallback if Mark declines decision 8. There is no third key class.
-
-- The Config bucket uses SSE-KMS on the central CMK. That is a hand change in `infra/security-audit/main.tf` (Security-Audit) adding one Sid, `AllowConfigDelivery`: `config.amazonaws.com`, `kms:GenerateDataKey` and `kms:Decrypt`, `aws:SourceAccount` limited to the in-scope accounts, and `aws:SourceArn` matching their us-east-2 Config ARNs. Same shape as log-key Sid 4.
-- In 001e-kms, (c) points the trail at the central CMK. (e) scopes `Allow CloudTrail Service` with `aws:SourceArn` = the `AA-Org-Trail` ARN and the `aws:cloudtrail:arn` encryption context, instead of deleting it. The digest exclusion, the rollback order, and the delivery checks stay as written for the accept path.
-- If the key was already applied, Mark schedules its deletion by hand (30-day window, `prevent_destroy` removed in that same hand PR). Nothing is encrypted with it, so nothing is lost.
-
-Round 1 said (e) deletes the Sid. That still holds when decision 8 is accepted. The decline path is the only place the Sid is scoped instead. Both paths leave `Enable IAM User Permissions` unchanged.
+Follow-on docs land in the 001c-pre PR: ADR-0019, `.cursor/rules/aws-hipaa-cloud.mdc`, and `AWS_ARCHITECTURE.md` §3. Mark's acceptance named those three. The earlier plan also named `docs/secrets-and-encryption.md` (`pnpm updocs`; operator-docs manifest; do not link `AGENTS.md`), and that page stays. No key id is hardcoded before the hand apply. The docs cite the alias and say the ARN is `terraform output`.
 
 ## Rulings 1–13
 
@@ -139,13 +136,13 @@ Round 1 said (e) deletes the Sid. That still holds when decision 8 is accepted. 
 | 2 FSBP only | `infra/org-security/securityhub.tf` | `get-enabled-standards` shows one subscription, FSBP v1.0.0, `READY` | `enable_default_standards = true`, or a CIS `aws_securityhub_standards_subscription` |
 | 3 Config scope, daily ECS/ENI, own bucket, retention ≥ 365 | `config.tf` | `describe-configuration-recorders` recording mode; delivery `lastStatus = SUCCESS`; lifecycle ≥ 365 | Recorder is `ALL_SUPPORTED` with no frequency override, delivery uses the trail bucket, or expiration validates below 365 |
 | 4 GuardDuty feature set | `guardduty.tf` | `get-detector` / feature API: S3, RDS login, Runtime (Fargate agent), Lambda `ENABLED`; EKS and EBS malware absent or `DISABLED` | An `aws_guardduty_detector_feature` flips one of those, or the deleted module's hardcoded EBS malware block returns |
-| 5 KMS split | 001a state via existing `DecryptStateKms`; 001b-pre central CMK; 001c-pre log key; 001e Aurora groups use the central CMK and add no key-policy statement; 001e-kms (e) deletes `Allow CloudTrail Service` when decision 8 is accepted, and scopes it when decision 8 is declined | 001a-pre plan has 0 changes to `aws_kms_key_policy`; 001b-pre `get-key-policy`; 001c-pre five Sids; 001e-kms central policy after (e) | A state grant gains `kms:ViaService`; 001e adds a central-CMK statement for Aurora; accepted (e) leaves a `cloudtrail.amazonaws.com` principal; declined (e) leaves the Sid unconditional or deletes it |
-| 6 One human mailbox | 001a `budget.tf`; 001b `alerts.tf` | Before merge, `budget-subscribers.test.sh` (no AWS). In the same master `apply` job, after `terraform apply`, describe-notifications: `aws budgets describe-notifications-for-budget` on `qvr-security-baseline`, then `describe-subscribers-for-notification`. A failure fails that run. SNS subscription count is 1 and the address equals that subscriber | The subscriber list is empty, a notification has no subscriber, a second budget or SNS subscriber appears, or the step is moved out of the apply job |
+| 5 KMS split | 001a state via existing `DecryptStateKms`; 001b-pre central CMK; 001c-pre log key; 001e Aurora groups use the central CMK and add no key-policy statement; 001e-kms (e) deletes `Allow CloudTrail Service` | 001a-pre plan has 0 changes to `aws_kms_key_policy`; 001b-pre `get-key-policy`; 001c-pre five Sids; 001e-kms central policy after (e) | A state grant gains `kms:ViaService`; 001e adds a central-CMK statement for Aurora; (e) leaves a `cloudtrail.amazonaws.com` principal |
+| 6 One subscriber, the distribution list | 001a `budget.tf`; 001b `alerts.tf` | Before merge, `budget-subscribers.test.sh` (no AWS) requires length 1 and the address `quiveradminalerts@arrowaudiology.com`. Neo's confirmation of members and external AWS senders is in the 001a PR. In the same master `apply` job, after `terraform apply`, describe-notifications: `aws budgets describe-notifications-for-budget` on `qvr-security-baseline`, then `describe-subscribers-for-notification`. A failure fails that run. SNS subscription count is 1 and the address equals that subscriber | The subscriber list is empty, a notification has no subscriber, a second budget or SNS subscriber appears, any address other than that list is committed, 001a merges before Neo confirms, or the step is moved out of the apply job |
 | 7 OIDC least privilege | `github_oidc.tf`, `org-security.yml`, bootstrap role trust and policy | 001a done-whens 1 and 2; assume-denied check; `pin-check`; policy JSON | A `pull_request` sub, `id-token: write` on `checks`, an Organizations policy action on the management write role, or the drift role ARN on a write-role trust |
 | 8 Security-Audit role can write state | 001a-pre-BS bucket policy + module `DecryptStateKms` on the central CMK | 001a `terraform init` in CI; done-when 3 | Bucket policy omits the apply role (403 `HeadObject`), or a key-policy change is added for state |
 | 9 Own Config bucket | `config.tf` bucket `aa-config-delivery-us-east-2` | Delivery channel bucket name; trail bucket policy unchanged in the 001c plan | Delivery channel points at `aa-central-audit-logs-2026` |
 | 10 SSE-KMS on `alias/qvr-audit-logs`, bucket keys, no SSE-S3 | `log_kms.tf`; Config bucket; 001e-kms (d) | New Config object `ServerSideEncryption: aws:kms`; trail object the same after (d); digest exclusion when validation is on | `sse_algorithm = "AES256"`, a missing `bucket_key_enabled`, the central CMK used as the bucket key, or a KMS deny with no `CloudTrail-Digest` exclusion while `--pre` recorded validation on |
-| 11 `UpdateTrail` on `AA-Org-Trail` only, then the central statement | Bootstrap inline on the management write role; 001e-kms (c) and (e) | Policy JSON has one CloudTrail action on one trail ARN; `get-trail-status` after (c); `get-key-policy` after (e) matches the decision 8 path (deleted, or scoped) | `cloudtrail:*`, a second trail ARN, the accept path leaving the Sid, or the decline path leaving it unconditional |
+| 11 `UpdateTrail` on `AA-Org-Trail` only, then the central statement | Bootstrap inline on the management write role; 001e-kms (c) and (e) | Policy JSON has one CloudTrail action on one trail ARN; `get-trail-status` after (c); `get-key-policy` after (e) shows no `cloudtrail.amazonaws.com` principal | `cloudtrail:*`, a second trail ARN, or (e) leaving the Sid in any form |
 | 12 `tfplan` kept 7 days (non-blocking) | `org-security.yml` `actions/upload-artifact` `retention-days: 7` | Artifact list on the apply run shows `tfplan`, `plan.txt`, `plan.json` | `retention-days` removed, or the binary `tfplan` omitted |
 | 13 MFA on `quiver-prod` and `quiver-test`; `DevLocal-ArrowAudiology` is decision 4 | 002, `infra/envs/prod/cognito.tf`, `infra/envs/test/cognito.tf` | Done-when in 002; evidence appendix before any DevLocal change | A `quiver-dev` pool resource, or an MFA change while decisions 4 and 5 are open |
 
@@ -211,7 +208,7 @@ In each service row 001b–001d, that row's enable flag defaults to true in the 
 | 001c | `enable_config`, `enable_securityhub` | Recorder recording, delivery `SUCCESS`, one FSBP subscription. GuardDuty checks still run. |
 | 001d | `enable_inspector` | EC2 `ENABLED`. GuardDuty, Config, and Security Hub checks still run. |
 
-`scripts/security/flag-defaults.test.sh` does not infer the row from git history. It reads the committed file `scripts/security/expected-defaults.json`. That file's `row` field is the merging row (`001a`, `001b`, `001c`, `001d`, or `001e`), and its bools are the five flag defaults. The test fails when `variables.tf` disagrees with those bools. It also fails when the named row's own flag is still false: `001b` requires `enable_guardduty` true, `001c` requires `enable_config` and `enable_securityhub` true, and `001d` requires `enable_inspector` true. It does not require the Config flags to be true on a `001d` row, because 001d may merge while 001c waits on decision 8. `include_standard_app` fails the test if it is true. A PR that flips a default and leaves the file on the old bools fails. A PR that advances `row` and leaves that row's flag false fails the same way.
+`scripts/security/flag-defaults.test.sh` does not infer the row from git history. It reads the committed file `scripts/security/expected-defaults.json`. That file's `row` field is the merging row (`001a`, `001b`, `001c`, `001d`, or `001e`), and its bools are the five flag defaults. The test fails when `variables.tf` disagrees with those bools. It also fails when the named row's own flag is still false: `001b` requires `enable_guardduty` true, `001c` requires `enable_config` and `enable_securityhub` true, and `001d` requires `enable_inspector` true. It does not require the Config flags to be true on a `001d` row. 001c is unblocked, and 001d may still merge first. Nothing in the tree orders those rows. `include_standard_app` fails the test if it is true. A PR that flips a default and leaves the file on the old bools fails. A PR that advances `row` and leaves that row's flag false fails the same way.
 
 The disable artifact stays a non-applied `-var enable_X=false` plan on the master apply job. PR `checks` have no AWS credentials. That plan is not applied, so the live script does not have to pass against it. The checkout still has the flag default true, and the cumulative checks still describe the applied state.
 
@@ -346,7 +343,7 @@ Repository variables, not secrets: `AWS_ORG_SECURITY_APPLY_ROLE_ARN`, `AWS_ORG_S
 | Assume-denied | `security-drift.yml`, as the drift role | Both write-role assumes return `AccessDenied` once both ARN variables are set. Empty ARN fails | Drift is added to a write-role trust, or a missing role is treated as a pass |
 | Done-when 4, drift | budget limit edited by hand in Management, then reverted | `workflow_dispatch` of `security-drift.yml`: `tf-drift[org-security]` exits 2, then a later run exits 0. Drift's provider ARN is the read role | `-detailed-exitcode` removed, exit 2 ignored, or drift is passed the write role ARN |
 | Done-when 5 | `budget.tf` | `aws budgets describe-budgets` lists `qvr-security-baseline` | Budget name or provider alias changes |
-| Decision 6, one subscriber | `budget_subscriber_emails`, before-merge mailbox step | `budget-subscribers.test.sh` in `checks`: a fixture with `[]` fails, a fixture with two addresses fails, the committed value has length 1. In the same master `apply` job, after `terraform apply`, describe-notifications fails the run on the same conditions | Empty list, a second address, a guessed address written before Mark supplies his, or describe-notifications moved out of the apply job |
+| Decision 6, one subscriber | `budget_subscriber_emails` = `quiveradminalerts@arrowaudiology.com` | `budget-subscribers.test.sh` in `checks`: a fixture with `[]` fails, a fixture with two addresses fails, any other address fails, the committed value has length 1 and equals that list. Neo's confirmation is in the PR before merge. In the same master `apply` job, after `terraform apply`, describe-notifications fails the run on the same conditions | Empty list, a second address, any other address, merge before Neo confirms members and external AWS senders, or describe-notifications moved out of the apply job |
 | Done-when 6, pins | both new workflows | `grep -nE 'uses: [^@]+@v[0-9]'` exits 1 (no matches) in `checks` | A `@vN` action tag |
 | Done-when 7 | `security-drift.yml` matrix | Env rows absent while decision 7 is open. The PR description says "excluded, decision 7". After a `v*`, drift-prod's absence is still correct until decision 7 | The matrix plans `envs/test` or `envs/prod` with no `GetSecretValue` grant (plan fails on `db_credentials`) or with a grant added early |
 | Done-when 8 | `release-prod.yml` step | The next release log contains `verify-baseline --scope prod-env` | The step is placed before the apply, or dropped |
@@ -364,7 +361,7 @@ Repository variables, not secrets: `AWS_ORG_SECURITY_APPLY_ROLE_ARN`, `AWS_ORG_S
 
 `trust-negative` is the only 001a job with `id-token: write` on a pull request. It is deleted in 001b.
 
-Budget and mailbox, both in this row. `aws_budgets_budget.qvr_security_baseline` on `aws.management`, monthly `COST`, $150, services GuardDuty, Security Hub, Inspector, Config, CloudWatch, S3, actual > 80% and forecasted > 100%, one subscriber. AWS Budgets does not accept a notification with an empty subscriber list. The address is the one Mark supplies before merge. describe-notifications (`describe-notifications-for-budget`, then `describe-subscribers-for-notification`) is a step in the same master `apply` job, after `terraform apply`. A failure fails that run. Rollback of a wrong address is a follow-up PR that changes `budget_subscriber_emails`; the next master apply updates the notification in place. Do not hand-edit the subscriber in the console, because drift would flag that. If the budget itself is wrong, delete it through a revert PR with the `allow-destroy` label. The budget holds no data, and nothing else in 001a depends on it. No second subscriber (ruling 6).
+Budget and the one subscriber, both in this row. `aws_budgets_budget.qvr_security_baseline` on `aws.management`, monthly `COST`, $150, services GuardDuty, Security Hub, Inspector, Config, CloudWatch, S3, actual > 80% and forecasted > 100%, one subscriber. AWS Budgets does not accept a notification with an empty subscriber list. The address is `quiveradminalerts@arrowaudiology.com`. 001a does not merge until Neo confirms the list's members and that the list accepts external (AWS) senders. describe-notifications (`describe-notifications-for-budget`, then `describe-subscribers-for-notification`) is a step in the same master `apply` job, after `terraform apply`. A failure fails that run. Rollback of a wrong address is a follow-up PR that changes `budget_subscriber_emails`; the next master apply updates the notification in place. Do not hand-edit the subscriber in the console, because drift would flag that. If the budget itself is wrong, delete it through a revert PR with the `allow-destroy` label. The budget holds no data, and nothing else in 001a depends on it. No second subscriber (ruling 6).
 
 ### Security
 
@@ -377,7 +374,7 @@ Apply job: `environment: org-security`, `id-token: write`, assumes `gha-org-secu
 Mark, before merge:
 
 1. Create GitHub environments `org-security` and `drift`, deployment branches = `master` only.
-2. Budget and mailbox setup for this row: supply the one address. The 001a commit contains that single subscriber on `qvr-security-baseline`. Empty or two fails `budget-subscribers.test.sh` before merge.
+2. Neo confirms the members of `quiveradminalerts@arrowaudiology.com` and that the list accepts external (AWS) senders. That confirmation is in the PR. The 001a commit contains that single subscriber on `qvr-security-baseline`. Empty, two, or any other address fails `budget-subscribers.test.sh` before merge. 001a does not merge until Neo confirms.
 3. Add the new required check contexts to `master-baseline` once the job names exist.
 
 On merge: `org-security.yml` apply creates the budget in Management, assuming the management write role, then describe-notifications in that same job. deploy-test creates both HIPAA org-security roles and `github-actions-drift-test`. The 001a PR body states that drift stays red until that deploy-test has created `quiver-org-security-hipaa`. An empty HIPAA write-role ARN fails the assume-denied step. The apply job does not wait on deploy-test, so a red drift run immediately after merge is expected and is not a failed apply. The next drift run, after the role exists, passes. Mark then does bootstrap re-apply step 2.
@@ -434,16 +431,16 @@ Resources: `aws_guardduty_organization_admin_account` on `aws.management` (admin
 | Done-when, detectors | `verify-baseline.sh` post-apply | One detector `ENABLED` per in-scope account; delegated admin = Security-Audit; members `Enabled`; the ruling 4 features `ENABLED` | A feature block copied from `security_baseline/main.tf` (EBS malware hardcoded on) |
 | Stub-aws fail cases | `verify-baseline.test.sh` | Detector `DISABLED` exits non-zero. EBS malware `ENABLED` exits non-zero. Both with `--pre` exit 0 | Either stub-aws case exits 0 without `--pre`, or `--pre` exits non-zero |
 | 0 to destroy | `plan-summary` | First plan has no `delete` | An import was skipped after `--pre guardduty` found a detector |
-| Sample email | Mark, `aws guardduty create-sample-findings` in Security-Audit | Email arrives at the one budget address | The subscription is pointed at a second address |
+| Sample email | Mark, `aws guardduty create-sample-findings` in Security-Audit | Email arrives at `quiveradminalerts@arrowaudiology.com` | The subscription is pointed at a second address or any other address |
 | Disable artifact | master `apply` job, extra plan `-var enable_guardduty=false`, not applied | Artifact deletes only GuardDuty resources and the GuardDuty EventBridge rule | The plan deletes the topic, the budget, or the log key |
 | Day-14 | PR comment | Cost Explorer vs the brief's GuardDuty row ($15–35 HIPAA, $3–8 audit, $3–8 management) | Over the high end and no follow-up |
 | Ruling 1 | member `for_each` | Standard-App absent from the plan | Flag default true |
-| Ruling 6 | subscription resource | Count 1, address equals the budget subscriber | A second `aws_sns_topic_subscription`, or a different address |
+| Ruling 6 | subscription resource | Count 1, address equals `quiveradminalerts@arrowaudiology.com` | A second `aws_sns_topic_subscription`, or a different address |
 | `trust-negative` gone | `org-security.yml` | `checks` still has no `id-token: write`. No job on `pull_request` has it | The job remains |
 
 ### Security
 
-Pipeline apply as 001a. SNS encryption is the central CMK; the key policy from 001b-pre is what allows EventBridge to publish. The apply role's SNS KMS statement keeps `kms:ViaService`. No secrets. Findings email is the one address from decision 6.
+Pipeline apply as 001a. SNS encryption is the central CMK; the key policy from 001b-pre is what allows EventBridge to publish. The apply role's SNS KMS statement keeps `kms:ViaService`. No secrets. Findings email is `quiveradminalerts@arrowaudiology.com` (decision 6).
 
 ### Rollout
 
@@ -456,9 +453,9 @@ On merge, `org-security.yml` applies GuardDuty in Security-Audit and the delegat
 - New `infra/security-audit/log_kms.tf`: `aws_kms_key.audit_logs` (`enable_key_rotation = true`, `deletion_window_in_days` 30, `lifecycle { prevent_destroy = true }`), `aws_kms_alias.audit_logs` name `alias/qvr-audit-logs`, `aws_kms_key_policy.audit_logs`.
 - `infra/security-audit/README.md`: this root creates this key. It still does not create the central CMK. App-fields keys stay in `app_fields_kms.tf`.
 - Central `aws_kms_key_policy` is not edited. Org-security does not manage this key. It reads the alias with `data.aws_kms_alias` starting in 001c.
-- PENDING MARK DECISION 8 files stay out of this PR until Mark accepts it: `.cursor/rules/aws-hipaa-cloud.mdc`, `AWS_ARCHITECTURE.md` §3, `docs/adr/0019-audit-log-kms-key.md` (next free number; 0018 exists; the ADR is not a file today), `docs/secrets-and-encryption.md` (then `pnpm updocs`; that page is on the operator-docs manifest; do not link `AGENTS.md` from it). Blackhat's ruling alone does not reverse that ADR. After acceptance, those edits say: third class, Security-Audit, us-east-2, alias `alias/qvr-audit-logs`; workload accounts and deploy roles are not principals; central CMK rules otherwise unchanged; the doc cites the alias and says the ARN is `terraform output` after the hand apply. No key id hardcoded before apply.
+- Decision 8 is accepted, so this PR also updates `.cursor/rules/aws-hipaa-cloud.mdc`, `AWS_ARCHITECTURE.md` §3, `docs/adr/0019-audit-log-kms-key.md` (next free number; 0018 exists; the ADR is not a file today), and `docs/secrets-and-encryption.md` (then `pnpm updocs`; that page is on the operator-docs manifest; do not link `AGENTS.md` from it). Those edits say: third class, Security-Audit, us-east-2, alias `alias/qvr-audit-logs`; workload accounts and deploy roles are not principals; central CMK rules otherwise unchanged; the doc cites the alias and says the ARN is `terraform output` after the hand apply. No key id hardcoded before apply. Mark's acceptance named the ADR, the encryption rule, and the architecture doc. The secrets page was already on the follow-on list, and it stays.
 
-`log_kms.tf` may merge and be hand-applied while decision 8 is open. Bob (`43fbaaee`) listed 001c-pre as blocked. Blackhat's ruling narrows that: this row is not blocked. The four doc paths stay out. Mark applies by hand. This plan does not run apply.
+Decision 8 is accepted. `log_kms.tf` merges and Mark applies it by hand. This plan does not run apply. Bob (`43fbaaee`) listed 001c-pre as blocked. Blackhat narrowed that, and acceptance removes the remaining wait. The central key policy is not edited here. That edit is 001e-kms (e).
 
 Key policy, exactly these Sids:
 
@@ -479,7 +476,7 @@ No HIPAA root, no Management root, no deploy-role principal.
 | Ruling 1, account set | `get-key-policy` compared with the in-scope accounts | HIPAA, Management, and Security-Audit each appear in Sid 4. Standard-App is absent while decision 1 is open. No HIPAA root and no Management root | An out-of-scope account id, a missing in-scope account, or a workload root principal |
 | Done-when 3 | apply-role IAM from 001a-pre-SA | Policy simulator: `PutKeyPolicy` on this key is deny | The apply role's inline policy gains `kms:Put*` |
 | Ruling 5 and 10 | this file vs `main.tf` | Central `aws_kms_key_policy` has 0 changes in the plan | The CloudTrail statement on the central key is edited in this PR (that is 001e-kms (e)) |
-| PENDING MARK DECISION 8 | PR diff | The four doc paths are absent. The PR body says Blackhat's ruling alone does not reverse the ADR | This PR edits the rule, `AWS_ARCHITECTURE.md`, the ADR, or `docs/secrets-and-encryption.md` before Mark accepts decision 8 |
+| Decision 8 docs | PR diff | The four doc paths name the third class and the alias, and they do not hardcode a key id. `pnpm updocs` has been run for the secrets page | A key UUID is committed, the docs still say two CMK classes, or the secrets page is edited without `pnpm updocs` |
 
 ### Security
 
@@ -487,11 +484,11 @@ Hand apply, local state. Losing `EnableSecurityAuditAdmin` makes the key unmanag
 
 ### Rollout
 
-Mark, by hand, after this PR merges. The hand apply is allowed before Mark accepts decision 8. Plan shows the new key, alias, and policy only. Paste the summary, including `get-key-policy` for ruling 1. No test, prod, or org-security apply. The agent does not apply. The ADR and the other decision-8 docs wait on Mark. 001c and 001e-kms wait on that decision before they use the key.
+Mark, by hand, after this PR merges. Plan shows the new key, alias, and policy only. Paste the summary, including `get-key-policy` for ruling 1. No test, prod, or org-security apply. The agent does not apply. 001c and 001e-kms may use the key after this hand apply.
 
 ## 001c — Config bucket and Security Hub
 
-This row does not merge until Mark rules on decision 8. When he accepts, the bucket uses the log key as written below. When he declines, the bucket uses the central CMK and the hand Sid in "Decision 8". 001d and 001e are not held for this row.
+Decision 8 is accepted. The bucket uses SSE-KMS on `alias/qvr-audit-logs`. 001d and 001e are not held for this row. Either may still merge first.
 
 ### Touched code
 
@@ -499,9 +496,9 @@ This row does not merge until Mark rules on decision 8. When he accepts, the buc
 - `data.aws_kms_alias.audit_logs` name `alias/qvr-audit-logs` on the default provider.
 - `infra/bootstrap/org_security_role.tf`: the named Config actions on `quiver-org-security-mgmt` only. The read role already covers Config reads through `ReadOnlyAccess`. Mark re-applies bootstrap first. The re-apply does not change the principal list.
 - `verify-baseline.sh` gains Config and Security Hub checks, and it keeps running the GuardDuty checks because those flags are already true. `verify-baseline.test.sh` gains the three 001c stub-aws fail cases plus the cumulative case (detector `DISABLED` while `enable_guardduty=true`). `expected-defaults.json` `row` becomes `001c`. Post-apply `verify-baseline` fails if `enable_config` or `enable_securityhub` is still false, and it fails if GuardDuty has drifted.
-- Depends on the named Config actions already on `quiver-org-security-hipaa` and on `gha-org-security-apply` from 001a. The accept path also depends on 001c-pre (key and Sid 4). The decline path depends on the central-CMK `AllowConfigDelivery` Sid instead, and it does not read `alias/qvr-audit-logs`.
+- Depends on the named Config actions already on `quiver-org-security-hipaa` and on `gha-org-security-apply` from 001a, and on 001c-pre (key and Sid 4).
 
-Bucket `aa-config-delivery-us-east-2` in Security-Audit: versioning, all public-access blocks, SSE-KMS with the log key when decision 8 is accepted (`bucket_key_enabled = true`), lifecycle expiration `var.config_log_expiration_days` (≥ 365, item 9 proposal), `prevent_destroy`. On the decline path the same bucket uses the central CMK and the new `AllowConfigDelivery` Sid, and it does not reference `alias/qvr-audit-logs`. Bucket policy: `config.amazonaws.com` `GetBucketAcl`, `ListBucket`, `PutObject` with `aws:SourceAccount` and `aws:SourceArn` for in-scope accounts and `s3:x-amz-acl = bucket-owner-full-control`; denies copied from `bootstrap/main.tf:98-133` (non-KMS put, wrong key id) plus non-TLS. Delivery channel `s3_kms_key_arn` is the key ARN from the data source (the key id, not an alias): the log key on the accept path, the central CMK on the decline path.
+Bucket `aa-config-delivery-us-east-2` in Security-Audit: versioning, all public-access blocks, SSE-KMS with the log key (`bucket_key_enabled = true`), lifecycle expiration `var.config_log_expiration_days` (≥ 365, item 9 proposal), `prevent_destroy`. Bucket policy: `config.amazonaws.com` `GetBucketAcl`, `ListBucket`, `PutObject` with `aws:SourceAccount` and `aws:SourceArn` for in-scope accounts and `s3:x-amz-acl = bucket-owner-full-control`; denies copied from `bootstrap/main.tf:98-133` (non-KMS put, wrong key id) plus non-TLS. Delivery channel `s3_kms_key_arn` is the log key ARN from the data source (the key id, not an alias).
 
 Recorders named `qvr-config` on the default provider, `aws.management` (write role during apply, read role during drift), and `aws.hipaa` (same split). This is the first use of `aws.hipaa`. Recording group is the FSBP resource types this estate actually has (the 001c PR lists the types and the controls left without data, per Bob answer 3). `recording_mode` continuous, with daily overrides for `AWS::ECS::TaskDefinition`, `AWS::ECS::Service`, `AWS::EC2::NetworkInterface`. Global types recorded in us-east-2 only. `depends_on` for disable: recorder status → delivery channel → recorder, and the delegated admin last.
 
@@ -537,7 +534,7 @@ Mark re-applies bootstrap (named Config actions on the write role only; principa
 
 ## 001d — Inspector and `scan_on_push`
 
-This row can merge while decision 8 is open. It does not read the log key or the Config bucket.
+This row does not read the log key or the Config bucket. It may merge before 001c. Decision 8 is accepted, and that does not order 001d after 001c.
 
 ### Touched code
 
@@ -574,7 +571,7 @@ On merge: org-security enables Inspector for in-scope accounts, and deploy-test 
 
 ## 001e — retention, Aurora imports, trail lifecycle
 
-This row can merge while decision 8 is open. Trail encryption stays at whatever `--pre` recorded. 001e-kms, which would change that encryption, waits on decision 8.
+This row does not change trail encryption. Trail encryption stays at whatever `--pre` recorded. 001e-kms follows this row and the hand-applied log key. Decision 8 is accepted, so 001e-kms is unblocked once those exist.
 
 ### Touched code
 
@@ -634,7 +631,7 @@ On merge, with item 9 still open and the 365 proposal in the diff: deploy-test a
 
 ## 001e-kms — trail onto the log key
 
-This whole row waits on decision 8. It does not merge until Mark rules. Separate PR after 001e's done-whens are green, and after that ruling. Three applies, in order, on the accept path. (c) and (d) are separate applies. On the decline path, (c) points `AA-Org-Trail` at the central CMK and (e) scopes `Allow CloudTrail Service` instead of deleting it. Digest exclusion, rollback order, and delivery checks are the same on both paths. See "Decision 8".
+Decision 8 is accepted. Separate PR after 001e's done-whens are green and after the log key from 001c-pre exists. Three applies, in order. (c) and (d) are separate applies. (e) deletes `Allow CloudTrail Service`. Digest exclusion, rollback order, and delivery checks are unchanged. See "Decision 8".
 
 ### Touched code
 
@@ -663,7 +660,7 @@ Depends on the management write role's `cloudtrail:UpdateTrail` (001a-pre-BS) an
 | (d) new objects | after the second apply | A new trail object is `aws:kms` with the log key. An object written before (d) may remain SSE-S3. Digest delivery times still advance | A re-encryption job, or `sse_algorithm = AES256` |
 | (d) digest exclusion | bucket policy JSON | When `--pre` showed validation on, both KMS denies mention `CloudTrail-Digest` and the TLS deny does not gain that exclusion | A KMS deny has no digest exclusion, or the digest-delivery check is missing |
 | (d) after (c) | two applies | The deny is absent from the (c) plan | One apply contains both the trail KMS change and the bucket deny |
-| (e) | central key policy | Accepted decision 8: no `cloudtrail.amazonaws.com` principal remains. Declined decision 8: the Sid remains and carries `aws:SourceArn` plus the `aws:cloudtrail:arn` encryption context. `Enable IAM User Permissions` unchanged on both paths | (e) happens before `LatestDeliveryError` and `LatestDigestDeliveryError` are empty; the accept path leaves the Sid; the decline path deletes it or leaves it unconditional |
+| (e) | central key policy | No `cloudtrail.amazonaws.com` principal remains. `Enable IAM User Permissions` unchanged | (e) happens before `LatestDeliveryError` and `LatestDigestDeliveryError` are empty, or the Sid remains in any form |
 | Rollback recorded | PR body | Both rollback texts: trail-only before (d); bucket first, then trail, after (d) | A single `update-trail --kms-key-id ""` is the only rollback, including for the post-(d) state |
 | Ruling 10 and 11 | this row | Checks above | `cloudtrail:*` added to the management role to make (c) work |
 | 0 to destroy | both plans | `plan-summary` | `prevent_destroy` removed to force the bucket through a replace |
