@@ -1,13 +1,16 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { hearingLevelDb } from '@quiver/types'
+import { hearingLevelDb, HIMSA_13_RECORD_IDS } from '@quiver/types'
 import { extractAsiMeasurements } from '../../../../../services/arrowSpeechIndex/asiMeasureExtract'
 import { extractBullseyeMeasurements } from '../../../../../services/bullseye/bullseyeMeasureExtract'
 import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../../noahEs/noahEsLimits'
 import { projectAudgFromHimsa } from '../../sunoNoahHimsaProjections'
 import { parseNoahXmlToJson } from '../../sunoNoahXmlDecode'
 import { HIMSA_13_PUBLISHED_FORMAT_TALLY, HIMSA_13_RECORDS } from './manifest'
+
+/** Vendor names from the QVR-72 plan. The checked-in stand-ins do not use them. */
+const QVR72_RECORD_NAMES = ['Format502AudSample', 'GSI 2.11', 'OtoAccess 2.2'] as const
 
 /**
  * Synthetic stand-ins, not the licensed HIMSA pack. Each record is still
@@ -145,8 +148,22 @@ describe('HIMSA 1.3 stand-in records', () => {
         status: 'Normal',
       })
 
+      expect(projected).not.toHaveProperty('weber')
+      expect(projected).not.toHaveProperty('additionalMasking')
+      expect(JSON.stringify(projected)).not.toContain('SupplementaryData')
+
       const bullseye = extractBullseyeMeasurements(projected, [MINIMAL_REMS])
       const asi = extractAsiMeasurements(projected, [])
+      const withWeber = {
+        ...projected,
+        weber: {
+          earSide: 'binaural' as const,
+          points: [{ frequencyHz: 250, lateralization: 'midline' as const }],
+        },
+        additionalMasking: [{ frequencyHz: 250, maskingLevelDb: 15 }],
+      }
+      expect(extractBullseyeMeasurements(withWeber, [MINIMAL_REMS])).toEqual(bullseye)
+      expect(extractAsiMeasurements(withWeber, [])).toEqual(asi)
       const side = expected!.earSide
       if (expected!.scores) {
         expect(bullseye?.audiogram[side][1000]).toBe(40)
@@ -160,6 +177,7 @@ describe('HIMSA 1.3 stand-in records', () => {
     }
   })
 
+<<<<<<< HEAD
   it('HIMSA12 format 100 stores hl, has no SPL point, and stays out of both audiogram maps', () => {
     const rows = HIMSA_13_RECORDS.filter((row) => row.format === 100)
     expect(rows.map((row) => row.id)).toEqual(['HIMSA12'])
@@ -182,6 +200,29 @@ describe('HIMSA 1.3 stand-in records', () => {
     expect(asi.audiogramPrimary.right[1000]).toBeUndefined()
     expect(asi.audiogramStrict.left[1000]).toBeUndefined()
     expect(asi.audiogramStrict.right[1000]).toBeUndefined()
+  })
+
+  it('retains parsed Weber and AdditionalMasking for the three named HIMSA records', () => {
+    const present = QVR72_RECORD_NAMES.flatMap((name) => {
+      const idRow = HIMSA_13_RECORD_IDS.find((row) => row.name === name)
+      const manifest =
+        idRow == null ? undefined : HIMSA_13_RECORDS.find((row) => row.id === idRow.id)
+      return manifest == null ? [] : [{ name, manifest }]
+    })
+    // Format502AudSample, GSI 2.11, and OtoAccess 2.2 are not on the id list
+    // QVR-69 checked in. Do not invent a point for a stand-in.
+    expect(present.map((row) => row.name)).toEqual([])
+    for (const row of present) {
+      const xml = readRecord(row.manifest.xmlFile)
+      const audiogramXml = row.manifest.audiogramFromBin ? readRecord(row.manifest.binFile!) : xml
+      const parsed = parseNoahXmlToJson(audiogramXml)
+      const projected = projectAudgFromHimsa(parsed!, 'unknown')
+      const retained =
+        (projected?.weber?.points.length ?? 0) + (projected?.additionalMasking?.length ?? 0)
+      expect(retained, row.name).toBeGreaterThan(0)
+      if (projected?.weber != null) expect(projected.weber.earSide).toBe('binaural')
+      expect(JSON.stringify(projected)).not.toContain('SupplementaryData')
+    }
   })
 
   it('every HIMSA 1.3 record fits the XML byte cap', () => {
