@@ -2,7 +2,7 @@
 
 Plan only. No application code in this change.
 
-Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md` and no schema). The card's basis commit is `ab1698a`. On this tip, `recomputePatientCohorts` is still `apps/api/src/controllers/rptController.ts:622-693`, and `patchMapping` still audits after the save with `resourceId: p.userId` (`apps/api/src/controllers/cdrAppointmentTypeController.ts:12-78`). Round 2 folds the send-back on plan head `2c1c241b`. Round 3 folds Bob's re-check of head `9e259604`. Blackhat is OK at that SHA. F3 and the doc notes are folded here. Blackhat does not re-review this round.
+Checked against master `68d37a9b` (merge of PR #36, which added `docs/research/QVR-83.md` and no schema). The card's basis commit is `ab1698a`. On this tip, `recomputePatientCohorts` is still `apps/api/src/controllers/rptController.ts:622-693`, and `patchMapping` still audits after the save with `resourceId: p.userId` (`apps/api/src/controllers/cdrAppointmentTypeController.ts:12-78`). Round 2 folds the send-back on plan head `2c1c241b`. Round 3 folds Bob's re-check of head `9e259604`. Blackhat is OK at that SHA. F3 and the doc notes are folded here. Blackhat does not re-review this round. Bob is OK on craft at `8a0268e2`, on the condition of the Coverage at review paragraph.
 
 Linear MCP is not signed in on this cloud agent, so this plan did not read the live card. The locked spec is the copy the session named. `docs/research/QVR-83.md` is evidence that the cohort definition-version column is still absent. It is not a work order.
 
@@ -34,7 +34,7 @@ Bob's re-check of `9e259604`. Blackhat's F1 and F2 are the same gaps as Bob 4 an
 
 | Id | Where this plan answers it |
 | --- | --- |
-| Bob 1 | Coverage — the 90% list, checked at review until QVR-80 |
+| Bob 1 | Coverage at review — command-line flags, table in the implementation PR, under 90% blocks merge |
 | Bob 2 | Fence inside the month write — `{ fence: { holder } }` |
 | Bob 3, Blackhat F2 | Status follows the lock — this run's holder |
 | Bob 4, Blackhat F1 | One completion per run |
@@ -91,7 +91,7 @@ Only recompute writes two (intent and completion).
 
 **Question 9. Lazy fill stays out of scope.**
 
-`ensureOrgCohortMonths` and `inFlightEnsures` stay as they are while `isVcpPlannerLazyMaterialize` is off in prod. The lazy call `materializeOrgMonth(dataSource, orgId, year, month)` at `vcpPlannerPatientCohortFacts.ts:136` stays a four-argument call, with no holder. Follow-up, written into `docs/vcp-planner-performance.md`: if that flag is ever turned on, `ensureOrgCohortMonths` must take `rpt_org_cohort_recompute_lock` before `materializeOrgMonth`. The in-process map is not that lock.
+`ensureOrgCohortMonths` and `inFlightEnsures` stay as they are while `isVcpPlannerLazyMaterialize` is off in prod. Unset, that function is true outside prod (`env.ts:600-605`): it returns true when `VCP_PLANNER_LAZY_MATERIALIZE` is empty and `getEnvName()` is not `prod`. Dev, test, and local fill on the request path. The lazy call `materializeOrgMonth(dataSource, orgId, year, month)` at `vcpPlannerPatientCohortFacts.ts:136` stays a four-argument call, with no holder, in those environments too. Follow-up, written into `docs/vcp-planner-performance.md`: if that flag is on, `ensureOrgCohortMonths` must take `rpt_org_cohort_recompute_lock` before `materializeOrgMonth`. The in-process map is not that lock. Build notes records the default.
 
 ## Wording fixes
 
@@ -274,7 +274,7 @@ For this kind, derive `interrupted` when the row is `pending` or `running`, it h
 
 Bob 4 and Blackhat F1. One completion entry per `runSlug`. Four paths can write a failed completion for the same run: the worker (`lock_expired_before_start`), the takeover in `startCohortRecompute`, the reclaimer, and shutdown. A worker that crashes after the succeeded completion and before `finishWorkItem` must not gain a second, failed completion from the reclaimer.
 
-The takeover update is conditional on `status = 'pending'`. It writes the failed completion only when that update affected exactly one row and no completion exists yet. The worker writes `lock_expired_before_start` only after `markWorkRunning` claims the row, and only when no completion exists yet. The reclaimer and shutdown write a failed completion only when none exists for that `runSlug`. "None exists" means no `RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED` row whose `details.runSlug` is that slug. A crash between the conditional update and the completion insert leaves the orphan intent Question 7 already accepts. A later path still writes only when none exists. The test crashes the worker after the succeeded completion and asserts exactly one completion afterward.
+The takeover update is conditional on `status = 'pending'`. It writes the failed completion only when that update affected exactly one row and no completion exists yet. The worker writes `lock_expired_before_start` only after `markWorkRunning` claims the row, and only when no completion exists yet. The reclaimer and shutdown write a failed completion only when none exists for that `runSlug`. "None exists" means no `RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED` row whose `details.runSlug` is that slug. A crash between the conditional update and the completion insert leaves the orphan intent Question 7 already accepts. A later path still writes only when none exists. The test crashes the worker after the succeeded completion and asserts exactly one completion afterward. That crash returns derived status `failed`. The work row never reached `succeeded`, so the reader does not report `succeeded`. Staff see **Patient cohort recompute failed.** The staff doc says this (Build notes).
 
 ## Audit identity
 
@@ -366,7 +366,7 @@ Shared fixture for AC4 and AC6: a practice org that uses nonclinical grants, plu
 | AC8 | Supertest POST, then the worker | Body `version: 999` and body `version: 'from-the-client'` both return 202. Intent versions equal the constant. The worker copies them when its constant matches. A worker constant that differs writes no rows and a failed completion with `reason: 'version_changed'` and `workerCommitSha`. | The body version is read, or a mismatched build still writes. |
 | Q1 compensate | Supertest, insert forced to throw | Lock row for that holder is gone, completion is `failed`, response is not 202. | The lock sticks or the route returns 202. |
 | Bob 4 | Supertest GET, clock past the running TTL, row left `running` | Derived status is `interrupted`. It does not stay `running`. A second case leaves the row `running` while a different holder owns an unexpired lock for that org: derived status is still `interrupted`. | The reader waits for the six-hour heartbeat reclaim, or any lock on the org keeps the dead run `running`. |
-| F1 completion | `runWorkQueueTick`, then the reclaimer | The worker writes the succeeded completion and crashes before `finishWorkItem`. After the reclaimer, that `runSlug` has exactly one completion, and it is `succeeded`. A takeover whose pending update affects 0 rows writes no completion. A takeover that affects 1 row writes one failed completion only when none exists. | The reclaimer appends a failed completion beside the succeeded one, or the takeover updates a `running` row. |
+| F1 completion | `runWorkQueueTick`, then the reclaimer | The worker writes the succeeded completion and crashes before `finishWorkItem`. After the reclaimer, that `runSlug` has exactly one completion, and it is `succeeded`. Derived status is `failed`. A takeover whose pending update affects 0 rows writes no completion. A takeover that affects 1 row writes one failed completion only when none exists. | The reclaimer appends a failed completion beside the succeeded one, the takeover updates a `running` row, or the status read returns `succeeded`. |
 | Bob 5 drain | `runWorkQueueTick` | Eight pending heavy rows have lower ids than one pending recompute. The first pass claims the recompute. The heavy rows are not required to finish first. | This kind waits in the general `id ASC` drain. |
 | Web | `RptPatientCohortRefreshCard` and `usePatientCohortFullRefresh` | 409 shows the already-running sentence. 202 shows the queued sentence, including the 45-minute wait. The button stays busy until the terminal status. `onRefreshSucceeded` and both cache invalidations run only when status is `succeeded`. The timeout sentence is gone. | Invalidation or the unsaved-changes clear runs on the 202, or the 409 uses the generic toast. |
 
@@ -374,7 +374,11 @@ Unit tests that stay, and are not the AC proof: the month-walk test in `rptPatie
 
 ## Coverage
 
-Bob 10 and Bob 1. The 90% bar is a per-file list. This card does not change CI coverage config, `apps/api/vitest.config.ts`, `apps/api/vitest.integration.config.ts`, `apps/web/vitest.config.ts`, package-script coverage commands, or `.github/workflows/ci-pr.yml`. Build-tool changes stay on QVR-80. QVR-80 is what makes this list a CI gate. Until that lands, the reviewer checks the list. Thresholds do not move down, and this card does not add a threshold.
+Bob 10 and Bob 1. The 90% bar is a per-file list. This card does not change CI coverage config, `apps/api/vitest.config.ts`, `apps/api/vitest.integration.config.ts`, `apps/web/vitest.config.ts`, package-script coverage commands, or `.github/workflows/ci-pr.yml`. Build-tool changes stay on QVR-80. QVR-80 is what makes this list a CI gate. Thresholds do not move down, and this card does not add a threshold.
+
+### Coverage at review
+
+The builder runs coverage over every API and web file listed below, using command-line flags only, with no config edits. The builder pastes the per-file table into the implementation pull request. Any listed file under 90% blocks the merge.
 
 New files:
 
@@ -419,7 +423,15 @@ Changed files, including the five the round-2 list missed:
 - `docs/vcp-planner-performance.md` — 202, 45-minute queue wait, five-minute running TTL, light kind, nightly skip, no month cap, and the Question 9 follow-up. Not in the operator-docs manifest. One sentence on the light kind: this kind does not take `cdr_org_ingest_lease`, so it drops the ADR-0011 serialization that keeps nightly precompute from writing beside a queued heavy run. A nightly snapshot may read cohort months while a recompute is mid-window. Each month write commits on its own, so one month is consistent, and the snapshot may mix months from before and after the rewrite. That mix is accepted. The next nightly run rewrites the snapshot. A second sentence: after a nightly takeover, a new POST can receive 409 for up to one queue cycle, and that 409 clears on its own.
 - `docs/identity-and-auth-architecture.md` §8.4 — the three new action names, and a note that `RPT_PATIENT_COHORTS_RECOMPUTED` is retired. Manifest page. Implementation runs `pnpm updocs`.
 - `docs/clinical-data-repository-architecture.md` §11 — one appointment-type audit row, before the save, resource id the type. Same `pnpm updocs`. The page's note that `appendAuditEvent` does not carry acting-as is updated, because this card adds that argument.
-- `docs/vcp-planner-data-and-attribution.md` — the queued sentence, the 45-minute wait, and the 409 sentence, including that after a nightly takeover a new POST can receive 409 for up to one queue cycle and that it clears on its own. Manifest page. Same `pnpm updocs`.
+- `docs/vcp-planner-data-and-attribution.md` — the queued sentence, the 45-minute wait, and the 409 sentence, including that after a nightly takeover a new POST can receive 409 for up to one queue cycle and that it clears on its own. Manifest page. Same `pnpm updocs`. The crash sentence is in Build notes.
+
+## Build notes
+
+These land in the implementation pull request. This plan pull request does not edit them.
+
+- **Lazy fill default.** `docs/vcp-planner-performance.md` notes that lazy fill is on by default outside prod. `isVcpPlannerLazyMaterialize` (`apps/api/src/config/env.ts:600-605`) returns true when `VCP_PLANNER_LAZY_MATERIALIZE` is unset and `getEnvName()` is not `prod`. The four-argument lazy call stays as it is in those environments.
+- **ADR-0011.** Add one line to `docs/adr/0011-background-work-queue.md`: the light kind `rpt.patient_cohorts_recompute` skips harvest serialization because it does not take `cdr_org_ingest_lease`. That file is not in the operator-docs manifest.
+- **Staff doc.** `docs/vcp-planner-data-and-attribution.md` says a crash right after a successful run shows **failed**. That crash is the succeeded completion written and `finishWorkItem` not reached. Derived status is `failed`. The card shows **Patient cohort recompute failed.** The completion row stays the one `succeeded` entry. Manifest page. Implementation runs `pnpm updocs`.
 
 ## Done bar for the implementation pull request
 
@@ -431,4 +443,4 @@ Not this pull request.
 4. The seven screens share the hook. Staff see the queued wait. The button stays busy. `onRefreshSucceeded` and cache invalidation run only after `succeeded`. The 409 sentence is on the card and the full-refresh hook.
 5. The doc edits above, then `pnpm updocs`.
 6. Intent and completion share `runSlug` and acting-as. The skip and unattended nightly rows carry `systemActor`. No PHI and no `lockHolder` in `details` or the status JSON.
-7. The test table and the coverage list. The list is checked at review until QVR-80 enforces it. A helper unit test alone is not done. This pull request does not edit coverage config.
+7. The test table and the Coverage at review paragraph. The implementation pull request includes the per-file table from a command-line coverage run. Any listed file under 90% blocks the merge. A helper unit test alone is not done. This pull request does not edit coverage config.
