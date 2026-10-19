@@ -27,6 +27,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
+      - run: pnpm test:scripts
 
   integration:
     name: API integration tests
