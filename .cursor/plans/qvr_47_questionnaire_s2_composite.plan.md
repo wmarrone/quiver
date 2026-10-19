@@ -37,15 +37,13 @@ Implementation starts after the S0 registry and the S1 seam have landed. Line nu
 
 S0 ruling 1 still holds. This plan does not import, stub, or specify a prefill API. Red-flag evaluation and the S3 row grid are later consumers of `addressablePaths`. They are not built here.
 
-## Open questions
+## PM rulings
 
-No product question blocks this slice. The brief says it is fully specced. Blackhat and Bob both returned OK. The build does not wait on a ruling.
+LeBron confirmed the three defaults. They are closed.
 
-Three wording gaps can be read two ways. This plan implements a default for each. Overturning a default changes the rows named on it.
-
-1. **`allowOther` site.** The card says a flag on select definitions. Bob's OK calls it an option flag (N2). **This plan implements:** `allowOther: true` on at most one option of a v2 `single_select` or `multi_select`. It does not add a question-level boolean and it does not invent an option code. Overturning it changes C8, C9, C13, and C14.
-2. **Onset "not both".** Requirement 4 says a hidden sub-field is dropped. The onset acceptance line says the server enforces not both. **This plan implements:** onset is sibling `showIf` on flat keys, and submit drops the hidden value. A body with `onset.mode = years` plus both value keys stores years and omits the event key. That body is not a 422 just because the hidden key was present. A missing `mode`, or a missing visible required value, is still a 422. Overturning this to "reject whenever both value keys are present" changes C11 and C12.
-3. **CSV formula neutralization without a CSV export.** No questionnaire route writes a CSV (`apps/web/src/routes/admin/questionnaires/` has no export). **This plan implements:** `questionnaireCsvCell` in `@quiver/types`, tested, and not called by a route. Staff and respondent displays keep the characters the person typed and render them as text. Overturning this to "prefix the visible answer" changes C20 and C32.
+1. **`allowOther` is a flag on an option.** At most one option per v2 select. No invented option code. This replaces the card's "flag on the select" wording. The flag is not a question-level boolean. D1. C8, C9, C13, and C14.
+2. **Onset stores the branch `mode` selects and drops the hidden one.** Sending both value keys is not a 422. C11 and C12 assert that `onset.event` is absent when `onset.mode` is `years`, and that the status is success. A missing `mode`, or a missing visible required value, is still a 422 (C36, C41). D2.
+3. **Answers are stored and shown exactly as typed.** Formula neutralization happens only in `questionnaireCsvCell`, which has no callers in this slice. The first card that adds a questionnaire CSV export must use it. D12. C20 and C32.
 
 ## Render audit
 
@@ -81,25 +79,38 @@ Bob asked for a stated onset shape so scoring does not guess. The stored shape i
 
 ### Paths
 
-`addressablePaths` on a composite returns one `AnswerPath` per sub-field, in array order: `parseAnswerPath(qid + '.' + sub.id)`. It does not return the question id. The question id has no value.
+`addressablePaths` on a composite returns one stored `AnswerPath` per sub-field, in array order: `parseAnswerPath(qid + '.' + sub.id)`. It does not return the question id. The question id has no value, and a submitted value at that key is an unknown key.
 
-Question-level `showIf` stays attached at the question id, as [S1 answer paths](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#answer-paths) describe. That attachment is not a stored key. A question-level rule still cannot see the composite's own sub-fields, because those paths are not earlier than the question id.
+The prior-path list is a different list. [S1](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#answer-paths) attaches a question-level `showIf` at the question id and treats that id as the first path. For a composite, `priorPaths(def)` is:
 
-A sub-field rule is attached at that sub-field's path. `isPriorAddressablePath` allows an earlier sibling in the same list, or a path on an earlier question. A later sibling, the same path, or a later question fails parse. Sub-field `showIf` uses the v2 rule (`path`, plus `not_equals`). A `questionId` rule on a sub-field fails parse.
+1. `parseAnswerPath(qid)`, the attachment point. Not a stored key.
+2. Each sub-field path, in `subFields` array order. These are the same paths `addressablePaths` returns.
+
+For the seven scalar types, `priorPaths` is `addressablePaths`, which is already `[id]`. `isPriorAddressablePath` walks `priorPaths`. A question-level rule on a composite is attached at index 0. Every own sub-field is later in that list, so the rule cannot target `qid.had`, `qid.years`, or any other own sub-field. A sub-field rule is attached at that sub-field's index. It may target an earlier sibling or a path on an earlier question. A later sibling, the same path, or a later question fails parse. An attachment path that is missing from `priorPaths` fails closed (the rule is rejected). Omitting `qid` from the composite list, and then treating a same-question path as prior because the attachment index is missing, would let the question-level rule see its own sub-fields. C31 is that guard.
+
+Sub-field `showIf` uses the v2 rule (`path`, plus `not_equals`). The stored path is absolute (`onset.mode`, not `mode`). A `questionId` rule on a sub-field fails parse.
 
 `parseAnswerPath` still rejects `constructor`, `prototype`, and `__proto__`. A v2 sub-field id in that set fails parse. v1 question-id parsing stays as it is ([S1 D19](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#decision-ledger)).
 
 Duplicate sub-field ids inside one composite fail parse. Question ids stay unique (`questionnaires.ts:234-241`). A sub-field path cannot collide with a question id, because question ids contain no dot.
 
-The shared validator is `validateCompositeFields(def, answers, prefix)` in the composite module. S2 calls it with `prefix = def.id`, so the paths are `qid.sub`. The same function accepts another prefix. S3 will call it once per row with `prefix = qid.row` and get `qid.row.col`. S2 does not register a grid type and does not read a `rows` property. A call with prefix `visit.row1` is how the test proves the engine is not hard-coded to `def.id`.
+The shared validator is `validateCompositeFields(def, answers, prefix)` in the composite module. S2 calls it with `prefix = def.id`, so the paths are `qid.sub`. The same function accepts another prefix. S3 will call it once per row with `prefix = qid.row` and get `qid.row.col`. S2 does not register a grid type and does not read a `rows` property.
+
+Sibling `showIf` paths are stored absolute, so schema parse and `isPriorAddressablePath` see `onset.mode`. That absolute path would miss the row when S3 reuses the validator under `visit.row1`. `rebaseShowIfPath(path, def, prefix)` runs inside the validator before the answer is read:
+
+- When `prefix === def.id`, the path is unchanged.
+- When `path` is `def.id`, or `path` starts with `def.id + '.'`, that leading question id is replaced with `prefix`. `onset.mode` under prefix `visit.row1` is read at `visit.row1.mode`.
+- Any other path is unchanged. A rule that points at an earlier question stays on that question's key.
+
+Stored answer keys use the same prefix: the validator looks for `prefix + '.' + sub.id`. C17 sends a decoy at the unrebased `onset.mode` so a validator that forgets the rebase keeps the hidden sub-field.
 
 ### allowOther
 
-On a v2 `single_select` or `multi_select`, at most one option may set `allowOther: true`. Zero is valid. Two fails parse. The flag is not legal on a select that is itself a composite sub-field, because the specify path would be a third segment and that shape belongs to S3.
+On a v2 `single_select` or `multi_select`, at most one option may set `allowOther: true`. Zero is valid. Two fails parse. D5, which is tighter than the card, keeps the flag off a select that is itself a composite sub-field, because that specify path would be a third segment and that shape belongs to S3. A reviewer can overturn D5.
 
 The select answer stays at `qid` (a code, or an array of codes). The specify text is `qid.other`. `addressablePaths` returns `[qid]` when no option sets the flag, and `[qid, qid.other]` when one does. `optionCodes` stays the author's set. Scoring `optionWeights` is required on the select path only. The `qid.other` path is free text: it does not require `optionWeights`, and a weight key is not checked against it.
 
-The specify control's accessible name is `Please specify`. There is no i18n catalog in `apps/` (no `useTranslation` or `react-intl`). Author prompts still come from the schema. Fixed chrome stays English, matching the runner's current copy.
+The visible specify chrome is the English string `Please specify`. There is no i18n catalog in `apps/` (no `useTranslation` or `react-intl`). Author prompts still come from the schema. The accessible name is the question prompt, the option label, and `Please specify`, in that order (`How did you hear about us, Other, Please specify`). Two selects that both label an option `Other` stay distinct because the question prompt is in the name. Fixed chrome stays English, matching the runner's current copy.
 
 When the flagged code is selected (`===` for single select, `includes` for multi select, the same split as [S1 D3](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#decision-ledger)), the text is visible and required. When it is not selected, the text is hidden and the server drops `qid.other`.
 
@@ -118,7 +129,7 @@ v2 submit, through `validateResponseForSubmit` (`scoring.ts:21-49`):
 - Wrong types and unknown option codes fail with a fixed message. The submitted token is not interpolated.
 - The schema version is the pinned definition's `schemaVersion`. A `schemaVersion` field on the submit body does not choose it.
 
-`saveItemDraft` (`guestPacketService.ts:105-127`) stays lenient. Guest submit still writes the raw body before validation (`guestPacketService.ts:160-162`) and, on failure, leaves the item unsubmitted (`guest.ts:431-438`). The test-response route still validates before the insert at `questionnaireCatalogService.ts:269-278`.
+`saveItemDraft` (`guestPacketService.ts:105-127`) stays lenient. Guest submit still writes the raw body before validation (`guestPacketService.ts:160-162`) and, on failure, leaves the item unsubmitted (`guest.ts:431-438`). The test-response route validates at `questionnaireCatalogService.ts:229` (`validateResponseForSubmit`). A failure throws `ValidationFailedError` there. The response row is created and saved only after that, at `:269-278`, with `answers: validation.answers`.
 
 Composite `isEmpty(def, answers)` is true only when every sub-field value is empty under `isAnswerEmpty`. It is not the required check. The required check walks visible sub-fields. `false` and `0` keep the S0 split from [rulings table](qvr_53.plan.md#rulings-table) row 4.
 
@@ -130,15 +141,15 @@ A score term on `onset.years` uses that path. [S1](https://github.com/arrow-audi
 
 `CompositeFields` looks up each visible sub-field in the S0 control map. It does not switch on `sub.type`. The composite root is `flex w-full flex-col gap-4` inside the runner's existing `max-w-2xl` column (`QuestionnaireRunner.tsx:117`). That one column is the phone, iPad, and desktop layout. jsdom does not measure viewports. The class list is the guard against a horizontal row.
 
-Each sub-field label's `htmlFor` is `q-` plus the path. The control id matches. The specify input's accessible name is `Please specify`, and its id is `q-` plus `qid.other`.
+Text, numeric, date, and the optional boolean checkbox use a label whose `htmlFor` is `q-` plus the path, and the control id matches. Required boolean and single-select render a `RadioGroup` (`QuestionField.tsx:163-180` and `:52-66`). That group has no element whose id is `q-` plus the path. The option ids are `q-<path>-<code>`. The prompt element id is `q-<path>-label`, and that element contains only the prompt. A required asterisk sits outside it, so the accessible name is the prompt with no trailing star. The group sets `aria-labelledby` to that prompt id. `RadioGroup` already forwards those props (`radio-group.tsx:8-18`). The specify input's id is `q-` plus `qid.other`, and its accessible name is the question prompt, the option label, and `Please specify`.
 
 Client-side hiding removes the control. The server tests still send the hidden key, so a client-only hide does not satisfy requirement 4.
 
-The runner's error map gains path keys. `jumpToFirstError` (`QuestionnaireRunner.tsx:46-52`) resolves `qid.sub` to the owner question by the first path segment, then jumps to that question's section.
+The runner's error map gains path keys. `jumpToFirstError` (`QuestionnaireRunner.tsx:46-52`) today looks up `q.id === firstErrorId`, which misses `ear_surgery.details` and `hear.other`. The owner question id is the first path segment. `validateSection` (`:55-63`) uses that same owner id, so a path error still belongs to the question's section and Next does not skip it. C40 is that guard.
 
 Staff response detail lists the composite prompt once, then one row per addressable path that is present in the stored answers. The row's label is the sub-field prompt. The cell uses that sub-field's `formatAnswer`. A hidden sub-field has no stored key and no row. Text is a React child. `formatAnswer` does not prefix a spreadsheet apostrophe.
 
-`questionnaireCsvCell` lives in `packages/types/src/schemas/questionnaires/plainText.ts`. It copies the marketing rule (`apps/api/src/services/marketing/columnValues.ts:82-89`): a cell whose leading spaces, tabs, or line breaks are followed by `=`, `+`, `-`, or `@` gains a leading apostrophe, and `"`, comma, and line breaks are quoted. Questionnaire code does not import the marketing module. No route calls `questionnaireCsvCell` in S2.
+`questionnaireCsvCell` lives in `packages/types/src/schemas/questionnaires/plainText.ts`. It copies the marketing rule (`apps/api/src/services/marketing/columnValues.ts:82-89`): a cell whose leading spaces, tabs, or line breaks are followed by `=`, `+`, `-`, or `@` gains a leading apostrophe, and `"`, comma, and line breaks are quoted. Questionnaire code does not import the marketing module. No route, runner, or staff cell calls it. Stored answers and both displays keep the characters the person typed. The first card that adds a questionnaire CSV export must call `questionnaireCsvCell` for every answer cell.
 
 ## Touched code
 
@@ -155,7 +166,7 @@ Callers are from `rg` on master `7604305b`. S0 and S1 move several of these. S2 
 | `pruneToVisibleAnswers` | `questionnaires.ts:388-400` | v1 only. Still not a caller of registry `prune`. |
 | `resolveTermValue` | `scoring.ts:56-82` | Math unchanged. The path's value kind decides whether `optionWeights` is required at parse. |
 | `validateResponseForSubmit` | `scoring.ts:21-49` | Still the submit validator. No new branch in the route. |
-| `submitTestResponse` | `questionnaireCatalogService.ts:218-280` | Unchanged control flow. Validation before the save at `:269-278`. |
+| `submitTestResponse` | `questionnaireCatalogService.ts:218-280` | Unchanged control flow. Validation is `:229`. The response create and save are `:269-278`. |
 | `submitItem` | `guestPacketService.ts:129-187` | Unchanged control flow. Raw save at `:160-162`, then the same validator. |
 | `postTestResponse` | `apps/api/src/routes/questionnaires.ts:267-318` | Unchanged. 422 still returns `e.errors` (`:305-308`). Audit details stay `{ slug, version, isTest: true }` (`:291`). |
 | Guest submit | `apps/api/src/routes/guest.ts:399-438` | Unchanged. 422 detail stays `One or more answers failed validation.` plus `errors`. |
@@ -177,21 +188,21 @@ Not edited, and their callers stay as they are:
 
 | # | Decision | Why |
 | --- | --- | --- |
-| D1 | `allowOther` is a boolean on at most one v2 option. | Open question 1. Bob N2. The card's "on select definitions" means it is not a new item type. |
-| D2 | Onset exclusivity is drop of the hidden key, not a 422 for sending it. | Open question 2. Requirement 4 and [S1's hidden-path rule](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#showif-scoring-validation). |
+| D1 | `allowOther` is a boolean on at most one option of a v2 select. No invented option code. | PM ruling 1. This replaces the card's "flag on the select" wording. Bob N2. It is not a new item type and not a question-level boolean. |
+| D2 | Onset stores the branch `mode` selects and drops the hidden key. Sending both values is not a 422. | PM ruling 2. Requirement 4 and [S1's hidden-path rule](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#showif-scoring-validation). C11 asserts `onset.event` is dropped when `mode` is `years`. |
 | D3 | Onset keys are `qid.mode`, `qid.years`, `qid.event`. No value at `qid`. | Bob's nit, flattened by S1 D4. |
-| D4 | Sub-fields are the seven S0 types. Two to twenty. No nested composite. | Card examples. The cap bounds an operator-authored definition. |
-| D5 | `allowOther` is illegal on a select sub-field. The specify path is `qid.other`. | A third segment is S3's `qid.row.col` ([S1 answer paths](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#answer-paths)). |
+| D4 | Sub-fields are the seven S0 types, at least 2 and at most 20. A sub-field cannot be `composite`. | Beyond the card. The card does not set a count. Two is the smallest example (yes/no + text). Twenty bounds an operator-authored definition whose prompts are already max 2000 characters (`questionnaires.ts:63`). Nested composite is not one of the seven types and would add a tree the card does not ask for. A reviewer can raise the cap or allow a deeper tree. |
+| D5 | `allowOther` is illegal on a select that is a composite sub-field. The specify path of a top-level select is `qid.other`. | Beyond the card. The card's select flag can be read to include a select sub-field. The text path would then be a third segment (`qid.sub.other`), and [S1 answer paths](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#answer-paths) reserve `qid.row.col` for the S3 grid. A reviewer can allow a sub-field specify box with a different key. |
 | D6 | `optionCodes` does not gain a synthetic code. `qid.other` is free text for scoring. | Card requirement 3. |
-| D7 | Composite `addressablePaths` returns sub-paths only, in array order. | Requirement 5. The parent id is the showIf attachment, not a stored answer. |
-| D8 | `validateCompositeFields(def, answers, prefix)` is the shared engine. | Card requirement 6. S3 passes `qid.row`. S2 does not build the grid. |
+| D7 | Stored `addressablePaths` are the sub-field paths only, in array order. `priorPaths` is the question id first, then those sub-paths. | Requirement 5 for the stored keys. S1's prior-path check needs the question id as the first path. A question-level rule attaches at index 0 and cannot target an own sub-field. C31. |
+| D8 | `validateCompositeFields(def, answers, prefix)` rebases sibling `showIf` paths from `def.id` onto `prefix` and leaves every other path alone. | Card requirement 6. Absolute sibling paths would read `onset.mode` when S3 passes `visit.row1`. Cross-question paths stay absolute. C17. |
 | D9 | Parent `required` does not read `answers[qid]`. | There is no parent value. Sub-field `required` is the rule. |
 | D10 | v1 unions, v1 prune, and v1 extra-key dropping stay as they are. | Card flag and the S1 v1-unchanged rows. |
 | D11 | Free text and specify text use the 4000 / author `maxLength` cap. Messages do not echo the text. | [S1 D16 and D20](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#decision-ledger). Blackhat X.5 and X.1. |
-| D12 | Display escapes by React text. `questionnaireCsvCell` is the CSV encoder and has no route caller. | Open question 3. Prefixing the staff cell would change the words the operator reads. |
-| D13 | One column, `flex-col`, label `htmlFor` per path. No Care or Apex source file. | Render audit. X.11. |
+| D12 | Stored answers and both displays keep the typed characters. `questionnaireCsvCell` is the only neutralizer and has no caller. | PM ruling 3. The first questionnaire CSV export must use it. Prefixing the staff cell would change the words the operator reads. |
+| D13 | One column, `flex-col`. Text inputs use `htmlFor`. Required boolean and single-select groups use `aria-labelledby`. No Care or Apex source file. | Render audit. X.11. A required boolean has no element with id `q-<path>` (`QuestionField.tsx:163-180`). C21. |
 | D14 | No new api-client method, flag, Terraform, or IAM. | Routes already submit the answer map. Publish stays S1's setting. |
-| D15 | Specify label is the English string `Please specify`. | No i18n library in the apps. Author prompts stay in the schema. |
+| D15 | Specify chrome is `Please specify`. The accessible name also includes the question prompt and the option label. | No i18n library in the apps. Two `Other` options on one page would otherwise share one name. C7. |
 | D16 | Sub-field select terms require `optionWeights` on that path. The text path does not. | [S1 D21](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#decision-ledger), applied to the path's value kind. |
 
 ## Invariants
@@ -203,12 +214,14 @@ Not edited, and their callers stay as they are:
 - A stored v2 composite answer has no object at the question id. Each present value sits on a `qid.sub` key.
 - A hidden sub-field key is absent after a successful test-response and after a successful guest submit.
 - A visible required sub-field that is empty fails both routes. A hidden required sub-field that is absent succeeds.
-- Onset with `mode` `years` does not store `onset.event`. Onset with `mode` `event` does not store `onset.years`. Onset without `mode` is a 422 on both routes.
+- Onset with `mode` `years` stores `onset.years` and does not store `onset.event`. The status is success, not 422. Onset with `mode` `event` stores the event and omits years. Onset without `mode` is a 422 on both routes.
+- A composite question-level `showIf` cannot target that composite's own sub-fields. `priorPaths` starts with the question id.
+- A sibling `showIf` stored as `onset.mode` is read at `prefix + '.mode'` when the validator's prefix is not `onset`. A path that does not start with the composite's question id is not rewritten.
 - Selecting the `allowOther` option without text is a 422. Selecting another option does not store `qid.other`.
 - `optionCodes` and a passing `optionWeights` map are the author's codes. The specify text does not change the select score.
 - An unknown sub-field key is a 422 with one `_unknown` error. The body contains neither the key nor the value.
 - 4001 characters of detail or specify text is a 422, and the body does not contain that text. 4000 succeeds.
-- A duplicate code on a v2 multi-select sub-field is a 422 with `Duplicate option`. A v1 duplicate still succeeds.
+- A duplicate code on a v2 multi-select sub-field is a 422 with `Duplicate option`. A v1 duplicate still succeeds. C27 carries the v1 half. [S1 A37](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#tests-in-tests-out) is the same rule for a top-level v1 select (QVR-94).
 - Reserved sub-field ids fail v2 parse. A v1 question id `constructor` still parses.
 - A sub-field `showIf` that points at a later sibling or a later question fails parse.
 - Submit uses the pinned definition. The body's `schemaVersion` does not switch the rules.
@@ -225,15 +238,15 @@ Definitions are not PHI. Answers may be. S2 does not add a response read. `getRe
 | Hidden details stored and scored | The client hides the box and still posts the text | C5 and C6 send the hidden key. The stored row lacks it. `pruneV2Answers` is the drop. |
 | Both onset values stored | A client posts years and event | C11 and C12. The unselected key is absent. C41: no `mode` is 422 and the guest item stays unsubmitted. |
 | Specify text optional, or stored when another option is chosen | Scoring and later readers see a second answer | C13, C14, C45, C46 require the text when the flagged code is selected. C33 drops it otherwise. |
-| Unknown `qid.secret` stored | Extra keys bypass showIf | C15 and C16. Test-response creates no row (`questionnaireCatalogService.ts:269-278`). Guest stays `in_progress` (`guestPacketService.ts:160-162`, `guest.ts:431-438`). |
+| Unknown `qid.secret` stored | Extra keys bypass showIf | C15 and C16. Test-response creates no row because validation at `questionnaireCatalogService.ts:229` throws before the create at `:269`. Guest stays `in_progress` (`guestPacketService.ts:160-162`, `guest.ts:431-438`). |
 | Answer text in the 422 body or the audit row | PHI leaves in a problem document | C15, C16, C18, C34. Messages are the fixed strings. Audit details stay slug, version, and `isTest`. |
 | 4001-character free text stored | The body limit is the only cap on v1 | C18 and C34. Cap is [S1 D16](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#decision-ledger). |
 | HTML or a formula executed in the runner or the staff table | A prompt or an answer interpolated as HTML | C19, C32, and C51. React text nodes. `formatAnswer` does not prefix an apostrophe. |
-| Formula executed after a CSV paste | No questionnaire CSV exists today | C20 locks `questionnaireCsvCell`. No route calls it (open question 3). |
+| Formula executed after a CSV paste | No questionnaire CSV exists today | C20 locks `questionnaireCsvCell`. Nothing calls it. Displays keep the typed text (C32). The first CSV export must use the helper. |
 | `constructor` accepted as a sub-field id or key | A prototype property read as an answer | C26 at parse. C15 rejects an unknown own key. v2 checks stay on `Object.hasOwn` and a `Set` ([S1 D19](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#decision-ledger)). |
 | Body `schemaVersion` picks the rules | A v2 form validated as v1 would drop unknown keys instead of rejecting them | C29 on both routes. |
 | v1 forms start 422-ing dotted keys or rejecting `constructor` | Published v1 behavior moves | C24 and C25. |
-| Grid forked beside the composite validator | S3 reimplements showIf and prune | C17 calls `validateCompositeFields` with prefix `visit.row1`. |
+| Grid forked beside the composite validator | S3 reimplements showIf, or reads the absolute sibling path under a row prefix | C17 rebases `onset.mode` onto `visit.row1.mode` and drops `visit.row1.event` when that mode is `years`. A decoy at `onset.mode` must not keep the event. A cross-question path is not rewritten. |
 | Draft holds a hidden key until submit | `saveItemDraft` is lenient | Same as S1. Successful submit stores `validation.answers`. The guest failure tests assert the item is not `submitted`. |
 
 ## Deploy order
@@ -257,15 +270,17 @@ Card lines map to those ids:
 | Card line | Ids |
 | --- | --- |
 | R1. Composite groups yes/no + text, number + unit, and either/or | C1, C2, C3, C39 |
-| R2. A sub-field is shown and required from a sibling | C4, C28, C36, C37, C38, C49 |
+| R2. A sub-field is shown and required from a sibling | C4, C17, C28, C31, C36, C37, C38, C49 |
 | R3. `allowOther` on a select; option codes and scoring stay stable | C7, C8, C9, C33 |
 | R4. Hidden sub-fields are dropped on the server | C5, C6, C23, C33 |
 | R5. Each sub-field is `qid.sub` for scoring, red flags, prefill, and grids | C10, C17, C30 |
 | R6. One composite engine; S3 is rows times that engine | C17 |
+| Runner. `qid.sub` and `qid.other` errors jump back to their question | C40 |
 | R7. Free text follows X.5 | C18, C19, C20, C32, C34, C51 |
 | R8. Phone, iPad, and desktop, with a label per sub-field | C21 |
 | AC. Ear surgery Yes reveals details; No hides them and the server drops them | C4, C5, C6 |
 | AC. Onset accepts years or event text, not both | C3, C11, C12, C41 |
+| PM. `onset.event` is dropped when `mode` is `years`, and the status is success | C11, C12 |
 | AC. "How did you hear about us: Other" reveals and requires the text | C7, C13, C14 |
 | AC. An unknown sub-field key is rejected | C15, C16 |
 | Tests named on the card. Registry schema, isEmpty, prune, paths | C1, C10, C22, C23 |
@@ -273,40 +288,42 @@ Card lines map to those ids:
 | Tests named on the card. A11y component test | C21 |
 | Blackhat X.6. Pinned version, types, options, hidden sub-fields dropped | C5, C6, C15, C16, C29, C36 |
 | Blackhat X.1. No PHI in the error body | C15, C16, C18, C34 |
-| v1 unchanged. Reserved ids, duplicate cap, length cap, prior-only showIf | C24, C25, C26, C27, C28, C35 |
+| v1 unchanged. Reserved ids, duplicate cap, length cap, prior-only showIf | C24, C25, C26, C27, C28, C31, C35 |
+| Removed ids. Never assigned | C47, C50 |
 
 | Id | Entry | Named test | Removing the guard |
 | --- | --- | --- | --- |
 | C1 | `questionnaireSchema` | `compositeGroupsThreeShapes` in `packages/types/src/__tests__/composite.schema.test.ts` | The ear-surgery, number-and-unit, and onset definitions parse as `schemaVersion` 2. One sub-field fails parse. A sub-field whose `type` is `composite` fails parse. |
 | C2 | `QuestionnaireRunner` | `compositeRendersNumberAndUnit` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | The numeric prompt and the unit prompt are both visible labels. |
 | C3 | `validateQuestionnaireAnswers` | `onsetAnswerIsFlatModeYearsOrEvent` in `packages/types/src/__tests__/composite.schema.test.ts` | Answers `onset.mode`, `onset.years` validate. An object at `onset` is an unknown-key failure. A successful result has no `onset` key. |
-| C4 | `QuestionnaireRunner` | `earSurgeryYesRevealsDetails` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | `had: true` shows the details textbox. `had: false` does not. The details prompt is a label either way only while the control is mounted. |
+| C4 | `QuestionnaireRunner` | `earSurgeryYesRevealsDetails` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | `had: true` shows the details textbox. `had: false` does not. Rendering `details` whenever the sub-field exists, without reading `details.showIf`, leaves the textbox mounted when `had` is false and fails the test. |
 | C5 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseDropsHiddenSurgeryDetails` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Body has `ear_surgery.had: false` and `ear_surgery.details` set to a sentinel sentence. Status 201. The stored answers have the boolean and no details key. The sentinel is not in the response body. Leaving `prune` as the identity keeps the key and fails the test. |
 | C6 | `POST /guest/items/:itemId/submit` | `guestSubmitDropsHiddenSurgeryDetails` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Same body. Status 200. Stored answers omit the details key. The item is `submitted`. |
-| C7 | `QuestionnaireRunner` | `otherRevealsSpecifyField` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | Choosing the option with `allowOther` shows a textbox whose accessible name is `Please specify`. Choosing another option removes it. |
+| C7 | `QuestionnaireRunner` | `otherRevealsSpecifyField` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | Two selects are mounted, prompts `How did you hear about us` and `Referral source`, each with an option labeled `Other`. Choosing each `Other` shows a textbox. `getByRole('textbox', { name: 'How did you hear about us, Other, Please specify' })` and the `Referral source` twin each find one box. Choosing another option on the first select removes only that box. An accessible name that is only `Please specify` makes `getByRole` throw on the duplicate. |
 | C8 | `questionnaireSchema` | `allowOtherDoesNotChangeOptionCodesOrWeights` in `packages/types/src/__tests__/composite.schema.test.ts` | `optionCodes` equals the author's codes. A score term whose `optionWeights` keys are exactly those codes parses. `qid.other` does not require `optionWeights`. Adding a synthetic code to the set fails the equality. |
 | C9 | `computeScores` | `allowOtherTextIsNotScored` in `apps/api/src/services/questionnaires/__tests__/scoring.test.ts` | Option weight for `other` is 2. Answers are the code `other` and specify text `radio`. The score is 2. Folding the text into the select value scores 0. |
 | C10 | `addressablePaths` | `compositePathsAreQidSub` in `packages/types/src/__tests__/composite.schema.test.ts` | Ear surgery returns `ear_surgery.had` then `ear_surgery.details`. A select with `allowOther` returns `hear.channel` then `hear.other`. A select without the flag returns only the question id. A third segment fails the expectation. |
-| C11 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseOnsetStoresOnlyTheSelectedBranch` in `tests/integration/questionnaires/composite.api.integration.test.ts` | `mode` `years`, both value keys sent. Status 201. Stored answers have `onset.years` and no `onset.event`. The swapped `mode` stores event and omits years. A 422 on this body fails the test (D2). |
-| C12 | `POST /guest/items/:itemId/submit` | `guestSubmitOnsetStoresOnlyTheSelectedBranch` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Same body. Status 200. The unselected key is absent. The item is `submitted`. |
+| C11 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseOnsetStoresOnlyTheSelectedBranch` in `tests/integration/questionnaires/composite.api.integration.test.ts` | The body sends `onset.mode` `years`, `onset.years` 4, and `onset.event` `last spring`. Status 201, not 422. Stored answers include `onset.years` and omit `onset.event`. The swapped mode stores `onset.event` and omits `onset.years`. Keeping `onset.event` when mode is `years`, or returning 422 because both keys were sent, fails the test. |
+| C12 | `POST /guest/items/:itemId/submit` | `guestSubmitOnsetStoresOnlyTheSelectedBranch` in `tests/integration/questionnaires/composite.api.integration.test.ts` | The same years body as C11. Status 200, not 422. Stored answers include `onset.years` and omit `onset.event`. The item is `submitted`. Keeping `onset.event` fails the test. |
 | C13 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseRequiresOtherText` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Flagged code selected, text missing or whitespace. Status 422. No response row. `questionId` is `hear.other`. The message is `This question is required`. A sentinel sent on a different key is not in the body. |
 | C14 | `POST /guest/items/:itemId/submit` | `guestSubmitRequiresOtherText` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Same body. Status 422. The response row stays `in_progress`, the item is not `submitted`, and `scores` is null. The body does not contain the sentinel. |
 | C15 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseRejectsUnknownSubField` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Own key `ear_surgery.secret` and a sentinel sentence. Status 422. No response row. One error `{ questionId: '_unknown', message: 'Unknown answer key', count: 1 }`. The body contains neither the key nor the sentence. Pruning the key instead of rejecting it fails the test. |
 | C16 | `POST /guest/items/:itemId/submit` | `guestSubmitRejectsUnknownSubField` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Same body. Status 422. The item is not `submitted`. The body contains neither the key nor the sentence. The raw draft may still hold the key (`guestPacketService.ts:160-162`). |
-| C17 | `validateCompositeFields` | `compositeValidatorHonorsPathPrefix` in `packages/types/src/__tests__/composite.schema.test.ts` | Prefix `visit.row1`. A hidden sub-field key `visit.row1.event` is dropped. A later-sibling `showIf` is not involved; the visible key `visit.row1.years` remains. Hard-coding `def.id` as the prefix keeps `visit.row1.event` and fails the test. `QUESTION_TYPES` has no `grid` and no `matrix`. |
+| C17 | `validateCompositeFields` | `compositeValidatorHonorsPathPrefix` in `packages/types/src/__tests__/composite.schema.test.ts` | The onset definition stores `years.showIf` as `onset.mode` equals `years`, and `event.showIf` as `onset.mode` equals `event`. The call uses prefix `visit.row1`. Answers are `visit.row1.mode` `years`, `visit.row1.years` 3, `visit.row1.event` `last spring`, and a decoy `onset.mode` `event`. The result keeps `visit.row1.years` and drops `visit.row1.event`. Reading the unrebased `onset.mode` keeps the event and fails the test. A second sub-field whose `showIf` path is the earlier question `prior.choice` stays visible only when `prior.choice` is `yes`. Rewriting that path to `visit.row1.choice` hides it and fails the test. `QUESTION_TYPES` has no `grid` and no `matrix`. |
 | C18 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseRejectsOversizeDetailAndOtherText` in `tests/integration/questionnaires/composite.api.integration.test.ts` | 4001 characters on a visible details field, and 4001 on specify text. Each returns 422 with `Text is too long` and creates no row. The body does not contain the first 20 characters of that text. 4000 succeeds. |
 | C19 | `QuestionnaireRunner` | `freeTextSubFieldRendersAsText` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | Details value `<img src=x onerror=alert(1)>` and a value `=1+1` are text content. `querySelector('img')` is null. |
 | C20 | `questionnaireCsvCell` | `spreadsheetFormulaPrefixNeutralizes` in `packages/types/src/__tests__/plainTextAnswer.test.ts` | `=1+1`, `+1`, `-1`, `@cmd`, and the same after a leading space or tab, gain a leading apostrophe. `hello` does not. `formatAnswer` on that free-text value stays `=1+1` (C32). |
-| C21 | `QuestionnaireRunner` | `subFieldLabelsAreAssociated` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | Each sub-field prompt is a `label` whose `htmlFor` equals the control id `q-` plus the path. The composite root's class list includes `flex-col` and `w-full` and does not include `flex-row`. The runner keeps `max-w-2xl`. That one column is the phone, iPad, and desktop layout. |
+| C21 | `QuestionnaireRunner` | `subFieldLabelsAreAssociated` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | `getByRole('radiogroup', { name: 'Ear surgery' })`, `getByRole('radiogroup', { name: 'When did it start' })`, and `getByRole('radiogroup', { name: 'Unit' })` each find the required boolean or single-select group (`had`, `mode`, `unit`). Each group's `aria-labelledby` points at `q-<path>-label`. There is no element whose id is exactly `q-<path>` for those three. The details textbox's label `htmlFor` is `q-ear_surgery.details`. The composite root's class list includes `flex-col` and `w-full` and does not include `flex-row`. The runner keeps `max-w-2xl`. That one column is the phone, iPad, and desktop layout. Pointing the prompt's `htmlFor` at `q-<path>` on a radio group fails the role query, because that id is not on the group. |
 | C22 | `isEmpty` | `compositeIsEmptyOnlyWhenEverySubFieldIsEmpty` in `packages/types/src/__tests__/composite.schema.test.ts` | No sub-field values is empty. Boolean `false` is not empty. Numeric `0` is not empty. A whitespace details string is empty. Pointing the required check at this helper, so that `false` becomes a missing answer, fails C36. |
 | C23 | `prune` | `compositePruneDropsHiddenSubFieldOnly` in `packages/types/src/__tests__/composite.schema.test.ts` | `had: false` plus a details key returns the boolean key only, not a copy of the details. A select `prune` without `allowOther` returns the same answer reference (S0 row 3). A select `prune` with `allowOther` omits `qid.other` when that code is not selected. |
 | C24 | `questionnaireSchema` | `v1RejectsCompositeAndStripsAllowOther` in `packages/types/src/__tests__/composite.schema.test.ts` | A v1 question `type` `composite` fails parse. A v1 option written with `allowOther: true` parses, and the parsed option has no `allowOther` key. |
 | C25 | `POST /api/questionnaires/:slug/:version/test-response` and `POST /guest/items/:itemId/submit` | `v1FormDropsDottedKeysOnBothRoutes` in `tests/integration/questionnaires/composite.api.integration.test.ts` | A v1 definition and a body that includes `preferred_contact.other`. Both routes succeed. The stored map has no dotted key. A 422 fails the test. |
 | C26 | `questionnaireSchema` | `compositeRejectsReservedSubFieldIds` in `packages/types/src/__tests__/composite.schema.test.ts` | Sub-field ids `constructor`, `prototype`, and `__proto__` fail v2 parse. A v1 question id `constructor` still parses. |
-| C27 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseRejectsDuplicateMultiSelectSubFieldCode` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Sub-field answer `['often', 'often']` returns 422 with `Duplicate option` and creates no row. The body does not contain `often`. |
+| C27 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseRejectsDuplicateMultiSelectSubFieldCode` in `tests/integration/questionnaires/composite.api.integration.test.ts` | A v2 sub-field answer `['often', 'often']` returns 422 with `Duplicate option` and creates no row. The body does not contain `often`. The same duplicate on a v1 top-level multi-select returns 201 and stores both entries. Rejecting that v1 body fails the test. [S1 A37](https://github.com/arrow-audiology/quiver/blob/1f2e230fbeb8030f528d28079dd5f922b3a2e426/.cursor/plans/qvr_54_questionnaire_s1_schema_v2.plan.md#tests-in-tests-out) is the same v1-accepts / v2-rejects split for a top-level select. The v1 bug stays QVR-94. |
 | C28 | `questionnaireSchema` | `subFieldShowIfRejectsLaterSiblingAndAllowsEarlier` in `packages/types/src/__tests__/composite.schema.test.ts` | An earlier sibling path parses. A later sibling, the same path, and a later question fail. An earlier question's path parses. A sub-field rule that uses `questionId` fails. |
 | C29 | `POST /api/questionnaires/:slug/:version/test-response` and `POST /guest/items/:itemId/submit` | `compositeSubmitUsesPinnedDefinitionNotBodyVersion` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Each request also sends `schemaVersion`. A pinned v2 composite rejects an unknown sub-key (422) even when the body says `1`. A pinned v1 definition drops a dotted key even when the body says `2`. |
 | C30 | `computeScores` | `compositeNumericSubFieldScoresByPath` in `apps/api/src/services/questionnaires/__tests__/scoring.test.ts` | Term `{ path: 'onset.years', weight: 1 }` and answers `onset.years: 4` score 4. Reading a question id `onset` scores 0. |
+| C31 | `questionnaireSchema` | `compositeQuestionShowIfCannotTargetOwnSubFields` in `packages/types/src/__tests__/composite.schema.test.ts` | `priorPaths` for onset is `onset`, then `onset.mode`, `onset.years`, `onset.event`. A question-level `showIf` whose path is `onset.years` fails parse. A question-level `showIf` whose path is an earlier question id parses. Omitting `onset` from `priorPaths`, and treating a same-question path as prior because the attachment index is missing, lets `onset.years` parse and fails the test. |
 | C32 | `AdminQuestionnaireResponseDetailRoute` | `responseDetailListsSubFieldPrompts` in `apps/web/src/routes/admin/questionnaires/__tests__/responseSubFields.test.tsx` | Stored `ear_surgery.had: false` shows the boolean prompt and the false label, and does not show the details prompt. A stored details value `=1+1<script>` is text. `querySelector('script')` is null. The cell text is `=1+1<script>`, with no leading apostrophe. |
 | C33 | `POST /api/questionnaires/:slug/:version/test-response` and `POST /guest/items/:itemId/submit` | `unselectedOtherTextIsDroppedOnBothRoutes` in `tests/integration/questionnaires/composite.api.integration.test.ts` | A non-flagged code plus `hear.other` set to a sentence. Test-response returns 201. Guest submit returns 200. Both stored maps have the code and no `hear.other`. The sentence is not in either response body. |
 | C34 | `POST /guest/items/:itemId/submit` | `guestSubmitRejectsOversizeDetail` in `tests/integration/questionnaires/composite.api.integration.test.ts` | 4001 characters of visible details. Status 422. The item is not `submitted`. The body does not contain the first 20 characters. |
@@ -315,14 +332,17 @@ Card lines map to those ids:
 | C37 | `POST /guest/items/:itemId/submit` | `guestSubmitRequiresDetailsWhenYes` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Same body. Status 422. The item is not `submitted`. |
 | C38 | `POST /api/questionnaires/:slug/:version/test-response` and `POST /guest/items/:itemId/submit` | `hiddenRequiredDetailsMayBeAbsent` in `tests/integration/questionnaires/composite.api.integration.test.ts` | `had: false` and no details key. Both routes succeed. |
 | C39 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseStoresNumberAndUnit` in `tests/integration/questionnaires/composite.api.integration.test.ts` | `duration.value` 3 and `duration.unit` `years` are both stored. Neither key is dropped. |
+| C40 | `QuestionnaireRunner` | `jumpToFirstErrorMapsSubFieldAndOtherToQuestion` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | Section `intro` is showing. Submit with the only error at `ear_surgery.details` switches the visible section to the composite's section. A second submit whose only error is `hear.other` switches to the select's section. On the composite's section, Next with that details error stays put. `jumpToFirstError` matching `q.id === firstErrorId` (`QuestionnaireRunner.tsx:49`) finds neither key, leaves the runner on `intro`, and fails the test. |
 | C41 | `POST /api/questionnaires/:slug/:version/test-response` and `POST /guest/items/:itemId/submit` | `onsetWithoutModeIsRejectedOnBothRoutes` in `tests/integration/questionnaires/composite.api.integration.test.ts` | Both value keys and no `onset.mode`. Both routes return 422. Test-response creates no row. Guest leaves the item unsubmitted. |
 | C42 | `questionnaireSchema` | `subFieldsAcceptScaleAndDateAndRejectFile` in `packages/types/src/__tests__/composite.schema.test.ts` | A `scale` sub-field and a `date` sub-field parse. A sub-field `type` `file` fails parse. |
 | C43 | `questionnaireSchema` | `duplicateSubFieldIdFailsParse` in `packages/types/src/__tests__/composite.schema.test.ts` | Two sub-fields with the same id fail parse. The message does not need to echo a prompt. |
 | C44 | `questionnaireSchema` | `subFieldSelectTermRequiresOptionWeights` in `packages/types/src/__tests__/composite.schema.test.ts` | A v2 term on `duration.unit` without `optionWeights` fails parse. An unknown weight key fails parse. A term on `duration.value` with `weight` 1 and no `optionWeights` parses. |
 | C45 | `POST /api/questionnaires/:slug/:version/test-response` | `testResponseRequiresOtherTextOnMultiSelect` in `tests/integration/questionnaires/composite.api.integration.test.ts` | The array contains the flagged code and the text is blank. Status 422. No row. An array that does not contain the code, with text sent, stores the array and omits `qid.other`. |
 | C46 | `POST /guest/items/:itemId/submit` | `guestSubmitRequiresOtherTextOnMultiSelect` in `tests/integration/questionnaires/composite.api.integration.test.ts` | The array contains the flagged code and the text is blank. Status 422. The item is not `submitted`. |
+| C47 | — | Removed. Never assigned. | — |
 | C48 | `POST /api/questionnaires/:slug/:version/test-response` | `parentRequiredDoesNotRequireAParentKey` in `tests/integration/questionnaires/composite.api.integration.test.ts` | The composite is `required: true`. Every sub-field is optional and absent. Status 201. The stored map has no key equal to the question id. A check that requires `answers[qid]` fails the test. |
 | C49 | `evaluateShowIf` | `siblingMultiSelectEqualsUsesIncludes` in `packages/types/src/__tests__/composite.schema.test.ts` | A details sub-field shows when a sibling multi-select `equals` a code and the array contains that code. An array without the code hides it. Scalar `===` would hide both. |
+| C50 | — | Removed. Never assigned. | — |
 | C51 | `JsonCodeBlock` | `rawAnswerRendersFormulaAndMarkupAsText` in `packages/core-ui/src/components/questionnaire/__tests__/CompositeFields.a11y.test.tsx` | The raw block's code is the answer string `<img src=x>` and `=1+1`. `querySelector('img')` is null. |
 
 `packages/types/vitest.config.ts` coverage `include` is `src/marketingListName.ts` and `src/audiogram/audgDataV1.ts`, with a 90 per-file bar. Add the composite module and `plainText.ts`. Do not remove either existing entry and do not lower a threshold. Do not add `questionnaires.ts`. If S0 or S1 already added files to that list, leave them.
@@ -346,7 +366,7 @@ Card lines map to those ids:
 
 Update `docs/questionnaire-platform.md`, then run `pnpm updocs`. The page is on the operator-docs manifest. Do not link this plan, `AGENTS.md`, or `.cursor/` from it.
 
-Section 3 gains `composite` and the `allowOther` flag: sub-field answers are `qid.sub` keys, the specify text is `qid.other`, hidden sub-fields are omitted on submit, and v1 documents do not gain the type or the flag. Section 4 gains sibling `showIf` on sub-fields and the prior-only rule. The seven v1 types stay the launch table.
+Section 3 gains `composite` and the option-level `allowOther` flag. That wording replaces "flag on the select". Sub-field answers are `qid.sub` keys, the specify text is `qid.other`, hidden sub-fields are omitted on submit, and v1 documents do not gain the type or the flag. The sub-field count and the ban on `allowOther` inside a composite are D4 and D5. Section 4 gains sibling `showIf`. Those paths are stored absolute and rebased onto the row prefix when the shared validator is called for a later grid. A question-level rule cannot target the composite's own sub-fields. The seven v1 types stay the launch table. The page states that a questionnaire CSV export, when one exists, runs each answer cell through `questionnaireCsvCell`, and that the on-screen answer is the typed text.
 
 No other operator page changes. Identity architecture does not gain an environment variable.
 
