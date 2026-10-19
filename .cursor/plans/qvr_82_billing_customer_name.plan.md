@@ -8,21 +8,24 @@ The card is the brief. `docs/research/QVR-81.md` suggested removing patient-name
 
 ## Open questions
 
-M1, M2, and M3 are still open. The rest of this plan uses the card's defaults. A different ruling replaces the matching row in the decision ledger before implementation; it does not reopen the other rows.
+M1, M2, and M3 are ruled. They stay on the card defaults. The backfill of existing orgs is the open call for Mark. This slice does not build it.
 
-**M1. Keep this card, or fold it into the QVR-81 invoice and payment slice?** Default: keep it separate so it can ship first. QVR-81 order 4 (S3) does not absorb this work. QVR-81 already waits on `QVR-82-AC4` before orders 1–12 merge. This plan does not add that gate.
+**M1. Keep this card, or fold it into the QVR-81 invoice and payment slice?** Ruled: keep it separate so it can ship first. QVR-81 order 4 (S3) does not absorb this work. QVR-81 already waits on `QVR-82-AC4` before orders 1–12 merge. This plan does not add that gate.
 
-**M2. Name only, or name and EHR id?** Default: name only. When `canAccessPhi` is false, `patient.ehrId` stays null even if the billing-name permission is granted. Invoice, line, and payment document numbers (`invoice.ehrId`, `line.ehrId`, payment `ehrId`) are unchanged. They are not the patient EHR id.
+**M2. Name only, or name and EHR id?** Ruled: name only. When `canAccessPhi` is false, `patient.ehrId` stays null even if the billing-name permission is granted. Invoice, line, and payment document numbers (`invoice.ehrId`, `line.ehrId`, payment `ehrId`) are unchanged. They are not the patient EHR id.
 
-**M3. Which roles get the billing-name permission?** Default: only the existing financial or billing roles that can already open the invoice, line-item, and payment views, and nobody else. The cells are listed under [Grants](#grants). Live `org_feature_grant` rows are not rewritten. Existing orgs pick the key up when an operator applies the template. A one-time backfill of current orgs is not the default. If Mark wants current orgs to see names without that apply-template step, that backfill is still this question.
+**M3. Which roles get the billing-name permission?** Ruled: only the existing financial or billing roles that can already open the invoice, line-item, and payment views, and nobody else. The cells are listed under [Grants](#grants). This slice seeds `feature_default` only.
+
+**B1. Backfill existing orgs?** Open. Mark's call. A later backfill would insert the live grant for orgs that already exist. How that would plug in is under [Later backfill](#later-backfill). It does not run unless Mark says to run it, and it is not part of this slice.
 
 ## Decision ledger
 
 | Lock | What the plan does | Status |
 | --- | --- | --- |
-| M1 | This card ships on its own. QVR-81 order 4 does not make `canPhi` required and does not change billing visibility. | Open. Default: separate. |
-| M2 | Patient `ehrId` stays null without PHI access. Name fields on the existing billing DTOs are filled when the permission is held. | Open. Default: name only. |
-| M3 | Feature key `financial.billing.customer-name`, granted only on the cells in [Grants](#grants). Not a route guard. Not in `PHI_FEATURE_KEYS`. | Open. Default: those cells, template only. |
+| M1 | This card ships on its own. QVR-81 order 4 does not make `canPhi` required and does not change billing visibility. | Ruled. PM. Separate. |
+| M2 | Patient `ehrId` stays null without PHI access. Name fields on the existing billing DTOs are filled when the permission is held. | Ruled. PM. Name only. |
+| M3 | Feature key `financial.billing.customer-name`, granted only on the cells in [Grants](#grants). Not a route guard. Not in `PHI_FEATURE_KEYS`. This slice seeds `feature_default` only. | Ruled. PM. Those cells, template only. |
+| B1 | Existing orgs are not backfilled here. A later insert into `org_feature_grant` is described under [Later backfill](#later-backfill) and runs only if Mark says to run it. | Open. Mark's call. Not this slice. |
 | C1 | `canPhi` on `patientSummaryRef` and `serializeInvoiceLineItem` is required. No default. | Card scope 1. |
 | C2 | The name is a catalog feature, read from the acting user's own org checklist. `canPhi` is not dropped. | Card scope 2. |
 | C3 | Create, rotate, and reveal write an audit row or they do not happen. Update and deactivate stay as they are. | Card scope 3. |
@@ -122,7 +125,19 @@ A cell is on only when `defaultFeatureEnabled` is already true for a key that op
 
 Impersonation sets `canAccessPhi` true (identity §6). An operator acting as a user already receives the full name through `canPhi`, not through this key.
 
-The migration inserts `feature_default` for the "on" cells only. `down` deletes those rows. It does not insert or update `org_feature_grant`. Template edits do not cascade (`docs/features-roles-and-shells.md` §5.1). New orgs materialize the checklist from `feature_default`. An existing org gets the key when an operator applies the template. Tests insert the grant row themselves.
+The migration inserts `feature_default` for the "on" cells only. `down` deletes those rows. It does not insert or update `org_feature_grant`. Template edits do not cascade (`docs/features-roles-and-shells.md` §5.1). New orgs materialize the checklist from `feature_default`. Until B1 is run, an existing org gets the key when an operator applies the template. Tests insert the grant row themselves.
+
+## Later backfill
+
+Not this slice. The implementation pull request does not add a migration, a route, or a job that writes `org_feature_grant`. Shipping this card does not grant the key on orgs that already exist.
+
+**Where the grant would go.** One row in `org_feature_grant` per active org whose type is an "on" cell above, for each role on that cell. `feature_key` is `financial.billing.customer-name` and `enabled` is true. Investor, support service, and platform orgs are skipped. An org with `deactivated_at` set is skipped, the same filter apply-template uses. The row is the checklist `FeatureAccessResolver` already reads. The backfill does not write `feature_default` again. It does not call `replaceOrgFeatureGrants`. Apply-template rewrites every key on the org to the stored template. This insert touches only the missing billing-name cell.
+
+**Idempotent.** The unique key is `(org_id, role_key, feature_key)` (`UQ_org_feature_grant_org_role_feature` on `OrgFeatureGrant`). Insert only when that triple is absent. An existing row stays as it is, including `enabled = false` when an operator has already turned the cell off. A second run inserts nothing.
+
+**Audited.** One `FEATURE_OVERRIDE_UPDATED` row, `resourceType` `feature_access`, the action `applyTemplate` already writes (`featureAccessInternalController.ts`). `details.mode` is `backfill-billing-customer-name`. Details also carry the feature key, `rowsInserted`, and `rowsSkipped`. No patient name, no patient id, and no secret. The actor is the signed-in operator, through `req.audit.log` and the principal. The inserts and that audit row share one transaction. If the audit write fails, the inserts roll back. A missing audit hook inserts nothing.
+
+**Mark's go.** The backfill runs only after Mark says to run it. This slice does not contain the switch, the script, or the migration that would do it.
 
 ## Credential audit
 
@@ -160,7 +175,7 @@ Failure HTTP status is 500 with problem type `/problems/internal-error`. The bod
 10. Create, rotate, and reveal do not commit a credential change, and reveal does not return a password, unless `requireAuditLog` has resolved.
 11. Audit `details` for those three actions contain no password, ciphertext, preview, or patient data.
 12. Update and deactivate are unchanged.
-13. No new sidebar item. No new API client method. No migration of `org_feature_grant`. No Terraform, IAM, or AWS write.
+13. No new sidebar item. No new API client method. This slice does not write `org_feature_grant`. B1 is a later change and runs only with Mark's go. No Terraform, IAM, or AWS write.
 14. Fixtures are synthetic. No patient, practice, host, account id, ARN, or secret in tests or in the pull request body.
 
 ## Attack surface
@@ -184,7 +199,7 @@ One implementation pull request. The migration and the API ship together. Old co
 
 No web release ahead of the API. The screens already show a name the API sends. The nav edit is in the same pull request so the `FeatureKey` map still type-checks.
 
-No Terraform, no IAM change, no data rewrite of live grants.
+No Terraform, no IAM change, and no rewrite of live grants. B1 is not in this deploy.
 
 QVR-81 orders 1–12 stay behind this card's AC4 test on `master`, which is QVR-81's own gate. This plan does not sequence those orders. QVR-84 has no schema this card waits on. If `requireAuditLog` is already merged, this implementation calls it. If not, this implementation adds that function and QVR-84 uses it.
 
@@ -224,5 +239,5 @@ Update these sentences in the implementation pull request, then run `pnpm updocs
 - Revealing line description, payment description, raw payload, or patient EHR id to a user without PHI access.
 - Update and deactivate audit.
 - Financial ledger, Bullseye, and patient chart responses.
-- Backfill of `org_feature_grant` (unless M3 is ruled that way).
+- The B1 backfill of `org_feature_grant`. It stays an open call for Mark and is not built here.
 - A new screen, a new client method, Terraform, or an IAM change.
