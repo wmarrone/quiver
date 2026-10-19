@@ -1,0 +1,288 @@
+---
+name: QVR-54 schema v2 seam
+overview: "S1 lets schema version 2 exist beside version 1. Dot-path addressing, draft pinning, an update-required render state, and a global publish flag. No new item types and no answer migration. Plan only."
+todos:
+  - id: paths
+    content: Add the branded answer-path grammar and addressablePaths on the seven S0 type modules
+    status: pending
+  - id: schema-union
+    content: Widen schemaVersion to 1 | 2, extend showIf with path and not_equals, keep v1 documents valid
+    status: pending
+  - id: render-state
+    content: Keep the legacy-stub branch; parse failure becomes the update-required render state
+    status: pending
+  - id: flag
+    content: Add the global questionnaire.schema-v2 platform setting, default off, and reject v2 publish while it is off
+    status: pending
+  - id: pin-and-validate
+    content: Prove publish does not rewrite an open draft pin, and that v2 submit rejects unknown paths and omits hidden ones
+    status: pending
+isProject: false
+---
+
+# QVR-54 Questionnaire S1: schema v2 seam and answer shape (plan only)
+
+No application code in this change. S1 adds the schema version seam, the answer-path seam, the render state, and the publish flag. It does not add an item type, a column, or a migration of `workflow_response.answers`.
+
+Checked against master `7604305b`. The S0 plan is already on master via [PR 28](https://github.com/arrow-audiology/quiver/pull/28) (`39399a07`). This plan links to it. It does not restate it.
+
+S0 registry, rulings, and the decision to leave `addressablePaths` unbuilt:
+
+- [What S0 builds](qvr_53.plan.md) — seven type modules, `prune` as the identity, no `addressablePaths`.
+- [Rulings table row 2](qvr_53.plan.md) — the source scan that fails if a type module exports `addressablePaths`.
+- [Bob (a)](qvr_53_bob_rulings.md) — brand the path in the slice that has a second consumer.
+
+S1 is that slice. showIf and scoring become the consumers. Prefill and Care Report mapping stay later slices. S0 ruling 1 still holds: this plan does not import, stub, or specify a prefill API. See [rulings row 1](qvr_53.plan.md).
+
+Implementation of this plan starts from the S0 registry modules once that code has landed. This plan does not rebuild those modules. `addressablePaths` is the method S0 left off the interface.
+
+## Open questions
+
+These stay open for Mark. The plan uses the default under each one so the build can proceed.
+
+1. **Global or per org.** The brief proposes a global switch, because definitions are platform-authored (`WorkflowDefinition.owner_org_id` is nullable, `WorkflowDefinition.ts:41-42`) and `isFeatureEnabledForOrg` only counts `OrgFeatureGrant` rows for one org (`isFeatureEnabledForOrg.ts:10-24`). **Default this plan implements:** a boolean catalog entry `questionnaire.schema-v2`, read by `PlatformSettingsService`, catalog default `false`. A per-org grant is not added.
+2. **How wide the flag is.** The acceptance text gates publishing. **Default:** `publishQuestionnaire` rejects a definition whose `schemaVersion` is `2` while the setting is off, for a platform row (`owner_org_id` null) and for an org-owned row. Creating a v2 draft, and the admin test-response route against that draft, stay allowed. Real packet assignment already requires a published definition (`workflowAssignmentService.ts:140-145`). Widening the same check to `createQuestionnaireDraft` is a one-function change if Mark wants the draft closed too.
+3. **`not_equals` and a multi-select array.** Today's `equals` is `answer === value` (`questionnaires.ts:406-407`). An array is never `===` to a scalar. **Default:** `not_equals` is `answer !== value`, the negation of that comparison. For a `multi_select` answer, `not_equals` against one option code is therefore true. Mark can instead rule that a multi-select `not_equals` means the selected codes do not include the value. The named test pins the default.
+
+## What S1 builds
+
+`schemaVersion` becomes the union `1 | 2`. A version 1 document keeps today's shape: showIf uses `questionId`, operators stay `equals` | `in` | `answered`, score terms use `questionId`. The five fixtures under `packages/types/src/fixtures/` stay `schemaVersion: 1` and are not edited. Stored `workflow_response.answers` rows are not read or written by a migration.
+
+A version 2 document uses the same seven item types. showIf carries `path` (an `AnswerPath`) and adds `not_equals`. Score terms and subscale membership carry `path` instead of `questionId`. Answers stay a flat `Record<string, unknown>` (`questionnaires.ts:364`). Keys are canonical paths. The seven types still store a single key, the question id, so a v2 form made of today's types has the same key shape as v1.
+
+### Answer paths
+
+New module `packages/types/src/schemas/questionnaires/answerPath.ts` (R3.7: `questionnaires.ts` is already past the review signal at 567 lines; S0's extraction shrinks it, and the grammar still lives in its own file).
+
+`AnswerPath` is a branded string. `parseAnswerPath` is the only constructor. The grammar is one, two, or three segments, each `^[a-z][a-z0-9_]{0,63}$` with the first character a letter, joined by `.`. That is `qid`, `qid.sub`, and `qid.row.col`. A fourth segment, an empty segment, a leading or trailing dot, an uppercase letter, or a leading digit is rejected.
+
+Each of the seven S0 type modules exports `addressablePaths(def): readonly AnswerPath[]`. Each returns a one-element list of `parseAnswerPath(def.id)`. No current type returns a subpath. Bob's brand lands here because showIf and scoring both consume the list.
+
+`isPriorAddressablePath` is pure. A referenced path is prior when:
+
+- its owner question has a strictly lower `order` than the question that carries the rule, or
+- the owner is the same question and the referenced path occurs strictly earlier in that question's `addressablePaths` than the path the rule is attached to.
+
+Question-level showIf is attached at the question id, which is the first path. With a one-element list, a same-question reference is rejected. That matches today's `ref.order >= q.order` rejection (`questionnaires.ts:257-261`). The sibling clause is tested with a path list passed into the pure function. S1 does not add a compound item to produce those paths.
+
+### showIf, scoring, validation
+
+`questionnaireSchema` becomes a `z.discriminatedUnion('schemaVersion', …)`. Shared structural checks (duplicate ids, unknown section, cutoff overlap) stay one helper. Version-specific reference checks call that helper with an accessor: v1 reads `questionId`, v2 reads `path` and `isPriorAddressablePath`. Option-code checks keep using the S0 `optionCodes` hook when the referenced owner has one. `not_equals` uses the same option-code check as `equals`.
+
+`evaluateShowIf` (`questionnaires.ts:403-416`) gains a `not_equals` arm: `answer !== value`. The v2 arm reads `answers[rule.path]`. The v1 arm still reads `answers[rule.questionId]`. The `rule.operator` switch stays exhaustive (R3.6) and stays outside the S0 type-switch lint.
+
+`resolveTermValue` (`scoring.ts:56-82`) keeps its math. The lookup key becomes the term's `questionId` on v1 and the term's `path` on v2. For the seven types those strings are equal, so the all-types score does not move. See the score proof in [S0's behavior section](qvr_53.plan.md).
+
+`validateQuestionnaireAnswers` (`questionnaires.ts:500-525`) branches on `schemaVersion`.
+
+- Version 1 keeps the current body, including `pruneToVisibleAnswers` (`:388-400`). An extra key is still dropped, not rejected. The S0 source scan that forbids a direct `prune(` call inside `validateQuestionnaireAnswers` and `pruneToVisibleAnswers` stays true: the v2 function has a different name.
+- Version 2 rejects any answer key that is not in the union of `addressablePaths`. It then type-checks visible paths. Hidden paths are omitted by `pruneV2Answers`. That function calls each visible type's `prune` and copies only visible paths. The seven `prune` implementations stay the identity from [S0 rulings row 3](qvr_53.plan.md). `saveItemDraft` (`guestPacketService.ts:105-127`) stays lenient. Submit and the admin test-response route already run `validateResponseForSubmit` (`scoring.ts:21-49`, `questionnaireCatalogService.ts:229`).
+
+Server parse failure stays a failed validation. `validateResponseForSubmit` on `{ not: 'a schema' }` stays `{ ok: false }` (`scoring.test.ts:33-36`). `isLegacyStubSchema` on the server stays a successful empty schema (`scoring.ts:27-36`, `scoring.test.ts:38-41`). The update-required sentence is a render state, not a submit result.
+
+### Render state
+
+`isLegacyStubSchema` (`questionnaires.ts:554-563`) is unchanged. It still matches INFRA-40 stubs (`{ version, fields }`, no `schemaVersion`, no `questions`), including `stub-patient-intake` (`workflows.ts:52-55`, seed in `1745645100031-GuestWorkflowPlatform.ts:4` and `:163-168`).
+
+`normalizeQuestionnaireSchemaForRender` (`questionnaires.ts:542-551`) stops returning one empty shell for both cases. It returns a discriminated result:
+
+- `legacy-stub` when `isLegacyStubSchema` is true. Checked first, so a stub is never a parse failure.
+- `schema` when `parseQuestionnaireSchema` succeeds.
+- `update-required` when parse throws. That covers an unknown `schemaVersion`, an unknown item type, and any other blob that fails the schema.
+
+`QuestionnaireRunner` (`QuestionnaireRunner.tsx:29`, `:104-114`) is the only production caller. On `legacy-stub` it keeps the current sentence: "This questionnaire has no questions yet (placeholder or empty definition)." On `update-required` it renders only "This form needs an update — please refresh", with `role="status"`. It does not render the empty-shell sentence, a question list, or the parser message. Care and Apex already fall through to this runner when `getCustomRenderer` misses (`apps/care/src/App.tsx:301`, `apps/apex/src/App.tsx:302`). Slug renderers are not wrapped. They stay on the S0 list of files this seam does not edit.
+
+The public return type changes. Both in-repo callers (the runner and `questionnaires.schema.test.ts:303-314`) move in the same change. There is no compatibility wrapper that still returns the empty shell for a parse failure (R5.6, in-repo).
+
+### Publish flag
+
+Catalog entry in `packages/types/src/platformSettingsCatalog.ts`, beside the existing boolean kind at `:33`:
+
+| Field | Value |
+| --- | --- |
+| key | `questionnaire.schema-v2` |
+| group | `questionnaire` |
+| field | `schemaV2` |
+| valueKind | `boolean` |
+| defaultValue | `false` |
+| envVar | `QUESTIONNAIRE_SCHEMA_V2` |
+
+`readQuestionnaireSchemaV2Override` in `apps/api/src/config/env.ts` copies `readPlatformAssistantMcpOverride` (`env.ts:58-64`): only exact `true` or `false` is an override. Empty, `1`, and `yes` are not. `apps/api/.env.example` documents the variable and leaves it unset (R6.1, R6.5).
+
+`PlatformSettingsService.getQuestionnaireSchemaV2()` copies `getAssistantMcp` (`PlatformSettingsService.ts:244-256`). Environment wins, then the `platform_setting` row, then the catalog default. The 60-second `getEffective` cache is not used, so a saved flip applies on the next publish on every task. The exhaustive `readEnvOverride` switch (`:99-147`), `payloadToFlat` (`:159-184`), and `flatToPayload` (`:186-222`) each gain the key. The strict payload schemas gain a `questionnaire` group (`platformSettings.ts:77-92`, `api/platformSettings.ts:33-35`).
+
+The operator form already renders `valueKind === 'boolean'` as a checkbox (`platform-settings/index.tsx:358-368`). S1 adds the group to `SETTING_GROUP_CARDS`, `toFormValues`, and `defaultValues`. Every full-payload fixture gains `questionnaire: { schemaV2: false }`:
+
+- `packages/types/src/__tests__/platformSettings.schema.test.ts`
+- `apps/api/src/services/platformSettings/__tests__/PlatformSettingsService.test.ts`
+- `apps/api/src/__tests__/routes/platformSettings.internal.test.ts`
+- `apps/api/src/__tests__/controllers/platformSettingsInternalController.test.ts`
+- `apps/web/src/__tests__/admin/platform-settings/PlatformSettingsRoute.test.tsx`
+- `apps/web/src/routes/admin/platform-settings/index.tsx`
+- `tests/integration/bullseye/default-chart.test.ts`
+
+`publishQuestionnaire` (`questionnaireCatalogService.ts:108-123`) reads the setting itself (R3.4). When the stored schema's `schemaVersion` is `2` and the setting is off, it throws an error whose message is exactly `Questionnaire schema v2 is disabled.` The controller already maps that message to a 409 problem (`questionnaires.ts:94-114`). The problem body carries that sentence and no schema. Audit `DEFINITION_PUBLISHED` stays on the success path only, with `details` `{ slug, version }` (`questionnaires.ts:100-106`). No schema and no answers.
+
+The admin Publish button already toasts on error (`[version].tsx:76-78`). `onError` toasts `ApiError.detail` when the client parsed a problem (`api-client` `client.ts:328-333`), and otherwise `Publish failed`. No new api-client method. `packages/api-client` `questionnaires.publish` and the platform-settings client already exist and are what the UI imports.
+
+`isFeatureEnabledForOrg` is not called. No `FEATURE_KEYS` entry. No Terraform, no task-role change, no new IAM.
+
+### Draft pin
+
+The pin is `WorkflowAssignmentItem.workflow_definition_id` (`WorkflowAssignmentItem.ts:24-25`) plus `definition_version` (`:27-28`). `publishQuestionnaire` updates the definition's `status` and saves that row. It has no assignment-item caller (repo search for `workflowDefinitionId` assignment is empty). Guest load uses the item's definition relation (`guestPacketService.ts:51-56`).
+
+S1 adds no new pin column. The MySQL test is the guard that a later edit inside publish does not start rewriting the item.
+
+## Touched code
+
+Callers below are from `rg` on master `7604305b`. S0 moves several of these into type modules. S1 edits the post-S0 seams. Line numbers are the pre-S0 file, so the implementation re-cites after S0 lands.
+
+| Symbol | File | Callers S1 cares about |
+| --- | --- | --- |
+| `questionnaireSchema` | `packages/types/src/schemas/questionnaires.ts:220` | `createQuestionnaireDraft` (`questionnaireCatalogService.ts:89`), route `createDraft` (`questionnaires.ts:63`), `parseQuestionnaireSchema` (`:528`). Becomes the version union. |
+| `showIfRuleSchema` | `questionnaires.ts:36-57` | Question base (`:68`). v1 schema keeps this object. v2 uses a sibling schema with `path` and `not_equals`. |
+| `evaluateShowIf` | `questionnaires.ts:403-416` | `visibleQuestions` (`:425`). Gains the v2 path read and `not_equals`. |
+| `validateQuestionnaireAnswers` | `questionnaires.ts:500-525` | `scoring.ts:47`, `QuestionnaireRunner.tsx:56` and `:78`, Mini-Cog and clinic-persona renderers. v1 body stays. v2 branch is new. |
+| `normalizeQuestionnaireSchemaForRender` | `questionnaires.ts:542-551` | `QuestionnaireRunner.tsx:29`, schema test `:303`. Return type becomes the three-way result. |
+| `isLegacyStubSchema` | `questionnaires.ts:554-563` | `scoring.ts:27` and `:155`, the render function. Unchanged. |
+| `resolveTermValue` | `scoring.ts:56-82` | `computeDeclarativeScore` `:106` and `:115`. Lookup key follows the term. Math stays. |
+| `publishQuestionnaire` | `questionnaireCatalogService.ts:108-123` | Route `publish` (`questionnaires.ts:99`). Gains the flag check. |
+| `getAssistantMcp` | `PlatformSettingsService.ts:248-256` | Pattern for `getQuestionnaireSchemaV2`. Not edited except the shared switch and payload maps, which must mention the new key to stay exhaustive. |
+| `QuestionnaireRunner` | `QuestionnaireRunner.tsx:13` | Admin detail (`[version].tsx:54`), Care `App.tsx:301`, Apex `App.tsx:302`. |
+| Platform settings form | `platform-settings/index.tsx:117-143` and `:282` | Renders the new checkbox from the catalog. |
+
+Not edited, and their callers stay as they are:
+
+- Slug renderer map (`renderers.tsx`). S0 already lists its callers.
+- `saveItemDraft` (`guestPacketService.ts:105-127`). Draft saves stay lenient.
+- `getResponse` PHI gate (`questionnaires.ts:234-237`). S0 owns that test.
+- `postTestResponse` as a PHI gate. It remains arrangement-or-validation only. S1 uses it to prove v2 answer rejection, not PHI access.
+- Guest cookie, `/guest` mount, and `X-Org-Context`.
+
+## Decision ledger
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | Global platform setting, default off. Open question 1. | Brief 5a and Bob's second OK. Per-org grants have no org on a platform definition. |
+| D2 | Flag gates publish only. Open question 2. | That is the acceptance sentence. Patient assignment already requires `published`. |
+| D3 | `not_equals` is `!==`. Open question 3. | It is the negation of the comparison v1 already ships. |
+| D4 | Flat path keys. No nested answer objects. | Unknown-key rejection is a key check. Existing v1 rows stay valid without a rewrite. |
+| D5 | Seven types return `[id]`. Grammar still accepts two- and three-segment paths. | No new item types (S2+). A render fixture cannot legally contain `qid.sub` until a type emits it. |
+| D6 | Brand `AnswerPath` now. | [Bob (a)](qvr_53_bob_rulings.md): brand it in the slice with a second consumer. |
+| D7 | v1 showIf and score terms stay `questionId`. v2 uses `path`. | A shared rename would reject the five fixtures. |
+| D8 | Legacy stub stays an empty shell. Parse failure becomes update-required. | Bob's first send-back, closed in the brief as requirement 5. |
+| D9 | Server stub handling and server parse failure stay as they are. | `scoring.test.ts` already separates them. Update-required is the renderer. |
+| D10 | `pruneV2Answers` is the v2 caller of registry `prune`. v1 validate does not call it. | Keeps the S0 "do not call `prune`" scan true, and gives hidden-path omission a function the test can name. |
+| D11 | Publish reads the setting inside the service. | A controller boolean would be a bypass (R3.1, R3.4). |
+| D12 | Reader skips the 60s cache, same as `getAssistantMcp`. | The publish switch should apply on the next request. |
+| D13 | No new api-client method, no feature key, no Terraform. | The routes and the settings client already exist. The flag is a non-secret tunable (`docs/secrets-and-encryption.md` storage boundary). |
+| D14 | Care and Apex ship in the same frontend wave as web. | They render through `QuestionnaireRunner`. |
+
+## Invariants
+
+- A version 1 fixture parses, validates, and scores to the same values the current tests expect. `schemaVersion` on those fixtures stays `1`.
+- No migration, publish, or submit rewrites an existing `workflow_response.answers` document in order to change its shape.
+- `stub-patient-intake` and `stub-consulting` still take the legacy-stub branch.
+- An unknown `schemaVersion`, an unknown item type, or any other parse failure renders the update-required sentence and does not render the empty-shell sentence.
+- The renderer does not display the Zod message.
+- While the setting is off, `POST /api/questionnaires/:slug/publish` on a v2 definition returns 409 with detail `Questionnaire schema v2 is disabled.` and leaves `status` as `draft`. A v1 definition still publishes.
+- The 409 body has no question prompts and no answers.
+- Publishing a newer definition version does not change `workflow_assignment_item.workflow_definition_id` or `definition_version` on an assignment whose `status` is `draft`.
+- A v2 submitted answer map contains only addressable paths, and omits paths hidden by showIf. An unknown key fails validation.
+- A v1 extra key is still dropped, not rejected.
+- Successful publish audit `details` stay `{ slug, version }`.
+- `QUESTIONNAIRE_SCHEMA_V2` unset leaves the catalog default in force. Deployed tasks leave it unset.
+
+## Attack surface
+
+Definitions are not PHI. Responses may be. S1 does not add a response read. The publish rejection and the update-required view must not echo a schema or an answer.
+
+| Surface | What goes wrong | Guard |
+| --- | --- | --- |
+| Old web, Care, or Apex receives a v2 schema | Today's runner turns a parse failure into an empty form (`QuestionnaireRunner.tsx:104-114`) | Flag default `false` blocks publish. Frontends that contain the new runner ship before an operator turns the setting on. |
+| Parser error shown to the respondent | Zod messages can quote prompts | Update-required renders one fixed sentence. |
+| Platform vs org-owned bypass | `owner_org_id` null has no org flag to check | One global check. The API test publishes both owners. |
+| Env `1` or `yes` turns the flag on | A loose boolean parse | Exact `true` / `false` only. |
+| Publish "helpfully" retargets open drafts | A new version would move answers onto a schema they were not written for | MySQL test on `workflow_definition_id`. |
+| Unknown answer keys stored on submit | Extra keys would bypass showIf and scoring | v2 validate rejects them before `submitTestResponse` inserts (`questionnaireCatalogService.ts:229` runs before the insert at `:269`). |
+| Hidden keys survive submit | A hidden answer would be stored and scored | `pruneV2Answers` omits them. v1 already omits via `pruneToVisibleAnswers`. |
+| Stub classified as update-required | `stub-patient-intake` would show a false "refresh" state | `isLegacyStubSchema` is checked first. Component test uses the seed shape. |
+| Slug renderer skips the seam | Mini-Cog and clinic persona do not call `normalizeQuestionnaireSchemaForRender` | Out of scope. Those slugs stay version 1. A v2 body on those slugs is not a supported render path in S1. |
+| Audit or problem JSON carries the schema | Prompt text would leave the PHI boundary in a log | 409 detail is the fixed sentence. Success audit details stay slug and version. |
+
+Guest save of an in-progress draft can still hold an unknown key until submit, because `saveItemDraft` is lenient today. A successful submit stores `validation.answers`, which has already dropped hidden paths and refused unknown ones. The test-response route never inserts on validation failure.
+
+## Deploy order
+
+Web, Care, and Apex bundles that contain the new `QuestionnaireRunner` ship before the API is allowed to publish v2 definitions.
+
+The code can ship in one release. The setting's catalog default is `false`, and `QUESTIONNAIRE_SCHEMA_V2` stays unset, so publish keeps rejecting v2 after the API deploy. An operator turns `questionnaire.schema-v2` on in Platform settings only after those three frontends are serving the new runner. The field help text says that. There is no Terraform change and no task-env change in this work.
+
+`getQuestionnaireSchemaV2` does not use the 60-second cache. Other platform settings still do. The page-level "about 60 seconds" sentence stays true for those other keys.
+
+## Tests in, tests out
+
+Each row names the test that goes red if that guard is removed. Answers and prompts in new tests are written in the test. They are not loaded from a file, a capture, or a patient payload (R10.7). Licensed fixture files are not given new sentences.
+
+| Acceptance or done-when | Named test | Removing the guard |
+| --- | --- | --- |
+| v2 dot-path showIf validates and renders | `v2PathShowIfValidatesAndRenders` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | A v2 schema with `showIf: { operator: 'not_equals', path: '<earlier question id>', value: 'no' }` parses, renders the second prompt when the first answer is `yes`, and hides it when the answer is `no`. Deleting the `not_equals` arm, or reading `questionId` on a v2 rule, fails the test. The path is one segment because that is the only path the seven types emit (D5). |
+| v1 fixture renders and scores identically | `v1FixturesStillParseAndScore` in `apps/api/src/services/questionnaires/__tests__/scoring.test.ts` | Parses the five existing fixtures, asserts `schemaVersion === 1`, and expects the score values already asserted in that file (`engagement_score`, THI, DHI, Mini-Cog). A union that rejects version 1, or a lookup that stops reading `questionId`, fails it. |
+| Unknown schemaVersion shows update required | `unknownSchemaVersionRendersUpdateRequired` | Runner with `{ schemaVersion: 99, sections, questions }` shows `This form needs an update — please refresh` and does not show `This questionnaire has no questions yet`. Returning the empty shell for a thrown parse fails it. |
+| Unknown item type shows update required | `unknownItemTypeRendersUpdateRequired` | Same assertion for a question whose `type` is `matrix`. |
+| Done-when: legacy stub still renders through the stub branch | `legacyStubStillRendersEmptyShell` | Schema `{ version: 1, fields: [] }`, the `stub-patient-intake` seed shape. Shows the empty-shell sentence and does not show the update-required sentence. Classifying the stub as `update-required` fails it. |
+| Done-when: parse failure renders update required, not an empty shell | `parseFailureRendersUpdateRequired` | Schema `{ not: 'a schema' }`. Same visible-text pair as the unknown-version test. |
+| Publishing a new version leaves an open draft on its original version. Done-when: MySQL, `workflow_definition_id` | `publishDoesNotRewriteOpenDraftDefinitionId` in `tests/integration/questionnaires/schemaV2.api.integration.test.ts` | Arranges a published v1 definition, an assignment with `status: 'draft'`, an item pointing at that definition, and an in-progress response with a synthetic answers object. Publishes a newer version of the same slug through `POST /api/questionnaires/:slug/publish`. Reloads the item. `workflow_definition_id` and `definition_version` are still the first definition. `workflow_response.answers` is still the synthetic object. An `UPDATE` of the item inside `publishQuestionnaire` fails it. |
+| Flag off rejects v2 publish, platform and org-owned. Flag on accepts both. | `schemaV2PublishRejectedWhenFlagOff` and `schemaV2PublishSucceedsWhenFlagOn` | No `platform_setting` row and env unset: both owners get 409, detail `Questionnaire schema v2 is disabled.`, and `status` stays `draft`. After a row `{ settingKey: 'questionnaire.schema-v2', valueJson: true }`, both publish. The org-owned row is the same draft with `owner_org_id` set to a real org id. Deleting the check, or skipping it when `owner_org_id` is null, fails the off test. Leaving the check in place when the row is true fails the on test. |
+| v1 still publishes while the flag is off | `schemaV1PublishSucceedsWhenFlagOff` | A blanket "reject all publishes" fails this control. |
+| Catalog default stays off (deploy-order half that code can enforce) | `questionnaireSchemaV2CatalogDefaultIsFalse` | `PLATFORM_SETTING_BY_KEY.get('questionnaire.schema-v2')` is `false`. Shipping `defaultValue: true` fails it. |
+| Env override is exact | `schemaV2EnvOverrideIsExactBoolean` | `true` and `false` override. `''`, `1`, and `yes` do not. |
+| Unknown v2 answer path is rejected on the server | `v2SubmitRejectsUnknownPath` | `POST /api/questionnaires/:slug/:version/test-response` with a v2 draft and an extra key returns the validation failure and inserts no response row. Dropping the unknown-key check, or pruning the key instead of rejecting it, fails it. |
+| Hidden v2 path is omitted | `v2SubmitDropsHiddenPath` | A hidden path in the submitted body is absent from the stored answers. A visible path remains. Returning the hidden key fails it. |
+| v1 extra key is still dropped, not rejected | `v1ExtraKeyIsPrunedNotRejected` | Existing behavior of `validateQuestionnaireAnswers` on the all-types fixture. Rejecting the extra key fails it. |
+| `not_equals` default, including the array case | `notEqualsIsStrictInequality` | Scalar mismatch is visible. A `multi_select` array compared with `not_equals` to one of its codes is visible (open question 3). Implementing "does not include" without changing this test fails it. |
+| Path grammar | `answerPathAcceptsThreeShapes` | `qid`, `qid.sub`, and `qid.row.col` parse. A fourth segment, `qid.`, `.qid`, and `Qid` do not. |
+| `addressablePaths` for the seven types | `addressablePathsIsTheQuestionId` | One `it` per type. `toEqual([def.id])` after unbranding. `[]` or a subpath fails it. This replaces the S0 scan `itemTypeModulesDoNotExportAddressablePaths` ([rulings row 2](qvr_53.plan.md)). |
+| Prior-only, including siblings | `priorPathAllowsEarlierItemAndEarlierSibling` | Lower `order` is prior. Same order on another question is not. In one path list, an earlier index is prior and a later index is not. |
+| Server stub and server invalid blob stay distinct | existing `accepts legacy stub schema without validation` and `rejects invalid schema blob` | Must stay green. Pointing the server stub at update-required, or accepting an invalid blob, fails them. |
+
+The integration file lives under `tests/integration/questionnaires/` so `apps/api/vitest.integration.config.ts:49-51` runs it (`tests/integration/**/*.test.ts` on both include branches). It uses `describeDb` from `tests/integration/setup.ts`. It does not depend on the S0 change that adds `questionnaireCore.api.integration.test.ts` to that config. Slugs use `generateSlug()` because `workflow_definition.slug` is `varchar(24)` (`WorkflowDefinition.ts:23-24`).
+
+`packages/types/vitest.config.ts` coverage `include` is currently `src/marketingListName.ts` and `src/audiogram/audgDataV1.ts`, with a 90 per-file bar. Add `src/schemas/questionnaires/answerPath.ts`. Do not remove either existing entry and do not lower a threshold. Do not add `questionnaires.ts`. If S0 has already added the type-module files, leave them on the list.
+
+## Craft
+
+1. **R1.2.** `AnswerPath`, both schema versions, `addressablePaths`, and the render result live in `@quiver/types`. The runner only displays the result.
+2. **R1.1.** `answerPath.ts` imports Zod only if a schema needs it. It does not import `apps/` or `packages/core-ui`.
+3. **R1.3.** The runner already imports `@quiver/types` (S0 craft item 3). S1 does not open a new package and does not copy the schema into core-ui.
+4. **R3.4 and R3.5.** The publish rule is in `publishQuestionnaire`. Path rules sit in `answerPath.ts`. Version-specific showIf sits on each version's schema. The runner does not reimplement visibility.
+5. **R3.6.** `not_equals` is a switch arm. `readEnvOverride` gains a case so the `never` default still typechecks.
+6. **R5.2 and R5.3.** New public names are exported by name from `packages/types/src/index.ts`. `parseAnswerPath` is the only way to build an `AnswerPath`.
+7. **R5.6.** The render helper's new return type replaces the old one in the same change. Callers are the runner and one test.
+8. **R6.1 and R6.5.** The env read is in `config/env.ts`. `.env.example` mentions `QUESTIONNAIRE_SCHEMA_V2` and leaves it unset.
+9. **R10.1 and R10.2.** The table names the edit that turns each test red. Assertions are status codes, problem detail, visible text, score values, and column values.
+10. **R10.5.** Flag off and flag on, v1 publish while off, unknown key rejected, hidden key omitted, stub versus parse failure.
+11. **R10.6.** Grammar, showIf, and prune tests do not mount Express. The publish and submit tests are the ones that require the route and MySQL.
+12. **R10.7.** New fixtures are inline. The golden scan from S0 rulings row 8.1 stays in force for the scoring test file.
+
+## Docs
+
+Update these, then run `pnpm updocs` so `apps/api/content/operator-docs/` matches. All three are on the operator-docs manifest. Do not link this plan, `AGENTS.md`, or `.cursor/` from them.
+
+- `docs/questionnaire-platform.md`. Version union. v2 paths and `not_equals`. Legacy stubs stay on the empty shell. Parse failure renders the update-required sentence. Publish of v2 waits on `questionnaire.schema-v2`. Assignment items stay pinned when a newer version is published. Replace the sentence that says the questionnaire core is not feature-flagged: v1 stays core infrastructure; v2 publish is the platform setting.
+- `docs/identity-and-auth-architecture.md` §10.1 and §10.5. Add `QUESTIONNAIRE_SCHEMA_V2` and the catalog key. The reader matches `getAssistantMcp`: exact env boolean, else the row, else default `false`, no 60-second cache.
+- `docs/identity-and-auth-operations.md` platform-settings section. One sentence: the control exists, it ships off, and it stays off until web, Care, and Apex are serving the schema v2 renderer.
+
+## Completeness bar (for the implementation PR)
+
+1. **Types.** `AnswerPath` and `schemaVersion: 1 | 2` live in `@quiver/types`. No numeric id becomes a client handle. The flag is not a feature key.
+2. **Route + guard.** Catalog routes stay `requireOperator()` (`questionnaires.ts:417`). Platform-settings routes stay `requireOperator()`. The flag is a setting read inside the service, not a new guard.
+3. **api-client.** No new method. `questionnaires.publish` and the platform-settings client are the methods the UI already imports.
+4. **UI.** The settings checkbox is the existing boolean field. The publish error toast shows the problem detail. The runner has the stub state and the update-required state. Loading and empty on the settings page stay as they are.
+5. **Docs.** The three pages above, then `pnpm updocs`.
+6. **PHI audit.** No new PHI read or write. Publish success audit details stay `{ slug, version }`. The 409 detail is the fixed sentence.
+7. **Denial test.** `schemaV2PublishRejectedWhenFlagOff` fails if the publish check is removed. `unknownSchemaVersionRendersUpdateRequired` fails if parse failure falls through to the empty shell.
+
+## Out of scope
+
+New item types (S2+). Prefill (QVR-50) and Care Report mapping, beyond calling `addressablePaths` later. Editing slug renderers. Merging `isEmpty` with `answered` (S0 follow-up). Publishing THI, DHI, or Mini-Cog. Rewriting stored answers. A per-org flag. Terraform, IAM, and task environment values.
