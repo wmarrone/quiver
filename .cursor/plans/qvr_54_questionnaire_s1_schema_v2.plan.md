@@ -36,13 +36,17 @@ S1 is that slice. showIf and scoring become the consumers. Prefill and Care Repo
 
 Implementation of this plan starts from the S0 registry modules once that code has landed. This plan does not rebuild those modules. `addressablePaths` is the method S0 left off the interface.
 
+## Product rulings
+
+LeBron (PM), folded here. They close the flag width and the multi-select comparison. The global-flag question stays open and does not block the build.
+
+1. **Global flag.** Keep the planned catalog boolean. Still open for Mark. See the open question below.
+2. **Publish is the whole gate.** Saving a v2 draft and the admin test runner stay available while the setting is off. Recorded as D2.
+3. **Multi-select `equals` / `not_equals`.** Today's `answer === value` (`questionnaires.ts:406-407`) is a bug when the answer is an array. On a multi-select answer, `equals` means the option is selected (`answer.includes(value)`), and `not_equals` means it is not (`!answer.includes(value)`). On a single-select, both keep the scalar comparison (`===` / `!==`). Recorded as D3.
+
 ## Open questions
 
-These stay open for Mark. The plan uses the default under each one so the build can proceed.
-
-1. **Global or per org.** The brief proposes a global switch, because definitions are platform-authored (`WorkflowDefinition.owner_org_id` is nullable, `WorkflowDefinition.ts:41-42`) and `isFeatureEnabledForOrg` only counts `OrgFeatureGrant` rows for one org (`isFeatureEnabledForOrg.ts:10-24`). **Default this plan implements:** a boolean catalog entry `questionnaire.schema-v2`, read by `PlatformSettingsService`, catalog default `false`. A per-org grant is not added.
-2. **How wide the flag is.** The acceptance text gates publishing. **Default:** `publishQuestionnaire` rejects a definition whose `schemaVersion` is `2` while the setting is off, for a platform row (`owner_org_id` null) and for an org-owned row. Creating a v2 draft, and the admin test-response route against that draft, stay allowed. Real packet assignment already requires a published definition (`workflowAssignmentService.ts:140-145`). Widening the same check to `createQuestionnaireDraft` is a one-function change if Mark wants the draft closed too.
-3. **`not_equals` and a multi-select array.** Today's `equals` is `answer === value` (`questionnaires.ts:406-407`). An array is never `===` to a scalar. **Default:** `not_equals` is `answer !== value`, the negation of that comparison. For a `multi_select` answer, `not_equals` against one option code is therefore true. Mark can instead rule that a multi-select `not_equals` means the selected codes do not include the value. The named test pins the default.
+1. **Global or per org.** Still open for Mark, and it does not block. LeBron's ruling is to keep the planned global switch: definitions are platform-authored (`WorkflowDefinition.owner_org_id` is nullable, `WorkflowDefinition.ts:41-42`) and `isFeatureEnabledForOrg` only counts `OrgFeatureGrant` rows for one org (`isFeatureEnabledForOrg.ts:10-24`). **This plan implements:** a boolean catalog entry `questionnaire.schema-v2`, read by `PlatformSettingsService`, catalog default `false`. A per-org grant is not added.
 
 ## What S1 builds
 
@@ -69,7 +73,14 @@ Question-level showIf is attached at the question id, which is the first path. W
 
 `questionnaireSchema` becomes a `z.discriminatedUnion('schemaVersion', …)`. Shared structural checks (duplicate ids, unknown section, cutoff overlap) stay one helper. Version-specific reference checks call that helper with an accessor: v1 reads `questionId`, v2 reads `path` and `isPriorAddressablePath`. Option-code checks keep using the S0 `optionCodes` hook when the referenced owner has one. `not_equals` uses the same option-code check as `equals`.
 
-`evaluateShowIf` (`questionnaires.ts:403-416`) gains a `not_equals` arm: `answer !== value`. The v2 arm reads `answers[rule.path]`. The v1 arm still reads `answers[rule.questionId]`. The `rule.operator` switch stays exhaustive (R3.6) and stays outside the S0 type-switch lint.
+`evaluateShowIf` (`questionnaires.ts:403-416`) is the comparison for both versions. v1 reads `answers[rule.questionId]`. v2 reads `answers[rule.path]`. The `rule.operator` switch stays exhaustive (R3.6) and stays outside the S0 type-switch lint. `in` keeps today's array overlap (`:409-412`).
+
+`equals` and `not_equals` follow D3:
+
+- The answer is an array (a `multi_select` value): `equals` is `answer.includes(value)`, `not_equals` is `!answer.includes(value)`.
+- Any other answer, including a `single_select` code: `equals` is `answer === value`, `not_equals` is `answer !== value`.
+
+`not_equals` is a v2 operator. The array fix for `equals` is in this shared function, so a v1 rule with `equals` against a multi-select answer uses membership too. The five fixtures do not depend on the old array `===`: the only fixture `equals` targets `preferred_contact`, a `single_select` (`testAllTypesQuestionnaire.ts:135`). The multi-select showIf in that fixture uses `in`. Golden scores stay put.
 
 `resolveTermValue` (`scoring.ts:56-82`) keeps its math. The lookup key becomes the term's `questionId` on v1 and the term's `path` on v2. For the seven types those strings are equal, so the all-types score does not move. See the score proof in [S0's behavior section](qvr_53.plan.md).
 
@@ -121,7 +132,9 @@ The operator form already renders `valueKind === 'boolean'` as a checkbox (`plat
 - `apps/web/src/routes/admin/platform-settings/index.tsx`
 - `tests/integration/bullseye/default-chart.test.ts`
 
-`publishQuestionnaire` (`questionnaireCatalogService.ts:108-123`) reads the setting itself (R3.4). When the stored schema's `schemaVersion` is `2` and the setting is off, it throws an error whose message is exactly `Questionnaire schema v2 is disabled.` The controller already maps that message to a 409 problem (`questionnaires.ts:94-114`). The problem body carries that sentence and no schema. Audit `DEFINITION_PUBLISHED` stays on the success path only, with `details` `{ slug, version }` (`questionnaires.ts:100-106`). No schema and no answers.
+`publishQuestionnaire` (`questionnaireCatalogService.ts:108-123`) is the only flag check (D2, R3.4). When the stored schema's `schemaVersion` is `2` and the setting is off, it throws an error whose message is exactly `Questionnaire schema v2 is disabled.` The controller already maps that message to a 409 problem (`questionnaires.ts:94-114`). The problem body carries that sentence and no schema. Audit `DEFINITION_PUBLISHED` stays on the success path only, with `details` `{ slug, version }` (`questionnaires.ts:100-106`). No schema and no answers.
+
+`createQuestionnaireDraft` (`questionnaireCatalogService.ts:85-106`) and `submitTestResponse` (`:218-234`) do not read the setting. A v2 draft saves, and the admin test runner scores it, while publish still returns 409. Real packet assignment already requires `status: 'published'` (`workflowAssignmentService.ts:140-145`).
 
 The admin Publish button already toasts on error (`[version].tsx:76-78`). `onError` toasts `ApiError.detail` when the client parsed a problem (`api-client` `client.ts:328-333`), and otherwise `Publish failed`. No new api-client method. `packages/api-client` `questionnaires.publish` and the platform-settings client already exist and are what the UI imports.
 
@@ -163,9 +176,9 @@ Not edited, and their callers stay as they are:
 
 | # | Decision | Why |
 | --- | --- | --- |
-| D1 | Global platform setting, default off. Open question 1. | Brief 5a and Bob's second OK. Per-org grants have no org on a platform definition. |
-| D2 | Flag gates publish only. Open question 2. | That is the acceptance sentence. Patient assignment already requires `published`. |
-| D3 | `not_equals` is `!==`. Open question 3. | It is the negation of the comparison v1 already ships. |
+| D1 | Global platform setting, default off. Still open for Mark. Does not block. | LeBron ruling 1. Brief 5a and Bob's second OK. Per-org grants have no org on a platform definition. |
+| D2 | The flag gates publish only. Draft create and the admin test runner do not read it. | LeBron ruling 2. Patient assignment already requires `published` (`workflowAssignmentService.ts:140-145`). |
+| D3 | Multi-select `equals` is `answer.includes(value)`. Multi-select `not_equals` is the opposite. Single-select keeps `===` and `!==`. | LeBron ruling 3. `answer === value` is a bug when the answer is an array (`questionnaires.ts:406-407`). |
 | D4 | Flat path keys. No nested answer objects. | Unknown-key rejection is a key check. Existing v1 rows stay valid without a rewrite. |
 | D5 | Seven types return `[id]`. Grammar still accepts two- and three-segment paths. | No new item types (S2+). A render fixture cannot legally contain `qid.sub` until a type emits it. |
 | D6 | Brand `AnswerPath` now. | [Bob (a)](qvr_53_bob_rulings.md): brand it in the slice with a second consumer. |
@@ -190,6 +203,7 @@ Not edited, and their callers stay as they are:
 - Publishing a newer definition version does not change `workflow_assignment_item.workflow_definition_id` or `definition_version` on an assignment whose `status` is `draft`.
 - A v2 submitted answer map contains only addressable paths, and omits paths hidden by showIf. An unknown key fails validation.
 - A v1 extra key is still dropped, not rejected.
+- A multi-select `equals` is true when the option code is in the array. A multi-select `not_equals` is true when it is absent. A single-select `equals` / `not_equals` stays a scalar comparison.
 - Successful publish audit `details` stay `{ slug, version }`.
 - `QUESTIONNAIRE_SCHEMA_V2` unset leaves the catalog default in force. Deployed tasks leave it unset.
 
@@ -240,7 +254,11 @@ Each row names the test that goes red if that guard is removed. Answers and prom
 | Unknown v2 answer path is rejected on the server | `v2SubmitRejectsUnknownPath` | `POST /api/questionnaires/:slug/:version/test-response` with a v2 draft and an extra key returns the validation failure and inserts no response row. Dropping the unknown-key check, or pruning the key instead of rejecting it, fails it. |
 | Hidden v2 path is omitted | `v2SubmitDropsHiddenPath` | A hidden path in the submitted body is absent from the stored answers. A visible path remains. Returning the hidden key fails it. |
 | v1 extra key is still dropped, not rejected | `v1ExtraKeyIsPrunedNotRejected` | Existing behavior of `validateQuestionnaireAnswers` on the all-types fixture. Rejecting the extra key fails it. |
-| `not_equals` default, including the array case | `notEqualsIsStrictInequality` | Scalar mismatch is visible. A `multi_select` array compared with `not_equals` to one of its codes is visible (open question 3). Implementing "does not include" without changing this test fails it. |
+| Draft save and the admin test runner stay open while the flag is off (D2) | `schemaV2DraftAndTestRunnerStayOpenWhenFlagOff` in `tests/integration/questionnaires/schemaV2.api.integration.test.ts` | `POST /api/questionnaires` with a v2 schema returns 201 and leaves `status` `draft`. `POST /api/questionnaires/:slug/:version/test-response` with a valid answer for that draft succeeds. Neither response is 409 `Questionnaire schema v2 is disabled.` Putting the flag check on `createQuestionnaireDraft` or `submitTestResponse` fails it. Publish of that same draft still 409s via `schemaV2PublishRejectedWhenFlagOff`. |
+| `equals` on a single-select | `equalsSingleSelectKeepsScalarComparison` in `packages/types/src/__tests__/questionnaires.schema.test.ts` | `evaluateShowIf` with `equals`: answer `'phone'` and value `'phone'` is visible; answer `'email'` is hidden; answer `'phone'` and value `'phon'` is hidden. Calling `includes` on the string would show the `'phon'` case. |
+| `equals` on a multi-select | `equalsMultiSelectMeansOptionIsSelected` | Answer `['hearing', 'balance']` with `equals` value `'hearing'` is visible. Answer `['balance']` is hidden. Today's `===` makes both hidden, so leaving `questionnaires.ts:407` as `answer === rule.value` fails it. |
+| `not_equals` on a single-select | `notEqualsSingleSelectKeepsScalarComparison` | Answer `'email'` with `not_equals` value `'phone'` is visible. Answer `'phone'` and value `'phone'` is hidden. Answer `'phone'` and value `'phon'` is visible. `!answer.includes(value)` on the string hides the `'phon'` case. |
+| `not_equals` on a multi-select | `notEqualsMultiSelectMeansOptionIsNotSelected` | Answer `['balance']` with `not_equals` value `'hearing'` is visible. Answer `['hearing', 'balance']` is hidden. A bare `!==` makes both visible, so that implementation fails it. |
 | Path grammar | `answerPathAcceptsThreeShapes` | `qid`, `qid.sub`, and `qid.row.col` parse. A fourth segment, `qid.`, `.qid`, and `Qid` do not. |
 | `addressablePaths` for the seven types | `addressablePathsIsTheQuestionId` | One `it` per type. `toEqual([def.id])` after unbranding. `[]` or a subpath fails it. This replaces the S0 scan `itemTypeModulesDoNotExportAddressablePaths` ([rulings row 2](qvr_53.plan.md)). |
 | Prior-only, including siblings | `priorPathAllowsEarlierItemAndEarlierSibling` | Lower `order` is prior. Same order on another question is not. In one path list, an earlier index is prior and a later index is not. |
@@ -261,7 +279,7 @@ The integration file lives under `tests/integration/questionnaires/` so `apps/ap
 7. **R5.6.** The render helper's new return type replaces the old one in the same change. Callers are the runner and one test.
 8. **R6.1 and R6.5.** The env read is in `config/env.ts`. `.env.example` mentions `QUESTIONNAIRE_SCHEMA_V2` and leaves it unset.
 9. **R10.1 and R10.2.** The table names the edit that turns each test red. Assertions are status codes, problem detail, visible text, score values, and column values.
-10. **R10.5.** Flag off and flag on, v1 publish while off, unknown key rejected, hidden key omitted, stub versus parse failure.
+10. **R10.5.** Flag off and flag on, v1 publish while off, draft and test-runner still open while off, unknown key rejected, hidden key omitted, stub versus parse failure, and both comparison arms for `equals` and `not_equals`.
 11. **R10.6.** Grammar, showIf, and prune tests do not mount Express. The publish and submit tests are the ones that require the route and MySQL.
 12. **R10.7.** New fixtures are inline. The golden scan from S0 rulings row 8.1 stays in force for the scoring test file.
 
@@ -269,7 +287,7 @@ The integration file lives under `tests/integration/questionnaires/` so `apps/ap
 
 Update these, then run `pnpm updocs` so `apps/api/content/operator-docs/` matches. All three are on the operator-docs manifest. Do not link this plan, `AGENTS.md`, or `.cursor/` from them.
 
-- `docs/questionnaire-platform.md`. Version union. v2 paths and `not_equals`. Legacy stubs stay on the empty shell. Parse failure renders the update-required sentence. Publish of v2 waits on `questionnaire.schema-v2`. Assignment items stay pinned when a newer version is published. Replace the sentence that says the questionnaire core is not feature-flagged: v1 stays core infrastructure; v2 publish is the platform setting.
+- `docs/questionnaire-platform.md`. Version union. v2 paths and `not_equals`. Multi-select `equals` / `not_equals` is option membership; single-select stays a scalar comparison. Legacy stubs stay on the empty shell. Parse failure renders the update-required sentence. The setting gates publish. Draft save and the admin test runner stay available while it is off. Assignment items stay pinned when a newer version is published. Replace the sentence that says the questionnaire core is not feature-flagged: v1 stays core infrastructure; v2 publish is the platform setting.
 - `docs/identity-and-auth-architecture.md` §10.1 and §10.5. Add `QUESTIONNAIRE_SCHEMA_V2` and the catalog key. The reader matches `getAssistantMcp`: exact env boolean, else the row, else default `false`, no 60-second cache.
 - `docs/identity-and-auth-operations.md` platform-settings section. One sentence: the control exists, it ships off, and it stays off until web, Care, and Apex are serving the schema v2 renderer.
 
