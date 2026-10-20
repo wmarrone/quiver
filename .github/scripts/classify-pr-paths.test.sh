@@ -18,16 +18,23 @@ trap 'rm -rf "$work"' EXIT
 printf 'true\n' >"$work/word-true"
 printf 'false\n' >"$work/word-false"
 
-ensure_yq() {
-  if command -v yq >/dev/null 2>&1 && yq --help 2>&1 | grep -q 'jq wrapper'; then
-    return 0
+# ubuntu-latest already ships mikefarah yq 4 and jq. A kislyuk yq (the jq
+# wrapper) writes the same JSON for this workflow, including the key "on".
+# Structural checks run through jq. This does not apt-get install yq.
+load_workflow_json() {
+  if ! command -v yq >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+    printf 'WORKFLOW\tW00\tRED\tyq-or-jq-missing\n' >&2
+    exit 1
   fi
-  sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq yq
+  if yq --help 2>&1 | grep -q 'jq wrapper'; then
+    yq -c '.' "$WF" >"$work/wf.json"
+  else
+    yq -o=json -I=0 '.' "$WF" >"$work/wf.json"
+  fi
 }
 
 wf_raw() {
-  yq -r "$1" "$WF"
+  jq -r "$1" "$work/wf.json"
 }
 
 ok_eq() {
@@ -67,13 +74,13 @@ ok_lacks() {
 }
 
 check_workflow() {
-  ensure_yq
+  load_workflow_json
   local name
   name=$(wf_raw '.name')
   ok_eq W01 workflow-name "$name" ci-pr
 
   local branches
-  branches=$(yq -c '.on.pull_request.branches' "$WF" | jq -c .)
+  branches=$(jq -c '.on.pull_request.branches' "$work/wf.json")
   local want_branches
   want_branches=$(printf '%s' "$expected_branches" | jq -c .)
   ok_eq W02 trigger-branches "$branches" "$want_branches"
@@ -87,10 +94,10 @@ check_workflow() {
   ok_eq W09 no-pr-paths-ignore "$(wf_raw '.on.pull_request | has("paths-ignore")')" false
 
   local bad_keys
-  bad_keys=$(yq -r '[.. | objects | keys_unsorted[]] | unique | map(select(. == "paths" or . == "paths-ignore" or . == "pull_request_target" or . == "workflow_run" or . == "id-token")) | length' "$WF")
+  bad_keys=$(jq -r '[.. | objects | keys_unsorted[]] | unique | map(select(. == "paths" or . == "paths-ignore" or . == "pull_request_target" or . == "workflow_run" or . == "id-token")) | length' "$work/wf.json")
   ok_eq W10 no-forbidden-keys "$bad_keys" 0
 
-  ok_eq W11 permissions "$(yq -c '.permissions' "$WF")" '{"contents":"read"}'
+  ok_eq W11 permissions "$(jq -c '.permissions' "$work/wf.json")" '{"contents":"read"}'
   local job
   for job in changes validate integration migration-lint terraform-check; do
     ok_eq "W12-${job}" "no-job-permissions-${job}" "$(wf_raw ".jobs[\"${job}\"] | has(\"permissions\")")" false
@@ -171,7 +178,7 @@ EOF
   ok_eq W42 terraform-needs "$(wf_raw '.jobs["terraform-check"].needs')" changes
   ok_eq W43 terraform-if "$(wf_raw '.jobs["terraform-check"].if')" '${{ always() }}'
   ok_eq W44 terraform-fail-fast "$(wf_raw '.jobs["terraform-check"].strategy["fail-fast"]')" false
-  ok_eq W45 terraform-matrix "$(yq -c '.jobs["terraform-check"].strategy.matrix.env' "$WF")" '["test","prod"]'
+  ok_eq W45 terraform-matrix "$(jq -c '.jobs["terraform-check"].strategy.matrix.env' "$work/wf.json")" '["test","prod"]'
   ok_eq W46 terraform-default-wd "$(wf_raw '.jobs["terraform-check"].defaults.run["working-directory"]')" 'infra/envs/${{ matrix.env }}'
   ok_eq W47 tf-step0 "$(wf_raw '.jobs["terraform-check"].steps[0].name')" 'Fail the check when the workflow was cancelled'
   ok_eq W48 tf-step1 "$(wf_raw '.jobs["terraform-check"].steps[1].name')" 'Require a valid path classification'
@@ -256,8 +263,8 @@ EOF
   esac
 
   local test_idx classify_idx
-  test_idx=$(yq -r '.jobs.changes.steps | to_entries | map(select((.value.run // "") | tostring | contains("classify-pr-paths.test.sh"))) | .[0].key' "$WF")
-  classify_idx=$(yq -r '.jobs.changes.steps | to_entries | map(select(.value.id == "classify")) | .[0].key' "$WF")
+  test_idx=$(jq -r '.jobs.changes.steps | to_entries | map(select((.value.run // "") | tostring | contains("classify-pr-paths.test.sh"))) | .[0].key' "$work/wf.json")
+  classify_idx=$(jq -r '.jobs.changes.steps | to_entries | map(select(.value.id == "classify")) | .[0].key' "$work/wf.json")
   if [ -n "$test_idx" ] && [ -n "$classify_idx" ] && [ "$test_idx" -lt "$classify_idx" ]; then
     printf 'WORKFLOW\tW89\tSURVIVED\tself-test-before-classify\n'
   else
@@ -266,13 +273,13 @@ EOF
   fi
 
   local strings forbidden
-  strings=$(yq -r '[.. | strings] | join("\n")' "$WF")
+  strings=$(jq -r '[.. | strings] | join("\n")' "$work/wf.json")
   for forbidden in 'github.event.pull_request.title' 'github.head_ref' 'github.event.pull_request.labels'; do
     ok_lacks "W90-${forbidden}" "no-${forbidden}" "$strings" "$forbidden"
   done
 
   local uses_bad
-  uses_bad=$(yq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@v4" and . != "hashicorp/setup-terraform@v4")) | length' "$WF")
+  uses_bad=$(jq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@v4" and . != "hashicorp/setup-terraform@v4")) | length' "$work/wf.json")
   ok_eq W91 action-pins "$uses_bad" 0
 
   local needle
@@ -292,6 +299,118 @@ EOF
       printf 'WORKFLOW\tW93\tSURVIVED\tclassifier-forbidden-input\n'
     fi
   done
+
+  # The only GITHUB_OUTPUT writers are the two literal plan_only lines.
+  local output_writers want_writers
+  output_writers=$(printf '%s\n' "$strings" | grep -F 'GITHUB_OUTPUT' | sed 's/^[[:space:]]*//' | sort || true)
+  want_writers=$(
+    printf '%s\n' \
+      "echo 'plan_only=false' >>\"\$GITHUB_OUTPUT\"" \
+      "echo 'plan_only=true' >>\"\$GITHUB_OUTPUT\"" | sort
+  )
+  ok_eq W94 output-writers "$output_writers" "$want_writers"
+
+  # Path lines are the stderr cat, and that cat sits between stop-commands
+  # and the resume token. The step-summary cat of the same file does too.
+  local stop_line resume_line cat_line bracket_ok=1
+  stop_line=$(printf '%s\n' "$classify_run" | grep -n -F 'echo "::stop-commands::${token}"' | head -1 | cut -d: -f1 || true)
+  resume_line=$(printf '%s\n' "$classify_run" | grep -n -F 'echo "::${token}::"' | head -1 | cut -d: -f1 || true)
+  if [ -z "$stop_line" ] || [ -z "$resume_line" ] || [ "$stop_line" -ge "$resume_line" ]; then
+    bracket_ok=0
+  fi
+  local saw_cat=0
+  while IFS= read -r cat_line; do
+    [ -n "$cat_line" ] || continue
+    saw_cat=1
+    if [ "$bracket_ok" -eq 1 ] && { [ "$cat_line" -le "$stop_line" ] || [ "$cat_line" -ge "$resume_line" ]; }; then
+      bracket_ok=0
+    fi
+  done < <(printf '%s\n' "$classify_run" | grep -n -F 'cat "$stderr_file"' | cut -d: -f1 || true)
+  if [ "$saw_cat" -eq 1 ] && [ "$bracket_ok" -eq 1 ]; then
+    printf 'WORKFLOW\tW95\tSURVIVED\tpath-lines-inside-stop-commands\n'
+  else
+    printf 'WORKFLOW\tW95\tRED\tpath-lines-inside-stop-commands\n'
+    failures=$((failures + 1))
+  fi
+
+  printf '%s\n' "$classify_run" >"$work/classify-run.sh"
+  execute_drift_guard drift W96
+  execute_drift_guard clean W97
+}
+
+# Run the classify step's own script in a merge commit. drift changes a
+# file under .github/ while the classifier still prints true, so the
+# diff_ec==1 branch must force plan_only=false. clean changes only a plan
+# file, so that branch must leave plan_only=true.
+execute_drift_guard() {
+  local mode=$1 id=$2
+  local repo="$work/drift-$mode"
+  local log="$work/drift-$mode.log"
+  local output="$work/drift-$mode.output"
+  local summary="$work/drift-$mode.summary"
+  local err="$work/drift-$mode.err"
+  rm -rf "$repo"
+  mkdir -p "$repo/.github/scripts" "$repo/.cursor/plans"
+  # Read the diff before printing. A stub that exits first closes the pipe,
+  # and git diff then dies with SIGPIPE under the script's pipefail.
+  printf '%s\n' 'cat >/dev/null' 'printf "true\n"' >"$repo/.github/scripts/classify-pr-paths.sh"
+  printf 'base\n' >"$repo/.github/keeper"
+  printf 'plan\n' >"$repo/.cursor/plans/only.md"
+  git -C "$repo" init -q -b base
+  git -C "$repo" config user.name 'QVR-93 Fixture'
+  git -C "$repo" config user.email 'qvr-93-fixture@example.invalid'
+  git -C "$repo" config commit.gpgsign false
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m base
+  git -C "$repo" checkout -q -b pr
+  if [ "$mode" = drift ]; then
+    printf 'changed\n' >"$repo/.github/keeper"
+  else
+    printf 'plan-2\n' >"$repo/.cursor/plans/only.md"
+  fi
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m pr
+  git -C "$repo" checkout -q base
+  git -C "$repo" merge -q --no-ff -m merge pr
+  : >"$output"
+  : >"$summary"
+  local ec=0
+  (
+    cd "$repo"
+    export GITHUB_OUTPUT="$output"
+    export GITHUB_STEP_SUMMARY="$summary"
+    bash "$work/classify-run.sh"
+  ) >"$log" 2>"$err" || ec=$?
+  local want_word=false
+  local want_line=$'deny\t.github\tbase-head-drift'
+  if [ "$mode" = clean ]; then
+    want_word=true
+  fi
+  local py=0
+  python3 - "$log" "$output" "$ec" "$want_word" "$want_line" "$mode" <<'PY' || py=$?
+import pathlib, re, sys
+log, output, ec, want_word, want_line, mode = sys.argv[1:]
+text = pathlib.Path(log).read_text()
+got = pathlib.Path(output).read_text()
+ok = ec == "0" and got == f"plan_only={want_word}\n"
+m = re.fullmatch(
+    r"::stop-commands::([0-9a-f]{32})\n(.*)::\1::\nplan_only=(true|false)\n",
+    text,
+    re.DOTALL,
+)
+body = m.group(2) if m else ""
+if mode == "drift":
+    ok = ok and m is not None and body == want_line + "\n" and m.group(3) == "false"
+else:
+    ok = ok and m is not None and want_line not in body and body == "" and m.group(3) == "true"
+sys.exit(0 if ok else 1)
+PY
+  if [ "$py" -eq 0 ]; then
+    printf 'WORKFLOW\t%s\tSURVIVED\texecute-drift-guard-%s\n' "$id" "$mode"
+  else
+    printf 'WORKFLOW\t%s\tRED\texecute-drift-guard-%s\n' "$id" "$mode"
+    failures=$((failures + 1))
+  fi
 }
 
 add_record() {
@@ -685,6 +804,10 @@ fresh_payload "$pay"
 add_record "$pay" 000000 100644 A '##[add-mask]injected'
 evaluate F31 false emit-hash-add-mask-at-start hash-add-mask-command "$pay"
 
+# TAB, CR, and ESC in an otherwise allowlisted name stay true (F32, F33, F38).
+# The plan rules that a line feed is not allowlisted. It does not say that
+# for these bytes. The stderr line percent-encodes them.
+# F39, F40, and F41 are intentionally unused so the recorded ids stay put.
 fresh_payload "$pay"
 add_record "$pay" 000000 100644 A $'.cursor/plans/my\tplan.md'
 evaluate F32 true leave-raw-tab tab-in-allowlisted-name "$pay"
