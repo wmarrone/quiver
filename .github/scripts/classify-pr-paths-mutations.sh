@@ -258,14 +258,14 @@ run_case M14
 prepare M15
 replace_n "$work/M15.merge" \
   "$(cat <<'EOF'
-            if [ "$diff_ec" -eq 1 ]; then
-              verdict=false
-              printf 'deny\t.github\tbase-head-drift\n' >>"$stderr_file"
+    if [ "$diff_ec" -eq 1 ]; then
+      verdict=false
+      printf 'deny\t.github\tbase-head-drift\n' >>"$stderr_file"
 EOF
 )" \
   "$(cat <<'EOF'
-            if [ "$diff_ec" -eq 1 ]; then
-              printf 'deny\t.github\tbase-head-drift\n' >>"$stderr_file"
+    if [ "$diff_ec" -eq 1 ]; then
+      printf 'deny\t.github\tbase-head-drift\n' >>"$stderr_file"
 EOF
 )" 1
 run_case M15
@@ -274,9 +274,9 @@ run_case M15
 prepare M16
 replace_n "$work/M16.merge" \
   "$(cat <<'EOF'
-          if [ "${#parents[@]}" -ne 3 ]; then
-            exit 1
-          fi
+  if [ "${#parents[@]}" -ne 3 ]; then
+    exit 1
+  fi
 EOF
 )" '' 1
 run_case M16
@@ -292,13 +292,13 @@ run_case M17
 prepare M18
 replace_n "$work/M18.merge" \
   "$(cat <<'EOF'
-          if [ "$verdict" = true ]; then
-            diff_ec=0
+  if [ "$verdict" = true ]; then
+    diff_ec=0
 EOF
 )" \
   "$(cat <<'EOF'
-          if [ "$verdict" = false ]; then
-            diff_ec=0
+  if [ "$verdict" = false ]; then
+    diff_ec=0
 EOF
 )" 1
 run_case M18
@@ -314,11 +314,11 @@ run_case M19
 prepare M20
 replace_n "$work/M20.merge" \
   "$(cat <<'EOF'
-            elif [ "$diff_ec" -ne 0 ]; then
-              exit 1
-            fi
+    elif [ "$diff_ec" -ne 0 ]; then
+      exit 1
+    fi
 EOF
-)" $'            fi\n' 1
+)" $'    fi\n' 1
 run_case M20
 
 # --- M21 pnpm test gains a step if ---
@@ -330,7 +330,7 @@ run_case M21
 
 # --- M22 drop stop-commands ---
 prepare M22
-replace_n "$work/M22.merge" '          echo "::stop-commands::${token}"'$'\n' '' 1
+replace_n "$work/M22.merge" '  echo "::stop-commands::${token}"'$'\n' '' 1
 run_case M22
 
 # --- M23 accept stdout that starts with false ---
@@ -344,9 +344,9 @@ run_case M23
 prepare M24
 replace_n "$work/M24.merge" \
   "$(cat <<'EOF'
-          if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
-            exit 1
-          fi
+  if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
+    exit 1
+  fi
 EOF
 )" '' 1
 run_case M24
@@ -355,10 +355,10 @@ run_case M24
 prepare M25
 replace_n "$work/M25.merge" \
   "$(cat <<'EOF'
-          case "${GITHUB_REF:-}" in
-            refs/pull/*/merge) ;;
-            *) exit 1 ;;
-          esac
+  case "${GITHUB_REF:-}" in
+    refs/pull/*/merge) ;;
+    *) exit 1 ;;
+  esac
 EOF
 )" '' 1
 run_case M25
@@ -372,21 +372,21 @@ run_case M26
 prepare M27
 replace_n "$work/M27.merge" \
   "$(cat <<'EOF'
-          elif cmp -s "$stdout_file" "$false_file"; then
-            verdict=false
-          else
-            exit 1
-          fi
+  elif cmp -s "$stdout_file" "$false_file"; then
+    verdict=false
+  else
+    exit 1
+  fi
 EOF
 )" \
   "$(cat <<'EOF'
-          elif cmp -s "$stdout_file" "$false_file"; then
-            verdict=false
-          elif [ ! -s "$stdout_file" ]; then
-            verdict=false
-          else
-            exit 1
-          fi
+  elif cmp -s "$stdout_file" "$false_file"; then
+    verdict=false
+  elif [ ! -s "$stdout_file" ]; then
+    verdict=false
+  else
+    exit 1
+  fi
 EOF
 )" 1
 run_case M27
@@ -402,31 +402,31 @@ run_case M28
 prepare M30
 replace_n "$work/M30.merge" \
   "$(cat <<'EOF'
-          verdict=''
-          if cmp -s "$stdout_file" "$true_file"; then
-            verdict=true
-          elif cmp -s "$stdout_file" "$false_file"; then
-            verdict=false
-          else
-            exit 1
-          fi
+  local verdict=''
+  if cmp -s "$stdout_file" "$true_file"; then
+    verdict=true
+  elif cmp -s "$stdout_file" "$false_file"; then
+    verdict=false
+  else
+    exit 1
+  fi
 EOF
 )" \
   "$(cat <<'EOF'
-          verdict=''
-          first=$(head -n 1 "$stdout_file" || true)
-          lines=$(grep -c '' "$stdout_file" || true)
-          if [ "$lines" -gt 1 ] && [ "$first" = true ]; then
-            verdict=true
-          elif [ "$lines" -gt 1 ] && [ "$first" = false ]; then
-            verdict=false
-          elif cmp -s "$stdout_file" "$true_file"; then
-            verdict=true
-          elif cmp -s "$stdout_file" "$false_file"; then
-            verdict=false
-          else
-            exit 1
-          fi
+  local verdict=''
+  first=$(head -n 1 "$stdout_file" || true)
+  lines=$(grep -c '' "$stdout_file" || true)
+  if [ "$lines" -gt 1 ] && [ "$first" = true ]; then
+    verdict=true
+  elif [ "$lines" -gt 1 ] && [ "$first" = false ]; then
+    verdict=false
+  elif cmp -s "$stdout_file" "$true_file"; then
+    verdict=true
+  elif cmp -s "$stdout_file" "$false_file"; then
+    verdict=false
+  else
+    exit 1
+  fi
 EOF
 )" 1
 run_case M30
