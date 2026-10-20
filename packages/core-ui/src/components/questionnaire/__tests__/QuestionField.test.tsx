@@ -117,6 +117,7 @@ describe('QuestionField filled values', () => {
   it('shows a numeric value and reports cleared and typed numbers', () => {
     const onChange = vi.fn()
     const numeric = question('years_experience')
+    if (numeric.type !== 'numeric') throw new Error('fixture question is not numeric')
     render(
       <QuestionField
         question={{ ...numeric, step: 1, integerOnly: false }}
@@ -156,13 +157,9 @@ describe('QuestionField multi-select toggles', () => {
 describe('QuestionField labels', () => {
   it('falls back to scale bounds when labels are absent and shows both boolean states', () => {
     const satisfaction = question('satisfaction')
-    const { unmount } = render(
-      <QuestionField
-        question={{ ...satisfaction, minLabel: undefined, maxLabel: undefined }}
-        value={2}
-        onChange={vi.fn()}
-      />,
-    )
+    if (satisfaction.type !== 'scale') throw new Error('fixture question is not scale')
+    const { minLabel: _minLabel, maxLabel: _maxLabel, ...unlabeled } = satisfaction
+    const { unmount } = render(<QuestionField question={unlabeled} value={2} onChange={vi.fn()} />)
     expect(screen.getByText('1')).toBeInTheDocument()
     expect(screen.getByText('5')).toBeInTheDocument()
     unmount()
