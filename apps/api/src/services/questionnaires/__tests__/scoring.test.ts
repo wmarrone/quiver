@@ -240,7 +240,9 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
       },
     ])
   })
+})
 
+describe('goldenFixtureParsesValidatesAndScores', () => {
   it('clinic persona parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(CLINIC_PERSONA_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
@@ -257,7 +259,9 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
     expect(scores[0]?.value).toBe(100)
     expect(Object.keys(scores[0] ?? {}).sort()).toEqual(['band', 'name', 'subscales', 'value'])
   })
+})
 
+describe('goldenFixtureParsesValidatesAndScores', () => {
   it('THI parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(THI_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
@@ -273,7 +277,9 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
       { name: 'thi_total', value: 50, band: 'Moderate', subscales: undefined },
     ])
   })
+})
 
+describe('goldenFixtureParsesValidatesAndScores', () => {
   it('DHI parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(DHI_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
@@ -294,7 +300,9 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
       },
     ])
   })
+})
 
+describe('goldenFixtureParsesValidatesAndScores', () => {
   it('Mini-Cog parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(MINI_COG_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)

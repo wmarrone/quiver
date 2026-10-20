@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { QUESTION_TYPES, TEST_ALL_TYPES_QUESTIONNAIRE, type Question } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import { QuestionField } from '../QuestionField.js'
@@ -16,7 +16,7 @@ describe('questionControlMapMatchesRegisteredTypes', () => {
   })
 })
 
-describe('QuestionField', () => {
+describe('QuestionField select and text', () => {
   it('renders a radio for single select', () => {
     render(
       <QuestionField
@@ -55,7 +55,9 @@ describe('QuestionField', () => {
     )
     expect(document.querySelector('input[type="number"]')).not.toBeNull()
   })
+})
 
+describe('QuestionField scale, date, and boolean', () => {
   it('renders a slider for scale', () => {
     render(<QuestionField question={question('satisfaction')} value={3} onChange={vi.fn()} />)
     expect(screen.getByRole('slider')).toBeInTheDocument()
@@ -85,7 +87,106 @@ describe('QuestionField', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(1)
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
   })
+})
 
+describe('QuestionField filled values', () => {
+  it('shows a selected single-select radio', () => {
+    render(
+      <QuestionField question={question('preferred_contact')} value="email" onChange={vi.fn()} />,
+    )
+    expect(screen.getByRole('radio', { name: 'Email' })).toBeChecked()
+  })
+
+  it('uses an empty string when free text and date values are not strings', () => {
+    const comments = render(
+      <QuestionField question={question('comments')} value={undefined} onChange={vi.fn()} />,
+    )
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    comments.unmount()
+    const phone = render(
+      <QuestionField question={question('phone_number')} value={1} onChange={vi.fn()} />,
+    )
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    phone.unmount()
+    render(<QuestionField question={question('start_date')} value={undefined} onChange={vi.fn()} />)
+    const date = document.querySelector('input[type="date"]')
+    if (!(date instanceof HTMLInputElement)) throw new Error('missing date input')
+    expect(date.value).toBe('')
+  })
+
+  it('shows a numeric value and reports cleared and typed numbers', () => {
+    const onChange = vi.fn()
+    const numeric = question('years_experience')
+    render(
+      <QuestionField
+        question={{ ...numeric, step: 1, integerOnly: false }}
+        value={4}
+        onChange={onChange}
+      />,
+    )
+    const input = document.querySelector('input[type="number"]')
+    if (input == null) throw new Error('missing number input')
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.change(input, { target: { value: '6' } })
+    expect(onChange).toHaveBeenNthCalledWith(1, undefined)
+    expect(onChange).toHaveBeenNthCalledWith(2, 6)
+  })
+})
+
+describe('QuestionField multi-select toggles', () => {
+  it('checks an option from an empty selection and unchecks a selected one', () => {
+    const onChange = vi.fn()
+    const { unmount } = render(
+      <QuestionField question={question('interests')} value={undefined} onChange={onChange} />,
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hearing health' }))
+    expect(onChange).toHaveBeenCalledWith(['hearing'])
+    unmount()
+    onChange.mockClear()
+    render(
+      <QuestionField question={question('interests')} value={['hearing']} onChange={onChange} />,
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Balance' }))
+    expect(onChange).toHaveBeenCalledWith(['hearing', 'balance'])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hearing health' }))
+    expect(onChange).toHaveBeenCalledWith([])
+  })
+})
+
+describe('QuestionField labels', () => {
+  it('falls back to scale bounds when labels are absent and shows both boolean states', () => {
+    const satisfaction = question('satisfaction')
+    const { unmount } = render(
+      <QuestionField
+        question={{ ...satisfaction, minLabel: undefined, maxLabel: undefined }}
+        value={2}
+        onChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.getByText('5')).toBeInTheDocument()
+    unmount()
+    const newsletter = question('newsletter')
+    const selected = render(<QuestionField question={newsletter} value={true} onChange={vi.fn()} />)
+    expect(screen.getByRole('radio', { name: 'Yes, sign me up' })).toBeChecked()
+    selected.unmount()
+    const declined = render(
+      <QuestionField question={newsletter} value={false} onChange={vi.fn()} />,
+    )
+    expect(screen.getByRole('radio', { name: 'No thanks' })).toBeChecked()
+    declined.unmount()
+    render(
+      <QuestionField
+        question={{ ...newsletter, required: false }}
+        value={true}
+        onChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Yes, sign me up')).toBeInTheDocument()
+  })
+})
+
+describe('QuestionField scale seed', () => {
   it('calls onChange with the scale minimum when the value is unset', () => {
     const satisfaction = question('satisfaction')
     const onChange = vi.fn()

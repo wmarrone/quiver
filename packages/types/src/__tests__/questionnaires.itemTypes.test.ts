@@ -97,7 +97,7 @@ describe('pruneReturnsTheSameAnswer', () => {
 })
 
 describe('answerSchema branches', () => {
-  it('covers optional limits on each type', () => {
+  it('accepts a known single-select code and rejects an unknown one', () => {
     const single = singleSelectType.definitionSchema.parse({
       ...base,
       type: 'single_select',
@@ -106,7 +106,9 @@ describe('answerSchema branches', () => {
     expect(singleSelectType.answerSchema(single).safeParse('a').success).toBe(true)
     expect(singleSelectType.answerSchema(single).safeParse('z').success).toBe(false)
     expect(singleSelectType.optionCodes(single).has('a')).toBe(true)
+  })
 
+  it('applies multi-select min and max only when they are set', () => {
     const multiOpen = multiSelectType.definitionSchema.parse({
       ...base,
       type: 'multi_select',
@@ -127,7 +129,11 @@ describe('answerSchema branches', () => {
     expect(multiSelectType.answerSchema(multiLimited).safeParse([]).success).toBe(false)
     expect(multiSelectType.answerSchema(multiLimited).safeParse(['a', 'b']).success).toBe(false)
     expect(multiSelectType.answerSchema(multiLimited).safeParse(['a']).success).toBe(true)
+  })
+})
 
+describe('answerSchema branches', () => {
+  it('applies free-text max length only when it is set', () => {
     const textOpen = freeTextType.definitionSchema.parse({ ...base, type: 'free_text' })
     expect(freeTextType.answerSchema(textOpen).safeParse('hello').success).toBe(true)
     const textLimited = freeTextType.definitionSchema.parse({
@@ -137,7 +143,9 @@ describe('answerSchema branches', () => {
       maxLength: 2,
     })
     expect(freeTextType.answerSchema(textLimited).safeParse('abcd').success).toBe(false)
+  })
 
+  it('applies numeric min, max, and integerOnly only when they are set', () => {
     const numberOpen = numericType.definitionSchema.parse({ ...base, type: 'numeric' })
     expect(numericType.answerSchema(numberOpen).safeParse(1.5).success).toBe(true)
     const numberLimited = numericType.definitionSchema.parse({
@@ -152,7 +160,11 @@ describe('answerSchema branches', () => {
     expect(numericType.answerSchema(numberLimited).safeParse(3).success).toBe(false)
     expect(numericType.answerSchema(numberLimited).safeParse(1.5).success).toBe(false)
     expect(numericType.answerSchema(numberLimited).safeParse(1).success).toBe(true)
+  })
+})
 
+describe('answerSchema branches', () => {
+  it('checks scale step alignment only when step is greater than 1', () => {
     const scaleStep = scaleType.definitionSchema.parse({
       ...base,
       type: 'scale',
@@ -171,7 +183,9 @@ describe('answerSchema branches', () => {
       step: 1,
     })
     expect(scaleType.answerSchema(scaleOne).safeParse(2).success).toBe(true)
+  })
 
+  it('checks date bounds only when minDate or maxDate is set', () => {
     const dateOpen = dateType.definitionSchema.parse({ ...base, type: 'date' })
     expect(dateType.answerSchema(dateOpen).safeParse('2024-01-01').success).toBe(true)
     const dateBounded = dateType.definitionSchema.parse({
@@ -184,7 +198,9 @@ describe('answerSchema branches', () => {
     expect(dateType.answerSchema(dateBounded).safeParse('2023-12-31').success).toBe(false)
     expect(dateType.answerSchema(dateBounded).safeParse('2025-01-01').success).toBe(false)
     expect(dateType.answerSchema(dateBounded).safeParse('2024-06-01').success).toBe(true)
+  })
 
+  it('accepts a boolean and rejects a string', () => {
     const yesNo = booleanType.definitionSchema.parse({ ...base, type: 'boolean' })
     expect(booleanType.answerSchema(yesNo).safeParse(true).success).toBe(true)
     expect(booleanType.answerSchema(yesNo).safeParse('yes').success).toBe(false)
