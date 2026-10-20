@@ -1,5 +1,5 @@
 import type { Request } from 'express'
-import type { AuditLogEvent } from './AuditLogWriter'
+import type { AuditLogEvent, AuditLogWriter } from './AuditLogWriter'
 import type { Principal } from '../../types/principal'
 
 export class AuditUnavailableError extends Error {
@@ -9,12 +9,17 @@ export class AuditUnavailableError extends Error {
   }
 }
 
-/** The request has a writer. This does not insert a row. */
-export function assertAuditHook(req: Request): void {
+function requireAuditWriter(req: Request): AuditLogWriter {
   const audit = req.audit
   if (audit == null || typeof audit.log !== 'function') {
     throw new AuditUnavailableError()
   }
+  return audit
+}
+
+/** The request has a writer. This does not insert a row. */
+export function assertAuditHook(req: Request): void {
+  requireAuditWriter(req)
 }
 
 /**
@@ -25,10 +30,6 @@ export async function requireAuditLog(
   event: AuditLogEvent,
   principal: Principal,
 ): Promise<void> {
-  assertAuditHook(req)
-  const audit = req.audit
-  if (audit == null || typeof audit.log !== 'function') {
-    throw new AuditUnavailableError()
-  }
+  const audit = requireAuditWriter(req)
   await audit.log(event, principal)
 }

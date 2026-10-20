@@ -174,9 +174,7 @@ export default function AdminBackgroundWorkRoute() {
         </CardHeader>
         <CardContent className="space-y-4">
           {orgSlug.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              Select a practice to list its locations.
-            </p>
+            <p className="text-muted-foreground text-sm">Select a practice to list its locations.</p>
           ) : locationsQuery.isLoading ? (
             <p className="text-muted-foreground text-sm">Loading locations…</p>
           ) : locationsQuery.isError ? (
@@ -225,7 +223,9 @@ export default function AdminBackgroundWorkRoute() {
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() => visitDates.mutate({ scope: 'locations', locationSlugs: selected })}
+                onClick={() =>
+                  visitDates.mutate({ scope: 'locations', locationSlugs: selected })
+                }
               >
                 Queue selected locations
               </Button>
@@ -238,11 +238,7 @@ export default function AdminBackgroundWorkRoute() {
                 This recomputes visit dates for the whole practice, including visits with no
                 location. It runs on the next background pass.
               </p>
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={() => visitDates.mutate({ scope: 'org' })}
-              >
+              <Button type="button" disabled={busy} onClick={() => visitDates.mutate({ scope: 'org' })}>
                 Queue whole practice
               </Button>
             </div>

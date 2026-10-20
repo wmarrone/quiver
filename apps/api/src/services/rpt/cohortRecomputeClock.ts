@@ -14,7 +14,7 @@ export type CohortRenewScheduler = (fn: () => void, intervalMs: number) => () =>
 
 const defaultScheduler: CohortRenewScheduler = (fn, intervalMs) => {
   const timer = setInterval(fn, intervalMs)
-  timer.unref?.()
+  timer.unref()
   return () => clearInterval(timer)
 }
 
