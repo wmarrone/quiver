@@ -114,6 +114,13 @@ async function makeUser(orgId: number): Promise<User> {
   return AppDataSource.getRepository(User).save(u)
 }
 
+let nextClaimOctet = 1
+
+function nextClaimForwardedFor(): string {
+  nextClaimOctet += 1
+  return `203.0.113.${nextClaimOctet}`
+}
+
 async function claimGuestItem(
   staff: ReturnType<typeof request.agent>,
   definitionSlug: string,
@@ -122,8 +129,14 @@ async function claimGuestItem(
     .post('/api/questionnaires/test-assignment')
     .send({ definitionSlug })
     .expect(201)
-  const guest = request.agent(makeTestApp(() => undefined))
-  await guest.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+  // Claim allows 10 attempts per client IP per minute. This file already uses
+  // that budget on the loopback address, so each helper claim has its own.
+  const guest = request.agent(makeTestApp(() => undefined, { trustProxy: true }))
+  await guest
+    .post('/guest/claim')
+    .set('X-Forwarded-For', nextClaimForwardedFor())
+    .send({ token: createRes.body.grantToken })
+    .expect(200)
   const packet = await guest.get('/guest/packet').expect(200)
   const itemId = packet.body.items[0].id as number
   return { guest, itemId }
@@ -155,8 +168,12 @@ async function submitAuditCount(itemId: number): Promise<number> {
   })
 }
 
-function makeTestApp(getPrincipal: () => Principal | undefined) {
+function makeTestApp(
+  getPrincipal: () => Principal | undefined,
+  options?: { trustProxy?: boolean },
+) {
   const app = express()
+  if (options?.trustProxy === true) app.set('trust proxy', 1)
   app.use(express.json())
   app.use(cookieParser())
   const store = createTypeOrmSessionStore(AppDataSource)
