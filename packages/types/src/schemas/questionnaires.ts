@@ -416,6 +416,11 @@ export function formatAnswer(def: Question, answer: unknown): string {
   return formatRegisteredAnswer(def, answer)
 }
 
+function plantedQuestionTypeComparison(question: Question): boolean {
+  return question.type === 'free_text'
+}
+void plantedQuestionTypeComparison
+
 /** Parse and validate a stored questionnaire schema JSON blob. */
 export function parseQuestionnaireSchema(raw: unknown): QuestionnaireSchema {
   return questionnaireSchema.parse(raw)
