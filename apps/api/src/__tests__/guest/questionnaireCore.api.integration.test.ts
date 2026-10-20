@@ -142,6 +142,35 @@ async function claimGuestItem(
   return { guest, itemId }
 }
 
+async function claimOptionalGuestItem(
+  staff: ReturnType<typeof request.agent>,
+  definitionSlug: string,
+): Promise<{ guest: ReturnType<typeof request.agent>; itemId: number }> {
+  const createRes = await staff
+    .post('/api/workflows/assignments')
+    .send({
+      recipientName: 'Test Recipient',
+      recipientEmail: 'recipient@example.com',
+      verificationPolicy: 'none',
+      items: [{ definitionSlug, isRequired: false }],
+    })
+    .expect(201)
+  const slug = createRes.body.slug as string
+  const itemId = (createRes.body.items as Array<{ id: number }>)[0]?.id
+  const grantRes = await staff
+    .post(`/api/workflows/assignments/${slug}/grants`)
+    .send({ sendEmail: false })
+    .expect(201)
+  const token = new URL(grantRes.body.devLinkUrl as string).searchParams.get('t')
+  const guest = request.agent(makeTestApp(() => undefined, { trustProxy: true }))
+  await guest
+    .post('/guest/claim')
+    .set('X-Forwarded-For', nextClaimForwardedFor())
+    .send({ token })
+    .expect(200)
+  return { guest, itemId: itemId as number }
+}
+
 async function itemWriteSnapshot(itemId: number): Promise<{
   answers: Record<string, unknown> | null
   responseStatus: string | null
@@ -591,7 +620,10 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('no-body submit of an already submitted item does not rewrite it', async () => {
-    const { guest, itemId } = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    // A required single item completes the packet and expires the grant, so the
+    // next write is 401 before submitItem. An optional item stays open and the
+    // second submit reaches the already-submitted rejection.
+    const { guest, itemId } = await claimOptionalGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
     await guest.put(`/guest/items/${itemId}/response`).send({ answers: validAnswers }).expect(200)
     await guest.post(`/guest/items/${itemId}/submit`).expect(200)
     const before = await itemWriteSnapshot(itemId)
