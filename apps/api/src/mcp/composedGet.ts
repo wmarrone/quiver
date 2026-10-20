@@ -1,0 +1,73 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Principal } from '../types/principal'
+import { createComposedRequest } from './composeRequest'
+
+type Handle = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void
+
+const DEFAULT_COMPOSE_TIMEOUT_MS = 8_000
+
+export type ComposedGetResult = {
+  status: number
+  body: unknown
+  /**
+   * Principal on the composed request after the inner stack finishes.
+   * Org-context has already bound `effectiveOrgId` from `X-Org-Context`.
+   */
+  principal: Principal | null
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('compose timeout')), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (err: unknown) => {
+        clearTimeout(timer)
+        reject(err instanceof Error ? err : new Error('compose failed'))
+      },
+    )
+  })
+}
+
+export function isCrossOrgDenied(status: number, body: unknown): boolean {
+  if (status !== 403 || body == null || typeof body !== 'object' || Array.isArray(body)) {
+    return false
+  }
+  return (body as { type?: unknown }).type === '/problems/cross-org-denied'
+}
+
+/**
+ * One allowlisted GET inside the API process. The caller chooses the path
+ * and, when switching, the `X-Org-Context` value. This helper never reads
+ * the outer `/mcp` headers.
+ */
+export async function composedGet(options: {
+  handle: Handle
+  path: string
+  authorization: string
+  remoteAddress: string
+  xOrgContext?: string
+  timeoutMs?: number
+}): Promise<ComposedGetResult> {
+  const composed = createComposedRequest({
+    url: options.path,
+    authorization: options.authorization,
+    remoteAddress: options.remoteAddress,
+    ...(options.xOrgContext != null ? { xOrgContext: options.xOrgContext } : {}),
+  })
+  try {
+    options.handle(composed.req, composed.res, () => undefined)
+  } catch (err) {
+    throw err instanceof Error ? err : new Error('compose failed')
+  }
+  try {
+    const result = await withTimeout(composed.done, options.timeoutMs ?? DEFAULT_COMPOSE_TIMEOUT_MS)
+    return { ...result, principal: composed.req.principal ?? null }
+  } catch (err) {
+    composed.res.destroy()
+    throw err instanceof Error ? err : new Error('compose failed')
+  }
+}

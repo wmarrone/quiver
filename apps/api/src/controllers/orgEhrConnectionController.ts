@@ -1,6 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { Not } from 'typeorm'
+import { z } from 'zod'
 import type {
   CdrIngestionRunListResponse,
   OrgEhrInboundFilesResponse,
@@ -24,9 +25,11 @@ import {
 } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { SunoClient } from '../cdr/adapters/suno'
-import { getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
+import { getEnvName, getSunoAppointmentBackfillEarliestEpoch } from '../config/env'
 import { CdrIngestionRun } from '../entities/CdrIngestionRun'
 import { Org } from '../entities/Org'
+import { User } from '../entities/User'
+import { isOperator } from '../services/authz/operatorAccess'
 import { OrgEhrConnection } from '../entities/OrgEhrConnection'
 import { sendIngestLaunchProblem } from './ingestLaunchProblem'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -64,6 +67,11 @@ import { SunoLineItemsCsvParseError } from '../cdr/adapters/suno/sunoLineItemsCs
 import { SunoPaymentsCsvParseError } from '../cdr/adapters/suno/sunoPaymentsCsvParser'
 import { parseHarvestState } from '../services/cdr/harvestState'
 import { isPatientCsvGateOpen } from '../services/cdr/ingestGraph'
+
+const syncClinicalMeasuresBodySchema = z.object({
+  write: z.boolean().optional(),
+  confirm: z.string().optional(),
+})
 import {
   DECRYPT_TEST_ERROR,
   classifyPracticeBinding,
@@ -1065,11 +1073,70 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         return
       }
 
+      const principal = req.principal
+      if (principal == null || !isOperator(principal)) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Operator access required',
+          'This action requires a platform operator.',
+        )
+        return
+      }
+
+      const user = await deps.dataSource.getRepository(User).findOne({
+        where: { id: principal.userId },
+      })
+      if (user == null || user.deactivatedAt != null || user.slug.trim().length === 0) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Operator access required')
+        return
+      }
+
+      const parsed = parseBody(req.body, syncClinicalMeasuresBodySchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+
+      const write = parsed.value.write === true
+      if (write && getEnvName() === 'prod' && parsed.value.confirm !== org.slug) {
+        sendProblem(
+          res,
+          422,
+          PROBLEM_TYPES.validationFailed,
+          'Type the organization slug to confirm a production write',
+        )
+        return
+      }
+
       try {
         const { runSlug } = await harvestService.runClinicalMeasuresBackfill(
           org.id,
-          req.principal?.userId ?? null,
+          principal.userId,
+          {
+            dryRun: !write,
+            operatorSlug: user.slug,
+            uiConfirmed: write,
+          },
         )
+        if (req.audit != null) {
+          await req.audit.log(
+            {
+              action: CDR_AUDIT_ACTIONS.clinicalMeasuresBackfill.started,
+              resourceType: 'org_ehr_connection',
+              resourceId: connection.id,
+              details: {
+                orgId: org.id,
+                connectionId: connection.id,
+                dryRun: !write,
+                runSlug,
+                operatorSlug: user.slug,
+              },
+            },
+            principal,
+          )
+        }
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {

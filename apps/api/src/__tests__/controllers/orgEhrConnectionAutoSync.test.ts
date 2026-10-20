@@ -11,10 +11,12 @@ import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPayment } from '../../entities/CdrPayment'
 import { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
+import { User } from '../../entities/User'
 import { OrgIngestBusyError } from '../../services/cdr/ingestRunRegistry'
 import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
 import { testPrincipal } from '../testPrincipal'
+import type { Principal } from '../../types/principal'
 
 const runHarvest = vi.fn()
 const runClinicalMeasuresBackfill = vi.fn()
@@ -80,6 +82,7 @@ function makeReq(opts: {
   slug?: string
   body?: unknown
   audit?: { log: ReturnType<typeof vi.fn> }
+  principal?: Partial<Principal>
 }): Request {
   return {
     params: { slug: opts.slug ?? 'acme' },
@@ -92,6 +95,7 @@ function makeReq(opts: {
       orgType: PLATFORM_ORG_TYPE_CODE,
       homeIsAdmin: true,
       homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      ...opts.principal,
     }),
   } as unknown as Request
 }
@@ -175,6 +179,13 @@ function buildDs(opts: {
     getRepository: (entity: unknown) => {
       if (entity === Org) {
         return { findOne: vi.fn().mockResolvedValue(opts.org ?? practiceOrg()) }
+      }
+      if (entity === User) {
+        return {
+          findOne: vi
+            .fn()
+            .mockResolvedValue({ id: 1, slug: 'session-operator', deactivatedAt: null }),
+        }
       }
       if (entity === OrgEhrConnection) {
         return {
@@ -485,7 +496,11 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
       } as PlatformSettingsService,
     })
     const res = makeRes()
-    await c.patchPendingFullResync(makeReq({ body: { pendingFullResync: false }, audit }), res, next)
+    await c.patchPendingFullResync(
+      makeReq({ body: { pendingFullResync: false }, audit }),
+      res,
+      next,
+    )
     expect(res.status).not.toHaveBeenCalledWith(400)
     expect(connection.pendingFullResyncAt).toBeNull()
     expect(update).toHaveBeenCalledWith(connection.id, { pendingFullResyncAt: null })
@@ -679,9 +694,7 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
       expect.objectContaining({
         items: [
           expect.objectContaining({
-            patientMeasurePatients: [
-              expect.objectContaining({ patientEhrId: '1' }),
-            ],
+            patientMeasurePatients: [expect.objectContaining({ patientEhrId: '1' })],
             patientMeasurePatientsOmitted: 4,
           }),
         ],
@@ -715,6 +728,174 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
     expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
   })
 
+  function gatedClinicalController() {
+    return createOrgEhrConnectionController({
+      dataSource: buildDs({
+        connection: baseConnection({
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+        }),
+      }),
+      encryptedFields: {} as EncryptedFieldService,
+      platformSettings: {
+        getAutoSyncIntervalMinutes: async () => 240,
+      } as PlatformSettingsService,
+    })
+  }
+
+  it('rejects an impersonating operator before the backfill starts', async () => {
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'should-not-run' })
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(
+      makeReq({ principal: { actingAsUserId: 99 } }),
+      res,
+      next,
+    )
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
+  })
+
+  it('rejects a principal who is not a platform operator', async () => {
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'should-not-run' })
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(
+      makeReq({ principal: { homeIsAdmin: false } }),
+      res,
+      next,
+    )
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
+  })
+
+  it('ignores an operator slug in the body and records the session slug on a dry run', async () => {
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'run-from-session' })
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(
+      makeReq({
+        audit,
+        body: {
+          operatorSlug: 'attacker-slug',
+          markGoUrl: 'https://evil.example/go',
+          uiConfirmed: true,
+        },
+      }),
+      res,
+      next,
+    )
+    expect(res.status).toHaveBeenCalledWith(202)
+    expect(runClinicalMeasuresBackfill).toHaveBeenCalledWith(
+      2,
+      1,
+      expect.objectContaining({
+        dryRun: true,
+        operatorSlug: 'session-operator',
+        uiConfirmed: false,
+      }),
+    )
+    const options = runClinicalMeasuresBackfill.mock.calls[0]?.[2] as {
+      markGoUrl?: string
+      awaitCompletion?: boolean
+    }
+    expect(options.markGoUrl).toBeUndefined()
+    expect(options.awaitCompletion).toBeUndefined()
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'cdr_clinical_measures_backfill.started',
+        resourceType: 'org_ehr_connection',
+        resourceId: 9,
+        details: expect.objectContaining({
+          orgId: 2,
+          connectionId: 9,
+          dryRun: true,
+          runSlug: 'run-from-session',
+          operatorSlug: 'session-operator',
+        }),
+      }),
+      expect.objectContaining({ userId: 1, actingAsUserId: null }),
+    )
+    const details = JSON.stringify(audit.log.mock.calls[0]?.[0])
+    expect(details).not.toContain('attacker-slug')
+    expect(details).not.toContain('patient')
+  })
+
+  it('treats an empty body as a dry run', async () => {
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'dry-run' })
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(makeReq({}), res, next)
+    expect(runClinicalMeasuresBackfill).toHaveBeenCalledWith(
+      2,
+      1,
+      expect.objectContaining({ dryRun: true, operatorSlug: 'session-operator' }),
+    )
+  })
+
+  it('rejects a prod write without the org slug confirm', async () => {
+    vi.stubEnv('QUIVER_ENV', 'prod')
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'should-not-run' })
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(
+      makeReq({ body: { write: true } }),
+      res,
+      next,
+    )
+    expect(res.status).toHaveBeenCalledWith(422)
+    expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
+  it('rejects a prod write when confirm is not the org slug', async () => {
+    vi.stubEnv('QUIVER_ENV', 'prod')
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'should-not-run' })
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(
+      makeReq({ body: { write: true, confirm: 'other-org', uiConfirmed: true } }),
+      res,
+      next,
+    )
+    expect(res.status).toHaveBeenCalledWith(422)
+    expect(runClinicalMeasuresBackfill).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
+  it('starts a prod write when confirm is the org slug and records dryRun false', async () => {
+    vi.stubEnv('QUIVER_ENV', 'prod')
+    runClinicalMeasuresBackfill.mockResolvedValue({ runSlug: 'write-run' })
+    const audit = { log: vi.fn().mockResolvedValue(undefined) }
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(
+      makeReq({ audit, body: { write: true, confirm: 'acme' } }),
+      res,
+      next,
+    )
+    expect(res.status).toHaveBeenCalledWith(202)
+    expect(runClinicalMeasuresBackfill).toHaveBeenCalledWith(
+      2,
+      1,
+      expect.objectContaining({
+        dryRun: false,
+        uiConfirmed: true,
+        operatorSlug: 'session-operator',
+      }),
+    )
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({ dryRun: false, operatorSlug: 'session-operator' }),
+      }),
+      expect.anything(),
+    )
+    vi.unstubAllEnvs()
+  })
+
+  it('returns 409 when a backfill is already running', async () => {
+    runClinicalMeasuresBackfill.mockRejectedValue(new OrgIngestBusyError(2))
+    const res = makeRes()
+    await gatedClinicalController().syncClinicalMeasures(makeReq({}), res, next)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Ingest already running', status: 409 }),
+    )
+  })
+
   it('Refresh incremental returns 422 while file import is queued', async () => {
     runHarvest.mockResolvedValue({ runSlug: 'should-not-run' })
     const c = createOrgEhrConnectionController({
@@ -734,7 +915,8 @@ describe('orgEhrConnectionController auto-sync + busy mutex', () => {
     expect(res.status).toHaveBeenCalledWith(422)
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'File import is queued. Wait for pending practice files to finish, or cancel the queue.',
+        title:
+          'File import is queued. Wait for pending practice files to finish, or cancel the queue.',
         status: 422,
       }),
     )

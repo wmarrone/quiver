@@ -41,6 +41,9 @@ export const CDR_AUDIT_ACTIONS = {
     start: 'cdr_ingestion_run.start',
     finish: 'cdr_ingestion_run.finish',
   },
+  clinicalMeasuresBackfill: {
+    started: 'cdr_clinical_measures_backfill.started',
+  },
   /** Unattended EventBridge tick — not an ingestion-run row (skips have none). */
   scheduledHarvest: {
     tickStart: 'cdr_scheduled_harvest.tick_start',

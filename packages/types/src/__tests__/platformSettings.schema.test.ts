@@ -65,6 +65,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       subscriptionCheckIntervalMinutes: 360,
     },
     bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+    platform: { assistantMcp: false },
   }
 
   it('accepts a valid full payload', () => {
@@ -175,6 +176,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: { assistantMcp: false },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -195,6 +197,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'noahEs.eventBacklogAlarmSeconds': 'default',
         'noahEs.subscriptionCheckIntervalMinutes': 'default',
         'bullseye.defaultChart': 'default',
+        'platform.assistant_mcp': 'default',
       },
       rejectedSources: {},
     })
@@ -226,6 +229,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: { assistantMcp: false },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -246,6 +250,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'noahEs.eventBacklogAlarmSeconds': 'default',
         'noahEs.subscriptionCheckIntervalMinutes': 'default',
         'bullseye.defaultChart': 'default',
+        'platform.assistant_mcp': 'default',
       },
       rejectedSources: {},
     })
@@ -277,6 +282,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: { assistantMcp: false },
       sources: {
         'suno.apiBaseUrl': 'terraform',
         'suno.pageDelayMs': 'default',

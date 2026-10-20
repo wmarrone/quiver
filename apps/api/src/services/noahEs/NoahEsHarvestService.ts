@@ -42,6 +42,11 @@ import {
   type NoahEsHarvestCounts,
   type NoahEsPatientHandling,
 } from './noahEsHarvestLoop'
+import {
+  logNoahEsGuidReuse,
+  readDeletedGuidTombstone,
+  stampNoahPatientGuidUsing,
+} from './noahEsLifecycleWriter'
 import { NoahEsNotConnectedError, type NoahEsConnectionService } from './noahEsConnectionService'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
 import type { NoahEsHarvestRunSummary } from '@quiver/types'
@@ -376,6 +381,12 @@ export class NoahEsHarvestService {
   }): Promise<NoahEsPatientHandling> {
     const guid = readNoahEsPatientGuid(input.chart)
     if (guid == null) return { kind: 'failed' }
+    const retired = await readDeletedGuidTombstone(this.deps.dataSource, input.org.id, guid)
+    if (retired?.kind === 'deleted') {
+      logNoahEsGuidReuse('harvest', input.run.id)
+      return { kind: 'guid_reuse' }
+    }
+    if (retired != null) return { kind: 'guid_reuse' }
     const capped = capNoahEsPayload(input.chart)
     noteOmitted(input.counts, capped.omittedPaths)
     const hashed = hashNoahEsCapture(capped.value)
@@ -506,15 +517,19 @@ export class NoahEsHarvestService {
       sets.push(ownedByNoahEs ? `${column} = ?` : `${column} = COALESCE(${column}, ?)`)
       params.push(value)
     }
-    if (patient.noahPatientGuid == null) {
-      sets.push('noah_patient_guid = ?')
-      params.push(guid)
+    if (sets.length > 0) {
+      sets.push('updated_at = NOW(3)')
+      params.push(patient.id)
+      await manager.query(`UPDATE cdr_patient SET ${sets.join(', ')} WHERE id = ?`, params)
     }
-    if (sets.length === 0) return
-    sets.push('updated_at = NOW(3)')
-    params.push(patient.id)
-    await manager.query(`UPDATE cdr_patient SET ${sets.join(', ')} WHERE id = ?`, params)
-    if (patient.noahPatientGuid == null) patient.noahPatientGuid = guid
+    if (patient.noahPatientGuid == null) {
+      const stamped = await stampNoahPatientGuidUsing(manager, {
+        orgId: patient.orgId,
+        patientId: patient.id,
+        guid,
+      })
+      if (stamped) patient.noahPatientGuid = guid
+    }
   }
 
   async persistAction(input: {

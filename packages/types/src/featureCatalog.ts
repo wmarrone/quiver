@@ -8,6 +8,7 @@ export const FEATURE_KEYS = [
   'org-admin.users.manage',
   'org-admin.locations.manage',
   'cdr.clinical-review.read',
+  'cdr.noah-deleted.read',
   'vcp.calculator',
   'vcp.planner',
   'bullseye.viewer',
@@ -129,7 +130,7 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     key: 'clinical-data',
     label: 'Clinical data',
     description: 'Review clinical data synced from connected EHR systems.',
-    features: ['cdr.clinical-review.read'],
+    features: ['cdr.clinical-review.read', 'cdr.noah-deleted.read'],
   },
   {
     key: 'vcp',
@@ -198,6 +199,12 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'cdr.clinical-review.read',
     label: 'Clinical Data Review',
     description: 'Search and review patients and appointments synced from the connected EHR.',
+    navSection: 'clinical-data',
+  },
+  {
+    key: 'cdr.noah-deleted.read',
+    label: 'Deleted in Noah',
+    description: 'Read Noah patients, actions, and measures that Noah has deleted or merged.',
     navSection: 'clinical-data',
   },
   {

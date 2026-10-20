@@ -56,8 +56,9 @@ export function BullseyeView() {
   const computeMutation = useBullseyeComputeMutation()
   const asiComputeMutation = useArrowSpeechIndexComputeMutation()
 
-  const measures = patientQuery.data?.measures ?? []
-  const canPhi = patientQuery.data?.rawPayloadAccess === 'granted'
+  const livePatient = patientQuery.data?.kind === 'patient' ? patientQuery.data : null
+  const measures = livePatient?.measures ?? []
+  const canPhi = livePatient?.rawPayloadAccess === 'granted'
 
   const previewRequest =
     patientSlug != null && audgMeasureSlug != null && remsMeasureSlug != null
@@ -200,6 +201,9 @@ export function BullseyeView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <BullseyePatientPicker patientSlug={patientSlug} onPatientSlugChange={setPatientSlug} />
+            {livePatient?.noahPatientNotice === 'deleted_in_noah' ? (
+              <p className="text-sm font-medium">Patient deleted in Noah</p>
+            ) : null}
             {patientSlug != null && patientQuery.isLoading ? (
               <p className="text-muted-foreground text-sm">Loading patient…</p>
             ) : null}

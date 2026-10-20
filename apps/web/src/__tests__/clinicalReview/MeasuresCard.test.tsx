@@ -2,7 +2,7 @@ import { MeasuresCard } from '@/components/clinicalReview/PatientDetail/Measures
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '@quiver/api-client'
-import type { CdrPatientDetailResponse } from '@quiver/types'
+import type { CdrPatientLiveDetailResponse } from '@quiver/types'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,7 +26,9 @@ vi.mock('@/hooks/useCdrPatients', () => ({
   useClinicalMeasuresSyncRun: () => ({ data: undefined }),
 }))
 
-const detail: CdrPatientDetailResponse = {
+const detail: CdrPatientLiveDetailResponse = {
+  kind: 'patient',
+  noahPatientNotice: null,
   patient: {
     slug: 'pat1',
     givenName: 'Jane',

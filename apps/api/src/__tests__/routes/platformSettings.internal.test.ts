@@ -38,6 +38,7 @@ const meta = {
     subscriptionCheckIntervalMinutes: 360,
   },
   bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+  platform: { assistantMcp: false },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
     'suno.appBaseUrl': 'default' as const,
@@ -58,6 +59,7 @@ const meta = {
     'noahEs.eventBacklogAlarmSeconds': 'default' as const,
     'noahEs.subscriptionCheckIntervalMinutes': 'default' as const,
     'bullseye.defaultChart': 'default' as const,
+    'platform.assistant_mcp': 'default' as const,
   },
   rejectedSources: {},
 }

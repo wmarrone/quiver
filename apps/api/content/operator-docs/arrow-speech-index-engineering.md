@@ -81,6 +81,10 @@ Unchanged **6-band octave shortcut** for `strictSiiPercent`. Annex C Example C.1
 
 ---
 
+## Audiogram ears that enter the index
+
+`extractAsiMeasurements` keeps a tone point only when `isAcScoringEar` is true: stimulus `AC` on a left or right ear. Sound field, bone conduction, a binaural point, `OTHER`, and a missing stimulus stay on the chart and do not enter the index. Scoring formulas do not change.
+
 ## Frequency interpolation (`asiInterpolation.ts`)
 
 Raw AUDG `tonePoints` and REM gain curves often include non-octave test frequencies (e.g. 3 kHz, 6 kHz). Before SII, each **primary** one-third-octave center and each **strict** octave center is resolved separately:

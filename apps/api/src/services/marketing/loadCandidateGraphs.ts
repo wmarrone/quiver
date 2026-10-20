@@ -1,4 +1,5 @@
-import { In, IsNull, MoreThan } from 'typeorm'
+import { In, IsNull } from 'typeorm'
+import { activePatientSql } from '../cdr/activePatient'
 import type { DataSource } from 'typeorm'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
@@ -171,9 +172,12 @@ export async function assertMarketingScanCeiling(
   dataSource: DataSource,
   orgId: number,
 ): Promise<void> {
-  const total = await dataSource.getRepository(CdrPatient).count({
-    where: { orgId, deactivatedAt: IsNull() },
-  })
+  const total = await dataSource
+    .getRepository(CdrPatient)
+    .createQueryBuilder('patient')
+    .where('patient.orgId = :orgId', { orgId })
+    .andWhere(activePatientSql('patient'))
+    .getCount()
   if (total > MARKETING_CANDIDATE_SCAN_CEILING) {
     throw new MarketingScanCeilingError(total, MARKETING_CANDIDATE_SCAN_CEILING)
   }
@@ -198,11 +202,14 @@ export async function forEachCandidatePage(
   let scanned = 0
   for (;;) {
     if (stop?.() === true) throw new MarketingPreviewClosedError()
-    const page = await patients.find({
-      where: { orgId, deactivatedAt: IsNull(), id: MoreThan(lastId) },
-      order: { id: 'ASC' },
-      take: MARKETING_CANDIDATE_PAGE_SIZE,
-    })
+    const page = await patients
+      .createQueryBuilder('patient')
+      .where('patient.orgId = :orgId', { orgId })
+      .andWhere(activePatientSql('patient'))
+      .andWhere('patient.id > :lastId', { lastId })
+      .orderBy('patient.id', 'ASC')
+      .take(MARKETING_CANDIDATE_PAGE_SIZE)
+      .getMany()
     if (page.length === 0) break
     scanned += page.length
     if (scanned > MARKETING_CANDIDATE_SCAN_CEILING) {
@@ -242,9 +249,13 @@ export async function loadCandidateGraphsForPatientIds(
   const graphs: CandidateGraph[] = []
   for (let i = 0; i < patientIds.length; i += MARKETING_CANDIDATE_PAGE_SIZE) {
     const slice = patientIds.slice(i, i + MARKETING_CANDIDATE_PAGE_SIZE)
-    const patients = await dataSource.getRepository(CdrPatient).find({
-      where: { orgId, id: In(slice), deactivatedAt: IsNull() },
-    })
+    const patients = await dataSource
+      .getRepository(CdrPatient)
+      .createQueryBuilder('patient')
+      .where('patient.orgId = :orgId', { orgId })
+      .andWhere('patient.id IN (:...ids)', { ids: slice })
+      .andWhere(activePatientSql('patient'))
+      .getMany()
     graphs.push(...(await graphsForPatients(dataSource, orgId, patients, memberIds)))
   }
   return graphs

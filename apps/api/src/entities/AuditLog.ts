@@ -45,8 +45,8 @@ export class AuditLog {
   @Column({ type: 'varchar', length: 50, name: 'resource_type' })
   resourceType!: string
 
-  @Column({ type: 'int', name: 'resource_id' })
-  resourceId!: number
+  @Column({ type: 'int', name: 'resource_id', nullable: true })
+  resourceId!: number | null
 
   @Column({ type: 'json' })
   details!: Record<string, unknown>

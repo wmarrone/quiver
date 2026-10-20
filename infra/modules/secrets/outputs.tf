@@ -33,6 +33,16 @@ output "cognito_app_client_name" {
   value       = aws_secretsmanager_secret.cognito_app_client.name
 }
 
+output "cognito_assistant_app_client_arn" {
+  description = "ARN of the cognito-assistant-app-client secret."
+  value       = aws_secretsmanager_secret.cognito_assistant_app_client.arn
+}
+
+output "cognito_assistant_app_client_name" {
+  description = "Name of the cognito-assistant-app-client secret (quiver/<env>/cognito-assistant-app-client)."
+  value       = aws_secretsmanager_secret.cognito_assistant_app_client.name
+}
+
 output "auth_domain_secret_arn_pattern" {
   description = "Wildcard ARN matching every runtime-created per-IdP client_secret. Use in IAM Resource lists, NOT for direct read."
   value       = "arn:aws:secretsmanager:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:secret:${local.name_prefix}/auth-domain/*"
@@ -40,7 +50,7 @@ output "auth_domain_secret_arn_pattern" {
 
 output "all_secret_arns_for_iam" {
   description = <<-EOT
-    Secret ARN patterns for an IAM policy Resource list. Covers the three
+    Secret ARN patterns for an IAM policy Resource list. Covers the four
     static secrets (exact ARNs, including AWS's random suffix that
     `aws_secretsmanager_secret.*.arn` already returns) plus the auth-domain
     wildcard (created at runtime, suffix unknown at policy time). Do not
@@ -53,6 +63,7 @@ output "all_secret_arns_for_iam" {
     aws_secretsmanager_secret.db_credentials.arn,
     aws_secretsmanager_secret.session_secret.arn,
     aws_secretsmanager_secret.cognito_app_client.arn,
+    aws_secretsmanager_secret.cognito_assistant_app_client.arn,
     "arn:aws:secretsmanager:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:secret:${local.name_prefix}/auth-domain/*",
   ]
 }

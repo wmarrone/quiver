@@ -11,17 +11,17 @@ This file is the **source-of-truth** JSON that Terraform/CDK should merge or att
 
 ### Statements
 
-| Area               | Actions (summary)                                                            | Resource scope                                           |
-| ------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Cognito IdP / user | Create/Update/Delete IdP, AdminGetUser, RevokeToken, …                       | User pool `<pool-id>`                                    |
-| Secrets (read)     | `GetSecretValue`                                                             | `session-secret` + `cognito-app-client` only              |
-| SES                | `SendEmail`, `SendRawEmail`                                                  | Identities in the HIPAA-Prod account                     |
-| Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects    |
+| Area               | Actions (summary)                                                            | Resource scope                                                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cognito IdP / user | Create/Update/Delete IdP, AdminGetUser, RevokeToken, …                       | User pool `<pool-id>`                                                                                                                       |
+| Secrets (read)     | `GetSecretValue`                                                             | `session-secret`, `cognito-app-client`, `cognito-assistant-app-client`, and `himsa-noah-es-client`                                          |
+| SES                | `SendEmail`, `SendRawEmail`                                                  | Identities in the HIPAA-Prod account                                                                                                        |
+| Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects                                                                                       |
 | File-relay inbox   | `ListBucket`, `GetBucketLocation` **only**, prefix-conditioned               | `quiver-<env>-file-relay-<account>` on `partners/suno/inbound/` — **no** inbound Get, no split/archive Get (those live on the harvest role) |
-| Central KMS        | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (documents SSE-KMS)                          |
-| App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                          | Per-environment app-fields CMK (org-scoped DB fields)    |
+| Central KMS        | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (documents SSE-KMS)                                                                                                             |
+| App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                          | Per-environment app-fields CMK (org-scoped DB fields)                                                                                       |
 
-This role has **no** Secrets Manager write actions and no org-scoped paths. Org credentials live in KMS-encrypted database columns (ADR-0005), so the API never creates, reads, or deletes a Secrets Manager entry for an org — it only reads the two system-wide values above. `db-credentials` is read by the **execution** role at task start, not by the task role at runtime.
+This role has **no** Secrets Manager write actions and no org-scoped paths. Org credentials live in KMS-encrypted database columns (ADR-0005), so the API never creates, reads, or deletes a Secrets Manager entry for an org — it reads the system-wide values above, including `quiver/<env>/cognito-assistant-app-client`. Pool-scoped `cognito-idp` actions already cover the second app client; no new Cognito action is required. `RevokeToken` on the pool is the action Disconnect uses. `db-credentials` is read by the **execution** role at task start, not by the task role at runtime. The execution role's secret list comes from `all_secret_arns_for_iam`, which includes the assistant client secret ARN.
 
 `s3:GetObject` covers `HeadObject` used by the documents confirm flow. See [operational-documents-storage.md](../operational-documents-storage.md).
 
@@ -37,18 +37,18 @@ Application code in `@quiver/api` only **documents** this policy; the running ta
 
 Source-of-truth JSON for the **dedicated CDR harvest task role** (`quiver-<env>-cdr-harvest-task`), not the interactive API role. Placeholders: `<env>`, `<hipaa-prod-account-id>`, `<central-cmk-arn>`, `<app-fields-kms-key-arn>`. Test has no SFTP module — do not render this from `module.sftp_relay`.
 
-| Area | Actions (summary) | Resource scope |
-| ---- | ----------------- | -------------- |
-| Split Get | `s3:GetObject` | `…/cdr/suno/split/*` |
-| Archive Get | `s3:GetObject`, `s3:GetObjectVersion` | `…/cdr/suno/archive/*` |
-| Central KMS | `Decrypt` only, `kms:ViaService=s3.us-east-2.amazonaws.com` | Central CMK |
-| App-fields KMS | `Encrypt`, `Decrypt`, `DescribeKey` | Per-environment app-fields CMK |
+| Area           | Actions (summary)                                           | Resource scope                 |
+| -------------- | ----------------------------------------------------------- | ------------------------------ |
+| Split Get      | `s3:GetObject`                                              | `…/cdr/suno/split/*`           |
+| Archive Get    | `s3:GetObject`, `s3:GetObjectVersion`                       | `…/cdr/suno/archive/*`         |
+| Central KMS    | `Decrypt` only, `kms:ViaService=s3.us-east-2.amazonaws.com` | Central CMK                    |
+| App-fields KMS | `Encrypt`, `Decrypt`, `DescribeKey`                         | Per-environment app-fields CMK |
 
 No inbound List or Get. No documents, Cognito, or SES. Apply the env that creates the role **before** `infra/security-audit` names it on the app-fields key. Prefix-wide Get is the IAM shape (harvest walks many practices); tenancy is the app `assertSplitGetKey(key, claimedPracticeId)` plus row `practice_id`.
 
 ## Trigger trust (Scheduler / Events)
 
-Splitter and Sage-publisher *task* permissions live in Terraform (`infra/envs/prod/suno_split.tf`, `sage_publish.tf`), not in this JSON. The **trigger** roles that `RunTask` those jobs are a separate surface:
+Splitter and Sage-publisher _task_ permissions live in Terraform (`infra/envs/prod/suno_split.tf`, `sage_publish.tf`), not in this JSON. The **trigger** roles that `RunTask` those jobs are a separate surface:
 
 - EventBridge Scheduler assume: `aws:SourceAccount` plus `aws:SourceArn` on a **schedule group** ARN. AWS rejects a per-schedule SourceArn ([confused deputy prevention](https://docs.aws.amazon.com/scheduler/latest/UserGuide/cross-service-confused-deputy-prevention.html)). New PHI jobs use a dedicated group; harvest and VCP stay on `default`.
 - Suno inbound Object-Created Events assume: `aws:SourceAccount` plus `ArnLike` on that rule ARN only.

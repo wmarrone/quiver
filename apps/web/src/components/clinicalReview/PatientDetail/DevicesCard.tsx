@@ -6,6 +6,7 @@ import {
   useClampLocalPage,
 } from '@/hooks/useCdrListPaging'
 import { useCdrPatient, useCdrPatientDevices } from '@/hooks/useCdrPatients'
+import { liveCdrPatientDetail } from '@/lib/clinicalReview/liveCdrPatientDetail'
 import { formatDateTime } from '@/lib/format'
 import type { CdrPatientDeviceItem } from '@quiver/types'
 import { EAR_SIDE_BY_CODE, PRODUCT_SUBTYPE_BY_CODE, PRODUCT_TYPE_BY_CODE } from '@quiver/types'
@@ -57,8 +58,9 @@ export function DevicesCard({
     order,
   })
   useClampLocalPage(page, pageSize, listQuery.data?.total, setPage)
-  const canPhi = detailQuery.data?.rawPayloadAccess === 'granted'
-  const rawPayloadAccess = detailQuery.data?.rawPayloadAccess ?? 'denied'
+  const liveDetail = liveCdrPatientDetail(detailQuery.data)
+  const canPhi = liveDetail?.rawPayloadAccess === 'granted'
+  const rawPayloadAccess = liveDetail?.rawPayloadAccess ?? 'denied'
   const rows = listQuery.data?.items ?? []
   const total = listQuery.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))

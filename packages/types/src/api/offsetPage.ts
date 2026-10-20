@@ -1,4 +1,9 @@
 /** Shared offset list envelope for server-paged Clinical Review tables. */
+export const NOAH_DELETED_LIST_DEFAULT_PAGE_SIZE = 50
+export const NOAH_DELETED_LIST_MAX_PAGE_SIZE = 200
+/** `page * pageSize` above this is rejected. Each branch would otherwise scan that deep. */
+export const NOAH_DELETED_LIST_MAX_WINDOW = 10_000
+
 export const CDR_LIST_DEFAULT_PAGE_SIZE = 25
 export const CDR_LIST_MAX_PAGE_SIZE = 100
 /** Client-side floor before sending `q` — leading-wildcard LIKE cannot use an index. */

@@ -3,13 +3,15 @@ import { DevicesCard } from '@/components/clinicalReview/PatientDetail/DevicesCa
 import { InvoicesCard } from '@/components/clinicalReview/PatientDetail/InvoicesCard'
 import { PaymentsCard } from '@/components/clinicalReview/PatientDetail/PaymentsCard'
 import { MeasuresCard } from '@/components/clinicalReview/PatientDetail/MeasuresCard'
+import { NoahDeletedSection } from '@/components/clinicalReview/NoahDeletedSection'
 import { PoliciesCard } from '@/components/clinicalReview/PatientDetail/PoliciesCard'
 import { VisitsCard } from '@/components/clinicalReview/PatientDetail/VisitsCard'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
+import { useNoahDeletedGranted } from '@/hooks/useNoahDeleted'
 import { useSessionQuery } from '@/hooks/useSession'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
-import { Link } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 
 type PatientDetailViewProps = {
   patientSlug: string
@@ -17,6 +19,12 @@ type PatientDetailViewProps = {
   appointmentsListPath?: string
   invoicesListPath?: string
   paymentsListPath?: string
+}
+
+function survivorPath(pathname: string, survivorSlug: string): string {
+  const parts = pathname.split('/')
+  parts[parts.length - 1] = encodeURIComponent(survivorSlug)
+  return parts.join('/')
 }
 
 export function PatientDetailView({
@@ -28,6 +36,8 @@ export function PatientDetailView({
 }: PatientDetailViewProps) {
   const detailQuery = useCdrPatient(patientSlug)
   const sessionQuery = useSessionQuery()
+  const location = useLocation()
+  const deletedGranted = useNoahDeletedGranted()
   const showSyncClinicalMeasures = isOperatorSession(
     sessionQuery.data?.principal,
     sessionQuery.data?.impersonation ?? null,
@@ -42,11 +52,21 @@ export function PatientDetailView({
   }
 
   const data = detailQuery.data
+  if (data?.kind === 'merged') {
+    return (
+      <Navigate
+        to={`${survivorPath(location.pathname, data.mergedIntoPatientSlug)}${location.search}`}
+        replace
+      />
+    )
+  }
+
+  const live = data?.kind === 'patient' ? data : null
   const joinedName =
-    data != null ? [data.patient.givenName, data.patient.familyName].filter(Boolean).join(' ') : ''
+    live != null ? [live.patient.givenName, live.patient.familyName].filter(Boolean).join(' ') : ''
   const name =
-    data != null
-      ? (data.patient.displayFullName ?? (joinedName.length > 0 ? joinedName : '—'))
+    live != null
+      ? (live.patient.displayFullName ?? (joinedName.length > 0 ? joinedName : '—'))
       : null
 
   return (
@@ -60,34 +80,43 @@ export function PatientDetailView({
         ) : (
           <Skeleton className="mt-2 h-8 w-64" />
         )}
+        {live?.noahPatientNotice === 'deleted_in_noah' ? (
+          <p className="mt-1 text-sm font-medium">Patient deleted in Noah</p>
+        ) : null}
       </div>
-      {data != null ? <DemographicsCard data={data} /> : <Skeleton className="h-40 w-full" />}
-      {data != null ? <PoliciesCard data={data} /> : <Skeleton className="h-24 w-full" />}
-      <VisitsCard
-        key={`${patientSlug}-visits`}
-        patientSlug={patientSlug}
-        appointmentsListPath={appointmentsListPath}
-      />
-      <InvoicesCard
-        key={`${patientSlug}-invoices`}
-        patientSlug={patientSlug}
-        invoicesListPath={invoicesListPath}
-      />
-      <PaymentsCard
-        key={`${patientSlug}-payments`}
-        patientSlug={patientSlug}
-        paymentsListPath={paymentsListPath}
-        invoicesBasePath={invoicesListPath.replace(/\/invoices\/?$/, '/invoices')}
-      />
-      <DevicesCard
-        key={`${patientSlug}-devices`}
-        patientSlug={patientSlug}
-        invoicesListPath={invoicesListPath}
-      />
-      {data != null ? (
-        <MeasuresCard data={data} showSyncClinicalMeasures={showSyncClinicalMeasures} />
+      {live != null ? (
+        <>
+          <DemographicsCard data={live} />
+          <PoliciesCard data={live} />
+          <VisitsCard
+            key={`${patientSlug}-visits`}
+            patientSlug={patientSlug}
+            appointmentsListPath={appointmentsListPath}
+          />
+          <InvoicesCard
+            key={`${patientSlug}-invoices`}
+            patientSlug={patientSlug}
+            invoicesListPath={invoicesListPath}
+          />
+          <PaymentsCard
+            key={`${patientSlug}-payments`}
+            patientSlug={patientSlug}
+            paymentsListPath={paymentsListPath}
+            invoicesBasePath={invoicesListPath.replace(/\/invoices\/?$/, '/invoices')}
+          />
+          <DevicesCard
+            key={`${patientSlug}-devices`}
+            patientSlug={patientSlug}
+            invoicesListPath={invoicesListPath}
+          />
+          <MeasuresCard data={live} showSyncClinicalMeasures={showSyncClinicalMeasures} />
+          {deletedGranted ? <NoahDeletedSection patientSlug={patientSlug} /> : null}
+        </>
       ) : (
-        <Skeleton className="h-40 w-full" />
+        <>
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </>
       )}
     </div>
   )

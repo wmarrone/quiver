@@ -1,16 +1,47 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { ASSISTANT_COVERAGE_FILES } from './scripts/assistantCoverageFiles'
+import { noahEsCertCoverageInclude } from './vitest.config'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
 const apiSrc = path.join(__dirname, 'src')
+
+const assistantCoverage = process.env.ASSISTANT_COVERAGE === '1'
+
+const noahEsCertTests = [
+  'apps/api/src/services/noahEs/__tests__/noahEsCertFollowup.unit.test.ts',
+  'apps/api/src/controllers/__tests__/cdrNoahDeletedController.test.ts',
+]
+
+const questionnaireIntegrationTest =
+  'apps/api/src/__tests__/guest/questionnaireCore.api.integration.test.ts'
+
+const assistantTests = [
+  'apps/api/src/services/assistant/__tests__/**/*.test.ts',
+  'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
+  'apps/api/src/routes/__tests__/assistantConnectConsentToken.test.ts',
+  'apps/api/src/middleware/__tests__/assistantBearer.test.ts',
+  'apps/api/src/mcp/__tests__/getPracticeTool.test.ts',
+  'apps/api/src/mcp/__tests__/listPracticesTool.test.ts',
+  'apps/api/src/mcp/__tests__/mcpRateCharge.test.ts',
+  'apps/api/src/services/cognito/__tests__/CognitoAccessTokenVerifier.test.ts',
+]
+
+const noahEsCertCoveragePaths = noahEsCertCoverageInclude.map((file) => path.join('apps/api', file))
+
+/** Per-file 90% branches for certification files only. Assistant files stay on the coverage script. */
+const noahEsCertThresholds = Object.fromEntries(
+  noahEsCertCoveragePaths.map((file) => [file, { branches: 90 }]),
+)
 
 export default defineConfig({
   root: repoRoot,
   resolve: {
     alias: {
       '@api-src': apiSrc,
+      '@vitest/coverage-v8': path.join(__dirname, 'node_modules/@vitest/coverage-v8'),
     },
   },
   test: {
@@ -18,8 +49,36 @@ export default defineConfig({
     environment: 'node',
     globalSetup: [path.join(repoRoot, 'tests/integration/globalSetup.ts')],
     setupFiles: [path.join(repoRoot, 'tests/integration/setup.ts')],
-    include: ['tests/integration/**/*.test.ts'],
+    include: assistantCoverage
+      ? [
+          'tests/integration/**/*.test.ts',
+          ...noahEsCertTests,
+          ...assistantTests,
+          questionnaireIntegrationTest,
+        ]
+      : ['tests/integration/**/*.test.ts', ...noahEsCertTests, questionnaireIntegrationTest],
     testTimeout: 120_000,
+    coverage: assistantCoverage
+      ? {
+          enabled: true,
+          provider: 'v8' as const,
+          reporter: ['json', 'text', 'text-summary'],
+          reportsDirectory: process.env.ASSISTANT_COVERAGE_DIR ?? 'apps/api/coverage/integration',
+          include: [...noahEsCertCoveragePaths, ...ASSISTANT_COVERAGE_FILES],
+          thresholds: {
+            perFile: true,
+            ...noahEsCertThresholds,
+          },
+        }
+      : {
+          provider: 'v8',
+          reporter: ['text', 'text-summary'],
+          include: noahEsCertCoveragePaths,
+          thresholds: {
+            branches: 90,
+            perFile: true,
+          },
+        },
     server: {
       deps: {
         /** Resolve transitive `@aws-sdk/*` and other CJS deps from `apps/api` when tests live at repo root. */

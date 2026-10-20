@@ -1,0 +1,13 @@
+<HIMSAAudiometricStandard Version="500">
+  <ToneThresholdAudiogram>
+    <EarSide>Left</EarSide>
+    <AudMeasurementConditions>
+      <StimulusSignalOutput>AirConductorLeft</StimulusSignalOutput>
+    </AudMeasurementConditions>
+    <TonePoints>
+      <StimulusFrequency>1000</StimulusFrequency>
+      <StimulusLevel>40</StimulusLevel>
+      <TonePointStatus>Normal</TonePointStatus>
+    </TonePoints>
+  </ToneThresholdAudiogram>
+</HIMSAAudiometricStandard>

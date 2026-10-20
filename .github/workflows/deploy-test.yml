@@ -269,6 +269,7 @@ jobs:
           terraform apply -auto-approve -no-color \
             -var "api_image_digest=${IMAGE_DIGEST}" \
             -var "api_version=${QUIVER_VERSION}" \
+            -var "api_commit_sha=${GITHUB_SHA}" \
             -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
 
       # 10. Guest delivery apps (Care/Apex). Outputs are read inside the script

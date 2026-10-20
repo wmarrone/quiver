@@ -190,7 +190,7 @@ Do **not** synthesize NAL targets from audiogram in v1.
 
 ### Audiogram extract
 
-From **AUDG** v1: AC tone thresholds at `BULLSEYE_FREQUENCIES` per ear. Used for display only in v1 scoring.
+From **AUDG** v1: air-conduction tone thresholds at `BULLSEYE_FREQUENCIES` per ear, and only when `isAcScoringEar` is true (literal `AC`, left or right). Sound field, bone, binaural, `OTHER`, and a missing stimulus are not scored. Used for display only in v1 scoring. Scoring formulas do not change.
 
 ---
 

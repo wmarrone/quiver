@@ -31,6 +31,8 @@ const PATIENT_LIVE_COLUMNS = [
   'ehrSystem',
   'ehrId',
   'noahPatientGuid',
+  'noahDeletedAt',
+  'noahMergedIntoPatientId',
   'givenName',
   'familyName',
   'middleName',

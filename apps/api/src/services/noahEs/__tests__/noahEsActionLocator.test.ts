@@ -68,6 +68,7 @@ describe('noah es action locator', () => {
         const manager = {
           query: async (sql: string) => {
             attempted.push(sql)
+            return []
           },
           getRepository: () => ({
             find: async () => [],
@@ -114,6 +115,7 @@ describe('noah es action locator', () => {
         const manager = {
           query: async (sql: string, params: unknown[]) => {
             attempted.push(`${sql} ${JSON.stringify(params)}`)
+            return []
           },
           getRepository: () => ({ find: async () => [], findOne: async () => null }),
         } as unknown as EntityManager

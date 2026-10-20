@@ -2,6 +2,7 @@ import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
 import { earFromHimsaSide, type AudgDataV1 } from './sunoNoahHimsaProjections'
 import { decodePrivateBlobFromAction } from './sunoNoahXmlDecode'
+import { audgEarSideFromHimsaText, classifyStimulusSignalOutput } from './stimulusSignalOutput'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
   if (value == null) return []
@@ -24,15 +25,6 @@ function parseBool(v: unknown): boolean | null {
   return null
 }
 
-function normalizeStimulusOutput(raw: unknown): 'AC' | 'BC' | 'OTHER' | undefined {
-  if (typeof raw !== 'string') return undefined
-  const upper = raw.trim().toUpperCase()
-  if (upper === 'AC') return 'AC'
-  if (upper === 'BC') return 'BC'
-  if (upper.length > 0) return 'OTHER'
-  return undefined
-}
-
 function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unknown> | null {
   if (isRecord(parsed.PuretoneAudiometryExam)) return parsed.PuretoneAudiometryExam
   const wrapper = parsed.PrivateDataAudiogram_Rev5 ?? parsed.PrivateDataAudiogram
@@ -47,7 +39,10 @@ function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unkno
   return null
 }
 
-export function projectAudgFromPrivateData(parsed: Record<string, unknown>): AudgDataV1 | null {
+export function projectAudgFromPrivateData(
+  parsed: Record<string, unknown>,
+  onUnrecognized?: (sanitized: string) => void,
+): AudgDataV1 | null {
   const exam = findPuretoneExam(parsed)
   if (exam == null) return null
 
@@ -57,8 +52,12 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
     .map((trace) => {
       if (!isRecord(trace)) return null
       const params = isRecord(trace.Parameters) ? trace.Parameters : {}
-      const earSide = earFromHimsaSide(params.StimulusSide, 'unknown')
-      const stimulusOutput = normalizeStimulusOutput(params.StimulusOutput)
+      const classified = classifyStimulusSignalOutput(params.StimulusOutput, onUnrecognized)
+      const earSide =
+        classified.earSide ??
+        audgEarSideFromHimsaText(params.StimulusSide) ??
+        earFromHimsaSide(params.StimulusSide, 'unknown')
+      const stimulusOutput = classified.stimulusOutput
       const pointsContainer = isRecord(trace.Points) ? trace.Points : trace
       const pointsRaw = asArray(pointsContainer.PuretoneAudiometry_Point ?? pointsContainer.Point)
       const tonePoints = pointsRaw
@@ -84,6 +83,7 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
       return {
         earSide,
         stimulusOutput,
+        transducer: classified.transducer,
         hearingInstrumentCondition:
           typeof params.HACondition === 'string' ? params.HACondition : undefined,
         tonePoints,
@@ -217,6 +217,7 @@ export function shouldEnrichFromPrivateBlob(audg: AudgDataV1 | null, action: unk
 export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
+  onUnrecognized?: (sanitized: string) => void,
 ): { audg: AudgDataV1 | null; usedPrivate: boolean } {
   if (!shouldEnrichFromPrivateBlob(himsaAudg, action)) {
     if (himsaAudg != null) {
@@ -231,17 +232,26 @@ export function enrichAudgFromPrivateBlob(
     }
     return { audg: null, usedPrivate: false }
   }
-  const privateAudg = projectAudgFromPrivateData(parsed)
+  const privateAudg = projectAudgFromPrivateData(parsed, onUnrecognized)
   return pickBetterAudg(himsaAudg, privateAudg)
 }
 
+function asMeasureEarSide(side: string | undefined): EarSideKey | null {
+  if (side === 'left' || side === 'right') return side
+  return null
+}
+
 export function deriveMeasureEarSideFromAudg(audg: AudgDataV1): EarSideKey {
-  const acEar = audg.ears.find((e) => e.stimulusOutput === 'AC' && e.earSide !== 'unknown')
-  if (acEar != null) return acEar.earSide
-  const known = audg.ears.find((e) => e.earSide !== 'unknown')
-  if (known != null) return known.earSide
-  const speechEar = [...(audg.speechDiscrimination ?? []), ...(audg.speechReception ?? [])].find(
-    (s) => s.earSide !== 'unknown',
+  const acEar = audg.ears.find(
+    (e) => e.stimulusOutput === 'AC' && asMeasureEarSide(e.earSide) != null,
   )
-  return speechEar?.earSide ?? 'unknown'
+  const fromAc = asMeasureEarSide(acEar?.earSide)
+  if (fromAc != null) return fromAc
+  const known = audg.ears.find((e) => asMeasureEarSide(e.earSide) != null)
+  const fromKnown = asMeasureEarSide(known?.earSide)
+  if (fromKnown != null) return fromKnown
+  const speechEar = [...(audg.speechDiscrimination ?? []), ...(audg.speechReception ?? [])].find(
+    (s) => asMeasureEarSide(s.earSide) != null,
+  )
+  return asMeasureEarSide(speechEar?.earSide) ?? 'unknown'
 }

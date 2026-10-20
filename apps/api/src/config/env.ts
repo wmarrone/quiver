@@ -44,6 +44,77 @@ export function getCognitoAppClientId(): string {
   return id
 }
 
+/** Assistant app client id. Unset locally until Terraform is applied. */
+export function getCognitoAssistantAppClientId(): string | null {
+  const id = process.env.COGNITO_ASSISTANT_APP_CLIENT_ID
+  if (id == null || id.trim().length === 0) return null
+  return id.trim()
+}
+
+/**
+ * `PLATFORM_ASSISTANT_MCP` wins only when it is exactly `true` or `false`.
+ * Empty or any other value is not an override.
+ */
+export function readPlatformAssistantMcpOverride(): boolean | undefined {
+  const raw = process.env.PLATFORM_ASSISTANT_MCP
+  if (raw == null || raw.length === 0) return undefined
+  if (raw === 'true') return true
+  if (raw === 'false') return false
+  return undefined
+}
+
+export type AssistantRedirectEntry = { uri: string; displayName: string }
+
+/**
+ * Exact https redirect URIs for the assistant connector.
+ * Entries are `https://host/path|Display Name`, comma-separated.
+ * An empty value is the shipping default.
+ */
+export function getAssistantOauthRedirectAllowlist(): AssistantRedirectEntry[] {
+  const raw = process.env.ASSISTANT_OAUTH_REDIRECT_URIS ?? ''
+  if (raw.trim().length === 0) return []
+  const entries: AssistantRedirectEntry[] = []
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim()
+    if (trimmed.length === 0) continue
+    const pipe = trimmed.indexOf('|')
+    if (pipe <= 0 || pipe === trimmed.length - 1) {
+      throw new Error(
+        'ASSISTANT_OAUTH_REDIRECT_URIS entries must be https://host/path|Display Name',
+      )
+    }
+    const uri = trimmed.slice(0, pipe).trim()
+    const displayName = trimmed.slice(pipe + 1).trim()
+    if (displayName.length === 0 || displayName.includes('|') || displayName.includes(',')) {
+      throw new Error('Assistant redirect display name cannot contain a comma or pipe')
+    }
+    assertAssistantRedirectUri(uri)
+    entries.push({ uri, displayName })
+  }
+  return entries
+}
+
+function assertAssistantRedirectUri(uri: string): void {
+  if (uri.includes('*')) {
+    throw new Error('Assistant redirect URIs cannot contain a wildcard')
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(uri)
+  } catch {
+    throw new Error('Assistant redirect URI is not a URL')
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Assistant redirect URIs must be https')
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error('Assistant redirect URIs cannot include userinfo')
+  }
+  if (parsed.search.length > 0 || parsed.hash.length > 0) {
+    throw new Error('Assistant redirect URIs cannot include a query or fragment')
+  }
+}
+
 /** Deployment stage, e.g. `prod` / `staging` — used in Secrets Manager secret name prefixes. */
 export function getEnvName(): string {
   const n = process.env.QUIVER_ENV ?? process.env.ENV_NAME
@@ -66,6 +137,16 @@ export function isImpersonationAuthDomainsEnabled(): boolean {
  * `api_version` variable into the ECS task definition. Defaults to `dev`
  * for local runs where the env var is unset.
  */
+/**
+ * Git commit of the running image. The deploy workflow sets `QUIVER_COMMIT_SHA`
+ * from `GITHUB_SHA`. This is not parsed out of the calver image tag.
+ */
+export function getCommitSha(): string | null {
+  const sha = process.env.QUIVER_COMMIT_SHA
+  if (sha == null || sha.trim().length === 0) return null
+  return sha.trim()
+}
+
 export function getAppVersion(): string {
   const v = process.env.QUIVER_VERSION
   if (v == null || v.length === 0) {

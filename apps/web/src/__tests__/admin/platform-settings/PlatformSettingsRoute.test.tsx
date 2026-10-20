@@ -31,6 +31,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     subscriptionCheckIntervalMinutes: 360,
   },
   bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+  platform: { assistantMcp: false },
   sources: {
     'suno.apiBaseUrl': 'default',
     'suno.appBaseUrl': 'default',
@@ -51,6 +52,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'noahEs.eventBacklogAlarmSeconds': 'default',
     'noahEs.subscriptionCheckIntervalMinutes': 'default',
     'bullseye.defaultChart': 'default',
+    'platform.assistant_mcp': 'default',
   },
   rejectedSources: {},
 }
@@ -85,6 +87,7 @@ const server = setupServer(
         'noahEs.eventBacklogAlarmSeconds': 'database',
         'noahEs.subscriptionCheckIntervalMinutes': 'database',
         'bullseye.defaultChart': 'database',
+        'platform.assistant_mcp': 'database',
       },
       rejectedSources: {},
     }
@@ -148,10 +151,12 @@ describe('AdminPlatformSettingsRoute', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: { assistantMcp: false },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
     expect(putBody).toMatchObject({
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: { assistantMcp: false },
     })
   })
 
@@ -159,6 +164,7 @@ describe('AdminPlatformSettingsRoute', () => {
     currentMeta = {
       ...defaultMeta,
       bullseye: { defaultChart: { rings: 4, breakpoints: [3, 6, 10, 17] } },
+      platform: { assistantMcp: false },
       sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'default' },
       rejectedSources: { 'bullseye.defaultChart': ['database'] },
     }
@@ -193,6 +199,7 @@ describe('AdminPlatformSettingsRoute', () => {
     currentMeta = {
       ...defaultMeta,
       bullseye: { defaultChart: { rings: 2, breakpoints: [190, 199] } },
+      platform: { assistantMcp: false },
     }
     renderPage()
     await screen.findByRole('spinbutton', { name: 'Rings' })

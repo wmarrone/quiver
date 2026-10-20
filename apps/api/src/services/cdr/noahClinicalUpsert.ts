@@ -23,13 +23,15 @@ import { canonicalizeJson } from '../../cdr/adapters/suno/sunoPatientHashRecipe'
 import { noahSessionIdFromCapturePayload } from '../bullseye/noahSessionFromCapture'
 import type { EarSideKey } from '../../cdr/adapters/suno/sunoEarSide'
 import type { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import { CdrPatient } from '../../entities/CdrPatient'
+import type { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
 import type { CdrVisit } from '../../entities/CdrVisit'
 import type { Org } from '../../entities/Org'
+import { stampNoahPatientGuid } from '../noahEs/noahEsLifecycleWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
+import { audgDataBytesEqual } from './audgBackfillAccounting'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { mergeNoahMeasureByRank, type NoahMeasureMergeApplied } from './noahMeasureSourceRank'
 import { resolveDeviceForMeasure } from './resolveDeviceForMeasure'
@@ -220,6 +222,11 @@ export async function upsertMeasureRow(params: {
    * and does not read it from the HIMSA body.
    */
   ehrSessionId?: string | null
+  /**
+   * Backfill writer only. Live harvest and the ES webhook omit this so a visit
+   * that becomes resolvable later is still written onto an unchanged audiogram.
+   */
+  skipUnchangedAudg?: boolean
 }): Promise<{ wasNew: boolean; applied: NoahMeasureMergeApplied }> {
   let captureId: string
   let wasNew: boolean
@@ -266,6 +273,15 @@ export async function upsertMeasureRow(params: {
       ehrId: params.measureResult.partial.ehrId,
     },
   })
+
+  if (
+    params.skipUnchangedAudg === true &&
+    existing != null &&
+    params.measureResult.partial.typeCode === 'AUDG' &&
+    audgDataBytesEqual(existing.data, params.measureResult.partial.data)
+  ) {
+    return { wasNew, applied: 'skip' }
+  }
 
   const incomingMerge = {
     data: params.measureResult.partial.data,
@@ -315,7 +331,23 @@ export async function upsertMeasureRow(params: {
           existing.dataSchemaVersion = params.measureResult.partial.dataSchemaVersion
         }
       }
-      await measureRepo.save(existing)
+      await measureRepo.update(
+        { id: existing.id },
+        {
+          data: existing.data as object,
+          visitId: existing.visitId,
+          deviceId: existing.deviceId,
+          observedAt: existing.observedAt,
+          ehrCreatedAt: existing.ehrCreatedAt,
+          ehrUpdatedAt: existing.ehrUpdatedAt,
+          sourceCaptureId: existing.sourceCaptureId,
+          noahSource: existing.noahSource,
+          ehrSessionId: existing.ehrSessionId,
+          classCode: existing.classCode,
+          typeCode: existing.typeCode,
+          dataSchemaVersion: existing.dataSchemaVersion,
+        },
+      )
     }
     return { wasNew, applied }
   }
@@ -368,6 +400,7 @@ export async function upsertNoahClinicalAction(params: {
   devicesForMeasures: CdrPatientDevice[]
   counters: NoahClinicalUpsertCounters
   auditSource?: string
+  skipUnchangedAudg?: boolean
 }): Promise<void> {
   const auditSource = params.auditSource ?? 'harvest'
   const route = routeNoahClinicalDataType(
@@ -443,6 +476,7 @@ export async function upsertNoahClinicalAction(params: {
           devicesForMeasures: params.devicesForMeasures,
           auditSource,
           clinicalSource: params.clinical.source,
+          skipUnchangedAudg: params.skipUnchangedAudg === true,
         }),
       )
       if (applied !== 'skip') {
@@ -570,6 +604,7 @@ export async function upsertNoahClinicalAction(params: {
           devicesForMeasures: params.devicesForMeasures,
           auditSource,
           clinicalSource: params.clinical.source,
+          skipUnchangedAudg: params.skipUnchangedAudg === true,
         })
         if (applied !== 'skip') {
           params.counters.written++
@@ -606,7 +641,11 @@ export async function stampPatientNoahGuidFromSessions(
   if (patient.noahPatientGuid != null) {
     return patient.noahPatientGuid.toLowerCase() === guid.toLowerCase()
   }
-  patient.noahPatientGuid = guid
-  await dataSource.getRepository(CdrPatient).save(patient)
-  return true
+  const stamped = await stampNoahPatientGuid(dataSource, {
+    orgId: patient.orgId,
+    patientId: patient.id,
+    guid,
+  })
+  if (stamped) patient.noahPatientGuid = guid.toLowerCase()
+  return stamped
 }

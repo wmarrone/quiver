@@ -84,7 +84,15 @@ export class CognitoProvisioningService {
     private readonly client: CognitoIdentityProviderClient,
     private readonly userPoolId: string,
     private readonly appClientId: string,
+    private readonly assistantClientId: string | null = null,
   ) {}
+
+  private clientIds(): string[] {
+    if (this.assistantClientId != null && this.assistantClientId.length > 0) {
+      return [this.appClientId, this.assistantClientId]
+    }
+    return [this.appClientId]
+  }
 
   /** OIDC claim → Cognito user pool attribute mapping (ensures email/name reach the ID token). */
   private static readonly OIDC_ATTRIBUTE_MAPPING: Record<string, string> = {
@@ -239,54 +247,64 @@ export class CognitoProvisioningService {
    * Describe-then-update so omitted fields are not reset to Cognito defaults.
    */
   async attachIdpToAppClient(providerName: string): Promise<{ attached: boolean }> {
-    const uc = await this.describeUserPoolClientForApp()
-    const current = uc.SupportedIdentityProviders ?? []
-    if (current.includes(providerName)) {
-      return { attached: false }
+    let attached = false
+    for (const clientId of this.clientIds()) {
+      const uc = await this.describeClient(clientId)
+      const current = uc.SupportedIdentityProviders ?? []
+      if (current.includes(providerName)) continue
+      const next = [...current, providerName]
+      try {
+        await this.client.send(
+          new UpdateUserPoolClientCommand({
+            ...this.appClientUpdateBaseFromDescribe(uc),
+            ClientId: clientId,
+            SupportedIdentityProviders: next,
+          }),
+        )
+      } catch (e) {
+        throw this.wrap(e, 'SDK_ERROR')
+      }
+      if (clientId === this.appClientId) attached = true
     }
-    const next = [...current, providerName]
-    try {
-      await this.client.send(
-        new UpdateUserPoolClientCommand({
-          ...this.appClientUpdateBaseFromDescribe(uc),
-          SupportedIdentityProviders: next,
-        }),
-      )
-    } catch (e) {
-      throw this.wrap(e, 'SDK_ERROR')
-    }
-    return { attached: true }
+    return { attached }
   }
 
   /**
    * Removes an IdP name from the app client's {@link SupportedIdentityProviders} list.
    */
   async detachIdpFromAppClient(providerName: string): Promise<{ detached: boolean }> {
-    const uc = await this.describeUserPoolClientForApp()
-    const current = uc.SupportedIdentityProviders ?? []
-    if (!current.includes(providerName)) {
-      return { detached: false }
+    let detached = false
+    for (const clientId of this.clientIds()) {
+      const uc = await this.describeClient(clientId)
+      const current = uc.SupportedIdentityProviders ?? []
+      if (!current.includes(providerName)) continue
+      const next = current.filter((p) => p !== providerName)
+      try {
+        await this.client.send(
+          new UpdateUserPoolClientCommand({
+            ...this.appClientUpdateBaseFromDescribe(uc),
+            ClientId: clientId,
+            SupportedIdentityProviders: next,
+          }),
+        )
+      } catch (e) {
+        throw this.wrap(e, 'SDK_ERROR')
+      }
+      if (clientId === this.appClientId) detached = true
     }
-    const next = current.filter((p) => p !== providerName)
-    try {
-      await this.client.send(
-        new UpdateUserPoolClientCommand({
-          ...this.appClientUpdateBaseFromDescribe(uc),
-          SupportedIdentityProviders: next,
-        }),
-      )
-    } catch (e) {
-      throw this.wrap(e, 'SDK_ERROR')
-    }
-    return { detached: true }
+    return { detached }
   }
 
   private async describeUserPoolClientForApp(): Promise<UserPoolClientType> {
+    return this.describeClient(this.appClientId)
+  }
+
+  private async describeClient(clientId: string): Promise<UserPoolClientType> {
     try {
       const out = await this.client.send(
         new DescribeUserPoolClientCommand({
           UserPoolId: this.userPoolId,
-          ClientId: this.appClientId,
+          ClientId: clientId,
         }),
       )
       if (out.UserPoolClient == null) {
@@ -314,7 +332,7 @@ export class CognitoProvisioningService {
   private appClientUpdateBaseFromDescribe(uc: UserPoolClientType): UpdateUserPoolClientRequest {
     return {
       UserPoolId: this.userPoolId,
-      ClientId: this.appClientId,
+      ClientId: uc.ClientId ?? this.appClientId,
       ClientName: uc.ClientName,
       RefreshTokenValidity: uc.RefreshTokenValidity,
       AccessTokenValidity: uc.AccessTokenValidity,
@@ -455,10 +473,12 @@ export function createCognitoProvisioningService(
   userPoolId: string,
   appClientId: string,
   client?: CognitoIdentityProviderClient,
+  assistantClientId?: string | null,
 ): CognitoProvisioningService {
   return new CognitoProvisioningService(
     client ?? new CognitoIdentityProviderClient({ region }),
     userPoolId,
     appClientId,
+    assistantClientId ?? null,
   )
 }

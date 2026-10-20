@@ -50,3 +50,36 @@ module "iam_deploy_prod_role" {
     module.ecr_sftp.repository_arn,
   ]
 }
+
+data "aws_iam_policy_document" "clinical_measures_backfill_run" {
+  statement {
+    sid     = "RunClinicalMeasuresBackfill"
+    effect  = "Allow"
+    actions = ["ecs:RunTask"]
+    resources = [
+      aws_ecs_task_definition.clinical_measures_backfill.arn,
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.clinical_measures_backfill.family}:*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:cluster"
+      values   = [module.ecs_service.cluster_arn]
+    }
+  }
+
+  statement {
+    sid     = "PassBackfillRoles"
+    effect  = "Allow"
+    actions = ["iam:PassRole"]
+    resources = [
+      aws_iam_role.cdr_harvest_task.arn,
+      module.ecs_service.execution_role_arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "clinical_measures_backfill_run" {
+  name   = "ecs-run-clinical-measures-backfill"
+  role   = module.iam_deploy_prod_role.role_name
+  policy = data.aws_iam_policy_document.clinical_measures_backfill_run.json
+}

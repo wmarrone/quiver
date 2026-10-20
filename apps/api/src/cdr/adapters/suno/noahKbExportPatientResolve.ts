@@ -1,5 +1,7 @@
 import type { EntityManager } from 'typeorm'
 import { CdrPatient } from '../../../entities/CdrPatient'
+import { isActivePatient } from '../../../services/cdr/activePatient'
+import { stampNoahPatientGuidUsing } from '../../../services/noahEs/noahEsLifecycleWriter'
 import {
   normalizeDemographicsName,
   utcDateOnlyString,
@@ -38,8 +40,20 @@ function nameKey(given: string, family: string): string {
   return `${given}\0${family}`
 }
 
+function asDate(value: Date | string | null | undefined): Date | null {
+  if (value == null) return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
 function isActive(patient: CdrPatient): boolean {
-  return patient.deactivatedAt == null
+  return isActivePatient({
+    ehrSystem: patient.ehrSystem,
+    deactivatedAt: asDate(patient.deactivatedAt),
+    noahDeletedAt: asDate(patient.noahDeletedAt),
+    noahMergedIntoPatientId: patient.noahMergedIntoPatientId ?? null,
+  })
 }
 
 /**
@@ -69,6 +83,8 @@ export class NoahKbExportPatientResolver {
       ehrSystem: number | null
       ehrId: string | null
       noahPatientGuid: string | null
+      noahDeletedAt: Date | string | null
+      noahMergedIntoPatientId: number | null
       givenName: string | null
       familyName: string | null
       dateOfBirth: string | null
@@ -82,6 +98,8 @@ export class NoahKbExportPatientResolver {
           ehr_system AS ehrSystem,
           ehr_id AS ehrId,
           noah_patient_guid AS noahPatientGuid,
+          noah_deleted_at AS noahDeletedAt,
+          noah_merged_into_patient_id AS noahMergedIntoPatientId,
           given_name AS givenName,
           family_name AS familyName,
           DATE_FORMAT(date_of_birth, '%Y-%m-%d') AS dateOfBirth,
@@ -279,8 +297,13 @@ export async function stampNoahPatientGuidIfNeeded(
     return false
   }
 
-  patient.noahPatientGuid = normalized
-  await manager.getRepository(CdrPatient).save(patient)
+  const stamped = await stampNoahPatientGuidUsing(manager, {
+    orgId: patient.orgId,
+    patientId: patient.id,
+    guid: normalized,
+  })
+  if (!stamped) return false
+  patient.noahPatientGuid = normalized.toLowerCase()
   resolver.registerGuid(patient, normalized)
   return true
 }

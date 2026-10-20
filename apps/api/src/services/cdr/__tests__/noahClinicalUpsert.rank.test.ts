@@ -128,6 +128,9 @@ function existingMeasure(overrides: Partial<CdrPatientMeasure> = {}): CdrPatient
 function mockManager(stored: { current: CdrPatientMeasure | null }): EntityManager {
   const repo = {
     findOne: async () => stored.current,
+    update: async (_criteria: unknown, patch: Partial<CdrPatientMeasure>) => {
+      if (stored.current != null) Object.assign(stored.current, patch)
+    },
     save: async (row: CdrPatientMeasure) => {
       stored.current = row
       if (row.id == null) row.id = '2'
@@ -166,6 +169,10 @@ function storeManager(store: { rows: CdrPatientMeasure[] }): EntityManager {
     createQueryBuilder: () => qb,
     findOne: async ({ where }: { where: { ehrId?: string } }) =>
       store.rows.find((row) => row.ehrId === where.ehrId) ?? null,
+    update: async (criteria: { id?: string }, patch: Partial<CdrPatientMeasure>) => {
+      const row = store.rows.find((item) => item.id === criteria.id)
+      if (row != null) Object.assign(row, patch)
+    },
     save: async (row: CdrPatientMeasure) => {
       const idx = store.rows.findIndex((r) => r.id === row.id)
       if (idx >= 0) store.rows[idx] = row
@@ -311,6 +318,9 @@ describe('upsertMeasureRow rank merge', () => {
         findOne: async ({ where }: { where: { ehrSystem?: number } }) => {
           seen.push(where)
           return stored.current
+        },
+        update: async (_criteria: unknown, patch: Partial<CdrPatientMeasure>) => {
+          if (stored.current != null) Object.assign(stored.current, patch)
         },
         save: async (row: CdrPatientMeasure) => {
           stored.current = row

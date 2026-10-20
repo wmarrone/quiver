@@ -71,6 +71,9 @@ function ConditionAudiogramChart({
             binaural ASI (index)
           </p>
         ) : null}
+        <p className="text-muted-foreground text-xs">
+          Sound-field thresholds can appear on the chart and are not part of the Arrow Speech Index.
+        </p>
         {!condition.available && condition.dataNeededReason != null ? (
           <p className="text-muted-foreground text-xs">{condition.dataNeededReason}</p>
         ) : null}

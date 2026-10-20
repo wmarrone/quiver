@@ -54,17 +54,21 @@ describe('SecretsLoader', () => {
     expect(SecretsLoader.secretNameHimsaNoahEsClient('prod')).toBe(
       'quiver/prod/himsa-noah-es-client',
     )
+    expect(SecretsLoader.secretNameCognitoAssistantAppClient('prod')).toBe(
+      'quiver/prod/cognito-assistant-app-client',
+    )
   })
 
   it('has no naming helpers for org-scoped secrets', () => {
     // Org-scoped values live in encrypted columns (ADR-0005). A helper here
     // would be the first step back toward per-org Secrets Manager entries.
-    // The platform HIMSA client is system-wide.
+    // The platform HIMSA client and the assistant Cognito client are system-wide.
     const statics = Object.getOwnPropertyNames(SecretsLoader).filter((n) =>
       n.startsWith('secretName'),
     )
     expect(statics.sort()).toEqual([
       'secretNameCognitoAppClient',
+      'secretNameCognitoAssistantAppClient',
       'secretNameDbCredentials',
       'secretNameHimsaNoahEsClient',
       'secretNameSessionSecret',

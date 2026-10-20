@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
-  TEST_ALL_TYPES_QUESTIONNAIRE,
-  THI_QUESTIONNAIRE,
+  CLINIC_PERSONA_QUESTIONNAIRE,
   DHI_QUESTIONNAIRE,
   MINI_COG_QUESTIONNAIRE,
+  TEST_ALL_TYPES_QUESTIONNAIRE,
+  THI_QUESTIONNAIRE,
+  questionnaireSchema,
+  validateQuestionnaireAnswers,
 } from '@quiver/types'
+import '../scorers/index.js'
 import { computeDeclarativeScore, computeScores, validateResponseForSubmit } from '../scoring.js'
 
 function thiAnswers(value: 'yes' | 'sometimes' | 'no'): Record<string, string> {
@@ -177,5 +181,169 @@ describe('launch drill-down questionnaires (THI, DHI, Mini-Cog)', () => {
     })
     expect(scores[0]?.value).toBe(5)
     expect(scores[0]?.band).toBe('Negative screen')
+  })
+})
+
+describe('allTypesFixtureParsesAndNewsletterScoreIsUnchanged', () => {
+  it('parses and scores satisfaction, experience, and newsletter to 20 High', () => {
+    expect(questionnaireSchema.safeParse(TEST_ALL_TYPES_QUESTIONNAIRE).success).toBe(true)
+    const { scores } = computeScores(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      years_experience: 10,
+      satisfaction: 5,
+      newsletter: true,
+    })
+    expect(scores).toEqual([
+      {
+        name: 'engagement_score',
+        value: 20,
+        band: 'High',
+        subscales: undefined,
+      },
+    ])
+  })
+})
+
+describe('test-all-types parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
+    const parsed = questionnaireSchema.safeParse(TEST_ALL_TYPES_QUESTIONNAIRE)
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(parsed.data.questions.map((q) => q.type)).toEqual([
+      'single_select',
+      'multi_select',
+      'free_text',
+      'numeric',
+      'scale',
+      'date',
+      'boolean',
+      'free_text',
+      'free_text',
+    ])
+    expect(parsed.data.scoring?.[0]?.kind).toBe('declarative')
+    const answers = {
+      preferred_contact: 'email',
+      interests: ['hearing'],
+      years_experience: 5,
+      satisfaction: 4,
+      start_date: '2024-06-01',
+      newsletter: false,
+    }
+    const validated = validateQuestionnaireAnswers(parsed.data, answers)
+    expect(validated.ok).toBe(true)
+    const { scores } = computeScores(parsed.data, answers)
+    expect(scores).toEqual([
+      {
+        name: 'engagement_score',
+        value: 10.5,
+        band: 'Medium',
+        subscales: undefined,
+      },
+    ])
+  })
+})
+
+describe('clinic persona parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
+    const parsed = questionnaireSchema.safeParse(CLINIC_PERSONA_QUESTIONNAIRE)
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(parsed.data.questions).toHaveLength(32)
+    expect(parsed.data.questions.map((q) => q.type)).toEqual(Array(32).fill('single_select'))
+    expect(parsed.data.scoring?.[0]?.kind).toBe('module')
+    const answers = Object.fromEntries(parsed.data.questions.map((q) => [q.id, '3']))
+    const validated = validateQuestionnaireAnswers(parsed.data, answers)
+    expect(validated.ok).toBe(true)
+    const { scores } = computeScores(parsed.data, answers)
+    expect(scores[0]?.name).toBe('clinic_persona')
+    expect(scores[0]?.band).toBe('generalist')
+    expect(scores[0]?.value).toBe(100)
+    expect(Object.keys(scores[0] ?? {}).sort()).toEqual(['band', 'name', 'subscales', 'value'])
+  })
+})
+
+describe('THI parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
+    const parsed = questionnaireSchema.safeParse(THI_QUESTIONNAIRE)
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(parsed.data.questions).toHaveLength(25)
+    expect(parsed.data.questions.map((q) => q.type)).toEqual(Array(25).fill('single_select'))
+    expect(parsed.data.scoring?.[0]?.kind).toBe('declarative')
+    const answers = Object.fromEntries(parsed.data.questions.map((q) => [q.id, 'sometimes']))
+    const validated = validateQuestionnaireAnswers(parsed.data, answers)
+    expect(validated.ok).toBe(true)
+    const { scores } = computeScores(parsed.data, answers)
+    expect(scores).toEqual([
+      { name: 'thi_total', value: 50, band: 'Moderate', subscales: undefined },
+    ])
+  })
+})
+
+describe('DHI parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
+    const parsed = questionnaireSchema.safeParse(DHI_QUESTIONNAIRE)
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(parsed.data.questions).toHaveLength(25)
+    expect(parsed.data.questions.map((q) => q.type)).toEqual(Array(25).fill('single_select'))
+    expect(parsed.data.scoring?.[0]?.kind).toBe('declarative')
+    const answers = Object.fromEntries(parsed.data.questions.map((q) => [q.id, 'no']))
+    const validated = validateQuestionnaireAnswers(parsed.data, answers)
+    expect(validated.ok).toBe(true)
+    const { scores } = computeScores(parsed.data, answers)
+    expect(scores).toEqual([
+      {
+        name: 'dhi_total',
+        value: 0,
+        band: undefined,
+        subscales: { physical: 0, emotional: 0, functional: 0 },
+      },
+    ])
+  })
+})
+
+describe('Mini-Cog parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
+    const parsed = questionnaireSchema.safeParse(MINI_COG_QUESTIONNAIRE)
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(parsed.data.questions.map((q) => q.type)).toEqual([
+      'single_select',
+      'boolean',
+      'boolean',
+      'boolean',
+      'single_select',
+      'free_text',
+    ])
+    expect(parsed.data.scoring?.[0]?.kind).toBe('declarative')
+    const answers = {
+      word_list_version: '1',
+      recall_word_1: false,
+      recall_word_2: false,
+      recall_word_3: false,
+      clock_draw: 'abnormal',
+    }
+    const validated = validateQuestionnaireAnswers(parsed.data, answers)
+    expect(validated.ok).toBe(true)
+    const { scores } = computeScores(parsed.data, answers)
+    expect(scores).toEqual([
+      { name: 'mini_cog_total', value: 0, band: 'Positive screen', subscales: undefined },
+    ])
+  })
+})
+
+describe('drillDownScoreSnapshotHasNoPatientIdentifiers', () => {
+  it('scores only name, value, band, and subscales from synthetic answers', () => {
+    const answers = thiAnswers('yes')
+    const { scores } = computeScores(THI_QUESTIONNAIRE, answers)
+    expect(scores).toEqual([
+      { name: 'thi_total', value: 100, band: 'Catastrophic', subscales: undefined },
+    ])
+    expect(Object.keys(answers).sort()).toEqual(THI_QUESTIONNAIRE.questions.map((q) => q.id).sort())
+    for (const score of scores) {
+      expect(Object.keys(score).sort()).toEqual(['band', 'name', 'subscales', 'value'])
+      expect(score).not.toHaveProperty('patientId')
+      expect(score).not.toHaveProperty('userId')
+    }
   })
 })
