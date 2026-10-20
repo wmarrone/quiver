@@ -11,6 +11,7 @@ WF="${QVR93_WORKFLOW:-$ROOT/.github/workflows/ci-pr.yml}"
 # QVR93_CLASSIFIER points the fixture rows at a temp copy. The mutation
 # script sets it. The default is the classifier next to this test.
 CLASSIFIER="${QVR93_CLASSIFIER:-$ROOT/.github/scripts/classify-pr-paths.sh}"
+MERGE_SCRIPT="${QVR93_MERGE_SCRIPT:-$ROOT/.github/scripts/classify-merge-diff.sh}"
 # Proof commits may widen this list. The reviewed value is master only.
 expected_branches='["master"]'
 
@@ -316,6 +317,7 @@ EOF
   ok_has W103 self-test-gate-test "$self_test_run" '.github/scripts/classify-pr-paths.test.sh'
   ok_has W104 self-test-gate-mutations "$self_test_run" '.github/scripts/classify-pr-paths-mutations.sh'
   ok_has W105 self-test-gate-workflow "$self_test_run" '.github/workflows/ci-pr.yml'
+  ok_has W128 self-test-gate-merge "$self_test_run" '.github/scripts/classify-merge-diff.sh'
   ok_has W106 self-test-gate-skip "$self_test_run" 'QVR-93 self-test skipped'
   ok_eq W73 classify-id "$(wf_raw '.jobs.changes.steps[2].id')" classify
   ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 3
@@ -325,8 +327,10 @@ EOF
     ci=$((ci + 1))
   done
 
-  local classify_run
-  classify_run=$(wf_raw '.jobs.changes.steps[] | select(.id == "classify") | .run')
+  local classify_step classify_run
+  classify_step=$(wf_raw '.jobs.changes.steps[] | select(.id == "classify") | .run')
+  ok_eq W129 classify-step-is-call "$classify_step" 'bash .github/scripts/classify-merge-diff.sh'
+  classify_run=$(cat "$MERGE_SCRIPT")
   ok_has W76 stop-commands "$classify_run" '::stop-commands::'
   ok_has W77 resume-token "$classify_run" '::${token}::'
   ok_has W78 drift-diff "$classify_run" 'git diff --quiet "HEAD^1" HEAD -- .github'
@@ -395,15 +399,18 @@ EOF
     fi
   done
 
-  # The only GITHUB_OUTPUT writers are the two literal plan_only lines.
-  local output_writers want_writers
-  output_writers=$(printf '%s\n' "$strings" | grep -F 'GITHUB_OUTPUT' | sed 's/^[[:space:]]*//' | sort || true)
+  # The only GITHUB_OUTPUT writers are the two literal plan_only lines,
+  # and they live in the merge script. The workflow does not write it.
+  local output_writers want_writers workflow_writers
+  output_writers=$(grep -F 'GITHUB_OUTPUT' "$MERGE_SCRIPT" | sed 's/^[[:space:]]*//' | sort || true)
   want_writers=$(
     printf '%s\n' \
       "echo 'plan_only=false' >>\"\$GITHUB_OUTPUT\"" \
       "echo 'plan_only=true' >>\"\$GITHUB_OUTPUT\"" | sort
   )
   ok_eq W94 output-writers "$output_writers" "$want_writers"
+  workflow_writers=$(printf '%s\n' "$strings" | grep -F 'GITHUB_OUTPUT' || true)
+  ok_eq W130 workflow-does-not-write-output "$workflow_writers" ''
 
   # Path lines are the stderr cat, and that cat sits between stop-commands
   # and the resume token. The step-summary cat of the same file does too.
@@ -428,15 +435,16 @@ EOF
     failures=$((failures + 1))
   fi
 
-  printf '%s\n' "$classify_run" >"$work/classify-run.sh"
   execute_drift_guard drift W96
   execute_drift_guard clean W97
   # These run the same classify block. Each must exit non-zero and leave
   # GITHUB_OUTPUT empty. Dropping the parent check, accepting a loose
   # stdout word, or ignoring a git diff error turns the matching row red.
   execute_classify_reject one-parent W107 drop-two-parent-check
+  execute_classify_reject stdout-empty W126 accept-empty-stdout
   execute_classify_reject stdout-TRUE W108 reject-stdout-TRUE
-  execute_classify_reject stdout-true-false W109 accept-stdout-containing-true
+  execute_classify_reject stdout-true-junk W127 accept-true-plus-junk
+  execute_classify_reject stdout-true-false W109 accept-multiple-lines
   execute_classify_reject stdout-false-x W110 accept-stdout-starting-false
   execute_classify_reject diff-error W111 ignore-git-diff-error
   execute_classify_reject bad-event W118 reject-event-name
@@ -517,7 +525,7 @@ execute_drift_guard() {
     export GITHUB_REF=refs/pull/1/merge
     export GITHUB_OUTPUT="$output"
     export GITHUB_STEP_SUMMARY="$summary"
-    bash "$work/classify-run.sh"
+    bash "$MERGE_SCRIPT"
   ) >"$log" 2>"$err" || ec=$?
   local want_word=false
   local want_body=$'deny\t.github\tbase-head-drift\n'
@@ -546,8 +554,14 @@ execute_classify_reject() {
   rm -rf "$repo" "$bindir"
   mkdir -p "$repo/.github/scripts" "$repo/.cursor/plans" "$bindir"
   case "$mode" in
+    stdout-empty)
+      printf '%s\n' 'cat >/dev/null' >"$repo/.github/scripts/classify-pr-paths.sh"
+      ;;
     stdout-TRUE)
       printf '%s\n' 'cat >/dev/null' "printf 'TRUE\\n'" >"$repo/.github/scripts/classify-pr-paths.sh"
+      ;;
+    stdout-true-junk)
+      printf '%s\n' 'cat >/dev/null' "printf 'true\\njunk\\n'" >"$repo/.github/scripts/classify-pr-paths.sh"
       ;;
     stdout-true-false)
       printf '%s\n' 'cat >/dev/null' "printf 'true\\nfalse\\n'" >"$repo/.github/scripts/classify-pr-paths.sh"
@@ -607,7 +621,7 @@ EOF
     fi
     export GITHUB_OUTPUT="$output"
     export GITHUB_STEP_SUMMARY="$summary"
-    bash "$work/classify-run.sh"
+    bash "$MERGE_SCRIPT"
   ) >"$log" 2>"$err" || ec=$?
   if [ "$ec" -ne 0 ] && [ ! -s "$output" ]; then
     printf 'WORKFLOW\t%s\tPASS\tclassify-reject-%s\tmutation:%s\n' "$id" "$mode" "$mutation"

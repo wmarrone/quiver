@@ -9,6 +9,7 @@ export LC_ALL=C
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 CLASSIFIER_SRC="$ROOT/.github/scripts/classify-pr-paths.sh"
+MERGE_SRC="$ROOT/.github/scripts/classify-merge-diff.sh"
 WORKFLOW_SRC="$ROOT/.github/workflows/ci-pr.yml"
 TEST="$ROOT/.github/scripts/classify-pr-paths.test.sh"
 sha=$(git -C "$ROOT" rev-parse HEAD)
@@ -52,6 +53,7 @@ replace_n() {
 prepare() {
   local name=$1
   cp "$CLASSIFIER_SRC" "$work/$name.classifier"
+  cp "$MERGE_SRC" "$work/$name.merge"
   cp "$WORKFLOW_SRC" "$work/$name.workflow"
 }
 
@@ -60,6 +62,7 @@ run_case() {
   local out="$work/$name.out"
   set +e
   QVR93_CLASSIFIER="$work/$name.classifier" \
+    QVR93_MERGE_SCRIPT="$work/$name.merge" \
     QVR93_WORKFLOW="$work/$name.workflow" \
     bash "$TEST" >"$out"
   local ec=$?
@@ -253,7 +256,7 @@ run_case M14
 
 # --- M15 drift guard never flips the verdict ---
 prepare M15
-replace_n "$work/M15.workflow" \
+replace_n "$work/M15.merge" \
   "$(cat <<'EOF'
             if [ "$diff_ec" -eq 1 ]; then
               verdict=false
@@ -269,7 +272,7 @@ run_case M15
 
 # --- M16 drop the two-parent check ---
 prepare M16
-replace_n "$work/M16.workflow" \
+replace_n "$work/M16.merge" \
   "$(cat <<'EOF'
           if [ "${#parents[@]}" -ne 3 ]; then
             exit 1
@@ -280,14 +283,14 @@ run_case M16
 
 # --- M17 accept any stdout containing true ---
 prepare M17
-replace_n "$work/M17.workflow" \
+replace_n "$work/M17.merge" \
   'if cmp -s "$stdout_file" "$true_file"; then' \
   "if grep -q 'true' \"\$stdout_file\"; then" 1
 run_case M17
 
 # --- M18 drift guard only when the verdict is already false ---
 prepare M18
-replace_n "$work/M18.workflow" \
+replace_n "$work/M18.merge" \
   "$(cat <<'EOF'
           if [ "$verdict" = true ]; then
             diff_ec=0
@@ -302,14 +305,14 @@ run_case M18
 
 # --- M19 drift scope narrowed to .github/workflows ---
 prepare M19
-replace_n "$work/M19.workflow" \
+replace_n "$work/M19.merge" \
   'git diff --quiet "HEAD^1" HEAD -- .github' \
   'git diff --quiet "HEAD^1" HEAD -- .github/workflows' 1
 run_case M19
 
 # --- M20 a git diff error no longer fails closed ---
 prepare M20
-replace_n "$work/M20.workflow" \
+replace_n "$work/M20.merge" \
   "$(cat <<'EOF'
             elif [ "$diff_ec" -ne 0 ]; then
               exit 1
@@ -327,19 +330,19 @@ run_case M21
 
 # --- M22 drop stop-commands ---
 prepare M22
-replace_n "$work/M22.workflow" '          echo "::stop-commands::${token}"'$'\n' '' 1
+replace_n "$work/M22.merge" '          echo "::stop-commands::${token}"'$'\n' '' 1
 run_case M22
 
 # --- M23 accept stdout that starts with false ---
 prepare M23
-replace_n "$work/M23.workflow" \
+replace_n "$work/M23.merge" \
   'elif cmp -s "$stdout_file" "$false_file"; then' \
   "elif grep -q '^false' \"\$stdout_file\"; then" 1
 run_case M23
 
 # --- M24 drop the pull_request event check ---
 prepare M24
-replace_n "$work/M24.workflow" \
+replace_n "$work/M24.merge" \
   "$(cat <<'EOF'
           if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
             exit 1
@@ -350,7 +353,7 @@ run_case M24
 
 # --- M25 drop the merge-ref check ---
 prepare M25
-replace_n "$work/M25.workflow" \
+replace_n "$work/M25.merge" \
   "$(cat <<'EOF'
           case "${GITHUB_REF:-}" in
             refs/pull/*/merge) ;;
@@ -364,6 +367,69 @@ run_case M25
 prepare M26
 replace_n "$work/M26.classifier" '000000|100644|100755' '000000|100644|100755|040000' 2
 run_case M26
+
+# --- M27 accept an empty classifier stdout ---
+prepare M27
+replace_n "$work/M27.merge" \
+  "$(cat <<'EOF'
+          elif cmp -s "$stdout_file" "$false_file"; then
+            verdict=false
+          else
+            exit 1
+          fi
+EOF
+)" \
+  "$(cat <<'EOF'
+          elif cmp -s "$stdout_file" "$false_file"; then
+            verdict=false
+          elif [ ! -s "$stdout_file" ]; then
+            verdict=false
+          else
+            exit 1
+          fi
+EOF
+)" 1
+run_case M27
+
+# --- M28 accept TRUE ---
+prepare M28
+replace_n "$work/M28.merge" \
+  'if cmp -s "$stdout_file" "$true_file"; then' \
+  "if cmp -s \"\$stdout_file\" \"\$true_file\" || grep -qx 'TRUE' \"\$stdout_file\"; then" 1
+run_case M28
+
+# --- M30 accept multiple lines when the first line is true or false ---
+prepare M30
+replace_n "$work/M30.merge" \
+  "$(cat <<'EOF'
+          verdict=''
+          if cmp -s "$stdout_file" "$true_file"; then
+            verdict=true
+          elif cmp -s "$stdout_file" "$false_file"; then
+            verdict=false
+          else
+            exit 1
+          fi
+EOF
+)" \
+  "$(cat <<'EOF'
+          verdict=''
+          first=$(head -n 1 "$stdout_file" || true)
+          lines=$(grep -c '' "$stdout_file" || true)
+          if [ "$lines" -gt 1 ] && [ "$first" = true ]; then
+            verdict=true
+          elif [ "$lines" -gt 1 ] && [ "$first" = false ]; then
+            verdict=false
+          elif cmp -s "$stdout_file" "$true_file"; then
+            verdict=true
+          elif cmp -s "$stdout_file" "$false_file"; then
+            verdict=false
+          else
+            exit 1
+          fi
+EOF
+)" 1
+run_case M30
 
 fail=0
 require_killers M01 F08 F10 G04 || fail=1
@@ -382,7 +448,7 @@ require_killers M13 F47 || fail=1
 require_killers M14 W29-validate W29-integration W29-migration-lint W98 W43 || fail=1
 require_killers M15 W96 || fail=1
 require_killers M16 W107 || fail=1
-require_killers M17 W109 || fail=1
+require_killers M17 W109 W127 || fail=1
 require_killers M18 W96 || fail=1
 require_killers M19 W96 || fail=1
 require_killers M20 W111 || fail=1
@@ -392,6 +458,9 @@ require_killers M23 W110 || fail=1
 require_killers M24 W118 || fail=1
 require_killers M25 W119 || fail=1
 require_killers M26 F52 || fail=1
+require_killers M27 W126 || fail=1
+require_killers M28 W108 || fail=1
+require_killers M30 W109 W127 || fail=1
 
 if [ "$fail" -ne 0 ]; then
   printf 'MUTATION_TABLE\tFAIL\t%s\n' "$sha"
