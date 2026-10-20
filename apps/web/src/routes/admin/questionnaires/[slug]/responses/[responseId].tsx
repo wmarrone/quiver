@@ -26,9 +26,6 @@ function questionsById(schema: QuestionnaireSchema | undefined): Map<string, Que
 
 export function formatAnswer(question: Question | undefined, value: unknown): string {
   if (value === undefined || value === null || value === '') return '—'
-  if (question != null && question.type === 'free_text') {
-    // planted lint proof, reverted after the CI log
-  }
   if (question == null) return formatDefaultAnswer(value)
   return formatRegisteredAnswer(question, value)
 }
