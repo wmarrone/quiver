@@ -10,9 +10,6 @@ import { questionControls } from './questionControls.js'
 
 export function QuestionField({ question, value, onChange, error, readOnly }: QuestionFieldProps) {
   const id = `q-${question.id}`
-  if (question.type === 'scale') {
-    // planted lint proof, reverted after the CI log
-  }
   const Control = questionControls[question.type]
 
   return (
