@@ -1,35 +1,39 @@
-# QVR-82 Billing customer name, required canPhi, credential audit (plan only)
+# QVR-82 Billing: canPhi required, credential audit (plan only)
 
 No application code in this change. The implementation is a later pull request, after this plan is approved.
 
-Checked against `master` `7604305b`. Line numbers below were read on that commit. [QVR-81](https://github.com/arrow-audiology/quiver/pull/39) (`.cursor/plans/qvr-81-layering-remediation.md`) and [QVR-84](https://github.com/arrow-audiology/quiver/pull/38) (`.cursor/plans/qvr-84-audit-before-write.md`) are in review. This page links to them where they touch the same code. It does not restate their slices.
+Checked against `master` `7604305bf7189f48affc6006575c8b78466c0906`. Line numbers below were read on that commit. Where a review cited a different line, the action name is the anchor and the line is the re-read.
+
+[QVR-84](https://github.com/arrow-audiology/quiver/pull/38) plan-only is merged. Its implementation is not on `master`. This page links to `.cursor/plans/qvr-84-audit-before-write.md` for the `requireAuditLog` contract. It does not restate that slice. [QVR-81](https://github.com/arrow-audiology/quiver/pull/39) plan-only is merged. This card does not edit that plan.
 
 The card is the brief. `docs/research/QVR-81.md` suggested removing patient-name columns from billing search. Mark closed that finding. This plan does not remove those columns.
 
 ## Open questions
 
-M1 and M2 are ruled. They stay on the card defaults. M3 stays on that default too, and including `practice_provider` and `practice_pcc` is still Mark's open call. The backfill of existing orgs is the other open call for Mark. This slice does not build the backfill.
-
-**M1. Keep this card, or fold it into the QVR-81 invoice and payment slice?** Ruled: keep it separate so it can ship first. QVR-81 order 4 (S3) does not absorb this work. QVR-81 already waits on `QVR-82-AC4` before orders 1–12 merge. This plan does not add that gate.
-
-**M2. Name only, or name and EHR id?** Ruled: name only. When `canAccessPhi` is false, `patient.ehrId` stays null even if the billing-name permission is granted. Invoice, line, and payment document numbers (`invoice.ehrId`, `line.ehrId`, payment `ehrId`) are unchanged. They are not the patient EHR id.
-
-**M3. Which roles get the billing-name permission?** The default stands: only the existing financial or billing roles that can already open the invoice, line-item, and payment views, and nobody else. The cells are listed under [Grants](#grants). This slice seeds `feature_default` only. `practice_provider` and `practice_pcc` are part of Mark's open call. The default includes both, because each can already open these views and each holds `financial.dashboard.practice`. Mark can take either role off without reopening the other cells.
-
-**B1. Backfill existing orgs?** Open. Mark's call. A later backfill would insert the live grant for orgs that already exist. How that would plug in is under [Later backfill](#later-backfill). It does not run unless Mark says to run it, and it is not part of this slice.
+None blocking. Rulings on the card.
 
 ## Decision ledger
 
 | Lock | What the plan does | Status |
 | --- | --- | --- |
-| M1 | This card ships on its own. QVR-81 order 4 does not make `canPhi` required and does not change billing visibility. | Ruled. PM. Separate. |
-| M2 | Patient `ehrId` stays null without PHI access. Name fields on the existing billing DTOs are filled when the permission is held. | Ruled. PM. Name only. |
-| M3 | Feature key `financial.billing.customer-name`, granted only on the cells in [Grants](#grants). Not a route guard. Not in `PHI_FEATURE_KEYS`. This slice seeds `feature_default` only. `practice_provider` and `practice_pcc` stay in the default, and whether they keep the key is Mark's open call. | Default stands. Provider and PCC are Mark's open call. |
-| B1 | Existing orgs are not backfilled here. A later insert into `org_feature_grant` is described under [Later backfill](#later-backfill) and runs only if Mark says to run it. | Open. Mark's call. Not this slice. |
-| C1 | `canPhi` on `patientSummaryRef` and `serializeInvoiceLineItem` is required. No default. | Card scope 1. |
-| C2 | The name is a catalog feature, read from the acting user's own org checklist. `canPhi` is not dropped. | Card scope 2. |
-| C3 | Create, rotate, and reveal write an audit row or they do not happen. Update and deactivate stay as they are. | Card scope 3. |
-| C4 | Search `q` still matches patient name and patient EHR id. Mark's ruling stands. | Card history. |
+| M1 | This card ships on its own. QVR-81 order 4 does not make `canPhi` required. | Ruled. Keep separate. |
+| Scope 2 | The billing customer-name permission is not built. No feature key, no grant, no guard change, no nav entry. | Removed. Mark 089e1f66. |
+| M2 | EHR-id visibility for a billing user without PHI access. | Removed with scope 2. Mark 089e1f66. |
+| M3 | Which roles would have received the billing-name permission. | Removed with scope 2. Mark 089e1f66. |
+| B1 | Backfill of `org_feature_grant` for that key. | Removed with scope 2. Mark 089e1f66. There is no key to backfill. |
+| C1 | `canPhi` on `patientSummaryRef` and `serializeInvoiceLineItem` is required. No default. | Kept. AC1. |
+| C3 | Create, rotate, and reveal write an audit row or they do not happen. Update and deactivate stay as they are. | Kept. AC2, AC3. |
+| F-3 | A reveal whose decrypt fails after the audit has resolved leaves `EXTERNAL_CREDENTIAL_REVEALED` and returns no password. The action name stays. | Accepted. Mark 089e1f66. AC7. |
+| B2 | Existing `audit_log` rows stay as they are. No scrub, no backfill, no follow-up card. New rows for the three actions carry no secret, `preview`, or `previewPassword`. | Ruled: keep old rows. Mark f2708396. AC8. |
+| C4 | Search `q` still matches patient name and patient EHR id. | Kept. AC9. |
+
+## Removed with scope 2
+
+Mark 089e1f66: a billing user without PHI access is not a user type. Every in-org user has PHI access. This slice does not add `financial.billing.customer-name`, does not read a checklist for it, and does not change who can open invoice, line-item, or payment routes.
+
+The five billing routes stay on `requireAnyFeature(['cdr.clinical-review.read', 'bullseye.viewer'])` (`apps/api/src/routes/cdr.ts` line 31, mounted at lines 67–71). Both keys are in `PHI_FEATURE_KEYS` (`packages/types/src/featureAccessDecisions.ts` lines 27–34). `resolveEffectiveFeatures` marks those keys `granted: false` with reason `phi-restricted` when `canAccessPhi` is not true (`apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts` lines 52–57). `requireAnyFeature` reads `granted` and answers 403 (`apps/api/src/services/authz/featureGuards.ts` lines 57–82). `docs/features-roles-and-shells.md` line 115 says route guards 403 on `phi-restricted`. This slice does not widen that guard and does not edit `featureGuards.ts` (QVR-81's identity freeze owns that file).
+
+`QVR-82-AC4`, `QVR-82-AC5`, and `QVR-82-AC6` are removed. Those ids are not reused. The merged QVR-81 plan still gates orders 1–12 on an `it` whose title starts with `QVR-82-AC4` (`.cursor/plans/qvr-81-layering-remediation.md` lines 146–150, 215, 322, 340, and 375) and still describes a billing user without PHI access who holds the billing-name permission. This card does not land that test and does not edit the QVR-81 plan.
 
 ## Touched code
 
@@ -37,22 +41,14 @@ Implementation touches these files. This pull request touches none of them.
 
 | File | Change |
 | --- | --- |
-| `packages/types/src/featureCatalog.ts` | Add `financial.billing.customer-name` to `FEATURE_KEYS`, `FEATURES`, and the `financial-dashboard` set. `navSection: 'dashboard'` so the access family is `financial`. |
-| `packages/types/src/featureAccessDefaults.ts` | `defaultFeatureEnabled` returns true only for the [Grants](#grants) cells. |
-| `packages/types/src/featureAccessGrants.ts` | Add the key to `PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS`. |
-| `apps/api/src/migrations/<next after 1745645100072>-BillingCustomerNameFeature.ts` | Insert `feature_default` rows for those cells. No `org_feature_grant` writes. Same shape as `1745645100071-NetworkClinicalTemplate.ts`. |
-| `apps/api/src/controllers/cdrInvoiceSerialize.ts` | Required `canPhi`. `patientSummaryRef` gains a required `showCustomerName` boolean. |
-| `apps/api/src/controllers/cdrInvoiceController.ts` | Resolve the feature once per request. Pass it into the patient ref on list, detail, and the line-item list. |
-| `apps/api/src/controllers/cdrPaymentController.ts` | Same, on payment list and payment detail. |
-| `apps/api/src/controllers/cdrVisitSerialize.ts` | Pass `false` for `showCustomerName`. The visit helper does not take the permission. |
-| `apps/api/src/controllers/externalCredentialController.ts` | Create, rotate, and reveal call QVR-84's `requireAuditLog` inside the fail-closed order below. This card does not add that function. |
-| `apps/web/src/shells/navRegistry.tsx` | One `FEATURE_NAV_LINKS` entry. The type is `Record<FeatureKey, NavLinkDefinition>`, so the key does not compile without it. |
-| `apps/web/src/shells/buildFeatureNavGroups.ts` | Skip the key, the same way `vcp.planner` is skipped at line 126. It is not a screen. |
+| `apps/api/src/controllers/cdrInvoiceSerialize.ts` | Drop the `= true` default on `patientSummaryRef` (line 82) and `serializeInvoiceLineItem` (line 37). No `showCustomerName` parameter. Rewrite the comment at lines 77–81 so it describes the `canPhi === false` return shape and does not describe a billing user without PHI access. |
+| `apps/api/src/routes/cdr.ts` | Rewrite the comment at lines 55–57. It currently says invoice, payment, and line-item routes stay reachable and that patient refs are redacted when `canAccessPhi` is false. A session without PHI access is 403 on those routes, as cited above. The guard lines do not change. |
+| `apps/api/src/controllers/externalCredentialController.ts` | Create, rotate, and reveal call QVR-84's `requireAuditLog` in the order below. `appendRotation` (lines 335–352) takes the transaction `EntityManager` instead of a `DataSource`. Rotate resolves the host before that transaction. |
 | Docs listed under [Docs](#docs) | Behavior sentences. Then `pnpm updocs`. |
 
-No new `packages/api-client` method. Invoice, line-item, and payment clients already return nullable name fields, and the billing screens already render `displayFullName` when it is present (`InvoiceList`, `InvoiceDetailView`, `LineItemList`, `PaymentList`, `PaymentDetailView`). No billing view component changes.
+No new `@quiver/types` key. No migration. No `packages/api-client` method. No web change. Invoice, line-item, and payment screens already render `displayFullName` when the API sends it (`InvoiceList`, `InvoiceDetailView`, `LineItemList`, `PaymentList`, `PaymentDetailView`). Callers of the two helpers already pass `canPhi`, so those call sites stay source-compatible once the default is gone.
 
-`apps/api/src/services/authz/featureGuards.ts` is not edited. QVR-81's identity freeze owns that file. The permission is not a new guard and is not added to the route.
+`apps/api/src/services/authz/featureGuards.ts` is not edited.
 
 ### Callers of the serialize helpers
 
@@ -60,25 +56,25 @@ No new `packages/api-client` method. Invoice, line-item, and payment clients alr
 
 | Caller | Route | What the implementation passes |
 | --- | --- | --- |
-| `cdrInvoiceController.ts` line 144, invoice list | `GET /api/cdr/invoices` | `canPhi`, and `showCustomerName` from the checklist |
-| `cdrInvoiceController.ts` line 234, invoice detail | `GET /api/cdr/invoices/:slug` | same |
-| `cdrPaymentController.ts` line 164, payment list | `GET /api/cdr/payments` | same |
-| `cdrPaymentController.ts` line 241, payment detail | `GET /api/cdr/payments/:slug` | same |
-| `cdrVisitSerialize.ts` line 76, via `serializeVisitListItem` | `GET /api/cdr/visits` (PHI-gated) | `canPhi`, and `showCustomerName: false` always |
+| `cdrInvoiceController.ts` line 144, invoice list | `GET /api/cdr/invoices` | `canPhi`, already passed |
+| `cdrInvoiceController.ts` line 234, invoice detail | `GET /api/cdr/invoices/:slug` | `canPhi`, already passed |
+| `cdrPaymentController.ts` line 164, payment list | `GET /api/cdr/payments` | `canPhi`, already passed |
+| `cdrPaymentController.ts` line 241, payment detail | `GET /api/cdr/payments/:slug` | `canPhi`, already passed |
+| `cdrVisitSerialize.ts` line 76, via `serializeVisitListItem` | `GET /api/cdr/visits` (PHI-gated at `cdr.ts` lines 63–66) | `input.canPhi`, already passed |
 | `cdrPaymentSerialize.ts` line 10 | re-export only | no call |
 
-`serializeInvoiceLineItem` (`cdrInvoiceSerialize.ts` line 35, default `canPhi = true` today):
+`serializeInvoiceLineItem` (`cdrInvoiceSerialize.ts` line 35, default `canPhi = true` at line 37):
 
 | Caller | What changes |
 | --- | --- |
-| `serializeInvoiceItem` line 125 | Already passes `canPhi` from its required input. No name flag. Line `description` stays tied to `canPhi`. |
+| `serializeInvoiceItem` line 125 | Already passes `canPhi` from its required input. Line `description` stays tied to `canPhi`. |
 | `cdrInvoiceController.ts` line 343, line-item list | Already passes `p.canAccessPhi === true`. The required parameter is the only change on this call. |
 
-The line-item list does not use `patientSummaryRef` for the patient. It builds `{ slug, displayFullName, ehrId }` inline at lines 371–385. That block learns the same name rule and keeps that three-key shape. It does not grow `givenName` or `familyName`. Switching it to `patientSummaryRef` would add keys on the PHI response, which AC1 forbids.
+The line-item list builds `{ slug, displayFullName, ehrId }` inline at lines 371–385. That block stays as it is. It does not gain a second name rule. `canPhi === false` there still returns a null display name and a null patient `ehrId`.
 
-`serializeInvoiceItem` (line 101) and `serializePaymentItem` already require `canPhi` with no default. They stay that way. They do not gain `showCustomerName`. Patient name is applied at the controller call sites above, not inside the money serializer.
+`serializeInvoiceItem` (line 101, `canPhi` required at line 107) and `serializePaymentItem` (`cdrPaymentSerialize.ts` line 32, `canPhi` required at line 39) already have no default. They stay that way.
 
-`toCaptureSummary` (line 13) takes `includeRawPayload` with no default. It is not renamed and does not gain a default. Callers, unchanged: `serializeInvoiceItem` line 126, `serializePaymentItem` line 72, and `cdrPatientController.ts` lines 342, 364, 367, 471, and 547. Those patient-chart callers are not billing routes.
+`toCaptureSummary` (line 13) takes `includeRawPayload` with no default. It is not renamed and does not gain a default. Callers, unchanged: `serializeInvoiceItem` line 126, `serializePaymentItem` line 72, and `cdrPatientController.ts` lines 342, 364, 367, 471, and 547.
 
 `locationRef` and `staffRef` have no `canPhi` parameter. Clinic and staff names on a billing row stay as they are today.
 
@@ -88,162 +84,159 @@ The line-item list does not use `patientSummaryRef` for the patient. It builds `
 export function patientSummaryRef(
   patient: CdrPatient,
   canPhi: boolean,
-  showCustomerName: boolean,
 ): { slug: string; displayFullName: string | null; givenName: string | null; familyName: string | null; ehrId: string | null }
 
 export function serializeInvoiceLineItem(line: CdrLineItem, canPhi: boolean): CdrPatientInvoiceLineItem
 ```
 
-No defaults on either boolean. `canPhi === true` returns today's object, including patient `ehrId`, and ignores `showCustomerName`. `canPhi === false` and `showCustomerName === true` fills `displayFullName`, `givenName`, and `familyName` from the row and leaves `ehrId` null (M2). Both false returns today's redacted object: slug only, every other field null.
-
-A null or empty name stays null. The helper does not invent a placeholder.
-
-## Billing-name permission
-
-The permission is the feature key `financial.billing.customer-name`. Label: "Billing customer name". Description: show the patient name on invoice, line-item, and payment responses when the session cannot see other clinical fields.
-
-ADR-0004 is the grant model. A second permission table or a third guard is not added. The invoice routes stay on `requireAnyFeature(['cdr.clinical-review.read', 'bullseye.viewer'])` (`apps/api/src/routes/cdr.ts` lines 31 and 67–71). They do not gain `requireFeature` for this key and they do not gain `requirePhiAccess`. A user without the key still opens the views and still receives a null name (AC5). A 403 would take the view away from someone who can open it today.
-
-Each billing handler constructs `FeatureAccessResolver` with the request `DataSource` and `principal` and calls `isFeatureEnabled('financial.billing.customer-name')` once. That class reads `principal.orgId` and `principal.roleKeys` (`FeatureAccessResolver.ts` lines 39–49), which is the acting user's own checklist (identity §6.5). The controller does not query `org_feature_grant` itself and does not read `X-Org-Context`.
-
-The key is not added to `PHI_FEATURE_KEYS`. `resolveEffectiveFeatures` sets `granted: false` with reason `phi-restricted` for those keys when `canAccessPhi` is not true (`resolveEffectiveFeatures.ts` lines 52–57). Putting this key on that list would make the permission unreachable for the users the card is for. The handler reads the checklist, not the PHI decision.
-
-`navSection: 'dashboard'` puts the access family at `financial` (`accessFamilyForFeature`). The investor wizard's clinical-off preset does not have to carry this key, and the key is not a clinical feature. `scope-none` may hide a business-family nav item. It does not clear `granted`, and this key is not rendered in the nav anyway. CDR invoice routes stay practice-wide.
-
-### Grants
-
-A cell is on only when `defaultFeatureEnabled` is already true for a key that opens these routes (`cdr.clinical-review.read` or `bullseye.viewer`) and for a financial dashboard key. Measured from `featureAccessDefaults.ts` on this master:
-
-| Org type | Role | Route key already on | Financial key already on | This key |
-| --- | --- | --- | --- | --- |
-| Audiology practice (2), ENT practice (3) | `practice_manager` | clinical review and Bullseye viewer | `financial.dashboard.practice` | on |
-| Audiology practice (2), ENT practice (3) | `practice_provider`, `practice_pcc` | clinical review and Bullseye viewer | `financial.dashboard.practice` | on in the default. Mark's open call under M3. |
-| Network (1) | `org_admin`, `org_user` | clinical review and Bullseye viewer | `financial.dashboard.portfolio` | on |
-| Investor (7) | `org_admin`, `org_user` | clinical features off | portfolio dashboard on | off. They cannot open these routes. |
-| Support service (5) | `org_admin`, `org_user` | clinical features off | portfolio dashboard on | off. Billing partners who cannot open these routes do not gain the route or the key. |
-| Platform (0) | `platform_admin`, `platform_user` | not a financial role | | off. The key is in `PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS`, so `buildPlatformAdminGrantRows` does not turn it on. |
-
-Impersonation sets `canAccessPhi` true (identity §6). An operator acting as a user already receives the full name through `canPhi`, not through this key.
-
-The migration inserts `feature_default` for the "on" cells only. `down` deletes those rows. It does not insert or update `org_feature_grant`. Template edits do not cascade (`docs/features-roles-and-shells.md` §5.1). New orgs materialize the checklist from `feature_default`. Until B1 is run, an existing org gets the key when an operator applies the template. Tests insert the grant row themselves.
-
-## Later backfill
-
-Not this slice. The implementation pull request does not add a migration, a route, or a job that writes `org_feature_grant`. Shipping this card does not grant the key on orgs that already exist.
-
-**Where the grant would go.** One row in `org_feature_grant` per active org whose type is an "on" cell above, for each role on that cell. `feature_key` is `financial.billing.customer-name` and `enabled` is true. Investor, support service, and platform orgs are skipped. An org with `deactivated_at` set is skipped, the same filter apply-template uses. The row is the checklist `FeatureAccessResolver` already reads. The backfill does not write `feature_default` again. It does not call `replaceOrgFeatureGrants`. Apply-template rewrites every key on the org to the stored template. This insert touches only the missing billing-name cell.
-
-**Idempotent.** The unique key is `(org_id, role_key, feature_key)` (`UQ_org_feature_grant_org_role_feature` on `OrgFeatureGrant`). Insert only when that triple is absent. An existing row stays as it is, including `enabled = false` when an operator has already turned the cell off. A second run inserts nothing.
-
-**Audited.** One `FEATURE_OVERRIDE_UPDATED` row, `resourceType` `feature_access`, the action `applyTemplate` already writes (`featureAccessInternalController.ts`). `details.mode` is `backfill-billing-customer-name`. Details also carry the feature key, `rowsInserted`, and `rowsSkipped`. No patient name, no patient id, and no secret. The actor is the signed-in operator, through `req.audit.log` and the principal. The inserts and that audit row share one transaction. If the audit write fails, the inserts roll back. A missing audit hook inserts nothing.
-
-**Mark's go.** The backfill runs only after Mark says to run it. This slice does not contain the switch, the script, or the migration that would do it.
+No default on `canPhi`. `canPhi === true` returns today's object, including patient `ehrId`. `canPhi === false` returns today's redacted object: slug only on `patientSummaryRef`, and a null line `description` on `serializeInvoiceLineItem`. A null or empty name stays null.
 
 ## Credential audit
 
-Create, rotate, and reveal today write the row or the plaintext first, then audit only inside `if (req.audit)` (`externalCredentialController.ts` lines 598, 768, and 871). A missing hook skips the audit and still returns 201, 200, or the password. A thrown `log` happens after the save on create and rotate, so the change is already stored.
+Create, rotate, and reveal today write the row or the plaintext first, then audit only inside `if (req.audit)`. On this master those branches are:
 
-`requireAuditLog` belongs to QVR-84 ([PR 38](https://github.com/arrow-audiology/quiver/pull/38)). It lives at `apps/api/src/services/audit/requireAuditLog.ts`, throws `AuditUnavailableError` when `req.audit` or `req.audit.log` is missing, then awaits `log`. This card calls that function. It does not add the file, and it does not restate the cohort lock, the appointment-type PATCH, or the work queue. The build waits until PR 38 is on `master`. See [Deploy order](#deploy-order).
+| Action | `if (req.audit)` | `log` action |
+| --- | --- | --- |
+| `EXTERNAL_CREDENTIAL_CREATED` | line 598 | line 601, `preview` in `details` at line 609 |
+| `EXTERNAL_CREDENTIAL_ROTATED` | line 768 | line 771, `preview` in `details` at line 779 |
+| `EXTERNAL_CREDENTIAL_REVEALED` | line 871 | line 874 |
 
-`AuditLogWriter.log` inserts through the data source (`AuditLogWriter.ts` lines 160–163), not through a caller's `EntityManager`. The credential transaction and the audit insert are separate statements. The order still fails closed:
+A missing hook skips the audit and still returns 201, 200, or the password. On create and rotate, `log` runs after `dataSource.getRepository(...).save` (create line 578, rotate line 759), so a thrown `log` leaves the change stored.
 
-**Create and rotate.** If `req.audit` or `req.audit.log` is missing, respond 500 and do not encrypt, save, or append a rotation. Otherwise open `dataSource.transaction`. The credential save and the rotation save use the `EntityManager` passed into that callback. They do not call `dataSource.getRepository`. After those saves, and still inside the callback, call `requireAuditLog` with the saved id. A thrown audit rejects the callback. TypeORM rolls the credential and rotation back. The handler responds 500, not 201 or 200. The transaction commits only after `log` resolves.
+`requireAuditLog` belongs to QVR-84. The contract is `.cursor/plans/qvr-84-audit-before-write.md` line 133: `apps/api/src/services/audit/requireAuditLog.ts` throws `AuditUnavailableError` when `req.audit` or `req.audit.log` is missing, then awaits `log`. This card calls that function. It does not add the file. The build waits until the QVR-84 `(implementation)` pull request has merged to `master`. Plan-only [PR 38](https://github.com/arrow-audiology/quiver/pull/38) is already merged and is not the gate. See [Deploy order](#deploy-order).
 
-The AC3 fake holds manager saves in a pending list and applies them to the committed store only when the callback resolves. A thrown callback drops the pending list. A save through `dataSource.getRepository` writes the committed store immediately. The throwing-audit case reads that committed store. See the AC3 row.
+`AuditLogWriter.log` (lines 160–164) inserts through its own `DataSource` via `insertAppendOnlyAuditLogRow` (lines 143–148). It does not join the caller's `EntityManager`. The audit insert can commit while the credential transaction is still open. The order still fails closed, and the accepted crash direction is an audit row whose credential change never committed. The rejected direction is a committed credential change, or a revealed password, without a resolved audit.
 
-**Reveal.** The row id is already known. `requireAuditLog` runs before `getExternalCredentialPassword` and before `res.json`. A missing hook or a thrown `log` does not decrypt and does not send a body. Success still sets `Cache-Control: no-store` and returns `{ username, password }`. That body is the reveal response, not the audit row.
+**Shared prefix, create and rotate.** Resolve the host first. Create already does this at lines 516–519 and returns 404 before encrypt. Rotate today resolves the host at lines 762–766, after `save` (line 759) and `appendRotation` (line 760). That lookup moves to before encrypt and before `dataSource.transaction`. A missing host returns 404 and does not encrypt, save, append a rotation, or audit. If the lookup stayed after the saves inside the transaction callback, the 404 would return from the callback, the callback would resolve, and the rotation would commit with no audit.
 
-A crash after a successful audit insert and before the credential commit can leave an audit row whose credential change never committed. The card's rule is the other direction: a failed audit does not leave a committed change or a revealed password.
+If `req.audit` or `req.audit.log` is missing, respond 500 `/problems/internal-error` and do not encrypt, open the transaction, save, or append a rotation. The body has no password, ciphertext, or preview.
 
-Update (`EXTERNAL_CREDENTIAL_UPDATED`, line 682) and deactivate (`EXTERNAL_CREDENTIAL_DEACTIVATED`, line 932) keep today's `if (req.audit)`. They are outside this card. This card does not move decrypt into a service.
+`putExternalCredentialPassword` (`apps/api/src/services/externalCredentials/ExternalCredentialSecretStore.ts` lines 21–27) returns a ciphertext string. It writes no second store. Call it only after the host and hook checks. If it throws, respond with today's `sendSecretWriteFailed` (502 `/problems/upstream-error`, lines 376–383) and do not open the transaction. No audit row is written for that failure, because no credential change is attempted.
 
-Audit actions stay `EXTERNAL_CREDENTIAL_CREATED`, `EXTERNAL_CREDENTIAL_ROTATED`, and `EXTERNAL_CREDENTIAL_REVEALED`. `resourceType` stays `external_credential`. `resourceId` stays the numeric primary key. `details` carries `slug`, `hostType`, `hostSlug`, and `label`. It does not carry `preview`, the password, the ciphertext, or `rawPayload`. `previewPassword` can include leading and trailing password characters (`passwordPreview.ts`). The rotation table and the API response still store the preview. Only the audit row loses it. `redactDetails` does not treat the key `preview` as sensitive, so the handler stops passing it. It does not rely on the redactor.
+**Inside the transaction.** The credential save and `appendRotation` use the `EntityManager` passed into the callback. They do not call `dataSource.getRepository`. `appendRotation` today takes a `DataSource` and calls `getRepository` (lines 335–352). Its signature takes that `EntityManager` instead. Create (line 589) and rotate (line 760) are the only callers. After those saves, still inside the callback, call `requireAuditLog` with the saved id. A thrown audit rejects the callback. TypeORM rolls the credential and rotation back. The handler responds 500, not 201 or 200. The transaction commits only after `log` resolves.
+
+A crash after that audit insert has committed and before the credential transaction commits can leave `EXTERNAL_CREDENTIAL_CREATED` or `EXTERNAL_CREDENTIAL_ROTATED` with no committed credential change. That direction is accepted on both create and rotate. A failed audit does not leave a committed change.
+
+The AC3 fake holds manager saves in a pending list and applies them to the committed store only when the callback resolves. A thrown callback drops the pending list. A save through `dataSource.getRepository` writes the committed store immediately. The throwing-audit case and the rotate missing-host case both read that committed store.
+
+**Reveal.** The row id is already known, and the host is already resolved (lines 857–860) before decrypt. `requireAuditLog` runs before `getExternalCredentialPassword` (lines 863–868) and before `res.json`. A missing hook or a thrown `log` does not decrypt and does not send a body. The response is 500 `/problems/internal-error` with no password, ciphertext, or preview.
+
+When `requireAuditLog` has resolved and decrypt then throws, the handler still calls `sendSecretUnavailable` (502 `/problems/upstream-error`, lines 366–373). The body is not the password. The `EXTERNAL_CREDENTIAL_REVEALED` row remains. That leftover row is accepted (Mark 089e1f66). The action is not renamed. AC7 pins it.
+
+Success still sets `Cache-Control: no-store` and returns `{ username, password }`.
+
+Update (`EXTERNAL_CREDENTIAL_UPDATED`, the `if (req.audit)` at line 682) and deactivate (`EXTERNAL_CREDENTIAL_DEACTIVATED`, the `if (req.audit)` at line 932) keep today's optional audit, including update's host lookup after save. They are outside this card.
+
+Audit actions stay `EXTERNAL_CREDENTIAL_CREATED`, `EXTERNAL_CREDENTIAL_ROTATED`, and `EXTERNAL_CREDENTIAL_REVEALED`. `resourceType` stays `external_credential`. `resourceId` stays the numeric primary key. `details` on the object passed to `log` is the allowlist `slug`, `hostType`, `hostSlug`, and `label`. It does not carry `preview`, `previewPassword`, the password, the ciphertext, `rawPayload`, or any other secret. `previewPassword` can include leading and trailing password characters (`passwordPreview.ts`). The credential row and the rotation table still store `passwordPreview`. The API response still returns it. Only the new audit row omits it.
+
+`redactDetails` (`AuditLogWriter.ts` lines 61–78) uses `isSensitiveKey` (lines 30–55). That test matches `password`, `token`, and `secret`. It does not match `preview`. The handler stops passing `preview`. It does not rely on the redactor. A key named `previewPassword` would match `password` and be stored as `[REDACTED]`. The handler does not pass that key either. AC8 reads the object passed to `log`, before the redactor.
 
 The actor is the principal passed to `log`. `AuditLogWriter` stores `actorUserId` from `homeUserId`, `actorOrgId` from the home org, `effectiveOrgId`, and `actingAsUserId` (identity §8). The handler does not put a name, a patient id, or a secret in `details`.
 
-Failure HTTP status is 500 with problem type `/problems/internal-error`. The body has no password, ciphertext, or preview. No new problem type.
+Who may create, rotate, or reveal is unchanged, including while impersonating.
+
+### Where audit details are written and read
+
+This is the full set on this master. Existing rows are left as they are (Mark f2708396). This slice has no scrub, no backfill, and no follow-up card.
+
+| Place | What it does with `details` |
+| --- | --- |
+| MySQL `audit_log.details` | The only application copy. `AuditLogWriter.log` builds the row in `buildAuditLogRowFromHttpRequest` (lines 91–137), runs `redactDetails`, and inserts through `insertAppendOnlyAuditLogRow`. `recordAuditEvent` and `appendAuditEvent` use that same insert (identity §8.1). Create, rotate, and reveal call `req.audit.log` only. |
+| Append-only repository | `getAppendOnlyAuditLogRepository` (`apps/api/src/repositories/auditLogRepository.ts` lines 22–24). `update`, `delete`, `remove`, and `softDelete` throw. This slice does not add a writer that bypasses those guards. |
+| Application logs | No copy. `AuditLogWriter` does not call a logger. `externalCredentialController.ts` does not log the audit payload. |
+| Read API | None. Identity §12: there is no `GET /api/audit-logs`. The documented read is ad-hoc SQL against `audit_log`. This slice adds no reader. |
+| In-repo readers | Tests that call `getRepository(AuditLog)` (`users.api.integration.test.ts`, `orgRelationships.api.integration.test.ts`, `guestWorkflow.api.integration.test.ts`, `questionnaireCore.api.integration.test.ts`). They are not a shipping path. |
+| Shipped logs | No application code copies `audit_log.details` to CloudWatch, S3, or an export. CloudTrail (the org trail named in identity §12) records AWS API calls. It is not a writer of this JSON. This slice does not add a shipper and does not scrub a backup. |
+
+`passwordPreview` on `external_credential` and `external_credential_rotation`, and `passwordPreview` on the credential HTTP response (`toResponse`, line 326), are the preview store outside `audit_log`. They stay. They are not a copy of audit `details`.
 
 ## Invariants
 
 1. `canPhi` has no default on `patientSummaryRef` or `serializeInvoiceLineItem`. Omitting it does not type-check.
-2. `showCustomerName` has no default. The visit serializer passes `false` and does not read the feature.
-3. `canPhi === true` is unchanged on every caller, including patient `ehrId`, line description, capture raw payload, and payment description.
-4. Without PHI access, the billing-name permission fills only the name fields that the billing DTO already has. Patient `ehrId` stays null (M2). Date of birth, address, phone, email, notes, measures, and `rawPayload` are not added.
-5. Line `description`, adjustment `description`, payment `description`, and `refundReason` stay null when `canPhi` is false. The permission does not reveal them. CPT, amounts, invoice `ehrId`, and line `ehrId` stay as they are today.
-6. The permission is not consulted on any route except invoice list, invoice detail, line-item list, payment list, and payment detail.
-7. The route guards on those five routes do not change. No non-billing route loses `requirePhiAccess`.
-8. Search `q` on invoices, line items, and payments still matches patient given name, family name, display name, and patient EHR id.
-9. The checklist read uses `principal.orgId`. The controller does not read `X-Org-Context`.
-10. Create, rotate, and reveal do not commit a credential change, and reveal does not return a password, unless `requireAuditLog` has resolved.
-11. Audit `details` for those three actions contain no password, ciphertext, preview, or patient data.
-12. Update and deactivate are unchanged.
-13. No new sidebar item. No new API client method. This slice does not write `org_feature_grant`. B1 is a later change and runs only with Mark's go. No Terraform, IAM, or AWS write.
+2. `canPhi === true` is unchanged on every caller, including patient `ehrId`, line description, capture raw payload, and payment description.
+3. `canPhi === false` on those two helpers returns today's redacted object. No permission fills the name.
+4. The route guards on the five billing routes do not change. No non-billing route loses `requirePhiAccess`. `featureGuards.ts` is not edited.
+5. Search `q` on invoices, line items, and payments still matches patient given name, family name, display name, and patient EHR id.
+6. Create, rotate, and reveal do not commit a credential change, and reveal does not return a password, unless `requireAuditLog` has resolved.
+7. A reveal whose decrypt fails after that audit has resolved returns 502 with no password, and the `EXTERNAL_CREDENTIAL_REVEALED` row remains.
+8. New `details` passed to `log` for those three actions are `slug`, `hostType`, `hostSlug`, and `label` only. They carry no secret, `preview`, or `previewPassword`.
+9. Existing `audit_log` rows are not updated, deleted, or backfilled. This slice has no scrub and no follow-up card for one.
+10. Update and deactivate are unchanged.
+11. Rotate resolves the host before the transaction. A missing host is 404 and commits nothing.
+12. Credential and rotation saves in create and rotate go through the transaction `EntityManager`.
+13. No new feature key, sidebar item, API client method, or migration. No `org_feature_grant` write. No Terraform, IAM, or AWS write.
 14. Fixtures are synthetic. No patient, practice, host, account id, ARN, or secret in tests or in the pull request body.
 
 ## Attack surface
 
 | Surface | What stays true |
 | --- | --- |
-| Invoice, line-item, payment routes | Still `cdr.clinical-review.read` or `bullseye.viewer`. Still no `requirePhiAccess`. Wrong org stays 404. A user with neither PHI access nor the new key still receives a null name. A user with the key and without PHI access receives the name and a null patient `ehrId`. DOB, address, contact, and clinical fields stay off the JSON. |
+| Invoice, line-item, payment routes | Still `cdr.clinical-review.read` or `bullseye.viewer`. Still no `requirePhiAccess` on those five mounts. Wrong org stays 404. This slice adds no permission and does not open the routes to a session the guard already rejects. |
+| Serializers | `canPhi` is required. `true` returns today's object. `false` returns today's redacted object. DOB, address, contact, and clinical fields stay off the JSON. |
 | Search | Name and patient EHR id still match `q`. This card does not widen the filter and does not remove it. |
-| Visits, patients, devices, measures | `requirePhiAccess` stays. The visit serializer passes `showCustomerName: false`. A granted billing-name key does not put a name on those responses. |
+| Visits, patients, devices, measures | `requirePhiAccess` stays. The visit serializer keeps passing `canPhi` through. This slice adds no flag that puts a name on those responses. |
 | Bullseye and financial ledger | Not callers of these helpers. The ledger already requires `requirePhiAccess`. This card does not change it. |
-| Other demographic fields | Not added to billing DTOs. Staff and clinic names on a billing row stay as they are, because they are already returned without PHI access. |
-| Credentials | Create, rotate, and reveal fail closed. The reveal body is unchanged on success. Audit details lose `preview`. Update and deactivate keep today's optional audit. Ciphertext stays in the column. The password is not logged. |
-| Feature catalog | The new key does not phi-restrict, does not auto-grant `platform_admin`, and does not appear in the sidebar. Investors and support-service orgs do not receive it by default and do not gain a route. |
-| QVR-81 order 4 | Does not change the JSON this card leaves. Its characterization copies the key list from the AC4 response. Its gate looks for an `it` whose title starts with `QVR-82-AC4` under `tests/integration/**/*.test.ts`. This card lands that test. It does not land QVR-81's gate file. |
-| QVR-84 | Owns `requireAuditLog`, the cohort lock, and the appointment-type before-write audit. This card calls `requireAuditLog` after PR 38 is on `master`. It does not add that function. |
+| Credentials | Create, rotate, and reveal fail closed. The reveal body is unchanged on success. New audit details are the allowlist. Existing audit rows stay. The row and the rotation table still store the preview. Update and deactivate keep today's optional audit. Ciphertext stays in the column. The password is not logged. |
+| QVR-84 | Owns `requireAuditLog` and `AuditUnavailableError`. This card calls them after the QVR-84 `(implementation)` pull request is on `master`. It does not add that file. |
+| QVR-81 | Its merged plan still waits on `QVR-82-AC4`. This card does not land that test. Order 8, when it later extracts credentials, should keep the order this card leaves. See [Carry to QVR-81](#carry-to-qvr-81). |
 
 ## Deploy order
 
-1. [PR 38](https://github.com/arrow-audiology/quiver/pull/38) (QVR-84) merges to `master` first. This build depends on `requireAuditLog`. This card does not add that function.
-2. This card's implementation pull request. The `feature_default` migration and the API ship together. Old code ignores a `feature_default` row whose key is not in its `FEATURE_KEYS`. New code without the migration leaves the template cell absent, so the key stays off. There is no second feature flag and no expand step.
+The only build dependency is the QVR-84 `(implementation)` pull request merging to `master`. That merge is what puts `requireAuditLog` and `AuditUnavailableError` on `master`. As of this plan, no pull request with that title suffix is open, and `apps/api/src/services/audit/` holds `AuditLogWriter.ts`, `guestAudit.ts`, and `recordAuditEvent.ts` only.
 
-No web release ahead of the API. The screens already show a name the API sends. The nav edit is in the same pull request so the `FeatureKey` map still type-checks.
+1. The QVR-84 `(implementation)` pull request merges to `master`. This card does not vendor a copy of `requireAuditLog.ts`. The implementation fails the import if that file is absent.
+2. This card's implementation pull request, after that merge. The whole card waits. AC1 is not split ahead of the credential work.
 
-No Terraform, no IAM change, and no rewrite of live grants. B1 is not in this deploy.
+Plan-only PR 38 does not satisfy step 1.
 
-QVR-81 orders 1–12 stay behind this card's AC4 test on `master`, which is QVR-81's own gate. This plan does not sequence those orders. What order 8 should keep when it later extracts credentials is a note for that pull request, not a requirement of this one. See [Carry to PR 39](#carry-to-pr-39).
+No web release ahead of the API. No migration, so there is no `feature_default` ordering step. No Terraform, no IAM change.
 
-## Carry to PR 39
+The migration slot the previous draft named is taken: `1745645100073-AddOrgScopedSecretCiphertext.ts`. The newest migration on this master is `1745645100116-AssistantOauthGrant.ts`. This slice adds no migration and reserves no timestamp.
 
-Not a requirement of this card. When QVR-81 order 8 extracts `externalCredentialController`, [PR 39](https://github.com/arrow-audiology/quiver/pull/39) should keep the order this card leaves: reveal calls `requireAuditLog` before decrypt, and create and rotate save through the transaction manager and roll back if that audit throws. Order 8 should not copy the remaining `if (req.audit)` skips on update and deactivate. This card does not do that extraction.
+## Carry to QVR-81
+
+Not a requirement of this card, and this plan does not edit `.cursor/plans/qvr-81-layering-remediation.md`.
+
+When QVR-81 order 8 extracts `externalCredentialController`, that pull request should keep the order this card leaves: reveal calls `requireAuditLog` before decrypt, and create and rotate save through the transaction manager and roll back if that audit throws. A decrypt failure after a resolved reveal audit leaves the `EXTERNAL_CREDENTIAL_REVEALED` row. Order 8 should not copy the remaining `if (req.audit)` skips on update and deactivate. This card does not do that extraction.
+
+QVR-81's gate that scans for `QVR-82-AC4`, and its characterization of a billing user without PHI access, are QVR-81's to revise. This card's removed ids stay removed.
 
 ## Tests
 
-QVR-80's rule: each criterion has a test that fails if the guard is removed. AC4 runs on CI MySQL (`QUIVER_INTEGRATION_DB=1`, database name containing `test` or `integration`) through the real router. Patients, orgs, and credentials in that file are synthetic (`Fixture Customer`, slug-shaped ids, `example.test` email). The patient EHR id and the invoice number are different strings so a null patient `ehrId` is not confused with a present invoice `ehrId`.
+Each criterion has an id, an entry point, and a named failing change. AC4, AC5, and AC6 are removed and are not reused.
 
-| Criterion | Tests in (today) | Tests out (implementation) | Fails if the guard is removed |
+| Id | Status |
+| --- | --- |
+| QVR-82-AC4 | Removed. Mark 089e1f66. |
+| QVR-82-AC5 | Removed. Mark 089e1f66. |
+| QVR-82-AC6 | Removed. Mark 089e1f66. |
+
+| Id | Entry point | Test | Named failing change |
 | --- | --- | --- | --- |
-| QVR-82-AC1 | `patientSummaryRef.test.ts` calls `patientSummaryRef(patient, false)` and would still compile if the default `true` returned. `cdrInvoiceSerialize.test.ts` passes `canPhi` but does not reject an omitted argument. `pnpm test` does not run the type checker, so an unused `@ts-expect-error` stays green there. | `apps/api/src/controllers/__tests__/patientSummaryRef.test.ts`, title `QVR-82-AC1 omitted canPhi does not type-check`. `apps/api/src/controllers/__tests__/cdrInvoiceSerialize.test.ts`, title `QVR-82-AC1 omitted line canPhi does not type-check`. Each puts `@ts-expect-error` on a call that omits `canPhi`. The same files keep today's `toEqual` for `canPhi: true` and for `canPhi: false` with `showCustomerName: false`. Both files sit under `apps/api/src`, which `apps/api/tsconfig.json` includes. The CI check is the `pnpm typecheck` step in the `validate` job of `.github/workflows/ci-pr.yml` (`turbo run typecheck`, then `apps/api` `tsc --noEmit`). | Restoring `= true` makes `@ts-expect-error` unused. That step fails. `pnpm test` alone does not. |
-| QVR-82-AC2 | `externalCredentialController.test.ts` expects `EXTERNAL_CREDENTIAL_CREATED`, `ROTATED`, and `REVEALED` when an audit object is passed. It does not assert the actor, the slug, or the absence of the secret. The create assertion is at line 265. | Same file, title `QVR-82-AC2 create, rotate, and reveal write an audit row`. For each action, `log` is called with that action, `resourceType: 'external_credential'`, the credential id, and `details.slug`. The second argument is the principal (`homeUserId` is the actor). `details` does not contain the password, the ciphertext, or the preview string. | Deleting the `requireAuditLog` call fails the assertion. |
-| QVR-82-AC3 | No test deletes `req.audit` or makes `log` throw. The production `if (req.audit)` path would still return 201, 200, or the password. Today's fake `save` writes through immediately, so a thrown audit after that save would still leave the new row. | Same file, title `QVR-82-AC3 missing or throwing audit does not create, rotate, or reveal`. Missing `req.audit`, and separately a `log` that throws, for create, rotate, and reveal. Response is 500 `/problems/internal-error` with no password, ciphertext, or preview. Reveal does not call decrypt and the body is not the password. Create and rotate: `dataSource.transaction` hands the callback an `EntityManager`. That manager's `save` appends to a pending list. The committed store changes only when the callback resolves. A throw drops the pending list. The test reads the committed store: no new credential row, and the rotated ciphertext is still the old value. `dataSource.getRepository().save` writes the committed store at once. The handler's credential and rotation saves go through the manager. Removing the transaction wrapper, or saving on the data source, leaves the new row in the committed store and the test fails. | A missing-hook branch that continues fails. A save that skips the manager fails the committed-store assertion. |
-| QVR-82-AC4 | No integration test. The unit redaction test expects a null name whenever `canPhi` is false, which is the behavior this card changes for a granted user. A banned-key list would still pass if a new field appeared on the patient object. | `tests/integration/cdr/qvr82BillingCustomerName.test.ts`, title `QVR-82-AC4 billing user without PHI sees the patient name`. Real MySQL. Synthetic practice, patient, invoice, line, and payment. Principal with `canAccessPhi: false` and an `org_feature_grant` row for `financial.billing.customer-name`, plus a route key so the five routes open. On invoice list, invoice detail, payment list, and payment detail, `Object.keys(patient).sort()` equals `['displayFullName', 'ehrId', 'familyName', 'givenName', 'slug']`. `displayFullName`, `givenName`, and `familyName` are the synthetic name. `ehrId` is null. On the line-item list, `Object.keys(patient).sort()` equals `['displayFullName', 'ehrId', 'slug']`. `displayFullName` is the synthetic name and `ehrId` is null. Invoice `ehrId` is still the invoice number. Line `description` is null. A new key on any of those five patient objects fails. A companion unit test in `packages/types` asserts the key is absent from `PHI_FEATURE_KEYS` and present on the grant cells only. | A null name fails. A key added to a patient object fails. Putting the feature on `PHI_FEATURE_KEYS` and consulting that decision fails AC4, because the name comes back null. |
-| QVR-82-AC5 | The unit test that always nulls the name does not distinguish "no permission" from "no PHI". | Same integration file, title `QVR-82-AC5 name stays null without the billing-name permission`. Same fixture, second principal with the route key, `canAccessPhi: false`, and no grant row. The five responses have a null display name and a null patient `ehrId`. | Showing the name without the grant fails. |
-| QVR-82-AC6 | `GET /api/cdr/visits` and `GET /api/cdr/patients/:slug` already return 403 from `requirePhiAccess` (`cdr.ts` lines 63–66). That 403 stays green if the visit serializer starts passing the billing-name flag. The route test is not the guard. | `apps/api/src/controllers/__tests__/cdrVisitSerialize.test.ts` (new if the file is absent), title `QVR-82-AC6 visit serializer ignores the billing-name permission`. `serializeVisitListItem` with `canPhi: false` returns a patient whose name fields are null. The helper passes `showCustomerName: false` and has no parameter for the feature. `apps/web/src/shells/buildFeatureNavGroups.test.ts` asserts a principal who holds only this key gains no sidebar title. The integration file may still record the existing 403. It does not carry AC6. | Passing `showCustomerName: true` from `serializeVisitListItem` fails the unit test. A new nav title for the key fails the nav test. |
-
-The AC4 `it` title starts with `QVR-82-AC4` and the file lives under `tests/integration/`, which is the path QVR-81's gate scans. Do not put AC4 only in a unit file.
-
-`packages/types` also asserts `buildPlatformAdminGrantRows` omits the key, investor and support-service defaults are off, and `accessFamilyForFeature` is `financial`. That test fails if a new role or org type is added to `defaultFeatureEnabled` outside the table.
+| QVR-82-AC1 | `patientSummaryRef` and `serializeInvoiceLineItem`, via `pnpm typecheck` | `apps/api/src/controllers/__tests__/patientSummaryRef.test.ts`, title `QVR-82-AC1 omitted canPhi does not type-check`. `apps/api/src/controllers/__tests__/cdrInvoiceSerialize.test.ts`, title `QVR-82-AC1 omitted line canPhi does not type-check`. Each puts `@ts-expect-error` on a call that omits `canPhi`. The same files keep today's `toEqual` for `canPhi: true` and for `canPhi: false`. Both files sit under `apps/api/src`, which `apps/api/tsconfig.json` includes. The CI check is the `pnpm typecheck` step in the `validate` job of `.github/workflows/ci-pr.yml` (`turbo run typecheck`, then `apps/api` `tsc --noEmit`). `pnpm test` does not run the type checker. | Restoring `= true` makes `@ts-expect-error` unused. That step fails. |
+| QVR-82-AC2 | Credential create, rotate, and reveal handlers | `apps/api/src/__tests__/externalCredentials/externalCredentialController.test.ts`, title `QVR-82-AC2 create, rotate, and reveal write an audit row`. Today's create assertion only checks the action (`expect.objectContaining({ action: 'EXTERNAL_CREDENTIAL_CREATED' })` at line 266). For each action, `log` is called with that action, `resourceType: 'external_credential'`, the credential id, and `details.slug`. The second argument is the principal (`homeUserId` is the actor). | Deleting the `requireAuditLog` call fails the assertion. |
+| QVR-82-AC3 | Same handlers, including rotate when the host lookup returns null | Same file, title `QVR-82-AC3 missing or throwing audit does not create, rotate, or reveal`. Missing `req.audit`, and separately a `log` that throws, for create, rotate, and reveal. Response is 500 `/problems/internal-error` with no password, ciphertext, or preview. Reveal does not call decrypt. Create and rotate: `dataSource.transaction` hands the callback an `EntityManager`. That manager's `save` appends to a pending list. The committed store changes only when the callback resolves. A throw drops the pending list. The test reads the committed store: no new credential row, and the rotated ciphertext is still the old value. A separate case resolves the rotate host as null: response is 404, the transaction callback is not entered, and the committed store is unchanged. | A missing-hook branch that continues fails. A save that skips the manager fails the committed-store assertion. A rotate that saves before the missing-host 404 fails that case. |
+| QVR-82-AC7 | Reveal handler, decrypt throws after the audit resolves | Same file, title `QVR-82-AC7 failed decrypt leaves the reveal audit row`. `requireAuditLog` resolves. `getExternalCredentialPassword` throws. Response is 502 `/problems/upstream-error` with no password. `log` was called with `EXTERNAL_CREDENTIAL_REVEALED`. | Moving the audit back to after decrypt, so the throw skips the row, fails. Returning the password fails. |
+| QVR-82-AC8 | The `details` object create, rotate, and reveal pass to `log` | Same file, title `QVR-82-AC8 new credential audit details carry no secret or preview`. For each of the three actions, the keys of `details` are `slug`, `hostType`, `hostSlug`, and `label`. The object has no `preview`, no `previewPassword`, and no password, ciphertext, or secret field. Values do not contain the password or the ciphertext. | Adding `preview`, `previewPassword`, or a secret field fails. |
+| QVR-82-AC9 | Invoice list, line-item list, and payment list `q` predicates | `apps/api/src/controllers/__tests__/cdrBillingSearch.test.ts`, title `QVR-82-AC9 billing search still matches patient name and patient EHR id`. Drives the three list handlers with a query-builder fake and a non-empty `q`. The `andWhere` string includes `patient.givenName`, `patient.familyName`, `patient.displayFullName`, and `patient.ehrId`. Predicates on this master: `cdrInvoiceController.ts` lines 74–76, line-item list lines 313–315, `cdrPaymentController.ts` line 86. No existing test covers them. | Deleting any of those four patient columns from any of the three predicates fails. |
 
 ## Docs
 
-Update these sentences in the implementation pull request, then run `pnpm updocs`. All four are on the operator-docs manifest.
+Update these sentences in the implementation pull request, then run `pnpm updocs`. Both files are on the operator-docs manifest.
 
-- `docs/clinical-data-repository-architecture.md`, the audit paragraph that says invoice and payment rows use `patientSummaryRef` when `canAccessPhi` is false. Say the name is present when the billing-name feature is granted, patient EHR id and other demographics stay off, and `canPhi` is required.
-- `docs/external-credentials.md`, the sentence that puts `preview` in audit details. Create, rotate, and reveal audit rows name the actor, the action, and the credential slug. They do not carry the preview or the password. The rotation table still stores the preview.
-- `docs/features-roles-and-shells.md`, one sentence: `financial.billing.customer-name` is a grant on the financial dashboard section, not a sidebar item, and it does not open a route by itself.
-- `docs/persona-capabilities.md`, the finance and manager lines gain the key. Provider and PCC gain it only if Mark leaves them on the M3 default. The investor section says the key is off.
+- `docs/clinical-data-repository-architecture.md` line 412. It says invoice and payment rows use `patientSummaryRef` when `canAccessPhi` is false. Say `canPhi` is required and has no default. When it is false, `patientSummaryRef` returns the slug and nulls the name fields and patient `ehrId`. This card does not add a permission that fills the name.
+- `docs/external-credentials.md` lines 22 and 84. They put `preview` in audit details and tell the reader to prefer `preview` there. New create, rotate, and reveal audit rows name the actor, the action, and the credential slug, host, and label. They do not carry `preview`, `previewPassword`, or the password. Existing `audit_log` rows are left as they are. The credential row and the rotation table still store the preview.
 
-`docs/dev/access-control-audit.md` is a findings log. It is not edited.
+`docs/features-roles-and-shells.md` and `docs/persona-capabilities.md` are unchanged. There is no new key. `docs/dev/access-control-audit.md` is a findings log. It is not edited.
 
 ## Out of scope
 
-- QVR-81 layering, fingerprints, and the order-4 move of these controllers.
-- QVR-84's `requireAuditLog`, lock, cohort recompute, and appointment-type PATCH. This card calls the function after PR 38 merges. It does not add the file.
+- The billing customer-name permission, its feature key, grant defaults, backfill, nav entry, and AC4, AC5, and AC6.
+- Changing billing route guards or `featureGuards.ts`.
+- QVR-81 layering, its `QVR-82-AC4` gate, and the order-8 extraction. This card does not edit that plan.
+- QVR-84's `requireAuditLog`, lock, cohort recompute, and appointment-type PATCH. This card calls the function after the QVR-84 `(implementation)` pull request merges. It does not add the file.
 - Removing patient columns from billing search.
-- Revealing line description, payment description, raw payload, or patient EHR id to a user without PHI access.
+- Scrubbing, redacting, or backfilling existing `audit_log` rows, and any follow-up card for that.
 - Update and deactivate audit.
 - Financial ledger, Bullseye, and patient chart responses.
-- The B1 backfill of `org_feature_grant`. It stays an open call for Mark and is not built here.
-- A new screen, a new client method, Terraform, or an IAM change.
+- A new screen, a new client method, a migration, Terraform, or an IAM change.
