@@ -27,11 +27,12 @@ jobs:
         run: |
           set -euo pipefail
           # Ordinary pull requests skip the suite. It runs only when the
-          # classifier, the merge script, the self-test, the mutation
-          # script, or this workflow changes.
+          # classifier, the merge script, the self-test, the checks
+          # script, the mutation script, or this workflow changes.
           changed=$(git diff --name-only HEAD^1 HEAD -- \
             .github/scripts/classify-pr-paths.sh \
             .github/scripts/classify-pr-paths.test.sh \
+            .github/scripts/classify-pr-paths-checks.sh \
             .github/scripts/classify-pr-paths-mutations.sh \
             .github/scripts/classify-merge-diff.sh \
             .github/workflows/ci-pr.yml)

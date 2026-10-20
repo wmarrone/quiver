@@ -49,14 +49,12 @@ replace_n() {
   ' "$file" >"$file.next"
   mv "$file.next" "$file"
 }
-
 prepare() {
   local name=$1
   cp "$CLASSIFIER_SRC" "$work/$name.classifier"
   cp "$MERGE_SRC" "$work/$name.merge"
   cp "$WORKFLOW_SRC" "$work/$name.workflow"
 }
-
 run_case() {
   local name=$1
   local out="$work/$name.out"
@@ -79,7 +77,6 @@ run_case() {
   printf 'MUTATION\t%s\t%s\t%s\t%s\n' "$name" "$verdict" "$red_n" "$red_ids"
   printf '%s\n' "$verdict" >"$work/$name.verdict"
 }
-
 require_killers() {
   local name=$1 missing=0 id
   shift
@@ -99,7 +96,7 @@ require_killers() {
     return 1
   fi
 }
-
+mutate_stub_and_early() {
 # --- always-true stub (BN-3 / BN-12 baseline) ---
 prepare always-true
 replace_n "$work/always-true.classifier" \
@@ -153,7 +150,9 @@ replace_n "$work/M02.classifier" \
 EOF
 )" '' 1
 run_case M02
+}
 
+mutate_path_rules() {
 # --- M03 drop the .. component check ---
 prepare M03
 replace_n "$work/M03.classifier" "    [ \"\$comp\" = '..' ] && return 0"$'\n' '' 1
@@ -208,7 +207,9 @@ EOF
 EOF
 )" 1
 run_case M09
+}
 
+mutate_encoding_and_jobs() {
 # --- M10 drop the explicit line-feed deny ---
 prepare M10
 replace_n "$work/M10.classifier" \
@@ -253,7 +254,9 @@ replace_n "$work/M14.workflow" \
   3
 replace_n "$work/M14.workflow" 'if: "${{ always() }}"' 'if: "${{ success() }}"' 1
 run_case M14
+}
 
+mutate_drift() {
 # --- M15 drift guard never flips the verdict ---
 prepare M15
 replace_n "$work/M15.merge" \
@@ -303,6 +306,9 @@ EOF
 )" 1
 run_case M18
 
+}
+
+mutate_diff_and_event() {
 # --- M19 drift scope narrowed to .github/workflows ---
 prepare M19
 replace_n "$work/M19.merge" \
@@ -351,6 +357,9 @@ EOF
 )" '' 1
 run_case M24
 
+}
+
+mutate_stdout_words() {
 # --- M25 drop the merge-ref check ---
 prepare M25
 replace_n "$work/M25.merge" \
@@ -397,7 +406,9 @@ replace_n "$work/M28.merge" \
   'if cmp -s "$stdout_file" "$true_file"; then' \
   "if cmp -s \"\$stdout_file\" \"\$true_file\" || grep -qx 'TRUE' \"\$stdout_file\"; then" 1
 run_case M28
+}
 
+mutate_multiline() {
 # --- M30 accept multiple lines when the first line is true or false ---
 prepare M30
 replace_n "$work/M30.merge" \
@@ -430,41 +441,60 @@ EOF
 EOF
 )" 1
 run_case M30
+}
 
-fail=0
-require_killers M01 F08 F10 G04 || fail=1
-require_killers M02 F11 G03 || fail=1
-require_killers M03 F18 || fail=1
-require_killers M04 F26 F27 || fail=1
-require_killers M05 W92 F07 F45 || fail=1
-require_killers M06 F48 || fail=1
-require_killers M07 F49 || fail=1
-require_killers M08 F50 || fail=1
-require_killers M09 F51 || fail=1
-require_killers M10 F21 F34 || fail=1
-require_killers M11 F04 || fail=1
-require_killers M12 F36 || fail=1
-require_killers M13 F47 || fail=1
-require_killers M14 W29-validate W29-integration W29-migration-lint W98 W43 || fail=1
-require_killers M15 W96 || fail=1
-require_killers M16 W107 || fail=1
-require_killers M17 W109 W127 || fail=1
-require_killers M18 W96 || fail=1
-require_killers M19 W96 || fail=1
-require_killers M20 W111 || fail=1
-require_killers M21 W39-validate-8 W98 || fail=1
-require_killers M22 W76 W95 W96 W97 || fail=1
-require_killers M23 W110 || fail=1
-require_killers M24 W118 || fail=1
-require_killers M25 W119 || fail=1
-require_killers M26 F52 || fail=1
-require_killers M27 W126 || fail=1
-require_killers M28 W108 || fail=1
-require_killers M30 W109 W127 || fail=1
+assert_killers_early() {
+  fail=0
+  require_killers M01 F08 F10 G04 || fail=1
+  require_killers M02 F11 G03 || fail=1
+  require_killers M03 F18 || fail=1
+  require_killers M04 F26 F27 || fail=1
+  require_killers M05 W92 F07 F45 || fail=1
+  require_killers M06 F48 || fail=1
+  require_killers M07 F49 || fail=1
+  require_killers M08 F50 || fail=1
+  require_killers M09 F51 || fail=1
+  require_killers M10 F21 F34 || fail=1
+}
 
-if [ "$fail" -ne 0 ]; then
-  printf 'MUTATION_TABLE\tFAIL\t%s\n' "$sha"
-  exit 1
-fi
-printf 'MUTATION_TABLE\tPASS\t%s\n' "$sha"
-exit 0
+assert_killers_mid() {
+  require_killers M11 F04 || fail=1
+  require_killers M12 F36 || fail=1
+  require_killers M13 F47 || fail=1
+  require_killers M14 W29-validate W29-integration W29-migration-lint W98 W43 || fail=1
+  require_killers M15 W96 || fail=1
+  require_killers M16 W107 || fail=1
+  require_killers M17 W109 W127 || fail=1
+  require_killers M18 W96 || fail=1
+  require_killers M19 W96 || fail=1
+  require_killers M20 W111 || fail=1
+}
+
+assert_killers_late() {
+  require_killers M21 W39-validate-8 W98 || fail=1
+  require_killers M22 W76 W95 W96 W97 || fail=1
+  require_killers M23 W110 || fail=1
+  require_killers M24 W118 || fail=1
+  require_killers M25 W119 || fail=1
+  require_killers M26 F52 || fail=1
+  require_killers M27 W126 || fail=1
+  require_killers M28 W108 || fail=1
+  require_killers M30 W109 W127 || fail=1
+  if [ "$fail" -ne 0 ]; then
+    printf 'MUTATION_TABLE\tFAIL\t%s\n' "$sha"
+    exit 1
+  fi
+  printf 'MUTATION_TABLE\tPASS\t%s\n' "$sha"
+  exit 0
+}
+
+mutate_stub_and_early
+mutate_path_rules
+mutate_encoding_and_jobs
+mutate_drift
+mutate_diff_and_event
+mutate_stdout_words
+mutate_multiline
+assert_killers_early
+assert_killers_mid
+assert_killers_late
