@@ -7,8 +7,10 @@ export LC_ALL=C
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
-WF="$ROOT/.github/workflows/ci-pr.yml"
-CLASSIFIER="$ROOT/.github/scripts/classify-pr-paths.sh"
+WF="${QVR93_WORKFLOW:-$ROOT/.github/workflows/ci-pr.yml}"
+# QVR93_CLASSIFIER points the fixture rows at a temp copy. The mutation
+# script sets it. The default is the classifier next to this test.
+CLASSIFIER="${QVR93_CLASSIFIER:-$ROOT/.github/scripts/classify-pr-paths.sh}"
 # Proof commits may widen this list. The reviewed value is master only.
 expected_branches='["master"]'
 
@@ -40,7 +42,7 @@ wf_raw() {
 ok_eq() {
   local id=$1 label=$2 got=$3 want=$4
   if [ "$got" = "$want" ]; then
-    printf 'WORKFLOW\t%s\tSURVIVED\t%s\n' "$id" "$label"
+    printf 'WORKFLOW\t%s\tPASS\t%s\n' "$id" "$label"
   else
     printf 'WORKFLOW\t%s\tRED\t%s\n' "$id" "$label"
     failures=$((failures + 1))
@@ -51,7 +53,7 @@ ok_has() {
   local id=$1 label=$2 hay=$3 needle=$4
   case "$hay" in
     *"$needle"*)
-      printf 'WORKFLOW\t%s\tSURVIVED\t%s\n' "$id" "$label"
+      printf 'WORKFLOW\t%s\tPASS\t%s\n' "$id" "$label"
       ;;
     *)
       printf 'WORKFLOW\t%s\tRED\t%s\n' "$id" "$label"
@@ -68,7 +70,7 @@ ok_lacks() {
       failures=$((failures + 1))
       ;;
     *)
-      printf 'WORKFLOW\t%s\tSURVIVED\t%s\n' "$id" "$label"
+      printf 'WORKFLOW\t%s\tPASS\t%s\n' "$id" "$label"
       ;;
   esac
 }
@@ -78,7 +80,7 @@ check_workflow() {
   local yq_ver
   yq_ver=$(yq --version 2>&1 | head -1)
   if [ -n "$yq_ver" ]; then
-    printf 'WORKFLOW\tW00\tSURVIVED\tyq-version\t%s\n' "$yq_ver"
+    printf 'WORKFLOW\tW00\tPASS\tyq-version\t%s\n' "$yq_ver"
   else
     printf 'WORKFLOW\tW00\tRED\tyq-version\n'
     failures=$((failures + 1))
@@ -219,46 +221,52 @@ EOF
   # A required job stays red when its heavy steps did not run, except the
   # fast path where changes succeeded with plan_only=true. A job if that
   # is true on a code PR cannot pair with any other step-level skip.
-  local false_green=0
+  # A step-level if on pnpm test is that skip, and this check goes red.
+  local false_green
   false_green=$(
-    python3 - "$work/wf.json" "$fast_if" "$always_if" "$heavy_if" <<'PY'
-import json, sys
-path, fast_if, always_if, heavy_if = sys.argv[1:]
-wf = json.load(open(path))
-upload_if = "always() && !cancelled()"
-guard_name = "Require a valid path classification"
-echo_name = "Plan-only PR, Terraform not affected"
-problems = []
-for job in ("validate", "integration", "migration-lint", "terraform-check"):
-    spec = wf["jobs"][job]
-    jif = spec.get("if")
-    if jif not in (fast_if, always_if):
-        problems.append(f"{job} job-if")
-        continue
-    for i, step in enumerate(spec["steps"]):
-        name = step.get("name") or step.get("uses") or str(i)
-        uses = step.get("uses") or ""
-        sif = step.get("if")
-        if name in (guard_name, echo_name):
-            continue
-        if uses == "actions/upload-artifact@v4":
-            if sif != upload_if:
-                problems.append(f"{job} upload-if")
-            continue
-        if jif == fast_if:
-            if "if" in step:
-                problems.append(f"{job} step {i} skipped on a code PR")
-        elif sif != heavy_if:
-            problems.append(f"{job} step {i} skip is not plan_only")
-if problems:
-    print("RED " + "; ".join(problems))
-else:
-    print("OK")
-PY
+    jq -r \
+      --arg fast_if "$fast_if" \
+      --arg always_if "$always_if" \
+      --arg heavy_if "$heavy_if" \
+      '
+      def problems:
+        ["validate", "integration", "migration-lint", "terraform-check"][] as $job
+        | .jobs[$job] as $spec
+        | ($spec.if // "") as $jif
+        | if ($jif != $fast_if and $jif != $always_if) then
+            "\($job) job-if"
+          else
+            ($spec.steps | to_entries[]) as $entry
+            | ($entry.key) as $i
+            | ($entry.value) as $step
+            | ($step.name // $step.uses // ($i | tostring)) as $name
+            | ($step.uses // "") as $uses
+            | if ($name == "Require a valid path classification" or $name == "Plan-only PR, Terraform not affected") then
+                empty
+              elif ($uses == "actions/upload-artifact@v4") then
+                if (($step.if // "") != "always() && !cancelled()") then
+                  "\($job) upload-if"
+                else
+                  empty
+                end
+              elif ($jif == $fast_if) then
+                if ($step | has("if")) then
+                  "\($job) step \($i) skipped on a code PR"
+                else
+                  empty
+                end
+              elif (($step.if // "") != $heavy_if) then
+                "\($job) step \($i) skip is not plan_only"
+              else
+                empty
+              end
+          end;
+      [problems] | if length == 0 then "OK" else "RED " + join("; ") end
+      ' "$work/wf.json"
   )
   case "$false_green" in
     OK)
-      printf 'WORKFLOW\tW98\tSURVIVED\theavy-steps-run-unless-plan-only\n'
+      printf 'WORKFLOW\tW98\tPASS\theavy-steps-run-unless-plan-only\n'
       ;;
     *)
       printf 'WORKFLOW\tW98\tRED\theavy-steps-run-unless-plan-only\n'
@@ -269,7 +277,15 @@ PY
   ok_eq W69 fetch-depth "$(wf_raw '.jobs.changes.steps[0].with["fetch-depth"]')" 2
   ok_eq W70 persist-credentials "$(wf_raw '.jobs.changes.steps[0].with["persist-credentials"]')" false
   ok_eq W71 changes-checkout "$(wf_raw '.jobs.changes.steps[0].uses')" 'actions/checkout@v5'
-  ok_has W72 self-test-script "$(wf_raw '.jobs.changes.steps[1].run')" 'bash .github/scripts/classify-pr-paths.test.sh'
+  local self_test_run
+  self_test_run=$(wf_raw '.jobs.changes.steps[1].run')
+  ok_has W72 self-test-script "$self_test_run" 'bash .github/scripts/classify-pr-paths.test.sh'
+  ok_has W101 self-test-gate-diff "$self_test_run" 'git diff --name-only HEAD^1 HEAD --'
+  ok_has W102 self-test-gate-classifier "$self_test_run" '.github/scripts/classify-pr-paths.sh'
+  ok_has W103 self-test-gate-test "$self_test_run" '.github/scripts/classify-pr-paths.test.sh'
+  ok_has W104 self-test-gate-mutations "$self_test_run" '.github/scripts/classify-pr-paths-mutations.sh'
+  ok_has W105 self-test-gate-workflow "$self_test_run" '.github/workflows/ci-pr.yml'
+  ok_has W106 self-test-gate-skip "$self_test_run" 'QVR-93 self-test skipped'
   ok_eq W73 classify-id "$(wf_raw '.jobs.changes.steps[2].id')" classify
   ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 3
   local ci=0
@@ -295,7 +311,7 @@ PY
 
   case "$classify_run" in
     *'bash .github/scripts/classify-pr-paths.sh'*'git diff --quiet "HEAD^1" HEAD -- .github'*)
-      printf 'WORKFLOW\tW88\tSURVIVED\tclassifier-before-drift-guard\n'
+      printf 'WORKFLOW\tW88\tPASS\tclassifier-before-drift-guard\n'
       ;;
     *)
       printf 'WORKFLOW\tW88\tRED\tclassifier-before-drift-guard\n'
@@ -307,7 +323,7 @@ PY
   test_idx=$(jq -r '.jobs.changes.steps | to_entries | map(select((.value.run // "") | tostring | contains("classify-pr-paths.test.sh"))) | .[0].key' "$work/wf.json")
   classify_idx=$(jq -r '.jobs.changes.steps | to_entries | map(select(.value.id == "classify")) | .[0].key' "$work/wf.json")
   if [ -n "$test_idx" ] && [ -n "$classify_idx" ] && [ "$test_idx" -lt "$classify_idx" ]; then
-    printf 'WORKFLOW\tW89\tSURVIVED\tself-test-before-classify\n'
+    printf 'WORKFLOW\tW89\tPASS\tself-test-before-classify\n'
   else
     printf 'WORKFLOW\tW89\tRED\tself-test-before-classify\n'
     failures=$((failures + 1))
@@ -328,7 +344,7 @@ PY
   local needle
   for needle in 'shrinks this allowlist' 'does not read plan_only' '.cursor/plans/.+\.md' 'docs/research/.+\.md'; do
     if grep -F -q -- "$needle" "$CLASSIFIER"; then
-      printf 'WORKFLOW\tW92\tSURVIVED\tclassifier-has-allowlist-text\n'
+      printf 'WORKFLOW\tW92\tPASS\tclassifier-has-allowlist-text\n'
     else
       printf 'WORKFLOW\tW92\tRED\tclassifier-has-allowlist-text\n'
       failures=$((failures + 1))
@@ -339,7 +355,7 @@ PY
       printf 'WORKFLOW\tW93\tRED\tclassifier-forbidden-input\n'
       failures=$((failures + 1))
     else
-      printf 'WORKFLOW\tW93\tSURVIVED\tclassifier-forbidden-input\n'
+      printf 'WORKFLOW\tW93\tPASS\tclassifier-forbidden-input\n'
     fi
   done
 
@@ -370,7 +386,7 @@ PY
     fi
   done < <(printf '%s\n' "$classify_run" | grep -n -F 'cat "$stderr_file"' | cut -d: -f1 || true)
   if [ "$saw_cat" -eq 1 ] && [ "$bracket_ok" -eq 1 ]; then
-    printf 'WORKFLOW\tW95\tSURVIVED\tpath-lines-inside-stop-commands\n'
+    printf 'WORKFLOW\tW95\tPASS\tpath-lines-inside-stop-commands\n'
   else
     printf 'WORKFLOW\tW95\tRED\tpath-lines-inside-stop-commands\n'
     failures=$((failures + 1))
@@ -379,6 +395,45 @@ PY
   printf '%s\n' "$classify_run" >"$work/classify-run.sh"
   execute_drift_guard drift W96
   execute_drift_guard clean W97
+  # These run the same classify block. Each must exit non-zero and leave
+  # GITHUB_OUTPUT empty. Dropping the parent check, accepting a loose
+  # stdout word, or ignoring a git diff error turns the matching row red.
+  execute_classify_reject one-parent W107 drop-two-parent-check
+  execute_classify_reject stdout-TRUE W108 reject-stdout-TRUE
+  execute_classify_reject stdout-true-false W109 accept-stdout-containing-true
+  execute_classify_reject stdout-false-x W110 accept-stdout-starting-false
+  execute_classify_reject diff-error W111 ignore-git-diff-error
+}
+
+# The classify log is stop-commands, the stderr body, the resume token,
+# and one plan_only line. GITHUB_OUTPUT is a separate file.
+classify_log_ok() {
+  local log=$1 output=$2 ec=$3 want_word=$4 want_body=$5
+  local got token resume_line body i line
+  [ "$ec" -eq 0 ] || return 1
+  # Command substitution drops trailing newlines. Keep them.
+  got=$(cat "$output"; printf x)
+  got=${got%x}
+  [ "$got" = "plan_only=${want_word}"$'\n' ] || return 1
+  line=$(sed -n '1p' "$log")
+  case "$line" in
+    '::stop-commands::'[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) return 1 ;;
+  esac
+  token=${line#::stop-commands::}
+  resume_line=$(grep -n -x -F -- "::${token}::" "$log" | head -1 | cut -d: -f1 || true)
+  [ -n "$resume_line" ] || return 1
+  line=$(tail -n 1 "$log")
+  [ "$line" = "plan_only=${want_word}" ] || return 1
+  body=''
+  i=2
+  while [ "$i" -lt "$resume_line" ]; do
+    line=$(sed -n "${i}p" "$log")
+    body="${body}${line}"$'\n'
+    i=$((i + 1))
+  done
+  [ "$body" = "$want_body" ] || return 1
+  return 0
 }
 
 # Run the classify step's own script in a merge commit. drift changes a
@@ -425,33 +480,91 @@ execute_drift_guard() {
     bash "$work/classify-run.sh"
   ) >"$log" 2>"$err" || ec=$?
   local want_word=false
-  local want_line=$'deny\t.github\tbase-head-drift'
+  local want_body=$'deny\t.github\tbase-head-drift\n'
   if [ "$mode" = clean ]; then
     want_word=true
+    want_body=''
   fi
-  local py=0
-  python3 - "$log" "$output" "$ec" "$want_word" "$want_line" "$mode" <<'PY' || py=$?
-import pathlib, re, sys
-log, output, ec, want_word, want_line, mode = sys.argv[1:]
-text = pathlib.Path(log).read_text()
-got = pathlib.Path(output).read_text()
-ok = ec == "0" and got == f"plan_only={want_word}\n"
-m = re.fullmatch(
-    r"::stop-commands::([0-9a-f]{32})\n(.*)::\1::\nplan_only=(true|false)\n",
-    text,
-    re.DOTALL,
-)
-body = m.group(2) if m else ""
-if mode == "drift":
-    ok = ok and m is not None and body == want_line + "\n" and m.group(3) == "false"
-else:
-    ok = ok and m is not None and want_line not in body and body == "" and m.group(3) == "true"
-sys.exit(0 if ok else 1)
-PY
-  if [ "$py" -eq 0 ]; then
-    printf 'WORKFLOW\t%s\tSURVIVED\texecute-drift-guard-%s\n' "$id" "$mode"
+  if classify_log_ok "$log" "$output" "$ec" "$want_word" "$want_body"; then
+    printf 'WORKFLOW\t%s\tPASS\texecute-drift-guard-%s\n' "$id" "$mode"
   else
     printf 'WORKFLOW\t%s\tRED\texecute-drift-guard-%s\n' "$id" "$mode"
+    failures=$((failures + 1))
+  fi
+}
+
+# One parent, a stdout word other than true or false, or a git diff
+# exit above 1 must fail the classify block before it writes GITHUB_OUTPUT.
+execute_classify_reject() {
+  local mode=$1 id=$2 mutation=$3
+  local repo="$work/reject-$mode"
+  local log="$work/reject-$mode.log"
+  local output="$work/reject-$mode.output"
+  local summary="$work/reject-$mode.summary"
+  local err="$work/reject-$mode.err"
+  local bindir="$work/reject-$mode-bin"
+  rm -rf "$repo" "$bindir"
+  mkdir -p "$repo/.github/scripts" "$repo/.cursor/plans" "$bindir"
+  case "$mode" in
+    stdout-TRUE)
+      printf '%s\n' 'cat >/dev/null' "printf 'TRUE\\n'" >"$repo/.github/scripts/classify-pr-paths.sh"
+      ;;
+    stdout-true-false)
+      printf '%s\n' 'cat >/dev/null' "printf 'true\\nfalse\\n'" >"$repo/.github/scripts/classify-pr-paths.sh"
+      ;;
+    stdout-false-x)
+      printf '%s\n' 'cat >/dev/null' "printf 'false\\nx\\n'" >"$repo/.github/scripts/classify-pr-paths.sh"
+      ;;
+    *)
+      printf '%s\n' 'cat >/dev/null' 'printf "true\n"' >"$repo/.github/scripts/classify-pr-paths.sh"
+      ;;
+  esac
+  printf 'base\n' >"$repo/.github/keeper"
+  printf 'plan\n' >"$repo/.cursor/plans/only.md"
+  git -C "$repo" init -q -b base
+  git -C "$repo" config user.name 'QVR-93 Fixture'
+  git -C "$repo" config user.email 'qvr-93-fixture@example.invalid'
+  git -C "$repo" config commit.gpgsign false
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m base
+  if [ "$mode" = one-parent ]; then
+    printf 'plan-2\n' >"$repo/.cursor/plans/only.md"
+    git -C "$repo" add -A
+    git -C "$repo" commit -q -m second
+  else
+    git -C "$repo" checkout -q -b pr
+    printf 'plan-2\n' >"$repo/.cursor/plans/only.md"
+    git -C "$repo" add -A
+    git -C "$repo" commit -q -m pr
+    git -C "$repo" checkout -q base
+    git -C "$repo" merge -q --no-ff -m merge pr
+  fi
+  if [ "$mode" = diff-error ]; then
+    cat >"$bindir/git" <<'EOF'
+#!/bin/bash
+if [ "$1" = diff ] && [ "$2" = --quiet ]; then
+  exit 2
+fi
+exec /usr/bin/git "$@"
+EOF
+    chmod +x "$bindir/git"
+  fi
+  : >"$output"
+  : >"$summary"
+  local ec=0
+  (
+    cd "$repo"
+    if [ "$mode" = diff-error ]; then
+      export PATH="$bindir:$PATH"
+    fi
+    export GITHUB_OUTPUT="$output"
+    export GITHUB_STEP_SUMMARY="$summary"
+    bash "$work/classify-run.sh"
+  ) >"$log" 2>"$err" || ec=$?
+  if [ "$ec" -ne 0 ] && [ ! -s "$output" ]; then
+    printf 'WORKFLOW\t%s\tPASS\tclassify-reject-%s\tmutation:%s\n' "$id" "$mode" "$mutation"
+  else
+    printf 'WORKFLOW\t%s\tRED\tclassify-reject-%s\tmutation:%s\n' "$id" "$mode" "$mutation"
     failures=$((failures + 1))
   fi
 }
@@ -647,7 +760,7 @@ evaluate() {
     extra_ok "$id" "$err" || detail_ok=0
   fi
   if [ "$verdict_ok" -eq 1 ] && [ "$detail_ok" -eq 1 ]; then
-    result=SURVIVED
+    result=PASS
   else
     result=RED
     failures=$((failures + 1))
@@ -695,7 +808,7 @@ run_control_sweep() {
     [ "$failed" -eq 0 ] || break
   done
   if [ "$failed" -eq 0 ]; then
-    printf 'FIXTURE\tF37\tSURVIVED\tall-control-bytes\tmutation:skip-control-encoding\tgot:false\n'
+    printf 'FIXTURE\tF37\tPASS\tall-control-bytes\tmutation:skip-control-encoding\tgot:false\n'
   else
     printf 'FIXTURE\tF37\tRED\tall-control-bytes\tmutation:skip-control-encoding\tgot:byte-%s\n' "$bad"
     failures=$((failures + 1))
@@ -851,6 +964,7 @@ evaluate F31 false emit-hash-add-mask-at-start hash-add-mask-command "$pay"
 # The plan rules that a line feed is not allowlisted. It does not say that
 # for these bytes. The stderr line percent-encodes them.
 # F39, F40, and F41 are intentionally unused so the recorded ids stay put.
+# Anchor and old-side mode cases are F47 through F51.
 fresh_payload "$pay"
 add_record "$pay" 000000 100644 A $'.cursor/plans/my\tplan.md'
 evaluate F32 true leave-raw-tab tab-in-allowlisted-name "$pay"
@@ -897,6 +1011,26 @@ evaluate F45 false case-fold-extension uppercase-extension-only "$pay"
 fresh_payload "$pay"
 add_record "$pay" 000000 100644 A '.cursor/plans.md'
 evaluate F46 false allow-sibling-plans-md plans-md-file-only "$pay"
+
+fresh_payload "$pay"
+add_record "$pay" 000000 100644 A 'apps/.cursor/plans/x.md'
+evaluate F47 false drop-plans-caret plans-anchor-prefix "$pay"
+
+fresh_payload "$pay"
+add_record "$pay" 000000 100644 A 'apps/web/docs/research/x.md'
+evaluate F48 false drop-research-caret research-anchor-prefix "$pay"
+
+fresh_payload "$pay"
+add_record "$pay" 000000 100644 A '.cursor/plans/x.md.ts'
+evaluate F49 false drop-plans-dollar plans-anchor-suffix "$pay"
+
+fresh_payload "$pay"
+add_record "$pay" 120000 000000 D '.cursor/plans/link.md' abcdef1 0000000
+evaluate F50 false drop-old-120000 delete-old-symlink "$pay"
+
+fresh_payload "$pay"
+add_record "$pay" 160000 000000 D '.cursor/plans/sub.md' abcdef1 0000000
+evaluate F51 false drop-old-160000 delete-old-submodule "$pay"
 
 repo=$work/git-plans
 new_repo "$repo"

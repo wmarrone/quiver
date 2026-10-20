@@ -24,7 +24,20 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Classifier self-test
-        run: bash .github/scripts/classify-pr-paths.test.sh
+        run: |
+          set -euo pipefail
+          # Ordinary pull requests skip the suite. It runs only when the
+          # classifier, its test, the mutation script, or this workflow changes.
+          changed=$(git diff --name-only HEAD^1 HEAD -- \
+            .github/scripts/classify-pr-paths.sh \
+            .github/scripts/classify-pr-paths.test.sh \
+            .github/scripts/classify-pr-paths-mutations.sh \
+            .github/workflows/ci-pr.yml)
+          if [ -n "$changed" ]; then
+            bash .github/scripts/classify-pr-paths.test.sh
+          else
+            echo "QVR-93 self-test skipped; classifier, its test, and ci-pr.yml are unchanged"
+          fi
       - name: Classify merge diff
         id: classify
         run: |
