@@ -110,11 +110,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Fail the check when the workflow was cancelled
-        if: "${{ cancelled() }}"
-        run: |
-          echo "::error::workflow was cancelled"
-          exit 1
       - name: Require a valid path classification
         if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"
         run: |
@@ -163,11 +158,6 @@ jobs:
       DB_PASSWORD: root
       DB_NAME: quiver_integration
     steps:
-      - name: Fail the check when the workflow was cancelled
-        if: "${{ cancelled() }}"
-        run: |
-          echo "::error::workflow was cancelled"
-          exit 1
       - name: Require a valid path classification
         if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"
         run: |
@@ -210,11 +200,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail the check when the workflow was cancelled
-        if: "${{ cancelled() }}"
-        run: |
-          echo "::error::workflow was cancelled"
-          exit 1
       - name: Require a valid path classification
         if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"
         run: |
@@ -243,12 +228,6 @@ jobs:
       run:
         working-directory: infra/envs/${{ matrix.env }}
     steps:
-      - name: Fail the check when the workflow was cancelled
-        working-directory: .
-        if: "${{ cancelled() }}"
-        run: |
-          echo "::error::workflow was cancelled"
-          exit 1
       - name: Require a valid path classification
         working-directory: .
         if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"

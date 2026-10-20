@@ -75,6 +75,14 @@ ok_lacks() {
 
 check_workflow() {
   load_workflow_json
+  local yq_ver
+  yq_ver=$(yq --version 2>&1 | head -1)
+  if [ -n "$yq_ver" ]; then
+    printf 'WORKFLOW\tW00\tSURVIVED\tyq-version\t%s\n' "$yq_ver"
+  else
+    printf 'WORKFLOW\tW00\tRED\tyq-version\n'
+    failures=$((failures + 1))
+  fi
   local name
   name=$(wf_raw '.name')
   ok_eq W01 workflow-name "$name" ci-pr
@@ -120,7 +128,7 @@ check_workflow() {
   ok_eq W26 migration-timeout "$(wf_raw '.jobs["migration-lint"]["timeout-minutes"]')" 5
   ok_eq W27 terraform-timeout "$(wf_raw '.jobs["terraform-check"]["timeout-minutes"]')" 10
 
-  local fast_if guard_if cancel_if
+  local fast_if guard_if always_if echo_if heavy_if
   fast_if=$(
     cat <<'EOF'
 ${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true') }}
@@ -131,32 +139,32 @@ EOF
 ${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}
 EOF
   )
-  cancel_if=$(
+  always_if='${{ always() }}'
+  echo_if=$(
     cat <<'EOF'
-${{ cancelled() }}
+${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}
+EOF
+  )
+  heavy_if=$(
+    cat <<'EOF'
+${{ needs.changes.outputs.plan_only != 'true' }}
 EOF
   )
   for job in validate integration migration-lint; do
     ok_eq "W28-${job}" "needs-${job}" "$(wf_raw ".jobs[\"${job}\"].needs")" changes
     ok_eq "W29-${job}" "fast-if-${job}" "$(wf_raw ".jobs[\"${job}\"].if")" "$fast_if"
-    ok_eq "W30-${job}" "first-step-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].name")" 'Fail the check when the workflow was cancelled'
-    ok_eq "W31-${job}" "second-step-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[1].name")" 'Require a valid path classification'
-    ok_eq "W32-${job}" "cancel-if-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].if")" "$cancel_if"
-    ok_eq "W33-${job}" "guard-if-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[1].if")" "$guard_if"
-    ok_eq "W34-${job}" "no-wd-cancel-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0] | has(\"working-directory\")")" false
-    local cancel_run guard_run
-    cancel_run=$(wf_raw ".jobs[\"${job}\"].steps[0].run")
-    guard_run=$(wf_raw ".jobs[\"${job}\"].steps[1].run")
-    ok_has "W35-${job}" "cancel-error-${job}" "$cancel_run" '::error::workflow was cancelled'
+    ok_eq "W30-${job}" "first-step-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].name")" 'Require a valid path classification'
+    ok_eq "W33-${job}" "guard-if-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].if")" "$guard_if"
+    local guard_run
+    guard_run=$(wf_raw ".jobs[\"${job}\"].steps[0].run")
     ok_has "W36-${job}" "guard-error-${job}" "$guard_run" '::error::changes job did not succeed with plan_only true or false'
-    ok_lacks "W37-${job}" "cancel-no-interpolation-${job}" "$cancel_run" '${{'
     ok_lacks "W38-${job}" "guard-no-interpolation-${job}" "$guard_run" '${{'
   done
 
-  local i count step_json uses ifv step_name
+  local i count uses ifv
   for job in validate migration-lint; do
     count=$(wf_raw ".jobs[\"${job}\"].steps | length")
-    i=2
+    i=1
     while [ "$i" -lt "$count" ]; do
       ok_eq "W39-${job}-${i}" "no-if-${job}-${i}" "$(wf_raw ".jobs[\"${job}\"].steps[${i}] | has(\"if\")")" false
       i=$((i + 1))
@@ -164,7 +172,7 @@ EOF
   done
 
   count=$(wf_raw '.jobs.integration.steps | length')
-  i=2
+  i=1
   while [ "$i" -lt "$count" ]; do
     uses=$(wf_raw ".jobs.integration.steps[${i}].uses")
     if [ "$uses" = 'actions/upload-artifact@v4' ]; then
@@ -176,54 +184,87 @@ EOF
   done
 
   ok_eq W42 terraform-needs "$(wf_raw '.jobs["terraform-check"].needs')" changes
-  ok_eq W43 terraform-if "$(wf_raw '.jobs["terraform-check"].if')" '${{ always() }}'
+  ok_eq W43 terraform-if "$(wf_raw '.jobs["terraform-check"].if')" "$always_if"
   ok_eq W44 terraform-fail-fast "$(wf_raw '.jobs["terraform-check"].strategy["fail-fast"]')" false
   ok_eq W45 terraform-matrix "$(jq -c '.jobs["terraform-check"].strategy.matrix.env' "$work/wf.json")" '["test","prod"]'
   ok_eq W46 terraform-default-wd "$(wf_raw '.jobs["terraform-check"].defaults.run["working-directory"]')" 'infra/envs/${{ matrix.env }}'
-  ok_eq W47 tf-step0 "$(wf_raw '.jobs["terraform-check"].steps[0].name')" 'Fail the check when the workflow was cancelled'
-  ok_eq W48 tf-step1 "$(wf_raw '.jobs["terraform-check"].steps[1].name')" 'Require a valid path classification'
-  ok_eq W49 tf-step2 "$(wf_raw '.jobs["terraform-check"].steps[2].name')" 'Plan-only PR, Terraform not affected'
+  ok_eq W47 tf-step0 "$(wf_raw '.jobs["terraform-check"].steps[0].name')" 'Require a valid path classification'
+  ok_eq W49 tf-step1 "$(wf_raw '.jobs["terraform-check"].steps[1].name')" 'Plan-only PR, Terraform not affected'
   ok_eq W50 tf-wd0 "$(wf_raw '.jobs["terraform-check"].steps[0]["working-directory"]')" .
   ok_eq W51 tf-wd1 "$(wf_raw '.jobs["terraform-check"].steps[1]["working-directory"]')" .
-  ok_eq W52 tf-wd2 "$(wf_raw '.jobs["terraform-check"].steps[2]["working-directory"]')" .
-  ok_eq W53 tf-cancel-if "$(wf_raw '.jobs["terraform-check"].steps[0].if')" "$cancel_if"
-  ok_eq W54 tf-guard-if "$(wf_raw '.jobs["terraform-check"].steps[1].if')" "$guard_if"
-  local echo_if heavy_if
-  echo_if=$(
-    cat <<'EOF'
-${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}
-EOF
-  )
-  heavy_if=$(
-    cat <<'EOF'
-${{ needs.changes.outputs.plan_only != 'true' }}
-EOF
-  )
-  ok_eq W55 tf-echo-if "$(wf_raw '.jobs["terraform-check"].steps[2].if')" "$echo_if"
+  ok_eq W54 tf-guard-if "$(wf_raw '.jobs["terraform-check"].steps[0].if')" "$guard_if"
+  ok_eq W55 tf-echo-if "$(wf_raw '.jobs["terraform-check"].steps[1].if')" "$echo_if"
 
   local h
-  for h in 3 4 5 6 7; do
+  for h in 2 3 4 5 6; do
     ifv=$(wf_raw ".jobs[\"terraform-check\"].steps[${h}].if")
     ok_eq "W56-${h}" "heavy-if-${h}" "$ifv" "$heavy_if"
     ok_lacks "W57-${h}" "heavy-no-status-${h}" "$ifv" cancelled
   done
-  ok_eq W58 tf-checkout "$(wf_raw '.jobs["terraform-check"].steps[3].uses')" 'actions/checkout@v5'
-  ok_eq W59 tf-setup "$(wf_raw '.jobs["terraform-check"].steps[4].uses')" 'hashicorp/setup-terraform@v4'
-  ok_eq W60 tf-version "$(wf_raw '.jobs["terraform-check"].steps[4].with.terraform_version')" '1.10.0'
-  ok_eq W61 tf-fmt "$(wf_raw '.jobs["terraform-check"].steps[5].run')" 'terraform fmt -check -recursive'
-  ok_eq W62 tf-init "$(wf_raw '.jobs["terraform-check"].steps[6].run')" 'terraform init -backend=false'
-  ok_eq W63 tf-validate "$(wf_raw '.jobs["terraform-check"].steps[7].run')" 'terraform validate'
-  for h in 5 6 7; do
+  ok_eq W58 tf-checkout "$(wf_raw '.jobs["terraform-check"].steps[2].uses')" 'actions/checkout@v5'
+  ok_eq W59 tf-setup "$(wf_raw '.jobs["terraform-check"].steps[3].uses')" 'hashicorp/setup-terraform@v4'
+  ok_eq W60 tf-version "$(wf_raw '.jobs["terraform-check"].steps[3].with.terraform_version')" '1.10.0'
+  ok_eq W61 tf-fmt "$(wf_raw '.jobs["terraform-check"].steps[4].run')" 'terraform fmt -check -recursive'
+  ok_eq W62 tf-init "$(wf_raw '.jobs["terraform-check"].steps[5].run')" 'terraform init -backend=false'
+  ok_eq W63 tf-validate "$(wf_raw '.jobs["terraform-check"].steps[6].run')" 'terraform validate'
+  for h in 4 5 6; do
     ok_eq "W64-${h}" "heavy-inherits-wd-${h}" "$(wf_raw ".jobs[\"terraform-check\"].steps[${h}] | has(\"working-directory\")")" false
   done
 
-  local tf_cancel tf_guard
-  tf_cancel=$(wf_raw '.jobs["terraform-check"].steps[0].run')
-  tf_guard=$(wf_raw '.jobs["terraform-check"].steps[1].run')
-  ok_has W65 tf-cancel-error "$tf_cancel" '::error::workflow was cancelled'
+  local tf_guard
+  tf_guard=$(wf_raw '.jobs["terraform-check"].steps[0].run')
   ok_has W66 tf-guard-error "$tf_guard" '::error::changes job did not succeed with plan_only true or false'
-  ok_lacks W67 tf-cancel-no-interpolation "$tf_cancel" '${{'
   ok_lacks W68 tf-guard-no-interpolation "$tf_guard" '${{'
+
+  # A required job stays red when its heavy steps did not run, except the
+  # fast path where changes succeeded with plan_only=true. A job if that
+  # is true on a code PR cannot pair with any other step-level skip.
+  local false_green=0
+  false_green=$(
+    python3 - "$work/wf.json" "$fast_if" "$always_if" "$heavy_if" <<'PY'
+import json, sys
+path, fast_if, always_if, heavy_if = sys.argv[1:]
+wf = json.load(open(path))
+upload_if = "always() && !cancelled()"
+guard_name = "Require a valid path classification"
+echo_name = "Plan-only PR, Terraform not affected"
+problems = []
+for job in ("validate", "integration", "migration-lint", "terraform-check"):
+    spec = wf["jobs"][job]
+    jif = spec.get("if")
+    if jif not in (fast_if, always_if):
+        problems.append(f"{job} job-if")
+        continue
+    for i, step in enumerate(spec["steps"]):
+        name = step.get("name") or step.get("uses") or str(i)
+        uses = step.get("uses") or ""
+        sif = step.get("if")
+        if name in (guard_name, echo_name):
+            continue
+        if uses == "actions/upload-artifact@v4":
+            if sif != upload_if:
+                problems.append(f"{job} upload-if")
+            continue
+        if jif == fast_if:
+            if "if" in step:
+                problems.append(f"{job} step {i} skipped on a code PR")
+        elif sif != heavy_if:
+            problems.append(f"{job} step {i} skip is not plan_only")
+if problems:
+    print("RED " + "; ".join(problems))
+else:
+    print("OK")
+PY
+  )
+  case "$false_green" in
+    OK)
+      printf 'WORKFLOW\tW98\tSURVIVED\theavy-steps-run-unless-plan-only\n'
+      ;;
+    *)
+      printf 'WORKFLOW\tW98\tRED\theavy-steps-run-unless-plan-only\n'
+      failures=$((failures + 1))
+      ;;
+  esac
 
   ok_eq W69 fetch-depth "$(wf_raw '.jobs.changes.steps[0].with["fetch-depth"]')" 2
   ok_eq W70 persist-credentials "$(wf_raw '.jobs.changes.steps[0].with["persist-credentials"]')" false
@@ -274,6 +315,8 @@ EOF
 
   local strings forbidden
   strings=$(jq -r '[.. | strings] | join("\n")' "$work/wf.json")
+  ok_lacks W99 no-cancel-step "$strings" 'Fail the check when the workflow was cancelled'
+  ok_lacks W100 no-cancel-sentence "$strings" 'workflow was cancelled'
   for forbidden in 'github.event.pull_request.title' 'github.head_ref' 'github.event.pull_request.labels'; do
     ok_lacks "W90-${forbidden}" "no-${forbidden}" "$strings" "$forbidden"
   done
