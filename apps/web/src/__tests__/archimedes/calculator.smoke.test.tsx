@@ -904,16 +904,13 @@ describe('Archimedes calculator smoke', () => {
       expect(screen.getByText(/^Close rate \+10%$/i)).toBeInTheDocument()
     })
 
-    await waitFor(
-      () => {
-        expect(
-          screen.getByRole('button', {
-            name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
-          }),
-        ).toBeEnabled()
-      },
-      { timeout: 8_000 },
-    )
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
+        }),
+      ).toBeEnabled()
+    })
 
     archimedesMocks.simulate.mockClear()
     await user.click(
