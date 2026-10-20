@@ -1,5 +1,8 @@
 name: ci-pr
 
+permissions:
+  contents: read
+
 on:
   pull_request:
     branches: [master]
@@ -9,11 +12,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: classify changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan_only: ${{ steps.classify.outputs.plan_only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Classifier self-test
+        run: bash .github/scripts/classify-pr-paths.test.sh
+      - name: Classify merge diff
+        id: classify
+        run: bash .github/scripts/classify-merge-diff.sh
+
   validate:
     name: lint, typecheck, build, unit tests
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
       - uses: actions/checkout@v5
       # pnpm version comes from package.json `packageManager` (pnpm@10.33.2).
       # Don't add `with: version:` — pnpm/action-setup errors if both are set.
@@ -30,6 +57,8 @@ jobs:
 
   integration:
     name: API integration tests
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -55,6 +84,11 @@ jobs:
       DB_PASSWORD: root
       DB_NAME: quiver_integration
     steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
@@ -80,16 +114,23 @@ jobs:
       - name: Enforce the 90% branch floor
         run: pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts apps/api/coverage/assistant/coverage-final.json apps/api/coverage/assistant-coverage.md
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: "always() && !cancelled()"
         with:
           name: assistant-coverage
           path: apps/api/coverage/assistant-coverage.md
 
   migration-lint:
     name: migration contract lint
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
@@ -101,6 +142,8 @@ jobs:
 
   terraform-check:
     name: terraform fmt & validate (${{ matrix.env }})
+    needs: changes
+    if: "${{ always() }}"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -111,10 +154,25 @@ jobs:
       run:
         working-directory: infra/envs/${{ matrix.env }}
     steps:
+      - name: Require a valid path classification
+        working-directory: .
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - name: Plan-only PR, Terraform not affected
+        working-directory: .
+        if: "${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}"
+        run: echo "Plan-only PR; skipping terraform fmt/validate."
       - uses: actions/checkout@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - uses: hashicorp/setup-terraform@v4
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
         with:
           terraform_version: '1.10.0'
       - run: terraform fmt -check -recursive
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - run: terraform init -backend=false
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - run: terraform validate
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
