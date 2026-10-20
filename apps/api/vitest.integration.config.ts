@@ -15,6 +15,9 @@ const noahEsCertTests = [
   'apps/api/src/controllers/__tests__/cdrNoahDeletedController.test.ts',
 ]
 
+const questionnaireIntegrationTest =
+  'apps/api/src/__tests__/guest/questionnaireCore.api.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -47,8 +50,13 @@ export default defineConfig({
     globalSetup: [path.join(repoRoot, 'tests/integration/globalSetup.ts')],
     setupFiles: [path.join(repoRoot, 'tests/integration/setup.ts')],
     include: assistantCoverage
-      ? ['tests/integration/**/*.test.ts', ...noahEsCertTests, ...assistantTests]
-      : ['tests/integration/**/*.test.ts', ...noahEsCertTests],
+      ? [
+          'tests/integration/**/*.test.ts',
+          ...noahEsCertTests,
+          ...assistantTests,
+          questionnaireIntegrationTest,
+        ]
+      : ['tests/integration/**/*.test.ts', ...noahEsCertTests, questionnaireIntegrationTest],
     testTimeout: 120_000,
     coverage: assistantCoverage
       ? {

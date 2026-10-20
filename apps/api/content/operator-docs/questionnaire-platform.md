@@ -73,6 +73,8 @@ Launch types (FR-2):
 
 Validation runs on **submit** (guest and test paths). Draft saves are lenient. Required questions that are **hidden** by conditional logic are not validated. **Hidden answers are pruned** from stored responses and excluded from scoring.
 
+Each launch type is one module in the item-type registry: its definition, answer check, required-empty check, and staff display text. The generic runner looks up a control from that same type. The staff response view uses the registry display text when the question is on the loaded schema, and a generic formatter when the answer key is not.
+
 Schema source: [`packages/types/src/schemas/questionnaires.ts`](../packages/types/src/schemas/questionnaires.ts)
 
 ---
@@ -211,7 +213,7 @@ Custom screens may replace or wrap the runner while using the same schema and AP
 - **PHI classification** is declared per questionnaire on `workflow_definition.is_phi`. Derived scores inherit input classification.
 - **Definitions are not PHI**; responses may be PHI.
 - **Platform catalog access** is restricted to platform operators (`requireOperator()`).
-- **PHI response reads** require `canAccessPhi` on the staff principal.
+- **PHI response reads** require `canAccessPhi` on the staff principal. A staff read of an `is_phi` response without that grant is rejected with `/problems/phi-restricted-context` and does not return answers or scores.
 - **Audit actions:** definition lifecycle, test response save/delete, response scored — see `workflowAuditActions.ts` (`QUESTIONNAIRE_*` actions).
 - **Immutability + version pinning** provide traceability for HITRUST evidence.
 - **Attribution/licensing** for standardized instruments is declared in `schema.attribution` and displayed to respondents via the shared footer component; licensing clearance remains a pre-publish compliance gate.
@@ -249,6 +251,8 @@ Stub definitions (`stub-consulting`, `stub-patient-intake`) retain placeholder e
 | Area                           | Path                                                                                                |
 | ------------------------------ | --------------------------------------------------------------------------------------------------- |
 | Zod schema + answer validation | `packages/types/src/schemas/questionnaires.ts`                                                      |
+| Item-type registry             | `packages/types/src/schemas/questionnaires/itemTypes/`                                              |
+| Question control map           | `packages/core-ui/src/components/questionnaire/questionControls.tsx`                                |
 | All-types fixture              | `packages/types/src/fixtures/testAllTypesQuestionnaire.ts`                                          |
 | THI / DHI / Mini-Cog fixtures  | `packages/types/src/fixtures/thiQuestionnaire.ts`, `dhiQuestionnaire.ts`, `miniCogQuestionnaire.ts` |
 | Mini-Cog custom renderer       | `packages/core-ui/src/components/questionnaire/custom/miniCog/`                                     |

@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
 import session from 'express-session'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
 import {
   PLATFORM_ORG_TYPE_CODE,
@@ -11,7 +11,9 @@ import {
 } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
+import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
 import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { AuditLog } from '../../entities/AuditLog'
@@ -62,7 +64,7 @@ async function createDraftQuestionnaire(
   agent: ReturnType<typeof request.agent>,
   slug?: string,
 ): Promise<{ slug: string; version: number }> {
-  const draftSlug = slug ?? `draft-qa-${generateSlug()}`
+  const draftSlug = slug ?? generateSlug()
   const draftRes = await agent
     .post('/api/questionnaires')
     .send({
@@ -111,8 +113,95 @@ async function makeUser(orgId: number): Promise<User> {
   return AppDataSource.getRepository(User).save(u)
 }
 
-function makeTestApp(getPrincipal: () => Principal | undefined) {
+let nextClaimOctet = 1
+
+function nextClaimForwardedFor(): string {
+  nextClaimOctet += 1
+  return `203.0.113.${nextClaimOctet}`
+}
+
+async function claimGuestItem(
+  staff: ReturnType<typeof request.agent>,
+  definitionSlug: string,
+): Promise<{ guest: ReturnType<typeof request.agent>; itemId: number }> {
+  const createRes = await staff
+    .post('/api/questionnaires/test-assignment')
+    .send({ definitionSlug })
+    .expect(201)
+  // Claim allows 10 attempts per client IP per minute. This file already uses
+  // that budget on the loopback address, so each helper claim has its own.
+  const guest = request.agent(makeTestApp(() => undefined, { trustProxy: true }))
+  await guest
+    .post('/guest/claim')
+    .set('X-Forwarded-For', nextClaimForwardedFor())
+    .send({ token: createRes.body.grantToken })
+    .expect(200)
+  const packet = await guest.get('/guest/packet').expect(200)
+  const itemId = packet.body.items[0].id as number
+  return { guest, itemId }
+}
+
+async function claimOptionalGuestItem(
+  staff: ReturnType<typeof request.agent>,
+  definitionSlug: string,
+): Promise<{ guest: ReturnType<typeof request.agent>; itemId: number }> {
+  const createRes = await staff
+    .post('/api/workflows/assignments')
+    .send({
+      recipientName: 'Test Recipient',
+      recipientEmail: 'recipient@example.com',
+      verificationPolicy: 'none',
+      items: [{ definitionSlug, isRequired: false }],
+    })
+    .expect(201)
+  const slug = createRes.body.slug as string
+  const itemId = (createRes.body.items as Array<{ id: number }>)[0]?.id
+  const grantRes = await staff
+    .post(`/api/workflows/assignments/${slug}/grants`)
+    .send({ sendEmail: false })
+    .expect(201)
+  const token = new URL(grantRes.body.devLinkUrl as string).searchParams.get('t')
+  const guest = request.agent(makeTestApp(() => undefined, { trustProxy: true }))
+  await guest
+    .post('/guest/claim')
+    .set('X-Forwarded-For', nextClaimForwardedFor())
+    .send({ token })
+    .expect(200)
+  return { guest, itemId: itemId as number }
+}
+
+async function itemWriteSnapshot(itemId: number): Promise<{
+  answers: Record<string, unknown> | null
+  responseStatus: string | null
+  itemStatus: string | null
+  updatedAt: string | null
+}> {
+  const row = await AppDataSource.getRepository(WorkflowResponse).findOne({
+    where: { workflowAssignmentItemId: itemId },
+  })
+  const item = await AppDataSource.getRepository(WorkflowAssignmentItem).findOne({
+    where: { id: itemId },
+  })
+  return {
+    answers: row?.answers ?? null,
+    responseStatus: row?.status ?? null,
+    itemStatus: item?.status ?? null,
+    updatedAt: row?.updatedAt?.toISOString() ?? null,
+  }
+}
+
+async function submitAuditCount(itemId: number): Promise<number> {
+  return AppDataSource.getRepository(AuditLog).count({
+    where: { action: 'WORKFLOW_ITEM_SUBMITTED', resourceId: itemId },
+  })
+}
+
+function makeTestApp(
+  getPrincipal: () => Principal | undefined,
+  options?: { trustProxy?: boolean },
+) {
   const app = express()
+  if (options?.trustProxy === true) app.set('trust proxy', 1)
   app.use(express.json())
   app.use(cookieParser())
   const store = createTypeOrmSessionStore(AppDataSource)
@@ -144,20 +233,33 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   let principal: Principal
   let agent: ReturnType<typeof request.agent>
 
+  beforeEach(() => {
+    // Guest grant tokens are returned only when QUIVER_ENV is dev or test.
+    // The session cookie defaults to Secure. Supertest speaks plain HTTP.
+    vi.stubEnv('QUIVER_ENV', 'test')
+    vi.stubEnv('SESSION_COOKIE_SECURE', 'false')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   beforeAll(async () => {
     if (!AppDataSource.isInitialized) {
       await AppDataSource.initialize()
     }
     org = await makePlatformOrg()
     user = await makeUser(org.id)
+    await AppDataSource.getRepository(OrgFeatureGrant).save(
+      AppDataSource.getRepository(OrgFeatureGrant).create({
+        orgId: org.id,
+        roleKey: 'platform_admin',
+        featureKey: 'guest-workflow-access',
+        enabled: true,
+      }),
+    )
     principal = operatorPrincipal(user.id, org.id, org.slug)
     agent = request.agent(makeTestApp(() => principal))
-  })
-
-  afterAll(async () => {
-    if (AppDataSource.isInitialized) {
-      await AppDataSource.destroy()
-    }
   })
 
   it('lists test-all-types questionnaire in catalog', async () => {
@@ -317,7 +419,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('keeps retired questionnaire version readable in catalog', async () => {
-    const slug = `retire-test-${generateSlug()}`
+    const slug = generateSlug()
     const draftRes = await agent
       .post('/api/questionnaires')
       .send({
@@ -428,7 +530,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('guest test assignment skips PHI verification gate', async () => {
-    const slug = `phi-draft-${generateSlug()}`
+    const slug = generateSlug()
     await agent
       .post('/api/questionnaires')
       .send({
@@ -456,20 +558,101 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('omits grantToken from test-assignment when not in dev or test', async () => {
-    const prev = process.env.QUIVER_ENV
-    process.env.QUIVER_ENV = 'production'
-    try {
-      const { slug } = await createDraftQuestionnaire(agent)
-      const createRes = await agent
-        .post('/api/questionnaires/test-assignment')
-        .send({ definitionSlug: slug })
-        .expect(201)
-      expect(createRes.body.grantToken).toBeUndefined()
-      expect(createRes.body.devLinkUrl).toBeUndefined()
-      expect(createRes.body.assignmentSlug).toBeTruthy()
-    } finally {
-      process.env.QUIVER_ENV = prev
-    }
+    vi.stubEnv('QUIVER_ENV', 'production')
+    const { slug } = await createDraftQuestionnaire(agent)
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    expect(createRes.body.grantToken).toBeUndefined()
+    expect(createRes.body.devLinkUrl).toBeUndefined()
+    expect(createRes.body.assignmentSlug).toBeTruthy()
+  })
+
+  it('no-body submit to another assignment in the same org is not found', async () => {
+    const victim = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const attacker = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await victim.guest
+      .put(`/guest/items/${victim.itemId}/response`)
+      .send({ answers: validAnswers })
+      .expect(200)
+    const before = await itemWriteSnapshot(victim.itemId)
+    const res = await attacker.guest.post(`/guest/items/${victim.itemId}/submit`).expect(404)
+    expect(res.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(res.body.type).toBe('/problems/not-found')
+    expect(res.body.answers).toBeUndefined()
+    expect(await itemWriteSnapshot(victim.itemId)).toEqual(before)
+    expect(await submitAuditCount(victim.itemId)).toBe(0)
+  })
+
+  it('no-body submit to an item in another org is not found', async () => {
+    const otherOrg = await makePlatformOrg()
+    const otherUser = await makeUser(otherOrg.id)
+    await AppDataSource.getRepository(OrgFeatureGrant).save(
+      AppDataSource.getRepository(OrgFeatureGrant).create({
+        orgId: otherOrg.id,
+        roleKey: 'platform_admin',
+        featureKey: 'guest-workflow-access',
+        enabled: true,
+      }),
+    )
+    const otherAgent = request.agent(
+      makeTestApp(() => operatorPrincipal(otherUser.id, otherOrg.id, otherOrg.slug)),
+    )
+    const victim = await claimGuestItem(otherAgent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const attacker = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await victim.guest
+      .put(`/guest/items/${victim.itemId}/response`)
+      .send({ answers: validAnswers })
+      .expect(200)
+    const before = await itemWriteSnapshot(victim.itemId)
+    const res = await attacker.guest.post(`/guest/items/${victim.itemId}/submit`).expect(404)
+    expect(res.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(res.body.type).toBe('/problems/not-found')
+    expect(res.body.answers).toBeUndefined()
+    expect(await itemWriteSnapshot(victim.itemId)).toEqual(before)
+    expect(await submitAuditCount(victim.itemId)).toBe(0)
+  })
+
+  it('no-body submit of an already submitted item does not rewrite it', async () => {
+    // A required single item completes the packet and expires the grant, so the
+    // next write is 401 before submitItem. An optional item stays open and the
+    // second submit reaches the already-submitted rejection.
+    const { guest, itemId } = await claimOptionalGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await guest.put(`/guest/items/${itemId}/response`).send({ answers: validAnswers }).expect(200)
+    await guest.post(`/guest/items/${itemId}/submit`).expect(200)
+    const before = await itemWriteSnapshot(itemId)
+    const again = await guest.post(`/guest/items/${itemId}/submit`).expect(409)
+    expect(again.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(again.body.type).toBe('/problems/conflict')
+    expect(again.body.title).toBe('Item already submitted')
+    expect(await itemWriteSnapshot(itemId)).toEqual(before)
+    expect(await submitAuditCount(itemId)).toBe(1)
+  })
+
+  it('no-body resubmit of a required item is unauthorized', async () => {
+    const { guest, itemId } = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await guest.put(`/guest/items/${itemId}/response`).send({ answers: validAnswers }).expect(200)
+    await guest.post(`/guest/items/${itemId}/submit`).expect(200)
+    const before = await itemWriteSnapshot(itemId)
+    expect(before.responseStatus).toBe('submitted')
+    const again = await guest.post(`/guest/items/${itemId}/submit`).expect(401)
+    expect(again.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(again.body.type).toBe('/problems/auth-required')
+    expect(again.body.answers).toBeUndefined()
+    expect(await itemWriteSnapshot(itemId)).toEqual(before)
+    expect(await submitAuditCount(itemId)).toBe(1)
+  })
+
+  it('no-body submit with no saved draft matches an empty object body', async () => {
+    const bare = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const empty = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const noBody = await bare.guest.post(`/guest/items/${bare.itemId}/submit`)
+    const emptyBody = await empty.guest.post(`/guest/items/${empty.itemId}/submit`).send({})
+    expect(noBody.status).toBe(422)
+    expect(noBody.body.type).toBe('/problems/validation-failed')
+    expect(noBody.status).toBe(emptyBody.status)
+    expect(noBody.body).toEqual(emptyBody.body)
   })
 
   it('rejects real workflow assignment with a draft definition', async () => {
@@ -481,6 +664,57 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
         items: [{ definitionSlug: slug, definitionVersion: version }],
       })
       .expect(400)
+  })
+
+  it('phiFlaggedDrillDownResponseIsDeniedWithoutPhiAccess', async () => {
+    const slug = generateSlug()
+    const draftRes = await agent
+      .post('/api/questionnaires')
+      .send({
+        slug,
+        title: 'PHI gate synthetic',
+        isPhi: true,
+        schema: minimalDraftSchema,
+      })
+      .expect(201)
+    const version = draftRes.body.version as number
+    const submitRes = await agent
+      .post(`/api/questionnaires/${slug}/${version}/test-response`)
+      .send({ answers: { q1: false } })
+      .expect(201)
+    const responseId = submitRes.body.responseId as number
+
+    const nonPhi = await agent
+      .post(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/1/test-response`)
+      .send({ answers: validAnswers })
+      .expect(201)
+    const nonPhiId = nonPhi.body.responseId as number
+
+    principal.canAccessPhi = false
+    try {
+      const denied = await agent
+        .get(`/api/questionnaires/responses/${responseId}?orgSlug=${org.slug}`)
+        .expect(403)
+      expect(denied.body.type).toBe('/problems/phi-restricted-context')
+      expect(denied.body.answers).toBeUndefined()
+      expect(denied.body.scores).toBeUndefined()
+
+      const readEvents = await AppDataSource.getRepository(AuditLog).find({
+        where: {
+          action: 'QUESTIONNAIRE_RESPONSE_READ',
+          resourceId: responseId,
+        },
+      })
+      expect(readEvents).toHaveLength(0)
+
+      const allowed = await agent
+        .get(`/api/questionnaires/responses/${nonPhiId}?orgSlug=${org.slug}`)
+        .expect(200)
+      expect(allowed.body.answers).toBeDefined()
+      expect(allowed.body.scores).toBeDefined()
+    } finally {
+      principal.canAccessPhi = true
+    }
   })
 
   it('requires orgSlug on questionnaire response list and detail', async () => {
