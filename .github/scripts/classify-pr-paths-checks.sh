@@ -120,8 +120,9 @@ check_env_reads() {
 
 check_output_writers() {
   local output_writers want_writers workflow_writers strings
-  # The classifier invocation names GITHUB_OUTPUT to drop it. Writers append.
-  output_writers=$(grep -F 'GITHUB_OUTPUT' "$MERGE_SCRIPT" | grep -F '>>' | sed 's/^[[:space:]]*//' | sort || true)
+  # Only the classifier call line may name GITHUB_OUTPUT besides the two literal appends.
+  output_writers=$(grep -F 'GITHUB_OUTPUT' "$MERGE_SCRIPT" | sed 's/^[[:space:]]*//' \
+    | grep -vxF '| env -u GITHUB_OUTPUT -u GITHUB_ENV bash .github/scripts/classify-pr-paths.sh \' | sort || true)
   want_writers=$(
     printf '%s\n' \
       "echo 'plan_only=false' >>\"\$GITHUB_OUTPUT\"" \

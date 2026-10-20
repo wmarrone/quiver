@@ -179,17 +179,7 @@ run_case M07
 
 # --- M08 old-side 120000 not checked ---
 prepare M08
-replace_n "$work/M08.classifier" \
-  "$(cat <<'EOF'
-  case "$old_mode" in
-    000000|100644|100755) ;;
-EOF
-)" \
-  "$(cat <<'EOF'
-  case "$old_mode" in
-    000000|100644|100755|120000) ;;
-EOF
-)" 1
+replace_n "$work/M08.classifier" 'case "$old_mode" in'$'\n''    000000|100644|100755) ;;' 'case "$old_mode" in'$'\n''    000000|100644|100755|120000) ;;' 1
 run_case M08
 
 # --- M09 old-side 160000 not checked ---
@@ -257,6 +247,10 @@ run_case M14
 prepare M36
 replace_n "$work/M36.workflow" 'bash .github/scripts/classify-pr-paths.test.sh' 'if false; then bash .github/scripts/classify-pr-paths.test.sh; fi' 1
 run_case M36
+# --- M37 extra non-append GITHUB_OUTPUT writer (tee) ---
+prepare M37
+replace_n "$work/M37.merge" "    echo 'plan_only=true' >>\"\$GITHUB_OUTPUT\"" "    echo 'plan_only=true' >>\"\$GITHUB_OUTPUT\""$'\n'"    true | tee \"\$GITHUB_OUTPUT\" >/dev/null" 1
+run_case M37
 }
 mutate_drift() {
 # --- M15 drift guard never flips the verdict ---
@@ -480,6 +474,7 @@ assert_killers_late() {
   require_killers M28 W108 || fail=1
   require_killers M30 W109 W127 || fail=1
   require_killers M36 W132 || fail=1
+  require_killers M37 W94 || fail=1
   if [ "$fail" -ne 0 ]; then
     printf 'MUTATION_TABLE\tFAIL\t%s\n' "$sha"
     exit 1
