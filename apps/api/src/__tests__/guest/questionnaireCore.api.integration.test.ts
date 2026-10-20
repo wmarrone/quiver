@@ -632,6 +632,21 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     expect(again.body.type).toBe(PROBLEM_TYPES.conflict)
     expect(again.body.title).toBe('Item already submitted')
     expect(await itemWriteSnapshot(itemId)).toEqual(before)
+    expect(await submitAuditCount(itemId)).toBe(1)
+  })
+
+  it('no-body resubmit of a required item is unauthorized', async () => {
+    const { guest, itemId } = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await guest.put(`/guest/items/${itemId}/response`).send({ answers: validAnswers }).expect(200)
+    await guest.post(`/guest/items/${itemId}/submit`).expect(200)
+    const before = await itemWriteSnapshot(itemId)
+    expect(before.responseStatus).toBe('submitted')
+    const again = await guest.post(`/guest/items/${itemId}/submit`).expect(401)
+    expect(again.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(again.body.type).toBe(PROBLEM_TYPES.authRequired)
+    expect(again.body.answers).toBeUndefined()
+    expect(await itemWriteSnapshot(itemId)).toEqual(before)
+    expect(await submitAuditCount(itemId)).toBe(1)
   })
 
   it('no-body submit with no saved draft matches an empty object body', async () => {
@@ -639,6 +654,8 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     const empty = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
     const noBody = await bare.guest.post(`/guest/items/${bare.itemId}/submit`)
     const emptyBody = await empty.guest.post(`/guest/items/${empty.itemId}/submit`).send({})
+    expect(noBody.status).toBe(422)
+    expect(noBody.body.type).toBe(PROBLEM_TYPES.validationFailed)
     expect(noBody.status).toBe(emptyBody.status)
     expect(noBody.body).toEqual(emptyBody.body)
   })
