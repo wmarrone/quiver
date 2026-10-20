@@ -251,6 +251,10 @@ run_case M36
 prepare M37
 replace_n "$work/M37.merge" "    echo 'plan_only=true' >>\"\$GITHUB_OUTPUT\"" "    echo 'plan_only=true' >>\"\$GITHUB_OUTPUT\""$'\n'"    true | tee \"\$GITHUB_OUTPUT\" >/dev/null" 1
 run_case M37
+# --- M38 continue-on-error on a required step ---
+prepare M38
+replace_n "$work/M38.workflow" '        run: bash .github/scripts/classify-pr-paths.test.sh' '        continue-on-error: true'$'\n''        run: bash .github/scripts/classify-pr-paths.test.sh' 1
+run_case M38
 }
 mutate_drift() {
 # --- M15 drift guard never flips the verdict ---
@@ -475,6 +479,7 @@ assert_killers_late() {
   require_killers M30 W109 W127 || fail=1
   require_killers M36 W132 || fail=1
   require_killers M37 W94 || fail=1
+  require_killers M38 W10 || fail=1
   if [ "$fail" -ne 0 ]; then
     printf 'MUTATION_TABLE\tFAIL\t%s\n' "$sha"
     exit 1

@@ -109,7 +109,7 @@ check_workflow() {
   ok_eq W09 no-pr-paths-ignore "$(wf_raw '.on.pull_request | has("paths-ignore")')" false
 
   local bad_keys
-  bad_keys=$(jq -r '[.. | objects | keys_unsorted[]] | unique | map(select(. == "paths" or . == "paths-ignore" or . == "pull_request_target" or . == "workflow_run" or . == "id-token")) | length' "$work/wf.json")
+  bad_keys=$(jq -r '[.. | objects | keys_unsorted[]] | unique | map(select(. == "paths" or . == "paths-ignore" or . == "pull_request_target" or . == "workflow_run" or . == "id-token" or . == "continue-on-error")) | length' "$work/wf.json")
   ok_eq W10 no-forbidden-keys "$bad_keys" 0
 
   ok_eq W11 permissions "$(jq -c '.permissions' "$work/wf.json")" '{"contents":"read"}'
