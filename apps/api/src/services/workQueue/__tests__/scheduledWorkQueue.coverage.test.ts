@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { Org } from '../../../entities/Org'
 import { ScheduledWorkItem } from '../../../entities/ScheduledWorkItem'
-import { readCohortRecomputeLock } from '../../rpt/cohortRecomputeLock'
 import type * as CohortRecomputeLockModule from '../../rpt/cohortRecomputeLock'
 import { writeCohortCompletionIfAbsent } from '../../rpt/cohortRecomputeAudit'
 import {
@@ -25,7 +24,6 @@ vi.mock('../../rpt/cohortRecomputeLock', async () => {
   )
   return {
     ...actual,
-    readCohortRecomputeLock: vi.fn(),
     releaseCohortRecomputeLock: vi.fn(),
   }
 })
@@ -84,7 +82,6 @@ describe('scheduled work queue coverage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(readCohortRecomputeLock).mockResolvedValue(null)
     vi.mocked(writeCohortCompletionIfAbsent).mockResolvedValue(true)
   })
 
