@@ -126,7 +126,11 @@ while true; do
   emit deny "$path" not-allowlisted
 done
 
-# BN-3 stub: stdout is always true. A fixture that expects false goes red
-# because the verdict is true. The next commit restores the every-record rule.
-printf 'true\n'
+# Every record must be allowlisted. allow_count == saw is that rule.
+# allow_count > 0 would be "any", which lets one plan path hide a code path.
+if [ "$saw" -gt 0 ] && [ "$allow_count" -eq "$saw" ]; then
+  printf 'true\n'
+else
+  printf 'false\n'
+fi
 exit 0
