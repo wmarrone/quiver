@@ -120,7 +120,8 @@ check_env_reads() {
 
 check_output_writers() {
   local output_writers want_writers workflow_writers strings
-  output_writers=$(grep -F 'GITHUB_OUTPUT' "$MERGE_SCRIPT" | sed 's/^[[:space:]]*//' | sort || true)
+  # The classifier invocation names GITHUB_OUTPUT to drop it. Writers append.
+  output_writers=$(grep -F 'GITHUB_OUTPUT' "$MERGE_SCRIPT" | grep -F '>>' | sed 's/^[[:space:]]*//' | sort || true)
   want_writers=$(
     printf '%s\n' \
       "echo 'plan_only=false' >>\"\$GITHUB_OUTPUT\"" \
@@ -363,7 +364,54 @@ execute_classify_reject() {
     "$log" "$output" "$summary" "$err"
 }
 
+execute_classifier_file_scrub() {
+  local repo="$work/scrub" log="$work/scrub.log" output="$work/scrub.output"
+  local envfile="$work/scrub.env" summary="$work/scrub.summary" err="$work/scrub.err"
+  local ec=0
+  rm -rf "$repo"
+  mkdir -p "$repo/.github/scripts" "$repo/.cursor/plans"
+  cat >"$repo/.github/scripts/classify-pr-paths.sh" <<'EOF'
+cat >/dev/null
+if [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'poisoned-output\n' >>"$GITHUB_OUTPUT"; fi
+if [ -n "${GITHUB_ENV:-}" ]; then printf 'poisoned-env\n' >>"$GITHUB_ENV"; fi
+printf 'true\n'
+EOF
+  printf 'base\n' >"$repo/.github/keeper"
+  printf 'plan\n' >"$repo/.cursor/plans/only.md"
+  git -C "$repo" init -q -b base
+  git -C "$repo" config user.name 'QVR-93 Fixture'
+  git -C "$repo" config user.email 'qvr-93-fixture@example.invalid'
+  git -C "$repo" config commit.gpgsign false
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m base
+  git -C "$repo" checkout -q -b pr
+  printf 'plan-2\n' >"$repo/.cursor/plans/only.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m pr
+  git -C "$repo" checkout -q base
+  git -C "$repo" merge -q --no-ff -m merge pr
+  : >"$output"
+  : >"$envfile"
+  : >"$summary"
+  (
+    cd "$repo"
+    export GITHUB_EVENT_NAME=pull_request
+    export GITHUB_REF=refs/pull/1/merge
+    export GITHUB_OUTPUT="$output"
+    export GITHUB_ENV="$envfile"
+    export GITHUB_STEP_SUMMARY="$summary"
+    bash "$MERGE_SCRIPT"
+  ) >"$log" 2>"$err" || ec=$?
+  if classify_log_ok "$log" "$output" "$ec" true '' && [ ! -s "$envfile" ]; then
+    printf 'WORKFLOW\tW133\tPASS\tclassifier-cannot-write-step-files\n'
+  else
+    printf 'WORKFLOW\tW133\tRED\tclassifier-cannot-write-step-files\n'
+    failures=$((failures + 1))
+  fi
+}
+
 run_classify_behavior_checks() {
+  execute_classifier_file_scrub
   execute_drift_guard drift W96
   execute_drift_guard clean W97
   execute_classify_reject one-parent W107 drop-two-parent-check

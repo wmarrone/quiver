@@ -100,7 +100,10 @@ run_classify_merge_diff() {
   trap cleanup_classify_temps EXIT
   printf 'true\n' >"$true_file"
   printf 'false\n' >"$false_file"
-  if ! git diff --raw --no-renames -z "HEAD^1" HEAD | bash .github/scripts/classify-pr-paths.sh >"$stdout_file" 2>"$stderr_file"; then
+  # The classifier must not see the step files. This script writes plan_only.
+  if ! git diff --raw --no-renames -z "HEAD^1" HEAD \
+    | env -u GITHUB_OUTPUT -u GITHUB_ENV bash .github/scripts/classify-pr-paths.sh \
+    >"$stdout_file" 2>"$stderr_file"; then
     exit 1
   fi
   verdict=$(match_classifier_word "$stdout_file" "$true_file" "$false_file")

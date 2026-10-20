@@ -12,6 +12,10 @@ CLASSIFIER_SRC="$ROOT/.github/scripts/classify-pr-paths.sh"
 MERGE_SRC="$ROOT/.github/scripts/classify-merge-diff.sh"
 WORKFLOW_SRC="$ROOT/.github/workflows/ci-pr.yml"
 TEST="$ROOT/.github/scripts/classify-pr-paths.test.sh"
+if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+  printf 'dirty working tree; commit before stamping a SHA\n' >&2
+  exit 1
+fi
 sha=$(git -C "$ROOT" rev-parse HEAD)
 printf 'MUTATION_TABLE\tsha\t%s\n' "$sha"
 
@@ -156,22 +160,18 @@ mutate_path_rules() {
 prepare M03
 replace_n "$work/M03.classifier" "    [ \"\$comp\" = '..' ] && return 0"$'\n' '' 1
 run_case M03
-
 # --- M04 accept R and C ---
 prepare M04
 replace_n "$work/M04.classifier" 'A|M|D|T) ;;' 'A|M|D|T|R*|C*) ;;' 1
 run_case M04
-
 # --- M05 accept a non-.md research path ---
 prepare M05
 replace_n "$work/M05.classifier" "re_research='^docs/research/.+\\.md\$'" "re_research='^docs/research/.+\$'" 1
 run_case M05
-
 # --- M06 drop ^ on re_research ---
 prepare M06
 replace_n "$work/M06.classifier" "re_research='^docs/research/.+\\.md\$'" "re_research='docs/research/.+\\.md\$'" 1
 run_case M06
-
 # --- M07 drop $ on re_plans ---
 prepare M07
 replace_n "$work/M07.classifier" "re_plans='^\\.cursor/plans/.+\\.md\$'" "re_plans='^\\.cursor/plans/.+\\.md'" 1
