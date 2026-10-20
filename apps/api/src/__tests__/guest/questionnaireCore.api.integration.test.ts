@@ -11,6 +11,7 @@ import {
 } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
+import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
 import { WorkflowResponse } from '../../entities/WorkflowResponse'
@@ -157,6 +158,14 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     }
     org = await makePlatformOrg()
     user = await makeUser(org.id)
+    await AppDataSource.getRepository(OrgFeatureGrant).save(
+      AppDataSource.getRepository(OrgFeatureGrant).create({
+        orgId: org.id,
+        roleKey: 'platform_admin',
+        featureKey: 'guest-workflow-access',
+        enabled: true,
+      }),
+    )
     principal = operatorPrincipal(user.id, org.id, org.slug)
     agent = request.agent(makeTestApp(() => principal))
   })
