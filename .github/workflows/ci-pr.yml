@@ -29,8 +29,6 @@ jobs:
         id: classify
         run: |
           set -euo pipefail
-          echo "QVR-93 D13 mutation: exit 1 before GITHUB_OUTPUT is written"
-          exit 1
           read -r -a parents <<< "$(git rev-list --parents -n 1 HEAD)"
           if [ "${#parents[@]}" -ne 3 ]; then
             exit 1
