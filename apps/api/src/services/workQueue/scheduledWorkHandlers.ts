@@ -8,6 +8,9 @@ import { getAuthSystemAuditOrgId } from '../../config/env'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../vcp/backfillVisitAnchorDates'
 import { precomputeAllOrgs } from '../vcp/precomputeVcpPlanner'
+import { workQueuePrecomputeSystemActor } from '../rpt/cohortRecomputeAudit'
+import { runGuardedCohortRecompute } from '../rpt/runGuardedCohortRecompute'
+import { cohortRecomputePayloadSchema } from './scheduledWorkPayload'
 import { enqueueScheduledWork } from './scheduledWorkQueue'
 import {
   isScheduledWorkKind,
@@ -41,8 +44,18 @@ async function auditHandlerRun(
   })
 }
 
+const COHORT_FAILURE_OUTCOMES = new Set([
+  'handler_failed',
+  'unknown_kind',
+  'cohort_lock_lost',
+  'lock_expired_before_start',
+  'completion_audit_failed',
+  'version_changed',
+  'malformed_payload',
+])
+
 export function workOutcomeFailed(outcome: string): boolean {
-  return outcome === 'handler_failed' || outcome === 'unknown_kind'
+  return COHORT_FAILURE_OUTCOMES.has(outcome)
 }
 
 export type ScheduledWorkContext = {
@@ -82,6 +95,8 @@ async function dispatchScheduledWork(
       return runVcpPrecompute(dataSource, item, throwIfLostLease)
     case 'noah_es.drain_events':
       return runNoahEsEventCatchUp(dataSource, item, context)
+    case 'rpt.patient_cohorts_recompute':
+      return runPatientCohortRecompute(dataSource, item, throwIfLostLease)
   }
 }
 
@@ -107,10 +122,19 @@ async function runVcpPrecompute(
   item: ClaimedWorkItem,
   throwIfLostLease?: () => void,
 ): Promise<WorkHandlerResult> {
+  const requestedBy = item.requestedByUserId
   const result = await precomputeAllOrgs(dataSource, {
     orgIds: [item.orgId],
     recomputeVisitDates: false,
     throwIfLostLease,
+    cohortRequest:
+      requestedBy != null
+        ? { actorUserId: requestedBy, actingAsUserId: null }
+        : {
+            actorUserId: null,
+            actingAsUserId: null,
+            systemActor: workQueuePrecomputeSystemActor(),
+          },
   })
   if (result.orgIds.length === 0) {
     return { outcome: 'skipped_ineligible', counts: {} }
@@ -171,6 +195,46 @@ async function resolveLocationIds(
     select: { id: true, slug: true },
   })
   return rows.map((row) => row.id)
+}
+
+async function runPatientCohortRecompute(
+  dataSource: DataSource,
+  item: ClaimedWorkItem,
+  throwIfLostLease?: () => void,
+): Promise<WorkHandlerResult> {
+  const parsed = cohortRecomputePayloadSchema.safeParse(item.payload)
+  if (!parsed.success) {
+    return { outcome: 'malformed_payload', counts: {} }
+  }
+  const payload = parsed.data
+  const result = await runGuardedCohortRecompute({
+    dataSource,
+    orgId: item.orgId,
+    from: payload.from,
+    to: payload.to,
+    holder: payload.lockHolder,
+    runSlug: payload.runSlug,
+    identity: {
+      actorUserId: payload.actorUserId,
+      actorOrgId: payload.actorOrgId,
+      effectiveOrgId: payload.effectiveOrgId,
+      actingAsUserId: payload.actingAsUserId,
+    },
+    oldVersion: payload.oldVersion,
+    newVersion: payload.newVersion,
+    environment: payload.environment,
+    commitSha: payload.commitSha,
+    writeIntent: false,
+    throwIfLostLease,
+  })
+  return {
+    outcome: result.outcome,
+    counts: {
+      monthsVisited: result.counts.monthsVisited,
+      rowsDeleted: result.counts.rowsDeleted,
+      rowsInserted: result.counts.rowsInserted,
+    },
+  }
 }
 
 export function handlerFailureCode(): string {

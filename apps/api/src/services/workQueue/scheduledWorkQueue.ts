@@ -15,10 +15,21 @@ import {
   WORK_QUEUE_MAX_INTERRUPTIONS,
   WORK_QUEUE_ORPHAN_LEASE_MS,
   coalesceVisitDatePayload,
+  cohortRecomputePayloadSchema,
   parseVisitDatePayload,
   sanitizeWorkErrorCode,
+  type CohortRecomputePayload,
 } from './scheduledWorkPayload'
 import { releaseOrgIngestLease } from '../cdr/orgIngestLease'
+import {
+  releaseCohortRecomputeLock,
+  readCohortRecomputeLock,
+  lockHeldBy,
+} from '../rpt/cohortRecomputeLock'
+import { writeCohortCompletionIfAbsent } from '../rpt/cohortRecomputeAudit'
+import { cohortRecomputeNow } from '../rpt/cohortRecomputeClock'
+
+export const COHORT_RECOMPUTE_WORK_KIND = 'rpt.patient_cohorts_recompute' as const
 
 export type EnqueueScheduledWorkInput = {
   orgId: number
@@ -401,16 +412,16 @@ export async function listDuePendingWork(
   dataSource: DataSource,
   now: Date,
   limit = 8,
-  filter?: { kind?: string; excludeKind?: string },
+  filter?: { kind?: string; excludeKinds?: readonly string[] },
 ): Promise<ClaimedWorkItem[]> {
   const params: unknown[] = [now]
   let kindSql = ''
   if (filter?.kind != null) {
     kindSql = ' AND kind = ?'
     params.push(filter.kind)
-  } else if (filter?.excludeKind != null) {
-    kindSql = ' AND kind <> ?'
-    params.push(filter.excludeKind)
+  } else if (filter?.excludeKinds != null && filter.excludeKinds.length > 0) {
+    kindSql = ` AND kind NOT IN (${filter.excludeKinds.map(() => '?').join(', ')})`
+    params.push(...filter.excludeKinds)
   }
   const rows = (await dataSource.query(
     `SELECT ${ROW_SELECT} FROM scheduled_work_item
@@ -506,10 +517,36 @@ export async function reclaimStaleRunningWork(dataSource: DataSource, now: Date)
   const cutoff = new Date(now.getTime() - WORK_QUEUE_HEARTBEAT_STALE_MS)
   const rows = (await dataSource.query(
     `SELECT ${ROW_SELECT} FROM scheduled_work_item
-      WHERE status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at < ?`,
-    [cutoff],
+      WHERE status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at < ?
+        AND kind <> ?`,
+    [cutoff, COHORT_RECOMPUTE_WORK_KIND],
   )) as WorkRow[]
   await interruptRows(dataSource, rows, 'stale_heartbeat', now)
+  await reclaimCohortRunsWithoutHolder(dataSource, now)
+}
+
+/**
+ * This kind does not wait six hours. A running row whose lock is missing,
+ * expired, or owned by someone else is a terminal interrupt. Pending rows
+ * stay for the worker, which fails them with lock_expired_before_start.
+ */
+async function reclaimCohortRunsWithoutHolder(dataSource: DataSource, now: Date): Promise<void> {
+  const rows = (await dataSource.query(
+    `SELECT ${ROW_SELECT} FROM scheduled_work_item WHERE status = 'running' AND kind = ?`,
+    [COHORT_RECOMPUTE_WORK_KIND],
+  )) as WorkRow[]
+  const clock = cohortRecomputeNow() ?? now
+  const stale: WorkRow[] = []
+  for (const row of rows) {
+    const parsed = cohortRecomputePayloadSchema.safeParse(parsePayloadJson(row.payloadJson))
+    if (!parsed.success) {
+      stale.push(row)
+      continue
+    }
+    const lock = await readCohortRecomputeLock(dataSource, row.orgId)
+    if (!lockHeldBy(lock, parsed.data.lockHolder, clock)) stale.push(row)
+  }
+  await interruptRows(dataSource, stale, 'stale_heartbeat', now)
 }
 
 async function interruptRows(
@@ -520,6 +557,10 @@ async function interruptRows(
 ): Promise<void> {
   const code = sanitizeWorkErrorCode(outcome)
   for (const row of rows) {
+    if (row.kind === COHORT_RECOMPUTE_WORK_KIND) {
+      await interruptCohortRecomputeRow(dataSource, row, now)
+      continue
+    }
     const nextAttempt = row.attempt + 1
     const leaseHolder = row.holder
     const updated = await dataSource.query(
@@ -586,6 +627,125 @@ export async function heartbeatRunningWork(
   await dataSource.query(
     `UPDATE scheduled_work_item SET heartbeat_at = ? WHERE holder = ? AND status = 'running'`,
     [now, holder],
+  )
+}
+
+function parsePayloadJson(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw
+  try {
+    return JSON.parse(raw) as unknown
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Terminal interrupt. No successor row. The cohort lock is released only when
+ * the payload holder matches. A failed completion is written only when this
+ * run has none yet.
+ */
+async function interruptCohortRecomputeRow(
+  dataSource: DataSource,
+  row: WorkRow,
+  now: Date,
+): Promise<void> {
+  const code = sanitizeWorkErrorCode('interrupted')
+  const updated = await dataSource.query(
+    `
+    UPDATE scheduled_work_item
+      SET status = 'interrupted', outcome = 'interrupted', last_error = ?, finished_at = ?, attempt = ?
+      WHERE id = ? AND status = 'running'
+    `,
+    [code, now, row.attempt + 1, row.id],
+  )
+  if (affectedRows(updated) !== 1) return
+  const parsed = cohortRecomputePayloadSchema.safeParse(parsePayloadJson(row.payloadJson))
+  if (parsed.success) {
+    await releaseCohortRecomputeLock(dataSource, row.orgId, parsed.data.lockHolder)
+    await writeCohortCompletionIfAbsent(
+      dataSource,
+      row.orgId,
+      {
+        actorUserId: parsed.data.actorUserId,
+        actorOrgId: parsed.data.actorOrgId,
+        effectiveOrgId: parsed.data.effectiveOrgId,
+        actingAsUserId: parsed.data.actingAsUserId,
+      },
+      {
+        runSlug: parsed.data.runSlug,
+        from: parsed.data.from,
+        to: parsed.data.to,
+        orgId: row.orgId,
+        oldVersion: parsed.data.oldVersion,
+        newVersion: parsed.data.newVersion,
+        environment: parsed.data.environment,
+        commitSha: parsed.data.commitSha,
+        outcome: 'failed',
+        reason: 'interrupted',
+        monthsVisited: 0,
+        rowsDeleted: 0,
+        rowsInserted: 0,
+      },
+    )
+  }
+  console.log(
+    `[work-queue] org=${row.orgId} kind=${row.kind} status=interrupted outcome=interrupted`,
+  )
+}
+
+export async function failPendingCohortRecompute(
+  dataSource: DataSource,
+  orgId: number,
+  now: Date,
+): Promise<{ slug: string; payload: unknown } | null> {
+  const rows = (await dataSource.query(
+    `
+    SELECT id, slug, payload_json AS payloadJson
+    FROM scheduled_work_item
+    WHERE org_id = ? AND kind = ? AND status = 'pending'
+    LIMIT 1
+    `,
+    [orgId, COHORT_RECOMPUTE_WORK_KIND],
+  )) as Array<{ id: number; slug: string; payloadJson: unknown }>
+  const row = rows[0]
+  if (row == null) return null
+  const updated = await dataSource.query(
+    `
+    UPDATE scheduled_work_item
+      SET status = 'failed', outcome = 'lock_expired_before_start',
+          last_error = 'lock_expired_before_start', finished_at = ?
+      WHERE id = ? AND status = 'pending'
+    `,
+    [now, row.id],
+  )
+  if (affectedRows(updated) !== 1) return null
+  return { slug: row.slug, payload: parsePayloadJson(row.payloadJson) }
+}
+
+export async function insertCohortRecomputeWork(
+  dataSource: DataSource,
+  input: {
+    slug: string
+    orgId: number
+    requestedByUserId: number | null
+    availableAt: Date
+    payload: CohortRecomputePayload
+  },
+): Promise<void> {
+  await dataSource.query(
+    `
+    INSERT INTO scheduled_work_item (
+      slug, org_id, kind, payload_json, status, available_at, attempt, requested_by_user_id
+    ) VALUES (?, ?, ?, CAST(? AS JSON), 'pending', ?, 0, ?)
+    `,
+    [
+      input.slug,
+      input.orgId,
+      COHORT_RECOMPUTE_WORK_KIND,
+      JSON.stringify(input.payload),
+      input.availableAt,
+      input.requestedByUserId,
+    ],
   )
 }
 

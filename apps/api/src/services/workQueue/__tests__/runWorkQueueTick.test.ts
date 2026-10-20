@@ -19,6 +19,7 @@ import {
 } from '../../cdr/orgIngestLease'
 import {
   finishWorkItem,
+  heartbeatRunningWork,
   interruptRunningForHolder,
   listDuePendingWork,
   markWorkRunning,
@@ -29,6 +30,7 @@ import {
   resetWorkQueueAcceptingForTests,
   runWorkQueueTick,
   shutdownWorkQueue,
+  stopAcceptingWorkQueue,
 } from '../runWorkQueueTick'
 
 vi.mock('../../cdr/orgIngestLease', () => ({
@@ -40,6 +42,7 @@ vi.mock('../../cdr/orgIngestLease', () => ({
 }))
 
 vi.mock('../scheduledWorkQueue', () => ({
+  COHORT_RECOMPUTE_WORK_KIND: 'rpt.patient_cohorts_recompute',
   listDuePendingWork: vi.fn(),
   markWorkRunning: vi.fn(),
   finishWorkItem: vi.fn().mockResolvedValue(true),
@@ -114,7 +117,11 @@ describe('runWorkQueueTick', () => {
 
   it('leaves a deferred heavy row pending without bumping the attempt', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: false, reason: 'already-running' })
 
     await runWorkQueueTick(deps() as never)
@@ -132,7 +139,11 @@ describe('runWorkQueueTick', () => {
 
   it('marks a thrown handler failed on that attempt', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mark.mockResolvedValue(true)
     runHandler.mockRejectedValue(new Error('boom with a row value'))
@@ -157,7 +168,11 @@ describe('runWorkQueueTick', () => {
   })
 
   it('fails an unknown kind instead of treating it as success', async () => {
-    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mark.mockResolvedValue(true)
     runHandler.mockResolvedValue({ outcome: 'unknown_kind', counts: {} })
@@ -180,6 +195,7 @@ describe('runWorkQueueTick', () => {
     const visit = { ...item, id: 9, kind: 'vcp.recompute_visit_dates' as const }
     const followOn = { ...item, id: 8 }
     listDue
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([visit])
       .mockResolvedValueOnce([followOn])
@@ -210,7 +226,11 @@ describe('runWorkQueueTick', () => {
     vi.useFakeTimers()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     renew.mockRejectedValue(new LostOrgIngestLeaseError(4, 'worker-1'))
-    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([item]).mockResolvedValueOnce([])
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([])
     acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mark.mockResolvedValue(true)
     runHandler.mockImplementation(async (_ds, _item, throwIfLost) => {
@@ -242,7 +262,11 @@ describe('runWorkQueueTick', () => {
 
   it('does not take a background lease for an unknown kind', async () => {
     const unknown = { ...item, kind: 'other.job' as never }
-    listDue.mockResolvedValueOnce([]).mockResolvedValueOnce([unknown]).mockResolvedValueOnce([])
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([unknown])
+      .mockResolvedValueOnce([])
     mark.mockResolvedValue(true)
     runHandler.mockResolvedValue({ outcome: 'unknown_kind', counts: {} })
 
@@ -251,6 +275,84 @@ describe('runWorkQueueTick', () => {
     expect(acquire).not.toHaveBeenCalled()
     expect(mark).toHaveBeenCalled()
     expect(release).not.toHaveBeenCalled()
+  })
+
+  it('releases the lease when the claim loses the race and when release throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([item, { ...item, id: 8 }])
+      .mockResolvedValueOnce([])
+    acquire.mockResolvedValue({ ok: true, tookOverStale: false })
+    mark.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    release.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('release down'))
+    runHandler.mockResolvedValue({ outcome: 'succeeded', counts: {} })
+
+    await runWorkQueueTick(deps() as never)
+
+    expect(finish).toHaveBeenCalledTimes(1)
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('lease-release-failed'))
+    error.mockRestore()
+  })
+
+  it('logs a heartbeat failure that is not a lost lease and stops the drain when shutdown starts', async () => {
+    vi.useFakeTimers()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(heartbeatRunningWork)
+      .mockRejectedValueOnce(new Error('pulse down'))
+      .mockResolvedValue(undefined)
+    renew.mockRejectedValue(new Error('renew down'))
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([item, { ...item, id: 11 }])
+      .mockResolvedValueOnce([])
+    acquire.mockResolvedValue({ ok: true, tookOverStale: false })
+    mark.mockResolvedValue(true)
+    runHandler.mockImplementation(async () => {
+      stopAcceptingWorkQueue()
+      await vi.advanceTimersByTimeAsync(60_000)
+      return { outcome: 'succeeded', counts: {} }
+    })
+    try {
+      await runWorkQueueTick(deps() as never)
+      expect(mark).toHaveBeenCalledTimes(1)
+      expect(error.mock.calls.map((call) => call.join(' ')).join('\n')).toContain(
+        'heartbeat-failed',
+      )
+    } finally {
+      error.mockRestore()
+      vi.useRealTimers()
+      resetWorkQueueAcceptingForTests()
+    }
+  })
+
+  it('uses the wall clock and skips a renew after the lease is already lost', async () => {
+    vi.useFakeTimers()
+    listDue
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([item])
+      .mockResolvedValueOnce([])
+    acquire.mockResolvedValue({ ok: true, tookOverStale: false })
+    mark.mockResolvedValue(true)
+    renew
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new LostOrgIngestLeaseError(4, 'worker-1'))
+    runHandler.mockImplementation(async () => {
+      await vi.advanceTimersByTimeAsync(90_000)
+      return { outcome: 'succeeded', counts: {} }
+    })
+    const withoutClock = deps() as { now?: () => Date }
+    delete withoutClock.now
+    try {
+      await runWorkQueueTick(withoutClock as never)
+      expect(renew).toHaveBeenCalled()
+      expect(finish).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

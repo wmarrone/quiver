@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
+import { appendAuditEvent } from '../../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../../vcp/backfillVisitAnchorDates'
+import { runNoahEsCatchUpForOrg } from '../../noahEs/noahEsEventCatchUp'
 import { precomputeAllOrgs } from '../../vcp/precomputeVcpPlanner'
 import { enqueueScheduledWork } from '../scheduledWorkQueue'
-import { runScheduledWorkHandler } from '../scheduledWorkHandlers'
+import { runScheduledWorkHandler, workOutcomeFailed } from '../scheduledWorkHandlers'
 import { parseVisitDatePayload } from '../scheduledWorkPayload'
 import type { ClaimedWorkItem } from '../scheduledWorkQueue'
 
@@ -13,6 +15,8 @@ vi.mock('../../audit/AuditLogWriter', () => ({
 
 vi.mock('../../config/env', () => ({
   getAuthSystemAuditOrgId: () => 1,
+  getEnvName: () => 'test',
+  getCommitSha: () => null,
 }))
 
 vi.mock('../../vcp/backfillVisitAnchorDates', () => ({
@@ -25,6 +29,12 @@ vi.mock('../../vcp/precomputeVcpPlanner', () => ({
 
 vi.mock('../scheduledWorkQueue', () => ({
   enqueueScheduledWork: vi.fn().mockResolvedValue({ slug: 'follow', status: 'pending' }),
+}))
+
+vi.mock('../../noahEs/noahEsEventCatchUp', () => ({
+  runNoahEsCatchUpForOrg: vi
+    .fn()
+    .mockResolvedValue({ outcome: 'completed', counts: { events: 2 } }),
 }))
 
 const backfill = vi.mocked(backfillVisitAnchorDates)
@@ -133,7 +143,99 @@ describe('runScheduledWorkHandler', () => {
     expect(result.outcome).toBe('skipped_ineligible')
     expect(precompute).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ orgIds: [4], recomputeVisitDates: false }),
+      expect.objectContaining({
+        orgIds: [4],
+        recomputeVisitDates: false,
+        cohortRequest: { actorUserId: 8, actingAsUserId: null },
+      }),
     )
+  })
+
+  it('uses the work-queue actor when the precompute row has no requester', async () => {
+    precompute.mockResolvedValue({
+      from: { year: 2026, month: 1 },
+      to: { year: 2026, month: 1 },
+      orgIds: [4],
+      dryRun: false,
+      visitAnchorDatesUpdated: 0,
+      results: [{ orgId: 4, slug: 'practice', hoursCells: 0, cohortMonths: 0, snapshotCells: 0 }],
+    })
+    await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'vcp.precompute', payload: {}, requestedByUserId: null }),
+    )
+    expect(precompute).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        cohortRequest: {
+          actorUserId: null,
+          actingAsUserId: null,
+          systemActor: expect.stringMatching(/^work-queue:vcp\.precompute:\S+$/),
+        },
+      }),
+    )
+  })
+
+  it('treats cohort failure outcomes as failed and refuses a malformed payload', async () => {
+    expect(workOutcomeFailed('completed')).toBe(false)
+    for (const outcome of [
+      'handler_failed',
+      'unknown_kind',
+      'cohort_lock_lost',
+      'lock_expired_before_start',
+      'completion_audit_failed',
+      'version_changed',
+      'malformed_payload',
+    ]) {
+      expect(workOutcomeFailed(outcome)).toBe(true)
+    }
+    const result = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'rpt.patient_cohorts_recompute', payload: { lockHolder: 'x' } }),
+    )
+    expect(result.outcome).toBe('malformed_payload')
+    expect(result.counts).toEqual({})
+  })
+
+  it('still returns the handler result when the run audit insert throws', async () => {
+    vi.mocked(appendAuditEvent).mockRejectedValueOnce(new Error('audit down'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    precompute.mockResolvedValue({
+      orgIds: [4],
+      results: [{}],
+      visitAnchorDatesUpdated: 0,
+    })
+    const result = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'vcp.precompute', payload: {} }),
+    )
+    expect(result.outcome).toBe('completed')
+    expect(result.counts).toMatchObject({ hoursCells: 0, cohortMonths: 0, snapshotCells: 0 })
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('audit-failed'), expect.any(Error))
+    error.mockRestore()
+  })
+
+  it('skips an ineligible org and runs a Noah catch-up only when the tick passed a context', async () => {
+    precompute.mockResolvedValue({ orgIds: [], results: [], visitAnchorDatesUpdated: 0 })
+    const skipped = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'vcp.precompute', payload: {} }),
+    )
+    expect(skipped.outcome).toBe('skipped_ineligible')
+
+    const missing = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'noah_es.drain_events' }),
+    )
+    expect(missing.outcome).toBe('not_configured')
+
+    const caught = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'noah_es.drain_events' }),
+      undefined,
+      { holderId: 'worker', secrets: {} as never, encryptedFields: {} as never },
+    )
+    expect(caught).toEqual({ outcome: 'completed', counts: { events: 2 } })
+    expect(runNoahEsCatchUpForOrg).toHaveBeenCalledOnce()
   })
 })

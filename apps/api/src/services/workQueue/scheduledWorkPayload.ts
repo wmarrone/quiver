@@ -51,10 +51,29 @@ export function parseVisitDatePayload(raw: unknown): VisitDateRecomputePayload {
   }
 }
 
-/** VCP kinds are heavy. NOAH event catch-up is light and does not take a background lease. */
+export const cohortRecomputePayloadSchema = z
+  .object({
+    lockHolder: z.string().min(1).max(64),
+    from: z.string().regex(/^\d{4}-\d{2}$/),
+    to: z.string().regex(/^\d{4}-\d{2}$/),
+    actorUserId: z.number().int().nullable(),
+    actorOrgId: z.number().int(),
+    effectiveOrgId: z.number().int(),
+    actingAsUserId: z.number().int().nullable(),
+    oldVersion: z.number().int(),
+    newVersion: z.number().int(),
+    environment: z.string().min(1),
+    commitSha: z.string().nullable(),
+    runSlug: z.string().min(1).max(24),
+  })
+  .strict()
+
+export type CohortRecomputePayload = z.infer<typeof cohortRecomputePayloadSchema>
+
+/** VCP kinds are heavy. NOAH catch-up and cohort recompute are light and do not take a background lease. */
 export function scheduledWorkWeight(kind: string): 'light' | 'heavy' | null {
   if (!isScheduledWorkKind(kind)) return null
-  if (kind === 'noah_es.drain_events') return 'light'
+  if (kind === 'noah_es.drain_events' || kind === 'rpt.patient_cohorts_recompute') return 'light'
   return 'heavy'
 }
 
@@ -62,6 +81,7 @@ export function isScheduledWorkKind(value: string): value is ScheduledWorkKind {
   return (
     value === 'vcp.precompute' ||
     value === 'vcp.recompute_visit_dates' ||
-    value === 'noah_es.drain_events'
+    value === 'noah_es.drain_events' ||
+    value === 'rpt.patient_cohorts_recompute'
   )
 }

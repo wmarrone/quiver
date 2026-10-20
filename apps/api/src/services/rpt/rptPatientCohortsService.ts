@@ -6,6 +6,8 @@ import type {
 } from '@quiver/types'
 import type { RptOrgMonthlyCohortType } from '../../entities/RptOrgMonthlyCohortMember'
 import { queryEarliestHearingTestAt } from '../vcp/vcpHearingTestEvents'
+import { LostOrgIngestLeaseError } from '../cdr/orgIngestLease'
+import { CohortFenceLostError } from './cohortRecomputeLock'
 import { materializeOrgMonth } from '../vcp/vcpPlannerPatientCohortFacts'
 import {
   calendarMonthToIsoMonth,
@@ -38,6 +40,30 @@ function calendarMonthFromUtcDate(date: Date): CalendarMonth {
 
 function currentUtcCalendarMonth(asOf = new Date()): CalendarMonth {
   return calendarMonthFromUtcDate(asOf)
+}
+
+export type CohortMonthWriteCounts = {
+  monthsVisited: number
+  rowsDeleted: number
+  rowsInserted: number
+}
+
+export type CohortMonthWriteOptions = {
+  throwIfLostLease?: () => void
+  fence?: { holder: string }
+}
+
+/** Partial counts from months that committed before the walk stopped. */
+export class CohortMonthsStoppedError extends Error {
+  readonly counts: CohortMonthWriteCounts
+  readonly lease: LostOrgIngestLeaseError | null
+
+  constructor(counts: CohortMonthWriteCounts, lease: LostOrgIngestLeaseError | null) {
+    super(lease != null ? 'lost_lease' : 'cohort_lock_lost')
+    this.name = 'CohortMonthsStoppedError'
+    this.counts = counts
+    this.lease = lease
+  }
 }
 
 export class RptPatientCohortsService {
@@ -98,18 +124,44 @@ export class RptPatientCohortsService {
     orgId: number,
     from: CalendarMonth,
     to: CalendarMonth,
-    opts?: { throwIfLostLease?: () => void },
-  ): Promise<void> {
+    opts?: CohortMonthWriteOptions,
+  ): Promise<CohortMonthWriteCounts> {
     const months = enumerateCalendarMonths(from, to)
-    const stop = opts?.throwIfLostLease
+    const counts: CohortMonthWriteCounts = {
+      monthsVisited: 0,
+      rowsDeleted: 0,
+      rowsInserted: 0,
+    }
     for (const { year, month } of months) {
-      if (stop != null) {
-        stop()
-        await materializeOrgMonth(this.dataSource, orgId, year, month, stop)
-      } else {
-        await materializeOrgMonth(this.dataSource, orgId, year, month)
+      try {
+        opts?.throwIfLostLease?.()
+        const writeOptions =
+          opts?.throwIfLostLease != null || opts?.fence != null
+            ? {
+                ...(opts.throwIfLostLease != null
+                  ? { throwIfLostLease: opts.throwIfLostLease }
+                  : {}),
+                ...(opts.fence != null ? { fence: opts.fence } : {}),
+              }
+            : undefined
+        const written =
+          writeOptions == null
+            ? await materializeOrgMonth(this.dataSource, orgId, year, month)
+            : await materializeOrgMonth(this.dataSource, orgId, year, month, writeOptions)
+        counts.monthsVisited += 1
+        counts.rowsDeleted += written.rowsDeleted
+        counts.rowsInserted += written.rowsInserted
+      } catch (err) {
+        if (err instanceof LostOrgIngestLeaseError) {
+          throw new CohortMonthsStoppedError(counts, err)
+        }
+        if (err instanceof CohortFenceLostError) {
+          throw new CohortMonthsStoppedError(counts, null)
+        }
+        throw err
       }
     }
+    return counts
   }
 
   async listOrgMonthStatus(

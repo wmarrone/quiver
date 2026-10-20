@@ -3,15 +3,18 @@ import type { DataSource } from 'typeorm'
 import { compareCalendarMonths, createRptPatientCohortsService } from '../rptPatientCohortsService'
 
 vi.mock('../../vcp/vcpPlannerPatientCohortFacts', () => ({
-  materializeOrgMonth: vi.fn().mockResolvedValue(undefined),
+  materializeOrgMonth: vi.fn().mockResolvedValue({ rowsDeleted: 0, rowsInserted: 0 }),
 }))
 
 vi.mock('../../vcp/vcpHearingTestEvents', () => ({
   queryEarliestHearingTestAt: vi.fn(),
 }))
 
+import { LostOrgIngestLeaseError } from '../../cdr/orgIngestLease'
+import { CohortFenceLostError } from '../cohortRecomputeLock'
 import { materializeOrgMonth } from '../../vcp/vcpPlannerPatientCohortFacts'
 import { queryEarliestHearingTestAt } from '../../vcp/vcpHearingTestEvents'
+import { CohortMonthsStoppedError } from '../rptPatientCohortsService'
 
 function createMockDataSource(queryImpl: (...args: unknown[]) => Promise<unknown>): DataSource {
   return {
@@ -110,13 +113,65 @@ describe('RptPatientCohortsService.recomputeOrgMonths', () => {
     })
 
     await expect(
-      service.recomputeOrgMonths(42, { year: 2025, month: 11 }, { year: 2026, month: 2 }, {
-        throwIfLostLease: stop,
-      }),
+      service.recomputeOrgMonths(
+        42,
+        { year: 2025, month: 11 },
+        { year: 2026, month: 2 },
+        {
+          throwIfLostLease: stop,
+        },
+      ),
     ).rejects.toThrow('lost')
 
     expect(materializeOrgMonth).toHaveBeenCalledTimes(1)
-    expect(materializeOrgMonth).toHaveBeenCalledWith(expect.anything(), 42, 2025, 11, stop)
+    expect(materializeOrgMonth).toHaveBeenCalledWith(expect.anything(), 42, 2025, 11, {
+      throwIfLostLease: stop,
+    })
+  })
+
+  it('materializes each requested month when ensure is called directly', async () => {
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+    await service.ensureOrgMonths(7, [
+      { year: 2026, month: 1 },
+      { year: 2026, month: 2 },
+    ])
+    expect(materializeOrgMonth).toHaveBeenCalledTimes(2)
+    expect(materializeOrgMonth).toHaveBeenNthCalledWith(1, expect.anything(), 7, 2026, 1)
+  })
+
+  it('passes only the fence when the walk has no lease callback', async () => {
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+    await service.recomputeOrgMonths(
+      7,
+      { year: 2026, month: 3 },
+      { year: 2026, month: 3 },
+      {
+        fence: { holder: 'holder-a' },
+      },
+    )
+    expect(materializeOrgMonth).toHaveBeenCalledWith(expect.anything(), 7, 2026, 3, {
+      fence: { holder: 'holder-a' },
+    })
+  })
+
+  it('wraps a lost ingest lease and a lost cohort fence with the months already written', async () => {
+    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
+    vi.mocked(materializeOrgMonth).mockRejectedValueOnce(new LostOrgIngestLeaseError(7, 'holder'))
+    await expect(
+      service.recomputeOrgMonths(7, { year: 2026, month: 4 }, { year: 2026, month: 4 }),
+    ).rejects.toBeInstanceOf(CohortMonthsStoppedError)
+
+    vi.mocked(materializeOrgMonth).mockRejectedValueOnce(new CohortFenceLostError())
+    await expect(
+      service.recomputeOrgMonths(
+        7,
+        { year: 2026, month: 5 },
+        { year: 2026, month: 5 },
+        {
+          fence: { holder: 'holder-b' },
+        },
+      ),
+    ).rejects.toMatchObject({ lease: null })
   })
 })
 

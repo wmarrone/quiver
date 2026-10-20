@@ -11,6 +11,7 @@ import {
 } from '../cdr/orgIngestLease'
 import { interruptInFlightIngests } from '../cdr/ingestRunRegistry'
 import {
+  COHORT_RECOMPUTE_WORK_KIND,
   finishWorkItem,
   heartbeatRunningWork,
   interruptRunningForHolder,
@@ -74,6 +75,7 @@ export async function runWorkQueueTick(deps: WorkQueueTickDeps): Promise<void> {
       now: nowFn(),
     })
     await drainDue(deps, heldOrgs, lostByOrg, nowFn, 'noah_es.drain_events')
+    await drainDue(deps, heldOrgs, lostByOrg, nowFn, COHORT_RECOMPUTE_WORK_KIND)
     await drainDue(deps, heldOrgs, lostByOrg, nowFn)
     await drainDue(deps, heldOrgs, lostByOrg, nowFn)
   } finally {
@@ -111,12 +113,17 @@ async function drainDue(
   nowFn: () => Date,
   onlyKind?: string,
 ): Promise<void> {
-  const limit = onlyKind == null ? 8 : await deps.platformSettings.getNoahEsEventCatchUpOrgBatch()
+  const limit =
+    onlyKind == null || onlyKind === COHORT_RECOMPUTE_WORK_KIND
+      ? 8
+      : await deps.platformSettings.getNoahEsEventCatchUpOrgBatch()
   const due = await listDuePendingWork(
     deps.dataSource,
     nowFn(),
     limit,
-    onlyKind == null ? { excludeKind: 'noah_es.drain_events' } : { kind: onlyKind },
+    onlyKind == null
+      ? { excludeKinds: ['noah_es.drain_events', COHORT_RECOMPUTE_WORK_KIND] }
+      : { kind: onlyKind },
   )
   for (const item of due) {
     if (accepting === false) return

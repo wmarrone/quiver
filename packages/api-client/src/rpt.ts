@@ -5,6 +5,8 @@ import type {
   PatchRptProviderAssignmentRequest,
   PutRptLocationMonthlyHoursRequest,
   RecomputeRptLocationMonthlyHoursRequest,
+  PatientCohortRecomputeAccepted,
+  PatientCohortRecomputeStatus,
   RecomputeRptPatientCohortsRequest,
   RptLocationMonthlyHoursGridResponse,
   RptPatientCohortStatusQuery,
@@ -62,7 +64,11 @@ export type RptApi = {
   recomputePatientCohorts(
     body: RecomputeRptPatientCohortsRequest,
     xOrgContext?: string,
-  ): Promise<void>
+  ): Promise<PatientCohortRecomputeAccepted>
+  getPatientCohortRecompute(
+    slug: string,
+    xOrgContext?: string,
+  ): Promise<PatientCohortRecomputeStatus>
   getProviderAssignmentSuggestions(
     query?: RptSetupSuggestionsQuery,
     xOrgContext?: string,
@@ -153,10 +159,22 @@ export function createRptApi(client: ApiRequester): RptApi {
     },
 
     recomputePatientCohorts(body, xOrgContext) {
-      return client.request<void>('POST', '/api/rpt/patient-cohorts/recompute', {
-        ...ctx(xOrgContext),
-        body,
-      })
+      return client.request<PatientCohortRecomputeAccepted>(
+        'POST',
+        '/api/rpt/patient-cohorts/recompute',
+        {
+          ...ctx(xOrgContext),
+          body,
+        },
+      )
+    },
+
+    getPatientCohortRecompute(slug, xOrgContext) {
+      return client.request<PatientCohortRecomputeStatus>(
+        'GET',
+        `/api/rpt/patient-cohorts/recomputes/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
     },
 
     getProviderAssignmentSuggestions(query, xOrgContext) {

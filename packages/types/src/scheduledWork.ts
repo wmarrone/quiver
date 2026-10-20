@@ -5,6 +5,7 @@ export const SCHEDULED_WORK_KINDS = [
   'vcp.precompute',
   'vcp.recompute_visit_dates',
   'noah_es.drain_events',
+  'rpt.patient_cohorts_recompute',
 ] as const
 
 export type ScheduledWorkKind = (typeof SCHEDULED_WORK_KINDS)[number]
