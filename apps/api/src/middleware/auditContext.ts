@@ -2,6 +2,15 @@ import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
 import { AuditLogWriter } from '../services/audit/AuditLogWriter'
 
+export type AuditContextTestMode = 'present' | 'missing' | 'throwing'
+
+let testMode: AuditContextTestMode = 'present'
+
+/** Integration tests delete the writer or stub `log` on the real app. Production leaves this unset. */
+export function setAuditContextModeForTests(mode: AuditContextTestMode): void {
+  testMode = mode
+}
+
 /**
  * Binds `req.audit` for request-scoped, structured audit
  * (see docs/identity-and-auth-architecture.md §4.3, §8).
@@ -9,7 +18,18 @@ import { AuditLogWriter } from '../services/audit/AuditLogWriter'
  */
 export function createAuditContextMiddleware(dataSource: DataSource): RequestHandler {
   return (req, _res, next) => {
-    req.audit = new AuditLogWriter(dataSource, () => req)
+    if (testMode === 'missing') {
+      delete req.audit
+      next()
+      return
+    }
+    const writer = new AuditLogWriter(dataSource, () => req)
+    if (testMode === 'throwing') {
+      writer.log = async () => {
+        throw new Error('audit down')
+      }
+    }
+    req.audit = writer
     next()
   }
 }

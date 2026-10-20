@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCohortRecomputeClockForTests } from '../cohortRecomputeClock'
 import { readCohortRecomputeStatus } from '../cohortRecomputeStatus'
 
@@ -28,9 +28,37 @@ function db(work: unknown, completion?: unknown): DataSource {
 }
 
 describe('readCohortRecomputeStatus', () => {
+  beforeEach(() => {
+    setCohortRecomputeClockForTests(() => new Date('2026-06-01T12:00:00.000Z'))
+  })
+
+  afterEach(() => {
+    setCohortRecomputeClockForTests(null)
+  })
+
   it('returns null when the slug is not this org and kind', async () => {
     const body = await readCohortRecomputeStatus(db([]), 4, 'missingmissingmissingmi')
     expect(body).toBeNull()
+  })
+
+  it('reports failed when the completion details are not json', async () => {
+    const body = await readCohortRecomputeStatus(
+      db(
+        [
+          {
+            slug: payload.runSlug,
+            status: 'succeeded',
+            outcome: 'completed',
+            payloadJson: payload,
+          },
+        ],
+        [{ details: '{' }],
+      ),
+      4,
+      payload.runSlug,
+    )
+    expect(body?.status).toBe('failed')
+    expect(body?.monthsVisited).toBeNull()
   })
 
   it('reports failed when the work row says succeeded and the completion does not', async () => {
@@ -76,7 +104,7 @@ describe('readCohortRecomputeStatus', () => {
         return [{ slug: payload.runSlug, status: 'running', outcome: null, payloadJson: payload }]
       }
       if (sql.includes('audit_log')) return []
-      expect(sql).toContain('NOW(3)')
+      if (sql.includes('NOW(3)')) return [{ now: new Date('2026-06-01T12:00:00.000Z') }]
       return []
     })
     const body = await readCohortRecomputeStatus(
@@ -85,6 +113,7 @@ describe('readCohortRecomputeStatus', () => {
       payload.runSlug,
     )
     expect(body?.status).toBe('interrupted')
+    expect(query.mock.calls.some((call) => String(call[0]).includes('NOW(3)'))).toBe(true)
   })
 
   it('reports interrupted when a pending row has no holder and the payload is a bad string', async () => {
@@ -96,8 +125,7 @@ describe('readCohortRecomputeStatus', () => {
     expect(body?.status).toBe('interrupted')
   })
 
-  it('keeps pending while this holder is unexpired', async () => {
-    setCohortRecomputeClockForTests(() => new Date('2026-06-01T12:00:00.000Z'))
+  it('throws when the work status is not a known derived status', async () => {
     const dataSource = {
       query: vi.fn(async (sql: string) => {
         if (sql.includes('scheduled_work_item')) {
@@ -116,13 +144,12 @@ describe('readCohortRecomputeStatus', () => {
         return [{ holder: 'holder-1', expiresAt: new Date('2026-06-01T12:10:00.000Z') }]
       }),
     } as unknown as DataSource
-    const body = await readCohortRecomputeStatus(dataSource, 4, payload.runSlug)
-    expect(body?.status).toBe('failed')
-    setCohortRecomputeClockForTests(null)
+    await expect(readCohortRecomputeStatus(dataSource, 4, payload.runSlug)).rejects.toThrow(
+      /Unknown cohort work status/,
+    )
   })
 
   it('reports pending when the lock still matches a pending row', async () => {
-    setCohortRecomputeClockForTests(() => new Date('2026-06-01T12:00:00.000Z'))
     const dataSource = {
       query: vi.fn(async (sql: string) => {
         if (sql.includes('scheduled_work_item')) {
@@ -134,6 +161,5 @@ describe('readCohortRecomputeStatus', () => {
     } as unknown as DataSource
     const body = await readCohortRecomputeStatus(dataSource, 4, payload.runSlug)
     expect(body?.status).toBe('pending')
-    setCohortRecomputeClockForTests(null)
   })
 })

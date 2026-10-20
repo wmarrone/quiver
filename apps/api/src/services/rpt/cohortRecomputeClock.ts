@@ -1,3 +1,5 @@
+import type { DataSource } from 'typeorm'
+
 /** Pending window covers the 30-minute queue cadence plus time to start. */
 export const COHORT_RECOMPUTE_PENDING_TTL_MS = 45 * 60 * 1000
 
@@ -43,4 +45,14 @@ export function setCohortRenewSchedulerForTests(next: CohortRenewScheduler | nul
 
 export function instantMs(): number {
   return (clock == null ? new Date() : clock()).getTime()
+}
+
+/** One app-side instant. Tests bind the injected clock. Production reads NOW(3). */
+export async function cohortRecomputeInstant(dataSource: DataSource): Promise<Date> {
+  const injected = cohortRecomputeNow()
+  if (injected != null) return injected
+  const rows = (await dataSource.query('SELECT NOW(3) AS now')) as Array<{ now: Date | string }>
+  const value = rows[0]?.now
+  if (value == null) throw new Error('Database clock is unavailable')
+  return value instanceof Date ? value : new Date(value)
 }

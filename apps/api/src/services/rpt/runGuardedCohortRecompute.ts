@@ -56,8 +56,54 @@ export type GuardedCohortRunInput = {
   throwIfLostLease?: () => void
 }
 
+export type CohortRunOutcome =
+  | 'completed'
+  | 'skipped_lock_held'
+  | 'malformed_payload'
+  | 'lock_expired_before_start'
+  | 'version_changed'
+  | 'cohort_lock_lost'
+  | 'handler_failed'
+  | 'completion_audit_failed'
+
+export type CohortFailureOutcome = Exclude<CohortRunOutcome, 'completed' | 'skipped_lock_held'>
+
+const COHORT_RUN_OUTCOMES: Record<CohortRunOutcome, true> = {
+  completed: true,
+  skipped_lock_held: true,
+  malformed_payload: true,
+  lock_expired_before_start: true,
+  version_changed: true,
+  cohort_lock_lost: true,
+  handler_failed: true,
+  completion_audit_failed: true,
+}
+
+export function isCohortRunOutcome(outcome: string): outcome is CohortRunOutcome {
+  return Object.prototype.hasOwnProperty.call(COHORT_RUN_OUTCOMES, outcome)
+}
+
+export function isCohortRunFailure(outcome: CohortRunOutcome): outcome is CohortFailureOutcome {
+  switch (outcome) {
+    case 'completed':
+    case 'skipped_lock_held':
+      return false
+    case 'malformed_payload':
+    case 'lock_expired_before_start':
+    case 'version_changed':
+    case 'cohort_lock_lost':
+    case 'handler_failed':
+    case 'completion_audit_failed':
+      return true
+    default: {
+      const unreachable: never = outcome
+      return unreachable
+    }
+  }
+}
+
 export type GuardedCohortRunResult = {
-  outcome: string
+  outcome: CohortRunOutcome
   skipped: boolean
   counts: CohortMonthWriteCounts
 }
@@ -77,6 +123,24 @@ function completionFrom(
   }
 }
 
+async function failWith(
+  input: GuardedCohortRunInput,
+  base: CohortRunDetails,
+  counts: CohortMonthWriteCounts,
+  reason: Exclude<CohortFailureOutcome, 'completion_audit_failed' | 'malformed_payload'>,
+  extra?: { workerCommitSha?: string | null },
+): Promise<GuardedCohortRunResult> {
+  const wrote = await writeCompletionRetry(
+    input,
+    completionFrom(base, counts, 'failed', { reason, ...extra }),
+  )
+  return {
+    outcome: wrote ? reason : 'completion_audit_failed',
+    skipped: false,
+    counts,
+  }
+}
+
 async function writeCompletionRetry(
   input: GuardedCohortRunInput,
   details: CohortCompletionDetails,
@@ -87,7 +151,7 @@ async function writeCompletionRetry(
   try {
     await attempt()
     return true
-  } catch (first) {
+  } catch {
     try {
       await attempt()
       return true
@@ -96,7 +160,6 @@ async function writeCompletionRetry(
       console.error(
         `[cohort-recompute] org=${input.orgId} run=${input.runSlug} completion-audit-failed name=${name}`,
       )
-      void first
       return false
     }
   }
@@ -175,32 +238,13 @@ export async function runGuardedCohortRecompute(
 
     const switched = await renewCohortRecomputeLock(input.dataSource, input.orgId, holder)
     if (!switched) {
-      const wrote = await writeCompletionRetry(
-        input,
-        completionFrom(base, ZERO, 'failed', { reason: 'lock_expired_before_start' }),
-      )
-      return {
-        outcome: wrote ? 'lock_expired_before_start' : 'completion_audit_failed',
-        skipped: false,
-        counts: ZERO,
-      }
+      return failWith(input, base, ZERO, 'lock_expired_before_start')
     }
     lastSuccessMs = instantMs()
 
     const workerVersion = patientCohortComputationVersion()
     if (workerVersion !== input.newVersion) {
-      const wrote = await writeCompletionRetry(
-        input,
-        completionFrom(base, ZERO, 'failed', {
-          reason: 'version_changed',
-          workerCommitSha: getCommitSha(),
-        }),
-      )
-      return {
-        outcome: wrote ? 'version_changed' : 'completion_audit_failed',
-        skipped: false,
-        counts: ZERO,
-      }
+      return failWith(input, base, ZERO, 'version_changed', { workerCommitSha: getCommitSha() })
     }
 
     const cohorts = createRptPatientCohortsService(input.dataSource)
@@ -223,25 +267,9 @@ export async function runGuardedCohortRecompute(
           )
           throw err.lease
         }
-        const wrote = await writeCompletionRetry(
-          input,
-          completionFrom(base, counts, 'failed', { reason: 'cohort_lock_lost' }),
-        )
-        return {
-          outcome: wrote ? 'cohort_lock_lost' : 'completion_audit_failed',
-          skipped: false,
-          counts,
-        }
+        return failWith(input, base, counts, 'cohort_lock_lost')
       }
-      const wrote = await writeCompletionRetry(
-        input,
-        completionFrom(base, counts, 'failed', { reason: 'handler_failed' }),
-      )
-      return {
-        outcome: wrote ? 'handler_failed' : 'completion_audit_failed',
-        skipped: false,
-        counts,
-      }
+      return failWith(input, base, counts, 'handler_failed')
     }
 
     const wrote = await writeCompletionRetry(input, completionFrom(base, counts, 'succeeded'))

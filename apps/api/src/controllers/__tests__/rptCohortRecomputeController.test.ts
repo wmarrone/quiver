@@ -11,31 +11,28 @@ const mocks = vi.hoisted(() => {
       this.name = 'CohortRecomputeConflictError'
     }
   }
+  class CohortRecomputeRangeError extends Error {
+    constructor(message: string) {
+      super(message)
+      this.name = 'CohortRecomputeRangeError'
+    }
+  }
   return {
     CohortRecomputeConflictError,
+    CohortRecomputeRangeError,
     startCohortRecompute: vi.fn(),
     readCohortRecomputeStatus: vi.fn(),
-    resolveRecomputeMonths: vi.fn(),
   }
 })
 
 vi.mock('../../services/rpt/startCohortRecompute', () => ({
   CohortRecomputeConflictError: mocks.CohortRecomputeConflictError,
+  CohortRecomputeRangeError: mocks.CohortRecomputeRangeError,
   startCohortRecompute: mocks.startCohortRecompute,
 }))
 
 vi.mock('../../services/rpt/cohortRecomputeStatus', () => ({
   readCohortRecomputeStatus: mocks.readCohortRecomputeStatus,
-}))
-
-vi.mock('../../services/rpt/rptPatientCohortsService', () => ({
-  createRptPatientCohortsService: () => ({
-    resolveRecomputeMonths: mocks.resolveRecomputeMonths,
-  }),
-  compareCalendarMonths: (
-    left: { year: number; month: number },
-    right: { year: number; month: number },
-  ) => left.year * 12 + left.month - (right.year * 12 + right.month),
 }))
 
 function response(): Response & { statusCode?: number; body?: unknown } {
@@ -61,15 +58,19 @@ const next: NextFunction = () => {}
 
 const session = testPrincipal({ userId: 1, orgId: 4 })
 
+function withAudit(body: unknown, principal = session): Request {
+  return {
+    body,
+    principal,
+    audit: { log: vi.fn() },
+  } as unknown as Request
+}
+
 describe('rpt cohort recompute controller', () => {
   const controller = createRptCohortRecomputeController({} as never)
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.resolveRecomputeMonths.mockResolvedValue({
-      from: { year: 2026, month: 1 },
-      to: { year: 2026, month: 2 },
-    })
     mocks.startCohortRecompute.mockResolvedValue({ slug: 'a'.repeat(24) })
     mocks.readCohortRecomputeStatus.mockResolvedValue({
       slug: 'a'.repeat(24),
@@ -141,38 +142,45 @@ describe('rpt cohort recompute controller', () => {
     )
     expect(extra.statusCode).toBe(400)
 
-    const month = response()
-    await controller.start(
-      { body: { from: '2026-13' }, principal: session } as unknown as Request,
-      month,
-      next,
+    mocks.startCohortRecompute.mockRejectedValueOnce(
+      new mocks.CohortRecomputeRangeError('from/to must be YYYY-MM'),
     )
+    const month = response()
+    await controller.start(withAudit({ from: '2026-13' }), month, next)
     expect(month.statusCode).toBe(400)
 
-    mocks.resolveRecomputeMonths.mockResolvedValue({
-      from: { year: 2026, month: 5 },
-      to: { year: 2026, month: 1 },
-    })
+    mocks.startCohortRecompute.mockRejectedValueOnce(
+      new mocks.CohortRecomputeRangeError('from must be on or before to'),
+    )
     const reversed = response()
-    await controller.start({ body: {}, principal: session } as unknown as Request, reversed, next)
+    await controller.start(withAudit({}), reversed, next)
     expect(reversed.statusCode).toBe(400)
-    expect(mocks.startCohortRecompute).not.toHaveBeenCalled()
+    expect(mocks.startCohortRecompute).toHaveBeenCalledTimes(2)
   })
 
   it('maps conflict, a missing audit writer, and an unexpected error', async () => {
+    const missingHook = response()
+    await controller.start(
+      { body: {}, principal: session } as unknown as Request,
+      missingHook,
+      next,
+    )
+    expect(missingHook.statusCode).toBe(500)
+    expect(mocks.startCohortRecompute).not.toHaveBeenCalled()
+
     mocks.startCohortRecompute.mockRejectedValueOnce(new mocks.CohortRecomputeConflictError())
     const conflict = response()
-    await controller.start({ body: {}, principal: session } as unknown as Request, conflict, next)
+    await controller.start(withAudit({}), conflict, next)
     expect(conflict.statusCode).toBe(409)
 
     mocks.startCohortRecompute.mockRejectedValueOnce(new AuditUnavailableError())
     const audit = response()
-    await controller.start({ body: {}, principal: session } as unknown as Request, audit, next)
+    await controller.start(withAudit({}), audit, next)
     expect(audit.statusCode).toBe(500)
 
     mocks.startCohortRecompute.mockRejectedValueOnce(new Error('boom'))
     const unexpected = response()
-    await controller.start({ body: {}, principal: session } as unknown as Request, unexpected, next)
+    await controller.start(withAudit({}), unexpected, next)
     expect(unexpected.statusCode).toBe(500)
   })
 
@@ -198,5 +206,14 @@ describe('rpt cohort recompute controller', () => {
     )
     expect(known.statusCode).toBeUndefined()
     expect(known.body).toMatchObject({ status: 'pending' })
+
+    mocks.readCohortRecomputeStatus.mockRejectedValueOnce(new Error('Unknown cohort work status'))
+    const broken = response()
+    await controller.status(
+      { params: { slug: 'a'.repeat(24) }, principal: session } as unknown as Request,
+      broken,
+      next,
+    )
+    expect(broken.statusCode).toBe(500)
   })
 })

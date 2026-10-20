@@ -4,7 +4,11 @@ import { getCommitSha, getEnvName } from '../../config/env'
 import { Org } from '../../entities/Org'
 import { nightlyCohortSystemActor, systemAuditIdentity } from '../rpt/cohortRecomputeAudit'
 import { patientCohortComputationVersion } from '../rpt/patientCohortComputationVersion'
-import { runGuardedCohortRecompute } from '../rpt/runGuardedCohortRecompute'
+import {
+  isCohortRunFailure,
+  runGuardedCohortRecompute,
+  type GuardedCohortRunResult,
+} from '../rpt/runGuardedCohortRecompute'
 import {
   calendarMonthToIsoMonth,
   createRptProviderHoursService,
@@ -150,11 +154,14 @@ async function precomputeOrgCohorts(
     return { months: months.length, skippedSnapshot: false }
   }
   const version = patientCohortComputationVersion()
-  const systemActor = cohortRequest?.systemActor ?? nightlyCohortSystemActor()
   const actorUserId = cohortRequest?.actorUserId ?? null
+  const systemActor =
+    actorUserId == null
+      ? (cohortRequest?.systemActor ?? nightlyCohortSystemActor())
+      : cohortRequest?.systemActor
   const identity = systemAuditIdentity(
     orgId,
-    actorUserId == null ? systemActor : cohortRequest?.systemActor,
+    systemActor,
     actorUserId,
     cohortRequest?.actingAsUserId ?? null,
   )
@@ -172,12 +179,33 @@ async function precomputeOrgCohorts(
     writeIntent: true,
     throwIfLostLease,
   })
-  if (result.outcome !== 'completed' && result.outcome !== 'skipped_lock_held') {
-    throw new Error(`Cohort recompute did not complete: ${result.outcome}`)
-  }
-  return {
-    months: result.skipped ? 0 : result.counts.monthsVisited,
-    skippedSnapshot: result.skipped,
+  return cohortRunResult(result)
+}
+
+function cohortRunResult(result: GuardedCohortRunResult): {
+  months: number
+  skippedSnapshot: boolean
+} {
+  switch (result.outcome) {
+    case 'completed':
+      return { months: result.counts.monthsVisited, skippedSnapshot: false }
+    case 'skipped_lock_held':
+      return { months: 0, skippedSnapshot: true }
+    case 'malformed_payload':
+    case 'lock_expired_before_start':
+    case 'version_changed':
+    case 'cohort_lock_lost':
+    case 'handler_failed':
+    case 'completion_audit_failed':
+      if (!isCohortRunFailure(result.outcome)) {
+        const skipped: never = result.outcome
+        throw new Error(`Cohort recompute did not complete: ${String(skipped)}`)
+      }
+      throw new Error(`Cohort recompute did not complete: ${result.outcome}`)
+    default: {
+      const unreachable: never = result.outcome
+      throw new Error(`Cohort recompute did not complete: ${String(unreachable)}`)
+    }
   }
 }
 

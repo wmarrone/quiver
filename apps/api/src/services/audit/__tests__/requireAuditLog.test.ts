@@ -36,12 +36,22 @@ describe('requireAuditLog', () => {
     expect(log).toHaveBeenCalledOnce()
   })
 
-  it('awaits the insert and surfaces a thrown log', async () => {
+  it('wraps a thrown log as audit unavailable and rethrows that error itself', async () => {
     const log = vi.fn().mockRejectedValue(new Error('down'))
     const req = { audit: { log } } as unknown as Request
     await expect(
       requireAuditLog(req, { action: 'cdr_appointment_type.update' } as never, principal),
-    ).rejects.toThrow('down')
+    ).rejects.toBeInstanceOf(AuditUnavailableError)
     expect(log).toHaveBeenCalledOnce()
+
+    const again = new AuditUnavailableError()
+    const rethrow = vi.fn().mockRejectedValue(again)
+    await expect(
+      requireAuditLog(
+        { audit: { log: rethrow } } as unknown as Request,
+        { action: 'cdr_appointment_type.update' } as never,
+        principal,
+      ),
+    ).rejects.toBe(again)
   })
 })

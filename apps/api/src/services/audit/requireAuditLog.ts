@@ -31,5 +31,10 @@ export async function requireAuditLog(
   principal: Principal,
 ): Promise<void> {
   const audit = requireAuditWriter(req)
-  await audit.log(event, principal)
+  try {
+    await audit.log(event, principal)
+  } catch (err) {
+    if (err instanceof AuditUnavailableError) throw err
+    throw new AuditUnavailableError()
+  }
 }

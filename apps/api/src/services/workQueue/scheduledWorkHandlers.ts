@@ -9,8 +9,13 @@ import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../vcp/backfillVisitAnchorDates'
 import { precomputeAllOrgs } from '../vcp/precomputeVcpPlanner'
 import { workQueuePrecomputeSystemActor } from '../rpt/cohortRecomputeAudit'
-import { runGuardedCohortRecompute } from '../rpt/runGuardedCohortRecompute'
-import { cohortRecomputePayloadSchema } from './scheduledWorkPayload'
+import { runFromPayload } from '../rpt/cohortRecomputeRun'
+import {
+  isCohortRunFailure,
+  isCohortRunOutcome,
+  runGuardedCohortRecompute,
+} from '../rpt/runGuardedCohortRecompute'
+import { COHORT_RECOMPUTE_WORK_KIND, cohortRecomputePayloadSchema } from './scheduledWorkPayload'
 import { enqueueScheduledWork } from './scheduledWorkQueue'
 import {
   isScheduledWorkKind,
@@ -44,18 +49,10 @@ async function auditHandlerRun(
   })
 }
 
-const COHORT_FAILURE_OUTCOMES = new Set([
-  'handler_failed',
-  'unknown_kind',
-  'cohort_lock_lost',
-  'lock_expired_before_start',
-  'completion_audit_failed',
-  'version_changed',
-  'malformed_payload',
-])
-
 export function workOutcomeFailed(outcome: string): boolean {
-  return COHORT_FAILURE_OUTCOMES.has(outcome)
+  if (outcome === 'unknown_kind') return true
+  if (!isCohortRunOutcome(outcome)) return false
+  return isCohortRunFailure(outcome)
 }
 
 export type ScheduledWorkContext = {
@@ -95,7 +92,7 @@ async function dispatchScheduledWork(
       return runVcpPrecompute(dataSource, item, throwIfLostLease)
     case 'noah_es.drain_events':
       return runNoahEsEventCatchUp(dataSource, item, context)
-    case 'rpt.patient_cohorts_recompute':
+    case COHORT_RECOMPUTE_WORK_KIND:
       return runPatientCohortRecompute(dataSource, item, throwIfLostLease)
   }
 }
@@ -206,24 +203,19 @@ async function runPatientCohortRecompute(
   if (!parsed.success) {
     return { outcome: 'malformed_payload', counts: {} }
   }
-  const payload = parsed.data
+  const run = runFromPayload(parsed.data, item.orgId)
   const result = await runGuardedCohortRecompute({
     dataSource,
     orgId: item.orgId,
-    from: payload.from,
-    to: payload.to,
-    holder: payload.lockHolder,
-    runSlug: payload.runSlug,
-    identity: {
-      actorUserId: payload.actorUserId,
-      actorOrgId: payload.actorOrgId,
-      effectiveOrgId: payload.effectiveOrgId,
-      actingAsUserId: payload.actingAsUserId,
-    },
-    oldVersion: payload.oldVersion,
-    newVersion: payload.newVersion,
-    environment: payload.environment,
-    commitSha: payload.commitSha,
+    from: run.details.from,
+    to: run.details.to,
+    holder: run.holder,
+    runSlug: run.details.runSlug,
+    identity: run.identity,
+    oldVersion: run.details.oldVersion,
+    newVersion: run.details.newVersion,
+    environment: run.details.environment,
+    commitSha: run.details.commitSha,
     writeIntent: false,
     deferRelease: true,
     throwIfLostLease,

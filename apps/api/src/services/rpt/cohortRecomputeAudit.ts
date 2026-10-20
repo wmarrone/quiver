@@ -1,17 +1,22 @@
 import type { DataSource } from 'typeorm'
-import type { Request } from 'express'
 import { getAuthSystemAuditOrgId, getEnvName } from '../../config/env'
 import { appendAuditEvent, type AuditLogEvent } from '../audit/AuditLogWriter'
-import { requireAuditLog } from '../audit/requireAuditLog'
-import type { Principal } from '../../types/principal'
+import {
+  COHORT_RECOMPUTE_ACTIONS,
+  COHORT_RECOMPUTE_RESOURCE_TYPE,
+  readCohortCompletion,
+  type CohortAuditIdentity,
+  type CohortCompletionDetails,
+  type CohortRunDetails,
+} from './cohortRecomputeRun'
 
-export const COHORT_RECOMPUTE_ACTIONS = {
-  intent: 'RPT_PATIENT_COHORTS_RECOMPUTE_INTENT',
-  completed: 'RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED',
-  skipped: 'RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED',
-} as const
-
-export const COHORT_RECOMPUTE_RESOURCE_TYPE = 'rpt_org_monthly_cohort_materialized'
+export {
+  COHORT_RECOMPUTE_ACTIONS,
+  COHORT_RECOMPUTE_RESOURCE_TYPE,
+  type CohortAuditIdentity,
+  type CohortCompletionDetails,
+  type CohortRunDetails,
+} from './cohortRecomputeRun'
 
 const PAIRED_KEYS = new Set([
   'runSlug',
@@ -33,53 +38,11 @@ const PAIRED_KEYS = new Set([
 
 const SKIP_KEYS = new Set(['from', 'to', 'orgId', 'environment', 'reason', 'systemActor'])
 
-const PATIENT_KEYS = new Set([
-  'patient',
-  'patientId',
-  'patientIds',
-  'patientSlug',
-  'patientName',
-  'patients',
-  'name',
-  'dob',
-  'dateOfBirth',
-  'mrn',
-])
-
 export class CohortAuditDetailsError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'CohortAuditDetailsError'
   }
-}
-
-export type CohortAuditIdentity = {
-  actorUserId: number | null
-  actorOrgId: number
-  effectiveOrgId: number
-  actingAsUserId: number | null
-  systemActor?: string
-}
-
-export type CohortRunDetails = {
-  runSlug: string
-  from: string
-  to: string
-  orgId: number
-  oldVersion: number
-  newVersion: number
-  environment: string
-  commitSha: string | null
-  systemActor?: string
-}
-
-export type CohortCompletionDetails = CohortRunDetails & {
-  outcome: 'succeeded' | 'failed'
-  monthsVisited: number
-  rowsDeleted: number
-  rowsInserted: number
-  reason?: string
-  workerCommitSha?: string | null
 }
 
 export function nightlyCohortSystemActor(): string {
@@ -94,12 +57,9 @@ export function assertCohortAuditDetails(
   details: Record<string, unknown>,
   kind: 'paired' | 'skip',
 ): void {
-  if (Object.prototype.hasOwnProperty.call(details, 'lockHolder')) {
-    throw new CohortAuditDetailsError('cohort audit details reject lockHolder')
-  }
   const allowed = kind === 'skip' ? SKIP_KEYS : PAIRED_KEYS
   for (const key of Object.keys(details)) {
-    if (PATIENT_KEYS.has(key) || !allowed.has(key)) {
+    if (!allowed.has(key)) {
       throw new CohortAuditDetailsError(`cohort audit details reject ${key}`)
     }
   }
@@ -139,20 +99,14 @@ async function insertJobAudit(
   })
 }
 
-export async function writeCohortIntentHttp(
-  req: Request,
-  principal: Principal,
-  orgId: number,
-  details: CohortRunDetails,
-): Promise<void> {
-  const record = detailsRecord(details, 'paired')
-  const event: AuditLogEvent = {
+/** The controller passes this event to requireAuditLog. This module does not see the request. */
+export function cohortIntentEvent(orgId: number, details: CohortRunDetails): AuditLogEvent {
+  return {
     action: COHORT_RECOMPUTE_ACTIONS.intent,
     resourceType: COHORT_RECOMPUTE_RESOURCE_TYPE,
     resourceId: orgId,
-    details: record,
+    details: detailsRecord(details, 'paired'),
   }
-  await requireAuditLog(req, event, principal)
 }
 
 export async function writeCohortIntentJob(
@@ -216,29 +170,13 @@ export async function writeCohortSkip(
   )
 }
 
-export async function cohortCompletionExists(
-  dataSource: DataSource,
-  runSlug: string,
-): Promise<boolean> {
-  const rows = (await dataSource.query(
-    `
-    SELECT id FROM audit_log
-    WHERE action = ?
-      AND JSON_UNQUOTE(JSON_EXTRACT(details, '$.runSlug')) = ?
-    LIMIT 1
-    `,
-    [COHORT_RECOMPUTE_ACTIONS.completed, runSlug],
-  )) as unknown[]
-  return rows.length > 0
-}
-
 export async function writeCohortCompletionIfAbsent(
   dataSource: DataSource,
   orgId: number,
   identity: CohortAuditIdentity,
   details: CohortCompletionDetails,
 ): Promise<boolean> {
-  if (await cohortCompletionExists(dataSource, details.runSlug)) return false
+  if ((await readCohortCompletion(dataSource, orgId, details.runSlug)) != null) return false
   await writeCohortCompletion(dataSource, orgId, identity, details)
   return true
 }

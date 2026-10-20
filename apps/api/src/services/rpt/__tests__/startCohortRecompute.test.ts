@@ -1,18 +1,21 @@
 import { QueryFailedError } from 'typeorm'
-import type { Request } from 'express'
 import type { DataSource } from 'typeorm'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
-import { AuditUnavailableError } from '../../audit/requireAuditLog'
-import { CohortRecomputeConflictError, startCohortRecompute } from '../startCohortRecompute'
+import { setCohortRecomputeClockForTests } from '../cohortRecomputeClock'
+import {
+  CohortRecomputeConflictError,
+  CohortRecomputeRangeError,
+  startCohortRecompute,
+} from '../startCohortRecompute'
 
 const mocks = vi.hoisted(() => ({
   acquire: vi.fn(),
   release: vi.fn(),
-  intent: vi.fn(),
   completion: vi.fn(),
   failPending: vi.fn(),
   insert: vi.fn(),
+  resolve: vi.fn(),
 }))
 
 vi.mock('../cohortRecomputeLock', () => ({
@@ -21,7 +24,6 @@ vi.mock('../cohortRecomputeLock', () => ({
 }))
 
 vi.mock('../cohortRecomputeAudit', () => ({
-  writeCohortIntentHttp: mocks.intent,
   writeCohortCompletionIfAbsent: mocks.completion,
 }))
 
@@ -30,58 +32,64 @@ vi.mock('../../workQueue/scheduledWorkQueue', () => ({
   insertCohortRecomputeWork: mocks.insert,
 }))
 
+vi.mock('../rptPatientCohortsService', () => ({
+  createRptPatientCohortsService: () => ({
+    resolveRecomputeMonths: mocks.resolve,
+  }),
+  compareCalendarMonths: (
+    left: { year: number; month: number },
+    right: { year: number; month: number },
+  ) => left.year * 12 + left.month - (right.year * 12 + right.month),
+}))
+
 const principal = testPrincipal({ userId: 8, orgId: 4, effectiveOrgId: 4, homeOrgId: 1 })
-const req = { audit: { log: vi.fn() } } as unknown as Request
 const dataSource = {} as DataSource
+const writeIntent = vi.fn()
 
 describe('startCohortRecompute', () => {
+  afterEach(() => {
+    setCohortRecomputeClockForTests(null)
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
+    setCohortRecomputeClockForTests(() => new Date('2026-06-01T12:00:00.000Z'))
     mocks.acquire.mockResolvedValue(true)
     mocks.release.mockResolvedValue(undefined)
-    mocks.intent.mockResolvedValue(undefined)
+    writeIntent.mockResolvedValue(undefined)
     mocks.completion.mockResolvedValue(true)
     mocks.failPending.mockResolvedValue(null)
     mocks.insert.mockResolvedValue(undefined)
+    mocks.resolve.mockResolvedValue({
+      from: { year: 2026, month: 1 },
+      to: { year: 2026, month: 1 },
+    })
   })
 
-  it('does not acquire the lock when the audit hook is missing', async () => {
+  it('rejects a month that is not a month before the lock', async () => {
     await expect(
-      startCohortRecompute(
-        dataSource,
-        {} as Request,
-        principal,
-        { year: 2026, month: 1 },
-        { year: 2026, month: 1 },
-      ),
-    ).rejects.toBeInstanceOf(AuditUnavailableError)
+      startCohortRecompute(dataSource, principal, { from: '2026-13' }, writeIntent),
+    ).rejects.toBeInstanceOf(CohortRecomputeRangeError)
     expect(mocks.acquire).not.toHaveBeenCalled()
-    expect(mocks.release).not.toHaveBeenCalled()
+  })
 
+  it('rejects a reversed window before the lock', async () => {
+    mocks.resolve.mockResolvedValue({
+      from: { year: 2026, month: 5 },
+      to: { year: 2026, month: 1 },
+    })
     await expect(
-      startCohortRecompute(
-        dataSource,
-        { audit: {} } as Request,
-        principal,
-        { year: 2026, month: 1 },
-        { year: 2026, month: 1 },
-      ),
-    ).rejects.toBeInstanceOf(AuditUnavailableError)
+      startCohortRecompute(dataSource, principal, {}, writeIntent),
+    ).rejects.toBeInstanceOf(CohortRecomputeRangeError)
     expect(mocks.acquire).not.toHaveBeenCalled()
   })
 
   it('conflicts before the intent when the lock is already held', async () => {
     mocks.acquire.mockResolvedValue(false)
     await expect(
-      startCohortRecompute(
-        dataSource,
-        req,
-        principal,
-        { year: 2026, month: 1 },
-        { year: 2026, month: 1 },
-      ),
+      startCohortRecompute(dataSource, principal, { from: '2026-01', to: '2026-01' }, writeIntent),
     ).rejects.toBeInstanceOf(CohortRecomputeConflictError)
-    expect(mocks.intent).not.toHaveBeenCalled()
+    expect(writeIntent).not.toHaveBeenCalled()
   })
 
   it('writes one failed completion for a replaced pending row whose run slug matches', async () => {
@@ -102,12 +110,15 @@ describe('startCohortRecompute', () => {
         runSlug: 'oldslugoldslugoldslug1',
       },
     })
+    mocks.resolve.mockResolvedValue({
+      from: { year: 2026, month: 1 },
+      to: { year: 2026, month: 2 },
+    })
     const accepted = await startCohortRecompute(
       dataSource,
-      req,
       principal,
-      { year: 2026, month: 1 },
-      { year: 2026, month: 2 },
+      { from: '2026-01', to: '2026-02' },
+      writeIntent,
     )
     expect(accepted.slug).toHaveLength(24)
     expect(mocks.completion).toHaveBeenCalledOnce()
@@ -120,10 +131,9 @@ describe('startCohortRecompute', () => {
     })
     await startCohortRecompute(
       dataSource,
-      req,
       principal,
-      { year: 2026, month: 1 },
-      { year: 2026, month: 1 },
+      { from: '2026-01', to: '2026-01' },
+      writeIntent,
     )
     expect(mocks.completion).not.toHaveBeenCalled()
   })
@@ -132,13 +142,7 @@ describe('startCohortRecompute', () => {
     const driver = Object.assign(new Error('dup'), { errno: 1062 })
     mocks.insert.mockRejectedValue(new QueryFailedError('insert', [], driver))
     await expect(
-      startCohortRecompute(
-        dataSource,
-        req,
-        principal,
-        { year: 2026, month: 1 },
-        { year: 2026, month: 1 },
-      ),
+      startCohortRecompute(dataSource, principal, { from: '2026-01', to: '2026-01' }, writeIntent),
     ).rejects.toBeInstanceOf(CohortRecomputeConflictError)
     expect(mocks.release).toHaveBeenCalledOnce()
     expect(mocks.completion).toHaveBeenCalledWith(
@@ -149,18 +153,22 @@ describe('startCohortRecompute', () => {
     )
   })
 
+  it('releases the lock when the intent writer throws', async () => {
+    writeIntent.mockRejectedValue(new Error('audit down'))
+    await expect(
+      startCohortRecompute(dataSource, principal, { from: '2026-01', to: '2026-01' }, writeIntent),
+    ).rejects.toThrow('audit down')
+    expect(mocks.release).toHaveBeenCalledOnce()
+    expect(mocks.insert).not.toHaveBeenCalled()
+    expect(mocks.completion).not.toHaveBeenCalled()
+  })
+
   it('releases the lock, logs a failed completion audit, and rethrows other insert errors', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     mocks.insert.mockRejectedValue(new Error('insert down'))
     mocks.completion.mockRejectedValueOnce(new Error('audit down'))
     await expect(
-      startCohortRecompute(
-        dataSource,
-        req,
-        principal,
-        { year: 2026, month: 1 },
-        { year: 2026, month: 1 },
-      ),
+      startCohortRecompute(dataSource, principal, { from: '2026-01', to: '2026-01' }, writeIntent),
     ).rejects.toThrow('insert down')
     expect(mocks.release).toHaveBeenCalledOnce()
     expect(error).toHaveBeenCalledWith(expect.stringContaining('completion-audit-failed'))

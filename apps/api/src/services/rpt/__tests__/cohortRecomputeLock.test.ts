@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import { QueryFailedError, type DataSource } from 'typeorm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCohortRecomputeClockForTests } from '../cohortRecomputeClock'
 import {
@@ -39,16 +39,15 @@ describe('cohort recompute lock', () => {
     setCohortRecomputeClockForTests(() => new Date('2026-06-01T12:00:00.000Z'))
     const dataSource = db(async (sql) => {
       if (String(sql).includes('INSERT')) {
-        const err = new Error('dup') as Error & { errno: number }
-        err.errno = 1062
-        throw err
+        const driver = Object.assign(new Error('dup'), { errno: 1062 })
+        throw new QueryFailedError('insert', [], driver)
       }
       return [{ affectedRows: 1 }]
     })
     await expect(acquireCohortRecomputeLock(dataSource, 4, 'next')).resolves.toBe(true)
   })
 
-  it('treats ER_DUP_ENTRY and a driver errno as the same collision', async () => {
+  it('rethrows a duplicate-shaped error that is not a QueryFailedError', async () => {
     setCohortRecomputeClockForTests(() => new Date('2026-06-01T12:00:00.000Z'))
     const dataSource = db(async (sql) => {
       if (String(sql).includes('INSERT')) {
@@ -56,7 +55,9 @@ describe('cohort recompute lock', () => {
       }
       return { affectedRows: 0 }
     })
-    await expect(acquireCohortRecomputeLock(dataSource, 4, 'next')).resolves.toBe(false)
+    await expect(acquireCohortRecomputeLock(dataSource, 4, 'next')).rejects.toMatchObject({
+      code: 'ER_DUP_ENTRY',
+    })
   })
 
   it('rethrows an insert error that is not a duplicate key', async () => {

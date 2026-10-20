@@ -1,17 +1,9 @@
+import type { PatientCohortRecomputeStatus } from '@quiver/types'
 import type { DataSource } from 'typeorm'
-import { COHORT_RECOMPUTE_ACTIONS } from './cohortRecomputeAudit'
-import { isCohortLockHeldBy } from './cohortRecomputeLock'
-import { cohortRecomputePayloadSchema } from '../workQueue/scheduledWorkPayload'
-import { COHORT_RECOMPUTE_WORK_KIND } from '../workQueue/scheduledWorkQueue'
-
-export type CohortRecomputeStatusBody = {
-  slug: string
-  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'interrupted'
-  outcome: string | null
-  monthsVisited: number | null
-  rowsDeleted: number | null
-  rowsInserted: number | null
-}
+import { COHORT_RECOMPUTE_WORK_KIND } from '../workQueue/scheduledWorkPayload'
+import { cohortRecomputeInstant } from './cohortRecomputeClock'
+import { lockHeldBy, readCohortRecomputeLock } from './cohortRecomputeLock'
+import { parseCohortPayload, readCohortCompletion } from './cohortRecomputeRun'
 
 type WorkStatusRow = {
   slug: string
@@ -20,28 +12,17 @@ type WorkStatusRow = {
   payloadJson: unknown
 }
 
-function asDerivedStatus(value: string): CohortRecomputeStatusBody['status'] {
-  if (
-    value === 'pending' ||
-    value === 'running' ||
-    value === 'succeeded' ||
-    value === 'failed' ||
-    value === 'interrupted'
-  ) {
-    return value
+function asDerivedStatus(value: string): PatientCohortRecomputeStatus['status'] {
+  switch (value) {
+    case 'pending':
+    case 'running':
+    case 'succeeded':
+    case 'failed':
+    case 'interrupted':
+      return value
+    default:
+      throw new Error('Unknown cohort work status')
   }
-  return 'failed'
-}
-
-function parsePayload(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw) as unknown
-    } catch {
-      return null
-    }
-  }
-  return raw
 }
 
 /**
@@ -53,7 +34,7 @@ export async function readCohortRecomputeStatus(
   dataSource: DataSource,
   orgId: number,
   slug: string,
-): Promise<CohortRecomputeStatusBody | null> {
+): Promise<PatientCohortRecomputeStatus | null> {
   const rows = (await dataSource.query(
     `
     SELECT slug, status, outcome, payload_json AS payloadJson
@@ -66,17 +47,18 @@ export async function readCohortRecomputeStatus(
   const row = rows[0]
   if (row == null) return null
 
-  const payload = cohortRecomputePayloadSchema.safeParse(parsePayload(row.payloadJson))
-  const completion = await readCompletion(dataSource, slug)
+  const payload = parseCohortPayload(row.payloadJson)
+  const completion = await readCohortCompletion(dataSource, orgId, slug)
   const completionSucceeded = completion?.outcome === 'succeeded'
   let status = row.status
 
   if (status === 'succeeded' && !completionSucceeded) {
     status = 'failed'
   } else if ((status === 'pending' || status === 'running') && !completionSucceeded) {
-    const holder = payload.success ? payload.data.lockHolder : null
-    const held = holder != null && (await isCohortLockHeldBy(dataSource, orgId, holder))
-    if (!held) status = 'interrupted'
+    const holder = payload?.lockHolder ?? null
+    const lock = await readCohortRecomputeLock(dataSource, orgId)
+    const now = await cohortRecomputeInstant(dataSource)
+    if (holder == null || !lockHeldBy(lock, holder, now)) status = 'interrupted'
   }
 
   return {
@@ -87,40 +69,4 @@ export async function readCohortRecomputeStatus(
     rowsDeleted: completion?.rowsDeleted ?? null,
     rowsInserted: completion?.rowsInserted ?? null,
   }
-}
-
-async function readCompletion(
-  dataSource: DataSource,
-  runSlug: string,
-): Promise<{
-  outcome: string
-  monthsVisited: number
-  rowsDeleted: number
-  rowsInserted: number
-} | null> {
-  const rows = (await dataSource.query(
-    `
-    SELECT details FROM audit_log
-    WHERE action = ?
-      AND JSON_UNQUOTE(JSON_EXTRACT(details, '$.runSlug')) = ?
-    LIMIT 1
-    `,
-    [COHORT_RECOMPUTE_ACTIONS.completed, runSlug],
-  )) as Array<{ details: unknown }>
-  const raw = rows[0]?.details
-  const details =
-    typeof raw === 'string'
-      ? (JSON.parse(raw) as Record<string, unknown>)
-      : (raw as Record<string, unknown> | undefined)
-  if (details == null || typeof details.outcome !== 'string') return null
-  return {
-    outcome: details.outcome,
-    monthsVisited: numberOrZero(details.monthsVisited),
-    rowsDeleted: numberOrZero(details.rowsDeleted),
-    rowsInserted: numberOrZero(details.rowsInserted),
-  }
-}
-
-function numberOrZero(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }

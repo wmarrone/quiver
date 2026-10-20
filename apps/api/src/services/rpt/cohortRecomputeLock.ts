@@ -1,4 +1,6 @@
 import type { DataSource } from 'typeorm'
+import { affectedRows } from '../../util/affectedRows'
+import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 import {
   cohortRecomputeNow,
   COHORT_RECOMPUTE_PENDING_TTL_MS,
@@ -13,16 +15,6 @@ export class CohortFenceLostError extends Error {
 }
 
 type SqlFragment = { expr: string; params: unknown[] }
-
-function affectedRows(result: unknown): number {
-  const header =
-    typeof result === 'object' && result != null && !Array.isArray(result)
-      ? (result as { affectedRows?: number })
-      : Array.isArray(result) && typeof result[0] === 'object' && result[0] != null
-        ? (result[0] as { affectedRows?: number })
-        : null
-  return Number(header?.affectedRows ?? 0)
-}
 
 function nowFragment(now: Date | null): SqlFragment {
   if (now == null) return { expr: 'NOW(3)', params: [] }
@@ -63,12 +55,12 @@ export async function acquireCohortRecomputeLock(
     )
     return true
   } catch (err) {
-    if (!isDuplicateKey(err)) throw err
+    if (!isMysqlDuplicateKeyError(err)) throw err
   }
 
-  const predicate = nowFragment(cohortRecomputeNow())
-  const nextExpires = expiresFragment(cohortRecomputeNow(), ttlMs)
-  const nextAcquired = nowFragment(cohortRecomputeNow())
+  const predicate = nowFragment(now)
+  const nextExpires = expiresFragment(now, ttlMs)
+  const nextAcquired = nowFragment(now)
   const updated = await dataSource.query(
     `
     UPDATE rpt_org_cohort_recompute_lock
@@ -141,28 +133,6 @@ export function lockHeldBy(row: CohortLockRow | null, holder: string, now: Date)
 }
 
 /**
- * Production compares `expires_at` to the database clock. Tests bind the
- * injected clock in place of `NOW(3)`, the same way acquire and renew do.
- */
-export async function isCohortLockHeldBy(
-  dataSource: DataSource,
-  orgId: number,
-  holder: string,
-): Promise<boolean> {
-  const predicate = nowFragment(cohortRecomputeNow())
-  const rows = (await dataSource.query(
-    `
-    SELECT 1 AS held
-    FROM rpt_org_cohort_recompute_lock
-    WHERE org_id = ? AND holder = ? AND expires_at > ${predicate.expr}
-    LIMIT 1
-    `,
-    [orgId, holder, ...predicate.params],
-  )) as unknown
-  return Array.isArray(rows) && rows.length > 0
-}
-
-/**
  * Row lock inside the month transaction. Abort unless this holder is still unexpired.
  * Callers that omit the fence do not run this statement.
  */
@@ -197,15 +167,4 @@ export async function assertCohortFence(
   if (comparedTo == null || expiresAt.getTime() <= comparedTo.getTime()) {
     throw new CohortFenceLostError()
   }
-}
-
-function isDuplicateKey(err: unknown): boolean {
-  const driver = err as {
-    errno?: number
-    code?: string
-    driverError?: { errno?: number; code?: string }
-  }
-  const errno = driver.driverError?.errno ?? driver.errno
-  const code = driver.driverError?.code ?? driver.code
-  return errno === 1062 || code === 'ER_DUP_ENTRY'
 }

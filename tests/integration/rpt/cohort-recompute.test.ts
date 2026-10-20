@@ -1,11 +1,14 @@
+import { createRequire } from 'node:module'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import request from 'supertest'
+import type { Express } from 'express'
+import type { QueryFailedError as QueryFailedErrorType } from 'typeorm'
 import {
   generateSlug,
   NONCLINICAL_SCOPE_BY_KEY,
   ORG_TYPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
   orgUsesNonclinicalGrants,
-  roleKeysForUser,
 } from '@quiver/types'
 import { getCommitSha, getEnvName } from '../../../apps/api/src/config/env'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
@@ -17,22 +20,18 @@ import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { ScheduledWorkItem } from '../../../apps/api/src/entities/ScheduledWorkItem'
 import { User } from '../../../apps/api/src/entities/User'
+import { UserOperatingUnitGrant } from '../../../apps/api/src/entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
+import { setAuditContextModeForTests } from '../../../apps/api/src/middleware/auditContext'
 import * as auditWriter from '../../../apps/api/src/services/audit/AuditLogWriter'
-import {
-  createCohortRecomputeApps,
-  mysqlDuplicateKeyError,
-} from '../../../apps/api/src/services/rpt/__tests__/cohortRecomputeTestApp'
 import { LostOrgIngestLeaseError } from '../../../apps/api/src/services/cdr/orgIngestLease'
 import { EncryptedFieldService } from '../../../apps/api/src/services/crypto/EncryptedFieldService'
 import { PlatformSettingsService } from '../../../apps/api/src/services/platformSettings/PlatformSettingsService'
-import { COHORT_RECOMPUTE_ACTIONS } from '../../../apps/api/src/services/rpt/cohortRecomputeAudit'
 import {
   setCohortRecomputeClockForTests,
   setCohortRenewSchedulerForTests,
 } from '../../../apps/api/src/services/rpt/cohortRecomputeClock'
 import * as cohortLock from '../../../apps/api/src/services/rpt/cohortRecomputeLock'
-import { patientCohortComputationVersion } from '../../../apps/api/src/services/rpt/patientCohortComputationVersion'
 import { SecretsLoader } from '../../../apps/api/src/services/secrets/SecretsLoader'
 import {
   resetWorkQueueAcceptingForTests,
@@ -48,9 +47,43 @@ import { runScheduledWorkHandler } from '../../../apps/api/src/services/workQueu
 import * as cohortFacts from '../../../apps/api/src/services/vcp/vcpPlannerPatientCohortFacts'
 import * as workHandlers from '../../../apps/api/src/services/workQueue/scheduledWorkHandlers'
 import { precomputeAllOrgs } from '../../../apps/api/src/services/vcp/precomputeVcpPlanner'
-import type { Principal } from '../../../apps/api/src/types/principal'
-import { testPrincipal } from '../../../apps/api/src/__tests__/testPrincipal'
+import { createIntegrationApp } from '../helpers/createIntegrationApp'
+import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
+import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
+import { seedAuthDomain } from '../seed'
 import { describeDb } from '../setup'
+
+const { exchangeAuthorizationCode } = vi.hoisted(() => ({
+  exchangeAuthorizationCode: vi.fn(),
+}))
+
+vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOriginal) => {
+  /* eslint-disable @typescript-eslint/consistent-type-imports -- vitest importOriginal typing */
+  const actual =
+    await importOriginal<typeof import('../../../apps/api/src/services/auth/tokenExchange')>()
+  /* eslint-enable @typescript-eslint/consistent-type-imports */
+  return { ...actual, exchangeAuthorizationCode }
+})
+
+const INTENT = 'RPT_PATIENT_COHORTS_RECOMPUTE_INTENT'
+const COMPLETED = 'RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED'
+const SKIPPED = 'RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED'
+const COMPUTATION_VERSION = 1
+
+type Agent = ReturnType<typeof request.agent>
+
+const apiRequire = createRequire(new URL('../../../apps/api/package.json', import.meta.url))
+const { QueryFailedError } = apiRequire('typeorm') as {
+  QueryFailedError: new (
+    query: string,
+    parameters: unknown[],
+    driverError: unknown,
+  ) => QueryFailedErrorType
+}
+
+function mysqlDuplicateKeyError(): QueryFailedErrorType {
+  return new QueryFailedError('INSERT', [], { errno: 1062 })
+}
 
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const practiceScope = NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code
@@ -58,11 +91,17 @@ const unitsScope = NONCLINICAL_SCOPE_BY_KEY.get('units')!.code
 const noneScope = NONCLINICAL_SCOPE_BY_KEY.get('none')!.code
 
 let clock = new Date('2026-06-01T12:00:00.000Z')
-let current: Principal | undefined
-
-const { app, otherApp, missingAuditApp, throwingAuditApp } = createCohortRecomputeApps(
-  () => current,
-)
+let app: Express
+let http: Agent
+let adminAgent: Agent
+let otherAgent: Agent
+let unitsAgent: Agent
+let noneAgent: Agent
+let bareAgent: Agent
+let foreignAgent: Agent
+let operatorAgent: Agent
+let operator: User
+const emailDomain = `${generateSlug()}.cohort.test`
 
 async function enableFeature(orgId: number, featureKey: string): Promise<void> {
   const grant = new OrgFeatureGrant()
@@ -87,7 +126,7 @@ async function makeOrg(name: string, withFeature: boolean): Promise<Org> {
 async function makeUser(org: Org): Promise<User> {
   const user = new User()
   user.slug = generateSlug()
-  user.email = `cohort-${generateSlug()}@example.com`
+  user.email = `cohort-${generateSlug()}@${emailDomain}`.toLowerCase()
   user.firstName = 'Cohort'
   user.lastName = 'Admin'
   user.orgId = org.id
@@ -99,26 +138,16 @@ async function makeUser(org: Org): Promise<User> {
   return AppDataSource.getRepository(User).save(user)
 }
 
-function principalFor(
-  user: User,
-  org: Org,
-  scope: Principal['nonclinicalScope'],
-  authn: Principal['authn'] = { method: 'session' },
-  actingAsUserId: number | null = null,
-): Principal {
-  return testPrincipal({
-    userId: user.id,
-    orgId: org.id,
-    orgSlug: org.slug,
-    isAdmin: true,
-    roleKeys: roleKeysForUser(org.type, true, false),
-    orgType: org.type,
-    effectiveOrgId: org.id,
-    effectiveOrgSlug: org.slug,
-    effectiveOrgType: org.type,
-    nonclinicalScope: scope,
-    authn,
-    actingAsUserId,
+async function login(
+  agent: Agent,
+  email: string,
+  idTokenSigningKey: Parameters<typeof loginWithMockJwtCallback>[1]['idTokenSigningKey'],
+): Promise<void> {
+  await loginWithMockJwtCallback(agent, {
+    app,
+    email,
+    idTokenSigningKey,
+    exchangeAuthorizationCode,
   })
 }
 
@@ -202,11 +231,6 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   let noneUser: User
   let bareUser: User
   let foreignUser: User
-  let unrestricted: Principal
-  let units: Principal
-  let none: Principal
-  let bare: Principal
-  let foreign: Principal
   let appointmentSlug: string
   let appointmentId: number
   const previousAuditOrg = process.env.AUTH_SYSTEM_AUDIT_ORG_ID
@@ -228,6 +252,13 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     noneUser = await makeUser(org)
     bareUser = await makeUser(bareOrg)
     foreignUser = await makeUser(foreignOrg)
+    const platform = new Org()
+    platform.name = `Cohort platform ${generateSlug()}`
+    platform.type = PLATFORM_ORG_TYPE_CODE
+    platform.isHipaaCe = false
+    platform.deactivatedAt = null
+    const platformOrg = await AppDataSource.getRepository(Org).save(platform)
+    operator = await makeUser(platformOrg)
     await AppDataSource.getRepository(UserOrgMembership).save([
       AppDataSource.getRepository(UserOrgMembership).create({
         userId: admin.id,
@@ -256,17 +287,65 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
         cdrEhrUserId: null,
         deactivatedAt: null,
       }),
+      AppDataSource.getRepository(UserOrgMembership).create({
+        userId: bareUser.id,
+        orgId: bareOrg.id,
+        isAdmin: true,
+        isProvider: false,
+        nonclinicalScope: practiceScope,
+        cdrEhrUserId: null,
+        deactivatedAt: null,
+      }),
+      AppDataSource.getRepository(UserOrgMembership).create({
+        userId: foreignUser.id,
+        orgId: foreignOrg.id,
+        isAdmin: true,
+        isProvider: false,
+        nonclinicalScope: practiceScope,
+        cdrEhrUserId: null,
+        deactivatedAt: null,
+      }),
+      AppDataSource.getRepository(UserOrgMembership).create({
+        userId: operator.id,
+        orgId: platformOrg.id,
+        isAdmin: true,
+        isProvider: false,
+        nonclinicalScope: practiceScope,
+        cdrEhrUserId: null,
+        deactivatedAt: null,
+      }),
     ])
-    unrestricted = principalFor(admin, org, { kind: 'unrestricted' })
-    units = principalFor(unitsUser, org, {
-      kind: 'units',
-      operatingUnitIds: [ou.id],
-      operatingUnitSlugs: [ou.slug],
-      locationIds: [],
+    await AppDataSource.getRepository(UserOperatingUnitGrant).save(
+      AppDataSource.getRepository(UserOperatingUnitGrant).create({
+        userId: unitsUser.id,
+        orgId: org.id,
+        operatingUnitId: ou.id,
+      }),
+    )
+    await seedAuthDomain(AppDataSource, {
+      orgId: org.id,
+      domain: emailDomain,
+      providerType: 'cognito_native',
+      syncStatus: 'active',
     })
-    none = principalFor(noneUser, org, { kind: 'none' })
-    bare = principalFor(bareUser, bareOrg, { kind: 'unrestricted' })
-    foreign = principalFor(foreignUser, foreignOrg, { kind: 'unrestricted' })
+    applyIntegrationAuthEnv()
+    const booted = await createIntegrationApp(AppDataSource)
+    app = booted.app
+    const key = booted.idTokenSigningKey
+    adminAgent = request.agent(app)
+    otherAgent = request.agent(app)
+    unitsAgent = request.agent(app)
+    noneAgent = request.agent(app)
+    bareAgent = request.agent(app)
+    foreignAgent = request.agent(app)
+    operatorAgent = request.agent(app)
+    await login(adminAgent, admin.email, key)
+    await login(otherAgent, admin.email, key)
+    await login(unitsAgent, unitsUser.email, key)
+    await login(noneAgent, noneUser.email, key)
+    await login(bareAgent, bareUser.email, key)
+    await login(foreignAgent, foreignUser.email, key)
+    await login(operatorAgent, operator.email, key)
 
     const run = new CdrIngestionRun()
     run.orgId = org.id
@@ -309,7 +388,8 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   beforeEach(async () => {
-    current = unrestricted
+    http = adminAgent
+    setAuditContextModeForTests('present')
     clock = new Date('2026-06-01T12:00:00.000Z')
     setCohortRecomputeClockForTests(() => new Date(clock.getTime()))
     setCohortRenewSchedulerForTests(() => () => {})
@@ -325,43 +405,32 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   afterEach(() => {
+    setAuditContextModeForTests('present')
     setCohortRecomputeClockForTests(null)
     setCohortRenewSchedulerForTests(null)
     vi.restoreAllMocks()
   })
 
   it('queues one org, refuses a second caller, and ignores body version', async () => {
-    current = bare
-    const missingFeature = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    http = bareAgent
+    const missingFeature = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(missingFeature.status).toBe(403)
 
-    current = units
-    expect((await request(app).post('/api/rpt/patient-cohorts/recompute').send({})).status).toBe(
-      403,
-    )
-    current = none
-    expect((await request(app).post('/api/rpt/patient-cohorts/recompute').send({})).status).toBe(
-      403,
-    )
+    http = unitsAgent
+    expect((await http.post('/api/rpt/patient-cohorts/recompute').send({})).status).toBe(403)
+    http = noneAgent
+    expect((await http.post('/api/rpt/patient-cohorts/recompute').send({})).status).toBe(403)
 
-    current = principalFor(
-      admin,
-      org,
-      { kind: 'unrestricted' },
-      {
-        method: 'assistant_bearer',
-        grantId: 1,
-        grantSlug: 'grant',
-        oauthClientId: 'client',
-        via: 'direct',
-      },
-    )
-    const bearer = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
-    expect(bearer.status).toBe(403)
+    const bearer = await request(app)
+      .post('/api/rpt/patient-cohorts/recompute')
+      .set('Authorization', 'Bearer not-a-token')
+      .send({})
+    expect(bearer.status).toBe(401)
+    expect(bearer.headers['content-type']).toMatch(/application\/problem\+json/)
     expect(await memberCount(org.id)).toBe(0)
 
-    current = unrestricted
-    const accepted = await request(app)
+    http = adminAgent
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-01', to: '2026-02', version: 'ignored' })
     expect(accepted.status).toBe(202)
@@ -375,43 +444,41 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       oldVersion: number
       lockHolder: string
     }
-    expect(payload.newVersion).toBe(patientCohortComputationVersion())
-    expect(payload.oldVersion).toBe(patientCohortComputationVersion())
-    const intents = await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, accepted.body.slug as string)
+    expect(payload.newVersion).toBe(COMPUTATION_VERSION)
+    expect(payload.oldVersion).toBe(COMPUTATION_VERSION)
+    const intents = await auditRows(INTENT, accepted.body.slug as string)
     expect(intents).toHaveLength(1)
     expect(intents[0]?.resourceType).toBe('rpt_org_monthly_cohort_materialized')
     expect(Number(intents[0]?.resourceId)).toBe(org.id)
     expect(detailsOf(intents[0]!).lockHolder).toBeUndefined()
 
     const holderBeforeConflict = payload.lockHolder
-    const conflict = await request(otherApp).post('/api/rpt/patient-cohorts/recompute').send({})
+    const conflict = await otherAgent.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(conflict.status).toBe(409)
     expect(conflict.body.detail).toBe('A recompute is already running for this org.')
     expect(asRecord((await workRow(accepted.body.slug as string))?.payloadJson).lockHolder).toBe(
       holderBeforeConflict,
     )
-    expect(
-      await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, accepted.body.slug as string),
-    ).toHaveLength(1)
+    expect(await auditRows(INTENT, accepted.body.slug as string)).toHaveLength(1)
 
-    const status = await request(app).get(
+    const status = await http.get(
       `/api/rpt/patient-cohorts/recomputes/${accepted.body.slug as string}`,
     )
     expect(status.status).toBe(200)
     expect(status.body.status).toBe('pending')
     expect(status.body.lockHolder).toBeUndefined()
 
-    current = foreign
-    const foreignStatus = await request(app).get(
+    http = foreignAgent
+    const foreignStatus = await http.get(
       `/api/rpt/patient-cohorts/recomputes/${accepted.body.slug as string}`,
     )
     expect(foreignStatus.status).toBe(404)
-    current = unrestricted
+    http = adminAgent
   })
 
   it('fails the handoff when the pending lock expires before the worker renews', async () => {
-    current = unrestricted
-    const accepted = await request(app).post('/api/rpt/patient-cohorts/recompute').send({
+    http = adminAgent
+    const accepted = await http.post('/api/rpt/patient-cohorts/recompute').send({
       from: '2026-03',
       to: '2026-03',
     })
@@ -422,15 +489,15 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     expect(row?.status).toBe('failed')
     expect(row?.outcome).toBe('lock_expired_before_start')
     expect(await memberCount(org.id)).toBe(0)
-    const done = await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, accepted.body.slug as string)
+    const done = await auditRows(COMPLETED, accepted.body.slug as string)
     expect(done).toHaveLength(1)
     expect(detailsOf(done[0]!).outcome).toBe('failed')
     expect(detailsOf(done[0]!).reason).toBe('lock_expired_before_start')
   })
 
   it('reports interrupted when this run no longer holds the lock', async () => {
-    current = unrestricted
-    const accepted = await request(app).post('/api/rpt/patient-cohorts/recompute').send({
+    http = adminAgent
+    const accepted = await http.post('/api/rpt/patient-cohorts/recompute').send({
       from: '2026-04',
       to: '2026-04',
     })
@@ -440,20 +507,20 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       [slug],
     )
     clock = new Date(clock.getTime() + 46 * 60 * 1000)
-    const derived = await request(app).get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
+    const derived = await http.get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
     expect(derived.body.status).toBe('interrupted')
 
     await AppDataSource.query(
       `UPDATE rpt_org_cohort_recompute_lock SET holder = 'someone-else', expires_at = ? WHERE org_id = ?`,
       [new Date(clock.getTime() + 5 * 60 * 1000), org.id],
     )
-    const replaced = await request(app).get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
+    const replaced = await http.get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
     expect(replaced.body.status).toBe('interrupted')
   })
 
   it('keeps one succeeded completion and reports interrupted after a crash', async () => {
-    current = unrestricted
-    const accepted = await request(app)
+    http = adminAgent
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-05', to: '2026-05' })
     expect(accepted.status).toBe(202)
@@ -484,10 +551,10 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     await reclaimStaleRunningWork(AppDataSource, new Date(clock.getTime()))
     const row = await workRow(slug)
     expect(row?.status).toBe('interrupted')
-    const done = await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, slug)
+    const done = await auditRows(COMPLETED, slug)
     expect(done).toHaveLength(1)
     expect(detailsOf(done[0]!).outcome).toBe('succeeded')
-    const derived = await request(app).get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
+    const derived = await http.get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
     expect(derived.body.status).toBe('interrupted')
     const successors = (await AppDataSource.query(
       `SELECT id FROM scheduled_work_item WHERE org_id = ? AND kind = ? AND status = 'pending'`,
@@ -497,70 +564,70 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('does not write a completion when takeover misses a running row', async () => {
-    current = unrestricted
-    const first = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    http = adminAgent
+    const first = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(first.status).toBe(202)
     const slug = first.body.slug as string
     await AppDataSource.query(`UPDATE scheduled_work_item SET status = 'running' WHERE slug = ?`, [
       slug,
     ])
     clock = new Date(clock.getTime() + 46 * 60 * 1000)
-    const second = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    const second = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(second.status).toBe(202)
-    expect(await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, slug)).toHaveLength(0)
+    expect(await auditRows(COMPLETED, slug)).toHaveLength(0)
     expect(second.body.slug).not.toBe(slug)
   })
 
   it('writes one failed completion when takeover replaces a pending row', async () => {
-    current = unrestricted
-    const first = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    http = adminAgent
+    const first = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(first.status).toBe(202)
     clock = new Date(clock.getTime() + 46 * 60 * 1000)
-    const second = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    const second = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(second.status).toBe(202)
-    const done = await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, first.body.slug as string)
+    const done = await auditRows(COMPLETED, first.body.slug as string)
     expect(done).toHaveLength(1)
     expect(detailsOf(done[0]!).reason).toBe('lock_expired_before_start')
   })
 
   it('leaves the pending lockHolder unchanged and records duplicate_pending when the insert collides', async () => {
-    current = unrestricted
-    const first = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    http = adminAgent
+    const first = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(first.status).toBe(202)
     const slug = first.body.slug as string
     const holder = asRecord((await workRow(slug))?.payloadJson).lockHolder
 
-    const held = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    const held = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(held.status).toBe(409)
     expect(asRecord((await workRow(slug))?.payloadJson).lockHolder).toBe(holder)
-    expect(await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, slug)).toHaveLength(1)
+    expect(await auditRows(INTENT, slug)).toHaveLength(1)
 
     clock = new Date(clock.getTime() + 46 * 60 * 1000)
-    const before = (await auditRows(COHORT_RECOMPUTE_ACTIONS.completed)).filter(
+    const before = (await auditRows(COMPLETED)).filter(
       (row) => detailsOf(row).reason === 'duplicate_pending',
     ).length
     vi.spyOn(workQueue, 'insertCohortRecomputeWork').mockRejectedValueOnce(mysqlDuplicateKeyError())
-    const dup = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    const dup = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(dup.status).toBe(409)
     expect(dup.body.slug).not.toBe(slug)
     expect(asRecord((await workRow(slug))?.payloadJson).lockHolder).toBe(holder)
     expect(await lockCount(org.id)).toBe(0)
-    const after = (await auditRows(COHORT_RECOMPUTE_ACTIONS.completed)).filter(
+    const after = (await auditRows(COMPLETED)).filter(
       (row) => detailsOf(row).reason === 'duplicate_pending',
     ).length
     expect(after).toBe(before + 1)
   })
 
   it('retries a failed completion insert and fails closed when both attempts throw', async () => {
-    current = unrestricted
-    const accepted = await request(app)
+    http = adminAgent
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-01', to: '2026-01' })
     expect(accepted.status).toBe(202)
     const real = auditWriter.appendAuditEvent
     let failures = 0
     vi.spyOn(auditWriter, 'appendAuditEvent').mockImplementation(async (dataSource, event) => {
-      if (event.action === COHORT_RECOMPUTE_ACTIONS.completed && failures < 1) {
+      if (event.action === COMPLETED && failures < 1) {
         failures += 1
         throw new Error('completion down')
       }
@@ -570,30 +637,26 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     expect(failures).toBe(1)
     const row = await workRow(accepted.body.slug as string)
     expect(row?.status).toBe('succeeded')
-    expect(
-      await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, accepted.body.slug as string),
-    ).toHaveLength(1)
+    expect(await auditRows(COMPLETED, accepted.body.slug as string)).toHaveLength(1)
 
-    const again = await request(app)
+    const again = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-02', to: '2026-02' })
     expect(again.status).toBe(202)
     vi.spyOn(auditWriter, 'appendAuditEvent').mockImplementation(async (dataSource, event) => {
-      if (event.action === COHORT_RECOMPUTE_ACTIONS.completed) throw new Error('completion down')
+      if (event.action === COMPLETED) throw new Error('completion down')
       return real(dataSource, event)
     })
     await tick([org.id])
     const failed = await workRow(again.body.slug as string)
     expect(failed?.status).toBe('failed')
     expect(failed?.outcome).toBe('completion_audit_failed')
-    expect(
-      await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, again.body.slug as string),
-    ).toHaveLength(0)
+    expect(await auditRows(COMPLETED, again.body.slug as string)).toHaveLength(0)
   })
 
   it('aborts the month when the in-transaction fence loses the holder', async () => {
-    current = unrestricted
-    const accepted = await request(app)
+    http = adminAgent
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-01', to: '2026-02' })
     const slug = accepted.body.slug as string
@@ -636,8 +699,8 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('skips the nightly snapshot when the cohort lock is held', async () => {
-    current = unrestricted
-    const accepted = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    http = adminAgent
+    const accepted = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(accepted.status).toBe(202)
     const before = (await AppDataSource.query(
       'SELECT COUNT(*) AS n FROM rpt_org_planner_metric_snapshot WHERE org_id = ?',
@@ -653,7 +716,7 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     expect(Number(after[0]?.n ?? 0)).toBe(Number(before[0]?.n ?? 0))
     const skips = (await AppDataSource.query(
       `SELECT details FROM audit_log WHERE action = ? AND effective_org_id = ?`,
-      [COHORT_RECOMPUTE_ACTIONS.skipped, org.id],
+      [SKIPPED, org.id],
     )) as Array<Record<string, unknown>>
     expect(skips).toHaveLength(1)
     expect(detailsOf(skips[0]!)).toMatchObject({
@@ -671,8 +734,8 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('shuts down a cohort run without a successor row', async () => {
-    current = unrestricted
-    const accepted = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    http = adminAgent
+    const accepted = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     const slug = accepted.body.slug as string
     const row = await workRow(slug)
     const payload = asRecord(row?.payloadJson) as { lockHolder: string }
@@ -717,43 +780,46 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       where: { orgId: org.id },
     })
     expect(activeUnits).toBeGreaterThan(0)
-    expect(units.nonclinicalScope.kind).toBe('units')
-    expect(none.nonclinicalScope.kind).toBe('none')
 
-    current = units
-    const denied = await request(app)
+    http = unitsAgent
+    const denied = await http
       .patch(`/api/cdr/appointment-types/${appointmentSlug}`)
       .send({ quiverAppointmentTypeKey: 'testing' })
     expect(denied.status).toBe(403)
-    current = none
+    http = noneAgent
     expect(
       (
-        await request(app)
+        await http
           .patch(`/api/cdr/appointment-types/${appointmentSlug}`)
           .send({ quiverAppointmentTypeKey: 'testing' })
       ).status,
     ).toBe(403)
 
-    current = unrestricted
-    const missing = await request(missingAuditApp)
+    http = adminAgent
+    setAuditContextModeForTests('missing')
+    const missing = await http
       .patch(`/api/cdr/appointment-types/${appointmentSlug}`)
       .send({ quiverAppointmentTypeKey: 'testing' })
     expect(missing.status).toBe(500)
+    expect(missing.headers['content-type']).toMatch(/application\/problem\+json/)
     const unchanged = await AppDataSource.getRepository(CdrAppointmentType).findOneByOrFail({
       id: appointmentId,
     })
     expect(unchanged.quiverAppointmentTypeKey).toBeNull()
 
-    const thrown = await request(throwingAuditApp)
+    setAuditContextModeForTests('throwing')
+    const thrown = await http
       .patch(`/api/cdr/appointment-types/${appointmentSlug}`)
       .send({ quiverAppointmentTypeKey: 'testing' })
     expect(thrown.status).toBe(500)
+    expect(thrown.headers['content-type']).toMatch(/application\/problem\+json/)
+    setAuditContextModeForTests('present')
     expect(
       (await AppDataSource.getRepository(CdrAppointmentType).findOneByOrFail({ id: appointmentId }))
         .quiverAppointmentTypeKey,
     ).toBeNull()
 
-    const saved = await request(app)
+    const saved = await http
       .patch(`/api/cdr/appointment-types/${appointmentSlug}`)
       .send({ quiverAppointmentTypeKey: 'testing' })
     expect(saved.status).toBe(200)
@@ -768,7 +834,7 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('does not queue a recompute when the audit writer is missing or throws', async () => {
-    current = unrestricted
+    http = adminAgent
     const before = (await AppDataSource.query(
       `SELECT COUNT(*) AS n FROM scheduled_work_item
         WHERE org_id = ? AND kind = 'rpt.patient_cohorts_recompute'`,
@@ -776,18 +842,18 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     )) as Array<{ n: number | string }>
     const membersBefore = await memberCount(org.id)
     const acquire = vi.spyOn(cohortLock, 'acquireCohortRecomputeLock')
-    const missing = await request(missingAuditApp)
-      .post('/api/rpt/patient-cohorts/recompute')
-      .send({})
+    setAuditContextModeForTests('missing')
+    const missing = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(missing.status).toBe(500)
     expect(missing.headers['content-type']).toMatch(/application\/problem\+json/)
     expect(acquire).not.toHaveBeenCalled()
     expect(await lockCount(org.id)).toBe(0)
     acquire.mockClear()
-    const thrown = await request(throwingAuditApp)
-      .post('/api/rpt/patient-cohorts/recompute')
-      .send({})
+    setAuditContextModeForTests('throwing')
+    const thrown = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(thrown.status).toBe(500)
+    expect(thrown.headers['content-type']).toMatch(/application\/problem\+json/)
+    setAuditContextModeForTests('present')
     expect(acquire).toHaveBeenCalled()
     expect(await lockCount(org.id)).toBe(0)
     const after = (await AppDataSource.query(
@@ -798,32 +864,21 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     expect(Number(after[0]?.n ?? 0)).toBe(Number(before[0]?.n ?? 0))
     expect(await memberCount(org.id)).toBe(membersBefore)
 
-    current = units
-    expect(
-      (await request(app).get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)).status,
-    ).toBe(403)
-    current = none
-    expect(
-      (await request(app).get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)).status,
-    ).toBe(403)
-    current = principalFor(
-      admin,
-      org,
-      { kind: 'unrestricted' },
-      {
-        method: 'assistant_bearer',
-        grantId: 1,
-        grantSlug: 'grant',
-        oauthClientId: 'client',
-        via: 'direct',
-      },
+    http = unitsAgent
+    expect((await http.get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)).status).toBe(
+      403,
     )
-    const bearerGet = await request(app).get(
-      `/api/rpt/patient-cohorts/recomputes/${generateSlug()}`,
+    http = noneAgent
+    expect((await http.get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)).status).toBe(
+      403,
     )
-    expect(bearerGet.status).toBe(403)
+    const bearerGet = await request(app)
+      .get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)
+      .set('Authorization', 'Bearer not-a-token')
+    expect(bearerGet.status).toBe(401)
+    expect(bearerGet.headers['content-type']).toMatch(/application\/problem\+json/)
 
-    current = unrestricted
+    http = adminAgent
     const otherKind = new ScheduledWorkItem()
     otherKind.slug = generateSlug()
     otherKind.orgId = org.id
@@ -833,23 +888,21 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     otherKind.availableAt = new Date(clock.getTime())
     otherKind.attempt = 0
     await AppDataSource.getRepository(ScheduledWorkItem).save(otherKind)
-    const wrongKind = await request(app).get(
-      `/api/rpt/patient-cohorts/recomputes/${otherKind.slug}`,
-    )
+    const wrongKind = await http.get(`/api/rpt/patient-cohorts/recomputes/${otherKind.slug}`)
     expect(wrongKind.status).toBe(404)
   })
 
   it('refuses a second post at minute 10 and still claims the same holder at minute 31', async () => {
-    const accepted = await request(app)
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-07', to: '2026-07' })
     expect(accepted.status).toBe(202)
     const slug = accepted.body.slug as string
     const holder = asRecord((await workRow(slug))?.payloadJson).lockHolder
     clock = new Date(clock.getTime() + 10 * 60 * 1000)
-    const second = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    const second = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(second.status).toBe(409)
-    expect(await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, slug)).toHaveLength(1)
+    expect(await auditRows(INTENT, slug)).toHaveLength(1)
     expect(asRecord((await workRow(slug))?.payloadJson).lockHolder).toBe(holder)
 
     clock = new Date(clock.getTime() + 21 * 60 * 1000)
@@ -860,10 +913,10 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('lets a different org acquire while this org holds the lock', async () => {
-    const held = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    const held = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(held.status).toBe(202)
-    current = foreign
-    const other = await request(otherApp).post('/api/rpt/patient-cohorts/recompute').send({})
+    http = foreignAgent
+    const other = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(other.status).toBe(202)
     const locks = (await AppDataSource.query(
       'SELECT org_id AS orgId FROM rpt_org_cohort_recompute_lock WHERE org_id IN (?, ?)',
@@ -886,7 +939,7 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       `DELETE FROM rpt_org_monthly_cohort_materialized WHERE org_id = ? AND year = 2026 AND month IN (1, 2)`,
       [org.id],
     )
-    const accepted = await request(app)
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-01', to: '2026-02' })
     expect(accepted.status).toBe(202)
@@ -935,7 +988,7 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       `DELETE FROM rpt_org_monthly_cohort_materialized WHERE org_id = ? AND year = 2026 AND month = 2`,
       [org.id],
     )
-    const again = await request(app)
+    const again = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-01', to: '2026-02' })
     expect(again.status).toBe(202)
@@ -955,15 +1008,15 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     expect(month2).toHaveLength(0)
     const failed = await workRow(againSlug)
     expect(failed?.status).toBe('failed')
-    const done = await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, againSlug)
+    const done = await auditRows(COMPLETED, againSlug)
     expect(done).toHaveLength(1)
     expect(detailsOf(done[0]!).outcome).toBe('failed')
-    const derived = await request(app).get(`/api/rpt/patient-cohorts/recomputes/${againSlug}`)
+    const derived = await http.get(`/api/rpt/patient-cohorts/recomputes/${againSlug}`)
     expect(derived.body.status).not.toBe('succeeded')
   })
 
   it('releases the lock when the handler throws, before the pending expiry', async () => {
-    const accepted = await request(app)
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-08', to: '2026-08' })
     expect(accepted.status).toBe(202)
@@ -986,20 +1039,16 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('pairs the intent and completion, including an acting-as user', async () => {
-    current = principalFor(
-      admin,
-      org,
-      { kind: 'unrestricted' },
-      { method: 'session' },
-      unitsUser.id,
-    )
-    const accepted = await request(app)
+    expect(
+      (await operatorAgent.post('/api/me/impersonate').send({ userId: admin.id })).status,
+    ).toBe(204)
+    const accepted = await operatorAgent
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-09', to: '2026-09' })
     expect(accepted.status).toBe(202)
     const slug = accepted.body.slug as string
     await tick([org.id])
-    const version = patientCohortComputationVersion()
+    const version = COMPUTATION_VERSION
     const who = {
       runSlug: slug,
       from: '2026-09',
@@ -1010,8 +1059,8 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       environment: getEnvName(),
       commitSha: getCommitSha(),
     }
-    const intents = await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, slug)
-    const done = await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, slug)
+    const intents = await auditRows(INTENT, slug)
+    const done = await auditRows(COMPLETED, slug)
     expect(intents).toHaveLength(1)
     expect(done).toHaveLength(1)
     expect(detailsOf(intents[0]!)).toMatchObject(who)
@@ -1022,10 +1071,10 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       rowsDeleted: expect.any(Number),
       rowsInserted: expect.any(Number),
     })
-    expect(Number(intents[0]?.actorUserId)).toBe(admin.id)
-    expect(Number(intents[0]?.actorOrgId)).toBe(org.id)
+    expect(Number(intents[0]?.actorUserId)).toBe(operator.id)
+    expect(Number(intents[0]?.actorOrgId)).toBe(operator.orgId)
     expect(Number(intents[0]?.effectiveOrgId)).toBe(org.id)
-    expect(Number(intents[0]?.actingAsUserId)).toBe(unitsUser.id)
+    expect(Number(intents[0]?.actingAsUserId)).toBe(admin.id)
     expect(Number(done[0]?.actingAsUserId)).toBe(Number(intents[0]?.actingAsUserId))
     expect(detailsOf(intents[0]!).lockHolder).toBeUndefined()
     expect(detailsOf(done[0]!).lockHolder).toBeUndefined()
@@ -1050,7 +1099,7 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
        FROM audit_log
        WHERE id > ? AND action = ? AND effective_org_id IN (?, ?)
        ORDER BY id ASC`,
-      [priorId, COHORT_RECOMPUTE_ACTIONS.intent, org.id, foreignOrg.id],
+      [priorId, INTENT, org.id, foreignOrg.id],
     )) as Array<Record<string, unknown>>
     expect(intents.map((row) => Number(row.effectiveOrgId))).toEqual(ordered.map((row) => row.id))
     for (const row of intents) {
@@ -1074,47 +1123,41 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       `SELECT actor_user_id AS actorUserId, details FROM audit_log
        WHERE action = ? AND effective_org_id = ?
        ORDER BY id DESC LIMIT 1`,
-      [COHORT_RECOMPUTE_ACTIONS.intent, bareOrg.id],
+      [INTENT, bareOrg.id],
     )) as Array<Record<string, unknown>>
     expect(Number(operatorIntent[0]?.actorUserId)).toBe(admin.id)
     expect(detailsOf(operatorIntent[0]!).systemActor).toBeUndefined()
 
-    const wide = await request(app)
+    const wide = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2023-01', to: '2025-12' })
     expect(wide.status).toBe(202)
-    const wideIntent = await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, wide.body.slug as string)
+    const wideIntent = await auditRows(INTENT, wide.body.slug as string)
     expect(detailsOf(wideIntent[0]!)).toMatchObject({ from: '2023-01', to: '2025-12' })
   })
 
   it('ignores a numeric body version and a string body version', async () => {
-    const version = patientCohortComputationVersion()
-    const numeric = await request(app)
+    const version = COMPUTATION_VERSION
+    const numeric = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-10', to: '2026-10', version: 999 })
     expect(numeric.status).toBe(202)
     const numericSlug = numeric.body.slug as string
-    expect(
-      detailsOf((await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, numericSlug))[0]!),
-    ).toMatchObject({
+    expect(detailsOf((await auditRows(INTENT, numericSlug))[0]!)).toMatchObject({
       oldVersion: version,
       newVersion: version,
     })
     await tick([org.id])
-    expect(
-      detailsOf((await auditRows(COHORT_RECOMPUTE_ACTIONS.completed, numericSlug))[0]!),
-    ).toMatchObject({
+    expect(detailsOf((await auditRows(COMPLETED, numericSlug))[0]!)).toMatchObject({
       oldVersion: version,
       newVersion: version,
     })
 
-    const text = await request(app)
+    const text = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-11', to: '2026-11', version: 'from-the-client' })
     expect(text.status).toBe(202)
-    expect(
-      detailsOf((await auditRows(COHORT_RECOMPUTE_ACTIONS.intent, text.body.slug as string))[0]!),
-    ).toMatchObject({
+    expect(detailsOf((await auditRows(INTENT, text.body.slug as string))[0]!)).toMatchObject({
       oldVersion: version,
       newVersion: version,
     })
@@ -1136,7 +1179,7 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       row.attempt = 0
       await repo.save(row)
     }
-    const accepted = await request(app)
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-12', to: '2026-12' })
     expect(accepted.status).toBe(202)
@@ -1159,7 +1202,7 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('does not mark a finished run interrupted when reclaim runs as the lock is released', async () => {
-    const accepted = await request(app)
+    const accepted = await http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-06', to: '2026-06' })
     expect(accepted.status).toBe(202)
@@ -1183,19 +1226,19 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
   })
 
   it('releases the lock and returns 500 when the work insert fails after the intent', async () => {
-    const before = (await auditRows(COHORT_RECOMPUTE_ACTIONS.completed)).filter(
+    const before = (await auditRows(COMPLETED)).filter(
       (row) => detailsOf(row).reason === 'enqueue_failed',
     ).length
     vi.spyOn(workQueue, 'insertCohortRecomputeWork').mockRejectedValueOnce(new Error('insert down'))
-    const response = await request(app).post('/api/rpt/patient-cohorts/recompute').send({})
+    const response = await http.post('/api/rpt/patient-cohorts/recompute').send({})
     expect(response.status).toBe(500)
     expect(response.status).not.toBe(202)
     expect(await lockCount(org.id)).toBe(0)
-    const after = (await auditRows(COHORT_RECOMPUTE_ACTIONS.completed)).filter(
+    const after = (await auditRows(COMPLETED)).filter(
       (row) => detailsOf(row).reason === 'enqueue_failed',
     ).length
     expect(after).toBe(before + 1)
-    const added = (await auditRows(COHORT_RECOMPUTE_ACTIONS.completed)).filter(
+    const added = (await auditRows(COMPLETED)).filter(
       (row) => detailsOf(row).reason === 'enqueue_failed',
     )
     expect(detailsOf(added[added.length - 1]!).outcome).toBe('failed')

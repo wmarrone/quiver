@@ -90,7 +90,11 @@ describe('cohort recompute audit details', () => {
 
   it('does not write a second completion for the same run', async () => {
     const dataSource = {
-      query: vi.fn().mockResolvedValue([{ id: 1 }]),
+      query: vi
+        .fn()
+        .mockResolvedValue([
+          { details: { outcome: 'succeeded', monthsVisited: 1, rowsDeleted: 0, rowsInserted: 0 } },
+        ]),
     } as unknown as DataSource
     const wrote = await writeCohortCompletionIfAbsent(
       dataSource,

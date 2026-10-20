@@ -1,26 +1,31 @@
 import { generateSlug } from '@quiver/types'
-import type { Request } from 'express'
 import type { DataSource } from 'typeorm'
 import { getCommitSha, getEnvName } from '../../config/env'
 import type { Principal } from '../../types/principal'
-import { assertAuditHook } from '../audit/requireAuditLog'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
-import { calendarMonthToIsoMonth, type CalendarMonth } from './rptProviderHoursService'
+import { cohortRecomputeInstant } from './cohortRecomputeClock'
 import { acquireCohortRecomputeLock, releaseCohortRecomputeLock } from './cohortRecomputeLock'
 import {
   writeCohortCompletionIfAbsent,
-  writeCohortIntentHttp,
   type CohortAuditIdentity,
-  type CohortCompletionDetails,
   type CohortRunDetails,
 } from './cohortRecomputeAudit'
 import { patientCohortComputationVersion } from './patientCohortComputationVersion'
-import { cohortRecomputeNow } from './cohortRecomputeClock'
+import { compareCalendarMonths, createRptPatientCohortsService } from './rptPatientCohortsService'
+import {
+  calendarMonthToIsoMonth,
+  parseCalendarMonth,
+  type CalendarMonth,
+} from './rptProviderHoursService'
+import {
+  failedCompletionFromPayload,
+  parseCohortPayload,
+  payloadFromRun,
+} from './cohortRecomputeRun'
 import {
   failPendingCohortRecompute,
   insertCohortRecomputeWork,
 } from '../workQueue/scheduledWorkQueue'
-import { cohortRecomputePayloadSchema } from '../workQueue/scheduledWorkPayload'
 
 export class CohortRecomputeConflictError extends Error {
   constructor() {
@@ -29,8 +34,18 @@ export class CohortRecomputeConflictError extends Error {
   }
 }
 
-function wallNow(): Date {
-  return cohortRecomputeNow() ?? new Date()
+export class CohortRecomputeRangeError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CohortRecomputeRangeError'
+  }
+}
+
+export type CohortIntentWriter = (orgId: number, details: CohortRunDetails) => Promise<void>
+
+export type CohortRecomputeRequest = {
+  from?: string
+  to?: string
 }
 
 function identityFromPrincipal(principal: Principal): CohortAuditIdentity {
@@ -56,122 +71,97 @@ function runDetails(runSlug: string, orgId: number, from: string, to: string): C
   }
 }
 
-async function failedCompletionForRun(
+async function resolveWindow(
   dataSource: DataSource,
   orgId: number,
-  identity: CohortAuditIdentity,
-  details: CohortRunDetails,
-  reason: string,
-): Promise<void> {
-  const completion: CohortCompletionDetails = {
-    ...details,
-    outcome: 'failed',
-    reason,
-    monthsVisited: 0,
-    rowsDeleted: 0,
-    rowsInserted: 0,
+  request: CohortRecomputeRequest,
+): Promise<{ from: CalendarMonth; to: CalendarMonth }> {
+  const fromOverride = request.from != null ? parseCalendarMonth(request.from) : undefined
+  const toOverride = request.to != null ? parseCalendarMonth(request.to) : undefined
+  if (
+    (request.from != null && fromOverride == null) ||
+    (request.to != null && toOverride == null)
+  ) {
+    throw new CohortRecomputeRangeError('from/to must be YYYY-MM')
   }
-  await writeCohortCompletionIfAbsent(dataSource, orgId, identity, completion)
+  const cohorts = createRptPatientCohortsService(dataSource)
+  const window = await cohorts.resolveRecomputeMonths(orgId, {
+    from: fromOverride ?? undefined,
+    to: toOverride ?? undefined,
+  })
+  if (compareCalendarMonths(window.from, window.to) > 0) {
+    throw new CohortRecomputeRangeError('from must be on or before to')
+  }
+  return window
 }
 
 /**
- * The audit hook is checked before the lock. Then lock, intent, and a plain
- * insert. The lock is released when a later step fails. A held lock returns
- * before either write.
+ * The controller checks the audit hook, then calls this with an intent writer.
+ * Lock, intent, and a plain insert. The lock is released when a later step fails.
  */
 export async function startCohortRecompute(
   dataSource: DataSource,
-  req: Request,
   principal: Principal,
-  from: CalendarMonth,
-  to: CalendarMonth,
+  request: CohortRecomputeRequest,
+  writeIntent: CohortIntentWriter,
 ): Promise<{ slug: string }> {
   const orgId = principal.effectiveOrgId
+  const window = await resolveWindow(dataSource, orgId, request)
   const holder = generateSlug()
   const runSlug = generateSlug()
-  const fromIso = calendarMonthToIsoMonth(from)
-  const toIso = calendarMonthToIsoMonth(to)
-  assertAuditHook(req)
+  const fromIso = calendarMonthToIsoMonth(window.from)
+  const toIso = calendarMonthToIsoMonth(window.to)
   const acquired = await acquireCohortRecomputeLock(dataSource, orgId, holder)
-  if (!acquired) {
-    throw new CohortRecomputeConflictError()
-  }
+  if (!acquired) throw new CohortRecomputeConflictError()
 
   const identity = identityFromPrincipal(principal)
   const details = runDetails(runSlug, orgId, fromIso, toIso)
+  const now = await cohortRecomputeInstant(dataSource)
   let intentWritten = false
   try {
-    const replaced = await failPendingCohortRecompute(dataSource, orgId, wallNow())
-    if (replaced != null) {
-      const parsed = cohortRecomputePayloadSchema.safeParse(replaced.payload)
-      if (parsed.success && parsed.data.runSlug === replaced.slug) {
-        await writeCohortCompletionIfAbsent(
-          dataSource,
-          orgId,
-          {
-            actorUserId: parsed.data.actorUserId,
-            actorOrgId: parsed.data.actorOrgId,
-            effectiveOrgId: parsed.data.effectiveOrgId,
-            actingAsUserId: parsed.data.actingAsUserId,
-          },
-          {
-            runSlug: parsed.data.runSlug,
-            from: parsed.data.from,
-            to: parsed.data.to,
-            orgId,
-            oldVersion: parsed.data.oldVersion,
-            newVersion: parsed.data.newVersion,
-            environment: parsed.data.environment,
-            commitSha: parsed.data.commitSha,
-            outcome: 'failed',
-            reason: 'lock_expired_before_start',
-            monthsVisited: 0,
-            rowsDeleted: 0,
-            rowsInserted: 0,
-          },
-        )
-      }
-    }
-
-    await writeCohortIntentHttp(req, principal, orgId, details)
+    await closeReplacedPending(dataSource, orgId, now)
+    await writeIntent(orgId, details)
     intentWritten = true
     await insertCohortRecomputeWork(dataSource, {
       slug: runSlug,
       orgId,
       requestedByUserId: principal.homeUserId,
-      availableAt: wallNow(),
-      payload: {
-        lockHolder: holder,
-        from: fromIso,
-        to: toIso,
-        actorUserId: identity.actorUserId,
-        actorOrgId: identity.actorOrgId,
-        effectiveOrgId: identity.effectiveOrgId,
-        actingAsUserId: identity.actingAsUserId,
-        oldVersion: details.oldVersion,
-        newVersion: details.newVersion,
-        environment: details.environment,
-        commitSha: details.commitSha,
-        runSlug,
-      },
+      availableAt: now,
+      payload: payloadFromRun(holder, identity, details),
     })
     return { slug: runSlug }
   } catch (err) {
     await releaseCohortRecomputeLock(dataSource, orgId, holder)
     if (intentWritten) {
       const reason = isMysqlDuplicateKeyError(err) ? 'duplicate_pending' : 'enqueue_failed'
-      await failedCompletionForRun(dataSource, orgId, identity, details, reason).catch(
-        (auditErr: unknown) => {
-          const name = auditErr instanceof Error ? auditErr.name : 'Error'
-          console.error(
-            `[cohort-recompute] org=${orgId} run=${runSlug} completion-audit-failed name=${name}`,
-          )
-        },
-      )
+      await writeCohortCompletionIfAbsent(dataSource, orgId, identity, {
+        ...details,
+        outcome: 'failed',
+        reason,
+        monthsVisited: 0,
+        rowsDeleted: 0,
+        rowsInserted: 0,
+      }).catch((auditErr: unknown) => {
+        const name = auditErr instanceof Error ? auditErr.name : 'Error'
+        console.error(
+          `[cohort-recompute] org=${orgId} run=${runSlug} completion-audit-failed name=${name}`,
+        )
+      })
     }
-    if (isMysqlDuplicateKeyError(err)) {
-      throw new CohortRecomputeConflictError()
-    }
+    if (isMysqlDuplicateKeyError(err)) throw new CohortRecomputeConflictError()
     throw err
   }
+}
+
+async function closeReplacedPending(
+  dataSource: DataSource,
+  orgId: number,
+  now: Date,
+): Promise<void> {
+  const replaced = await failPendingCohortRecompute(dataSource, orgId, now)
+  if (replaced == null) return
+  const payload = parseCohortPayload(replaced.payload)
+  if (payload == null || payload.runSlug !== replaced.slug) return
+  const failed = failedCompletionFromPayload(payload, orgId, 'lock_expired_before_start')
+  await writeCohortCompletionIfAbsent(dataSource, orgId, failed.identity, failed.completion)
 }

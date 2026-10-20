@@ -136,17 +136,18 @@ describe('cdr appointment type controller', () => {
     expect(mocks.applyMapping).not.toHaveBeenCalled()
 
     mocks.requireAuditLog.mockRejectedValueOnce('down')
-    await expect(
-      controller.patchMapping(
-        {
-          principal: session,
-          params: { slug: 'typeslugtypeslugtypeslug' },
-          body: { quiverAppointmentTypeKey: 'testing' },
-        } as unknown as Request,
-        response(),
-        next,
-      ),
-    ).rejects.toBe('down')
+    const nonError = response()
+    await controller.patchMapping(
+      {
+        principal: session,
+        params: { slug: 'typeslugtypeslugtypeslug' },
+        body: { quiverAppointmentTypeKey: 'testing' },
+      } as unknown as Request,
+      nonError,
+      next,
+    )
+    expect(nonError.statusCode).toBe(500)
+    expect(mocks.applyMapping).not.toHaveBeenCalled()
   })
 
   it('saves only after the audit row is written', async () => {

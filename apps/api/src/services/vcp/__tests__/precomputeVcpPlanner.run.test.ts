@@ -4,6 +4,7 @@ import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { LostOrgIngestLeaseError } from '../../cdr/orgIngestLease'
 import type * as OrgIngestLeaseModule from '../../cdr/orgIngestLease'
 import type * as RptProviderHoursServiceModule from '../../rpt/rptProviderHoursService'
+import type * as RunGuardedCohortRecomputeModule from '../../rpt/runGuardedCohortRecompute'
 import { precomputeAllOrgs } from '../precomputeVcpPlanner'
 
 const mocks = vi.hoisted(() => ({
@@ -36,9 +37,15 @@ vi.mock('../backfillVisitAnchorDates', () => ({
   backfillVisitAnchorDates: mocks.backfill,
 }))
 
-vi.mock('../../rpt/runGuardedCohortRecompute', () => ({
-  runGuardedCohortRecompute: mocks.cohort,
-}))
+vi.mock('../../rpt/runGuardedCohortRecompute', async () => {
+  const actual = await vi.importActual<typeof RunGuardedCohortRecomputeModule>(
+    '../../rpt/runGuardedCohortRecompute',
+  )
+  return {
+    ...actual,
+    runGuardedCohortRecompute: mocks.cohort,
+  }
+})
 
 vi.mock('../vcpPlannerMetricSnapshot', () => ({
   writeOrgPlannerMetricSnapshot: mocks.snapshot,

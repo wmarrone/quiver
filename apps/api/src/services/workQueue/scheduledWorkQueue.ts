@@ -15,16 +15,27 @@ import {
   WORK_QUEUE_MAX_INTERRUPTIONS,
   WORK_QUEUE_ORPHAN_LEASE_MS,
   coalesceVisitDatePayload,
-  cohortRecomputePayloadSchema,
   parseVisitDatePayload,
   sanitizeWorkErrorCode,
+  COHORT_RECOMPUTE_WORK_KIND,
   type CohortRecomputePayload,
 } from './scheduledWorkPayload'
+import { affectedRows } from '../../util/affectedRows'
 import { releaseOrgIngestLease } from '../cdr/orgIngestLease'
-import { releaseCohortRecomputeLock, isCohortLockHeldBy } from '../rpt/cohortRecomputeLock'
+import { cohortRecomputeInstant } from '../rpt/cohortRecomputeClock'
+import {
+  lockHeldBy,
+  readCohortRecomputeLock,
+  releaseCohortRecomputeLock,
+} from '../rpt/cohortRecomputeLock'
 import { writeCohortCompletionIfAbsent } from '../rpt/cohortRecomputeAudit'
+import {
+  failedCompletionFromPayload,
+  parseCohortPayload,
+  parsePayloadJson,
+} from '../rpt/cohortRecomputeRun'
 
-export const COHORT_RECOMPUTE_WORK_KIND = 'rpt.patient_cohorts_recompute' as const
+export { COHORT_RECOMPUTE_WORK_KIND }
 
 export type EnqueueScheduledWorkInput = {
   orgId: number
@@ -55,17 +66,6 @@ type WorkRow = {
   finishedAt: Date | string | null
   requestedByUserId: number | null
   holder: string | null
-}
-
-/** mysql2 may return an OkPacket or a one-element array of one. */
-function affectedRows(result: unknown): number {
-  const header =
-    typeof result === 'object' && result != null && !Array.isArray(result)
-      ? (result as { affectedRows?: number })
-      : Array.isArray(result) && typeof result[0] === 'object' && result[0] != null
-        ? (result[0] as { affectedRows?: number })
-        : null
-  return Number(header?.affectedRows ?? 0)
 }
 
 function asDate(value: Date | string | null): Date | null {
@@ -536,12 +536,13 @@ async function reclaimCohortRunsWithoutHolder(dataSource: DataSource, now: Date)
   )) as WorkRow[]
   const stale: WorkRow[] = []
   for (const row of rows) {
-    const parsed = cohortRecomputePayloadSchema.safeParse(parsePayloadJson(row.payloadJson))
-    if (!parsed.success) {
+    const parsed = parseCohortPayload(row.payloadJson)
+    if (parsed == null) {
       stale.push(row)
       continue
     }
-    const held = await isCohortLockHeldBy(dataSource, row.orgId, parsed.data.lockHolder)
+    const lock = await readCohortRecomputeLock(dataSource, row.orgId)
+    const held = lockHeldBy(lock, parsed.lockHolder, await cohortRecomputeInstant(dataSource))
     if (!held) stale.push(row)
   }
   await interruptRows(dataSource, stale, 'stale_heartbeat', now)
@@ -628,15 +629,6 @@ export async function heartbeatRunningWork(
   )
 }
 
-function parsePayloadJson(raw: unknown): unknown {
-  if (typeof raw !== 'string') return raw
-  try {
-    return JSON.parse(raw) as unknown
-  } catch {
-    return null
-  }
-}
-
 /**
  * Terminal interrupt. No successor row. The cohort lock is released only when
  * the payload holder matches. A failed completion is written only when this
@@ -657,34 +649,11 @@ async function interruptCohortRecomputeRow(
     [code, now, row.attempt + 1, row.id],
   )
   if (affectedRows(updated) !== 1) return
-  const parsed = cohortRecomputePayloadSchema.safeParse(parsePayloadJson(row.payloadJson))
-  if (parsed.success) {
-    await releaseCohortRecomputeLock(dataSource, row.orgId, parsed.data.lockHolder)
-    await writeCohortCompletionIfAbsent(
-      dataSource,
-      row.orgId,
-      {
-        actorUserId: parsed.data.actorUserId,
-        actorOrgId: parsed.data.actorOrgId,
-        effectiveOrgId: parsed.data.effectiveOrgId,
-        actingAsUserId: parsed.data.actingAsUserId,
-      },
-      {
-        runSlug: parsed.data.runSlug,
-        from: parsed.data.from,
-        to: parsed.data.to,
-        orgId: row.orgId,
-        oldVersion: parsed.data.oldVersion,
-        newVersion: parsed.data.newVersion,
-        environment: parsed.data.environment,
-        commitSha: parsed.data.commitSha,
-        outcome: 'failed',
-        reason: 'interrupted',
-        monthsVisited: 0,
-        rowsDeleted: 0,
-        rowsInserted: 0,
-      },
-    )
+  const parsed = parseCohortPayload(row.payloadJson)
+  if (parsed != null) {
+    await releaseCohortRecomputeLock(dataSource, row.orgId, parsed.lockHolder)
+    const failed = failedCompletionFromPayload(parsed, row.orgId, 'interrupted')
+    await writeCohortCompletionIfAbsent(dataSource, row.orgId, failed.identity, failed.completion)
   }
   console.log(
     `[work-queue] org=${row.orgId} kind=${row.kind} status=interrupted outcome=interrupted`,

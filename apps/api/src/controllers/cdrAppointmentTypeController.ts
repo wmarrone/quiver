@@ -2,7 +2,7 @@ import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { patchCdrAppointmentTypeMappingRequestSchema } from '@quiver/types'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { PROBLEM_TYPES, sendInternalProblem, sendProblem } from '../middleware/problemJson'
 import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
@@ -65,12 +65,9 @@ export function createCdrAppointmentTypeController(dataSource: DataSource): {
           },
           p,
         )
-      } catch (err) {
-        if (err instanceof Error) {
-          sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Appointment type update failed.')
-          return
-        }
-        throw err
+      } catch {
+        sendInternalProblem(res, 'Appointment type update failed.')
+        return
       }
 
       const updated = await service.applyMapping(existing, parsed.value)

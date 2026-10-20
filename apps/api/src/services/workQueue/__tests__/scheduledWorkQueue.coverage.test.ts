@@ -162,6 +162,7 @@ describe('scheduled work queue coverage', () => {
       if (compact.includes("outcome = 'interrupted'")) {
         return { affectedRows: Number(params[3]) === 10 ? 0 : 1 }
       }
+      if (compact.includes('NOW(3)')) return [{ now: new Date('2026-06-01T12:00:00.000Z') }]
       return { affectedRows: 0 }
     })
     await reclaimStaleRunningWork(dataSource, new Date('2026-06-01T12:00:00.000Z'))
