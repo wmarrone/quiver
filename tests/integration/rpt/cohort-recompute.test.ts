@@ -775,15 +775,20 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
       [org.id],
     )) as Array<{ n: number | string }>
     const membersBefore = await memberCount(org.id)
+    const acquire = vi.spyOn(cohortLock, 'acquireCohortRecomputeLock')
     const missing = await request(missingAuditApp)
       .post('/api/rpt/patient-cohorts/recompute')
       .send({})
     expect(missing.status).toBe(500)
+    expect(missing.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(acquire).not.toHaveBeenCalled()
     expect(await lockCount(org.id)).toBe(0)
+    acquire.mockClear()
     const thrown = await request(throwingAuditApp)
       .post('/api/rpt/patient-cohorts/recompute')
       .send({})
     expect(thrown.status).toBe(500)
+    expect(acquire).toHaveBeenCalled()
     expect(await lockCount(org.id)).toBe(0)
     const after = (await AppDataSource.query(
       `SELECT COUNT(*) AS n FROM scheduled_work_item

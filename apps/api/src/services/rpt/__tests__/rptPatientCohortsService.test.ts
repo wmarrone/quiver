@@ -129,16 +129,6 @@ describe('RptPatientCohortsService.recomputeOrgMonths', () => {
     })
   })
 
-  it('materializes each requested month when ensure is called directly', async () => {
-    const service = createRptPatientCohortsService(createMockDataSource(async () => []))
-    await service.ensureOrgMonths(7, [
-      { year: 2026, month: 1 },
-      { year: 2026, month: 2 },
-    ])
-    expect(materializeOrgMonth).toHaveBeenCalledTimes(2)
-    expect(materializeOrgMonth).toHaveBeenNthCalledWith(1, expect.anything(), 7, 2026, 1)
-  })
-
   it('passes only the fence when the walk has no lease callback', async () => {
     const service = createRptPatientCohortsService(createMockDataSource(async () => []))
     await service.recomputeOrgMonths(

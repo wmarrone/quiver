@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import type { DataSource } from 'typeorm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
+import { AuditUnavailableError } from '../../audit/requireAuditLog'
 import { CohortRecomputeConflictError, startCohortRecompute } from '../startCohortRecompute'
 
 const mocks = vi.hoisted(() => ({
@@ -30,7 +31,7 @@ vi.mock('../../workQueue/scheduledWorkQueue', () => ({
 }))
 
 const principal = testPrincipal({ userId: 8, orgId: 4, effectiveOrgId: 4, homeOrgId: 1 })
-const req = {} as Request
+const req = { audit: { log: vi.fn() } } as unknown as Request
 const dataSource = {} as DataSource
 
 describe('startCohortRecompute', () => {
@@ -42,6 +43,31 @@ describe('startCohortRecompute', () => {
     mocks.completion.mockResolvedValue(true)
     mocks.failPending.mockResolvedValue(null)
     mocks.insert.mockResolvedValue(undefined)
+  })
+
+  it('does not acquire the lock when the audit hook is missing', async () => {
+    await expect(
+      startCohortRecompute(
+        dataSource,
+        {} as Request,
+        principal,
+        { year: 2026, month: 1 },
+        { year: 2026, month: 1 },
+      ),
+    ).rejects.toBeInstanceOf(AuditUnavailableError)
+    expect(mocks.acquire).not.toHaveBeenCalled()
+    expect(mocks.release).not.toHaveBeenCalled()
+
+    await expect(
+      startCohortRecompute(
+        dataSource,
+        { audit: {} } as Request,
+        principal,
+        { year: 2026, month: 1 },
+        { year: 2026, month: 1 },
+      ),
+    ).rejects.toBeInstanceOf(AuditUnavailableError)
+    expect(mocks.acquire).not.toHaveBeenCalled()
   })
 
   it('conflicts before the intent when the lock is already held', async () => {

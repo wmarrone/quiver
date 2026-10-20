@@ -9,6 +9,14 @@ export class AuditUnavailableError extends Error {
   }
 }
 
+/** The request has a writer. This does not insert a row. */
+export function assertAuditHook(req: Request): void {
+  const audit = req.audit
+  if (audit == null || typeof audit.log !== 'function') {
+    throw new AuditUnavailableError()
+  }
+}
+
 /**
  * Fail closed. A missing writer, or a thrown insert, must run before the mutation.
  */
@@ -17,6 +25,7 @@ export async function requireAuditLog(
   event: AuditLogEvent,
   principal: Principal,
 ): Promise<void> {
+  assertAuditHook(req)
   const audit = req.audit
   if (audit == null || typeof audit.log !== 'function') {
     throw new AuditUnavailableError()

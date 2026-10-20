@@ -108,12 +108,6 @@ export class RptPatientCohortsService {
     return { from, to }
   }
 
-  async ensureOrgMonths(orgId: number, months: readonly CalendarMonth[]): Promise<void> {
-    for (const { year, month } of months) {
-      await materializeOrgMonth(this.dataSource, orgId, year, month)
-    }
-  }
-
   /**
    * Recompute location-attributed cohort membership for each month in [from, to].
    * After migrating `location_id` onto rpt_org_monthly_cohort_member, run this once

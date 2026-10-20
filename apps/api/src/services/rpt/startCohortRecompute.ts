@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import type { DataSource } from 'typeorm'
 import { getCommitSha, getEnvName } from '../../config/env'
 import type { Principal } from '../../types/principal'
+import { assertAuditHook } from '../audit/requireAuditLog'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 import { calendarMonthToIsoMonth, type CalendarMonth } from './rptProviderHoursService'
 import { acquireCohortRecomputeLock, releaseCohortRecomputeLock } from './cohortRecomputeLock'
@@ -74,8 +75,9 @@ async function failedCompletionForRun(
 }
 
 /**
- * Lock, then intent, then a plain insert. The lock is released when the intent
- * or the insert fails. A held lock returns before either write.
+ * The audit hook is checked before the lock. Then lock, intent, and a plain
+ * insert. The lock is released when a later step fails. A held lock returns
+ * before either write.
  */
 export async function startCohortRecompute(
   dataSource: DataSource,
@@ -89,6 +91,7 @@ export async function startCohortRecompute(
   const runSlug = generateSlug()
   const fromIso = calendarMonthToIsoMonth(from)
   const toIso = calendarMonthToIsoMonth(to)
+  assertAuditHook(req)
   const acquired = await acquireCohortRecomputeLock(dataSource, orgId, holder)
   if (!acquired) {
     throw new CohortRecomputeConflictError()
