@@ -93,6 +93,7 @@ async function readStatus(dataSource: DataSource, req: Request, res: Response): 
   const slug = requireSlugParam(req, res, 'Recompute')
   if (slug == null) return
   try {
+    // Org is the session principal. The slug is the only value taken from the request.
     const body = await readCohortRecomputeStatus(dataSource, principal.effectiveOrgId, slug)
     if (body == null) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Recompute not found')

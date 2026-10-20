@@ -26,9 +26,11 @@ function asDerivedStatus(value: string): PatientCohortRecomputeStatus['status'] 
 }
 
 /**
- * Derived status for this kind. Succeeded only when the work row and the
- * completion both say so. A pending or running row whose lock is not this
- * run's holder is interrupted. The reader does not write the work row.
+ * Derived status for this kind. `orgId` is the server-side principal org or
+ * the work row's org, never a value from the request. Succeeded only when
+ * the work row and the completion both say so. A pending or running row
+ * whose lock is not this run's holder is interrupted. The reader does not
+ * write the work row.
  */
 export async function readCohortRecomputeStatus(
   dataSource: DataSource,

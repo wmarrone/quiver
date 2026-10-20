@@ -127,23 +127,32 @@ export function parseCohortPayload(raw: unknown): CohortRecomputePayload | null 
   return parsed.success ? parsed.data : null
 }
 
-/** Org-scoped. Uses IX_audit_resource_type_id_created, then filters the run slug. */
+/**
+ * Latest completion for one org and one run.
+ * `orgId` is the server-side principal org or the work row's org, stored as
+ * `resource_id`. The statement uses IX_audit_resource_type_id_created.
+ */
+export const COHORT_COMPLETION_LOOKUP_SQL = `
+SELECT details FROM audit_log
+WHERE resource_type = ?
+  AND resource_id = ?
+  AND action = ?
+  AND JSON_UNQUOTE(JSON_EXTRACT(details, '$.runSlug')) = ?
+ORDER BY id DESC
+LIMIT 1
+`
+
 export async function readCohortCompletion(
   dataSource: DataSource,
   orgId: number,
   runSlug: string,
 ): Promise<CohortCompletionRow | null> {
-  const rows = (await dataSource.query(
-    `
-    SELECT details FROM audit_log
-    WHERE resource_type = ?
-      AND resource_id = ?
-      AND action = ?
-      AND JSON_UNQUOTE(JSON_EXTRACT(details, '$.runSlug')) = ?
-    LIMIT 1
-    `,
-    [COHORT_RECOMPUTE_RESOURCE_TYPE, orgId, COHORT_RECOMPUTE_ACTIONS.completed, runSlug],
-  )) as Array<{ details: unknown }>
+  const rows = (await dataSource.query(COHORT_COMPLETION_LOOKUP_SQL, [
+    COHORT_RECOMPUTE_RESOURCE_TYPE,
+    orgId,
+    COHORT_RECOMPUTE_ACTIONS.completed,
+    runSlug,
+  ])) as Array<{ details: unknown }>
   const details = parseDetails(rows[0]?.details)
   if (details == null || typeof details.outcome !== 'string') return null
   return {

@@ -472,8 +472,67 @@ describeDb('QVR-84 cohort recompute and appointment-type audit', () => {
     const foreignStatus = await http.get(
       `/api/rpt/patient-cohorts/recomputes/${accepted.body.slug as string}`,
     )
+    const foreignUnknown = await http.get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)
     expect(foreignStatus.status).toBe(404)
+    expect(foreignStatus.body).toEqual(foreignUnknown.body)
+    expect(foreignStatus.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(foreignStatus.body).not.toHaveProperty('monthsVisited')
     http = adminAgent
+  })
+
+  it('returns another org the same not-found body as an unknown slug', async () => {
+    const accepted = await adminAgent.post('/api/rpt/patient-cohorts/recompute').send({})
+    expect(accepted.status).toBe(202)
+    const slug = accepted.body.slug as string
+    await AppDataSource.query(
+      `UPDATE scheduled_work_item
+       SET status = 'succeeded', outcome = 'completed'
+       WHERE slug = ? AND org_id = ?`,
+      [slug, org.id],
+    )
+    await AppDataSource.query(
+      `INSERT INTO audit_log (
+         actor_user_id, actor_org_id, effective_org_id, action, resource_type, resource_id, details, ip_address
+       ) VALUES (NULL, ?, ?, ?, 'rpt_org_monthly_cohort_materialized', ?, ?, '127.0.0.1')`,
+      [
+        org.id,
+        org.id,
+        COMPLETED,
+        org.id,
+        JSON.stringify({
+          runSlug: slug,
+          outcome: 'succeeded',
+          monthsVisited: 4,
+          rowsDeleted: 1,
+          rowsInserted: 2,
+        }),
+      ],
+    )
+
+    const own = await adminAgent.get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
+    expect(own.status).toBe(200)
+    expect(own.body).toMatchObject({
+      slug,
+      status: 'succeeded',
+      monthsVisited: 4,
+      rowsDeleted: 1,
+      rowsInserted: 2,
+    })
+
+    const foreignHit = await foreignAgent.get(`/api/rpt/patient-cohorts/recomputes/${slug}`)
+    const foreignUnknown = await foreignAgent.get(
+      `/api/rpt/patient-cohorts/recomputes/${generateSlug()}`,
+    )
+    expect(foreignHit.status).toBe(foreignUnknown.status)
+    expect(foreignHit.status).toBe(404)
+    expect(foreignHit.body).toEqual(foreignUnknown.body)
+    expect(foreignHit.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(foreignHit.body).not.toHaveProperty('monthsVisited')
+
+    const otherRun = await adminAgent.get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)
+    const ownUnknown = await adminAgent.get(`/api/rpt/patient-cohorts/recomputes/${generateSlug()}`)
+    expect(otherRun.status).toBe(404)
+    expect(otherRun.body).toEqual(ownUnknown.body)
   })
 
   it('fails the handoff when the pending lock expires before the worker renews', async () => {
