@@ -55,9 +55,7 @@ export const itemTypeRegistry = {
   boolean: bind(booleanType),
 } as const
 
-export type RegisteredQuestionType = keyof typeof itemTypeRegistry
-
-type RegisteredQuestion = { type: RegisteredQuestionType }
+type RegisteredQuestion = { type: keyof typeof itemTypeRegistry }
 
 export function answerSchemaFor(def: RegisteredQuestion): ZodTypeAny {
   return itemTypeRegistry[def.type].answerSchema(def)

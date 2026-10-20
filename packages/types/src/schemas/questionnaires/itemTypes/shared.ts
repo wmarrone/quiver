@@ -19,6 +19,22 @@ export const selectOptionSchema = z.object({
 
 export type SelectOption = z.infer<typeof selectOptionSchema>
 
+export function formatSelectAnswer(
+  def: { options: readonly SelectOption[] },
+  answer: unknown,
+): string {
+  const labelByCode = new Map(def.options.map((o) => [o.code, o.label]))
+  if (Array.isArray(answer)) {
+    if (answer.length === 0) return '—'
+    return answer.map((code) => labelByCode.get(String(code)) ?? String(code)).join(', ')
+  }
+  return labelByCode.get(String(answer)) ?? String(answer)
+}
+
+export function selectOptionCodes(def: { options: readonly SelectOption[] }): ReadonlySet<string> {
+  return new Set(def.options.map((o) => o.code))
+}
+
 /** Simple conditional display: show question when a prior answer matches. */
 export const showIfRuleSchema = z.discriminatedUnion('operator', [
   z

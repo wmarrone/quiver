@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
 import session from 'express-session'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
 import {
   PLATFORM_ORG_TYPE_CODE,
@@ -29,7 +29,6 @@ import {
   getGuestSessionCookieName,
 } from '../../config/env'
 import { WORKFLOW_AUDIT_ACTIONS } from '../../audit/workflowAuditActions'
-import { PROBLEM_TYPES } from '../../middleware/problemJson'
 import { sessionCookieConfig } from '../../app'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
@@ -193,7 +192,7 @@ async function itemWriteSnapshot(itemId: number): Promise<{
 
 async function submitAuditCount(itemId: number): Promise<number> {
   return AppDataSource.getRepository(AuditLog).count({
-    where: { action: WORKFLOW_AUDIT_ACTIONS.ITEM_SUBMITTED, resourceId: itemId },
+    where: { action: 'WORKFLOW_ITEM_SUBMITTED', resourceId: itemId },
   })
 }
 
@@ -261,10 +260,6 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     )
     principal = operatorPrincipal(user.id, org.id, org.slug)
     agent = request.agent(makeTestApp(() => principal))
-  })
-
-  afterAll(() => {
-    vi.unstubAllEnvs()
   })
 
   it('lists test-all-types questionnaire in catalog', async () => {
@@ -584,7 +579,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     const before = await itemWriteSnapshot(victim.itemId)
     const res = await attacker.guest.post(`/guest/items/${victim.itemId}/submit`).expect(404)
     expect(res.headers['content-type']).toMatch(/application\/problem\+json/)
-    expect(res.body.type).toBe(PROBLEM_TYPES.notFound)
+    expect(res.body.type).toBe('/problems/not-found')
     expect(res.body.answers).toBeUndefined()
     expect(await itemWriteSnapshot(victim.itemId)).toEqual(before)
     expect(await submitAuditCount(victim.itemId)).toBe(0)
@@ -613,7 +608,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     const before = await itemWriteSnapshot(victim.itemId)
     const res = await attacker.guest.post(`/guest/items/${victim.itemId}/submit`).expect(404)
     expect(res.headers['content-type']).toMatch(/application\/problem\+json/)
-    expect(res.body.type).toBe(PROBLEM_TYPES.notFound)
+    expect(res.body.type).toBe('/problems/not-found')
     expect(res.body.answers).toBeUndefined()
     expect(await itemWriteSnapshot(victim.itemId)).toEqual(before)
     expect(await submitAuditCount(victim.itemId)).toBe(0)
@@ -629,7 +624,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     const before = await itemWriteSnapshot(itemId)
     const again = await guest.post(`/guest/items/${itemId}/submit`).expect(409)
     expect(again.headers['content-type']).toMatch(/application\/problem\+json/)
-    expect(again.body.type).toBe(PROBLEM_TYPES.conflict)
+    expect(again.body.type).toBe('/problems/conflict')
     expect(again.body.title).toBe('Item already submitted')
     expect(await itemWriteSnapshot(itemId)).toEqual(before)
     expect(await submitAuditCount(itemId)).toBe(1)
@@ -643,7 +638,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     expect(before.responseStatus).toBe('submitted')
     const again = await guest.post(`/guest/items/${itemId}/submit`).expect(401)
     expect(again.headers['content-type']).toMatch(/application\/problem\+json/)
-    expect(again.body.type).toBe(PROBLEM_TYPES.authRequired)
+    expect(again.body.type).toBe('/problems/auth-required')
     expect(again.body.answers).toBeUndefined()
     expect(await itemWriteSnapshot(itemId)).toEqual(before)
     expect(await submitAuditCount(itemId)).toBe(1)
@@ -655,7 +650,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     const noBody = await bare.guest.post(`/guest/items/${bare.itemId}/submit`)
     const emptyBody = await empty.guest.post(`/guest/items/${empty.itemId}/submit`).send({})
     expect(noBody.status).toBe(422)
-    expect(noBody.body.type).toBe(PROBLEM_TYPES.validationFailed)
+    expect(noBody.body.type).toBe('/problems/validation-failed')
     expect(noBody.status).toBe(emptyBody.status)
     expect(noBody.body).toEqual(emptyBody.body)
   })
@@ -700,13 +695,13 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
       const denied = await agent
         .get(`/api/questionnaires/responses/${responseId}?orgSlug=${org.slug}`)
         .expect(403)
-      expect(denied.body.type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+      expect(denied.body.type).toBe('/problems/phi-restricted-context')
       expect(denied.body.answers).toBeUndefined()
       expect(denied.body.scores).toBeUndefined()
 
       const readEvents = await AppDataSource.getRepository(AuditLog).find({
         where: {
-          action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_READ,
+          action: 'QUESTIONNAIRE_RESPONSE_READ',
           resourceId: responseId,
         },
       })

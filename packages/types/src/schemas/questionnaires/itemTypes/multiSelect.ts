@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
-import { questionBaseSchema, selectOptionSchema } from './shared.js'
+import {
+  formatSelectAnswer,
+  questionBaseSchema,
+  selectOptionCodes,
+  selectOptionSchema,
+} from './shared.js'
 
 export const definitionSchema = questionBaseSchema.extend({
   type: z.literal('multi_select'),
@@ -32,14 +37,9 @@ export function prune<T>(_def: MultiSelectQuestion, answer: T): T {
 }
 
 export function formatAnswer(def: MultiSelectQuestion, answer: unknown): string {
-  const labelByCode = new Map(def.options.map((o) => [o.code, o.label]))
-  if (Array.isArray(answer)) {
-    if (answer.length === 0) return '—'
-    return answer.map((code) => labelByCode.get(String(code)) ?? String(code)).join(', ')
-  }
-  return labelByCode.get(String(answer)) ?? String(answer)
+  return formatSelectAnswer(def, answer)
 }
 
 export function optionCodes(def: MultiSelectQuestion): ReadonlySet<string> {
-  return new Set(def.options.map((o) => o.code))
+  return selectOptionCodes(def)
 }

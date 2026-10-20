@@ -203,8 +203,8 @@ describe('allTypesFixtureParsesAndNewsletterScoreIsUnchanged', () => {
   })
 })
 
-describe('goldenFixtureParsesValidatesAndScores', () => {
-  it('test-all-types parses, validates, and scores', () => {
+describe('test-all-types parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(TEST_ALL_TYPES_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
     if (!parsed.success) return
@@ -242,8 +242,8 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
   })
 })
 
-describe('goldenFixtureParsesValidatesAndScores', () => {
-  it('clinic persona parses, validates, and scores', () => {
+describe('clinic persona parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(CLINIC_PERSONA_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
     if (!parsed.success) return
@@ -261,8 +261,8 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
   })
 })
 
-describe('goldenFixtureParsesValidatesAndScores', () => {
-  it('THI parses, validates, and scores', () => {
+describe('THI parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(THI_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
     if (!parsed.success) return
@@ -279,8 +279,8 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
   })
 })
 
-describe('goldenFixtureParsesValidatesAndScores', () => {
-  it('DHI parses, validates, and scores', () => {
+describe('DHI parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(DHI_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
     if (!parsed.success) return
@@ -302,8 +302,8 @@ describe('goldenFixtureParsesValidatesAndScores', () => {
   })
 })
 
-describe('goldenFixtureParsesValidatesAndScores', () => {
-  it('Mini-Cog parses, validates, and scores', () => {
+describe('Mini-Cog parses, validates, and scores', () => {
+  it('parses, validates, and scores', () => {
     const parsed = questionnaireSchema.safeParse(MINI_COG_QUESTIONNAIRE)
     expect(parsed.success).toBe(true)
     if (!parsed.success) return
@@ -336,19 +336,14 @@ describe('drillDownScoreSnapshotHasNoPatientIdentifiers', () => {
   it('scores only name, value, band, and subscales from synthetic answers', () => {
     const answers = thiAnswers('yes')
     const { scores } = computeScores(THI_QUESTIONNAIRE, answers)
-    const result = { answers, scores }
-    expect(result).toEqual({
-      answers,
-      scores: [{ name: 'thi_total', value: 100, band: 'Catastrophic', subscales: undefined }],
-    })
-    expect(Object.keys(result).sort()).toEqual(['answers', 'scores'])
+    expect(scores).toEqual([
+      { name: 'thi_total', value: 100, band: 'Catastrophic', subscales: undefined },
+    ])
     expect(Object.keys(answers).sort()).toEqual(THI_QUESTIONNAIRE.questions.map((q) => q.id).sort())
     for (const score of scores) {
       expect(Object.keys(score).sort()).toEqual(['band', 'name', 'subscales', 'value'])
       expect(score).not.toHaveProperty('patientId')
       expect(score).not.toHaveProperty('userId')
     }
-    expect(result).not.toHaveProperty('patientId')
-    expect(result).not.toHaveProperty('userId')
   })
 })

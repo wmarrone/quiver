@@ -9,6 +9,7 @@ export default defineConfig({
       include: [
         'src/marketingListName.ts',
         'src/audiogram/audgDataV1.ts',
+        'src/schemas/questionnaires/itemTypes/shared.ts',
         'src/schemas/questionnaires/itemTypes/formatDefaultAnswer.ts',
         'src/schemas/questionnaires/itemTypes/isAnswerValueEmpty.ts',
         'src/schemas/questionnaires/itemTypes/registry.ts',

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { QUESTION_TYPES, TEST_ALL_TYPES_QUESTIONNAIRE, type Question } from '@quiver/types'
+import { TEST_ALL_TYPES_QUESTIONNAIRE, type Question } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import { QuestionField } from '../QuestionField.js'
 import { questionControls } from '../questionControlMap.js'
@@ -12,7 +12,15 @@ function question(id: string): Question {
 
 describe('questionControlMapMatchesRegisteredTypes', () => {
   it('has one control for each registered question type and no extra key', () => {
-    expect(Object.keys(questionControls).sort()).toEqual([...QUESTION_TYPES].sort())
+    expect(Object.keys(questionControls).sort()).toEqual([
+      'boolean',
+      'date',
+      'free_text',
+      'multi_select',
+      'numeric',
+      'scale',
+      'single_select',
+    ])
   })
 })
 

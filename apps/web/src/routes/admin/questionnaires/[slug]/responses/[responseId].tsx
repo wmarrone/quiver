@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Question, QuestionnaireSchema } from '@quiver/types'
-import { formatAnswer } from './formatAnswer'
+import { formatStaffAnswer } from './formatAnswer'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -87,13 +87,13 @@ export default function AdminQuestionnaireResponseDetailRoute() {
                             {q.id}
                           </span>
                         </TableCell>
-                        <TableCell>{formatAnswer(q, response.answers[q.id])}</TableCell>
+                        <TableCell>{formatStaffAnswer(q, response.answers[q.id])}</TableCell>
                       </TableRow>
                     ))
                   : Object.entries(response.answers).map(([qid, value]) => (
                       <TableRow key={qid}>
                         <TableCell className="font-mono text-xs">{qid}</TableCell>
-                        <TableCell>{formatAnswer(byId.get(qid), value)}</TableCell>
+                        <TableCell>{formatStaffAnswer(byId.get(qid), value)}</TableCell>
                       </TableRow>
                     ))}
               </TableBody>
