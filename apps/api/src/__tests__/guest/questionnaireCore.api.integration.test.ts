@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
 import session from 'express-session'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
 import {
   PLATFORM_ORG_TYPE_CODE,
@@ -63,7 +63,7 @@ async function createDraftQuestionnaire(
   agent: ReturnType<typeof request.agent>,
   slug?: string,
 ): Promise<{ slug: string; version: number }> {
-  const draftSlug = slug ?? `draft-qa-${generateSlug()}`
+  const draftSlug = slug ?? generateSlug()
   const draftRes = await agent
     .post('/api/questionnaires')
     .send({
@@ -144,8 +144,14 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   let user: User
   let principal: Principal
   let agent: ReturnType<typeof request.agent>
+  const quiverEnvBeforeFile = process.env.QUIVER_ENV
 
   beforeAll(async () => {
+    // Guest grant tokens are returned only when QUIVER_ENV is dev or test.
+    // CI leaves the variable unset, which is not the same check as getEnvName().
+    if (process.env.QUIVER_ENV !== 'dev' && process.env.QUIVER_ENV !== 'test') {
+      process.env.QUIVER_ENV = 'test'
+    }
     if (!AppDataSource.isInitialized) {
       await AppDataSource.initialize()
     }
@@ -153,6 +159,11 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     user = await makeUser(org.id)
     principal = operatorPrincipal(user.id, org.id, org.slug)
     agent = request.agent(makeTestApp(() => principal))
+  })
+
+  afterAll(() => {
+    if (quiverEnvBeforeFile == null) delete process.env.QUIVER_ENV
+    else process.env.QUIVER_ENV = quiverEnvBeforeFile
   })
 
   it('lists test-all-types questionnaire in catalog', async () => {
@@ -312,7 +323,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('keeps retired questionnaire version readable in catalog', async () => {
-    const slug = `retire-test-${generateSlug()}`
+    const slug = generateSlug()
     const draftRes = await agent
       .post('/api/questionnaires')
       .send({
@@ -423,7 +434,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('guest test assignment skips PHI verification gate', async () => {
-    const slug = `phi-draft-${generateSlug()}`
+    const slug = generateSlug()
     await agent
       .post('/api/questionnaires')
       .send({
@@ -479,7 +490,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('phiFlaggedDrillDownResponseIsDeniedWithoutPhiAccess', async () => {
-    const slug = `phi-gate-${generateSlug()}`
+    const slug = generateSlug()
     const draftRes = await agent
       .post('/api/questionnaires')
       .send({
