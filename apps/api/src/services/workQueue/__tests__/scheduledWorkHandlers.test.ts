@@ -3,7 +3,7 @@ import type { DataSource } from 'typeorm'
 import { appendAuditEvent } from '../../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../../vcp/backfillVisitAnchorDates'
 import { runNoahEsCatchUpForOrg } from '../../noahEs/noahEsEventCatchUp'
-import { precomputeAllOrgs } from '../../vcp/precomputeVcpPlanner'
+import { precomputeAllOrgs, type PrecomputeVcpPlannerResult } from '../../vcp/precomputeVcpPlanner'
 import { enqueueScheduledWork } from '../scheduledWorkQueue'
 import { runScheduledWorkHandler, workOutcomeFailed } from '../scheduledWorkHandlers'
 import { parseVisitDatePayload } from '../scheduledWorkPayload'
@@ -201,10 +201,13 @@ describe('runScheduledWorkHandler', () => {
     vi.mocked(appendAuditEvent).mockRejectedValueOnce(new Error('audit down'))
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     precompute.mockResolvedValue({
+      from: { year: 2026, month: 1 },
+      to: { year: 2026, month: 1 },
       orgIds: [4],
+      dryRun: false,
       results: [{}],
       visitAnchorDatesUpdated: 0,
-    })
+    } as PrecomputeVcpPlannerResult)
     const result = await runScheduledWorkHandler(
       {} as DataSource,
       item({ kind: 'vcp.precompute', payload: {} }),
@@ -216,7 +219,14 @@ describe('runScheduledWorkHandler', () => {
   })
 
   it('skips an ineligible org and runs a Noah catch-up only when the tick passed a context', async () => {
-    precompute.mockResolvedValue({ orgIds: [], results: [], visitAnchorDatesUpdated: 0 })
+    precompute.mockResolvedValue({
+      from: { year: 2026, month: 1 },
+      to: { year: 2026, month: 1 },
+      orgIds: [],
+      dryRun: false,
+      results: [],
+      visitAnchorDatesUpdated: 0,
+    })
     const skipped = await runScheduledWorkHandler(
       {} as DataSource,
       item({ kind: 'vcp.precompute', payload: {} }),

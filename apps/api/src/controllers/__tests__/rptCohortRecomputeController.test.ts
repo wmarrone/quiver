@@ -1,4 +1,4 @@
-import type { Request, Response } from 'express'
+import type { NextFunction, Request, Response } from 'express'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuditUnavailableError } from '../../services/audit/requireAuditLog'
 import { testPrincipal } from '../../__tests__/testPrincipal'
@@ -54,8 +54,10 @@ function response(): Response & { statusCode?: number; body?: unknown } {
       return this
     },
   }
-  return res as Response & { statusCode?: number; body?: unknown }
+  return res as unknown as Response & { statusCode?: number; body?: unknown }
 }
+
+const next: NextFunction = () => {}
 
 const session = testPrincipal({ userId: 1, orgId: 4 })
 
@@ -81,8 +83,8 @@ describe('rpt cohort recompute controller', () => {
 
   it('does nothing when the request has no principal', async () => {
     const res = response()
-    await controller.start({ body: {} } as Request, res)
-    await controller.status({ params: {} } as Request, res)
+    await controller.start({ body: {} } as unknown as Request, res, next)
+    await controller.status({ params: {} } as unknown as Request, res, next)
     expect(res.statusCode).toBeUndefined()
   })
 
@@ -102,8 +104,9 @@ describe('rpt cohort recompute controller', () => {
             via: 'direct',
           },
         }),
-      } as Request,
+      } as unknown as Request,
       bearer,
+      next,
     )
     expect(bearer.statusCode).toBe(403)
 
@@ -121,8 +124,9 @@ describe('rpt cohort recompute controller', () => {
             locationIds: [],
           },
         }),
-      } as Request,
+      } as unknown as Request,
       units,
+      next,
     )
     expect(units.statusCode).toBe(403)
     expect(mocks.startCohortRecompute).not.toHaveBeenCalled()
@@ -130,11 +134,19 @@ describe('rpt cohort recompute controller', () => {
 
   it('returns 400 for a bad body, a month that is not a month, and a reversed range', async () => {
     const extra = response()
-    await controller.start({ body: { extra: true }, principal: session } as Request, extra)
+    await controller.start(
+      { body: { extra: true }, principal: session } as unknown as Request,
+      extra,
+      next,
+    )
     expect(extra.statusCode).toBe(400)
 
     const month = response()
-    await controller.start({ body: { from: '2026-13' }, principal: session } as Request, month)
+    await controller.start(
+      { body: { from: '2026-13' }, principal: session } as unknown as Request,
+      month,
+      next,
+    )
     expect(month.statusCode).toBe(400)
 
     mocks.resolveRecomputeMonths.mockResolvedValue({
@@ -142,7 +154,7 @@ describe('rpt cohort recompute controller', () => {
       to: { year: 2026, month: 1 },
     })
     const reversed = response()
-    await controller.start({ body: {}, principal: session } as Request, reversed)
+    await controller.start({ body: {}, principal: session } as unknown as Request, reversed, next)
     expect(reversed.statusCode).toBe(400)
     expect(mocks.startCohortRecompute).not.toHaveBeenCalled()
   })
@@ -150,37 +162,39 @@ describe('rpt cohort recompute controller', () => {
   it('maps conflict, a missing audit writer, and an unexpected error', async () => {
     mocks.startCohortRecompute.mockRejectedValueOnce(new mocks.CohortRecomputeConflictError())
     const conflict = response()
-    await controller.start({ body: {}, principal: session } as Request, conflict)
+    await controller.start({ body: {}, principal: session } as unknown as Request, conflict, next)
     expect(conflict.statusCode).toBe(409)
 
     mocks.startCohortRecompute.mockRejectedValueOnce(new AuditUnavailableError())
     const audit = response()
-    await controller.start({ body: {}, principal: session } as Request, audit)
+    await controller.start({ body: {}, principal: session } as unknown as Request, audit, next)
     expect(audit.statusCode).toBe(500)
 
     mocks.startCohortRecompute.mockRejectedValueOnce(new Error('boom'))
     await expect(
-      controller.start({ body: {}, principal: session } as Request, response()),
+      controller.start({ body: {}, principal: session } as unknown as Request, response(), next),
     ).rejects.toThrow('boom')
   })
 
   it('returns 404 for a missing or unknown status slug and 200 for a known one', async () => {
     const missing = response()
-    await controller.status({ params: {}, principal: session } as Request, missing)
+    await controller.status({ params: {}, principal: session } as unknown as Request, missing, next)
     expect(missing.statusCode).toBe(400)
 
     mocks.readCohortRecomputeStatus.mockResolvedValueOnce(null)
     const unknown = response()
     await controller.status(
-      { params: { slug: 'a'.repeat(24) }, principal: session } as Request,
+      { params: { slug: 'a'.repeat(24) }, principal: session } as unknown as Request,
       unknown,
+      next,
     )
     expect(unknown.statusCode).toBe(404)
 
     const known = response()
     await controller.status(
-      { params: { slug: 'a'.repeat(24) }, principal: session } as Request,
+      { params: { slug: 'a'.repeat(24) }, principal: session } as unknown as Request,
       known,
+      next,
     )
     expect(known.statusCode).toBeUndefined()
     expect(known.body).toMatchObject({ status: 'pending' })

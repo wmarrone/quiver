@@ -1,4 +1,4 @@
-import type { Request, Response } from 'express'
+import type { NextFunction, Request, Response } from 'express'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../__tests__/testPrincipal'
 import { createCdrAppointmentTypeController } from '../cdrAppointmentTypeController'
@@ -38,8 +38,10 @@ function response(): Response & { statusCode?: number; body?: unknown } {
       return this
     },
   }
-  return res as Response & { statusCode?: number; body?: unknown }
+  return res as unknown as Response & { statusCode?: number; body?: unknown }
 }
+
+const next: NextFunction = () => {}
 
 const session = testPrincipal({ userId: 1, orgId: 4 })
 
@@ -56,13 +58,13 @@ describe('cdr appointment type controller', () => {
 
   it('lists mappings for the effective org and ignores a missing principal', async () => {
     const listed = response()
-    await controller.listMappings({ principal: session } as Request, listed)
+    await controller.listMappings({ principal: session } as unknown as Request, listed, next)
     expect(mocks.listForOrg).toHaveBeenCalledWith(4)
     expect(listed.body).toMatchObject({ totalCount: 0 })
 
     const missing = response()
-    await controller.listMappings({} as Request, missing)
-    await controller.patchMapping({} as Request, missing)
+    await controller.listMappings({} as unknown as Request, missing, next)
+    await controller.patchMapping({} as unknown as Request, missing, next)
     expect(missing.statusCode).toBeUndefined()
   })
 
@@ -79,6 +81,7 @@ describe('cdr appointment type controller', () => {
         body: { quiverAppointmentTypeKey: 'testing' },
       } as unknown as Request,
       units,
+      next,
     )
     expect(units.statusCode).toBe(403)
 
@@ -86,6 +89,7 @@ describe('cdr appointment type controller', () => {
     await controller.patchMapping(
       { principal: session, params: { slug: 'has space' }, body: {} } as unknown as Request,
       slug,
+      next,
     )
     expect(slug.statusCode).toBe(400)
 
@@ -97,6 +101,7 @@ describe('cdr appointment type controller', () => {
         body: {},
       } as unknown as Request,
       body,
+      next,
     )
     expect(body.statusCode).toBe(400)
 
@@ -109,6 +114,7 @@ describe('cdr appointment type controller', () => {
         body: { quiverAppointmentTypeKey: 'testing' },
       } as unknown as Request,
       missing,
+      next,
     )
     expect(missing.statusCode).toBe(404)
     expect(mocks.requireAuditLog).not.toHaveBeenCalled()
@@ -124,6 +130,7 @@ describe('cdr appointment type controller', () => {
         body: { quiverAppointmentTypeKey: 'testing', payerChannel: 'tpa' },
       } as unknown as Request,
       failed,
+      next,
     )
     expect(failed.statusCode).toBe(500)
     expect(mocks.applyMapping).not.toHaveBeenCalled()
@@ -137,6 +144,7 @@ describe('cdr appointment type controller', () => {
           body: { quiverAppointmentTypeKey: 'testing' },
         } as unknown as Request,
         response(),
+        next,
       ),
     ).rejects.toBe('down')
   })
@@ -150,6 +158,7 @@ describe('cdr appointment type controller', () => {
         body: { quiverAppointmentTypeKey: 'testing' },
       } as unknown as Request,
       res,
+      next,
     )
     expect(mocks.requireAuditLog).toHaveBeenCalledWith(
       expect.anything(),

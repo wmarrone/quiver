@@ -23,7 +23,7 @@ function makeApp(
         log: async () => {
           throw new Error('audit down')
         },
-      } as Request['audit']
+      } as unknown as Request['audit']
       next()
     })
   }
