@@ -146,6 +146,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   let principal: Principal
   let agent: ReturnType<typeof request.agent>
   const quiverEnvBeforeFile = process.env.QUIVER_ENV
+  const sessionCookieSecureBeforeFile = process.env.SESSION_COOKIE_SECURE
 
   beforeAll(async () => {
     // Guest grant tokens are returned only when QUIVER_ENV is dev or test.
@@ -153,6 +154,9 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     if (process.env.QUIVER_ENV !== 'dev' && process.env.QUIVER_ENV !== 'test') {
       process.env.QUIVER_ENV = 'test'
     }
+    // The session cookie defaults to Secure. Supertest speaks plain HTTP, so the
+    // agent would drop the guest cookie and the next /guest call would be 401.
+    process.env.SESSION_COOKIE_SECURE = 'false'
     if (!AppDataSource.isInitialized) {
       await AppDataSource.initialize()
     }
@@ -173,6 +177,8 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   afterAll(() => {
     if (quiverEnvBeforeFile == null) delete process.env.QUIVER_ENV
     else process.env.QUIVER_ENV = quiverEnvBeforeFile
+    if (sessionCookieSecureBeforeFile == null) delete process.env.SESSION_COOKIE_SECURE
+    else process.env.SESSION_COOKIE_SECURE = sessionCookieSecureBeforeFile
   })
 
   it('lists test-all-types questionnaire in catalog', async () => {
