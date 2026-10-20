@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import type { Question, QuestionnaireSchema } from '@quiver/types'
+import {
+  formatAnswer as formatRegisteredAnswer,
+  formatDefaultAnswer,
+  type Question,
+  type QuestionnaireSchema,
+} from '@quiver/types'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -19,25 +24,10 @@ function questionsById(schema: QuestionnaireSchema | undefined): Map<string, Que
   return new Map(schema.questions.map((q) => [q.id, q]))
 }
 
-function formatAnswer(question: Question | undefined, value: unknown): string {
+export function formatAnswer(question: Question | undefined, value: unknown): string {
   if (value === undefined || value === null || value === '') return '—'
-
-  if (question != null && (question.type === 'single_select' || question.type === 'multi_select')) {
-    const labelByCode = new Map(question.options.map((o) => [o.code, o.label]))
-    if (Array.isArray(value)) {
-      if (value.length === 0) return '—'
-      return value.map((code) => labelByCode.get(String(code)) ?? String(code)).join(', ')
-    }
-    return labelByCode.get(String(value)) ?? String(value)
-  }
-
-  if (question != null && question.type === 'boolean' && typeof value === 'boolean') {
-    return value ? question.trueLabel : question.falseLabel
-  }
-
-  if (Array.isArray(value)) return value.map((v) => String(v)).join(', ')
-  if (typeof value === 'object') return JSON.stringify(value)
-  return String(value)
+  if (question == null) return formatDefaultAnswer(value)
+  return formatRegisteredAnswer(question, value)
 }
 
 export default function AdminQuestionnaireResponseDetailRoute() {

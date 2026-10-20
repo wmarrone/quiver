@@ -1564,6 +1564,8 @@ export {
   visibleQuestions,
   pruneToVisibleAnswers,
   evaluateShowIf,
+  formatAnswer,
+  formatDefaultAnswer,
   parseQuestionnaireSchema,
   normalizeQuestionnaireSchemaForRender,
   isLegacyStubSchema,

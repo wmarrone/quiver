@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
 import session from 'express-session'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
 import {
   PLATFORM_ORG_TYPE_CODE,
@@ -27,6 +27,7 @@ import {
   getGuestSessionCookieName,
 } from '../../config/env'
 import { WORKFLOW_AUDIT_ACTIONS } from '../../audit/workflowAuditActions'
+import { PROBLEM_TYPES } from '../../middleware/problemJson'
 import { sessionCookieConfig } from '../../app'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
@@ -152,12 +153,6 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
     user = await makeUser(org.id)
     principal = operatorPrincipal(user.id, org.id, org.slug)
     agent = request.agent(makeTestApp(() => principal))
-  })
-
-  afterAll(async () => {
-    if (AppDataSource.isInitialized) {
-      await AppDataSource.destroy()
-    }
   })
 
   it('lists test-all-types questionnaire in catalog', async () => {
@@ -481,6 +476,57 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
         items: [{ definitionSlug: slug, definitionVersion: version }],
       })
       .expect(400)
+  })
+
+  it('phiFlaggedDrillDownResponseIsDeniedWithoutPhiAccess', async () => {
+    const slug = `phi-gate-${generateSlug()}`
+    const draftRes = await agent
+      .post('/api/questionnaires')
+      .send({
+        slug,
+        title: 'PHI gate synthetic',
+        isPhi: true,
+        schema: minimalDraftSchema,
+      })
+      .expect(201)
+    const version = draftRes.body.version as number
+    const submitRes = await agent
+      .post(`/api/questionnaires/${slug}/${version}/test-response`)
+      .send({ answers: { q1: false } })
+      .expect(201)
+    const responseId = submitRes.body.responseId as number
+
+    const nonPhi = await agent
+      .post(`/api/questionnaires/${TEST_ALL_TYPES_QUESTIONNAIRE_SLUG}/1/test-response`)
+      .send({ answers: validAnswers })
+      .expect(201)
+    const nonPhiId = nonPhi.body.responseId as number
+
+    principal.canAccessPhi = false
+    try {
+      const denied = await agent
+        .get(`/api/questionnaires/responses/${responseId}?orgSlug=${org.slug}`)
+        .expect(403)
+      expect(denied.body.type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+      expect(denied.body.answers).toBeUndefined()
+      expect(denied.body.scores).toBeUndefined()
+
+      const readEvents = await AppDataSource.getRepository(AuditLog).find({
+        where: {
+          action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_READ,
+          resourceId: responseId,
+        },
+      })
+      expect(readEvents).toHaveLength(0)
+
+      const allowed = await agent
+        .get(`/api/questionnaires/responses/${nonPhiId}?orgSlug=${org.slug}`)
+        .expect(200)
+      expect(allowed.body.answers).toBeDefined()
+      expect(allowed.body.scores).toBeDefined()
+    } finally {
+      principal.canAccessPhi = true
+    }
   })
 
   it('requires orgSlug on questionnaire response list and detail', async () => {

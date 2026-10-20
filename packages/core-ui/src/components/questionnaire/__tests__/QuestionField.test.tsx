@@ -1,13 +1,20 @@
 import { render, screen } from '@testing-library/react'
-import { TEST_ALL_TYPES_QUESTIONNAIRE, type Question } from '@quiver/types'
+import { QUESTION_TYPES, TEST_ALL_TYPES_QUESTIONNAIRE, type Question } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import { QuestionField } from '../QuestionField.js'
+import { questionControls } from '../questionControls.js'
 
 function question(id: string): Question {
   const found = TEST_ALL_TYPES_QUESTIONNAIRE.questions.find((q) => q.id === id)
   if (found == null) throw new Error(`missing fixture question ${id}`)
   return found
 }
+
+describe('questionControlMapMatchesRegisteredTypes', () => {
+  it('has one control for each registered question type and no extra key', () => {
+    expect(Object.keys(questionControls).sort()).toEqual([...QUESTION_TYPES].sort())
+  })
+})
 
 describe('QuestionField', () => {
   it('renders a radio for single select', () => {

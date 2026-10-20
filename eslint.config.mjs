@@ -17,4 +17,31 @@ export default [
       'packages/core-ui/**/*.{ts,tsx}',
     ],
   })),
+  {
+    files: [
+      'packages/types/src/schemas/questionnaires.ts',
+      'src/schemas/questionnaires.ts',
+      'packages/core-ui/src/components/questionnaire/QuestionField.tsx',
+      'src/components/questionnaire/QuestionField.tsx',
+      'apps/web/src/routes/admin/questionnaires/[[]slug]/responses/[[]responseId].tsx',
+      'src/routes/admin/questionnaires/[[]slug]/responses/[[]responseId].tsx',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "SwitchStatement[discriminant.property.name='type']",
+          message: 'question type switch is banned',
+        },
+        {
+          selector: "BinaryExpression[operator=/^[!=]==$/][left.property.name='type']",
+          message: 'question type comparison is banned',
+        },
+        {
+          selector: "BinaryExpression[operator=/^[!=]==$/][right.property.name='type']",
+          message: 'question type comparison is banned',
+        },
+      ],
+    },
+  },
 ]
