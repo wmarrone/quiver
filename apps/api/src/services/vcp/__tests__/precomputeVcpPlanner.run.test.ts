@@ -171,6 +171,27 @@ describe('precomputeAllOrgs', () => {
     }
   })
 
+  it('fails closed and skips the snapshot unless the cohort run completed or skipped', async () => {
+    const outcomes = [
+      'handler_failed',
+      'cohort_lock_lost',
+      'completion_audit_failed',
+      'lock_expired_before_start',
+    ]
+    for (const outcome of outcomes) {
+      mocks.snapshot.mockClear()
+      mocks.cohort.mockResolvedValueOnce({
+        outcome,
+        skipped: false,
+        counts: { monthsVisited: 1, rowsDeleted: 0, rowsInserted: 0 },
+      })
+      await expect(
+        precomputeAllOrgs(dataSource(), { dryRun: false, trailingMonths: 1 }),
+      ).rejects.toThrow(outcome)
+      expect(mocks.snapshot).not.toHaveBeenCalled()
+    }
+  })
+
   it('logs a renew failure that is not a lost lease and rethrows other errors', async () => {
     vi.useFakeTimers()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -141,6 +141,28 @@ export function lockHeldBy(row: CohortLockRow | null, holder: string, now: Date)
 }
 
 /**
+ * Production compares `expires_at` to the database clock. Tests bind the
+ * injected clock in place of `NOW(3)`, the same way acquire and renew do.
+ */
+export async function isCohortLockHeldBy(
+  dataSource: DataSource,
+  orgId: number,
+  holder: string,
+): Promise<boolean> {
+  const predicate = nowFragment(cohortRecomputeNow())
+  const rows = (await dataSource.query(
+    `
+    SELECT 1 AS held
+    FROM rpt_org_cohort_recompute_lock
+    WHERE org_id = ? AND holder = ? AND expires_at > ${predicate.expr}
+    LIMIT 1
+    `,
+    [orgId, holder, ...predicate.params],
+  )) as unknown
+  return Array.isArray(rows) && rows.length > 0
+}
+
+/**
  * Row lock inside the month transaction. Abort unless this holder is still unexpired.
  * Callers that omit the fence do not run this statement.
  */

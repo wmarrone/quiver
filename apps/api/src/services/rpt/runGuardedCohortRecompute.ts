@@ -10,6 +10,7 @@ import {
 import {
   COHORT_RECOMPUTE_LOCK_RENEW_MS,
   COHORT_RECOMPUTE_RENEW_LOST_AFTER_MS,
+  COHORT_RECOMPUTE_RUNNING_TTL_MS,
   instantMs,
   scheduleCohortRenew,
 } from './cohortRecomputeClock'
@@ -46,6 +47,12 @@ export type GuardedCohortRunInput = {
   commitSha: string | null
   /** Nightly and vcp.precompute write the intent here. The HTTP worker already did. */
   writeIntent: boolean
+  /**
+   * The work queue finishes the row before releasing the lock. Leaving the
+   * release in this function opens a gap where the row is still `running`
+   * and the lock is already gone, so a concurrent reclaim marks it interrupted.
+   */
+  deferRelease?: boolean
   throwIfLostLease?: () => void
 }
 
@@ -111,7 +118,12 @@ export async function runGuardedCohortRecompute(
   let holder = input.holder
   if (holder == null) {
     holder = generateSlug()
-    const acquired = await acquireCohortRecomputeLock(input.dataSource, input.orgId, holder)
+    const acquired = await acquireCohortRecomputeLock(
+      input.dataSource,
+      input.orgId,
+      holder,
+      COHORT_RECOMPUTE_RUNNING_TTL_MS,
+    )
     if (!acquired) {
       await writeCohortSkip(input.dataSource, input.orgId, input.identity, {
         from: input.from,
@@ -239,6 +251,8 @@ export async function runGuardedCohortRecompute(
     return { outcome: 'completed', skipped: false, counts }
   } finally {
     stopTimer()
-    await releaseCohortRecomputeLock(input.dataSource, input.orgId, holder)
+    if (input.deferRelease !== true) {
+      await releaseCohortRecomputeLock(input.dataSource, input.orgId, holder)
+    }
   }
 }

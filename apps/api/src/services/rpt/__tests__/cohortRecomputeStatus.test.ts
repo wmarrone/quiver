@@ -69,6 +69,24 @@ describe('readCohortRecomputeStatus', () => {
     })
   })
 
+  it('compares the lock to the database clock when no test clock is set', async () => {
+    setCohortRecomputeClockForTests(null)
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('scheduled_work_item')) {
+        return [{ slug: payload.runSlug, status: 'running', outcome: null, payloadJson: payload }]
+      }
+      if (sql.includes('audit_log')) return []
+      expect(sql).toContain('NOW(3)')
+      return []
+    })
+    const body = await readCohortRecomputeStatus(
+      { query } as unknown as DataSource,
+      4,
+      payload.runSlug,
+    )
+    expect(body?.status).toBe('interrupted')
+  })
+
   it('reports interrupted when a pending row has no holder and the payload is a bad string', async () => {
     const body = await readCohortRecomputeStatus(
       db([{ slug: payload.runSlug, status: 'pending', outcome: null, payloadJson: '{' }]),

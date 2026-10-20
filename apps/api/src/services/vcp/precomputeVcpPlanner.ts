@@ -172,6 +172,9 @@ async function precomputeOrgCohorts(
     writeIntent: true,
     throwIfLostLease,
   })
+  if (result.outcome !== 'completed' && result.outcome !== 'skipped_lock_held') {
+    throw new Error(`Cohort recompute did not complete: ${result.outcome}`)
+  }
   return {
     months: result.skipped ? 0 : result.counts.monthsVisited,
     skippedSnapshot: result.skipped,

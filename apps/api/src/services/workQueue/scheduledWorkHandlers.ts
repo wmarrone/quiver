@@ -225,6 +225,7 @@ async function runPatientCohortRecompute(
     environment: payload.environment,
     commitSha: payload.commitSha,
     writeIntent: false,
+    deferRelease: true,
     throwIfLostLease,
   })
   return {

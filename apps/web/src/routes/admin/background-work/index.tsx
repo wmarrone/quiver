@@ -13,13 +13,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { backgroundWorkKindLabel } from './kindLabel'
 
 const LOG_KEY = ['operator', 'background-work'] as const
-
-function kindLabel(kind: OperatorBackgroundWorkItem['kind']): string {
-  if (kind === 'vcp.precompute') return 'Planner snapshot'
-  return 'Visit dates'
-}
 
 function countsText(item: OperatorBackgroundWorkItem): string {
   const counts = item.resultCounts
@@ -178,7 +174,9 @@ export default function AdminBackgroundWorkRoute() {
         </CardHeader>
         <CardContent className="space-y-4">
           {orgSlug.length === 0 ? (
-            <p className="text-muted-foreground text-sm">Select a practice to list its locations.</p>
+            <p className="text-muted-foreground text-sm">
+              Select a practice to list its locations.
+            </p>
           ) : locationsQuery.isLoading ? (
             <p className="text-muted-foreground text-sm">Loading locations…</p>
           ) : locationsQuery.isError ? (
@@ -227,9 +225,7 @@ export default function AdminBackgroundWorkRoute() {
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  visitDates.mutate({ scope: 'locations', locationSlugs: selected })
-                }
+                onClick={() => visitDates.mutate({ scope: 'locations', locationSlugs: selected })}
               >
                 Queue selected locations
               </Button>
@@ -242,7 +238,11 @@ export default function AdminBackgroundWorkRoute() {
                 This recomputes visit dates for the whole practice, including visits with no
                 location. It runs on the next background pass.
               </p>
-              <Button type="button" disabled={busy} onClick={() => visitDates.mutate({ scope: 'org' })}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => visitDates.mutate({ scope: 'org' })}
+              >
                 Queue whole practice
               </Button>
             </div>
@@ -284,7 +284,7 @@ export default function AdminBackgroundWorkRoute() {
                     <tr key={item.slug} className="border-t">
                       <td className="px-2 py-2">{whenText(item)}</td>
                       <td className="px-2 py-2">{item.orgName}</td>
-                      <td className="px-2 py-2">{kindLabel(item.kind)}</td>
+                      <td className="px-2 py-2">{backgroundWorkKindLabel(item.kind)}</td>
                       <td className="px-2 py-2">{item.status}</td>
                       <td className="px-2 py-2">{item.outcome ?? ''}</td>
                       <td className="px-2 py-2">{item.attempt}</td>

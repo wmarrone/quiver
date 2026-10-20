@@ -21,7 +21,8 @@ import {
   releaseOrphanWorkQueueLeases,
   type ClaimedWorkItem,
 } from './scheduledWorkQueue'
-import { scheduledWorkWeight } from './scheduledWorkPayload'
+import { cohortRecomputePayloadSchema, scheduledWorkWeight } from './scheduledWorkPayload'
+import { releaseCohortRecomputeLock } from '../rpt/cohortRecomputeLock'
 import { setActiveWorkQueueHolder } from './workQueueHolder'
 import {
   handlerFailureCode,
@@ -49,6 +50,11 @@ export type WorkQueueTickDeps = {
   encryptedFields: EncryptedFieldService
   holderId: string
   now?: () => Date
+  /**
+   * When set, the tick claims only these orgs. Production leaves it unset.
+   * Tests pass it so a tick does not rewrite another org's rows.
+   */
+  onlyOrgIds?: readonly number[]
 }
 
 export async function runWorkQueueTick(deps: WorkQueueTickDeps): Promise<void> {
@@ -117,14 +123,12 @@ async function drainDue(
     onlyKind == null || onlyKind === COHORT_RECOMPUTE_WORK_KIND
       ? 8
       : await deps.platformSettings.getNoahEsEventCatchUpOrgBatch()
-  const due = await listDuePendingWork(
-    deps.dataSource,
-    nowFn(),
-    limit,
-    onlyKind == null
+  const due = await listDuePendingWork(deps.dataSource, nowFn(), limit, {
+    ...(onlyKind == null
       ? { excludeKinds: ['noah_es.drain_events', COHORT_RECOMPUTE_WORK_KIND] }
-      : { kind: onlyKind },
-  )
+      : { kind: onlyKind }),
+    ...(deps.onlyOrgIds != null && deps.onlyOrgIds.length > 0 ? { orgIds: deps.onlyOrgIds } : {}),
+  })
   for (const item of due) {
     if (accepting === false) return
     await runOne(deps, item, heldOrgs, lostByOrg, nowFn)
@@ -168,6 +172,7 @@ async function runOne(
     const lost = lostByOrg.get(item.orgId)
     if (lost != null) throw lost
   }
+  const cohortHolder = cohortLockHolder(item)
   try {
     const result = await runScheduledWorkHandler(deps.dataSource, item, throwIfLostLease, {
       holderId: deps.holderId,
@@ -203,6 +208,9 @@ async function runOne(
     )
     console.error(`[work-queue] org=${item.orgId} kind=${item.kind} status=failed outcome=${code}`)
   } finally {
+    if (cohortHolder != null) {
+      await releaseCohortRecomputeLock(deps.dataSource, item.orgId, cohortHolder)
+    }
     heldOrgs.delete(item.orgId)
     if (heavy) {
       try {
@@ -212,6 +220,12 @@ async function runOne(
       }
     }
   }
+}
+
+function cohortLockHolder(item: ClaimedWorkItem): string | null {
+  if (item.kind !== COHORT_RECOMPUTE_WORK_KIND) return null
+  const parsed = cohortRecomputePayloadSchema.safeParse(item.payload)
+  return parsed.success ? parsed.data.lockHolder : null
 }
 
 export async function shutdownWorkQueue(dataSource: DataSource, holder: string): Promise<void> {

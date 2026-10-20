@@ -21,13 +21,8 @@ import {
   type CohortRecomputePayload,
 } from './scheduledWorkPayload'
 import { releaseOrgIngestLease } from '../cdr/orgIngestLease'
-import {
-  releaseCohortRecomputeLock,
-  readCohortRecomputeLock,
-  lockHeldBy,
-} from '../rpt/cohortRecomputeLock'
+import { releaseCohortRecomputeLock, isCohortLockHeldBy } from '../rpt/cohortRecomputeLock'
 import { writeCohortCompletionIfAbsent } from '../rpt/cohortRecomputeAudit'
-import { cohortRecomputeNow } from '../rpt/cohortRecomputeClock'
 
 export const COHORT_RECOMPUTE_WORK_KIND = 'rpt.patient_cohorts_recompute' as const
 
@@ -412,7 +407,7 @@ export async function listDuePendingWork(
   dataSource: DataSource,
   now: Date,
   limit = 8,
-  filter?: { kind?: string; excludeKinds?: readonly string[] },
+  filter?: { kind?: string; excludeKinds?: readonly string[]; orgIds?: readonly number[] },
 ): Promise<ClaimedWorkItem[]> {
   const params: unknown[] = [now]
   let kindSql = ''
@@ -422,6 +417,10 @@ export async function listDuePendingWork(
   } else if (filter?.excludeKinds != null && filter.excludeKinds.length > 0) {
     kindSql = ` AND kind NOT IN (${filter.excludeKinds.map(() => '?').join(', ')})`
     params.push(...filter.excludeKinds)
+  }
+  if (filter?.orgIds != null && filter.orgIds.length > 0) {
+    kindSql += ` AND org_id IN (${filter.orgIds.map(() => '?').join(', ')})`
+    params.push(...filter.orgIds)
   }
   const rows = (await dataSource.query(
     `SELECT ${ROW_SELECT} FROM scheduled_work_item
@@ -535,7 +534,6 @@ async function reclaimCohortRunsWithoutHolder(dataSource: DataSource, now: Date)
     `SELECT ${ROW_SELECT} FROM scheduled_work_item WHERE status = 'running' AND kind = ?`,
     [COHORT_RECOMPUTE_WORK_KIND],
   )) as WorkRow[]
-  const clock = cohortRecomputeNow() ?? now
   const stale: WorkRow[] = []
   for (const row of rows) {
     const parsed = cohortRecomputePayloadSchema.safeParse(parsePayloadJson(row.payloadJson))
@@ -543,8 +541,8 @@ async function reclaimCohortRunsWithoutHolder(dataSource: DataSource, now: Date)
       stale.push(row)
       continue
     }
-    const lock = await readCohortRecomputeLock(dataSource, row.orgId)
-    if (!lockHeldBy(lock, parsed.data.lockHolder, clock)) stale.push(row)
+    const held = await isCohortLockHeldBy(dataSource, row.orgId, parsed.data.lockHolder)
+    if (!held) stale.push(row)
   }
   await interruptRows(dataSource, stale, 'stale_heartbeat', now)
 }

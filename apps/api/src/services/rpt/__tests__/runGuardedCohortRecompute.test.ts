@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LostOrgIngestLeaseError } from '../../cdr/orgIngestLease'
 import {
+  COHORT_RECOMPUTE_RUNNING_TTL_MS,
   setCohortRecomputeClockForTests,
   setCohortRenewSchedulerForTests,
 } from '../cohortRecomputeClock'
@@ -125,6 +126,18 @@ describe('runGuardedCohortRecompute', () => {
     expect(mocks.intent).toHaveBeenCalledOnce()
     expect(mocks.completion).toHaveBeenCalledOnce()
     expect(mocks.release).toHaveBeenCalledOnce()
+    expect(mocks.acquire).toHaveBeenCalledWith(
+      dataSource,
+      4,
+      expect.any(String),
+      COHORT_RECOMPUTE_RUNNING_TTL_MS,
+    )
+  })
+
+  it('leaves the lock for the work queue to release after the row is finished', async () => {
+    const result = await runGuardedCohortRecompute(input({ deferRelease: true }))
+    expect(result.outcome).toBe('completed')
+    expect(mocks.release).not.toHaveBeenCalled()
   })
 
   it('fails the run when the worker version differs and the completion insert does not land', async () => {

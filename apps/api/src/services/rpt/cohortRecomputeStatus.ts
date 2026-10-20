@@ -1,7 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { COHORT_RECOMPUTE_ACTIONS } from './cohortRecomputeAudit'
-import { cohortRecomputeNow, instantMs } from './cohortRecomputeClock'
-import { readCohortRecomputeLock } from './cohortRecomputeLock'
+import { isCohortLockHeldBy } from './cohortRecomputeLock'
 import { cohortRecomputePayloadSchema } from '../workQueue/scheduledWorkPayload'
 import { COHORT_RECOMPUTE_WORK_KIND } from '../workQueue/scheduledWorkQueue'
 
@@ -76,13 +75,7 @@ export async function readCohortRecomputeStatus(
     status = 'failed'
   } else if ((status === 'pending' || status === 'running') && !completionSucceeded) {
     const holder = payload.success ? payload.data.lockHolder : null
-    const lock = await readCohortRecomputeLock(dataSource, orgId)
-    const now = cohortRecomputeNow() ?? new Date(instantMs())
-    const held =
-      holder != null &&
-      lock != null &&
-      lock.holder === holder &&
-      lock.expiresAt.getTime() > now.getTime()
+    const held = holder != null && (await isCohortLockHeldBy(dataSource, orgId, holder))
     if (!held) status = 'interrupted'
   }
 

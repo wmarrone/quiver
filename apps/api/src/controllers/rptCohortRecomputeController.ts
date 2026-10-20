@@ -3,7 +3,6 @@ import type { DataSource } from 'typeorm'
 import { recomputeRptPatientCohortsRequestSchema } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
-import { AuditUnavailableError } from '../services/audit/requireAuditLog'
 import { readCohortRecomputeStatus } from '../services/rpt/cohortRecomputeStatus'
 import {
   CohortRecomputeConflictError,
@@ -103,11 +102,7 @@ export function createRptCohortRecomputeController(dataSource: DataSource): {
           )
           return
         }
-        if (err instanceof AuditUnavailableError) {
-          sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Patient cohort recompute failed.')
-          return
-        }
-        throw err
+        sendProblem(res, 500, PROBLEM_TYPES.internalError, 'Patient cohort recompute failed.')
       }
     },
 

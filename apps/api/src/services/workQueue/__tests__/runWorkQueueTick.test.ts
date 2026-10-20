@@ -25,6 +25,7 @@ import {
   markWorkRunning,
   releaseOrphanWorkQueueLeases,
 } from '../scheduledWorkQueue'
+import { releaseCohortRecomputeLock } from '../../rpt/cohortRecomputeLock'
 import { runScheduledWorkHandler } from '../scheduledWorkHandlers'
 import {
   resetWorkQueueAcceptingForTests,
@@ -58,6 +59,10 @@ vi.mock('../../noahEs/noahEsEventCatchUp', () => ({
 
 vi.mock('../../noahEs/noahEsEventDrain', () => ({
   reclaimRunningNoahEsEvents: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../../rpt/cohortRecomputeLock', () => ({
+  releaseCohortRecomputeLock: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../scheduledWorkHandlers', () => ({
@@ -352,6 +357,51 @@ describe('runWorkQueueTick', () => {
       expect(finish).toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it('finishes a cohort row before releasing its lock', async () => {
+    const order: string[] = []
+    const cohort = {
+      ...item,
+      id: 11,
+      kind: 'rpt.patient_cohorts_recompute' as const,
+      payload: {
+        lockHolder: 'lock-1',
+        from: '2026-01',
+        to: '2026-01',
+        actorUserId: 1,
+        actorOrgId: 1,
+        effectiveOrgId: 4,
+        actingAsUserId: null,
+        oldVersion: 1,
+        newVersion: 1,
+        environment: 'test',
+        commitSha: null,
+        runSlug: 'runslugrunslugrunslug1',
+      },
+    }
+    listDue.mockImplementation(async (_ds, _now, _limit, filter?: { kind?: string }) =>
+      filter?.kind === 'rpt.patient_cohorts_recompute' ? [cohort] : [],
+    )
+    mark.mockResolvedValue(true)
+    finish.mockImplementation(async () => {
+      order.push('finish')
+      return true
+    })
+    vi.mocked(releaseCohortRecomputeLock).mockImplementation(async () => {
+      order.push('release')
+    })
+    runHandler.mockResolvedValue({
+      outcome: 'completed',
+      counts: { monthsVisited: 1, rowsDeleted: 0, rowsInserted: 0 },
+    })
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await runWorkQueueTick(deps() as never)
+      expect(order).toEqual(['finish', 'release'])
+    } finally {
+      log.mockRestore()
     }
   })
 })

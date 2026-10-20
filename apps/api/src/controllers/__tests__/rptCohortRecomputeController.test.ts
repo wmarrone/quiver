@@ -171,9 +171,9 @@ describe('rpt cohort recompute controller', () => {
     expect(audit.statusCode).toBe(500)
 
     mocks.startCohortRecompute.mockRejectedValueOnce(new Error('boom'))
-    await expect(
-      controller.start({ body: {}, principal: session } as unknown as Request, response(), next),
-    ).rejects.toThrow('boom')
+    const unexpected = response()
+    await controller.start({ body: {}, principal: session } as unknown as Request, unexpected, next)
+    expect(unexpected.statusCode).toBe(500)
   })
 
   it('returns 404 for a missing or unknown status slug and 200 for a known one', async () => {
