@@ -86,17 +86,24 @@ check_heavy_steps_unskippable() {
   esac
 }
 
-check_self_test_gate() {
+check_self_test_always_runs() {
   local self_test_run
   self_test_run=$(wf_raw '.jobs.changes.steps[1].run')
-  ok_has W101 self-test-gate-diff "$self_test_run" 'git diff --name-only HEAD^1 HEAD --'
-  ok_has W102 self-test-gate-classifier "$self_test_run" '.github/scripts/classify-pr-paths.sh'
-  ok_has W103 self-test-gate-test "$self_test_run" '.github/scripts/classify-pr-paths.test.sh'
-  ok_has W104 self-test-gate-mutations "$self_test_run" '.github/scripts/classify-pr-paths-mutations.sh'
-  ok_has W128 self-test-gate-merge "$self_test_run" '.github/scripts/classify-merge-diff.sh'
-  ok_has W131 self-test-gate-checks "$self_test_run" '.github/scripts/classify-pr-paths-checks.sh'
-  ok_has W105 self-test-gate-workflow "$self_test_run" '.github/workflows/ci-pr.yml'
-  ok_has W106 self-test-gate-skip "$self_test_run" 'QVR-93 self-test skipped'
+  # The step is the bare test command. A path filter, a changed-files
+  # condition, or an if around the command skips the suite.
+  case "$self_test_run" in
+    *'git diff'*|*'changed'*|*'if '*)
+      printf 'WORKFLOW\tW132\tRED\tself-test-has-no-path-condition\n'
+      failures=$((failures + 1))
+      ;;
+    'bash .github/scripts/classify-pr-paths.test.sh')
+      printf 'WORKFLOW\tW132\tPASS\tself-test-has-no-path-condition\n'
+      ;;
+    *)
+      printf 'WORKFLOW\tW132\tRED\tself-test-has-no-path-condition\n'
+      failures=$((failures + 1))
+      ;;
+  esac
 }
 
 check_env_reads() {
@@ -159,7 +166,7 @@ check_added_workflow_rules() {
   local fast_if=$1 always_if=$2 heavy_if=$3
   check_pull_request_trigger_only
   check_heavy_steps_unskippable "$fast_if" "$always_if" "$heavy_if"
-  check_self_test_gate
+  check_self_test_always_runs
   check_env_reads
   check_output_writers
   check_cancel_text_absent

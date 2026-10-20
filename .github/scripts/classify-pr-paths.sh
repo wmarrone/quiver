@@ -67,20 +67,8 @@ meta_re='^:([0-7]{6}) ([0-7]{6}) ([0-9a-f]{4,64}) ([0-9a-f]{4,64}) ([A-Z][0-9]*)
 saw=0
 allow_count=0
 
-while true; do
-  meta=''
-  if ! IFS= read -r -d '' meta; then
-    if [ -n "$meta" ]; then
-      printf 'malformed\n' >&2
-      exit 1
-    fi
-    break
-  fi
-  path=''
-  if ! IFS= read -r -d '' path; then
-    printf 'malformed\n' >&2
-    exit 1
-  fi
+classify_record() {
+  local meta=$1 path=$2 old_mode new_mode status
   if [[ ! "$meta" =~ $meta_re ]]; then
     printf 'malformed\n' >&2
     exit 1
@@ -96,7 +84,6 @@ while true; do
       exit 1
       ;;
   esac
-
   saw=$((saw + 1))
   # Only 000000, 100644, and 100755 are allowlisted. 040000, 120000,
   # 160000, and any other mode are not. A type change is not either.
@@ -104,38 +91,55 @@ while true; do
     000000|100644|100755) ;;
     *)
       emit deny "$path" mode
-      continue
+      return
       ;;
   esac
   case "$new_mode" in
     000000|100644|100755) ;;
     *)
       emit deny "$path" mode
-      continue
+      return
       ;;
   esac
   if [ "$status" = 'T' ]; then
     emit deny "$path" mode
-    continue
+    return
   fi
   if rejected_component "$path"; then
     emit deny "$path" component
-    continue
+    return
   fi
   # A newline inside a path is a well-formed record and is not allowlisted.
   # Bash's regex can match across a line feed, so this check is explicit.
   case "$path" in
     *$'\n'*)
       emit deny "$path" not-allowlisted
-      continue
+      return
       ;;
   esac
   if [[ "$path" =~ $re_plans || "$path" =~ $re_research ]]; then
     emit allow "$path" allowlisted
     allow_count=$((allow_count + 1))
-    continue
+    return
   fi
   emit deny "$path" not-allowlisted
+}
+
+while true; do
+  meta=''
+  if ! IFS= read -r -d '' meta; then
+    if [ -n "$meta" ]; then
+      printf 'malformed\n' >&2
+      exit 1
+    fi
+    break
+  fi
+  path=''
+  if ! IFS= read -r -d '' path; then
+    printf 'malformed\n' >&2
+    exit 1
+  fi
+  classify_record "$meta" "$path"
 done
 
 # Every record must be allowlisted. allow_count == saw is that rule.

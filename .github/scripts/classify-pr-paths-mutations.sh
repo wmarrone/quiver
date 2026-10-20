@@ -133,25 +133,24 @@ replace_n "$work/M02.classifier" \
     000000|100644|100755) ;;
     *)
       emit deny "$path" mode
-      continue
+      return
       ;;
   esac
   case "$new_mode" in
     000000|100644|100755) ;;
     *)
       emit deny "$path" mode
-      continue
+      return
       ;;
   esac
   if [ "$status" = 'T' ]; then
     emit deny "$path" mode
-    continue
+    return
   fi
 EOF
 )" '' 1
 run_case M02
 }
-
 mutate_path_rules() {
 # --- M03 drop the .. component check ---
 prepare M03
@@ -217,7 +216,7 @@ replace_n "$work/M10.classifier" \
   case "$path" in
     *$'\n'*)
       emit deny "$path" not-allowlisted
-      continue
+      return
       ;;
   esac
 EOF
@@ -254,8 +253,11 @@ replace_n "$work/M14.workflow" \
   3
 replace_n "$work/M14.workflow" 'if: "${{ always() }}"' 'if: "${{ success() }}"' 1
 run_case M14
+# --- M36 skip the self-test with if false ---
+prepare M36
+replace_n "$work/M36.workflow" 'bash .github/scripts/classify-pr-paths.test.sh' 'if false; then bash .github/scripts/classify-pr-paths.test.sh; fi' 1
+run_case M36
 }
-
 mutate_drift() {
 # --- M15 drift guard never flips the verdict ---
 prepare M15
@@ -442,7 +444,6 @@ EOF
 )" 1
 run_case M30
 }
-
 assert_killers_early() {
   fail=0
   require_killers M01 F08 F10 G04 || fail=1
@@ -456,7 +457,6 @@ assert_killers_early() {
   require_killers M09 F51 || fail=1
   require_killers M10 F21 F34 || fail=1
 }
-
 assert_killers_mid() {
   require_killers M11 F04 || fail=1
   require_killers M12 F36 || fail=1
@@ -469,7 +469,6 @@ assert_killers_mid() {
   require_killers M19 W96 || fail=1
   require_killers M20 W111 || fail=1
 }
-
 assert_killers_late() {
   require_killers M21 W39-validate-8 W98 || fail=1
   require_killers M22 W76 W95 W96 W97 || fail=1
@@ -480,6 +479,7 @@ assert_killers_late() {
   require_killers M27 W126 || fail=1
   require_killers M28 W108 || fail=1
   require_killers M30 W109 W127 || fail=1
+  require_killers M36 W132 || fail=1
   if [ "$fail" -ne 0 ]; then
     printf 'MUTATION_TABLE\tFAIL\t%s\n' "$sha"
     exit 1
