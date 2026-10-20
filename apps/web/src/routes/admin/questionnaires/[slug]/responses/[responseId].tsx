@@ -1,11 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import {
-  formatAnswer as formatRegisteredAnswer,
-  formatDefaultAnswer,
-  type Question,
-  type QuestionnaireSchema,
-} from '@quiver/types'
+import type { Question, QuestionnaireSchema } from '@quiver/types'
+import { formatAnswer } from './formatAnswer'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -22,12 +18,6 @@ import {
 function questionsById(schema: QuestionnaireSchema | undefined): Map<string, Question> {
   if (schema == null) return new Map()
   return new Map(schema.questions.map((q) => [q.id, q]))
-}
-
-export function formatAnswer(question: Question | undefined, value: unknown): string {
-  if (value === undefined || value === null || value === '') return '—'
-  if (question == null) return formatDefaultAnswer(value)
-  return formatRegisteredAnswer(question, value)
 }
 
 export default function AdminQuestionnaireResponseDetailRoute() {

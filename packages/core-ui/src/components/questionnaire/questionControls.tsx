@@ -1,5 +1,5 @@
-import { useEffect, type ComponentType } from 'react'
-import type { Question, QuestionType } from '@quiver/types'
+import { useEffect } from 'react'
+import type { Question } from '@quiver/types'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -15,7 +15,13 @@ export type QuestionControlProps = {
   readOnly?: boolean
 }
 
-function SingleSelectControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
+export function SingleSelectControl({
+  question,
+  value,
+  onChange,
+  id,
+  readOnly,
+}: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'single_select' }>
   return (
     <RadioGroup
@@ -33,7 +39,13 @@ function SingleSelectControl({ question, value, onChange, id, readOnly }: Questi
   )
 }
 
-function MultiSelectControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
+export function MultiSelectControl({
+  question,
+  value,
+  onChange,
+  id,
+  readOnly,
+}: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'multi_select' }>
   return (
     <div className="flex flex-col gap-2">
@@ -64,7 +76,7 @@ function MultiSelectControl({ question, value, onChange, id, readOnly }: Questio
   )
 }
 
-function FreeTextControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
+export function FreeTextControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'free_text' }>
   return q.multiline ? (
     <Textarea
@@ -86,7 +98,7 @@ function FreeTextControl({ question, value, onChange, id, readOnly }: QuestionCo
   )
 }
 
-function NumericControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
+export function NumericControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'numeric' }>
   return (
     <Input
@@ -105,7 +117,7 @@ function NumericControl({ question, value, onChange, id, readOnly }: QuestionCon
   )
 }
 
-function ScaleControl({ question, value, onChange, readOnly }: QuestionControlProps) {
+export function ScaleControl({ question, value, onChange, readOnly }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'scale' }>
   useEffect(() => {
     if (readOnly) return
@@ -134,7 +146,7 @@ function ScaleControl({ question, value, onChange, readOnly }: QuestionControlPr
   )
 }
 
-function DateControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
+export function DateControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'date' }>
   return (
     <Input
@@ -149,7 +161,7 @@ function DateControl({ question, value, onChange, id, readOnly }: QuestionContro
   )
 }
 
-function BooleanControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
+export function BooleanControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'boolean' }>
   if (q.required) {
     const selected = value === true ? 'true' : value === false ? 'false' : ''
@@ -181,14 +193,4 @@ function BooleanControl({ question, value, onChange, id, readOnly }: QuestionCon
       <Label htmlFor={id}>{value === true ? q.trueLabel : q.falseLabel}</Label>
     </div>
   )
-}
-
-export const questionControls: Record<QuestionType, ComponentType<QuestionControlProps>> = {
-  single_select: SingleSelectControl,
-  multi_select: MultiSelectControl,
-  free_text: FreeTextControl,
-  numeric: NumericControl,
-  scale: ScaleControl,
-  date: DateControl,
-  boolean: BooleanControl,
 }

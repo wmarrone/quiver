@@ -10,10 +10,15 @@ const QUESTION_CONTROLS = path.resolve(
   HERE,
   '../../../../../../packages/core-ui/src/components/questionnaire/questionControls.tsx',
 )
+const QUESTION_CONTROL_MAP = path.resolve(
+  HERE,
+  '../../../../../../packages/core-ui/src/components/questionnaire/questionControlMap.ts',
+)
 
 function sourceFiles(): string[] {
   const files = [QUESTIONNAIRES]
   if (existsSync(QUESTION_CONTROLS)) files.push(QUESTION_CONTROLS)
+  if (existsSync(QUESTION_CONTROL_MAP)) files.push(QUESTION_CONTROL_MAP)
   if (existsSync(ITEM_TYPES)) {
     for (const name of readdirSync(ITEM_TYPES)) {
       if (name.endsWith('.ts')) files.push(path.join(ITEM_TYPES, name))

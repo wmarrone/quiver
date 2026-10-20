@@ -6,7 +6,7 @@ import {
   FieldError,
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
-import { questionControls } from './questionControls.js'
+import { questionControls } from './questionControlMap.js'
 
 export function QuestionField({ question, value, onChange, error, readOnly }: QuestionFieldProps) {
   const id = `q-${question.id}`

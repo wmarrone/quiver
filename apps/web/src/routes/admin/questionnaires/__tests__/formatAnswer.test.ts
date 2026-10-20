@@ -1,8 +1,13 @@
 import { TEST_ALL_TYPES_QUESTIONNAIRE } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
-import { formatAnswer } from '../[slug]/responses/[responseId]'
+import AdminQuestionnaireResponseDetailRoute from '../[slug]/responses/[responseId]'
+import { formatAnswer } from '../[slug]/responses/formatAnswer'
 
 describe('formatAnswerMissingQuestionKeepsFallback', () => {
+  it('keeps the staff route on the sibling formatter', () => {
+    expect(typeof AdminQuestionnaireResponseDetailRoute).toBe('function')
+  })
+
   it('uses the default formatter when the question is missing and a dash for empty values', () => {
     expect(formatAnswer(undefined, undefined)).toBe('—')
     expect(formatAnswer(undefined, null)).toBe('—')

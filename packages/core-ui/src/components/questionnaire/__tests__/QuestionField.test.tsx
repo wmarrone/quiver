@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QUESTION_TYPES, TEST_ALL_TYPES_QUESTIONNAIRE, type Question } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import { QuestionField } from '../QuestionField.js'
-import { questionControls } from '../questionControls.js'
+import { questionControls } from '../questionControlMap.js'
 
 function question(id: string): Question {
   const found = TEST_ALL_TYPES_QUESTIONNAIRE.questions.find((q) => q.id === id)

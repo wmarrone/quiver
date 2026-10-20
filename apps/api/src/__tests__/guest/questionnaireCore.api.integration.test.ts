@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
 import session from 'express-session'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
 import {
   PLATFORM_ORG_TYPE_CODE,
@@ -13,6 +13,7 @@ import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
+import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
 import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { AuditLog } from '../../entities/AuditLog'
@@ -113,6 +114,47 @@ async function makeUser(orgId: number): Promise<User> {
   return AppDataSource.getRepository(User).save(u)
 }
 
+async function claimGuestItem(
+  staff: ReturnType<typeof request.agent>,
+  definitionSlug: string,
+): Promise<{ guest: ReturnType<typeof request.agent>; itemId: number }> {
+  const createRes = await staff
+    .post('/api/questionnaires/test-assignment')
+    .send({ definitionSlug })
+    .expect(201)
+  const guest = request.agent(makeTestApp(() => undefined))
+  await guest.post('/guest/claim').send({ token: createRes.body.grantToken }).expect(200)
+  const packet = await guest.get('/guest/packet').expect(200)
+  const itemId = packet.body.items[0].id as number
+  return { guest, itemId }
+}
+
+async function itemWriteSnapshot(itemId: number): Promise<{
+  answers: Record<string, unknown> | null
+  responseStatus: string | null
+  itemStatus: string | null
+  updatedAt: string | null
+}> {
+  const row = await AppDataSource.getRepository(WorkflowResponse).findOne({
+    where: { workflowAssignmentItemId: itemId },
+  })
+  const item = await AppDataSource.getRepository(WorkflowAssignmentItem).findOne({
+    where: { id: itemId },
+  })
+  return {
+    answers: row?.answers ?? null,
+    responseStatus: row?.status ?? null,
+    itemStatus: item?.status ?? null,
+    updatedAt: row?.updatedAt?.toISOString() ?? null,
+  }
+}
+
+async function submitAuditCount(itemId: number): Promise<number> {
+  return AppDataSource.getRepository(AuditLog).count({
+    where: { action: WORKFLOW_AUDIT_ACTIONS.ITEM_SUBMITTED, resourceId: itemId },
+  })
+}
+
 function makeTestApp(getPrincipal: () => Principal | undefined) {
   const app = express()
   app.use(express.json())
@@ -145,18 +187,19 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   let user: User
   let principal: Principal
   let agent: ReturnType<typeof request.agent>
-  const quiverEnvBeforeFile = process.env.QUIVER_ENV
-  const sessionCookieSecureBeforeFile = process.env.SESSION_COOKIE_SECURE
+
+  beforeEach(() => {
+    // Guest grant tokens are returned only when QUIVER_ENV is dev or test.
+    // The session cookie defaults to Secure. Supertest speaks plain HTTP.
+    vi.stubEnv('QUIVER_ENV', 'test')
+    vi.stubEnv('SESSION_COOKIE_SECURE', 'false')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
 
   beforeAll(async () => {
-    // Guest grant tokens are returned only when QUIVER_ENV is dev or test.
-    // CI leaves the variable unset, which is not the same check as getEnvName().
-    if (process.env.QUIVER_ENV !== 'dev' && process.env.QUIVER_ENV !== 'test') {
-      process.env.QUIVER_ENV = 'test'
-    }
-    // The session cookie defaults to Secure. Supertest speaks plain HTTP, so the
-    // agent would drop the guest cookie and the next /guest call would be 401.
-    process.env.SESSION_COOKIE_SECURE = 'false'
     if (!AppDataSource.isInitialized) {
       await AppDataSource.initialize()
     }
@@ -175,10 +218,7 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   afterAll(() => {
-    if (quiverEnvBeforeFile == null) delete process.env.QUIVER_ENV
-    else process.env.QUIVER_ENV = quiverEnvBeforeFile
-    if (sessionCookieSecureBeforeFile == null) delete process.env.SESSION_COOKIE_SECURE
-    else process.env.SESSION_COOKIE_SECURE = sessionCookieSecureBeforeFile
+    vi.unstubAllEnvs()
   })
 
   it('lists test-all-types questionnaire in catalog', async () => {
@@ -477,20 +517,81 @@ describeOrSkip('questionnaire core (FEAT-26)', () => {
   })
 
   it('omits grantToken from test-assignment when not in dev or test', async () => {
-    const prev = process.env.QUIVER_ENV
-    process.env.QUIVER_ENV = 'production'
-    try {
-      const { slug } = await createDraftQuestionnaire(agent)
-      const createRes = await agent
-        .post('/api/questionnaires/test-assignment')
-        .send({ definitionSlug: slug })
-        .expect(201)
-      expect(createRes.body.grantToken).toBeUndefined()
-      expect(createRes.body.devLinkUrl).toBeUndefined()
-      expect(createRes.body.assignmentSlug).toBeTruthy()
-    } finally {
-      process.env.QUIVER_ENV = prev
-    }
+    vi.stubEnv('QUIVER_ENV', 'production')
+    const { slug } = await createDraftQuestionnaire(agent)
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    expect(createRes.body.grantToken).toBeUndefined()
+    expect(createRes.body.devLinkUrl).toBeUndefined()
+    expect(createRes.body.assignmentSlug).toBeTruthy()
+  })
+
+  it('no-body submit to another assignment in the same org is not found', async () => {
+    const victim = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const attacker = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await victim.guest
+      .put(`/guest/items/${victim.itemId}/response`)
+      .send({ answers: validAnswers })
+      .expect(200)
+    const before = await itemWriteSnapshot(victim.itemId)
+    const res = await attacker.guest.post(`/guest/items/${victim.itemId}/submit`).expect(404)
+    expect(res.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(res.body.type).toBe(PROBLEM_TYPES.notFound)
+    expect(res.body.answers).toBeUndefined()
+    expect(await itemWriteSnapshot(victim.itemId)).toEqual(before)
+    expect(await submitAuditCount(victim.itemId)).toBe(0)
+  })
+
+  it('no-body submit to an item in another org is not found', async () => {
+    const otherOrg = await makePlatformOrg()
+    const otherUser = await makeUser(otherOrg.id)
+    await AppDataSource.getRepository(OrgFeatureGrant).save(
+      AppDataSource.getRepository(OrgFeatureGrant).create({
+        orgId: otherOrg.id,
+        roleKey: 'platform_admin',
+        featureKey: 'guest-workflow-access',
+        enabled: true,
+      }),
+    )
+    const otherAgent = request.agent(
+      makeTestApp(() => operatorPrincipal(otherUser.id, otherOrg.id, otherOrg.slug)),
+    )
+    const victim = await claimGuestItem(otherAgent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const attacker = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await victim.guest
+      .put(`/guest/items/${victim.itemId}/response`)
+      .send({ answers: validAnswers })
+      .expect(200)
+    const before = await itemWriteSnapshot(victim.itemId)
+    const res = await attacker.guest.post(`/guest/items/${victim.itemId}/submit`).expect(404)
+    expect(res.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(res.body.type).toBe(PROBLEM_TYPES.notFound)
+    expect(res.body.answers).toBeUndefined()
+    expect(await itemWriteSnapshot(victim.itemId)).toEqual(before)
+    expect(await submitAuditCount(victim.itemId)).toBe(0)
+  })
+
+  it('no-body submit of an already submitted item does not rewrite it', async () => {
+    const { guest, itemId } = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    await guest.put(`/guest/items/${itemId}/response`).send({ answers: validAnswers }).expect(200)
+    await guest.post(`/guest/items/${itemId}/submit`).expect(200)
+    const before = await itemWriteSnapshot(itemId)
+    const again = await guest.post(`/guest/items/${itemId}/submit`).expect(409)
+    expect(again.headers['content-type']).toMatch(/application\/problem\+json/)
+    expect(again.body.type).toBe(PROBLEM_TYPES.conflict)
+    expect(again.body.title).toBe('Item already submitted')
+    expect(await itemWriteSnapshot(itemId)).toEqual(before)
+  })
+
+  it('no-body submit with no saved draft matches an empty object body', async () => {
+    const bare = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const empty = await claimGuestItem(agent, TEST_ALL_TYPES_QUESTIONNAIRE_SLUG)
+    const noBody = await bare.guest.post(`/guest/items/${bare.itemId}/submit`)
+    const emptyBody = await empty.guest.post(`/guest/items/${empty.itemId}/submit`).send({})
+    expect(noBody.status).toBe(emptyBody.status)
+    expect(noBody.body).toEqual(emptyBody.body)
   })
 
   it('rejects real workflow assignment with a draft definition', async () => {
