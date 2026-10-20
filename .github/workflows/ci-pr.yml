@@ -27,7 +27,8 @@ jobs:
         run: |
           set -euo pipefail
           # Ordinary pull requests skip the suite. It runs only when the
-          # classifier, its test, the mutation script, or this workflow changes.
+          # classifier, the merge script, the self-test, the mutation
+          # script, or this workflow changes.
           changed=$(git diff --name-only HEAD^1 HEAD -- \
             .github/scripts/classify-pr-paths.sh \
             .github/scripts/classify-pr-paths.test.sh \
@@ -37,7 +38,7 @@ jobs:
           if [ -n "$changed" ]; then
             bash .github/scripts/classify-pr-paths.test.sh
           else
-            echo "QVR-93 self-test skipped; classifier, its test, and ci-pr.yml are unchanged"
+            echo "QVR-93 self-test skipped; classifier, merge script, self-test, mutation script, and ci-pr.yml are unchanged"
           fi
       - name: Classify merge diff
         id: classify
