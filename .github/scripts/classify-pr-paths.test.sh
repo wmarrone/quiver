@@ -10,7 +10,7 @@ ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 WF="$ROOT/.github/workflows/ci-pr.yml"
 CLASSIFIER="$ROOT/.github/scripts/classify-pr-paths.sh"
 # Proof commits may widen this list. The reviewed value is master only.
-expected_branches='["master","cursor/qvr-93-fast-ci-impl-be74"]'
+expected_branches='["master"]'
 
 failures=0
 work=$(mktemp -d)

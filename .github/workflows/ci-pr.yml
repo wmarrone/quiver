@@ -5,7 +5,7 @@ permissions:
 
 on:
   pull_request:
-    branches: [master, cursor/qvr-93-fast-ci-impl-be74]
+    branches: [master]
 
 concurrency:
   group: ci-pr-${{ github.ref }}
