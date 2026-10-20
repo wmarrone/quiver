@@ -98,11 +98,23 @@ while true; do
   esac
 
   saw=$((saw + 1))
-  # Modes 120000 and 160000 on either side, and any type change, are not
-  # allowlisted. 100755 on an allowlisted markdown path stays allowlisted.
-  if [ "$old_mode" = '120000' ] || [ "$new_mode" = '120000' ] ||
-    [ "$old_mode" = '160000' ] || [ "$new_mode" = '160000' ] ||
-    [ "$status" = 'T' ]; then
+  # Only 000000, 100644, and 100755 are allowlisted. 040000, 120000,
+  # 160000, and any other mode are not. A type change is not either.
+  case "$old_mode" in
+    000000|100644|100755) ;;
+    *)
+      emit deny "$path" mode
+      continue
+      ;;
+  esac
+  case "$new_mode" in
+    000000|100644|100755) ;;
+    *)
+      emit deny "$path" mode
+      continue
+      ;;
+  esac
+  if [ "$status" = 'T' ]; then
     emit deny "$path" mode
     continue
   fi

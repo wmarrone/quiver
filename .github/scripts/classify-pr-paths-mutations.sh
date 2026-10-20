@@ -129,9 +129,21 @@ run_case M01
 prepare M02
 replace_n "$work/M02.classifier" \
   "$(cat <<'EOF'
-  if [ "$old_mode" = '120000' ] || [ "$new_mode" = '120000' ] ||
-    [ "$old_mode" = '160000' ] || [ "$new_mode" = '160000' ] ||
-    [ "$status" = 'T' ]; then
+  case "$old_mode" in
+    000000|100644|100755) ;;
+    *)
+      emit deny "$path" mode
+      continue
+      ;;
+  esac
+  case "$new_mode" in
+    000000|100644|100755) ;;
+    *)
+      emit deny "$path" mode
+      continue
+      ;;
+  esac
+  if [ "$status" = 'T' ]; then
     emit deny "$path" mode
     continue
   fi
@@ -167,15 +179,31 @@ run_case M07
 # --- M08 old-side 120000 not checked ---
 prepare M08
 replace_n "$work/M08.classifier" \
-  "[ \"\$old_mode\" = '120000' ] || [ \"\$new_mode\" = '120000' ]" \
-  "[ \"\$new_mode\" = '120000' ]" 1
+  "$(cat <<'EOF'
+  case "$old_mode" in
+    000000|100644|100755) ;;
+EOF
+)" \
+  "$(cat <<'EOF'
+  case "$old_mode" in
+    000000|100644|100755|120000) ;;
+EOF
+)" 1
 run_case M08
 
 # --- M09 old-side 160000 not checked ---
 prepare M09
 replace_n "$work/M09.classifier" \
-  "[ \"\$old_mode\" = '160000' ] || [ \"\$new_mode\" = '160000' ]" \
-  "[ \"\$new_mode\" = '160000' ]" 1
+  "$(cat <<'EOF'
+  case "$old_mode" in
+    000000|100644|100755) ;;
+EOF
+)" \
+  "$(cat <<'EOF'
+  case "$old_mode" in
+    000000|100644|100755|160000) ;;
+EOF
+)" 1
 run_case M09
 
 # --- M10 drop the explicit line-feed deny ---
@@ -217,8 +245,8 @@ run_case M13
 # --- M14 / D13 drop always() from every job if ---
 prepare M14
 replace_n "$work/M14.workflow" \
-  'if: "${{ always() && !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'') }}"' \
-  'if: "${{ !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'') }}"' \
+  'if: "${{ always() && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
+  'if: "${{ (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
   3
 replace_n "$work/M14.workflow" 'if: "${{ always() }}"' 'if: "${{ success() }}"' 1
 run_case M14
@@ -309,6 +337,34 @@ replace_n "$work/M23.workflow" \
   "elif grep -q '^false' \"\$stdout_file\"; then" 1
 run_case M23
 
+# --- M24 drop the pull_request event check ---
+prepare M24
+replace_n "$work/M24.workflow" \
+  "$(cat <<'EOF'
+          if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
+            exit 1
+          fi
+EOF
+)" '' 1
+run_case M24
+
+# --- M25 drop the merge-ref check ---
+prepare M25
+replace_n "$work/M25.workflow" \
+  "$(cat <<'EOF'
+          case "${GITHUB_REF:-}" in
+            refs/pull/*/merge) ;;
+            *) exit 1 ;;
+          esac
+EOF
+)" '' 1
+run_case M25
+
+# --- M26 accept mode 040000 ---
+prepare M26
+replace_n "$work/M26.classifier" '000000|100644|100755' '000000|100644|100755|040000' 2
+run_case M26
+
 fail=0
 require_killers M01 F08 F10 G04 || fail=1
 require_killers M02 F11 G03 || fail=1
@@ -333,6 +389,9 @@ require_killers M20 W111 || fail=1
 require_killers M21 W39-validate-8 W98 || fail=1
 require_killers M22 W76 W95 W96 W97 || fail=1
 require_killers M23 W110 || fail=1
+require_killers M24 W118 || fail=1
+require_killers M25 W119 || fail=1
+require_killers M26 F52 || fail=1
 
 if [ "$fail" -ne 0 ]; then
   printf 'MUTATION_TABLE\tFAIL\t%s\n' "$sha"

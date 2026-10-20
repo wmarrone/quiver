@@ -95,6 +95,11 @@ check_workflow() {
   want_branches=$(printf '%s' "$expected_branches" | jq -c .)
   ok_eq W02 trigger-branches "$branches" "$want_branches"
 
+  ok_eq W112 trigger-only-pull-request "$(jq -c '.on | keys' "$work/wf.json")" '["pull_request"]'
+  local trig
+  for trig in push workflow_dispatch merge_group schedule pull_request_target workflow_run; do
+    ok_eq "W113-${trig}" "no-trigger-${trig}" "$(wf_raw ".on | has(\"$trig\")")" false
+  done
   ok_eq W03 no-pull-request-target "$(wf_raw '.on | has("pull_request_target")')" false
   ok_eq W04 no-workflow-run-on "$(wf_raw '.on | has("workflow_run")')" false
   ok_eq W05 no-pull-request-target-root "$(wf_raw 'has("pull_request_target")')" false
@@ -133,12 +138,12 @@ check_workflow() {
   local fast_if guard_if always_if echo_if heavy_if
   fast_if=$(
     cat <<'EOF'
-${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true') }}
+${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}
 EOF
   )
   guard_if=$(
     cat <<'EOF'
-${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}
+${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}
 EOF
   )
   always_if='${{ always() }}'
@@ -157,6 +162,19 @@ EOF
     ok_eq "W29-${job}" "fast-if-${job}" "$(wf_raw ".jobs[\"${job}\"].if")" "$fast_if"
     ok_eq "W30-${job}" "first-step-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].name")" 'Require a valid path classification'
     ok_eq "W33-${job}" "guard-if-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].if")" "$guard_if"
+    case "$(wf_raw ".jobs[\"${job}\"].steps[0].if")" in
+      *'!cancelled()'*)
+        printf 'WORKFLOW\tW120-%s\tRED\tguard-includes-cancelled\n' "$job"
+        failures=$((failures + 1))
+        ;;
+      *'cancelled()'*)
+        printf 'WORKFLOW\tW120-%s\tPASS\tguard-includes-cancelled\n' "$job"
+        ;;
+      *)
+        printf 'WORKFLOW\tW120-%s\tRED\tguard-includes-cancelled\n' "$job"
+        failures=$((failures + 1))
+        ;;
+    esac
     local guard_run
     guard_run=$(wf_raw ".jobs[\"${job}\"].steps[0].run")
     ok_has "W36-${job}" "guard-error-${job}" "$guard_run" '::error::changes job did not succeed with plan_only true or false'
@@ -195,6 +213,19 @@ EOF
   ok_eq W50 tf-wd0 "$(wf_raw '.jobs["terraform-check"].steps[0]["working-directory"]')" .
   ok_eq W51 tf-wd1 "$(wf_raw '.jobs["terraform-check"].steps[1]["working-directory"]')" .
   ok_eq W54 tf-guard-if "$(wf_raw '.jobs["terraform-check"].steps[0].if')" "$guard_if"
+  case "$(wf_raw '.jobs["terraform-check"].steps[0].if')" in
+    *'!cancelled()'*)
+      printf 'WORKFLOW\tW120-terraform-check\tRED\tguard-includes-cancelled\n'
+      failures=$((failures + 1))
+      ;;
+    *'cancelled()'*)
+      printf 'WORKFLOW\tW120-terraform-check\tPASS\tguard-includes-cancelled\n'
+      ;;
+    *)
+      printf 'WORKFLOW\tW120-terraform-check\tRED\tguard-includes-cancelled\n'
+      failures=$((failures + 1))
+      ;;
+  esac
   ok_eq W55 tf-echo-if "$(wf_raw '.jobs["terraform-check"].steps[1].if')" "$echo_if"
 
   local h
@@ -307,6 +338,11 @@ EOF
   ok_has W84 classifier-call "$classify_run" 'bash .github/scripts/classify-pr-paths.sh'
   ok_has W85 raw-diff "$classify_run" 'git diff --raw --no-renames -z "HEAD^1" HEAD'
   ok_has W86 parent-check "$classify_run" 'git rev-list --parents -n 1 HEAD'
+  ok_has W121 event-from-env "$classify_run" 'GITHUB_EVENT_NAME'
+  ok_has W122 ref-from-env "$classify_run" 'GITHUB_REF'
+  ok_has W123 ref-pattern "$classify_run" 'refs/pull/*/merge'
+  ok_lacks W124 no-expr-event "$classify_run" '${{ github.event_name'
+  ok_lacks W125 no-expr-ref "$classify_run" '${{ github.ref'
   ok_has W87 urandom "$classify_run" '/dev/urandom'
 
   case "$classify_run" in
@@ -403,6 +439,8 @@ EOF
   execute_classify_reject stdout-true-false W109 accept-stdout-containing-true
   execute_classify_reject stdout-false-x W110 accept-stdout-starting-false
   execute_classify_reject diff-error W111 ignore-git-diff-error
+  execute_classify_reject bad-event W118 reject-event-name
+  execute_classify_reject bad-ref W119 reject-ref
 }
 
 # The classify log is stop-commands, the stderr body, the resume token,
@@ -475,6 +513,8 @@ execute_drift_guard() {
   local ec=0
   (
     cd "$repo"
+    export GITHUB_EVENT_NAME=pull_request
+    export GITHUB_REF=refs/pull/1/merge
     export GITHUB_OUTPUT="$output"
     export GITHUB_STEP_SUMMARY="$summary"
     bash "$work/classify-run.sh"
@@ -556,6 +596,14 @@ EOF
     cd "$repo"
     if [ "$mode" = diff-error ]; then
       export PATH="$bindir:$PATH"
+    fi
+    export GITHUB_EVENT_NAME=pull_request
+    export GITHUB_REF=refs/pull/1/merge
+    if [ "$mode" = bad-event ]; then
+      export GITHUB_EVENT_NAME=push
+    fi
+    if [ "$mode" = bad-ref ]; then
+      export GITHUB_REF=refs/heads/master
     fi
     export GITHUB_OUTPUT="$output"
     export GITHUB_STEP_SUMMARY="$summary"
@@ -1031,6 +1079,10 @@ evaluate F50 false drop-old-120000 delete-old-symlink "$pay"
 fresh_payload "$pay"
 add_record "$pay" 160000 000000 D '.cursor/plans/sub.md' abcdef1 0000000
 evaluate F51 false drop-old-160000 delete-old-submodule "$pay"
+
+fresh_payload "$pay"
+add_record "$pay" 000000 040000 A '.cursor/plans/tree.md'
+evaluate F52 false allow-040000 mode-040000 "$pay"
 
 repo=$work/git-plans
 new_repo "$repo"

@@ -42,6 +42,14 @@ jobs:
         id: classify
         run: |
           set -euo pipefail
+          # Event and ref come from the environment. Not from ${{ }}.
+          if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
+            exit 1
+          fi
+          case "${GITHUB_REF:-}" in
+            refs/pull/*/merge) ;;
+            *) exit 1 ;;
+          esac
           read -r -a parents <<< "$(git rev-list --parents -n 1 HEAD)"
           if [ "${#parents[@]}" -ne 3 ]; then
             exit 1
@@ -119,12 +127,12 @@ jobs:
   validate:
     name: lint, typecheck, build, unit tests
     needs: changes
-    if: "${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true') }}"
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Require a valid path classification
-        if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
         run: |
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
@@ -145,7 +153,7 @@ jobs:
   integration:
     name: API integration tests
     needs: changes
-    if: "${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true') }}"
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -172,7 +180,7 @@ jobs:
       DB_NAME: quiver_integration
     steps:
       - name: Require a valid path classification
-        if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
         run: |
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
@@ -209,12 +217,12 @@ jobs:
   migration-lint:
     name: migration contract lint
     needs: changes
-    if: "${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true') }}"
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require a valid path classification
-        if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
         run: |
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
@@ -243,7 +251,7 @@ jobs:
     steps:
       - name: Require a valid path classification
         working-directory: .
-        if: "${{ !cancelled() && (needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false')) }}"
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
         run: |
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
