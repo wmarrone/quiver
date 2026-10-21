@@ -267,6 +267,78 @@ describe('assistant connect, consent, and token routes', () => {
     expect(approved.headers.location).toContain('/settings/assistant')
   })
 
+  it('accepts a same-origin connect form and still rejects a cross-site post', async () => {
+    const env = harness()
+    const app = express()
+    withAudit(app, { id: 7 })
+    app.use(
+      '/auth/assistant',
+      createAssistantAuthRouter({
+        dataSource: env.dataSource as never,
+        transactions: env.txs,
+        grants: env.grants,
+        idVerifier: {} as never,
+        accessVerifier: {} as never,
+        credentials: { clientId: CLIENT, clientSecret: 'secret' },
+        limiter: new MemoryAssistantLimiter(),
+        sessionSecret: 'session-secret-session-secret-session',
+        flagOn: async () => true,
+      }),
+    )
+    const page = await request(app).get('/auth/assistant/connect')
+    const csrf = page.text.match(/name="csrf" value="([^"]+)"/)?.[1]
+    expect(page.text).toContain('<style>')
+    expect(page.text).toContain('Assistant Connector')
+    expect(page.text).toContain('Arrow Audiology')
+    expect(page.text).toContain('viewBox="0 0 24 24"')
+    expect(csrf).toEqual(expect.any(String))
+
+    const started = await request(app)
+      .post('/auth/assistant/connect')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .type('form')
+      .send({ csrf })
+    expect(started.status).toBe(302)
+    expect(started.headers.location).toContain('/oauth2/authorize')
+
+    const badToken = await request(app)
+      .post('/auth/assistant/connect')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .type('form')
+      .send({ csrf: 'nope' })
+    expect(badToken.status).toBe(400)
+    expect(badToken.body).toMatchObject({ title: 'Request rejected' })
+
+    for (const site of ['same-site', 'cross-site']) {
+      const rejected = await request(app)
+        .post('/auth/assistant/connect')
+        .set('Sec-Fetch-Site', site)
+        .set('Origin', ORIGIN)
+        .type('form')
+        .send({ csrf })
+      expect(rejected.status).toBe(400)
+      expect(rejected.body).toMatchObject({ title: 'Cross-site request rejected' })
+    }
+
+    const inserted = await env.txs.insertSettings('same-origin-csrf')
+    const bound = await env.txs.bindCallback({
+      state: inserted.cognitoState,
+      cognitoRefresh: 'same-origin-cog',
+      cognitoUsername: 'ada',
+      cognitoOriginJti: null,
+      userId: 7,
+      nonce: inserted.nonce,
+    })
+    if (bound == null) throw new Error('bind')
+    const consent = await request(app)
+      .post('/auth/assistant/consent')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .type('form')
+      .send({ slug: bound.row.slug, csrf: bound.csrfToken, decision: 'deny' })
+    expect(consent.status).toBe(302)
+    expect(consent.headers.location).toContain('/settings/assistant')
+  })
+
   it('leaves the existing grant active when Cognito will not revoke it, and limits authorize', async () => {
     const env = harness(true)
     await env.grants.installOn(env.uow.grants, {
