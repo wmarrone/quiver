@@ -108,6 +108,23 @@ describeDb('QVR-84 cohort recompute database clock', () => {
     await completion(orgA, runSlug, 4)
     await completion(orgA, otherSlug, 3)
     await completion(orgB, runSlug, 9)
+    await repo.save(
+      repo.create({
+        actorUserId: null,
+        actorOrgId: orgA.id,
+        effectiveOrgId: orgA.id,
+        actingAsUserId: null,
+        action: 'RPT_PATIENT_COHORTS_RECOMPUTE_INTENT',
+        resourceType: 'rpt_org_monthly_cohort_materialized',
+        resourceId: orgA.id,
+        details: {
+          runSlug,
+          outcome: 'failed',
+          monthsVisited: 99,
+        },
+        ipAddress: '127.0.0.1',
+      }),
+    )
 
     const own = await readCohortCompletion(AppDataSource, orgA.id, runSlug)
     expect(own).toMatchObject({ outcome: 'succeeded', monthsVisited: 4, rowsInserted: 4 })

@@ -5,6 +5,7 @@ import { ScheduledWorkItem } from '../../../entities/ScheduledWorkItem'
 import type * as CohortRecomputeLockModule from '../../rpt/cohortRecomputeLock'
 import { writeCohortCompletionIfAbsent } from '../../rpt/cohortRecomputeAudit'
 import {
+  listDuePendingWork,
   listOperatorBackgroundWork,
   listScheduledWorkForOrg,
   reclaimStaleRunningWork,
@@ -83,6 +84,14 @@ describe('scheduled work queue coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(writeCohortCompletionIfAbsent).mockResolvedValue(true)
+  })
+
+  it('claims nothing when the org list is empty', async () => {
+    const rows = await listDuePendingWork(dataSource, new Date('2026-06-01T12:00:00.000Z'), 8, {
+      orgIds: [],
+    })
+    expect(rows).toEqual([])
+    expect(query).not.toHaveBeenCalled()
   })
 
   it('prefers a running row and fills a missing kind from the latest terminal row', async () => {

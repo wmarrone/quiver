@@ -51,8 +51,8 @@ export type WorkQueueTickDeps = {
   holderId: string
   now?: () => Date
   /**
-   * When set, the tick claims only these orgs. Production leaves it unset.
-   * Tests pass it so a tick does not rewrite another org's rows.
+   * Scopes claiming only. Orphan release and reclaim still run for every org.
+   * Unset means all orgs. An empty list claims nothing.
    */
   onlyOrgIds?: readonly number[]
 }
@@ -127,7 +127,7 @@ async function drainDue(
     ...(onlyKind == null
       ? { excludeKinds: ['noah_es.drain_events', COHORT_RECOMPUTE_WORK_KIND] }
       : { kind: onlyKind }),
-    ...(deps.onlyOrgIds != null && deps.onlyOrgIds.length > 0 ? { orgIds: deps.onlyOrgIds } : {}),
+    ...(deps.onlyOrgIds != null ? { orgIds: deps.onlyOrgIds } : {}),
   })
   for (const item of due) {
     if (accepting === false) return

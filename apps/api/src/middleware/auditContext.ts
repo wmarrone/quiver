@@ -6,8 +6,14 @@ export type AuditContextTestMode = 'present' | 'missing' | 'throwing'
 
 let testMode: AuditContextTestMode = 'present'
 
-/** Integration tests delete the writer or stub `log` on the real app. Production leaves this unset. */
+/**
+ * Integration tests delete the writer or stub `log` on the real app.
+ * A mode other than `present` is refused outside `NODE_ENV=test`.
+ */
 export function setAuditContextModeForTests(mode: AuditContextTestMode): void {
+  if (mode !== 'present' && process.env.NODE_ENV !== 'test') {
+    throw new Error('Audit context test mode is only available when NODE_ENV is test.')
+  }
   testMode = mode
 }
 

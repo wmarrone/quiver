@@ -418,7 +418,8 @@ export async function listDuePendingWork(
     kindSql = ` AND kind NOT IN (${filter.excludeKinds.map(() => '?').join(', ')})`
     params.push(...filter.excludeKinds)
   }
-  if (filter?.orgIds != null && filter.orgIds.length > 0) {
+  if (filter?.orgIds != null) {
+    if (filter.orgIds.length === 0) return []
     kindSql += ` AND org_id IN (${filter.orgIds.map(() => '?').join(', ')})`
     params.push(...filter.orgIds)
   }

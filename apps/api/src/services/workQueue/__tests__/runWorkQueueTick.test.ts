@@ -23,6 +23,7 @@ import {
   interruptRunningForHolder,
   listDuePendingWork,
   markWorkRunning,
+  reclaimStaleRunningWork,
   releaseOrphanWorkQueueLeases,
 } from '../scheduledWorkQueue'
 import { releaseCohortRecomputeLock } from '../../rpt/cohortRecomputeLock'
@@ -76,6 +77,7 @@ const acquire = vi.mocked(acquireOrgIngestLease)
 const renew = vi.mocked(renewOrgIngestLease)
 const release = vi.mocked(releaseOrgIngestLease)
 const releaseOrphans = vi.mocked(releaseOrphanWorkQueueLeases)
+const reclaim = vi.mocked(reclaimStaleRunningWork)
 const listDue = vi.mocked(listDuePendingWork)
 const mark = vi.mocked(markWorkRunning)
 const finish = vi.mocked(finishWorkItem)
@@ -113,6 +115,7 @@ describe('runWorkQueueTick', () => {
     renew.mockResolvedValue(undefined)
     release.mockClear()
     releaseOrphans.mockClear()
+    reclaim.mockClear()
     listDue.mockReset()
     mark.mockReset()
     finish.mockClear()
@@ -194,6 +197,18 @@ describe('runWorkQueueTick', () => {
       expect.any(Date),
       null,
     )
+  })
+
+  it('claims nothing when onlyOrgIds is empty and still reclaims every org', async () => {
+    await runWorkQueueTick({ ...deps(), onlyOrgIds: [] } as never)
+
+    expect(releaseOrphans).toHaveBeenCalledTimes(1)
+    expect(reclaim).toHaveBeenCalledTimes(1)
+    expect(listDue.mock.calls.length).toBeGreaterThan(0)
+    for (const call of listDue.mock.calls) {
+      expect(call[3]).toEqual(expect.objectContaining({ orgIds: [] }))
+    }
+    expect(mark).not.toHaveBeenCalled()
   })
 
   it('runs the follow-on row on the second drain of the same wake', async () => {
