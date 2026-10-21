@@ -5,6 +5,8 @@ import {
   audgSpeechPointV1Schema,
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
+  canonicalizeTonePointStatus,
+  isToneThreshold,
   type AudgDataV1,
   type AudgEarV1,
   type AudgStimulusOutput,
@@ -184,15 +186,17 @@ function mapTonePointsFromHimsa(
     .map((pt) => {
       if (!isRecord(pt)) return null
       const freq = parseNum(pt.StimulusFrequency ?? pt.Frequency)
+      if (freq == null) return null
       const level = parseNum(pt.StimulusLevel ?? pt.Level)
-      if (freq == null || level == null) return null
+      const status = canonicalizeTonePointStatus(pt.TonePointStatus)
+      if (isToneThreshold(status) && level == null) return null
       const maskedField = parseBool(pt.Masked)
       const maskingFreq = parseNum(pt.MaskingFrequency)
       const maskingLevelDb = parseNum(pt.MaskingLevel ?? pt.MaskingDBLevel)
       return {
         frequencyHz: freq,
-        levelDb: level,
-        status: typeof pt.TonePointStatus === 'string' ? pt.TonePointStatus : 'Unknown',
+        ...(level != null ? { levelDb: level } : {}),
+        status,
         masked: maskedField ?? (maskingFreq != null && maskingFreq === freq && maskingFreq > 0),
         maskingLevelDb: maskingLevelDb ?? undefined,
       }

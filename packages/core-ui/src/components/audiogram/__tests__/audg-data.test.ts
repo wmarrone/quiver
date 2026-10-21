@@ -172,6 +172,32 @@ describe('audg-data', () => {
     expect(series[0]?.points[0]?.noResponse).toBe(true)
   })
 
+  it('draws the no-response arrow for the exact word and a status marker for a longer string', () => {
+    expect(isNoResponseStatus('VendorNoResponseX')).toBe(true)
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 40, status: 'VendorNoResponseX', masked: false },
+            { frequencyHz: 2000, levelDb: 50, status: 'No Response', masked: false },
+          ],
+        },
+      ],
+    })
+    const points = toChartSeries(audg!)[0]?.points ?? []
+    const longer = points.find((point) => point.frequencyHz === 1000)
+    const exact = points.find((point) => point.frequencyHz === 2000)
+    expect(longer?.status).toBe('Unrecognized')
+    expect(longer?.symbolKind).toBe('status_marker')
+    expect(longer?.noResponse).toBe(false)
+    expect(exact?.status).toBe('NoResponse')
+    expect(exact?.noResponse).toBe(true)
+    expect(exact?.symbolKind).not.toBe('status_marker')
+  })
+
   it('exposes standard axis scales and clinical aspect ratio', () => {
     expect(audiogramFrequencyAxisTicks()).toEqual([...AUDIOGRAM_FREQUENCY_TICKS_HZ])
     expect(AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ).toEqual([750, 1500, 3000, 6000])

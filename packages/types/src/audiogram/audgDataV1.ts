@@ -8,13 +8,86 @@ export const audgEarSideSchema = z.enum(['left', 'right', 'binaural', 'unknown']
 
 export const audgTransducerSchema = z.enum(['headphone', 'insert', 'bone', 'sound_field'])
 
-export const audgTonePointV1Schema = z.object({
-  frequencyHz: z.number(),
-  levelDb: z.number(),
-  status: z.string(),
-  masked: z.boolean(),
-  maskingLevelDb: z.number().optional(),
-})
+export const AUDG_TONE_POINT_STATUSES = [
+  'Normal',
+  'NoResponse',
+  'CouldNotTest',
+  'DidNotTest',
+  'NotMeasurable',
+  'Unrecognized',
+] as const
+
+export const audgTonePointStatusSchema = z.enum(AUDG_TONE_POINT_STATUSES)
+
+export type AudgTonePointStatus = z.infer<typeof audgTonePointStatusSchema>
+
+/**
+ * Arrow matcher. Exact `noresponse`, or any longer string that contains it.
+ * Scoring uses {@link canonicalizeTonePointStatus}, which accepts only the
+ * exact word.
+ */
+export function isNoResponseStatus(status: string): boolean {
+  const normalized = status.replace(/\s+/g, '').toLowerCase()
+  return normalized === 'noresponse' || normalized.includes('noresponse')
+}
+
+/**
+ * One canonicalizer for HIMSA tone points, the private-blob boolean, and
+ * parseAudgData. Unknown strings stay on the point as Unrecognized.
+ * `NoResponse` is an exact match after whitespace is stripped. A longer
+ * string that only contains that word is Unrecognized.
+ */
+export function canonicalizeTonePointStatus(raw: unknown): AudgTonePointStatus {
+  if (typeof raw !== 'string') return 'Unrecognized'
+  const normalized = raw.replace(/\s+/g, '').toLowerCase()
+  if (normalized.length === 0) return 'Unrecognized'
+  if (normalized === 'noresponse') return 'NoResponse'
+  if (normalized === 'normal') return 'Normal'
+  if (normalized === 'couldnottest') return 'CouldNotTest'
+  if (normalized === 'didnottest') return 'DidNotTest'
+  if (normalized === 'notmeasurable') return 'NotMeasurable'
+  return 'Unrecognized'
+}
+
+/** True only for Normal and NoResponse. A missing status is not a threshold. */
+export function isToneThreshold(status: unknown): boolean {
+  const canonical = canonicalizeTonePointStatus(status)
+  return canonical === 'Normal' || canonical === 'NoResponse'
+}
+
+export function toneThresholdPoints<T extends { status?: unknown; levelDb?: number | null }>(
+  points: readonly T[],
+): Array<T & { levelDb: number }> {
+  const kept: Array<T & { levelDb: number }> = []
+  for (const point of points) {
+    if (!isToneThreshold(point.status)) continue
+    if (point.levelDb == null || !Number.isFinite(point.levelDb)) continue
+    kept.push(point as T & { levelDb: number })
+  }
+  return kept
+}
+
+/**
+ * `levelDb` may be omitted on a non-threshold point. A Normal or NoResponse
+ * point still requires a finite level. The schema does not invent one.
+ */
+export const audgTonePointV1Schema = z
+  .object({
+    frequencyHz: z.number(),
+    levelDb: z.number().optional(),
+    status: z.preprocess(canonicalizeTonePointStatus, audgTonePointStatusSchema),
+    masked: z.boolean(),
+    maskingLevelDb: z.number().optional(),
+  })
+  .superRefine((point, ctx) => {
+    if (point.status !== 'Normal' && point.status !== 'NoResponse') return
+    if (typeof point.levelDb === 'number' && Number.isFinite(point.levelDb)) return
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['levelDb'],
+      message: 'A Normal or NoResponse point requires levelDb',
+    })
+  })
 
 export const audgEarV1Schema = z.object({
   earSide: audgEarSideSchema,

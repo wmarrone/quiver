@@ -83,7 +83,7 @@ Unchanged **6-band octave shortcut** for `strictSiiPercent`. Annex C Example C.1
 
 ## Audiogram ears that enter the index
 
-`extractAsiMeasurements` keeps a tone point only when `isAcScoringEar` is true: stimulus `AC` on a left or right ear. Sound field, bone conduction, a binaural point, `OTHER`, and a missing stimulus stay on the chart and do not enter the index. Scoring formulas do not change.
+`extractAsiMeasurements` keeps a tone point only when `isAcScoringEar` is true: stimulus `AC` on a left or right ear. Sound field, bone conduction, a binaural point, `OTHER`, and a missing stimulus stay on the chart and do not enter the index. On that ear, the extractor then skips points for which `isToneThreshold` is false, including `CouldNotTest`, `DidNotTest`, `NotMeasurable`, `Unrecognized`, and a point with no status. A gap between the remaining real thresholds still interpolates. The placeholder level is not an input to that interpolation. Scoring formulas do not change. The missing-stimulus rule is unchanged: a missing or empty stimulus is not air conduction.
 
 ## Frequency interpolation (`asiInterpolation.ts`)
 

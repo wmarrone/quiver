@@ -1,4 +1,5 @@
 import { getCommitSha, getEnvName } from '../../config/env'
+import type { AudgBackfillCounts } from './audgBackfillAccounting'
 
 /**
  * Start options for the clinical-measures backfill.
@@ -80,6 +81,24 @@ export function clinicalMeasuresProjectionCountName(
   dryRun: boolean,
 ): 'audg_projection_would_change' | 'audg_projection_changed' {
   return dryRun ? 'audg_projection_would_change' : 'audg_projection_changed'
+}
+
+/**
+ * Count fields on `patient_measure_backfill` for both the dry run and the write.
+ * `audg_tone_status_unrecognized` keeps one name on both. The projection integer
+ * is the only field that changes name.
+ */
+export function clinicalMeasuresAudgSummaryCounts(
+  dryRun: boolean,
+  audg: AudgBackfillCounts,
+): Record<string, number> {
+  return {
+    missingStimulusBefore: audg.missingStimulusBefore,
+    missingStimulusAfter: audg.missingStimulusAfter,
+    audg_stimulus_undetermined: audg.audg_stimulus_undetermined,
+    audg_tone_status_unrecognized: audg.audg_tone_status_unrecognized,
+    [clinicalMeasuresProjectionCountName(dryRun)]: audg.projectionCount,
+  }
 }
 
 /**

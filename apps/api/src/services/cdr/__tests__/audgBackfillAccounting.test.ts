@@ -22,6 +22,7 @@ describe('audg backfill accounting', () => {
     expect(counts.missingStimulusBefore).toBe(2)
     expect(counts.missingStimulusAfter).toBe(2)
     expect(counts.audg_stimulus_undetermined).toBe(1)
+    expect(counts.audg_tone_status_unrecognized).toBe(0)
     expect(counts.projectionCount).toBe(1)
   })
 
@@ -33,6 +34,7 @@ describe('audg backfill accounting', () => {
     const counts = accountAudgPair(stored, projected)
     expect(counts.projectionCount).toBe(0)
     expect(counts.audg_stimulus_undetermined).toBe(0)
+    expect(counts.audg_tone_status_unrecognized).toBe(0)
   })
 
   it('ignores a payload that is not an audiogram object', () => {
@@ -81,18 +83,52 @@ describe('audg backfill accounting', () => {
     expect(counts.audg_stimulus_undetermined).toBe(2)
   })
 
+  it('counts absent, non-string, and unknown tone statuses and skips known words', () => {
+    const counts = accountAudgPair(null, {
+      ears: [
+        'skip-ear',
+        { tonePoints: 'skip-points' },
+        {
+          tonePoints: [
+            'skip-point',
+            { status: 'Normal' },
+            { status: 'No Response' },
+            { status: 'Could Not Test' },
+            { status: 'Did Not Test' },
+            { status: 'Not Measurable' },
+            { frequencyHz: 500 },
+            { status: 4 },
+            { status: '' },
+            { status: 'VendorFutureStatus' },
+            { status: 'CNT' },
+          ],
+        },
+      ],
+      uncomfortableLevel: [{ tonePoints: [{ status: 'Unknown' }] }],
+      speechDiscrimination: [{ points: [{ status: 'Unknown', stimulusLevelDb: 40 }] }],
+    })
+    expect(counts.audg_tone_status_unrecognized).toBe(6)
+  })
+
+  it('ignores tone sections that are not arrays', () => {
+    const counts = accountAudgPair({ ears: 'stored' }, { ears: { tonePoints: [] } })
+    expect(counts.audg_tone_status_unrecognized).toBe(0)
+  })
+
   it('adds count rows', () => {
     const total = emptyAudgBackfillCounts()
     addAudgBackfillCounts(total, {
       missingStimulusBefore: 2,
       missingStimulusAfter: 1,
       audg_stimulus_undetermined: 1,
+      audg_tone_status_unrecognized: 4,
       projectionCount: 3,
     })
     expect(total).toEqual({
       missingStimulusBefore: 2,
       missingStimulusAfter: 1,
       audg_stimulus_undetermined: 1,
+      audg_tone_status_unrecognized: 4,
       projectionCount: 3,
     })
   })

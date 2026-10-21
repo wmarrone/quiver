@@ -1,6 +1,11 @@
+import { canonicalizeTonePointStatus, isToneThreshold } from '@quiver/types'
 import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
-import { earFromHimsaSide, type AudgDataV1 } from './sunoNoahHimsaProjections'
+import {
+  earFromHimsaSide,
+  isAidedHearingInstrumentCondition,
+  type AudgDataV1,
+} from './sunoNoahHimsaProjections'
 import { decodePrivateBlobFromAction } from './sunoNoahXmlDecode'
 import { audgEarSideFromHimsaText, classifyStimulusSignalOutput } from './stimulusSignalOutput'
 
@@ -71,7 +76,7 @@ export function projectAudgFromPrivateData(
           return {
             frequencyHz: freq,
             levelDb: level,
-            status: noResponse ? 'NoResponse' : 'Normal',
+            status: canonicalizeTonePointStatus(noResponse ? 'NoResponse' : 'Normal'),
             masked: parseBool(pt.Masked) ?? false,
             maskingLevelDb: maskingLevelDb ?? undefined,
           }
@@ -214,6 +219,63 @@ export function shouldEnrichFromPrivateBlob(audg: AudgDataV1 | null, action: unk
   return false
 }
 
+function applyNonThresholdPoint(
+  target: AudgDataV1['ears'][number],
+  point: AudgDataV1['ears'][number]['tonePoints'][number],
+): void {
+  const index = target.tonePoints.findIndex((row) => row.frequencyHz === point.frequencyHz)
+  if (index >= 0) {
+    const previous = target.tonePoints[index]!
+    target.tonePoints[index] = { ...previous, status: point.status }
+  } else {
+    target.tonePoints.push(point)
+  }
+}
+
+/**
+ * HIMSA non-threshold status wins over a private-blob Normal at the same
+ * frequency. Match side, stimulus, and aided versus unaided. With no ear in
+ * that aided class, copy the status onto every ear with the same side and
+ * stimulus. An undetermined HIMSA stimulus matches only an ear whose stimulus
+ * is also undetermined, so it is not applied to an air-conduction ear.
+ */
+function overlayHimsaNonThresholdStatuses(chosen: AudgDataV1, himsa: AudgDataV1): AudgDataV1 {
+  const pending = himsa.ears.flatMap((ear) =>
+    ear.tonePoints
+      .filter((point) => !isToneThreshold(point.status))
+      .map((point) => ({ ear, point })),
+  )
+  if (pending.length === 0) return chosen
+
+  const ears = chosen.ears.map((ear) => ({ ...ear, tonePoints: [...ear.tonePoints] }))
+  for (const { ear: himsaEar, point } of pending) {
+    const himsaAided = isAidedHearingInstrumentCondition(himsaEar.hearingInstrumentCondition)
+    const sameSideStimulus = ears.filter(
+      (ear) => ear.earSide === himsaEar.earSide && ear.stimulusOutput === himsaEar.stimulusOutput,
+    )
+    const exact = sameSideStimulus.filter(
+      (ear) => isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition) === himsaAided,
+    )
+    const targets = exact.length > 0 ? exact : sameSideStimulus
+    if (targets.length === 0) {
+      const created: AudgDataV1['ears'][number] = {
+        earSide: himsaEar.earSide,
+        stimulusOutput: himsaEar.stimulusOutput,
+        transducer: himsaEar.transducer,
+        hearingInstrumentCondition: himsaEar.hearingInstrumentCondition,
+        tonePoints: [],
+      }
+      ears.push(created)
+      applyNonThresholdPoint(created, point)
+      continue
+    }
+    for (const target of targets) {
+      applyNonThresholdPoint(target, point)
+    }
+  }
+  return { ...chosen, ears }
+}
+
 export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
@@ -233,7 +295,12 @@ export function enrichAudgFromPrivateBlob(
     return { audg: null, usedPrivate: false }
   }
   const privateAudg = projectAudgFromPrivateData(parsed, onUnrecognized)
-  return pickBetterAudg(himsaAudg, privateAudg)
+  const picked = pickBetterAudg(himsaAudg, privateAudg)
+  if (himsaAudg == null || picked.audg == null) return picked
+  return {
+    audg: overlayHimsaNonThresholdStatuses(picked.audg, himsaAudg),
+    usedPrivate: picked.usedPrivate,
+  }
 }
 
 function asMeasureEarSide(side: string | undefined): EarSideKey | null {

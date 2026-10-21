@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Legend, Line, LineChart, XAxis, YAxis } from 'recharts'
+import { Legend, Line, LineChart, useXAxisScale, useYAxisScale, XAxis, YAxis } from 'recharts'
 
 import { ChartContainer, type ChartConfig } from '@quiver/core-ui/components/ui/chart'
 import { cn } from '@quiver/core-ui/lib/utils'
@@ -10,8 +10,10 @@ import {
   AUDIOGRAM_CLINICAL_ASPECT_RATIO,
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_FREQUENCY_DOMAIN,
+  AUDIOGRAM_STATUS_MARKER_LANE_DB,
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisTicks,
+  audiogramPointCaption,
   formatFrequencyHz,
   type AudiogramChartPoint,
   type AudiogramChartSeries,
@@ -29,7 +31,7 @@ import { AudiogramGrid } from './audiogram-grid.js'
 import { AudiogramNearestTooltip } from './audiogram-nearest-tooltip.js'
 import { AudiogramSeverityBands } from './audiogram-severity-bands.js'
 import { AudiogramSymbol } from './audiogram-symbols.js'
-import { AUDIOGRAM_CHART_MARGIN } from './audiogram-chart-utils.js'
+import { AUDIOGRAM_CHART_MARGIN, audiogramHoverTooltipStyle } from './audiogram-chart-utils.js'
 import { AudiogramSpeechDotsLayer } from './audiogram-speech-dots.js'
 
 const FREQ_AXIS_ID = 'audiogram-frequency'
@@ -64,7 +66,12 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
 
   React.useLayoutEffect(() => {
     const el = captureRef.current
-    if (el == null || payload == null) {
+    if (
+      el == null ||
+      payload == null ||
+      payload.symbolKind === 'status_marker' ||
+      payload.levelDb == null
+    ) {
       registerTarget(targetId, null)
       return
     }
@@ -98,13 +105,22 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
     payload?.levelDb,
     payload?.masked,
     payload?.status,
+    payload?.symbolKind,
     registerTarget,
     seriesKey,
     seriesLabel,
     targetId,
   ])
 
-  if (cx == null || cy == null || payload == null) return null
+  if (
+    cx == null ||
+    cy == null ||
+    payload == null ||
+    payload.symbolKind === 'status_marker' ||
+    payload.levelDb == null
+  ) {
+    return null
+  }
   const color = typeof stroke === 'string' ? stroke : '#000000'
 
   return (
@@ -173,16 +189,10 @@ function AudiogramChartBody({
     return <p className="text-muted-foreground text-sm">No threshold points to display.</p>
   }
 
-  const tooltipStyle =
-    hoverHit != null
-      ? {
-          left: Math.min(
-            hoverHit.containerX + 12,
-            (containerRef.current?.clientWidth ?? 400) - 200,
-          ),
-          top: Math.max(hoverHit.containerY - 8, 4),
-        }
-      : null
+  const tooltipStyle = audiogramHoverTooltipStyle(
+    hoverHit,
+    containerRef.current?.clientWidth ?? 400,
+  )
 
   const seriesSummary = series.map((s) => s.label).join(', ')
   const ariaLabel =
@@ -255,7 +265,7 @@ function AudiogramChartBody({
               name={s.label}
               stroke={s.color}
               strokeWidth={1.5}
-              connectNulls
+              connectNulls={false}
               dot={(props) => (
                 <ChartDot
                   {...props}
@@ -269,13 +279,14 @@ function AudiogramChartBody({
               isAnimationActive={false}
             />
           ))}
+          <AudiogramStatusMarkerLayer series={series} />
           <AudiogramSpeechDotsLayer
             speechDots={speechDots}
             speechThresholdCurve={speechThresholdCurve}
           />
         </LineChart>
       </ChartContainer>
-      {hoverHit != null && tooltipStyle != null ? (
+      {tooltipStyle != null && hoverHit != null ? (
         <AudiogramNearestTooltip hit={hoverHit} style={tooltipStyle} />
       ) : null}
       <table className="sr-only">
@@ -290,18 +301,52 @@ function AudiogramChartBody({
         </thead>
         <tbody>
           {series.flatMap((s) =>
-            s.points.map((p) => (
-              <tr key={`${s.key}-${p.frequencyHz}`}>
-                <td>{s.label}</td>
-                <td>{formatFrequencyHz(p.frequencyHz)}</td>
-                <td>{p.levelDb}</td>
-                <td>{p.noResponse ? 'No response' : p.status}</td>
-              </tr>
-            )),
+            s.points.map((p) => {
+              const caption = audiogramPointCaption(p)
+              return (
+                <tr key={`${s.key}-${p.frequencyHz}-${p.symbolKind}`}>
+                  <td>{s.label}</td>
+                  <td>{formatFrequencyHz(p.frequencyHz)}</td>
+                  <td>{caption.levelText ?? ''}</td>
+                  <td>{caption.statusText}</td>
+                </tr>
+              )
+            }),
           )}
         </tbody>
       </table>
     </div>
+  )
+}
+
+function AudiogramStatusMarkerLayer({ series }: { series: AudiogramChartSeries[] }) {
+  const xScale = useXAxisScale(FREQ_AXIS_ID)
+  const yScale = useYAxisScale(DB_AXIS_ID)
+  if (xScale == null || yScale == null) return null
+  const y = yScale(AUDIOGRAM_STATUS_MARKER_LANE_DB)
+  if (typeof y !== 'number' || !Number.isFinite(y)) return null
+
+  return (
+    <g aria-hidden className="audiogram-status-markers">
+      {series.flatMap((s) =>
+        s.points
+          .filter((point) => point.symbolKind === 'status_marker')
+          .map((point) => {
+            const x = xScale(point.frequencyHz)
+            if (typeof x !== 'number' || !Number.isFinite(x)) return null
+            return (
+              <AudiogramSymbol
+                key={`${s.key}-${point.frequencyHz}-${point.statusLabel ?? point.status}`}
+                cx={x}
+                cy={y}
+                color={s.color}
+                kind="status_marker"
+                label={point.statusLabel}
+              />
+            )
+          }),
+      )}
+    </g>
   )
 }
 

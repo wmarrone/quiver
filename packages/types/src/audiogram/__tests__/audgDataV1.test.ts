@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { audgDataV1Schema, isAcScoringEar } from '../audgDataV1.js'
+import {
+  audgDataV1Schema,
+  canonicalizeTonePointStatus,
+  isAcScoringEar,
+  isNoResponseStatus,
+  isToneThreshold,
+  toneThresholdPoints,
+} from '../audgDataV1.js'
 
 describe('isAcScoringEar', () => {
   it('is true only for literal AC on a left or right ear', () => {
@@ -17,7 +24,112 @@ describe('isAcScoringEar', () => {
   })
 })
 
+describe('canonicalizeTonePointStatus', () => {
+  it('keeps Normal and NoResponse as thresholds, including spaced forms', () => {
+    expect(canonicalizeTonePointStatus('Normal')).toBe('Normal')
+    expect(canonicalizeTonePointStatus(' normal ')).toBe('Normal')
+    expect(canonicalizeTonePointStatus('NoResponse')).toBe('NoResponse')
+    expect(canonicalizeTonePointStatus('No Response')).toBe('NoResponse')
+    expect(isNoResponseStatus('NoResponse')).toBe(true)
+    expect(isNoResponseStatus('contains noresponse inside')).toBe(true)
+    expect(canonicalizeTonePointStatus('contains noresponse inside')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('VendorNoResponseX')).toBe('Unrecognized')
+    expect(isNoResponseStatus('VendorNoResponseX')).toBe(true)
+    expect(isToneThreshold('VendorNoResponseX')).toBe(false)
+    expect(isToneThreshold('Normal')).toBe(true)
+    expect(isToneThreshold('No Response')).toBe(true)
+  })
+
+  it('maps CNT, DNT, and NotMeasurable, and treats unknown or missing as Unrecognized', () => {
+    expect(canonicalizeTonePointStatus('CouldNotTest')).toBe('CouldNotTest')
+    expect(canonicalizeTonePointStatus('Could Not Test')).toBe('CouldNotTest')
+    expect(canonicalizeTonePointStatus('DidNotTest')).toBe('DidNotTest')
+    expect(canonicalizeTonePointStatus('Did Not Test')).toBe('DidNotTest')
+    expect(canonicalizeTonePointStatus('NotMeasurable')).toBe('NotMeasurable')
+    expect(canonicalizeTonePointStatus('Not Measurable')).toBe('NotMeasurable')
+    expect(canonicalizeTonePointStatus('')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('   ')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('Unknown')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('CNT')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('DNT')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('NM')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus('VendorFutureStatus')).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus(undefined)).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus(null)).toBe('Unrecognized')
+    expect(canonicalizeTonePointStatus(12)).toBe('Unrecognized')
+    for (const status of ['CouldNotTest', 'DidNotTest', 'NotMeasurable', 'Unrecognized', '']) {
+      expect(isToneThreshold(status)).toBe(false)
+    }
+    const kept = toneThresholdPoints([
+      { frequencyHz: 500, levelDb: 20, status: 'Normal' },
+      { frequencyHz: 1000, levelDb: 91, status: 'CouldNotTest' },
+      { frequencyHz: 2000, levelDb: null, status: 'NoResponse' },
+      { frequencyHz: 4000, status: 'normal' },
+      { frequencyHz: 8000, levelDb: Number.NaN, status: 'NoResponse' },
+    ])
+    expect(kept).toEqual([{ frequencyHz: 500, levelDb: 20, status: 'Normal' }])
+  })
+
+  it('parses a stored normal string and a spaced non-threshold without dropping the document', () => {
+    const parsed = audgDataV1Schema.parse({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 15, status: 'normal', masked: false },
+            { frequencyHz: 1000, status: 'Could Not Test', masked: false },
+            { frequencyHz: 2000, levelDb: 40, masked: true },
+          ],
+        },
+      ],
+    })
+    expect(parsed.ears[0]?.tonePoints.map((point) => point.status)).toEqual([
+      'Normal',
+      'CouldNotTest',
+      'Unrecognized',
+    ])
+    expect(parsed.ears[0]?.tonePoints[1]?.levelDb).toBeUndefined()
+  })
+})
+
 describe('audgDataV1Schema', () => {
+  it('requires a level on a threshold and allows a non-threshold to omit one', () => {
+    expect(
+      audgDataV1Schema.safeParse({
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            tonePoints: [{ frequencyHz: 1000, status: 'Normal', masked: false }],
+          },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(
+      audgDataV1Schema.safeParse({
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            tonePoints: [{ frequencyHz: 1000, status: 'NoResponse', masked: false }],
+          },
+        ],
+      }).success,
+    ).toBe(false)
+    const placeholder = audgDataV1Schema.parse({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          tonePoints: [{ frequencyHz: 1000, status: 'CouldNotTest', masked: false }],
+        },
+      ],
+    })
+    expect(placeholder.ears[0]?.tonePoints[0]?.levelDb).toBeUndefined()
+    expect(placeholder.ears[0]?.tonePoints[0]?.status).toBe('CouldNotTest')
+  })
+
   it('parses SF, binaural, and an optional transducer', () => {
     const parsed = audgDataV1Schema.parse({
       noahStandardVersion: '500',

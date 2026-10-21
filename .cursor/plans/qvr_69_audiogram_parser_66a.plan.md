@@ -275,7 +275,7 @@ Two tests, both with the vendor payload on the client and a `cdr_source_capture`
 - `live payload re-derives a stored OTHER ear`. The stored ear is `OTHER`. The client returns `AirConductorLeft` with thresholds. The writing run stores `AC`, `earSide` `left`, and `transducer` `headphone`. Both extractors return those thresholds. `audg_stimulus_undetermined` does not include the row.
 - `undetermined stimulus stays out of Bullseye and ASI`. The client returns no `StimulusSignalOutput`. The writing run stores unset. `audg_stimulus_undetermined` is 1. Both extractors return no thresholds for that ear. The summary has no patient data.
 
-Re-run safety test. With the vendor payload held fixed, a second writing backfill reports `audg_projection_changed = 0` and leaves `cdr_patient_measure.data` byte-identical to the bytes from the first run. That test is what forces the compare before the update.
+Re-run safety test, named `second backfill leaves data byte-identical`. With the vendor payload held fixed, a second writing backfill reports `audg_projection_changed = 0` and leaves `cdr_patient_measure.data` byte-identical to the bytes from the first run. That test is what forces the compare before the update. QVR-70 and QVR-72 cite this name.
 
 After the code is in test, an operator runs `dryRun: true`, then the writing run, for a synthetic test org. `patient_measure_backfill` records, next to `patientsProcessed`, `batchCount`, and `decodeFailures`, and with no patient data (BH-66-6):
 
@@ -287,6 +287,7 @@ After the code is in test, an operator runs `dryRun: true`, then the writing run
 - `missingStimulusBefore` — stored omissions that score as AC under today's guard.
 - `missingStimulusAfter` — those stored omissions whose live payload still has no token, so they stay unset.
 - `audg_stimulus_undetermined` — every ear whose live vendor payload has no determinable stimulus type. This includes `missingStimulusAfter`. Mark, 2026-10-14 15:58 CT. Counts only.
+- `audg_tone_status_unrecognized` — QVR-70 BH-70-3. Tone points whose status is absent, not a string, or not a known status word. The same integer is on the dry run and the write. The token, level, frequency, and patient id are not logged.
 - `audg_projection_would_change` on the dry run, or `audg_projection_changed` on the write. Not both names on one run.
 
 A prod dry run is refused when `getEnvName()` is prod and the commit SHA, the operator, or the environment is missing. `markGoUrl` is not part of that check. The service stays on the current image. Do not call `syncClinicalMeasures` on the running service for this dry run, because that process is still the current image.
