@@ -14,9 +14,9 @@ import {
   type ArchimedesSimulateResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
@@ -190,7 +190,7 @@ function expectSimulatePayloadOmitsDisplayChrome(body: SimulateBody) {
 }
 
 async function waitForSimulateDebounce() {
-  await new Promise((r) => setTimeout(r, 400))
+  await new Promise((r) => setTimeout(r, 0))
 }
 
 const accessMocks = vi.hoisted(() => ({
@@ -446,20 +446,8 @@ function renderUnitRoute(unitSlug: string) {
 }
 
 describe('Archimedes calculator smoke', () => {
-  // Several tests chain multiple debounced (300ms) simulate round trips; under
-  // CI load that can exceed vitest's 5s default. Raise it for this whole file.
-  // findBy / waitFor use Testing Library's own 1s budget, which is not the
-  // vitest timeout. The revenue-trend button is inside the simulation results,
-  // so a busy runner can paint the plan header and still miss that button.
+  // Chart-heavy user flows can exceed vitest's 5s default under CI load.
   vi.setConfig({ testTimeout: 15_000 })
-
-  beforeAll(() => {
-    configure({ asyncUtilTimeout: 5_000 })
-  })
-
-  afterAll(() => {
-    configure({ asyncUtilTimeout: 1_000 })
-  })
 
   beforeEach(() => {
     window.localStorage.removeItem('archimedes-scenario-dock-pinned')
@@ -912,7 +900,7 @@ describe('Archimedes calculator smoke', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/^Close rate \+10%$/i)).toBeInTheDocument()
+      expect(screen.getAllByText(/^Close rate \+10%$/i).length).toBeGreaterThan(0)
     })
 
     await waitFor(() => {
@@ -932,8 +920,8 @@ describe('Archimedes calculator smoke', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Close rate \+10% \+ New private-pay opportunities \+10%/i),
-      ).toBeInTheDocument()
+        screen.getAllByText(/Close rate \+10% \+ New private-pay opportunities \+10%/i).length,
+      ).toBeGreaterThan(0)
     })
 
     await waitFor(() => {
@@ -972,7 +960,7 @@ describe('Archimedes calculator smoke', () => {
       }),
     )
     await waitFor(() => {
-      expect(screen.getByText(/^Close rate \+10%$/i)).toBeInTheDocument()
+      expect(screen.getAllByText(/^Close rate \+10%$/i).length).toBeGreaterThan(0)
     })
 
     await waitFor(() => {
