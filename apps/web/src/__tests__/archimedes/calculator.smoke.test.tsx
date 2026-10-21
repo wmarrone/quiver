@@ -14,9 +14,9 @@ import {
   type ArchimedesSimulateResponse,
 } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
 
 const DEFAULT_INPUTS: ArchimedesInputs = {
@@ -448,7 +448,18 @@ function renderUnitRoute(unitSlug: string) {
 describe('Archimedes calculator smoke', () => {
   // Several tests chain multiple debounced (300ms) simulate round trips; under
   // CI load that can exceed vitest's 5s default. Raise it for this whole file.
+  // findBy / waitFor use Testing Library's own 1s budget, which is not the
+  // vitest timeout. The revenue-trend button is inside the simulation results,
+  // so a busy runner can paint the plan header and still miss that button.
   vi.setConfig({ testTimeout: 15_000 })
+
+  beforeAll(() => {
+    configure({ asyncUtilTimeout: 5_000 })
+  })
+
+  afterAll(() => {
+    configure({ asyncUtilTimeout: 1_000 })
+  })
 
   beforeEach(() => {
     window.localStorage.removeItem('archimedes-scenario-dock-pinned')
