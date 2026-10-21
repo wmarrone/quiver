@@ -152,6 +152,37 @@ describe('audiogram chart surfaces', () => {
     fireEvent.pointerMove(root!, { clientX: 400, clientY: 400 })
   })
 
+  it('uses the series colour when a plotted dot has no stroke', () => {
+    const point = {
+      frequencyHz: 1000,
+      levelDb: 40,
+      status: 'Normal',
+      masked: false,
+      noResponse: false,
+      symbolKind: 'ac_left_cross' as const,
+    }
+    const series = {
+      key: 'fallback',
+      label: 'Left',
+      earSide: 'left' as const,
+      color: '#123456',
+      points: [],
+    }
+    const { container, rerender } = render(
+      <AudiogramHitTargetsProvider>
+        <svg>{audiogramSeriesDot(series)({ cx: 8, cy: 8, payload: point })}</svg>
+      </AudiogramHitTargetsProvider>,
+    )
+    expect(container.querySelector('[stroke="#123456"]')).toBeTruthy()
+    rerender(
+      <AudiogramHitTargetsProvider>
+        <svg>{audiogramSeriesDot(series)({ cx: 8, cy: 8, payload: point, stroke: '#abcdef' })}</svg>
+      </AudiogramHitTargetsProvider>,
+    )
+    expect(container.querySelector('[stroke="#abcdef"]')).toBeTruthy()
+    expect(container.querySelector('[stroke="#123456"]')).toBeNull()
+  })
+
   it('registers a plotted symbol and skips a dot that has no position or no chart root', () => {
     const series = toChartSeries(HL_EAR)[0]!
     const point = series.points[0]!
@@ -341,6 +372,44 @@ describe('ASI audiogram panel surfaces', () => {
     expect(document.body.textContent).toContain('72')
     expect(document.body.textContent).toContain('Count-the-dots:')
     expect(document.body.textContent).toContain('Audible speech energy')
+  })
+
+  it('lists a withheld SPL point beside the hearing-level chart', () => {
+    render(
+      <AsiAudiogramPanel
+        audgData={{
+          noahStandardVersion: '500',
+          ears: [
+            {
+              earSide: 'left',
+              stimulusOutput: 'AC',
+              transducer: 'headphone',
+              tonePoints: [
+                {
+                  frequencyHz: 1000,
+                  levelDb: 40,
+                  levelUnit: 'hl',
+                  status: 'Normal',
+                  masked: false,
+                },
+                {
+                  frequencyHz: 250,
+                  levelDb: 70,
+                  levelUnit: 'spl',
+                  status: 'Normal',
+                  masked: false,
+                },
+              ],
+            },
+          ],
+        }}
+        computeResult={computeResult(null)}
+      />,
+    )
+    expect(screen.getAllByText('1 point withheld (dB SPL).').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Levels withheld from the dB HL chart').length).toBeGreaterThan(0)
+    expect(document.body.textContent).toContain('40 dB HL')
+    expect(document.body.textContent).not.toContain('70 dB HL')
   })
 
   it('omits the data-needed sentence when the condition has no reason', () => {

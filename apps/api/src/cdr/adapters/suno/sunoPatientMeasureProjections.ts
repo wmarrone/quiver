@@ -93,7 +93,6 @@ export function buildMeasureCaptureFromClinicalAction(
   switch (route.typeCode) {
     case 'AUDG': {
       const warnUnrecognized = (event: UnrecognizedTokenLog) => {
-        if (event.token.length === 0) return
         console.warn(`CDR NOAH unrecognized ${event.field} token=${event.token}`)
       }
       const himsaAudg =

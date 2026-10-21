@@ -194,6 +194,72 @@ describe('resolveRemsWithTargetFallback', () => {
     ).toBe(true)
     expect(selectedMeasuresLackTargets([withTargets])).toBe(false)
   })
+
+  it('keeps a selected measure that already has targets', () => {
+    const { remsDataList, targetProvenance } = resolveRemsWithTargetFallback({
+      audgObservedAt: null,
+      selectedMeasures: [withTargets],
+      allPatientRemMeasures: [withTargets],
+    })
+    expect(remsDataList).toEqual([withTargets.data])
+    expect(targetProvenance).toBeUndefined()
+  })
+
+  it('keeps a measure with no targets when no prior session qualifies', () => {
+    const tooEarly = {
+      ...withTargets,
+      slug: 'too-early',
+      observedAt: new Date('2024-01-01'),
+    }
+    const { remsDataList, targetProvenance } = resolveRemsWithTargetFallback({
+      audgObservedAt: new Date('2025-06-01'),
+      selectedMeasures: [withoutTargets],
+      allPatientRemMeasures: [withoutTargets, tooEarly],
+    })
+    expect(remsDataList).toEqual([withoutTargets.data])
+    expect(targetProvenance).toBeUndefined()
+  })
+
+  it('records a prior session that has no observed date', () => {
+    const undated = { ...withTargets, slug: 'undated', observedAt: null }
+    const { targetProvenance } = resolveRemsWithTargetFallback({
+      audgObservedAt: null,
+      selectedMeasures: [{ ...withoutTargets, observedAt: null }],
+      allPatientRemMeasures: [{ ...withoutTargets, observedAt: null }, undated],
+    })
+    expect(targetProvenance?.priorRemMeasureSlug).toBe('undated')
+    expect(targetProvenance?.priorMeasureDate).toBeUndefined()
+  })
+
+  it('ignores a candidate on the other ear, after the visit, or without targets', () => {
+    const otherEar = {
+      ...withTargets,
+      slug: 'right-ear',
+      data: { ...withTargets.data, earSide: 'right' },
+    }
+    const later = {
+      ...withTargets,
+      slug: 'later',
+      observedAt: new Date('2025-03-01'),
+    }
+    const noGains = {
+      ...withTargets,
+      slug: 'no-gains',
+      data: { noahStandardVersion: '500', earSide: 'left', curves: [] },
+    }
+    const { targetProvenance } = resolveRemsWithTargetFallback({
+      audgObservedAt: null,
+      selectedMeasures: [withoutTargets],
+      allPatientRemMeasures: [
+        withoutTargets,
+        otherEar,
+        later,
+        noGains,
+        { slug: 'bad', observedAt: null, data: { nope: true } },
+      ],
+    })
+    expect(targetProvenance).toBeUndefined()
+  })
 })
 
 describe('bullseye extract edges', () => {
@@ -279,72 +345,6 @@ describe('bullseye extract edges', () => {
     expect(measurements.audiogram.left[1000]).toBe(40)
     expect(measurements.audiogram.left[2000]).toBeUndefined()
     expect(measurements.targetRem.right[2000]).toBe(10)
-  })
-
-  it('keeps a selected measure that already has targets', () => {
-    const { remsDataList, targetProvenance } = resolveRemsWithTargetFallback({
-      audgObservedAt: null,
-      selectedMeasures: [withTargets],
-      allPatientRemMeasures: [withTargets],
-    })
-    expect(remsDataList).toEqual([withTargets.data])
-    expect(targetProvenance).toBeUndefined()
-  })
-
-  it('keeps a measure with no targets when no prior session qualifies', () => {
-    const tooEarly = {
-      ...withTargets,
-      slug: 'too-early',
-      observedAt: new Date('2024-01-01'),
-    }
-    const { remsDataList, targetProvenance } = resolveRemsWithTargetFallback({
-      audgObservedAt: new Date('2025-06-01'),
-      selectedMeasures: [withoutTargets],
-      allPatientRemMeasures: [withoutTargets, tooEarly],
-    })
-    expect(remsDataList).toEqual([withoutTargets.data])
-    expect(targetProvenance).toBeUndefined()
-  })
-
-  it('records a prior session that has no observed date', () => {
-    const undated = { ...withTargets, slug: 'undated', observedAt: null }
-    const { targetProvenance } = resolveRemsWithTargetFallback({
-      audgObservedAt: null,
-      selectedMeasures: [{ ...withoutTargets, observedAt: null }],
-      allPatientRemMeasures: [{ ...withoutTargets, observedAt: null }, undated],
-    })
-    expect(targetProvenance?.priorRemMeasureSlug).toBe('undated')
-    expect(targetProvenance?.priorMeasureDate).toBeUndefined()
-  })
-
-  it('ignores a candidate on the other ear, after the visit, or without targets', () => {
-    const otherEar = {
-      ...withTargets,
-      slug: 'right-ear',
-      data: { ...withTargets.data, earSide: 'right' },
-    }
-    const later = {
-      ...withTargets,
-      slug: 'later',
-      observedAt: new Date('2025-03-01'),
-    }
-    const noGains = {
-      ...withTargets,
-      slug: 'no-gains',
-      data: { noahStandardVersion: '500', earSide: 'left', curves: [] },
-    }
-    const { targetProvenance } = resolveRemsWithTargetFallback({
-      audgObservedAt: null,
-      selectedMeasures: [withoutTargets],
-      allPatientRemMeasures: [
-        withoutTargets,
-        otherEar,
-        later,
-        noGains,
-        { slug: 'bad', observedAt: null, data: { nope: true } },
-      ],
-    })
-    expect(targetProvenance).toBeUndefined()
   })
 })
 
