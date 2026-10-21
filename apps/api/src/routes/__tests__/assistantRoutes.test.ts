@@ -18,7 +18,9 @@ vi.mock('../../services/audit/AuditLogWriter', () => ({
   appendAuditEvent: vi.fn(async () => undefined),
 }))
 
-vi.mock('../../services/auth/tokenExchange', () => ({
+vi.mock('../../services/auth/tokenExchange', async (importOriginal) => ({
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- vitest importOriginal typing
+  ...(await importOriginal<typeof import('../../services/auth/tokenExchange')>()),
   exchangeAuthorizationCode: vi.fn(),
   refreshWithRefreshToken: vi.fn(async () => ({
     accessToken: 'access-1',

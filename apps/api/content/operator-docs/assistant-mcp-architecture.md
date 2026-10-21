@@ -46,11 +46,24 @@ A user whose home org is the platform org cannot connect. Connect, callback, and
 
 One grant row per user and assistant client. Approve replaces an existing grant in the same database transaction that clears the pending Cognito refresh on the authorization transaction. A connector Approve also stores the authorization-code hash in that transaction. A settings Approve does not issue an opaque refresh.
 
+The settings path is a sign-in check, not a connection. Its pages say **Check sign-in** and **Finish**, and they never name a connector. A grant from the check holds no connector refresh hash. The consent page warns that finishing disconnects an assistant only when the active grant it would replace holds a connector refresh hash.
+
+With the setting on, `GET /api/me/assistant-grant` returns `status`, `slug`, `connectedAt`, and these setup details:
+
+- `connectedVia` — `assistant` when the active grant holds a connector refresh hash, `settings` when it does not, and null when no grant is active.
+- `canConnect` — false when the user's home org is the platform org.
+- `mcpUrl` — `API_PUBLIC_BASE_URL` followed by `/mcp`.
+- `connectors` — one `{ kind, name }` per allowlist entry, in allowlist order. `name` is the entry's display name. `kind` is `claude` or `grok_bot` when the entry's callback URI is that assistant's known callback, and `other` otherwise. The callback URIs themselves are not returned. Known callbacks live in `apps/api/src/services/assistant/assistantConnectors.ts`, and naming a callback there never allows it.
+
 The connector redirect URI is bound at authorize and matched exactly at the token endpoint. The allowlist ships empty. An off-list `redirect_uri` is a 400 problem and is not redirected.
 
 Refresh rotation is a conditional update. The loser of a concurrent refresh is reuse and revokes the whole grant. There is no grace window. Replaying an authorization code revokes the grant found for that user and client, including a grant created by a later reconnect.
 
-Disconnect revokes the stored Cognito refresh after the grant row is revoked. Cognito revoke runs outside the database transaction. A failed revoke leaves the ciphertext so a later Disconnect can retry, and the API logs `assistant_cognito_revoke_pending` with the grant slug and no token.
+Disconnect revokes the stored Cognito refresh after the grant row is revoked. Cognito revoke runs outside the database transaction. A failed revoke leaves the ciphertext so a later Disconnect can retry, and the API logs `assistant_cognito_revoke_pending` with the grant slug, the Cognito HTTP status, and the OAuth error code, and no token.
+
+Approving a new connection revokes the stored Cognito refresh first, whether the old grant is active or already disconnected, because the install overwrites the only copy. If that revoke fails, the approval stops, the old row is unchanged, and the user sees **Connection failed** with a request to wait and start again. The API logs `assistant_cognito_revoke_failed` with the status and error code. Cognito answers success for a refresh that is already revoked or invalid, so a failure means the old token may still be live; it is never skipped. The one exception is a stored refresh that can never be decrypted (malformed ciphertext, or KMS `InvalidCiphertextException` or `IncorrectKeyException`). No retry could revoke it, so the approval continues, the API logs `assistant_cognito_refresh_unreadable`, and Cognito expires the token on its own. A KMS failure that could succeed on retry, such as throttling, still stops the approval. The `assistant.connect` audit event records `previousCognitoRevoke` as `ok` or `unreadable` when there was a previous refresh.
+
+Cognito's revoke endpoint requires a client with a secret to authenticate with HTTP Basic. A secret in the form body, which the token endpoint accepts, is refused with `401 invalid_client`.
 
 Expiry cleanup of abandoned authorization transactions also revokes Cognito outside any database transaction, at most three rows per insert, best-effort. The authorize response does not wait. A Cognito failure does not fail the insert. Cleanup skips a row that already has an authorization code, and it re-reads the row before revoking so a refresh that moved onto the grant is not revoked from a stale snapshot. Abandoned pending refreshes are revoked only when a later insert runs this cleanup.
 

@@ -7,6 +7,7 @@ export const ASSISTANT_COVERAGE_FILES = [
   'apps/api/src/routes/assistantPages.ts',
   'apps/api/src/services/assistant/AssistantGrantService.ts',
   'apps/api/src/services/assistant/AssistantOAuthTransactionService.ts',
+  'apps/api/src/services/assistant/assistantConnectors.ts',
   'apps/api/src/services/assistant/assistantCrypto.ts',
   'apps/api/src/services/assistant/assistantLimiter.ts',
   'apps/api/src/services/assistant/assistantRuntime.ts',

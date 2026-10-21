@@ -17,7 +17,9 @@ vi.mock('../../services/audit/AuditLogWriter', () => ({
   appendAuditEvent: vi.fn(async () => undefined),
 }))
 
-vi.mock('../../services/auth/tokenExchange', () => ({
+vi.mock('../../services/auth/tokenExchange', async (importOriginal) => ({
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- vitest importOriginal typing
+  ...(await importOriginal<typeof import('../../services/auth/tokenExchange')>()),
   exchangeAuthorizationCode: vi.fn(),
   refreshWithRefreshToken: vi.fn(),
   revokeRefreshToken: vi.fn(async () => undefined),
@@ -398,7 +400,8 @@ describe('assistant connect, consent, and token routes', () => {
       .type('form')
       .send({ slug: bound.row.slug, csrf: bound.csrfToken, decision: 'approve' })
     expect(failed.status).toBe(502)
-    expect(failed.text).toContain('previous connection could not be revoked')
+    expect(failed.text).toContain('could not end your previous assistant connection')
+    expect(failed.text).toContain('Wait a few minutes, then start again.')
     expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('active')
   })
 
@@ -537,6 +540,10 @@ describe('assistant connect, consent, and token routes', () => {
       status: 'none',
       slug: null,
       connectedAt: null,
+      connectedVia: null,
+      canConnect: true,
+      mcpUrl: `${ORIGIN}/mcp`,
+      connectors: [{ kind: 'other', name: 'Example Connector' }],
     })
     const gone = await request(grantApp).post('/api/me/assistant-grant/disconnect')
     expect(gone.status).toBe(204)
@@ -970,7 +977,8 @@ describe('assistant connect, consent, and token routes', () => {
       .get('/auth/assistant/callback')
       .query({ code: 'c', state: pending.cognitoState })
     expect(settingsPage.status).toBe(200)
-    expect(settingsPage.text).toContain('Quiver settings')
+    expect(settingsPage.text).toContain('Sign-in works')
+    expect(settingsPage.text).not.toContain('Allow assistant access')
     const badDeny = await request(app)
       .post('/auth/assistant/consent')
       .set('Origin', ORIGIN)

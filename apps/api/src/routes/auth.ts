@@ -35,6 +35,7 @@ import { verifyCognitoIdToken } from '../services/cognito/tokenVerifier'
 import {
   exchangeAuthorizationCode,
   refreshWithRefreshToken,
+  CognitoRevokeError,
   revokeRefreshToken,
 } from '../services/auth/tokenExchange'
 import type { CognitoAppClientCredentials } from '../services/auth/loadCognitoAppClient'
@@ -464,8 +465,14 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
     if (rt) {
       try {
         await revokeRefreshToken(rt, deps.cognitoAppClient)
-      } catch {
-        // still clear session
+      } catch (err) {
+        // Still clear the session; the refresh stays valid at Cognito until it expires.
+        console.warn(
+          JSON.stringify({
+            event: 'cognito_logout_revoke_failed',
+            ...(err instanceof CognitoRevokeError ? { status: err.status, code: err.code } : {}),
+          }),
+        )
       }
     }
     s.cognitoRefreshToken = undefined

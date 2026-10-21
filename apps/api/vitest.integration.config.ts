@@ -22,6 +22,7 @@ const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
   'apps/api/src/routes/__tests__/assistantConnectConsentToken.test.ts',
+  'apps/api/src/routes/__tests__/assistantSetupStatus.test.ts',
   'apps/api/src/middleware/__tests__/assistantBearer.test.ts',
   'apps/api/src/mcp/__tests__/getPracticeTool.test.ts',
   'apps/api/src/mcp/__tests__/listPracticesTool.test.ts',
