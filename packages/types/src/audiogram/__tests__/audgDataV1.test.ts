@@ -168,6 +168,45 @@ describe('audgDataV1Schema', () => {
       }).success,
     ).toBe(false)
   })
+
+  it('parses optional weber and additionalMasking, and a row written before them', () => {
+    const withFields = audgDataV1Schema.parse({
+      noahStandardVersion: '500',
+      ears: [],
+      weber: {
+        earSide: 'binaural',
+        transducer: 'bone',
+        points: [{ frequencyHz: 500, lateralization: 'midline' }],
+      },
+      additionalMasking: [
+        {
+          frequencyHz: 1000,
+          maskingLevelDb: 40,
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+        },
+      ],
+    })
+    expect(withFields.weber?.earSide).toBe('binaural')
+    expect(withFields.weber?.points[0]?.lateralization).toBe('midline')
+    expect(withFields.additionalMasking?.[0]?.maskingLevelDb).toBe(40)
+    expect(isAcScoringEar(withFields.weber!)).toBe(false)
+
+    const legacy = audgDataV1Schema.parse({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 20, status: 'Normal', masked: false }],
+        },
+      ],
+    })
+    expect(legacy.weber).toBeUndefined()
+    expect(legacy.additionalMasking).toBeUndefined()
+    expect(legacy.ears[0]?.stimulusOutput).toBe('AC')
+  })
 })
 
 describe('hearingLevelDb', () => {

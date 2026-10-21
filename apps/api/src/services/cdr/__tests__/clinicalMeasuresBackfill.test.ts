@@ -14,10 +14,15 @@ import type { Org } from '../../../entities/Org'
 import { Org as OrgEntity } from '../../../entities/Org'
 import { OrgEhrConnection } from '../../../entities/OrgEhrConnection'
 import { CdrOrgIngestLease } from '../../../entities/CdrOrgIngestLease'
+import { projectAudgFromHimsa } from '../../../cdr/adapters/suno/sunoNoahHimsaProjections'
 import { CdrHarvestService } from '../CdrHarvestService'
 import { harvestNoahClinicalBatch } from '../noahClinicalHarvest'
 import { clinicalMeasuresProjectionCountName } from '../clinicalMeasuresBackfillGate'
-import { audgDataBytesEqual, stableJson } from '../audgBackfillAccounting'
+import {
+  AUDG_COLLECTION_ONLY_CREATED_NOTE,
+  audgDataBytesEqual,
+  stableJson,
+} from '../audgBackfillAccounting'
 import { upsertMeasureRow } from '../noahClinicalUpsert'
 import {
   parseClinicalMeasuresBackfillArgs,
@@ -135,10 +140,33 @@ function sessionFor(action: unknown) {
   return { noah_actions: [action] }
 }
 
+function collectionOnlyAction(kind: 'weber' | 'masking' | 'both') {
+  const standard: Record<string, unknown> = { '@Version': '500' }
+  if (kind === 'weber' || kind === 'both') {
+    standard.Weber = {
+      AudMeasurementConditions: { StimulusSignalOutput: 'BoneConductorLeft' },
+      TonePoints: [{ StimulusFrequency: 500, WeberValue: 'Left' }],
+    }
+  }
+  if (kind === 'masking' || kind === 'both') {
+    standard.AdditionalMasking = {
+      StimulusFrequency: 2000,
+      MaskingLevel: 55,
+    }
+  }
+  return {
+    id: 8001,
+    action_id: '11111111-1111-1111-1111-111111111111',
+    data_type: 1,
+    action_date: '2024-12-20T20:00:00Z',
+    decoded_detail_data: { HIMSAAudiometricStandard: standard },
+  }
+}
+
 type WriteLog = string[]
 
 function dataSourceFor(params: {
-  measure: { data: unknown; id: number; noahSource?: string }
+  measure: { data: unknown; id: number; noahSource?: string } | null
   capture: { raw_payload: unknown; superseded_at: null; seen_count: number }
   writes: WriteLog
   leases: Array<{ orgId: number; holder: string }>
@@ -147,7 +175,7 @@ function dataSourceFor(params: {
     findOne: async () => params.measure,
     update: async (_where: unknown, patch: { data?: unknown }) => {
       params.writes.push('measure.update')
-      if (patch.data != null) params.measure.data = patch.data
+      if (patch.data != null && params.measure != null) params.measure.data = patch.data
     },
     save: async () => {
       params.writes.push('measure.save')
@@ -210,15 +238,31 @@ const run = {
   startedAt: new Date('2026-10-16T00:00:00.000Z'),
 } as CdrIngestionRun
 
+function himsaActionWithWeber(stimulus: string) {
+  const action = himsaAction(stimulus)
+  const standard = action.decoded_detail_data.HIMSAAudiometricStandard as Record<string, unknown>
+  standard.Weber = {
+    AudMeasurementConditions: { StimulusSignalOutput: 'BoneConductorLeft' },
+    TonePoints: [{ StimulusFrequency: 500, WeberValue: 'Left' }],
+  }
+  standard.AdditionalMasking = {
+    StimulusFrequency: 2000,
+    MaskingLevel: 55,
+  }
+  standard.SupplementaryData = 'SYNTHETIC-SUPPLEMENTARY'
+  return action
+}
+
 async function runBatch(
   ds: DataSource,
   stimulus: string | null,
   dryRun: boolean,
   skipUnchangedAudg = false,
   tonePoints?: Array<Record<string, unknown>>,
+  action: unknown = himsaAction(stimulus, tonePoints),
 ) {
   async function* listNoahSessionsForPatient() {
-    yield sessionFor(himsaAction(stimulus, tonePoints))
+    yield sessionFor(action)
   }
   return harvestNoahClinicalBatch({
     dataSource: ds,
@@ -243,15 +287,19 @@ function backfillHarness(opts: {
   failVendor: boolean
   action?: unknown
   relationReads?: 'throw' | 'empty'
+  measure?: { id: number; data: unknown; noahSource: string } | null
 }) {
   const writes: string[] = []
   const leases: Array<{ orgId: number; holder: string }> = []
   const runs: Array<Record<string, unknown>> = []
-  const measure = {
-    id: 3,
-    data: structuredClone(STORED_OTHER),
-    noahSource: 'suno_api',
-  }
+  const measure =
+    opts.measure === undefined
+      ? {
+          id: 3,
+          data: structuredClone(STORED_OTHER),
+          noahSource: 'suno_api',
+        }
+      : opts.measure
   const capture = {
     raw_payload: { vendor: 'not-the-live-air-conductor-payload' },
     superseded_at: null,
@@ -366,7 +414,15 @@ function backfillHarness(opts: {
         orderBy: () => qb,
         getMany: async () => [localPatient],
       }
-      return { createQueryBuilder: () => qb }
+      return {
+        createQueryBuilder: () => qb,
+        save: async () => {
+          writes.push('patient.save')
+        },
+        update: async () => {
+          writes.push('patient.update')
+        },
+      }
     }
     if (entity === CdrPatientMeasure) {
       return {
@@ -480,6 +536,7 @@ function backfillHarness(opts: {
     measure,
     capture,
     connection,
+    patient: localPatient,
     connectionUpdates: () => connectionUpdates,
   }
 }
@@ -506,7 +563,23 @@ describe('clinical measures backfill', () => {
     expect(harness.capture.raw_payload).toEqual({ vendor: 'not-the-live-air-conductor-payload' })
     expect(harness.capture.superseded_at).toBeNull()
     expect(harness.capture.seen_count).toBe(2)
-    expect(audgDataBytesEqual(harness.measure.data, STORED_OTHER)).toBe(true)
+    expect(harness.measure).not.toBeNull()
+    expect(audgDataBytesEqual(harness.measure?.data, STORED_OTHER)).toBe(true)
+    expect(harness.patient).toEqual({
+      id: 7,
+      orgId: 1,
+      ehrId: '100',
+      ehrSystem: 1,
+      slug: 'patient-slug-secret',
+      noahPatientGuid: null,
+    })
+    expect(harness.writes).not.toContain('patient.save')
+    expect(harness.writes).not.toContain('patient.update')
+    expect(harness.writes).not.toContain('capture.save')
+    expect(harness.writes).not.toContain('capture.update')
+    expect(harness.writes).not.toContain('measure.update')
+    expect(harness.writes).not.toContain('measure.save')
+    expect(harness.writes).not.toContain('other.save')
     expect(harness.leases).toEqual([])
     expect(harness.writes).not.toContain('measure.update')
     expect(harness.writes).not.toContain('measure.save')
@@ -524,6 +597,10 @@ describe('clinical measures backfill', () => {
     expect(summary).not.toHaveProperty('audg_projection_changed')
     expect(summary?.audg_level_unit_spl).toBe(0)
     expect(summary?.audg_level_unit_unknown).toBe(0)
+    expect(summary?.audg_weber_only_created).toBe(0)
+    expect(summary?.audg_masking_only_created).toBe(0)
+    expect(summary?.audg_weber_and_masking_only_created).toBe(0)
+    expect(summary?.audg_collection_only_created_note).toBe(AUDG_COLLECTION_ONLY_CREATED_NOTE)
     expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
     expect(JSON.stringify(summary)).not.toContain('VendorFutureStatus')
   })
@@ -564,6 +641,94 @@ describe('clinical measures backfill', () => {
     expect(writeSummary).not.toHaveProperty('audg_projection_would_change')
     expect(JSON.stringify(writeSummary)).not.toContain('HLX')
     expect(JSON.stringify(writeSummary)).not.toContain('patient-slug-secret')
+  })
+
+  it('dry run leaves captures, harvest state, and measures unchanged', async () => {
+    for (const kind of ['weber', 'masking', 'both'] as const) {
+      const harness = backfillHarness({
+        failVendor: false,
+        action: collectionOnlyAction(kind),
+        measure: null,
+      })
+      const before = {
+        harvestState: structuredClone(harness.connection.harvestState),
+        lastSyncAt: harness.connection.lastSyncAt,
+        rawPayload: structuredClone(harness.capture.raw_payload),
+        supersededAt: harness.capture.superseded_at,
+        seenCount: harness.capture.seen_count,
+        patient: structuredClone(harness.patient),
+      }
+
+      await harness.service.runClinicalMeasuresBackfill(1, 4, {
+        dryRun: true,
+        awaitCompletion: true,
+        operatorSlug: 'operator-slug',
+        commitSha: COMMIT_SHA,
+      })
+
+      expect(harness.writes.filter((write) => !durableWrites.has(write))).toEqual([])
+      expect(harness.connectionUpdates()).toBe(0)
+      expect(harness.connection.harvestState).toEqual(before.harvestState)
+      expect(harness.connection.lastSyncAt).toBe(before.lastSyncAt)
+      expect(harness.capture.raw_payload).toEqual(before.rawPayload)
+      expect(harness.capture.superseded_at).toBe(before.supersededAt)
+      expect(harness.capture.seen_count).toBe(before.seenCount)
+      expect(harness.patient).toEqual(before.patient)
+      expect(harness.measure).toBeNull()
+      expect(harness.leases).toEqual([])
+      expect(harness.writes).not.toContain('measure.save')
+      expect(harness.writes).not.toContain('measure.update')
+      expect(harness.writes).not.toContain('capture.save')
+      expect(harness.writes).not.toContain('capture.update')
+      expect(harness.writes).not.toContain('patient.save')
+      expect(harness.writes).not.toContain('patient.update')
+      expect(harness.writes).not.toContain('guid.stamp')
+
+      const stored = harness.runs[0]?.errorsSummary as {
+        patient_measure_backfill?: Record<string, unknown>
+      }
+      const summary = stored.patient_measure_backfill
+      expect(summary?.[clinicalMeasuresProjectionCountName(true)]).toBe(1)
+      expect(summary).not.toHaveProperty('audg_projection_changed')
+      expect(summary?.audg_weber_only_created).toBe(kind === 'weber' ? 1 : 0)
+      expect(summary?.audg_masking_only_created).toBe(kind === 'masking' ? 1 : 0)
+      expect(summary?.audg_weber_and_masking_only_created).toBe(kind === 'both' ? 1 : 0)
+      expect(summary?.audg_collection_only_created_note).toBe(AUDG_COLLECTION_ONLY_CREATED_NOTE)
+      const summaryJson = JSON.stringify(summary)
+      expect(summaryJson).not.toContain('patient-slug-secret')
+      expect(summaryJson).not.toContain('BoneConductorLeft')
+      expect(summaryJson).not.toContain('SYNTHETIC')
+    }
+  })
+
+  it('a new Weber-only or masking-only row adds nothing to Bullseye or ASI', async () => {
+    for (const kind of ['weber', 'masking', 'both'] as const) {
+      const writes: WriteLog = []
+      const capture = {
+        raw_payload: { vendor: 'not-the-live-payload' },
+        superseded_at: null,
+        seen_count: 1,
+      }
+      const ds = dataSourceFor({ measure: null, capture, writes, leases: [] })
+      const action = collectionOnlyAction(kind)
+      const result = await runBatch(ds, null, true, true, undefined, action)
+      expect(result.audg.projectionCount).toBe(1)
+      expect(result.audg.audg_weber_only_created).toBe(kind === 'weber' ? 1 : 0)
+      expect(result.audg.audg_masking_only_created).toBe(kind === 'masking' ? 1 : 0)
+      expect(result.audg.audg_weber_and_masking_only_created).toBe(kind === 'both' ? 1 : 0)
+      expect(writes).toEqual([])
+      expect(capture.raw_payload).toEqual({ vendor: 'not-the-live-payload' })
+      expect(capture.superseded_at).toBeNull()
+
+      const projected = projectAudgFromHimsa(action.decoded_detail_data, 'unknown')
+      expect(projected).not.toBeNull()
+      expect(projected?.ears).toEqual([])
+      const bullseye = extractBullseyeMeasurements(projected, [MINIMAL_REMS])
+      const asi = extractAsiMeasurements(projected, [])
+      expect(bullseye?.audiogram).toEqual({ left: {}, right: {} })
+      expect(asi.audiogramPrimary).toEqual({ left: {}, right: {} })
+      expect(asi.audiogramStrict).toEqual({ left: {}, right: {} })
+    }
   })
 
   it('a failed dry run still releases the lease and does not touch the connection', async () => {
@@ -709,6 +874,51 @@ describe('clinical measures backfill', () => {
       expect(JSON.stringify(summary)).not.toContain('VendorFutureStatus')
       expect(JSON.stringify(summary)).not.toContain('patient-slug-secret')
     }
+  })
+
+  it('retains Weber and AdditionalMasking and a second run changes nothing', async () => {
+    const measure = {
+      id: 3,
+      data: structuredClone(STORED_OTHER),
+      noahSource: 'suno_api',
+      visitId: null,
+      deviceId: null,
+      observedAt: new Date('2024-12-20T20:00:00.000Z'),
+      ehrCreatedAt: null,
+      ehrUpdatedAt: null,
+      sourceCaptureId: 'old',
+      deactivatedAt: null,
+    }
+    const capture = {
+      raw_payload: { StimulusSignalOutput: 'FROM_CAPTURE_ONLY' },
+      superseded_at: null,
+      seen_count: 1,
+    }
+    const writes: WriteLog = []
+    const ds = dataSourceFor({ measure, capture, writes, leases: [] })
+    const action = himsaActionWithWeber('AirConductorLeft')
+
+    const first = await runBatch(ds, 'AirConductorLeft', false, true, undefined, action)
+    const written = measure.data as {
+      ears: Array<{ stimulusOutput?: string }>
+      weber?: { earSide?: string; points?: Array<{ lateralization?: string }> }
+      additionalMasking?: Array<{ frequencyHz?: number; maskingLevelDb?: number }>
+    }
+    expect(first.audg.projectionCount).toBe(1)
+    expect(clinicalMeasuresProjectionCountName(false)).toBe('audg_projection_changed')
+    expect(written.ears[0]?.stimulusOutput).toBe('AC')
+    expect(written.weber?.earSide).toBe('binaural')
+    expect(written.weber?.points?.[0]?.lateralization).toBe('left')
+    expect(written.additionalMasking).toEqual([{ frequencyHz: 2000, maskingLevelDb: 55 }])
+    expect(JSON.stringify(written)).not.toContain('SYNTHETIC-SUPPLEMENTARY')
+    expect(JSON.stringify(written)).not.toContain('FROM_CAPTURE_ONLY')
+    expect(JSON.stringify(capture.raw_payload)).not.toContain('BoneConductorLeft')
+
+    const firstBytes = stableJson(measure.data)
+    const again = await runBatch(ds, 'AirConductorLeft', false, true, undefined, action)
+    expect(again.audg.projectionCount).toBe(0)
+    expect(stableJson(measure.data)).toBe(firstBytes)
+    expect(writes.filter((entry) => entry === 'measure.update')).toHaveLength(1)
   })
 
   it('undetermined stimulus stays out of Bullseye and ASI', async () => {

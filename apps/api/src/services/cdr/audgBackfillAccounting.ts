@@ -11,7 +11,17 @@ export type AudgBackfillCounts = {
   /** Projected ear tone points whose level unit is unrecognised. Integers only. */
   audg_level_unit_unknown: number
   projectionCount: number
+  /** New AUDG rows whose only parsed content is Weber. Included in projectionCount. */
+  audg_weber_only_created: number
+  /** New AUDG rows whose only parsed content is additional masking. Included in projectionCount. */
+  audg_masking_only_created: number
+  /** New AUDG rows whose only parsed content is Weber and additional masking. Included in projectionCount. */
+  audg_weber_and_masking_only_created: number
 }
+
+/** Static summary note. No clinical values. */
+export const AUDG_COLLECTION_ONLY_CREATED_NOTE =
+  'New rows whose only content is Weber, additional masking, or both are included in the projection count and add nothing to Bullseye or ASI.'
 
 export function emptyAudgBackfillCounts(): AudgBackfillCounts {
   return {
@@ -22,6 +32,9 @@ export function emptyAudgBackfillCounts(): AudgBackfillCounts {
     audg_level_unit_spl: 0,
     audg_level_unit_unknown: 0,
     projectionCount: 0,
+    audg_weber_only_created: 0,
+    audg_masking_only_created: 0,
+    audg_weber_and_masking_only_created: 0,
   }
 }
 
@@ -138,6 +151,12 @@ export function accountAudgPair(stored: unknown, projected: unknown): AudgBackfi
     counts.projectionCount = 1
   }
   counts.audg_tone_status_unrecognized = unrecognizedTonePointCount(projected)
+  if (stored == null) {
+    const created = collectionOnlyCreate(projected)
+    if (created === 'weber') counts.audg_weber_only_created = 1
+    else if (created === 'masking') counts.audg_masking_only_created = 1
+    else if (created === 'both') counts.audg_weber_and_masking_only_created = 1
+  }
   return counts
 }
 
@@ -177,6 +196,37 @@ function accountProjectedLevelUnits(projected: unknown, counts: AudgBackfillCoun
   }
 }
 
+const OTHER_AUDG_CONTENT_KEYS = [
+  'speechDiscrimination',
+  'speechReception',
+  'uncomfortableLevel',
+  'ptaAverages',
+] as const
+
+function hasCollection(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0
+  return isRecord(value) && Object.keys(value).length > 0
+}
+
+/**
+ * A document that previously returned null and now projects. Ears, speech,
+ * uncomfortable level, and PTA averages are other content, so a tone audiogram
+ * that also carries Weber is not one of these rows.
+ */
+function collectionOnlyCreate(projected: unknown): 'weber' | 'masking' | 'both' | null {
+  if (!isRecord(projected)) return null
+  if (earsOf(projected).length > 0) return null
+  for (const key of OTHER_AUDG_CONTENT_KEYS) {
+    if (hasCollection(projected[key])) return null
+  }
+  const hasWeber = hasCollection(projected.weber)
+  const hasMasking = hasCollection(projected.additionalMasking)
+  if (hasWeber && hasMasking) return 'both'
+  if (hasWeber) return 'weber'
+  if (hasMasking) return 'masking'
+  return null
+}
+
 export function addAudgBackfillCounts(target: AudgBackfillCounts, extra: AudgBackfillCounts): void {
   target.missingStimulusBefore += extra.missingStimulusBefore
   target.missingStimulusAfter += extra.missingStimulusAfter
@@ -185,4 +235,7 @@ export function addAudgBackfillCounts(target: AudgBackfillCounts, extra: AudgBac
   target.audg_level_unit_spl += extra.audg_level_unit_spl
   target.audg_level_unit_unknown += extra.audg_level_unit_unknown
   target.projectionCount += extra.projectionCount
+  target.audg_weber_only_created += extra.audg_weber_only_created
+  target.audg_masking_only_created += extra.audg_masking_only_created
+  target.audg_weber_and_masking_only_created += extra.audg_weber_and_masking_only_created
 }

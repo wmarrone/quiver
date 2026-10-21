@@ -85,8 +85,8 @@ export function clinicalMeasuresProjectionCountName(
 
 /**
  * Count fields on `patient_measure_backfill` for both the dry run and the write.
- * Status and level-unit integers keep one name on both. The projection integer
- * is the only field that changes name.
+ * Status, level-unit, and collection-only integers keep one name on both.
+ * The projection integer is the only field that changes name.
  */
 export function clinicalMeasuresAudgSummaryCounts(
   dryRun: boolean,
@@ -99,6 +99,9 @@ export function clinicalMeasuresAudgSummaryCounts(
     audg_tone_status_unrecognized: audg.audg_tone_status_unrecognized,
     audg_level_unit_spl: audg.audg_level_unit_spl,
     audg_level_unit_unknown: audg.audg_level_unit_unknown,
+    audg_weber_only_created: audg.audg_weber_only_created,
+    audg_masking_only_created: audg.audg_masking_only_created,
+    audg_weber_and_masking_only_created: audg.audg_weber_and_masking_only_created,
     [clinicalMeasuresProjectionCountName(dryRun)]: audg.projectionCount,
   }
 }
