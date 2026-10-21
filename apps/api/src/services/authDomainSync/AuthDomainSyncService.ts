@@ -5,7 +5,8 @@ import type { CreateIdentityProviderCommandOutput } from '@aws-sdk/client-cognit
 import { AuthDomain } from '../../entities/AuthDomain'
 import type { CognitoProvisioningService } from '../cognito/CognitoProvisioningService'
 import { CognitoSyncError, type AuthDomainCognitoInput } from '../cognito/types'
-import type { AuditLogWriter } from '../audit/AuditLogWriter'
+import { appendAuditEvent, type AuditLogWriter } from '../audit/AuditLogWriter'
+import { getAuthSystemAuditOrgId } from '../../config/env'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import { getAuthDomainClientSecret } from './AuthDomainSecretStore'
 import type { Principal } from '../../types/principal'
@@ -104,6 +105,10 @@ export class AuthDomainSyncService {
             principal,
           )
         }
+        const assistantErr = await this.tryAttachAssistant(pName)
+        if (assistantErr != null) {
+          await this.auditAssistantAttachFailure(adId, assistantErr, audit, principal)
+        }
       }
       const next: Pick<AuthDomain, 'cognitoIdpName' | 'syncStatus'> = {
         cognitoIdpName: pName,
@@ -157,6 +162,43 @@ export class AuthDomainSyncService {
     } catch (e) {
       return e
     }
+  }
+
+  /**
+   * Assistant-client attach is separate so a failure there does not roll back the
+   * staff client or delete the pool IdP. Boot and Reconcile repair it later.
+   */
+  private async tryAttachAssistant(providerName: string): Promise<unknown | null> {
+    try {
+      await this.cognito.attachIdpToAssistantClient(providerName)
+      return null
+    } catch (e) {
+      return e
+    }
+  }
+
+  private async auditAssistantAttachFailure(
+    adId: number,
+    attachErr: unknown,
+    audit: AuditLogWriter,
+    principal: Principal,
+  ): Promise<void> {
+    if (attachErr instanceof CognitoSyncError) {
+      await this.safeAuditLog(audit, principal, {
+        action: 'COGNITO_SYNC_FAILED',
+        resourceType: 'auth_domain',
+        resourceId: adId,
+        details: { code: attachErr.code, message: attachErr.message, phase: 'attach_assistant' },
+      })
+      return
+    }
+    const message = attachErr instanceof Error ? attachErr.message : String(attachErr)
+    await this.safeAuditLog(audit, principal, {
+      action: 'COGNITO_SYNC_FAILED',
+      resourceType: 'auth_domain',
+      resourceId: adId,
+      details: { code: 'UNKNOWN', message, phase: 'attach_assistant' },
+    })
   }
 
   /**
@@ -224,7 +266,7 @@ export class AuthDomainSyncService {
     return (await repo.findOneOrFail({ where: { id: adId } })) as AuthDomain
   }
 
-  /** Audit log that swallows its own errors; used inside rollback paths so they never leak. */
+  /** Audit log that swallows its own errors so a storage failure cannot undo the Cognito outcome. */
   private async safeAuditLog(
     audit: AuditLogWriter,
     principal: Principal,
@@ -374,6 +416,8 @@ export class AuthDomainSyncService {
         .filter((n): n is string => n != null && n.length > 0),
     )
     const supportedOnClient = new Set(await this.cognito.listAppClientSupportedIdentityProviders())
+    const assistantSupported = await this.cognito.listAssistantClientSupportedIdentityProviders()
+    const supportedOnAssistant = assistantSupported == null ? null : new Set(assistantSupported)
     const rows = await repo.find({ where: { syncStatus: 'active', deactivatedAt: IsNull() } })
     const drift: Array<{
       authDomainId: number
@@ -408,15 +452,24 @@ export class AuthDomainSyncService {
           issue: 'cognito_idp_unattached',
         })
       }
+      if (supportedOnAssistant != null && !supportedOnAssistant.has(r.cognitoIdpName)) {
+        drift.push({
+          authDomainId: r.id,
+          slug: r.slug,
+          syncStatus: r.syncStatus,
+          cognitoIdpName: r.cognitoIdpName,
+          issue: 'cognito_idp_unattached_assistant',
+        })
+      }
     }
     return drift
   }
 
   /**
-   * Re-attaches federated IdPs that exist in the pool but are missing from the app client's
-   * SupportedIdentityProviders (e.g. after a Terraform apply reset the list to COGNITO only).
+   * Re-attaches federated IdPs that exist in the pool but are missing from a Cognito
+   * app client's SupportedIdentityProviders (staff or assistant).
    */
-  async repairAppClientIdpAttachments(): Promise<{
+  async repairAppClientIdpAttachments(ctx: IdpRepairContext): Promise<{
     repaired: Array<{ slug: string; cognitoIdpName: string }>
     errors: Array<{ slug: string; cognitoIdpName: string; message: string }>
   }> {
@@ -424,12 +477,17 @@ export class AuthDomainSyncService {
     const repaired: Array<{ slug: string; cognitoIdpName: string }> = []
     const errors: Array<{ slug: string; cognitoIdpName: string; message: string }> = []
     for (const d of drift) {
-      if (d.issue !== 'cognito_idp_unattached' || d.cognitoIdpName == null) {
-        continue
-      }
+      if (d.cognitoIdpName == null) continue
+      const client = repairClientForIssue(d.issue)
+      if (client == null) continue
       try {
-        const out = await this.cognito.attachIdpToAppClient(d.cognitoIdpName)
-        if (out.attached) {
+        const changed = await this.reattachOne(client, d.cognitoIdpName)
+        if (!changed) continue
+        await this.auditReattach(d.authDomainId, d.cognitoIdpName, client, ctx)
+        const alreadyListed = repaired.some(
+          (r) => r.slug === d.slug && r.cognitoIdpName === d.cognitoIdpName,
+        )
+        if (!alreadyListed) {
           repaired.push({ slug: d.slug, cognitoIdpName: d.cognitoIdpName })
         }
       } catch (e) {
@@ -439,4 +497,63 @@ export class AuthDomainSyncService {
     }
     return { repaired, errors }
   }
+
+  private async reattachOne(client: 'staff' | 'assistant', providerName: string): Promise<boolean> {
+    if (client === 'staff') {
+      const out = await this.cognito.attachIdpToAppClient(providerName)
+      return out.attached
+    }
+    const out = await this.cognito.attachIdpToAssistantClient(providerName)
+    return out?.attached === true
+  }
+
+  private async auditReattach(
+    authDomainId: number,
+    cognitoIdpName: string,
+    client: 'staff' | 'assistant',
+    ctx: IdpRepairContext,
+  ): Promise<void> {
+    const details = { cognitoIdpName, client, trigger: ctx.trigger }
+    try {
+      if (ctx.trigger === 'reconcile') {
+        await ctx.audit.log(
+          {
+            action: 'COGNITO_IDP_REATTACHED',
+            resourceType: 'auth_domain',
+            resourceId: authDomainId,
+            details,
+          },
+          ctx.principal,
+        )
+        return
+      }
+      const actorOrgId = getAuthSystemAuditOrgId()
+      await appendAuditEvent(this.dataSource, {
+        action: 'COGNITO_IDP_REATTACHED',
+        actorUserId: null,
+        actorOrgId,
+        resourceType: 'auth_domain',
+        resourceId: authDomainId,
+        details,
+        ipAddress: 'boot',
+        requestPath: '/boot/auth-domain-idp-repair',
+        requestMethod: 'BOOT',
+      })
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      void process.stderr.write(
+        `auth: re-attached ${cognitoIdpName} on the ${client} client but the audit row failed: ${message}\n`,
+      )
+    }
+  }
+}
+
+export type IdpRepairContext =
+  | { trigger: 'boot' }
+  | { trigger: 'reconcile'; audit: AuditLogWriter; principal: Principal }
+
+function repairClientForIssue(issue: string): 'staff' | 'assistant' | null {
+  if (issue === 'cognito_idp_unattached') return 'staff'
+  if (issue === 'cognito_idp_unattached_assistant') return 'assistant'
+  return null
 }
