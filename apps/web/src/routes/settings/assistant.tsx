@@ -4,6 +4,7 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Bot } from 'lucide-react'
 
 export default function AssistantSettingsRoute() {
   const client = useApiClient()
@@ -28,7 +29,10 @@ export default function AssistantSettingsRoute() {
   if (grantQuery.isError || grantQuery.data == null) {
     return (
       <div className="w-full space-y-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Assistant</h1>
+        <div className="flex items-center gap-2">
+          <Bot className="size-6" aria-hidden="true" />
+          <h1 className="text-2xl font-semibold tracking-tight">Assistant Connector</h1>
+        </div>
         <p className="text-sm">Could not load the assistant connection.</p>
         <Button type="button" variant="outline" onClick={() => void grantQuery.refetch()}>
           Retry
@@ -43,11 +47,11 @@ export default function AssistantSettingsRoute() {
   return (
     <div className="w-full max-w-xl space-y-4">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Assistant</h1>
-        <p className="text-muted-foreground text-sm">
-          Tax IDs and practice and location contact details are sent to the assistant host as
-          sensitive business data (no PHI).
-        </p>
+        <div className="flex items-center gap-2">
+          <Bot className="size-6" aria-hidden="true" />
+          <h1 className="text-2xl font-semibold tracking-tight">Assistant Connector</h1>
+        </div>
+        <p className="text-muted-foreground text-sm">Connect your assistant.</p>
       </div>
       {grant.enabled === false ? (
         <p className="text-sm">Assistant connections are turned off.</p>

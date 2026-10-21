@@ -1,6 +1,6 @@
 # Assistant MCP — architecture
 
-The assistant connection is a second OAuth client on the existing Cognito user pool. Quiver is the authorization server the connector sees. Cognito stays behind that broker so Disconnect can revoke a refresh token the connector does not hold. A consent page sits between the Cognito callback and any Quiver authorization code, so a successful IdP login does not silently grant the connector.
+The assistant connection is a second OAuth client on the existing Cognito user pool. Quiver is the authorization server the connector sees. Cognito stays behind that broker so Disconnect can revoke a refresh token the connector does not hold. A consent page sits between the Cognito callback and any Quiver authorization code, so a successful IdP login does not silently grant the connector. A connect or consent form post is accepted when `Sec-Fetch-Site` is `same-origin`. `cross-site` and `same-site` are rejected. When that header is absent or `none`, `Origin` must equal the API public URL.
 
 `platform.assistant_mcp` is a platform setting, not a feature key. The catalog default is off. While it is off, connect, consent, authorize, token, revoke, discovery, and `POST /mcp` answer 404. A Bearer token on an allowlisted read answers 401. `GET /api/me/assistant-grant` still answers 200 with `{ "enabled": false }` for a cookie session.
 

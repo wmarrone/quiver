@@ -27,7 +27,7 @@ import {
 } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { useMemo, useCallback, useEffect, useState } from 'react'
-import { SparklesIcon } from 'lucide-react'
+import { Bot } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { buildOrgDetailNav, orgDetailNavHasVcpPlans } from './buildOrgDetailNav'
 import { buildShellNav } from './buildShellNav'
@@ -70,8 +70,8 @@ export function ShellSelector() {
           navigate('/settings/assistant')
         }}
       >
-        <SparklesIcon />
-        Assistant
+        <Bot />
+        Assistant Connector
       </DropdownMenuItem>
     ) : undefined
 

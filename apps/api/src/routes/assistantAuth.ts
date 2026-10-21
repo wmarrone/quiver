@@ -79,8 +79,14 @@ function sessionId(req: Request): string {
 }
 
 function originMatches(req: Request): boolean {
-  const origin = req.header('origin')
-  return origin != null && origin === getApiPublicBaseUrl()
+  const site = req.header('sec-fetch-site')?.trim().toLowerCase()
+  if (site === 'cross-site' || site === 'same-site') return false
+  if (site === 'same-origin') return true
+  if (site == null || site === 'none') {
+    const origin = req.header('origin')
+    return origin != null && origin === getApiPublicBaseUrl()
+  }
+  return false
 }
 
 function callbackUrl(): string {
