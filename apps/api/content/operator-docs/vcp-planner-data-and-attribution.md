@@ -61,6 +61,17 @@ Planner months and follow-up windows use a **civil date**, not the visit instant
 - Every figure that asks whether a patient bought a hearing aid within 90 days of a test counts a sale only through the day the figure is computed (Central time). That covers close rate, tested-not-sold, the private and TPA closes, repurchase, opportunistic closes, and visit time for helped patients. A patient tested last week with no sale yet is tested-not-sold today, and becomes a close when the sale lands inside the 90 days. Live reads use today. Saved snapshots use the night they were computed.
 - Trailing windows close on the **Central** calendar month. A Pacific site can close about two hours before local midnight. That is intentional so every location in a rollup shares one month boundary.
 
+### Booked and billed channel
+
+The planner splits private pay and TPA two ways, and each figure says which one it uses.
+
+- **Booked channel** is the payer channel on the patient's first testing appointment type. An unmapped type, or a test recorded only from an audiogram, counts as private. New-patient demand, new buyers, and the TPA fit rate use the booked channel.
+- **Billed channel** is managed care on the sale: a sale is TPA when the invoice or one of its payments carries a managed-care plan. Revenue, ATP, and HA units use the billed channel.
+- The two can disagree for the same patient. The actuals panel shows those patients as "Booked private → sold TPA" and "Booked TPA → sold private".
+- When a planner window has no booked-channel counts, the new-patient demand split falls back to the billed hearing-aid unit mix. That fallback mixes the two channels.
+
+**Repurchase rate** appears twice. The actuals figure is a window percent: the share of the window's repurchase opportunities that bought a hearing aid within 90 days. The planner lever is a monthly rate, that window percent divided by the number of months in the window.
+
 ---
 
 ## How each metric is attributed to a location

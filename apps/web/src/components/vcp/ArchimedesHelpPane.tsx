@@ -96,6 +96,13 @@ export function ArchimedesHelpPane({
                 fittings earn the fitting fee plus add-ons. Both draw on the same capacity.
               </p>
               <p>
+                <span className="text-foreground font-medium">Booked and billed channel.</span> The
+                Planner splits private and TPA two ways. New-patient demand, new buyers, and the TPA
+                fit rate use the booked channel: the payer channel on the appointment type. Revenue,
+                ATP, and units use the billed channel: a sale is TPA when the invoice or a payment
+                carries a managed-care plan. The two can disagree for the same patient.
+              </p>
+              <p>
                 <span className="text-foreground font-medium">Database dynamics.</span> Each month
                 the active database loses patients to decline and gains new buyers, so a growing
                 database tightens capacity for new acquisition over time.

@@ -132,7 +132,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
       a.facts?.repurchaseCohortMonthlySeries != null &&
       a.facts.repurchaseCohortMonthlySeries.length > 0,
     description: (a, copy) =>
-      `Monthly repurchase cohort opportunity counts for ${periodLabel(a)}: patients with a hearing test, a prior test at the practice, and a most recent prior HAID purchase at least four years before that month's test; ${audienceClause(a, copy)}.${leverSuffix(copy, ' The lever shows the window conversion rate (%), not the sum of these monthly counts.')}${planDetailsSuffix(copy)}`,
+      `Monthly repurchase cohort opportunity counts for ${periodLabel(a)}: patients with a hearing test, a prior test at the practice, and a most recent prior HAID purchase at least four years before that month's test; ${audienceClause(a, copy)}.${leverSuffix(copy, ' The lever is a monthly rate: the window repurchase rate (%) divided by the months in the window, not the sum of these monthly counts.')}${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.facts.repurchaseCohortMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -200,7 +200,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     ariaLabel: 'View revenue trend',
     hasSeries: (a) => a.revenueMonthlySeries != null && a.revenueMonthlySeries.length > 0,
     description: (a, copy) =>
-      `Monthly invoice revenue for ${periodLabel(a)}: sum of invoice totals by service date (issued_at), excluding draft and canceled invoices; ${audienceClause(a, copy)}. Window total is the sum of these monthly values.${planDetailsSuffix(copy)}`,
+      `Monthly invoice revenue for ${periodLabel(a)}: sum of active line amounts by service date (issued_at), excluding draft, canceled, and deactivated invoices; ${audienceClause(a, copy)}. Window total is the sum of these monthly values.${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.revenueMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),

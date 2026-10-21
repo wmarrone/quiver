@@ -1,3 +1,4 @@
+import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import {
   EXCLUDED_INVOICE_STATUSES,
   HEARING_AID_TYPE_CODE,
@@ -39,6 +40,15 @@ export function activeLineSql(lineAlias = 'line'): string {
 
 export function haidLineSql(lineAlias = 'line'): string {
   return `${lineAlias}.type_code = '${HEARING_AID_TYPE_CODE}'`
+}
+
+/**
+ * A testing appointment: its appointment type maps to VCP testing or test_and_fit. Show
+ * rate, appointment outcomes, the qualifying-test union and upcoming opportunity visits
+ * all read this one rule.
+ */
+export function testingAppointmentTypeSql(appointmentTypeAlias = 'apt'): string {
+  return `${appointmentTypeAlias}.quiver_appointment_type_key IN (${sqlStringList(QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS)})`
 }
 
 /** `value` falls on the test day or within the following new-patient window. */

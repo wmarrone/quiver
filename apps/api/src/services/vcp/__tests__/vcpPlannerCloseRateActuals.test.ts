@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 import { queryVcpPlannerCloseRateActuals } from '../vcpPlannerCloseRateActuals.js'
 import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
@@ -33,10 +32,8 @@ describe('queryVcpPlannerCloseRateActuals', () => {
     expect(dataSource.query).toHaveBeenCalledTimes(1)
     const [, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(params).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,

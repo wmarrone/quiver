@@ -90,7 +90,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'Demand',
-    help: 'New private-pay patient opportunities each month. Usually the easiest lever to grow — but adds nothing if the provider is already fully booked.',
+    help: 'New private-pay patient opportunities each month. Usually the easiest lever to grow — but adds nothing if the provider is already fully booked. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed HAID unit mix instead.',
   },
   {
     key: 'availableHours',
@@ -123,7 +123,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 50,
     dir: 1,
     group: 'Conversion',
-    help: 'Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from non-managed-care HAID invoices when available.',
+    help: 'Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from billed-private HAID invoices (no managed-care plan on the invoice or a payment) when available.',
   },
   {
     key: 'tpaNew',
@@ -134,7 +134,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'Demand',
-    help: 'New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. TPA patients still take provider time but earn a fitting fee instead of the full transaction price. (Excluded from the lever ranking because "more TPA volume" can help or hurt — test it with a scenario tab.)',
+    help: 'New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. TPA patients still take provider time but earn a fitting fee instead of the full transaction price. (Excluded from the lever ranking because "more TPA volume" can help or hurt — test it with a scenario tab.)',
   },
   {
     key: 'tpaCloseRate',
@@ -189,7 +189,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 0.1,
     dir: 1,
     group: 'Retention',
-    help: 'Share of your existing active database that repurchases each month (typically around the 4-year mark).',
+    help: 'Share of your existing active database that repurchases each month (typically around the 4-year mark). In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days) divided by the number of months in the window.',
   },
   {
     key: 'declineRate',

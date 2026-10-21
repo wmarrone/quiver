@@ -1,6 +1,5 @@
 import type { DataSource } from 'typeorm'
 import { haidSaleWithinWindowJoinSql, withinNewPatientWindowSql } from '@quiver/definitions'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
   hearingTestEventsUnionParams,
@@ -82,7 +81,6 @@ export async function queryVisitTimeByLocation(
     return []
   }
 
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const eligibleStatuses = sqlVisitTimeEligibleStatuses()
   const newPatientVisit = withinNewPatientWindowSql('wv.visit_anchor_date', 'fht.first_test_date')
   const saleOptions = {
@@ -230,7 +228,7 @@ export async function queryVisitTimeByLocation(
     GROUP BY pt.location_id
     `,
     [
-      ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
+      ...hearingTestEventsUnionParams(params.orgIds),
       params.orgIds,
       params.window.startDateInclusive,
       params.window.endDateExclusive,

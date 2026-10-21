@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 import {
   computeVisitTimeAverage,
@@ -91,12 +90,10 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
     expect(sql).not.toMatch(/TIMESTAMPDIFF\(SECOND, visit\.started_at, visit\.ended_at\)/)
 
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
-    // Exact placeholder order: union (orgIds, keys, orgIds), then window_visits org,
+    // Exact placeholder order: union (orgIds, orgIds), then window_visits org,
     // window bounds, and the three 90-day intervals (new window, helped, tpa helped).
     expect(params).toEqual([
       orgIds,
-      keys,
       orgIds,
       orgIds,
       window.startDateInclusive,

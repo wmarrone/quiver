@@ -14,6 +14,7 @@ export {
   haidLineSql,
   haidSaleWithinWindowJoinSql,
   sqlStringList,
+  testingAppointmentTypeSql,
   withinNewPatientWindowSql,
   type HaidSaleWithinWindowOptions,
   type SqlFragment,

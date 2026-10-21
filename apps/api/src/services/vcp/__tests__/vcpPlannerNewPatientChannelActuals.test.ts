@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 import {
   queryClosersByLocationMonthly,
@@ -90,10 +89,8 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(totalsSql).toContain('bookedTpaClosedCount')
 
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(totalsParams).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
@@ -106,7 +103,6 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(monthSql).toContain('privateCount')
     expect(monthParams).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
@@ -275,10 +271,8 @@ describe('queryClosersByLocationMonthly', () => {
     expect(sql).toContain('cnp.location_id')
     expect(sql).not.toContain('invoice.location_id')
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(binds).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,

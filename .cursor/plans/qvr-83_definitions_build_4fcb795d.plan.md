@@ -22,7 +22,7 @@ todos:
     status: completed
   - id: a6-comments
     content: "Slice 6 (drift 6 to 9): fix the show-rate 'UTC month' comments, separate the window and per-month repurchase-rate entries, label the channel axes and upcoming opportunity visits on screens"
-    status: pending
+    status: completed
   - id: b-package
     content: "Phase B: scaffold packages/definitions (package, tsconfig, web alias, CODEOWNERS, DEFINITION_VERSION)"
     status: in_progress
@@ -154,6 +154,9 @@ Slices 0 to 5 follow the approved plan, with the additions listed below.
   - Screens label the channel axis: "booked" on the demand and TPA fit-rate panels, "billed" on revenue, ATP and units (drift 5).
   - The dashboard card is renamed "Upcoming opportunity visits" (drift 4).
   - The `availNew` fallback is named in its entry (drift 2c).
+  - As built: the entry schema doesn't exist until Phase B, so the two repurchase entries and the `availNew` fallback entry move to the catalog there. This slice names both in the lever help, the trend caption, the hydration comment and a "Booked and billed channel" section in `docs/vcp-planner-data-and-attribution.md`. The committed-targets columns say "billed" (revenue, units) or "booked" (new buyers); the demand compare panel says "booked channel"; the projected revenue mix is a model output and keeps its label.
+  - Carried from slice 5: `testingAppointmentTypeSql` is the one testing-appointment rule. Show rate, kept show rate, appointment outcomes, the qualifying-test union, opportunistic testing and the forecast opportunity helper use it, so the union's bind list no longer carries the key list. A MySQL case pins show rate and outcomes, and the literal scan covers the old bind forms.
+  - The revenue trend caption still said "sum of invoice totals" after slice 3b; it now says active line amounts.
 
 ## Phase B: the registry and one data path (slice 6a, expanded)
 
@@ -202,6 +205,8 @@ Most entries start as `as-built`. The `provisional-pending-sme` entries are test
   - Every field on `FinancialMonthToDateResponse`: invoiced, delivered, delivered-unverified, net delivered, collected, adjustments, draft payments, refunds.
   - `FinancialForecastResponse`: upcoming opportunity visits, upcoming invoiced, billing queue.
   - Ledger and worklist kinds, by reference to the same entries.
+  - Repurchase twice (drift 6): `repurchaseRateActual`, the window percent, and the hydrated `repurchaseRate` lever, that percent divided by the window's months.
+  - The `availNew` / `tpaNew` demand split, booked axis, naming its billed unit-mix fallback (drift 2c, `provisional-pending-sme`).
 - **Datapoints:**
   - Qualifying hearing test, new patient, repurchase opportunity
   - Testing appointment (scheduled and kept)

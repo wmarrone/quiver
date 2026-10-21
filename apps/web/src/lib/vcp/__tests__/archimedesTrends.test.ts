@@ -28,7 +28,7 @@ describe('archimedes trend copy', () => {
     )
     expect(text).toContain('scoped to Main Clinic')
     expect(text).not.toContain('rolled up across')
-    expect(text).toContain('sum of invoice totals')
+    expect(text).toContain('sum of active line amounts')
   })
 
   it('names the Unattributed bucket when location id is 0', () => {

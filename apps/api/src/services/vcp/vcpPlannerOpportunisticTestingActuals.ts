@@ -1,6 +1,9 @@
 import type { DataSource } from 'typeorm'
-import { haidSaleWithinWindowJoinSql, type SqlFragment } from '@quiver/definitions'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
+import {
+  haidSaleWithinWindowJoinSql,
+  testingAppointmentTypeSql,
+  type SqlFragment,
+} from '@quiver/definitions'
 import { attributedLocationSql } from './vcpAttributedLocation'
 import {
   firstQualifyingTestRankSql,
@@ -126,7 +129,7 @@ function sqlOpportunisticTestingCtes(
         AND apt.org_id = emt.org_id
         AND apt.deactivated_at IS NULL
       WHERE (apt.quiver_appointment_type_key IS NULL
-        OR apt.quiver_appointment_type_key NOT IN (?))
+        OR NOT ${testingAppointmentTypeSql('apt')})
         ${locationClause}
     ),
     closed_opps AS (
@@ -143,15 +146,13 @@ function opportunisticBinds(
   months: ReturnType<typeof eachMonthInWindow>,
   locationIds: number[] | undefined,
 ): unknown[] {
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const binds: unknown[] = [
-    ...hearingTestEventsUnionParams(orgIds, hearingTestKeys),
+    ...hearingTestEventsUnionParams(orgIds),
     window.startDateInclusive,
     window.endDateExclusive,
     orgIds,
     ...monthParams,
-    hearingTestKeys,
   ]
   if (locationIds != null) binds.push(locationIds)
   binds.push(...opportunisticSaleJoin(window).binds)

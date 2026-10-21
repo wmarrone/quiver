@@ -7,7 +7,12 @@ import {
   NEW_PATIENT_WINDOW_DAYS,
   SERIAL_TYPE_CODES,
 } from '../rules'
-import { haidSaleWithinWindowJoinSql, sqlStringList, withinNewPatientWindowSql } from '../sql'
+import {
+  haidSaleWithinWindowJoinSql,
+  sqlStringList,
+  testingAppointmentTypeSql,
+  withinNewPatientWindowSql,
+} from '../sql'
 
 function placeholderCount(sql: string): number {
   return sql.split('?').length - 1
@@ -42,6 +47,12 @@ describe('SQL fragments', () => {
     })
     expect(placeholderCount(sale.sql)).toBe(sale.binds.length)
     expect(sale.binds).toEqual([NEW_PATIENT_WINDOW_DAYS, '2026-12-05'])
+  })
+
+  it('defines a testing appointment as a testing or test_and_fit appointment type', () => {
+    expect(testingAppointmentTypeSql('apt')).toBe(
+      "apt.quiver_appointment_type_key IN ('testing', 'test_and_fit')",
+    )
   })
 
   it('refuses a value that is not a catalog code', () => {

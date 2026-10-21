@@ -1,6 +1,5 @@
 import type { DataSource } from 'typeorm'
 import { haidSaleWithinWindowJoinSql, type SqlFragment } from '@quiver/definitions'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { attributedLocationSql } from './vcpAttributedLocation'
 import {
   firstQualifyingTestRankSql,
@@ -101,9 +100,8 @@ function sqlCloseRateWindowCtes(window: TrailingMonthWindow, locationIds?: numbe
 }
 
 function closeRateBinds(params: VcpPlannerCloseRateParams): unknown[] {
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const binds: unknown[] = [
-    ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
+    ...hearingTestEventsUnionParams(params.orgIds),
     params.window.startDateInclusive,
     params.window.endDateExclusive,
   ]
@@ -152,7 +150,6 @@ export async function queryCloseRateCountsByLocation(
 ): Promise<VcpPlannerCloseRateLocationCounts[]> {
   if (params.orgIds.length === 0) return []
 
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const rows = await dataSource.query<CloseRateLocationRow[]>(
     `
     ${sqlCloseRateWindowCtes(params.window)}
@@ -167,7 +164,7 @@ export async function queryCloseRateCountsByLocation(
     GROUP BY wnp.location_id
     `,
     [
-      ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
+      ...hearingTestEventsUnionParams(params.orgIds),
       params.window.startDateInclusive,
       params.window.endDateExclusive,
       ...newPatientSaleJoin(params.window).binds,

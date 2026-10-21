@@ -28,7 +28,10 @@ import type { FeedCandidate } from '../../../apps/api/src/services/cdr/sunoFeed/
 import {
   patientIdsInRepurchaseCohortForEvents,
   queryHearingTestEventsForMonth,
+  queryScheduledCompletedHearingTestEventsForMonth,
+  queryScheduledHearingTestEventsForMonth,
 } from '../../../apps/api/src/services/vcp/vcpHearingTestEvents'
+import { queryVcpPlannerTestAppointmentOutcomeActuals } from '../../../apps/api/src/services/vcp/vcpPlannerTestAppointmentOutcomeActuals'
 import { queryVcpPlannerNewPatientChannelActuals } from '../../../apps/api/src/services/vcp/vcpPlannerNewPatientChannelActuals'
 import { queryActiveDatabaseLocationMonthSeries } from '../../../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals'
 import {
@@ -440,6 +443,53 @@ describeDb('VCP planner civil-date axis', () => {
       { asOf: new Date('2026-09-30T20:00:00.000Z') },
     )
     expect(mtd.totals.invoicedCents).toBe('13000')
+  })
+
+  it('applies one testing-appointment rule to show rate and appointment outcomes', async () => {
+    const fx = await seedPractice('civil-testing-appt')
+    const clinic = await seedLocation(fx, 'Clinic', 'America/Chicago')
+    const testing = await seedAppointmentType(fx, 'testing', null)
+    const followUp = await seedAppointmentType(fx, null, null)
+    const seed = async (name: string, appointmentTypeId: number, day: string, status: string) => {
+      const patient = await seedPatient(fx, name)
+      await seedHearingVisit(fx, {
+        patientId: patient.id,
+        locationId: clinic.id,
+        appointmentTypeId,
+        providerId: null,
+        scheduledAt: new Date(`2026-09-${day}T15:00:00.000Z`),
+        timeZone: 'America/Chicago',
+        status,
+      })
+      return patient.id
+    }
+    const kept = await seed('Kept', testing.id, '01', 'completed')
+    const noShow = await seed('NoShow', testing.id, '02', 'no_show')
+    await seed('FollowUp', followUp.id, '03', 'completed')
+
+    const september = {
+      orgIds: [fx.org.id],
+      monthStart: new Date('2026-09-01T00:00:00.000Z'),
+      monthEndExclusive: new Date('2026-10-01T00:00:00.000Z'),
+    }
+    const scheduled = await queryScheduledHearingTestEventsForMonth(AppDataSource, september)
+    expect(scheduled.map((row) => row.patientId).sort()).toEqual([kept, noShow].sort())
+    const completed = await queryScheduledCompletedHearingTestEventsForMonth(
+      AppDataSource,
+      september,
+    )
+    expect(completed.map((row) => row.patientId)).toEqual([kept])
+
+    const outcomes = await queryVcpPlannerTestAppointmentOutcomeActuals(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: WINDOW,
+    })
+    expect(outcomes).toEqual({
+      testApptScheduledCountActual: 2,
+      testApptKeptCountActual: 1,
+      testApptNoShowCountActual: 1,
+      testApptCanceledCountActual: 0,
+    })
   })
 
   it('breaks a same-instant first-test tie by visit id, not appointment type', async () => {

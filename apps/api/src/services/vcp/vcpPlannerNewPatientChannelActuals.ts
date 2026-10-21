@@ -1,8 +1,5 @@
 import type { DataSource } from 'typeorm'
-import {
-  QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS,
-  type VcpNewPatientChannelMonthlySnapshot,
-} from '@quiver/types'
+import type { VcpNewPatientChannelMonthlySnapshot } from '@quiver/types'
 import { attributedLocationSql } from './vcpAttributedLocation'
 import {
   firstQualifyingTestRankSql,
@@ -152,9 +149,8 @@ function channelWindowBinds(
   params: VcpPlannerNewPatientChannelParams,
   includeCloseDays: boolean,
 ): unknown[] {
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const binds: unknown[] = [
-    ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
+    ...hearingTestEventsUnionParams(params.orgIds),
     params.window.startDateInclusive,
     params.window.endDateExclusive,
   ]
@@ -291,8 +287,7 @@ export async function queryChannelPrimitivesByLocation(
   const managedCareCondition = managedCareInvoiceCondition('invoice')
   const windowCtes = sqlWindowNewPatientsCtes()
   const saleJoin = newPatientSaleJoin(params.window)
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
-  const hearingParams = hearingTestEventsUnionParams(params.orgIds, hearingTestKeys)
+  const hearingParams = hearingTestEventsUnionParams(params.orgIds)
   const windowParams = [params.window.startDateInclusive, params.window.endDateExclusive] as const
 
   const [totalsRows, monthRows] = await Promise.all([
@@ -409,8 +404,7 @@ export async function queryClosersByLocationMonthly(
   if (params.orgIds.length === 0) return []
   const windowCtes = sqlWindowNewPatientsCtes()
   const saleJoin = newPatientSaleJoin(params.window)
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
-  const hearingParams = hearingTestEventsUnionParams(params.orgIds, hearingTestKeys)
+  const hearingParams = hearingTestEventsUnionParams(params.orgIds)
   const windowParams = [params.window.startDateInclusive, params.window.endDateExclusive] as const
   const rows = await dataSource.query<
     Array<{

@@ -65,7 +65,7 @@ function formatFreshness(data: FinancialMonthToDateResponse): string {
   const stamp =
     data.freshness.source === 'billing_file'
       ? data.freshness.lastBillingImportAt
-      : data.freshness.lastSyncAt ?? data.freshness.lastBillingImportAt
+      : (data.freshness.lastSyncAt ?? data.freshness.lastBillingImportAt)
   if (stamp == null) return 'Sync time unknown'
   const when = new Date(stamp)
   const label =
@@ -83,12 +83,12 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
   const orgName = useActiveOrgName()
   const [searchParams] = useSearchParams()
   const scope = view === 'portfolio' ? financialDashboardScopeFromSearch(searchParams) : undefined
-  const practiceSlug = view === 'portfolio' ? parseFinancialPracticeSlug(searchParams.get('practiceSlug')) : undefined
+  const practiceSlug =
+    view === 'portfolio' ? parseFinancialPracticeSlug(searchParams.get('practiceSlug')) : undefined
   const monthToDate = useFinancialMonthToDate(view, scope)
   const forecast = useFinancialForecast(view, scope)
 
-  const title =
-    view === 'portfolio' ? 'Portfolio financial dashboard' : 'Financial dashboard'
+  const title = view === 'portfolio' ? 'Portfolio financial dashboard' : 'Financial dashboard'
 
   if (sessionLoading || principal == null || monthToDate.isLoading) {
     return (
@@ -129,7 +129,9 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
     return (
       <div className="space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-muted-foreground text-sm">No month-to-date figures for this organization.</p>
+        <p className="text-muted-foreground text-sm">
+          No month-to-date figures for this organization.
+        </p>
       </div>
     )
   }
@@ -362,8 +364,8 @@ function ForecastSection({
           <h2>Forecast</h2>
         </CardTitle>
         <CardDescription>
-          Remaining opportunity visits, later-this-month invoiced sales, and the billing queue.
-          These lists can overlap; they do not partition the same dollars.
+          Upcoming opportunity visits, later-this-month invoiced sales, and the billing queue. These
+          lists can overlap; they do not partition the same dollars.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -379,7 +381,7 @@ function ForecastSection({
         {forecast != null ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
             <ForecastPanel
-              title="Remaining opportunity visits"
+              title="Upcoming opportunity visits"
               description="Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked as an opportunity."
               link={
                 canAccessPhi
@@ -392,11 +394,11 @@ function ForecastSection({
                     }
                   : null
               }
-              empty="No remaining opportunity visits this month."
+              empty="No upcoming opportunity visits this month."
               emptyIsEmpty={forecast.opportunityVisits.length === 0}
             >
               <Table
-                accessibleName="Remaining opportunity visits"
+                accessibleName="Upcoming opportunity visits"
                 containerClassName="border-0 bg-transparent shadow-none"
               >
                 <TableHeader>

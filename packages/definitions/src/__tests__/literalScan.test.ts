@@ -11,6 +11,10 @@ const LITERAL_CLASSES: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   { name: 'excluded status bind', pattern: /NOT IN \(:\.\.\.excludedStatuses\)/ },
   { name: 'hearing-aid type code', pattern: /['"`]HAID['"`]/ },
   { name: 'sale window', pattern: /DATE_ADD\([^)]*INTERVAL \? DAY\)/ },
+  {
+    name: 'testing appointment',
+    pattern: /quiver_appointment_type_key (NOT )?IN \(\?\)|quiverAppointmentTypeKey IN \(:/,
+  },
 ]
 
 function sourceFiles(dir: string): string[] {
