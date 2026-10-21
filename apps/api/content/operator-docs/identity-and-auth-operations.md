@@ -779,11 +779,11 @@ After fixing the root cause, click **Verify** again — `provisionAfterVerify` w
 
 ### 13.3a "Login option is not available" (Cognito Managed Login)
 
-Users see this when Quiver passes `identity_provider=<cognitoIdpName>` but that IdP is **not enabled on the Cognito app client** (Login pages → Identity providers), even if the IdP still exists under Social and external providers.
+Users see this when Quiver passes `identity_provider=<cognitoIdpName>` but that IdP is **not enabled on the Cognito app client** that received the request (Login pages → Identity providers), even if the IdP still exists under Social and external providers. Staff sign-in uses the staff app client (`cognito_idp_unattached`). Assistant Connector uses the assistant app client (`cognito_idp_unattached_assistant`). The same pool IdP serves both. No second Microsoft 365 app is required.
 
-1. Click **Reconcile** on the auth domain (or restart the API — boot self-heal runs the same repair).
+1. Click **Reconcile** on the auth domain (or restart the API — boot self-heal runs the same repair). An assistant connect that shows this error is repaired the same way.
 2. If `repaired` lists your IdP, retry sign-in.
-3. If drift remains with `cognito_idp_unattached`, check API task IAM for `UpdateUserPoolClient`.
+3. If drift remains with `cognito_idp_unattached` or `cognito_idp_unattached_assistant`, check API task IAM for `UpdateUserPoolClient`.
 4. If drift shows `cognito_idp_missing`, the pool IdP was deleted — click **Verify** again on the auth domain.
 
 ### 13.4 "A platform admin needs to act on a tenant's data."

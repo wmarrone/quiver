@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import { assistantUnitCoverageInclude } from './scripts/assistantCoverageFiles'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -27,6 +27,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/__tests__/**/*.test.ts', 'src/http/**/*.test.ts'],
+    exclude: [
+      ...configDefaults.exclude,
+      'src/__tests__/guest/questionnaireCore.api.integration.test.ts',
+    ],
     // Unit `--coverage` measures the download filename helper. Noah ES
     // certification files are measured by vitest.integration.config.ts.
     coverage: {

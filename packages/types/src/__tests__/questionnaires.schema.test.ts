@@ -300,6 +300,109 @@ describe('pruneToVisibleAnswers', () => {
   })
 })
 
+describe('required presence versus show-if answered', () => {
+  const validAnswers = {
+    preferred_contact: 'email',
+    interests: ['hearing'],
+    years_experience: 5,
+    satisfaction: 4,
+    start_date: '2024-06-01',
+    newsletter: true,
+  }
+
+  it('requiredBooleanFalseIsPresent', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      newsletter: false,
+    })
+    expect(r.ok).toBe(true)
+  })
+
+  it('requiredNumericZeroIsPresent', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      years_experience: 0,
+    })
+    expect(r.ok).toBe(true)
+  })
+
+  it('whitespaceAndEmptyArrayCountAsAnswered', () => {
+    expect(
+      evaluateShowIf({ operator: 'answered', questionId: 'comments' }, { comments: '   ' }),
+    ).toBe(true)
+    expect(
+      evaluateShowIf({ operator: 'answered', questionId: 'interests' }, { interests: [] }),
+    ).toBe(true)
+
+    const whitespace = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      preferred_contact: '   ',
+    })
+    expect(whitespace.ok).toBe(false)
+    if (!whitespace.ok) {
+      expect(whitespace.errors.some((e) => e.questionId === 'preferred_contact')).toBe(true)
+    }
+
+    const emptyArray = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      interests: [],
+    })
+    expect(emptyArray.ok).toBe(false)
+    if (!emptyArray.ok) {
+      expect(emptyArray.errors.some((e) => e.questionId === 'interests')).toBe(true)
+    }
+  })
+})
+
+describe('select scoring and show-if option codes', () => {
+  it('selectTermWithoutOptionWeightsFailsParse', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      scoring: [
+        {
+          kind: 'declarative' as const,
+          name: 'bad_score',
+          terms: [{ questionId: 'interests', weight: 1 }],
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('selectTermRejectsUnknownWeightKey', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      scoring: [
+        {
+          kind: 'declarative' as const,
+          name: 'bad_score',
+          terms: [{ questionId: 'preferred_contact', optionWeights: { email: 1, fax: 9 } }],
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('showIfEqualsRejectsUnknownOptionCode', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      questions: TEST_ALL_TYPES_QUESTIONNAIRE.questions.map((q) =>
+        q.id === 'phone_number'
+          ? {
+              ...q,
+              showIf: {
+                operator: 'equals' as const,
+                questionId: 'preferred_contact',
+                value: 'fax',
+              },
+            }
+          : q,
+      ),
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+})
+
 describe('normalizeQuestionnaireSchemaForRender', () => {
   it('coerces legacy stub schema to empty render shell', () => {
     const normalized = normalizeQuestionnaireSchemaForRender({ version: 1, fields: [] })

@@ -243,30 +243,61 @@ export class CognitoProvisioningService {
   }
 
   /**
-   * Adds a federated IdP name to {@link SupportedIdentityProviders} for the app client.
+   * Identity providers enabled on the assistant app client.
+   * `null` when no assistant client is configured.
+   */
+  async listAssistantClientSupportedIdentityProviders(): Promise<string[] | null> {
+    if (this.assistantClientId == null || this.assistantClientId.length === 0) return null
+    const uc = await this.describeClient(this.assistantClientId)
+    return uc.SupportedIdentityProviders ?? []
+  }
+
+  /**
+   * Adds a federated IdP name to {@link SupportedIdentityProviders} for the staff app client.
    * Describe-then-update so omitted fields are not reset to Cognito defaults.
    */
   async attachIdpToAppClient(providerName: string): Promise<{ attached: boolean }> {
-    let attached = false
-    for (const clientId of this.clientIds()) {
-      const uc = await this.describeClient(clientId)
-      const current = uc.SupportedIdentityProviders ?? []
-      if (current.includes(providerName)) continue
-      const next = [...current, providerName]
-      try {
-        await this.client.send(
-          new UpdateUserPoolClientCommand({
-            ...this.appClientUpdateBaseFromDescribe(uc),
-            ClientId: clientId,
-            SupportedIdentityProviders: next,
-          }),
-        )
-      } catch (e) {
-        throw this.wrap(e, 'SDK_ERROR')
-      }
-      if (clientId === this.appClientId) attached = true
-    }
+    const attached = await this.appendSupportedIdentityProvider(this.appClientId, providerName)
     return { attached }
+  }
+
+  /**
+   * Adds a federated IdP name to the assistant app client's SupportedIdentityProviders.
+   * `null` when no assistant client is configured.
+   */
+  async attachIdpToAssistantClient(providerName: string): Promise<{ attached: boolean } | null> {
+    if (this.assistantClientId == null || this.assistantClientId.length === 0) return null
+    const attached = await this.appendSupportedIdentityProvider(
+      this.assistantClientId,
+      providerName,
+    )
+    return { attached }
+  }
+
+  /**
+   * Describe-then-update of one client's SupportedIdentityProviders.
+   * Read-then-write can lose a concurrent attach; the next boot or Reconcile repairs it (R0 register).
+   */
+  private async appendSupportedIdentityProvider(
+    clientId: string,
+    providerName: string,
+  ): Promise<boolean> {
+    const uc = await this.describeClient(clientId)
+    const current = uc.SupportedIdentityProviders ?? []
+    if (current.includes(providerName)) return false
+    const next = [...current, providerName]
+    try {
+      await this.client.send(
+        new UpdateUserPoolClientCommand({
+          ...this.appClientUpdateBaseFromDescribe(uc),
+          ClientId: clientId,
+          SupportedIdentityProviders: next,
+        }),
+      )
+    } catch (e) {
+      throw this.wrap(e, 'SDK_ERROR')
+    }
+    return true
   }
 
   /**

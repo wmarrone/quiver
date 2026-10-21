@@ -515,7 +515,7 @@ Authenticated request that exchanges the session-stored Cognito refresh token fo
 ### 5.5 `POST /auth/logout`
 
 - Audits `LOGOUT`.
-- Calls Cognito `/oauth2/revoke` for the refresh token (best-effort).
+- Calls Cognito `/oauth2/revoke` for the refresh token (best-effort). The app client has a secret, so the call authenticates with HTTP Basic; Cognito refuses a secret in the form body. A failure still logs the user out of Quiver, and the API logs `cognito_logout_revoke_failed` with Cognito's status and error code.
 - Clears refresh-token / username from session.
 - Calls `req.logout()` (Passport) and `session.destroy()`.
 - Clears the session cookie and returns `204`.
@@ -695,10 +695,10 @@ Synchronous one-call verification.
 - For OIDC: `CreateIdentityProvider` with `ProviderType: 'OIDC'` and `oidc_issuer` from config (or built-in defaults for `google_workspace` / `microsoft_entra` with `tenant_id`). `AuthDomainSyncService` decrypts the client secret from the row and passes it in on `AuthDomainCognitoInput`; `CognitoProvisioningService` reads no store of its own. A missing or unreadable ciphertext fails the sync loudly (`COGNITO_SYNC_FAILED`) rather than configuring an IdP with an empty secret, which would break every federated sign-in through it.
 - For SAML: `CreateIdentityProvider` with `ProviderType: 'SAML'` and either `MetadataURL` or `MetadataFile`.
 - The Cognito `ProviderName` is normalized as `idp-<slug>` truncated to 20 characters (Cognito limit).
-- After a federated IdP is created, Quiver calls `UpdateUserPoolClient` to append that `ProviderName` to the central app client's `SupportedIdentityProviders` (Managed Login). Without this, users would hit Cognito `/error` ("Login option is not available") when Quiver passes `identity_provider=<cognitoIdpName>`. The app client id comes from `COGNITO_APP_CLIENT_ID`.
+- After a federated IdP is created, Quiver calls `UpdateUserPoolClient` to append that `ProviderName` to the staff app client's `SupportedIdentityProviders`, then to the assistant app client when one is configured. Without this, users hit Cognito `/error` ("Login option is not available") when Quiver passes `identity_provider=<cognitoIdpName>`. The staff client id comes from `COGNITO_APP_CLIENT_ID`. The assistant client id comes from the secret `quiver/{env}/cognito-assistant-app-client`, and `COGNITO_ASSISTANT_APP_CLIENT_ID` is the fallback when that secret has no id. A failure attaching the assistant client leaves the domain `active`, audits `COGNITO_SYNC_FAILED` with `phase: 'attach_assistant'`, and does not delete the pool IdP. Boot repair and Reconcile attach it later.
 - Terraform seeds `supported_identity_providers = ["COGNITO"]` on **create** only; [`infra/modules/cognito/main.tf`](../infra/modules/cognito/main.tf) uses `lifecycle { ignore_changes = [supported_identity_providers] }` so later applies do not detach runtime attachments. The API re-attaches on boot and via Reconcile (§7.6).
 
-On Cognito failure, the row is reverted to `verified` and an audit row of action `COGNITO_SYNC_FAILED` is written with the underlying error code/message and `phase: 'provision'` (create failed), `phase: 'attach'` (app-client update failed after create — the new IdP is then deleted best-effort), or `phase: 'attach_rollback'` (that delete failed, leaving a dangling IdP to clean up manually).
+On a failed create, or a failed attach to the staff app client, the row is reverted to `verified` and an audit row of action `COGNITO_SYNC_FAILED` is written with the underlying error code/message and `phase: 'provision'` (create failed), `phase: 'attach'` (staff app-client update failed after create — the new IdP is then deleted best-effort), or `phase: 'attach_rollback'` (that delete failed, leaving a dangling IdP to clean up manually). An assistant-client attach failure does not revert the row.
 
 ### 7.4 Updates (`PATCH /api/auth-domains/:slug`)
 
@@ -715,9 +715,9 @@ Only `provider_config` is mutable. The PATCH body shape is constrained by `patch
 
 ### 7.6 Drift reconciliation (`POST /api/internal/auth-domains/reconcile`)
 
-[AuthDomainSyncService.listDrift](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) lists all `active` `auth_domain` rows where either (a) `cognito_idp_name` does not appear in Cognito's IdP list (`issue: cognito_idp_missing`), or (b) the IdP exists in the pool but is not in the app client's `SupportedIdentityProviders` (`issue: cognito_idp_unattached`).
+[AuthDomainSyncService.listDrift](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) lists all `active` `auth_domain` rows where (a) `cognito_idp_name` does not appear in Cognito's IdP list (`issue: cognito_idp_missing`), (b) the IdP exists in the pool but is not on the staff app client (`issue: cognito_idp_unattached`), or (c) the IdP exists in the pool but is not on the assistant app client (`issue: cognito_idp_unattached_assistant`). The assistant check is skipped when no assistant client is configured.
 
-[AuthDomainSyncService.repairAppClientIdpAttachments](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) re-attaches every `cognito_idp_unattached` row via `attachIdpToAppClient` (idempotent). It does **not** recreate IdPs missing from the pool (`cognito_idp_missing` — use Verify again).
+[AuthDomainSyncService.repairAppClientIdpAttachments](../apps/api/src/services/authDomainSync/AuthDomainSyncService.ts) re-attaches every `cognito_idp_unattached` row on the staff client and every `cognito_idp_unattached_assistant` row on the assistant client. Each client that changes writes `COGNITO_IDP_REATTACHED`. Details hold `cognitoIdpName`, `client` (`staff` or `assistant`), and `trigger` (`boot` or `reconcile`). It does **not** recreate IdPs missing from the pool (`cognito_idp_missing` — use Verify again).
 
 **Boot:** [app.ts](../apps/api/src/app.ts) calls `repairAppClientIdpAttachments` before routes mount, then [registerPassportStrategies](../apps/api/src/services/auth/registerPassportStrategies.ts) logs stderr warnings for any remaining drift.
 
@@ -783,7 +783,7 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 - Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows).
 - Session: `ACTIVE_ORG_CHANGED` when the user selects a different home org (`POST /api/me/active-org`).
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`. Bulk paste import also emits `LOCATION_IMPORT_COMMITTED` (batch summary) and stamps `details.source = 'import'` plus `importBatchId` on per-row create/update events (equipment: `EQUIPMENT_*` + `EQUIPMENT_IMPORT_COMMITTED`).
-- Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`.
+- Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `COGNITO_IDP_REATTACHED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`. `COGNITO_IDP_REATTACHED` details are `cognitoIdpName`, `client` (`staff` or `assistant`), and `trigger` (`boot` or `reconcile`). Boot rows use a null actor and the system audit org.
 - Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
 - Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
 - Patient cohort recompute: `RPT_PATIENT_COHORTS_RECOMPUTE_INTENT`, `RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED`, `RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED`. The intent is written before cohort membership changes. `RPT_PATIENT_COHORTS_RECOMPUTED` is no longer emitted. The resource type is `rpt_org_monthly_cohort_materialized` and the resource id is the org. Details carry `runSlug` and the month window. They do not carry a patient identifier or the lock holder. Job rows pass `actingAsUserId` into `appendAuditEvent` when the queued run has one. Unattended rows set `details.systemActor` to the job name plus environment.
@@ -822,17 +822,17 @@ All `/api/*` routes are mounted behind the **principal → impersonation → org
 
 All `/api/me/*` routes sit behind the same `/api` principal + impersonation + org-context stack as other authenticated APIs.
 
-| Method | Path                                 | Purpose                                                                      |
-| ------ | ------------------------------------ | ---------------------------------------------------------------------------- |
-| GET    | `/api/me`                            | Session principal plus optional `impersonation` block for the SPA banner     |
-| GET    | `/api/me/orgs`                       | Caller's active org memberships (org switcher / login picker)                |
-| POST   | `/api/me/active-org`                 | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
-| GET    | `/api/me/feature-access`             | `{ features, decisions }` for the acting user's own org                      |
-| GET    | `/api/me/impersonate/candidates`     | Operator only — paginated user search in a selected org                      |
-| POST   | `/api/me/impersonate`                | Operator only — start impersonation (`{ userId }`); sets session field       |
-| DELETE | `/api/me/impersonate`                | Operator or impersonated session — stop impersonation                        |
-| GET    | `/api/me/assistant-grant`            | Cookie session. `{ enabled: false }` when the flag is off; otherwise status  |
-| POST   | `/api/me/assistant-grant/disconnect` | Revoke the caller's assistant grant. 404 when the flag is off; 204 when on   |
+| Method | Path                                 | Purpose                                                                                       |
+| ------ | ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| GET    | `/api/me`                            | Session principal plus optional `impersonation` block for the SPA banner                      |
+| GET    | `/api/me/orgs`                       | Caller's active org memberships (org switcher / login picker)                                 |
+| POST   | `/api/me/active-org`                 | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED`                  |
+| GET    | `/api/me/feature-access`             | `{ features, decisions }` for the acting user's own org                                       |
+| GET    | `/api/me/impersonate/candidates`     | Operator only — paginated user search in a selected org                                       |
+| POST   | `/api/me/impersonate`                | Operator only — start impersonation (`{ userId }`); sets session field                        |
+| DELETE | `/api/me/impersonate`                | Operator or impersonated session — stop impersonation                                         |
+| GET    | `/api/me/assistant-grant`            | Cookie session. `{ enabled: false }` when the flag is off; otherwise status and setup details |
+| POST   | `/api/me/assistant-grant/disconnect` | Revoke the caller's assistant grant. 404 when the flag is off; 204 when on                    |
 
 Assistant browser, token, discovery, and MCP routes are outside `/api`. They are listed in [Assistant MCP — architecture](assistant-mcp-architecture.md). While `platform.assistant_mcp` is off they answer 404, except the GET above.
 
@@ -893,29 +893,29 @@ These routes require a **platform operator** (see §6.1). They are **not** gated
 
 All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env.ts). Required variables throw at startup if missing.
 
-| Variable                                                      | Required                                | Default                                   | Used for                                                                         |
-| ------------------------------------------------------------- | --------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
-| `AWS_REGION` (or `AWS_DEFAULT_REGION`)                        | no                                      | `us-east-2`                               | All AWS SDK clients                                                              |
-| `COGNITO_USER_POOL_ID`                                        | yes                                     | —                                         | JWKS URL, IdP CRUD                                                               |
-| `COGNITO_APP_CLIENT_ID`                                       | yes                                     | —                                         | OAuth `client_id`, JWT `aud` claim                                               |
-| `COGNITO_OAUTH_BASE_URL`                                      | yes                                     | —                                         | Authorize / token / revoke endpoints, no path                                    |
-| `QUIVER_ENV` (or `ENV_NAME`)                                  | no                                      | `dev`                                     | Secrets Manager name prefix                                                      |
-| `API_PUBLIC_BASE_URL`                                         | no                                      | `http://localhost:3000`                   | `redirect_uri`, cookie defaults                                                  |
-| `SPA_BASE_URL`                                                | no                                      | `http://localhost:3001`                   | Default `next`                                                                   |
-| `AUTH_REDIRECT_HOST_ALLOWLIST`                                | no                                      | `localhost,localhost:3000,localhost:3001` | `next` validation                                                                |
-| `AUTH_DEFAULT_NEXT_PATH`                                      | no                                      | `/`                                       | Fallback `next` path                                                             |
-| `SESSION_COOKIE_NAME`                                         | no                                      | `quiver.sid`                              | Session cookie                                                                   |
-| `SESSION_COOKIE_DOMAIN`                                       | no                                      | unset                                     | Session cookie `Domain` attr                                                     |
-| `SESSION_SECRET`                                              | conditional                             | —                                         | If ≥ 32 chars, used directly; otherwise loaded from Secrets Manager              |
-| `COGNITO_APP_CLIENT_SECRET`                                   | conditional                             | —                                         | Used only when the app client is confidential and Secrets Manager is unavailable |
-| `COGNITO_ASSISTANT_APP_CLIENT_ID`                             | no                                      | unset                                     | Assistant Cognito app client. Unset skips assistant-client updates on IdP attach |
-| `COGNITO_ASSISTANT_APP_CLIENT_SECRET`                         | conditional                             | —                                         | Local fallback for the assistant client secret                                   |
-| `ASSISTANT_OAUTH_REDIRECT_URIS`                               | no                                      | empty                                     | Exact connector redirect allowlist. Empty is valid and ships empty               |
-| `PLATFORM_ASSISTANT_MCP`                                      | no                                      | unset                                     | Exact `true` or `false` overrides the platform setting. Anything else is ignored |
-| `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                          |
-| `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                               |
-| `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | yes (in production via Secrets Manager) | —                                         | TypeORM connection                                                               |
-| `APP_FIELDS_KMS_KEY_ARN`                                      | yes                                     | —                                         | Per-environment app-fields CMK for org-scoped encrypted columns (ADR-0005)       |
+| Variable                                                      | Required                                | Default                                   | Used for                                                                                                                                  |
+| ------------------------------------------------------------- | --------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWS_REGION` (or `AWS_DEFAULT_REGION`)                        | no                                      | `us-east-2`                               | All AWS SDK clients                                                                                                                       |
+| `COGNITO_USER_POOL_ID`                                        | yes                                     | —                                         | JWKS URL, IdP CRUD                                                                                                                        |
+| `COGNITO_APP_CLIENT_ID`                                       | yes                                     | —                                         | OAuth `client_id`, JWT `aud` claim                                                                                                        |
+| `COGNITO_OAUTH_BASE_URL`                                      | yes                                     | —                                         | Authorize / token / revoke endpoints, no path                                                                                             |
+| `QUIVER_ENV` (or `ENV_NAME`)                                  | no                                      | `dev`                                     | Secrets Manager name prefix                                                                                                               |
+| `API_PUBLIC_BASE_URL`                                         | no                                      | `http://localhost:3000`                   | `redirect_uri`, cookie defaults                                                                                                           |
+| `SPA_BASE_URL`                                                | no                                      | `http://localhost:3001`                   | Default `next`                                                                                                                            |
+| `AUTH_REDIRECT_HOST_ALLOWLIST`                                | no                                      | `localhost,localhost:3000,localhost:3001` | `next` validation                                                                                                                         |
+| `AUTH_DEFAULT_NEXT_PATH`                                      | no                                      | `/`                                       | Fallback `next` path                                                                                                                      |
+| `SESSION_COOKIE_NAME`                                         | no                                      | `quiver.sid`                              | Session cookie                                                                                                                            |
+| `SESSION_COOKIE_DOMAIN`                                       | no                                      | unset                                     | Session cookie `Domain` attr                                                                                                              |
+| `SESSION_SECRET`                                              | conditional                             | —                                         | If ≥ 32 chars, used directly; otherwise loaded from Secrets Manager                                                                       |
+| `COGNITO_APP_CLIENT_SECRET`                                   | conditional                             | —                                         | Used only when the app client is confidential and Secrets Manager is unavailable                                                          |
+| `COGNITO_ASSISTANT_APP_CLIENT_ID`                             | no                                      | unset                                     | Fallback assistant Cognito app client id when the assistant secret has no id. Unset, with no secret id, skips assistant-client IdP attach |
+| `COGNITO_ASSISTANT_APP_CLIENT_SECRET`                         | conditional                             | —                                         | Local fallback for the assistant client secret                                                                                            |
+| `ASSISTANT_OAUTH_REDIRECT_URIS`                               | no                                      | empty                                     | Exact https connector redirect allowlist, `uri\|Display Name`, comma-separated. Empty allows no connector. Validated at boot              |
+| `PLATFORM_ASSISTANT_MCP`                                      | no                                      | unset                                     | Exact `true` or `false` overrides the platform setting. Anything else is ignored                                                          |
+| `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                                                                                   |
+| `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                                                                                        |
+| `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | yes (in production via Secrets Manager) | —                                         | TypeORM connection                                                                                                                        |
+| `APP_FIELDS_KMS_KEY_ARN`                                      | yes                                     | —                                         | Per-environment app-fields CMK for org-scoped encrypted columns (ADR-0005)                                                                |
 
 ### 10.2 Secrets Manager paths
 
@@ -1006,6 +1006,7 @@ These are factual gaps in the current implementation, not aspirational items.
 - **Cross-org context senders.** `X-Org-Context` is honored by the API and audited on denial. Senders today: (1) platform operators browsing `/admin/orgs/:slug/...` (URL-driven; session hydration uses the same admin slug via `useAdminOrgContext`); (2) customer Clinical Review and Bullseye Viewer via the portfolio practice gate (`ClinicalPracticeProvider` → `useOrgContext`). There is **no** global customer act-as and **no** IWMS header — those surfaces keep the Network hat and use `ownerPracticeSlug` / `resolveOpsScope` instead. Impersonation remains separate.
 - **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.
 - **No retry on Cognito write failures.** A failed `CreateIdentityProvider` reverts the row to `verified` and audits `COGNITO_SYNC_FAILED`. The admin must call `POST /api/auth-domains/:slug/verify` again to retry.
+- **Boot repair of app-client identity providers is a read-then-write.** Two API tasks starting together, or a boot during verify, can overwrite one update. Drift shows the loss, and the next boot or Reconcile repairs it.
 - **Per-relationship soft delete is only partial.** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record.
 - **Email-domain enforcement applies only at user creation.** A subsequent change to an org's auth domains does not retroactively invalidate existing users.
 - **Audit-log retention is not enforced by the application.** Retention is governed at the AWS layer (CloudTrail S3 lifecycle rules); the application does not delete or archive `audit_log` rows.

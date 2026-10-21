@@ -67,8 +67,11 @@ export type AssistantRedirectEntry = { uri: string; displayName: string }
 
 /**
  * Exact https redirect URIs for the assistant connector.
- * Entries are `https://host/path|Display Name`, comma-separated.
- * An empty value is the shipping default.
+ * Entries are `https://host/path|Display Name`, comma-separated. The display name is the
+ * label on the consent page. Empty allows no connector. Read at boot, so an invalid
+ * entry stops the API from starting.
+ * Loopback (`http://localhost`) callbacks are rejected, so Claude Code and Grok Bot
+ * desktop cannot connect. Known callbacks: `services/assistant/assistantConnectors.ts`.
  */
 export function getAssistantOauthRedirectAllowlist(): AssistantRedirectEntry[] {
   const raw = process.env.ASSISTANT_OAUTH_REDIRECT_URIS ?? ''
