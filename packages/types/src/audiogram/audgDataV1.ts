@@ -67,14 +67,19 @@ export function toneThresholdPoints<T extends { status?: unknown; levelDb?: numb
   return kept
 }
 
+/** Scale of a tone point's raw `levelDb`. Absent on a row this slice has not rewritten. */
+export const audgLevelUnitSchema = z.enum(['hl', 'spl', 'unknown'])
+
 /**
  * `levelDb` may be omitted on a non-threshold point. A Normal or NoResponse
  * point still requires a finite level. The schema does not invent one.
+ * `levelUnit` is optional so a stored row this slice has not rewritten still parses.
  */
 export const audgTonePointV1Schema = z
   .object({
     frequencyHz: z.number(),
     levelDb: z.number().optional(),
+    levelUnit: audgLevelUnitSchema.optional(),
     status: z.preprocess(canonicalizeTonePointStatus, audgTonePointStatusSchema),
     masked: z.boolean(),
     maskingLevelDb: z.number().optional(),
@@ -137,9 +142,11 @@ export const audgDataV1Schema = z.object({
 
 export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
 export type AudgEarV1 = z.infer<typeof audgEarV1Schema>
+export type AudgTonePointV1 = z.infer<typeof audgTonePointV1Schema>
 export type AudgStimulusOutput = z.infer<typeof audgStimulusOutputSchema>
 export type AudgEarSide = z.infer<typeof audgEarSideSchema>
 export type AudgTransducer = z.infer<typeof audgTransducerSchema>
+export type AudgLevelUnit = z.infer<typeof audgLevelUnitSchema>
 
 /**
  * Bullseye and ASI air-conduction scoring. True only for literal AC on a
@@ -150,4 +157,30 @@ export function isAcScoringEar(ear: {
   earSide?: string | null
 }): ear is { stimulusOutput: 'AC'; earSide: 'left' | 'right' } {
   return ear.stimulusOutput === 'AC' && (ear.earSide === 'left' || ear.earSide === 'right')
+}
+
+/**
+ * Hearing level for a chart Y or a scoring map.
+ * Absent and `hl` use the raw `levelDb`. `spl` and `unknown` are withheld.
+ * A later conversion extends this function. Callers keep using it.
+ */
+export function hearingLevelDb(point: {
+  levelDb?: number | null
+  levelUnit?: AudgLevelUnit | null
+}): number | null {
+  if (point.levelDb == null) return null
+  const unit = point.levelUnit ?? undefined
+  switch (unit) {
+    case undefined:
+    case 'hl':
+      return Number.isFinite(point.levelDb) ? point.levelDb : null
+    case 'spl':
+    case 'unknown':
+      return null
+    default: {
+      const _exhaustive: never = unit
+      void _exhaustive
+      return null
+    }
+  }
 }

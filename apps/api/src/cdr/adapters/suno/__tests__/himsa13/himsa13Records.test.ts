@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { hearingLevelDb } from '@quiver/types'
 import { extractAsiMeasurements } from '../../../../../services/arrowSpeechIndex/asiMeasureExtract'
 import { extractBullseyeMeasurements } from '../../../../../services/bullseye/bullseyeMeasureExtract'
 import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../../noahEs/noahEsLimits'
@@ -140,6 +141,7 @@ describe('HIMSA 1.3 stand-in records', () => {
       expect(ear.tonePoints[0]).toMatchObject({
         frequencyHz: 1000,
         levelDb: 40,
+        levelUnit: 'hl',
         status: 'Normal',
       })
 
@@ -156,6 +158,30 @@ describe('HIMSA 1.3 stand-in records', () => {
         expect(asi.audiogramPrimary.right[1000]).toBeUndefined()
       }
     }
+  })
+
+  it('HIMSA12 format 100 stores hl, has no SPL point, and stays out of both audiogram maps', () => {
+    const rows = HIMSA_13_RECORDS.filter((row) => row.format === 100)
+    expect(rows.map((row) => row.id)).toEqual(['HIMSA12'])
+    const row = rows[0]!
+    const xml = readRecord(row.xmlFile)
+    expect(xml.includes('StimulusdBWeighting')).toBe(false)
+    const projected = projectAudgFromHimsa(parseNoahXmlToJson(xml)!, 'unknown')
+    expect(projected).not.toBeNull()
+    const points = projected!.ears.flatMap((ear) => ear.tonePoints)
+    expect(points.length).toBeGreaterThan(0)
+    expect(points.every((point) => point.levelUnit === 'hl')).toBe(true)
+    expect(points.filter((point) => point.levelUnit === 'spl')).toEqual([])
+    expect(points.every((point) => hearingLevelDb(point) === point.levelDb)).toBe(true)
+
+    const bullseye = extractBullseyeMeasurements(projected, [MINIMAL_REMS])
+    const asi = extractAsiMeasurements(projected, [])
+    expect(bullseye?.audiogram.left[1000]).toBeUndefined()
+    expect(bullseye?.audiogram.right[1000]).toBeUndefined()
+    expect(asi.audiogramPrimary.left[1000]).toBeUndefined()
+    expect(asi.audiogramPrimary.right[1000]).toBeUndefined()
+    expect(asi.audiogramStrict.left[1000]).toBeUndefined()
+    expect(asi.audiogramStrict.right[1000]).toBeUndefined()
   })
 
   it('every HIMSA 1.3 record fits the XML byte cap', () => {

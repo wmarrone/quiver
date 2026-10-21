@@ -14,11 +14,13 @@ import {
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisTicks,
   audiogramPointCaption,
+  formatAudiogramFrequencyTick,
   formatFrequencyHz,
   type AudiogramChartPoint,
   type AudiogramChartSeries,
   type AudiogramSpeechDot,
   type AudiogramSpeechThresholdPoint,
+  type WithheldSplRow,
 } from './audg-data.js'
 import {
   AudiogramHitTargetsProvider,
@@ -47,6 +49,10 @@ export type AudiogramChartProps = {
   speechDots?: AudiogramSpeechDot[]
   /** Optional better-ear effective threshold curve (dB HL) for the dots overlay. */
   speechThresholdCurve?: AudiogramSpeechThresholdPoint[]
+  /** Levels withheld from the dB HL series. Does not include the vendor token. */
+  caption?: string
+  /** SPL rows for the screen-reader table. They are absent from the dB HL table. */
+  withheldSpl?: WithheldSplRow[]
 }
 
 type ChartDotProps = {
@@ -57,6 +63,29 @@ type ChartDotProps = {
   seriesKey: string
   seriesLabel: string
   earSide: AudiogramChartSeries['earSide']
+}
+
+// Recharts `dot` is a function, not a component.
+// eslint-disable-next-line react-refresh/only-export-components -- dot callback
+export function audiogramSeriesDot(series: AudiogramChartSeries) {
+  return (props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>) =>
+    renderAudiogramSeriesDot(series, props)
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- dot callback
+export function renderAudiogramSeriesDot(
+  series: Pick<AudiogramChartSeries, 'key' | 'label' | 'earSide' | 'color'>,
+  props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>,
+) {
+  return (
+    <ChartDot
+      {...props}
+      stroke={props.stroke ?? series.color}
+      seriesKey={series.key}
+      seriesLabel={series.label}
+      earSide={series.earSide}
+    />
+  )
 }
 
 function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: ChartDotProps) {
@@ -148,6 +177,8 @@ function AudiogramChartBody({
   showSeverityBands = false,
   speechDots,
   speechThresholdCurve,
+  caption,
+  withheldSpl = [],
 }: AudiogramChartProps) {
   const containerRef = React.useRef<HTMLDivElement>(null)
   const targetsRef = useAudiogramHitTargetsRef()
@@ -185,7 +216,7 @@ function AudiogramChartBody({
     setHoverHit(null)
   }, [])
 
-  if (series.length === 0) {
+  if (series.length === 0 && caption == null) {
     return <p className="text-muted-foreground text-sm">No threshold points to display.</p>
   }
 
@@ -208,6 +239,8 @@ function AudiogramChartBody({
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
     >
+      <p className="sr-only">Intensity (dB HL)</p>
+      {caption != null ? <p className="text-muted-foreground mb-2 text-xs">{caption}</p> : null}
       <ChartContainer
         config={chartConfig}
         className={cn('max-h-[520px] min-h-[320px] w-full', className)}
@@ -228,7 +261,7 @@ function AudiogramChartBody({
             domain={AUDIOGRAM_FREQUENCY_DOMAIN}
             allowDataOverflow
             ticks={frequencyTicks}
-            tickFormatter={(v) => formatFrequencyHz(Number(v))}
+            tickFormatter={formatAudiogramFrequencyTick}
             label={{
               value: 'Frequency (Hz)',
               position: 'insideBottom',
@@ -266,15 +299,7 @@ function AudiogramChartBody({
               stroke={s.color}
               strokeWidth={1.5}
               connectNulls={false}
-              dot={(props) => (
-                <ChartDot
-                  {...props}
-                  stroke={s.color}
-                  seriesKey={s.key}
-                  seriesLabel={s.label}
-                  earSide={s.earSide}
-                />
-              )}
+              dot={audiogramSeriesDot(s)}
               activeDot={false}
               isAnimationActive={false}
             />
@@ -315,6 +340,27 @@ function AudiogramChartBody({
           )}
         </tbody>
       </table>
+      {withheldSpl.length > 0 ? (
+        <table className="sr-only">
+          <caption>Levels withheld from the dB HL chart</caption>
+          <thead>
+            <tr>
+              <th scope="col">Series</th>
+              <th scope="col">Frequency (Hz)</th>
+              <th scope="col">Level (dB SPL)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {withheldSpl.map((row) => (
+              <tr key={`${row.label}-${row.frequencyHz}-${row.levelDb}`}>
+                <td>{row.label}</td>
+                <td>{formatFrequencyHz(row.frequencyHz)}</td>
+                <td>{row.levelDb}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
     </div>
   )
 }

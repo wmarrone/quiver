@@ -19,6 +19,8 @@ export {
   isNoResponseStatus,
   parseAudgData,
   resolvePointSymbol,
+  withheldLevelNote,
+  withheldSplRows,
   STANDARD_AUDIO_FREQS_HZ,
   toChartSeries,
   type AudgDataV1,
@@ -28,6 +30,7 @@ export {
   type AudiogramSpeechDot,
   type AudiogramSpeechThresholdPoint,
   type AudiogramSymbolKind,
+  type WithheldSplRow,
 } from './audg-data.js'
 export { AudiogramChart, type AudiogramChartProps } from './audiogram-chart.js'
 export {

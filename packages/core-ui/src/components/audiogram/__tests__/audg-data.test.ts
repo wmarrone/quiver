@@ -17,6 +17,8 @@ import {
   parseAudgData,
   resolvePointSymbol,
   toChartSeries,
+  withheldLevelNote,
+  withheldSplRows,
 } from '../audg-data.js'
 
 const SYNTHETIC_AUDG = {
@@ -285,5 +287,106 @@ describe('audg-data', () => {
         expect(seriesRow.points.every((p) => !p.symbolKind.startsWith('ac_'))).toBe(true)
       }
     }
+  })
+
+  it('SPL is never drawn as HL, and a contradictory conditions bag does not override levelUnit', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          conditions: { StimulusdBWeighting: 'HL' },
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 55, levelUnit: 'spl', status: 'Normal', masked: false },
+            { frequencyHz: 2000, levelDb: 40, levelUnit: 'hl', status: 'Normal', masked: false },
+            { frequencyHz: 0, levelDb: 10, levelUnit: 'spl', status: 'Normal', masked: false },
+          ],
+        },
+      ],
+    })
+    const series = toChartSeries(audg!)
+    expect(series).toHaveLength(1)
+    expect(series[0]?.points.map((p) => p.frequencyHz)).toEqual([2000])
+    expect(series[0]?.points[0]?.levelDb).toBe(40)
+    expect(series[0]?.points.some((p) => p.levelDb === 55)).toBe(false)
+    expect(withheldLevelNote(audg!)).toBe('1 point withheld (dB SPL).')
+    expect(withheldSplRows(audg!)).toEqual([{ label: 'Left AC', frequencyHz: 1000, levelDb: 55 }])
+  })
+
+  it('treats a missing levelUnit as hearing level when SPL is only in the conditions bag', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          conditions: { StimulusdBWeighting: 'SPL' },
+          tonePoints: [{ frequencyHz: 1000, levelDb: 40, status: 'Normal', masked: false }],
+        },
+      ],
+    })
+    expect(audg?.ears[0]?.tonePoints[0]?.levelUnit).toBeUndefined()
+    expect(toChartSeries(audg!)[0]?.points[0]?.levelDb).toBe(40)
+    expect(withheldLevelNote(audg!)).toBeNull()
+    expect(hasPlottableAudiogram(audg)).toBe(true)
+  })
+
+  it('labels an unrecognised level unit and leaves it off the HL series', () => {
+    const payload = {
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 30, levelUnit: 'HLX', status: 'Normal', masked: false },
+            { frequencyHz: 2000, levelDb: 35, levelUnit: 'SPLHL', status: 'Normal', masked: false },
+          ],
+        },
+      ],
+      uncomfortableLevel: [
+        {
+          earSide: 'left',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 90, levelUnit: null, status: 'Normal', masked: false },
+          ],
+        },
+      ],
+    }
+    const audg = parseAudgData(payload)
+    expect(audg?.ears[0]?.tonePoints.map((p) => p.levelUnit)).toEqual(['unknown', 'unknown'])
+    expect(audg?.uncomfortableLevel?.[0]?.tonePoints[0]?.levelUnit).toBe('unknown')
+    expect(toChartSeries(audg!)).toEqual([])
+    expect(hasPlottableAudiogram(payload)).toBe(false)
+    expect(withheldLevelNote(audg!)).toBe('2 points withheld (level unit not recognised).')
+    expect(withheldSplRows(audg!)).toEqual([])
+  })
+
+  it('counts SPL and unrecognised points in one caption', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 20, levelUnit: 'spl', status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 25, levelUnit: 'spl', status: 'Normal', masked: false },
+            {
+              frequencyHz: 2000,
+              levelDb: 30,
+              levelUnit: 'unknown',
+              status: 'Normal',
+              masked: false,
+            },
+          ],
+        },
+      ],
+    })
+    expect(withheldLevelNote(audg!)).toBe(
+      '2 points withheld (dB SPL). 1 point withheld (level unit not recognised).',
+    )
+    expect(hasPlottableAudiogram(audg)).toBe(false)
   })
 })

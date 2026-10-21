@@ -85,6 +85,8 @@ Unchanged **6-band octave shortcut** for `strictSiiPercent`. Annex C Example C.1
 
 `extractAsiMeasurements` keeps a tone point only when `isAcScoringEar` is true: stimulus `AC` on a left or right ear. Sound field, bone conduction, a binaural point, `OTHER`, and a missing stimulus stay on the chart and do not enter the index. On that ear, the extractor then skips points for which `isToneThreshold` is false, including `CouldNotTest`, `DidNotTest`, `NotMeasurable`, `Unrecognized`, and a point with no status. A gap between the remaining real thresholds still interpolates. The placeholder level is not an input to that interpolation. Scoring formulas do not change. The missing-stimulus rule is unchanged: a missing or empty stimulus is not air conduction.
 
+Both audiogram maps then call `hearingLevelDb`. A point whose `levelUnit` is `spl` or `unknown` contributes no threshold. Absent `levelUnit` and `hl` use the raw `levelDb`. The extractors do not read `StimulusdBWeighting` from the conditions bag.
+
 ## Frequency interpolation (`asiInterpolation.ts`)
 
 Raw AUDG `tonePoints` and REM gain curves often include non-octave test frequencies (e.g. 3 kHz, 6 kHz). Before SII, each **primary** one-third-octave center and each **strict** octave center is resolved separately:

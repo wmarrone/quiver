@@ -6,6 +6,10 @@ export type AudgBackfillCounts = {
   audg_stimulus_undetermined: number
   /** Tone points whose status is absent, not a string, or not a known status word. */
   audg_tone_status_unrecognized: number
+  /** Projected ear tone points whose level unit is SPL. Integers only. */
+  audg_level_unit_spl: number
+  /** Projected ear tone points whose level unit is unrecognised. Integers only. */
+  audg_level_unit_unknown: number
   projectionCount: number
 }
 
@@ -15,6 +19,8 @@ export function emptyAudgBackfillCounts(): AudgBackfillCounts {
     missingStimulusAfter: 0,
     audg_stimulus_undetermined: 0,
     audg_tone_status_unrecognized: 0,
+    audg_level_unit_spl: 0,
+    audg_level_unit_unknown: 0,
     projectionCount: 0,
   }
 }
@@ -127,6 +133,7 @@ export function accountAudgPair(stored: unknown, projected: unknown): AudgBackfi
       }
     }
   }
+  accountProjectedLevelUnits(projected, counts)
   if (projected != null && !audgDataBytesEqual(stored, projected)) {
     counts.projectionCount = 1
   }
@@ -158,10 +165,24 @@ function unrecognizedTonePointCount(data: unknown): number {
   return count
 }
 
+/** Ear tone points only. Uncomfortable-level sections are not on the scoring maps. */
+function accountProjectedLevelUnits(projected: unknown, counts: AudgBackfillCounts): void {
+  for (const ear of earsOf(projected)) {
+    if (!Array.isArray(ear.tonePoints)) continue
+    for (const point of ear.tonePoints) {
+      if (!isRecord(point)) continue
+      if (point.levelUnit === 'spl') counts.audg_level_unit_spl++
+      else if (point.levelUnit === 'unknown') counts.audg_level_unit_unknown++
+    }
+  }
+}
+
 export function addAudgBackfillCounts(target: AudgBackfillCounts, extra: AudgBackfillCounts): void {
   target.missingStimulusBefore += extra.missingStimulusBefore
   target.missingStimulusAfter += extra.missingStimulusAfter
   target.audg_stimulus_undetermined += extra.audg_stimulus_undetermined
   target.audg_tone_status_unrecognized += extra.audg_tone_status_unrecognized
+  target.audg_level_unit_spl += extra.audg_level_unit_spl
+  target.audg_level_unit_unknown += extra.audg_level_unit_unknown
   target.projectionCount += extra.projectionCount
 }

@@ -158,6 +158,41 @@ describe('resolveRemsWithTargetFallback', () => {
 
     const extracted = extractBullseyeMeasurements(null, remsDataList)
     expect(extracted?.targetRem.left[1000]).toBe(15)
+    expect(targetProvenance?.priorMeasureDate).toBe('2025-01-15')
+  })
+
+  it('keeps a measure that already has targets and skips a row that does not parse', () => {
+    const resolved = resolveRemsWithTargetFallback({
+      audgObservedAt: null,
+      selectedMeasures: [withTargets, { slug: 'bad', observedAt: null, data: { earSide: 'nope' } }],
+      allPatientRemMeasures: [],
+    })
+    expect(resolved.remsDataList).toEqual([withTargets.data])
+    expect(resolved.targetProvenance).toBeUndefined()
+  })
+
+  it('keeps the current measure when no earlier target row is eligible', () => {
+    const later = {
+      ...withTargets,
+      slug: 'later',
+      observedAt: new Date('2025-03-01'),
+    }
+    const otherEar = {
+      ...withTargets,
+      slug: 'other-ear',
+      data: { ...withTargets.data, earSide: 'right' },
+    }
+    const resolved = resolveRemsWithTargetFallback({
+      audgObservedAt: new Date('2025-02-01'),
+      selectedMeasures: [withoutTargets],
+      allPatientRemMeasures: [withoutTargets, later, otherEar],
+    })
+    expect(resolved.targetProvenance).toBeUndefined()
+    expect(resolved.remsDataList).toEqual([withoutTargets.data])
+    expect(
+      selectedMeasuresLackTargets([withoutTargets, { slug: 'bad', observedAt: null, data: {} }]),
+    ).toBe(true)
+    expect(selectedMeasuresLackTargets([withTargets])).toBe(false)
   })
 
   it('keeps a selected measure that already has targets', () => {
@@ -224,6 +259,92 @@ describe('resolveRemsWithTargetFallback', () => {
       ],
     })
     expect(targetProvenance).toBeUndefined()
+  })
+})
+
+describe('bullseye extract edges', () => {
+  it('returns null when no real-ear row can be read', () => {
+    expect(extractBullseyeMeasurements({ ears: [] }, [])).toBeNull()
+    expect(
+      extractBullseyeMeasurements(null, [
+        { noahStandardVersion: '500', earSide: 'unknown', curves: [] },
+      ]),
+    ).toBeNull()
+    expect(extractBullseyeMeasurements(null, [{ nope: true }])).toBeNull()
+  })
+
+  it('copies a provenance note and withholds an SPL threshold', () => {
+    const extracted = extractBullseyeMeasurements(
+      {
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            stimulusOutput: 'AC',
+            tonePoints: [
+              { frequencyHz: 1000, levelDb: 40, levelUnit: 'hl', status: 'Normal', masked: false },
+              { frequencyHz: 2000, levelDb: 55, levelUnit: 'spl', status: 'Normal', masked: false },
+            ],
+          },
+          {
+            earSide: 'right',
+            stimulusOutput: 'BC',
+            tonePoints: [
+              { frequencyHz: 1000, levelDb: 30, levelUnit: 'hl', status: 'Normal', masked: false },
+            ],
+          },
+        ],
+      },
+      [
+        {
+          noahStandardVersion: '500',
+          earSide: 'left',
+          targetGains: [{ frequencyHz: 1000, levelDb: 12 }],
+          curves: [],
+        },
+      ],
+      { targetProvenance: { source: 'session' } },
+    )
+    expect(extracted?.audiogram.left[1000]).toBe(40)
+    expect(extracted?.audiogram.left[2000]).toBeUndefined()
+    expect(extracted?.audiogram.right[1000]).toBeUndefined()
+    expect(extracted?.targetProvenance).toEqual({ source: 'session' })
+  })
+
+  it('does not copy targets across ears or over a measure that already has them', () => {
+    const left = {
+      noahStandardVersion: '500',
+      earSide: 'left' as const,
+      curves: [],
+    }
+    const right = {
+      noahStandardVersion: '500',
+      earSide: 'right' as const,
+      targetGains: [{ frequencyHz: 1000, levelDb: 9 }],
+      curves: [],
+    }
+    expect(mergeTargetGainsFromFallback(left, right)).toBe(left)
+    expect(mergeTargetGainsFromFallback(right, left).targetGains?.[0]?.levelDb).toBe(9)
+    expect(
+      mergeTargetGainsFromFallback(left, { ...left, signalLevelDbSpl: undefined }).targetGains,
+    ).toBeUndefined()
+  })
+
+  it('maps frequency records and ignores a non-finite cell', () => {
+    const mapped = toEarFreqMap({
+      left: { 1000: 40 },
+      right: {},
+    })
+    expect(mapped.left['1000']).toBe(40)
+    expect(mapped.right['1000']).toBeNull()
+    const measurements = earFreqMapsToMeasurements({
+      audiogram: { left: { '1000': 40, '2000': Number.NaN }, right: { '1000': null } },
+      targetRem: { left: {}, right: { '2000': 10 } },
+      actualRem: { left: {}, right: {} },
+    })
+    expect(measurements.audiogram.left[1000]).toBe(40)
+    expect(measurements.audiogram.left[2000]).toBeUndefined()
+    expect(measurements.targetRem.right[2000]).toBe(10)
   })
 })
 

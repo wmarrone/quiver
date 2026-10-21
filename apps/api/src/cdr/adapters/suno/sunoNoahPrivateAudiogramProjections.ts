@@ -7,7 +7,13 @@ import {
   type AudgDataV1,
 } from './sunoNoahHimsaProjections'
 import { decodePrivateBlobFromAction } from './sunoNoahXmlDecode'
-import { audgEarSideFromHimsaText, classifyStimulusSignalOutput } from './stimulusSignalOutput'
+import {
+  audgEarSideFromHimsaText,
+  classifyStimulusSignalOutput,
+  readStimulusDbWeighting,
+  stimulusDbWeightingRaw,
+  type UnrecognizedTokenLog,
+} from './stimulusSignalOutput'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
   if (value == null) return []
@@ -46,7 +52,7 @@ function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unkno
 
 export function projectAudgFromPrivateData(
   parsed: Record<string, unknown>,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgDataV1 | null {
   const exam = findPuretoneExam(parsed)
   if (exam == null) return null
@@ -58,6 +64,7 @@ export function projectAudgFromPrivateData(
       if (!isRecord(trace)) return null
       const params = isRecord(trace.Parameters) ? trace.Parameters : {}
       const classified = classifyStimulusSignalOutput(params.StimulusOutput, onUnrecognized)
+      const weighting = readStimulusDbWeighting(stimulusDbWeightingRaw(params), onUnrecognized)
       const earSide =
         classified.earSide ??
         audgEarSideFromHimsaText(params.StimulusSide) ??
@@ -76,6 +83,7 @@ export function projectAudgFromPrivateData(
           return {
             frequencyHz: freq,
             levelDb: level,
+            levelUnit: weighting.levelUnit,
             status: canonicalizeTonePointStatus(noResponse ? 'NoResponse' : 'Normal'),
             masked: parseBool(pt.Masked) ?? false,
             maskingLevelDb: maskingLevelDb ?? undefined,
@@ -279,7 +287,7 @@ function overlayHimsaNonThresholdStatuses(chosen: AudgDataV1, himsa: AudgDataV1)
 export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): { audg: AudgDataV1 | null; usedPrivate: boolean } {
   if (!shouldEnrichFromPrivateBlob(himsaAudg, action)) {
     if (himsaAudg != null) {

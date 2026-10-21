@@ -1773,6 +1773,7 @@ export {
   audgDataV1Schema,
   audgEarSideSchema,
   audgEarV1Schema,
+  audgLevelUnitSchema,
   audgSpeechPointV1Schema,
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
@@ -1780,6 +1781,7 @@ export {
   audgTonePointV1Schema,
   audgTransducerSchema,
   canonicalizeTonePointStatus,
+  hearingLevelDb,
   isAcScoringEar,
   isNoResponseStatus,
   isToneThreshold,
@@ -1788,8 +1790,10 @@ export {
   type AudgDataV1,
   type AudgEarSide,
   type AudgEarV1,
+  type AudgLevelUnit,
   type AudgStimulusOutput,
   type AudgTonePointStatus,
+  type AudgTonePointV1,
   type AudgTransducer,
 } from './audiogram/audgDataV1.js'
 export { HIMSA_13_RECORD_IDS, type Himsa13RecordId } from './audiogram/himsa13Ids.js'

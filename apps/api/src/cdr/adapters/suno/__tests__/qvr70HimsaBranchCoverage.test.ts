@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { UnrecognizedTokenLog } from '../stimulusSignalOutput'
 import {
   earFromHimsaSide,
   earSideFromAudMeasurementConditions,
@@ -34,7 +35,7 @@ describe('HIMSA projection branches', () => {
   })
 
   it('maps tone, speech, PTA, and audiometer aliases', () => {
-    const unrecognized: string[] = []
+    const unrecognized: UnrecognizedTokenLog[] = []
     const audg = projectAudgFromHimsa(
       {
         HIMSAAudiometricStandard: {
@@ -97,7 +98,7 @@ describe('HIMSA projection branches', () => {
         },
       },
       'unknown',
-      (token) => unrecognized.push(token),
+      (event) => unrecognized.push(event),
     )
     expect(audg?.noahStandardVersion).toBe('500')
     expect(audg?.audiometer?.lastCalibration).toBe('2024-01-01')
