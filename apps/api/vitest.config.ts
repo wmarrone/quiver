@@ -38,6 +38,7 @@ export default defineConfig({
       include: [
         'src/http/contentDisposition.ts',
         'src/cdr/adapters/suno/stimulusSignalOutput.ts',
+        'src/cdr/adapters/suno/audgWeberMasking.ts',
         'src/services/cdr/audgBackfillAccounting.ts',
         'src/jobs/clinical-measures-backfill/args.ts',
         'src/services/cdr/clinicalMeasuresBackfillGate.ts',
