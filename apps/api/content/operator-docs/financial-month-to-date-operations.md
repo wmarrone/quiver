@@ -46,7 +46,7 @@ Suno’s Date column is the payment day. The invoice lists still show the sale�
 
 ## Why this page does not match the VCP Planner
 
-The Value Creation Plan looks at finished months in UTC from a nightly snapshot. This page looks at the month you are still in, through today, from live billing rows. Clinic time zones choose the month and “today”; Suno service, payment, adjustment, and delivery stamps use that calendar day. Diffing the two to the cent will always fail. Use each page for what it measures.
+The Value Creation Plan looks at finished months from a nightly snapshot. Two clocks decide that. A sale's month is the calendar day Suno stored on the invoice (stored at midnight UTC, so it never shifts to a neighboring day). A month counts as finished only after it has ended in Central time (America/Chicago). This page looks at the month you are still in, through today, from live billing rows. Clinic time zones choose the month and “today”; Suno service, payment, adjustment, and delivery stamps use that calendar day. Both pages count a sale's dollars the same way: the line amounts that are still active on an invoice that is not a draft or canceled. A removed line counts on neither page. Diffing the two to the cent will always fail, because the months and the as-of moment differ. Use each page for what it measures.
 
 Reporting hours on a clinic are VCP capacity. They do not start or end this month’s dollars.
 

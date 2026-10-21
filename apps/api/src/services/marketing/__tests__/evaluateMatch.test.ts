@@ -126,6 +126,14 @@ describe('evaluateMatch List A (45-day post-fit)', () => {
     expect(result.matched).toBe(false)
   })
 
+  it('does not match an accessory; only a hearing-aid device counts', () => {
+    const accessory = device({ typeCode: 'ACC' })
+    const result = evaluateMatch(graph({ devices: [accessory] }), listA, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(false)
+  })
+
   it('does not match when a visit is scheduled within 2 months', () => {
     const upcoming = visit({
       id: '11',

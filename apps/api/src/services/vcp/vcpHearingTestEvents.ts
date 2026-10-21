@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm'
+import { activeLineSql, countableInvoiceSql, haidLineSql } from '@quiver/definitions'
 import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { utcCalendarDate } from '../time/civilDate'
 import { attributedLocationId } from './vcpAttributedLocation'
@@ -73,6 +74,17 @@ export function hearingTestEventsUnionParams(
   hearingTestKeys: readonly string[],
 ): unknown[] {
   return [orgIds, hearingTestKeys, orgIds]
+}
+
+/**
+ * Ranks rows of {@link sqlHearingTestEventsUnion} so `rn = 1` is a patient's first
+ * qualifying test: the earliest `test_at`, then the lower visit id on a tie. The cohort,
+ * close rate and the channel split all pick that same visit and its location.
+ */
+export function firstQualifyingTestRankSql(extraPartition?: string): string {
+  const partition =
+    extraPartition != null ? `org_id, patient_id, ${extraPartition}` : 'org_id, patient_id'
+  return `ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY test_at ASC, visit_id ASC)`
 }
 
 /** Earliest hearing-test civil day across org history, as UTC midnight, or null. */
@@ -153,10 +165,7 @@ export async function queryHearingTestEventsForMonth(
         test_at AS testAt,
         test_date AS testDate,
         location_id AS locationId,
-        ROW_NUMBER() OVER (
-          PARTITION BY patient_id
-          ORDER BY test_at ASC, visit_id ASC
-        ) AS rn
+        ${firstQualifyingTestRankSql()} AS rn
       FROM (
         ${sqlHearingTestEventsUnion()}
       ) hearing_tests
@@ -363,14 +372,13 @@ export async function patientIdsInRepurchaseCohortForEvents(
       FROM cdr_invoice invoice
       INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
         AND line.org_id = invoice.org_id
-        AND line.deactivated_at IS NULL
-        AND line.type_code = 'HAID'
+        AND ${activeLineSql('line')}
+        AND ${haidLineSql('line')}
       WHERE invoice.org_id IN (?)
         AND invoice.patient_id = ?
-        AND invoice.deactivated_at IS NULL
+        AND ${countableInvoiceSql('invoice')}
         AND invoice.issued_at IS NOT NULL
         AND invoice.issued_at < ?
-        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
       `,
       [orgIds, event.patientId, event.testDate],
     )

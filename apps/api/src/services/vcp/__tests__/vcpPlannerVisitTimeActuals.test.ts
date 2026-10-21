@@ -5,7 +5,7 @@ import {
   computeVisitTimeAverage,
   queryVcpPlannerVisitTimeActuals,
 } from '../vcpPlannerVisitTimeActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
 
 describe('queryVcpPlannerVisitTimeActuals', () => {
   it('returns null actuals when orgIds is empty', async () => {
@@ -101,9 +101,11 @@ describe('queryVcpPlannerVisitTimeActuals', () => {
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
-      NEW_PATIENT_TIME_ON_DAYS,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
   })
 

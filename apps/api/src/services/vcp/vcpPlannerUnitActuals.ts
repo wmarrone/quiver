@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
+import { activeLineSql, haidLineSql } from '@quiver/definitions'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { managedCareInvoiceCondition } from './vcpManagedCare'
@@ -7,8 +7,6 @@ import {
   applyVcpPlannerInvoiceWindow,
   type VcpPlannerInvoiceWindowParams,
 } from './vcpPlannerInvoiceWindow'
-
-const HAID_TYPE_CODE = PRODUCT_TYPE_BY_KEY.get('hearing_aid')!.code
 
 export type VcpPlannerUnitActuals = {
   totalUnitCountActual: number
@@ -53,8 +51,8 @@ export async function queryUnitActualsByLocation(
       'tpaUnits',
     )
     .where('line.orgId IN (:...orgIds)', { orgIds: params.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere('line.typeCode = :haidTypeCode', { haidTypeCode: HAID_TYPE_CODE })
+    .andWhere(activeLineSql('line'))
+    .andWhere(haidLineSql('line'))
     .groupBy(attributedLocationSql('invoice.locationId'))
 
   applyVcpPlannerInvoiceWindow(qb, params)
@@ -91,8 +89,8 @@ export async function queryUnitActualsByLocationMonthly(
       'tpaUnits',
     )
     .where('line.orgId IN (:...orgIds)', { orgIds: params.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere('line.typeCode = :haidTypeCode', { haidTypeCode: HAID_TYPE_CODE })
+    .andWhere(activeLineSql('line'))
+    .andWhere(haidLineSql('line'))
     .groupBy('YEAR(invoice.issuedAt)')
     .addGroupBy('MONTH(invoice.issuedAt)')
     .addGroupBy(attributedLocationSql('invoice.locationId'))

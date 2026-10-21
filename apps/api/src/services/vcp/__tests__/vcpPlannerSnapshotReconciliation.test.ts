@@ -296,7 +296,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   /**
    * Which location id set a raw query was scoped to, or null for practice scope.
    * The location bind is the last `LOCATION_IDS` member / array — some queries
-   * append a constant (e.g. NEW_PATIENT_TIME_ON_DAYS) after it.
+   * append a constant (e.g. NEW_PATIENT_WINDOW_DAYS) after it.
    */
   function scopedLocations(sql: string, binds: readonly unknown[]): number[] | null {
     if (!sql.includes('location_id IN (?)') && !sql.includes('location_id = ?')) return null

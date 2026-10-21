@@ -3,7 +3,7 @@ import type { VcpRevenueMonthlySnapshot } from '@quiver/types'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { managedCareInvoiceCondition } from './vcpManagedCare'
-import { applyVcpPlannerInvoiceWindow } from './vcpPlannerInvoiceWindow'
+import { applyVcpPlannerInvoiceWindow, invoiceActiveLineCentsSql } from './vcpPlannerInvoiceWindow'
 import {
   eachMonthInWindow,
   utcMonthPeriodDates,
@@ -57,19 +57,20 @@ export async function queryRevenueByLocationMonthly(
     return []
   }
 
+  const invoiceCents = invoiceActiveLineCentsSql('invoice')
   const qb = dataSource
     .getRepository(CdrInvoice)
     .createQueryBuilder('invoice')
     .select('YEAR(invoice.issuedAt)', 'year')
     .addSelect('MONTH(invoice.issuedAt)', 'month')
     .addSelect(attributedLocationSql('invoice.locationId'), 'locationId')
-    .addSelect('COALESCE(SUM(CAST(invoice.totalAmountCents AS SIGNED)), 0)', 'totalCents')
+    .addSelect(`COALESCE(SUM(${invoiceCents}), 0)`, 'totalCents')
     .addSelect(
-      `COALESCE(SUM(CASE WHEN NOT ${managedCareInvoiceCondition('invoice')} THEN CAST(invoice.totalAmountCents AS SIGNED) ELSE 0 END), 0)`,
+      `COALESCE(SUM(CASE WHEN NOT ${managedCareInvoiceCondition('invoice')} THEN ${invoiceCents} ELSE 0 END), 0)`,
       'privateCents',
     )
     .addSelect(
-      `COALESCE(SUM(CASE WHEN ${managedCareInvoiceCondition('invoice')} THEN CAST(invoice.totalAmountCents AS SIGNED) ELSE 0 END), 0)`,
+      `COALESCE(SUM(CASE WHEN ${managedCareInvoiceCondition('invoice')} THEN ${invoiceCents} ELSE 0 END), 0)`,
       'tpaCents',
     )
     .groupBy('YEAR(invoice.issuedAt)')

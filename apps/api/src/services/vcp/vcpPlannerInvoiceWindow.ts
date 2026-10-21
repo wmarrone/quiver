@@ -1,7 +1,6 @@
 import type { ObjectLiteral, SelectQueryBuilder } from 'typeorm'
+import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
-
-export const EXCLUDED_INVOICE_STATUSES = ['draft', 'canceled'] as const
 
 export type VcpPlannerInvoiceWindowParams = {
   orgIds: number[]
@@ -25,13 +24,10 @@ export function applyVcpPlannerInvoiceRange<T extends ObjectLiteral>(
   const prefix = `${invoiceAlias}.`
   return qb
     .andWhere(`${prefix}orgId IN (:...orgIds)`, { orgIds })
-    .andWhere(`${prefix}deactivatedAt IS NULL`)
+    .andWhere(countableInvoiceSql(invoiceAlias))
     .andWhere(`${prefix}issuedAt IS NOT NULL`)
     .andWhere(`${prefix}issuedAt >= :start`, { start: startInclusive })
     .andWhere(`${prefix}issuedAt < :endExclusive`, { endExclusive })
-    .andWhere(`(${prefix}status IS NULL OR ${prefix}status NOT IN (:...excludedStatuses))`, {
-      excludedStatuses: [...EXCLUDED_INVOICE_STATUSES],
-    })
 }
 
 export function applyVcpPlannerInvoiceWindow<T extends ObjectLiteral>(
@@ -46,10 +42,23 @@ export function applyVcpPlannerInvoiceWindow<T extends ObjectLiteral>(
   })
 }
 
+/**
+ * One invoice's revenue: the sum of its active line cents. Dashboard Invoiced adds the
+ * same lines, so a deactivated line never counts here while the header total still holds it.
+ */
+export function invoiceActiveLineCentsSql(invoiceAlias = 'invoice'): string {
+  return `(
+    SELECT COALESCE(SUM(CAST(active_line.total_amount_cents AS SIGNED)), 0)
+    FROM cdr_line_item active_line
+    WHERE active_line.invoice_id = ${invoiceAlias}.id
+      AND active_line.org_id = ${invoiceAlias}.org_id
+      AND ${activeLineSql('active_line')}
+  )`
+}
+
 export function applyPositiveInvoiceTotalFilter<T extends ObjectLiteral>(
   qb: SelectQueryBuilder<T>,
   { invoiceAlias = 'invoice' }: Pick<VcpPlannerInvoiceWindowParams, 'invoiceAlias'> = {},
 ): SelectQueryBuilder<T> {
-  const prefix = `${invoiceAlias}.`
-  return qb.andWhere(`CAST(${prefix}totalAmountCents AS SIGNED) > 0`)
+  return qb.andWhere(`${invoiceActiveLineCentsSql(invoiceAlias)} > 0`)
 }

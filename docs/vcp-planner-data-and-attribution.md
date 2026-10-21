@@ -30,6 +30,8 @@ Planner actuals are derived from the practice’s **EHR** data after it is synce
 | **Scheduling / visits** (appointments and visit outcomes) | Hearing-test cohorts, patient opportunity, tested-not-sold, active database, decline, visit time, used provider hours |
 | **Provider schedules / hours**                            | Hours available (provider capacity at each location)                                                                  |
 
+Revenue and ATP add up the active line amounts on each invoice that is not a draft or canceled. Those are the same dollars the financial dashboard calls Invoiced. A removed line does not count, and an invoice whose active lines add up to zero or less is not an ATP transaction.
+
 Source-of-truth and sync detail for operators: [Suno CDR patient sync](./suno-cdr-patient-sync.md) and [Clinical data repository operations](./clinical-data-repository-operations.md).
 
 We do **not** invent planner numbers from spreadsheets or manual entry. If a visit or invoice never synced—or synced without a location—the planner can only reflect what is in the repository.
@@ -55,6 +57,8 @@ Planner months and follow-up windows use a **civil date**, not the visit instant
 - When the appointment time is an HTTP instant, the visit belongs to the clinic-local day. A site with no stored zone uses Central.
 - A later write that does not replace the appointment time leaves that day in place. A file row with no appointment time does not clear it; a visit that has only an HTTP start instant stays on the clinic-local day of that instant.
 - A hearing-aid sale on the **same civil day** as the test counts toward close rate, channel close, repurchase close, opportunistic close, and visit-time helped. It does not count as tested-not-sold. The 90-day window is the test day through day 89.
+- Tested-not-sold uses that same 90-day window. A patient with no hearing-aid sale from the test day through day 89 is tested-not-sold, and a sale on day 90 does not change that. No patient is both a close and tested-not-sold. Saved planner snapshots computed before this rule changed keep the older one-month figure until the nightly job rewrites them.
+- Every figure that asks whether a patient bought a hearing aid within 90 days of a test counts a sale only through the day the figure is computed (Central time). That covers close rate, tested-not-sold, the private and TPA closes, repurchase, opportunistic closes, and visit time for helped patients. A patient tested last week with no sale yet is tested-not-sold today, and becomes a close when the sale lands inside the 90 days. Live reads use today. Saved snapshots use the night they were computed.
 - Trailing windows close on the **Central** calendar month. A Pacific site can close about two hours before local midnight. That is intentional so every location in a rollup shares one month boundary.
 
 ---

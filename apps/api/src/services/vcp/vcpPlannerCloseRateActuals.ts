@@ -1,9 +1,13 @@
 import type { DataSource } from 'typeorm'
+import { haidSaleWithinWindowJoinSql, type SqlFragment } from '@quiver/definitions'
 import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { attributedLocationSql } from './vcpAttributedLocation'
-import { hearingTestEventsUnionParams, sqlHearingTestEventsUnion } from './vcpHearingTestEvents'
+import {
+  firstQualifyingTestRankSql,
+  hearingTestEventsUnionParams,
+  sqlHearingTestEventsUnion,
+} from './vcpHearingTestEvents'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
-import { NEW_PATIENT_TIME_ON_DAYS } from './vcpVisitDuration'
 
 export type VcpPlannerCloseRateParams = {
   orgIds: number[]
@@ -50,11 +54,17 @@ function parseCloseRatePercent(
   return Math.round((numerator / denominator) * 10000) / 100
 }
 
-/**
- * Ranked first hearing test per patient (includes attributed location).
- * Prefer ROW_NUMBER over MIN(test_at) so location is unambiguous on ties.
- */
-function sqlCloseRateWindowCtes(locationIds?: number[]): string {
+/** A new patient's close: the HAID sale join on `wnp.first_test_date`. */
+export function newPatientSaleJoin(window: TrailingMonthWindow): SqlFragment {
+  return haidSaleWithinWindowJoinSql({
+    testAlias: 'wnp',
+    testDateColumn: 'first_test_date',
+    salesThroughDateExclusive: window.salesThroughDateExclusive,
+  })
+}
+
+/** First hearing test per patient, with the location it was attributed to. */
+function sqlCloseRateWindowCtes(window: TrailingMonthWindow, locationIds?: number[]): string {
   const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH hearing_test_events AS (
@@ -67,10 +77,7 @@ function sqlCloseRateWindowCtes(locationIds?: number[]): string {
         test_at,
         test_date,
         ${attributedLocationSql('location_id')} AS location_id,
-        ROW_NUMBER() OVER (
-          PARTITION BY org_id, patient_id
-          ORDER BY test_at ASC, visit_id ASC
-        ) AS rn
+        ${firstQualifyingTestRankSql()} AS rn
       FROM hearing_test_events
     ),
     first_hearing_test AS (
@@ -88,17 +95,7 @@ function sqlCloseRateWindowCtes(locationIds?: number[]): string {
     closed_new_patients AS (
       SELECT DISTINCT wnp.org_id, wnp.patient_id
       FROM window_new_patients wnp
-      INNER JOIN cdr_invoice invoice ON invoice.org_id = wnp.org_id
-        AND invoice.patient_id = wnp.patient_id
-        AND invoice.deactivated_at IS NULL
-        AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wnp.first_test_date
-        AND invoice.issued_at < DATE_ADD(wnp.first_test_date, INTERVAL ? DAY)
-        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
-      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
-        AND line.org_id = invoice.org_id
-        AND line.deactivated_at IS NULL
-        AND line.type_code = 'HAID'
+      ${newPatientSaleJoin(window).sql}
     )
   `
 }
@@ -111,7 +108,7 @@ function closeRateBinds(params: VcpPlannerCloseRateParams): unknown[] {
     params.window.endDateExclusive,
   ]
   if (params.locationIds != null) binds.push(params.locationIds)
-  binds.push(NEW_PATIENT_TIME_ON_DAYS)
+  binds.push(...newPatientSaleJoin(params.window).binds)
   return binds
 }
 
@@ -129,7 +126,7 @@ export async function queryCloseRateCounts(
 
   const rows = await dataSource.query<CloseRateRow[]>(
     `
-    ${sqlCloseRateWindowCtes(params.locationIds)}
+    ${sqlCloseRateWindowCtes(params.window, params.locationIds)}
     SELECT
       COUNT(DISTINCT wnp.patient_id) AS newPatientCount,
       COUNT(DISTINCT cnp.patient_id) AS closedCount
@@ -158,7 +155,7 @@ export async function queryCloseRateCountsByLocation(
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const rows = await dataSource.query<CloseRateLocationRow[]>(
     `
-    ${sqlCloseRateWindowCtes()}
+    ${sqlCloseRateWindowCtes(params.window)}
     SELECT
       wnp.location_id AS locationId,
       COUNT(DISTINCT wnp.patient_id) AS newPatientCount,
@@ -173,7 +170,7 @@ export async function queryCloseRateCountsByLocation(
       ...hearingTestEventsUnionParams(params.orgIds, hearingTestKeys),
       params.window.startDateInclusive,
       params.window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
+      ...newPatientSaleJoin(params.window).binds,
     ],
   )
 

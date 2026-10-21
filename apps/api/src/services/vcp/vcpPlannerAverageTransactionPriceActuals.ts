@@ -1,15 +1,14 @@
 import type { DataSource } from 'typeorm'
-import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
+import { activeLineSql, haidLineSql } from '@quiver/definitions'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { managedCareInvoiceCondition } from './vcpManagedCare'
 import {
   applyPositiveInvoiceTotalFilter,
   applyVcpPlannerInvoiceWindow,
+  invoiceActiveLineCentsSql,
   type VcpPlannerInvoiceWindowParams,
 } from './vcpPlannerInvoiceWindow'
-
-const HAID_TYPE_CODE = PRODUCT_TYPE_BY_KEY.get('hearing_aid')!.code
 
 export type VcpPlannerAverageTransactionPriceActuals = {
   /** Blended ATP across all qualifying HAID invoices (private + TPA). */
@@ -49,25 +48,27 @@ export async function queryAverageTransactionPriceByLocation(
     SELECT 1 FROM cdr_line_item line
     WHERE line.invoice_id = invoice.id
       AND line.org_id = invoice.org_id
-      AND line.deactivated_at IS NULL
-      AND line.type_code = :haidTypeCode
+      AND ${activeLineSql('line')}
+      AND ${haidLineSql('line')}
   )`
+
+  const invoiceCents = invoiceActiveLineCentsSql('invoice')
 
   let qb = dataSource
     .getRepository(CdrInvoice)
     .createQueryBuilder('invoice')
     .select(attributedLocationSql('invoice.locationId'), 'locationId')
-    .addSelect('COALESCE(SUM(CAST(invoice.totalAmountCents AS SIGNED)), 0)', 'totalCents')
+    .addSelect(`COALESCE(SUM(${invoiceCents}), 0)`, 'totalCents')
     .addSelect('COUNT(DISTINCT invoice.id)', 'invoiceCount')
     .addSelect(
-      `COALESCE(SUM(CASE WHEN NOT ${managedCareCondition} THEN CAST(invoice.totalAmountCents AS SIGNED) ELSE 0 END), 0)`,
+      `COALESCE(SUM(CASE WHEN NOT ${managedCareCondition} THEN ${invoiceCents} ELSE 0 END), 0)`,
       'privateTotalCents',
     )
     .addSelect(
       `COUNT(DISTINCT CASE WHEN NOT ${managedCareCondition} THEN invoice.id END)`,
       'privateInvoiceCount',
     )
-    .where(haidLineExistsCondition, { haidTypeCode: HAID_TYPE_CODE })
+    .where(haidLineExistsCondition)
     .groupBy(attributedLocationSql('invoice.locationId'))
 
   qb = applyVcpPlannerInvoiceWindow(qb, params)

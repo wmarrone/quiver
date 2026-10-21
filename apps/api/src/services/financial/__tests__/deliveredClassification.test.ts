@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { FINANCIAL_DEVICE_TYPE_CODES } from '@quiver/types'
+import { DEVICE_TYPE_CODES } from '@quiver/definitions'
 import { describe, expect, it } from 'vitest'
 import {
   DELIVERED_SQL,
@@ -45,9 +45,9 @@ describe('delivered SQL (production month-to-date query)', () => {
   })
 
   it('HAID and COIM are in the device IN-list the query binds', () => {
-    expect(FINANCIAL_DELIVERED_DEVICE_CODES).toEqual([...FINANCIAL_DEVICE_TYPE_CODES])
-    expect(FINANCIAL_DEVICE_TYPE_CODES).toContain('HAID')
-    expect(FINANCIAL_DEVICE_TYPE_CODES).toContain('COIM')
+    expect(FINANCIAL_DELIVERED_DEVICE_CODES).toEqual([...DEVICE_TYPE_CODES])
+    expect(DEVICE_TYPE_CODES).toContain('HAID')
+    expect(DEVICE_TYPE_CODES).toContain('COIM')
     expect(DELIVERED_SQL.device).toContain('line.typeCode IN (:...deviceCodes)')
     expect(candidateSql()).toContain(DELIVERED_SQL.device)
   })
@@ -57,8 +57,8 @@ describe('delivered SQL (production month-to-date query)', () => {
   })
 
   it('FEE and SVC are not device codes; they take the non-device SQL', () => {
-    expect(FINANCIAL_DEVICE_TYPE_CODES as readonly string[]).not.toContain('FEE')
-    expect(FINANCIAL_DEVICE_TYPE_CODES as readonly string[]).not.toContain('SVC')
+    expect(DEVICE_TYPE_CODES).not.toContain('FEE')
+    expect(DEVICE_TYPE_CODES).not.toContain('SVC')
     expect(DELIVERED_SQL.service).toContain('line.typeCode NOT IN (:...deviceCodes)')
     expect(DELIVERED_SQL.unverified).toContain('line.typeCode NOT IN (:...deviceCodes)')
   })

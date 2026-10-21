@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm'
+import { haidSaleWithinWindowJoinSql, withinNewPatientWindowSql } from '@quiver/definitions'
 import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
@@ -9,11 +10,7 @@ import {
 } from './vcpHearingTestEvents'
 import { managedCareInvoiceCondition } from './vcpManagedCare'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
-import {
-  NEW_PATIENT_TIME_ON_DAYS,
-  sqlVisitTimeEligibleStatuses,
-  VISIT_DURATION_MINUTES_SQL,
-} from './vcpVisitDuration'
+import { sqlVisitTimeEligibleStatuses, VISIT_DURATION_MINUTES_SQL } from './vcpVisitDuration'
 
 export type VcpPlannerVisitTimeParams = {
   orgIds: number[]
@@ -87,7 +84,17 @@ export async function queryVisitTimeByLocation(
 
   const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const eligibleStatuses = sqlVisitTimeEligibleStatuses()
-  const managedCareCondition = managedCareInvoiceCondition('invoice')
+  const newPatientVisit = withinNewPatientWindowSql('wv.visit_anchor_date', 'fht.first_test_date')
+  const saleOptions = {
+    testAlias: 'fht',
+    testDateColumn: 'first_test_date',
+    salesThroughDateExclusive: params.window.salesThroughDateExclusive,
+  }
+  const helpedSale = haidSaleWithinWindowJoinSql(saleOptions)
+  const tpaHelpedSale = haidSaleWithinWindowJoinSql({
+    ...saleOptions,
+    invoiceCondition: managedCareInvoiceCondition('invoice'),
+  })
 
   const rows = await dataSource.query<VisitTimeLocationSqlRow[]>(
     `
@@ -144,8 +151,7 @@ export async function queryVisitTimeByLocation(
         wv.duration_minutes,
         CASE
           WHEN fht.first_test_date IS NOT NULL
-            AND wv.visit_anchor_date >= fht.first_test_date
-            AND wv.visit_anchor_date < DATE_ADD(fht.first_test_date, INTERVAL ? DAY)
+            AND ${newPatientVisit.sql}
           THEN 1
           ELSE 0
         END AS is_new_patient_window
@@ -157,33 +163,12 @@ export async function queryVisitTimeByLocation(
     patient_helped AS (
       SELECT DISTINCT fht.org_id, fht.patient_id
       FROM first_hearing_test fht
-      INNER JOIN cdr_invoice invoice ON invoice.org_id = fht.org_id
-        AND invoice.patient_id = fht.patient_id
-        AND invoice.deactivated_at IS NULL
-        AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= fht.first_test_date
-        AND invoice.issued_at < DATE_ADD(fht.first_test_date, INTERVAL ? DAY)
-        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
-      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
-        AND line.org_id = invoice.org_id
-        AND line.deactivated_at IS NULL
-        AND line.type_code = 'HAID'
+      ${helpedSale.sql}
     ),
     patient_tpa_helped AS (
       SELECT DISTINCT fht.org_id, fht.patient_id
       FROM first_hearing_test fht
-      INNER JOIN cdr_invoice invoice ON invoice.org_id = fht.org_id
-        AND invoice.patient_id = fht.patient_id
-        AND invoice.deactivated_at IS NULL
-        AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= fht.first_test_date
-        AND invoice.issued_at < DATE_ADD(fht.first_test_date, INTERVAL ? DAY)
-        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
-        AND ${managedCareCondition}
-      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
-        AND line.org_id = invoice.org_id
-        AND line.deactivated_at IS NULL
-        AND line.type_code = 'HAID'
+      ${tpaHelpedSale.sql}
     ),
     patient_totals AS (
       SELECT
@@ -249,9 +234,9 @@ export async function queryVisitTimeByLocation(
       params.orgIds,
       params.window.startDateInclusive,
       params.window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
-      NEW_PATIENT_TIME_ON_DAYS,
-      NEW_PATIENT_TIME_ON_DAYS,
+      ...newPatientVisit.binds,
+      ...helpedSale.binds,
+      ...tpaHelpedSale.binds,
     ],
   )
 

@@ -1,4 +1,4 @@
-import { FINANCIAL_DEVICE_TYPE_CODES } from '@quiver/types'
+import { DEVICE_TYPE_CODES } from '@quiver/definitions'
 
 /**
  * Production Delivered predicates. `queryDeliveredTotals` binds these strings
@@ -22,7 +22,12 @@ export const DELIVERED_SQL = {
     )`,
 } as const
 
-export const FINANCIAL_DELIVERED_SQL_FORBIDDEN = ['ended_at', 'endedAt', 'visit_anchor', 'visitAnchor'] as const
+export const FINANCIAL_DELIVERED_SQL_FORBIDDEN = [
+  'ended_at',
+  'endedAt',
+  'visit_anchor',
+  'visitAnchor',
+] as const
 
 export function assertDeliveredSqlOmitsCloseOutColumns(sql: string): void {
   const lower = sql.toLowerCase()
@@ -104,4 +109,4 @@ export function financialDeliveredDayModeSql(): string {
 }
 
 /** Same list the delivered query binds as `:deviceCodes`. */
-export const FINANCIAL_DELIVERED_DEVICE_CODES = [...FINANCIAL_DEVICE_TYPE_CODES]
+export const FINANCIAL_DELIVERED_DEVICE_CODES = [...DEVICE_TYPE_CODES]

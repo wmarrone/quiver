@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { countableInvoiceSql } from '@quiver/definitions'
 import { FINANCIAL_LEDGER_KINDS } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
@@ -95,7 +96,9 @@ describe('financial civil date windows (requirement)', () => {
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'adj'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delDev'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delUnv'[\s\S]*?'civilThroughAsOf'/)
-    expect(mtd).toContain("locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppFcst')")
+    expect(mtd).toContain(
+      "locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppFcst')",
+    )
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'ledUpFcst'[\s\S]*?'civilUpcoming'/)
     expect(mtd).toContain('upcomingInvoiced: []')
 
@@ -107,7 +110,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(ledgers).toContain("'ledRef'")
     expect(ledgers).toContain("'ledDraftCh'")
     expect(ledgers).toContain("'ledRefCh'")
-    expect(ledgers).toContain("const _exhaustive: never = page.kind")
+    expect(ledgers).toContain('const _exhaustive: never = page.kind')
     expect(ledgers).toMatch(/prefix: 'ledInv'[\s\S]*childKind: 'invoiced'/)
     expect(ledgers).toMatch(/prefix: 'ledUp'[\s\S]*childKind: 'upcoming-invoiced'/)
     expect(ledgers).toContain("'ledInvCh'")
@@ -127,7 +130,9 @@ describe('financial civil date windows (requirement)', () => {
     expect(worklists).toMatch(/'serial'[\s\S]*'civilThroughAsOf'/)
 
     const opp = readFileSync(join(__dirname, '../financialOpportunityVisits.ts'), 'utf8')
-    expect(opp).toContain("locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppList')")
+    expect(opp).toContain(
+      "locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppList')",
+    )
 
     for (const kind of FINANCIAL_LEDGER_KINDS) {
       expect(ledgers).toContain(`case '${kind}':`)
@@ -139,10 +144,7 @@ describe('financial civil date windows (requirement)', () => {
     const service = new FinancialMonthToDateService(captured.ds)
     await (
       service as unknown as {
-        queryLocationDayCents: (
-          catalog: FinancialCatalog,
-          kind: 'invoiced',
-        ) => Promise<unknown>
+        queryLocationDayCents: (catalog: FinancialCatalog, kind: 'invoiced') => Promise<unknown>
       }
     ).queryLocationDayCents(catalog, 'invoiced')
     const bounds = civilBounds(captured.params, 'inv')
@@ -156,12 +158,18 @@ describe('financial civil date windows (requirement)', () => {
 
   it('invoiced ledger query ANDs the same civil window; upcoming is the reverse and not collected', async () => {
     const invoiced = captureAndWhere()
-    await listInvoicedLedger(invoiced.ds, catalog, 'https://app.suno.tech', {
-      kind: 'invoiced',
-      page: 1,
-      pageSize: 25,
-      order: 'DESC',
-    }, 'practice')
+    await listInvoicedLedger(
+      invoiced.ds,
+      catalog,
+      'https://app.suno.tech',
+      {
+        kind: 'invoiced',
+        page: 1,
+        pageSize: 25,
+        order: 'DESC',
+      },
+      'practice',
+    )
     const invoicedBounds = civilBounds(invoiced.params, 'ledInv')
     expect(invoiced.sqls.some((sql) => sql.includes('invoice.issuedAt >= :ledInvStart0'))).toBe(
       true,
@@ -206,7 +214,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(
       captured.sqls.some(
         (sql) =>
-          sql.includes('NOT IN (:...excludedStatuses)') &&
+          sql.includes(countableInvoiceSql('invoice')) &&
           sql.includes("WHEN payment.transaction_type = 'refund' THEN ABS("),
       ),
     ).toBe(true)

@@ -5,7 +5,7 @@ import {
   queryOpportunisticTestingCountsByLocation,
   queryVcpPlannerOpportunisticTestingActuals,
 } from '../vcpPlannerOpportunisticTestingActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
 
 function materializedRowsForWindow(
   orgIds: number[],
@@ -76,8 +76,6 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
     expect(sql).toContain('rpt_org_monthly_cohort_member')
     expect(sql).toContain('cdr_appointment_type')
     expect(sql).toContain('quiver_appointment_type_key NOT IN (?)')
-    expect(sql).toContain("line.type_code = 'HAID'")
-    expect(sql).toContain('INTERVAL ? DAY')
     expect(sql).not.toContain('visit_anchor_at =')
 
     const orgIds = [10]
@@ -92,7 +90,8 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
       orgIds,
       ...monthParams,
       keys,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
   })
 
@@ -131,8 +130,8 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
 
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('emt.location_id IN (?)')
-    expect(params[params.length - 2]).toEqual([42])
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params).toContainEqual([42])
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 
   it('binds a multi-location operating-unit set with IN', async () => {
@@ -151,8 +150,8 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
 
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('emt.location_id IN (?)')
-    expect(params[params.length - 2]).toEqual([42, 43])
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params).toContainEqual([42, 43])
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 })
 

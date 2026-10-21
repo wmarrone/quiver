@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { countableInvoiceSql, haidLineSql } from '@quiver/definitions'
 import {
   computeAverageTransactionPriceActual,
   queryVcpPlannerAverageTransactionPriceActuals,
@@ -61,15 +62,8 @@ describe('queryVcpPlannerAverageTransactionPriceActuals', () => {
 
     expect(result.averageTransactionPriceActual).toBe(2000)
     expect(result.privateAverageTransactionPriceActual).toBeNull()
-    expect(invoiceQb.where).toHaveBeenCalledWith(
-      expect.stringContaining('EXISTS'),
-      expect.objectContaining({ haidTypeCode: 'HAID' }),
-    )
-    expect(invoiceQb.andWhere).toHaveBeenCalledWith('CAST(invoice.totalAmountCents AS SIGNED) > 0')
-    expect(invoiceQb.andWhere).toHaveBeenCalledWith(
-      '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-      { excludedStatuses: ['draft', 'canceled'] },
-    )
+    expect(invoiceQb.where).toHaveBeenCalledWith(expect.stringContaining(haidLineSql('line')))
+    expect(invoiceQb.andWhere).toHaveBeenCalledWith(countableInvoiceSql('invoice'))
     expect(invoiceQb.groupBy).toHaveBeenCalled()
   })
 

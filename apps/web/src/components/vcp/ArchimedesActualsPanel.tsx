@@ -293,7 +293,7 @@ export function ArchimedesActualsPanel({ actuals }: ArchimedesActualsPanelProps)
                   </span>
                 </div>
                 <p className="text-muted-foreground mt-1.5 text-[11px] leading-snug">
-                  {fmtInt(actuals.patientTestedNotSoldCountActual)} in {horizonShort}, no sale in 30
+                  {fmtInt(actuals.patientTestedNotSoldCountActual)} in {horizonShort}, no sale in 90
                   days
                 </p>
               </div>
