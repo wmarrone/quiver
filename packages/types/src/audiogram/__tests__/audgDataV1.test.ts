@@ -172,6 +172,8 @@ describe('audgDataV1Schema', () => {
 
 describe('hearingLevelDb', () => {
   it('uses the raw level for hearing level and withholds SPL and unknown', () => {
+    expect(hearingLevelDb({})).toBeNull()
+    expect(hearingLevelDb({ levelDb: null })).toBeNull()
     expect(hearingLevelDb({ levelDb: 40 })).toBe(40)
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'hl' })).toBe(40)
     expect(hearingLevelDb({ levelDb: 40, levelUnit: null })).toBe(40)

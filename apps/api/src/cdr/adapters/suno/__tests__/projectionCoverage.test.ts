@@ -369,13 +369,21 @@ describe('private audiogram edge paths', () => {
         {
           earSide: 'left' as const,
           stimulusOutput: 'AC' as const,
-          tonePoints: [{ frequencyHz: 1000, levelDb: 40, status: 'Normal', masked: false }],
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 40, status: 'Normal' as const, masked: false },
+          ],
         },
         {
           earSide: 'right' as const,
           stimulusOutput: 'BC' as const,
           tonePoints: [
-            { frequencyHz: 1000, levelDb: 30, status: 'Normal', masked: true, maskingLevelDb: 40 },
+            {
+              frequencyHz: 1000,
+              levelDb: 30,
+              status: 'Normal' as const,
+              masked: true,
+              maskingLevelDb: 40,
+            },
           ],
         },
       ],

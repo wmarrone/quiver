@@ -165,9 +165,10 @@ export function isAcScoringEar(ear: {
  * A later conversion extends this function. Callers keep using it.
  */
 export function hearingLevelDb(point: {
-  levelDb: number
+  levelDb?: number | null
   levelUnit?: AudgLevelUnit | null
 }): number | null {
+  if (point.levelDb == null) return null
   const unit = point.levelUnit ?? undefined
   switch (unit) {
     case undefined:

@@ -56,6 +56,9 @@ describe('SPL is never drawn as HL', () => {
 
     const plotted = series.flatMap((row) => row.points)
     expect(plotted.map((point) => point.frequencyHz)).toEqual([2000])
+    const levelDb = plotted[0]!.levelDb
+    expect(levelDb).toBe(40)
+    if (levelDb == null) throw new Error('plotted point has no hearing level')
     render(
       <AudiogramNearestTooltip
         hit={{
@@ -63,7 +66,7 @@ describe('SPL is never drawn as HL', () => {
           seriesLabel: 'Left AC',
           earSide: 'left',
           frequencyHz: plotted[0]!.frequencyHz,
-          levelDb: plotted[0]!.levelDb,
+          levelDb,
           status: 'Normal',
           masked: false,
         }}

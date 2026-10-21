@@ -39,15 +39,15 @@ const HL_EAR = {
       stimulusOutput: 'AC' as const,
       transducer: 'headphone' as const,
       tonePoints: [
-        { frequencyHz: 1000, levelDb: 40, status: 'Normal', masked: false },
-        { frequencyHz: 2000, levelDb: 50, status: 'NoResponse', masked: true },
+        { frequencyHz: 1000, levelDb: 40, status: 'Normal' as const, masked: false },
+        { frequencyHz: 2000, levelDb: 50, status: 'NoResponse' as const, masked: true },
       ],
     },
     {
       earSide: 'right' as const,
       stimulusOutput: 'BC' as const,
       transducer: 'bone' as const,
-      tonePoints: [{ frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false }],
+      tonePoints: [{ frequencyHz: 500, levelDb: 20, status: 'Normal' as const, masked: false }],
     },
   ],
 }
