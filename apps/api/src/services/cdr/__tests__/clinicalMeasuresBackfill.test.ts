@@ -711,7 +711,7 @@ describe('clinical measures backfill', () => {
       }
       const ds = dataSourceFor({ measure: null, capture, writes, leases: [] })
       const action = collectionOnlyAction(kind)
-      const result = await runBatch(ds, null, true, true, action)
+      const result = await runBatch(ds, null, true, true, undefined, action)
       expect(result.audg.projectionCount).toBe(1)
       expect(result.audg.audg_weber_only_created).toBe(kind === 'weber' ? 1 : 0)
       expect(result.audg.audg_masking_only_created).toBe(kind === 'masking' ? 1 : 0)

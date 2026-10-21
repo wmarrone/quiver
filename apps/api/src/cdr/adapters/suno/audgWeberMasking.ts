@@ -6,7 +6,7 @@ import type {
   AudgWeberV1,
 } from '@quiver/types'
 import { isRecord } from './guards'
-import { classifyStimulusSignalOutput } from './stimulusSignalOutput'
+import { classifyStimulusSignalOutput, type UnrecognizedTokenLog } from './stimulusSignalOutput'
 
 /**
  * Weber and AdditionalMasking for the shared AudgDataV1. Pure: no logging.
@@ -109,7 +109,7 @@ function weberPointList(section: Record<string, unknown>): unknown[] | null {
 
 function mapWeber(
   std: Record<string, unknown>,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgWeberV1 | undefined {
   const raw = std.Weber ?? std.weber
   if (raw == null) return undefined
@@ -136,7 +136,7 @@ function mapWeber(
 
 function maskerFields(
   conditions: Record<string, unknown> | null,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): Pick<AudgAdditionalMaskingPointV1, 'earSide' | 'stimulusOutput' | 'transducer'> {
   const classified = classifyStimulusSignalOutput(stimulusRaw(conditions), onUnrecognized)
   return {
@@ -164,7 +164,7 @@ function mapMaskingPoint(
 
 function mapAdditionalMasking(
   std: Record<string, unknown>,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgAdditionalMaskingPointV1[] | undefined {
   const raw = std.AdditionalMasking ?? std.additionalMasking
   if (raw == null) return undefined
@@ -182,7 +182,7 @@ function mapAdditionalMasking(
 
 export function mapWeberAndAdditionalMasking(
   std: Record<string, unknown>,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): WeberMaskingProjection {
   return {
     weber: mapWeber(std, onUnrecognized),

@@ -257,8 +257,9 @@ describe('Weber and AdditionalMasking', () => {
       { frequencyHz: 750, maskingLevelDb: 35, stimulusOutput: 'BC' },
     ])
     expect(onUnrecognized).toHaveBeenCalledTimes(1)
-    expect(onUnrecognized.mock.calls[0]?.[0]).toBe('Acoustic')
-    expect(onUnrecognized.mock.calls[0]?.[0]).not.toContain('\n')
+    const event = onUnrecognized.mock.calls[0]?.[0]
+    expect(event).toEqual({ field: 'StimulusSignalOutput', token: 'Acoustic' })
+    expect(event?.token).not.toContain('\n')
   })
 
   it('omits additionalMasking when no point has a frequency and a masking level', () => {
