@@ -6,7 +6,21 @@ export default defineConfig({
     include: ['src/**/__tests__/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/marketingListName.ts', 'src/audiogram/audgDataV1.ts'],
+      include: [
+        'src/marketingListName.ts',
+        'src/audiogram/audgDataV1.ts',
+        'src/schemas/questionnaires/itemTypes/shared.ts',
+        'src/schemas/questionnaires/itemTypes/formatDefaultAnswer.ts',
+        'src/schemas/questionnaires/itemTypes/isAnswerValueEmpty.ts',
+        'src/schemas/questionnaires/itemTypes/registry.ts',
+        'src/schemas/questionnaires/itemTypes/singleSelect.ts',
+        'src/schemas/questionnaires/itemTypes/multiSelect.ts',
+        'src/schemas/questionnaires/itemTypes/freeText.ts',
+        'src/schemas/questionnaires/itemTypes/numeric.ts',
+        'src/schemas/questionnaires/itemTypes/scale.ts',
+        'src/schemas/questionnaires/itemTypes/date.ts',
+        'src/schemas/questionnaires/itemTypes/boolean.ts',
+      ],
       thresholds: {
         perFile: true,
         statements: 90,

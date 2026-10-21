@@ -15,7 +15,6 @@ import {
   getAppFieldsKmsKeyArn,
   getAppVersion,
   getCognitoAppClientId,
-  getCognitoAssistantAppClientId,
   getAssistantOauthRedirectAllowlist,
   getCognitoUserPoolId,
   getEnvName,
@@ -79,7 +78,10 @@ import { runNoahEsEventPass } from './services/noahEs/noahEsEventDrain'
 import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
 import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
 import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
-import { loadCognitoAssistantAppClientCredentials } from './services/auth/loadCognitoAssistantAppClient'
+import {
+  assistantClientIdFrom,
+  loadCognitoAssistantAppClientCredentials,
+} from './services/auth/loadCognitoAssistantAppClient'
 import { createAssistantRuntime } from './services/assistant/assistantRuntime'
 import { createAssistantAuthRouter } from './routes/assistantAuth'
 import { createAssistantOauthRouter } from './routes/assistantOauthToken'
@@ -154,6 +156,8 @@ export async function createApp(
   const envName = getEnvName()
   const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName)
   const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName)
+  const assistantCredentials = await loadCognitoAssistantAppClientCredentials(secrets, envName)
+  const assistantClientId = assistantClientIdFrom(assistantCredentials)
   const idTokenVerifier =
     opts.cognitoTestOverrides?.idTokenVerifier ??
     CognitoIdTokenVerifier.forUserPool({
@@ -168,11 +172,13 @@ export async function createApp(
       getCognitoUserPoolId(),
       getCognitoAppClientId(),
       undefined,
-      getCognitoAssistantAppClientId(),
+      assistantClientId,
     )
   const authDomainSync = new AuthDomainSyncService(dataSource, prov, encryptedFields)
   try {
-    const { repaired, errors } = await authDomainSync.repairAppClientIdpAttachments()
+    const { repaired, errors } = await authDomainSync.repairAppClientIdpAttachments({
+      trigger: 'boot',
+    })
     for (const r of repaired) {
       void process.stderr.write(`auth: re-attached ${r.cognitoIdpName} for auth_domain ${r.slug}\n`)
     }
@@ -274,7 +280,6 @@ export async function createApp(
 
   getAssistantOauthRedirectAllowlist()
   const platformSettings = new PlatformSettingsService(dataSource)
-  const assistantCredentials = await loadCognitoAssistantAppClientCredentials(secrets, envName)
   if (assistantCredentials == null && (await platformSettings.getAssistantMcp())) {
     throw new Error(
       'platform.assistant_mcp is enabled but the assistant Cognito client secret is missing',

@@ -250,9 +250,9 @@ export function AuthDomainDetailPanel({
                 <div className="space-y-2">
                   <h4 className="font-medium">Re-attached on app client</h4>
                   <ul className="divide-y rounded-md border">
-                    {reconcileResult.repaired.map((r) => (
+                    {reconcileResult.repaired.map((r, i) => (
                       <li
-                        key={`${r.slug}-${r.cognitoIdpName}`}
+                        key={`${r.slug}-${r.cognitoIdpName}-${i}`}
                         className="p-3 font-mono text-xs"
                         data-slug={r.slug}
                       >
@@ -286,7 +286,11 @@ export function AuthDomainDetailPanel({
                   <h4 className="font-medium">Remaining drift</h4>
                   <ul className="divide-y rounded-md border">
                     {reconcileResult.drift.map((d) => (
-                      <li key={d.authDomainId} className="space-y-1 p-3" data-slug={d.slug}>
+                      <li
+                        key={`${d.authDomainId}-${d.issue}`}
+                        className="space-y-1 p-3"
+                        data-slug={d.slug}
+                      >
                         <div>
                           <Badge variant="outline" className="mr-2">
                             {d.syncStatus}

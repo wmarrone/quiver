@@ -300,7 +300,12 @@ export {
   type PlatformSettingValueKind,
 } from './platformSettingsCatalog.js'
 export {
+  ASSISTANT_CONNECTOR_KINDS,
+  assistantConnectorKindSchema,
+  assistantConnectorSchema,
   assistantGrantResponseSchema,
+  type AssistantConnector,
+  type AssistantConnectorKind,
   getPracticeInputSchema,
   listPracticesInputSchema,
   listPracticesOutputSchema,
@@ -1564,6 +1569,8 @@ export {
   visibleQuestions,
   pruneToVisibleAnswers,
   evaluateShowIf,
+  formatAnswer,
+  formatDefaultAnswer,
   parseQuestionnaireSchema,
   normalizeQuestionnaireSchemaForRender,
   isLegacyStubSchema,

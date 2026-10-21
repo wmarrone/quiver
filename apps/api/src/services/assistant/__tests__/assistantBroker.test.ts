@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AssistantGrantService,
+  PreviousGrantRevokeError,
   accessTokenBinding,
   type AssistantAuditWriter,
   type GrantInstallInput,
 } from '../AssistantGrantService'
+import { CognitoRevokeError } from '../../auth/tokenExchange'
+import { CiphertextCorruptError, FieldDecryptFailedError } from '../../crypto/EncryptedFieldService'
 import { AssistantOAuthTransactionService } from '../AssistantOAuthTransactionService'
 import { pkceS256Challenge, sha256Hex } from '../assistantCrypto'
 import { MemoryAssistantUnitOfWork } from '../../../__tests__/support/memoryAssistantStore'
@@ -312,6 +315,104 @@ describe('AssistantGrantService', () => {
       name: 'PreviousGrantRevokeError',
     })
     expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('active')
+  })
+
+  it('logs the Cognito status and error code when a previous revoke fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const uow = new MemoryAssistantUnitOfWork()
+    const grants = new AssistantGrantService(uow, new MapCipher(), async () => {
+      throw new CognitoRevokeError(401, 'invalid_client')
+    })
+    const installed = await grants.installOn(uow.grants, installInput)
+    await expect(grants.revokePreviousCognito(7, CLIENT)).rejects.toBeInstanceOf(
+      PreviousGrantRevokeError,
+    )
+    const logged = JSON.parse(String(warn.mock.calls.at(-1)?.[0]))
+    expect(logged).toEqual({
+      event: 'assistant_cognito_revoke_failed',
+      grantSlug: installed.grant.slug,
+      status: 401,
+      code: 'invalid_client',
+    })
+    warn.mockRestore()
+  })
+
+  it('revokes a disconnected grant’s leftover refresh before reconnecting, and audits it', async () => {
+    const { env, bound } = await connectorReady()
+    const old = await env.install({ ...installInput, cognitoRefresh: 'left-over' })
+    const stored = env.uow.grants.rows.get(old.grant.id)
+    if (stored == null) throw new Error('stored')
+    stored.status = 'revoked'
+    const approved = await env.txs.approve(
+      {
+        slug: bound.row.slug,
+        csrfToken: bound.csrfToken,
+        userId: 7,
+        actorOrgId: 3,
+        oauthClientId: CLIENT,
+      },
+      env.audit,
+    )
+    if (typeof approved === 'string') throw new Error(approved)
+    expect(approved.code).toEqual(expect.any(String))
+    expect(env.revoked).toContain('left-over')
+    expect(env.audits.at(-1)?.details).toMatchObject({ previousCognitoRevoke: 'ok' })
+    expect(env.audits.at(-1)?.details).not.toHaveProperty('replaced')
+  })
+
+  it('reconnects past a refresh that can never be decrypted, and logs it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { env, bound } = await connectorReady()
+    const old = await env.install({ ...installInput, cognitoRefresh: 'sealed-elsewhere' })
+    const realDecrypt = env.cipher.decrypt.bind(env.cipher)
+    env.cipher.decrypt = async (purpose, subject, ciphertext) => {
+      if (ciphertext === old.grant.cognitoRefreshCiphertext) throw new CiphertextCorruptError()
+      return realDecrypt(purpose, subject, ciphertext)
+    }
+    const approved = await env.txs.approve(
+      {
+        slug: bound.row.slug,
+        csrfToken: bound.csrfToken,
+        userId: 7,
+        actorOrgId: 3,
+        oauthClientId: CLIENT,
+      },
+      env.audit,
+    )
+    if (typeof approved === 'string') throw new Error(approved)
+    expect(approved.code).toEqual(expect.any(String))
+    expect(env.revoked).not.toContain('sealed-elsewhere')
+    expect(env.audits.at(-1)?.details).toMatchObject({
+      replaced: true,
+      previousCognitoRevoke: 'unreadable',
+    })
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('assistant_cognito_refresh_unreadable'),
+    )
+    warn.mockRestore()
+  })
+
+  it('treats a KMS key mismatch as unreadable, but blocks on a retryable decrypt failure', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const env = harness()
+    await env.install(installInput)
+    const mismatch = new Error('wrong context')
+    mismatch.name = 'InvalidCiphertextException'
+    env.cipher.decrypt = async () => {
+      throw new FieldDecryptFailedError(mismatch)
+    }
+    expect(await env.grants.revokePreviousCognito(7, CLIENT)).toBe('unreadable')
+    const throttled = new Error('slow down')
+    throttled.name = 'ThrottlingException'
+    env.cipher.decrypt = async () => {
+      throw new FieldDecryptFailedError(throttled)
+    }
+    await expect(env.grants.revokePreviousCognito(7, CLIENT)).rejects.toBeInstanceOf(
+      PreviousGrantRevokeError,
+    )
+    expect(env.revoked).toEqual([])
+    expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('active')
+    vi.restoreAllMocks()
   })
 
   it('binds access tokens on origin_jti and falls back to iat', () => {

@@ -1,5 +1,10 @@
 import { generateSlug } from '@quiver/types'
-import type { FieldPurpose } from '../crypto/EncryptedFieldService'
+import { CognitoRevokeError } from '../auth/tokenExchange'
+import {
+  CiphertextCorruptError,
+  FieldDecryptFailedError,
+  type FieldPurpose,
+} from '../crypto/EncryptedFieldService'
 import {
   ASSISTANT_OPAQUE_ABSOLUTE_MS,
   ASSISTANT_OPAQUE_IDLE_MS,
@@ -58,9 +63,33 @@ export type PresentedTokenResult =
   | { kind: 'previous'; grant: AssistantGrantRow }
   | { kind: 'revoked'; grant: AssistantGrantRow }
 
-/** Cognito rejected the previous refresh. The live grant row is unchanged. */
+/** The previous refresh could not be revoked yet. The live grant row is unchanged. */
 export class PreviousGrantRevokeError extends Error {
   override readonly name = 'PreviousGrantRevokeError'
+}
+
+/**
+ * `unreadable`: the stored refresh can never be decrypted (corrupt, or sealed under
+ * another key or context), so no retry could revoke it. Cognito expires it on its own.
+ */
+export type PreviousRevokeOutcome = 'ok' | 'none' | 'unreadable'
+
+const PERMANENT_KMS_DECRYPT_ERRORS = new Set([
+  'InvalidCiphertextException',
+  'IncorrectKeyException',
+])
+
+function permanentlyUnreadable(err: unknown): boolean {
+  if (err instanceof CiphertextCorruptError) return true
+  return (
+    err instanceof FieldDecryptFailedError &&
+    err.cause instanceof Error &&
+    PERMANENT_KMS_DECRYPT_ERRORS.has(err.cause.name)
+  )
+}
+
+function revokeFailureFields(err: unknown): { status?: number; code?: string | null } {
+  return err instanceof CognitoRevokeError ? { status: err.status, code: err.code } : {}
 }
 
 function subject(slug: string): string {
@@ -106,21 +135,49 @@ export class AssistantGrantService {
   }
 
   /**
-   * Revoke the Cognito refresh on the current grant before a replacement is written.
-   * Throws {@link PreviousGrantRevokeError} when Cognito refuses, and does not
-   * change the row. The call stays outside the install transaction so a database
-   * transaction is not held open across Cognito. If install then fails, the old
-   * row stays active with a refresh Cognito has already revoked; the next reconnect
-   * retries. This method does not clear ciphertext, so it cannot wipe a newer grant.
+   * Revoke the Cognito refresh on the current grant, active or revoked, before a
+   * replacement overwrites the only copy. Throws {@link PreviousGrantRevokeError} when
+   * the revoke or a retryable decrypt fails, and does not change the row. Cognito
+   * returns success for a refresh that is already dead, so a failure here means the
+   * token may still be live. Only a refresh that can never be decrypted is skipped.
+   *
+   * The call stays outside the install transaction so a database transaction is not
+   * held open across Cognito. If install then fails, the old row keeps a refresh
+   * Cognito has already revoked; the next reconnect revokes it again harmlessly. This
+   * method does not clear ciphertext, so it cannot wipe a newer grant.
    */
-  async revokePreviousCognito(userId: number, oauthClientId: string): Promise<void> {
-    const refresh = await this.peekCognitoRefresh(userId, oauthClientId)
-    if (refresh == null || refresh.length === 0) return
+  async revokePreviousCognito(
+    userId: number,
+    oauthClientId: string,
+  ): Promise<PreviousRevokeOutcome> {
+    const row = await this.uow.grants.findByUserClient(userId, oauthClientId)
+    if (row?.cognitoRefreshCiphertext == null) return 'none'
+    let refresh: string | null
+    try {
+      refresh = await this.readCognitoRefresh(row)
+    } catch (err) {
+      if (permanentlyUnreadable(err)) {
+        console.warn(
+          JSON.stringify({ event: 'assistant_cognito_refresh_unreadable', grantSlug: row.slug }),
+        )
+        return 'unreadable'
+      }
+      throw new PreviousGrantRevokeError('previous assistant refresh could not be decrypted')
+    }
+    if (refresh == null || refresh.length === 0) return 'none'
     try {
       await this.revokeCognito(refresh)
-    } catch {
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          event: 'assistant_cognito_revoke_failed',
+          grantSlug: row.slug,
+          ...revokeFailureFields(err),
+        }),
+      )
       throw new PreviousGrantRevokeError('previous assistant refresh could not be revoked')
     }
+    return 'ok'
   }
 
   async installOn(store: GrantStore, input: GrantInstallInput): Promise<GrantInstallResult> {
@@ -166,6 +223,7 @@ export class AssistantGrantService {
     input: GrantInstallInput,
     grant: AssistantGrantRow,
     replaced: boolean,
+    previousCognitoRevoke: PreviousRevokeOutcome = 'none',
   ): Promise<void> {
     await audit.record({
       action: 'assistant.connect',
@@ -177,6 +235,7 @@ export class AssistantGrantService {
         oauthClientId: input.oauthClientId,
         grantSlug: grant.slug,
         ...(replaced ? { replaced: true } : {}),
+        ...(previousCognitoRevoke === 'none' ? {} : { previousCognitoRevoke }),
       },
     })
   }
@@ -336,9 +395,13 @@ export class AssistantGrantService {
         generation: row.generation,
       })
       return 'ok'
-    } catch {
+    } catch (err) {
       console.info(
-        JSON.stringify({ event: 'assistant_cognito_revoke_pending', grantSlug: row.slug }),
+        JSON.stringify({
+          event: 'assistant_cognito_revoke_pending',
+          grantSlug: row.slug,
+          ...revokeFailureFields(err),
+        }),
       )
       return 'failed'
     }
