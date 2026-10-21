@@ -18,24 +18,42 @@ describe('assistantGrant', () => {
     await expect(client.assistantGrant.get()).resolves.toEqual({ enabled: false })
   })
 
-  it('get parses a connected grant', async () => {
-    server.use(
-      http.get(`${baseUrl}/api/me/assistant-grant`, () =>
-        HttpResponse.json({
-          enabled: true,
-          status: 'connected',
-          slug: 'abc123def456ghi789jkl012',
-          connectedAt: '2026-10-07T00:00:00.000Z',
-        }),
-      ),
-    )
-    const client = new ApiClient({ baseUrl })
-    await expect(client.assistantGrant.get()).resolves.toEqual({
+  it('get parses a connected grant with its setup details', async () => {
+    const body = {
       enabled: true,
       status: 'connected',
       slug: 'abc123def456ghi789jkl012',
       connectedAt: '2026-10-07T00:00:00.000Z',
-    })
+      connectedVia: 'assistant',
+      canConnect: true,
+      mcpUrl: 'https://api.example.com/mcp',
+      connectors: [
+        { kind: 'claude', name: 'Claude' },
+        { kind: 'grok_bot', name: 'Grok Bot (Cursor)' },
+      ],
+    }
+    server.use(http.get(`${baseUrl}/api/me/assistant-grant`, () => HttpResponse.json(body)))
+    const client = new ApiClient({ baseUrl })
+    await expect(client.assistantGrant.get()).resolves.toEqual(body)
+  })
+
+  it('get rejects a connector kind the client does not know', async () => {
+    server.use(
+      http.get(`${baseUrl}/api/me/assistant-grant`, () =>
+        HttpResponse.json({
+          enabled: true,
+          status: 'none',
+          slug: null,
+          connectedAt: null,
+          connectedVia: null,
+          canConnect: true,
+          mcpUrl: 'https://api.example.com/mcp',
+          connectors: [{ kind: 'copilot', name: 'Copilot' }],
+        }),
+      ),
+    )
+    const client = new ApiClient({ baseUrl })
+    await expect(client.assistantGrant.get()).rejects.toThrow()
   })
 
   it('disconnect posts and accepts an empty body', async () => {

@@ -515,7 +515,7 @@ Authenticated request that exchanges the session-stored Cognito refresh token fo
 ### 5.5 `POST /auth/logout`
 
 - Audits `LOGOUT`.
-- Calls Cognito `/oauth2/revoke` for the refresh token (best-effort).
+- Calls Cognito `/oauth2/revoke` for the refresh token (best-effort). The app client has a secret, so the call authenticates with HTTP Basic; Cognito refuses a secret in the form body. A failure still logs the user out of Quiver, and the API logs `cognito_logout_revoke_failed` with Cognito's status and error code.
 - Clears refresh-token / username from session.
 - Calls `req.logout()` (Passport) and `session.destroy()`.
 - Clears the session cookie and returns `204`.
@@ -821,17 +821,17 @@ All `/api/*` routes are mounted behind the **principal → impersonation → org
 
 All `/api/me/*` routes sit behind the same `/api` principal + impersonation + org-context stack as other authenticated APIs.
 
-| Method | Path                                 | Purpose                                                                      |
-| ------ | ------------------------------------ | ---------------------------------------------------------------------------- |
-| GET    | `/api/me`                            | Session principal plus optional `impersonation` block for the SPA banner     |
-| GET    | `/api/me/orgs`                       | Caller's active org memberships (org switcher / login picker)                |
-| POST   | `/api/me/active-org`                 | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED` |
-| GET    | `/api/me/feature-access`             | `{ features, decisions }` for the acting user's own org                      |
-| GET    | `/api/me/impersonate/candidates`     | Operator only — paginated user search in a selected org                      |
-| POST   | `/api/me/impersonate`                | Operator only — start impersonation (`{ userId }`); sets session field       |
-| DELETE | `/api/me/impersonate`                | Operator or impersonated session — stop impersonation                        |
-| GET    | `/api/me/assistant-grant`            | Cookie session. `{ enabled: false }` when the flag is off; otherwise status  |
-| POST   | `/api/me/assistant-grant/disconnect` | Revoke the caller's assistant grant. 404 when the flag is off; 204 when on   |
+| Method | Path                                 | Purpose                                                                                       |
+| ------ | ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| GET    | `/api/me`                            | Session principal plus optional `impersonation` block for the SPA banner                      |
+| GET    | `/api/me/orgs`                       | Caller's active org memberships (org switcher / login picker)                                 |
+| POST   | `/api/me/active-org`                 | Body `{ orgSlug }` — sets `session.activeOrgId`; audits `ACTIVE_ORG_CHANGED`                  |
+| GET    | `/api/me/feature-access`             | `{ features, decisions }` for the acting user's own org                                       |
+| GET    | `/api/me/impersonate/candidates`     | Operator only — paginated user search in a selected org                                       |
+| POST   | `/api/me/impersonate`                | Operator only — start impersonation (`{ userId }`); sets session field                        |
+| DELETE | `/api/me/impersonate`                | Operator or impersonated session — stop impersonation                                         |
+| GET    | `/api/me/assistant-grant`            | Cookie session. `{ enabled: false }` when the flag is off; otherwise status and setup details |
+| POST   | `/api/me/assistant-grant/disconnect` | Revoke the caller's assistant grant. 404 when the flag is off; 204 when on                    |
 
 Assistant browser, token, discovery, and MCP routes are outside `/api`. They are listed in [Assistant MCP — architecture](assistant-mcp-architecture.md). While `platform.assistant_mcp` is off they answer 404, except the GET above.
 
@@ -909,7 +909,7 @@ All env reads go through [apps/api/src/config/env.ts](../apps/api/src/config/env
 | `COGNITO_APP_CLIENT_SECRET`                                   | conditional                             | —                                         | Used only when the app client is confidential and Secrets Manager is unavailable                                                          |
 | `COGNITO_ASSISTANT_APP_CLIENT_ID`                             | no                                      | unset                                     | Fallback assistant Cognito app client id when the assistant secret has no id. Unset, with no secret id, skips assistant-client IdP attach |
 | `COGNITO_ASSISTANT_APP_CLIENT_SECRET`                         | conditional                             | —                                         | Local fallback for the assistant client secret                                                                                            |
-| `ASSISTANT_OAUTH_REDIRECT_URIS`                               | no                                      | empty                                     | Exact connector redirect allowlist. Empty is valid and ships empty                                                                        |
+| `ASSISTANT_OAUTH_REDIRECT_URIS`                               | no                                      | empty                                     | Exact https connector redirect allowlist, `uri\|Display Name`, comma-separated. Empty allows no connector. Validated at boot              |
 | `PLATFORM_ASSISTANT_MCP`                                      | no                                      | unset                                     | Exact `true` or `false` overrides the platform setting. Anything else is ignored                                                          |
 | `AUTH_SYSTEM_AUDIT_ORG_ID`                                    | no                                      | `1`                                       | `actor_org_id` for pre-login audit rows                                                                                                   |
 | `TRUST_PROXY`                                                 | no                                      | unset                                     | When `1`/`true`, sets Express `trust proxy` to `1`                                                                                        |

@@ -92,8 +92,34 @@ export async function refreshWithRefreshToken(
   }
 }
 
+/** Cognito `/oauth2/revoke` refused. `code` is the OAuth `error` field when Cognito sent one. */
+export class CognitoRevokeError extends Error {
+  override readonly name = 'CognitoRevokeError'
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(`Cognito revoke failed: ${status}${code == null ? '' : ` ${code}`}`)
+  }
+}
+
+async function oauthErrorCode(res: Response): Promise<string | null> {
+  try {
+    const parsed: unknown = JSON.parse(await res.text())
+    if (parsed != null && typeof parsed === 'object' && 'error' in parsed) {
+      return typeof parsed.error === 'string' ? parsed.error : null
+    }
+  } catch {
+    // Not JSON.
+  }
+  return null
+}
+
 /**
- * `RevokeToken` (refresh + access supported per Cognito).
+ * Cognito `/oauth2/revoke`. A client with a secret must authenticate with HTTP Basic;
+ * Cognito answers `401 invalid_client` to a secret in the form body, unlike the token
+ * endpoint. An already revoked or invalid token returns 200, so a throw is always a
+ * request, credential, or availability problem, never a dead token.
  */
 export async function revokeRefreshToken(
   refreshToken: string,
@@ -104,18 +130,16 @@ export async function revokeRefreshToken(
   const u = new URL(`${base}/oauth2/revoke`)
   const body = new URLSearchParams()
   body.set('token', refreshToken)
-  body.set('client_id', cred.clientId)
   body.set('token_type_hint', tokenTypeHint)
+  const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' }
   if (cred.clientSecret) {
-    body.set('client_secret', cred.clientSecret)
+    const basic = Buffer.from(`${cred.clientId}:${cred.clientSecret}`).toString('base64')
+    headers.Authorization = `Basic ${basic}`
+  } else {
+    body.set('client_id', cred.clientId)
   }
-  const res = await fetch(u, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  })
+  const res = await fetch(u, { method: 'POST', headers, body: body.toString() })
   if (!res.ok) {
-    const t = await res.text()
-    throw new Error(`Cognito revoke failed: ${res.status} ${t}`)
+    throw new CognitoRevokeError(res.status, await oauthErrorCode(res))
   }
 }

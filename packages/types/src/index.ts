@@ -300,7 +300,12 @@ export {
   type PlatformSettingValueKind,
 } from './platformSettingsCatalog.js'
 export {
+  ASSISTANT_CONNECTOR_KINDS,
+  assistantConnectorKindSchema,
+  assistantConnectorSchema,
   assistantGrantResponseSchema,
+  type AssistantConnector,
+  type AssistantConnectorKind,
   getPracticeInputSchema,
   listPracticesInputSchema,
   listPracticesOutputSchema,

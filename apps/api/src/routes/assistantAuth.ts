@@ -405,17 +405,20 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
           ? allowlistHit(bound.row.connectorRedirectUri)
           : null
       const host = entry != null ? new URL(entry.uri).host : 'Quiver settings'
+      const settings = bound.row.kind === 'settings'
       html(
         res,
         200,
         consentPage({
+          kind: settings ? 'settings' : 'connector',
           connectorName: entry?.displayName ?? 'Quiver settings',
           redirectHost: host,
           userLabel: `${user.firstName} ${user.lastName}`.trim(),
           email: user.email ?? '',
           csrfToken: bound.csrfToken,
           slug: bound.row.slug,
-          replacing: grant?.status === 'active',
+          replacing:
+            grant?.status === 'active' && (!settings || grant.connectorRefreshHash != null),
         }),
       )
     } catch (err) {
@@ -493,7 +496,10 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
         html(
           res,
           502,
-          messagePage('Connection failed', 'The previous connection could not be revoked.'),
+          messagePage(
+            'Connection failed',
+            'Quiver could not end your previous assistant connection, so nothing was changed. Wait a few minutes, then start again.',
+          ),
         )
         return
       }

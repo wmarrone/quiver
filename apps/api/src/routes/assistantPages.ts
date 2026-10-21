@@ -51,17 +51,19 @@ export function connectPage(options: {
     )
   }
   return page(
-    PRODUCT_NAME,
-    `<p>Connect your assistant.</p>
+    'Check assistant sign-in',
+    `<p>This checks that your Quiver account can sign in for an assistant. It does not connect an assistant.</p>
+<p>To connect Claude or Grok Bot, start from that assistant. The steps are in Quiver under Assistant Connector.</p>
 <form method="post" action="/auth/assistant/connect">
 <input type="hidden" name="csrf" value="${htmlEscape(options.csrfToken)}">
-<button type="submit">Continue</button>
+<button type="submit">Check sign-in</button>
 </form>`,
     { icon: true },
   )
 }
 
 export function consentPage(options: {
+  kind: 'connector' | 'settings'
   connectorName: string
   redirectHost: string
   userLabel: string
@@ -70,6 +72,24 @@ export function consentPage(options: {
   slug: string
   replacing: boolean
 }): string {
+  if (options.kind === 'settings') {
+    const replaces = options.replacing
+      ? '<p><strong>Finishing disconnects the assistant that is connected now.</strong></p>'
+      : ''
+    return page(
+      'Sign-in works',
+      `<p>Signed in as ${htmlEscape(options.userLabel)} (${htmlEscape(options.email)}). Your account can sign in for an assistant.</p>
+<p>No assistant was connected. To connect one, start from Claude or Grok Bot.</p>
+${replaces}
+<form method="post" action="/auth/assistant/consent">
+<input type="hidden" name="csrf" value="${htmlEscape(options.csrfToken)}">
+<input type="hidden" name="slug" value="${htmlEscape(options.slug)}">
+<button type="submit" name="decision" value="approve">Finish</button>
+<button type="submit" name="decision" value="deny">Cancel</button>
+</form>`,
+      { icon: true },
+    )
+  }
   const warning = options.replacing
     ? '<p><strong>Approve replaces the assistant that is already connected.</strong></p>'
     : ''
