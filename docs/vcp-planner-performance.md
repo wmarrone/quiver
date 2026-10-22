@@ -103,7 +103,11 @@ Env `VCP_PLANNER_LAZY_MATERIALIZE` (default **true** outside prod, **false** in 
 - When **false**, hours (`sumRollupLocationHoursForMonths`) and cohorts (`ensureOrgCohortMonths`) are **read-only** on the request path; missing cells contribute 0 / empty and are logged. Precompute owns fills.
 - When **true** (dev/test default), request path still materializes missing cells.
 
-The flag gates the **request path only**. `precomputeAllOrgs` fills unconditionally — hours via [`materializeRollupLocationHoursForMonths`](../apps/api/src/services/rpt/rptProviderHoursService.ts) and cohorts via `recomputeOrgMonths` — so the job never needs the flag set, and the prod/test precompute task definitions deliberately omit it. Reading the flag inside the job would make the prod backfill a no-op that still exits 0.
+The flag gates the **request path only**. `precomputeAllOrgs` fills unconditionally — hours via [`materializeRollupLocationHoursForMonths`](../apps/api/src/services/rpt/rptProviderHoursService.ts) and cohorts via `runGuardedCohortRecompute` — so the job never needs the flag set, and the prod/test precompute task definitions deliberately omit it. Reading the flag inside the job would make the prod backfill a no-op that still exits 0.
+
+Lazy cohort fill stays on by default outside prod (`VCP_PLANNER_LAZY_MATERIALIZE` empty and the environment is not prod). Lazy fill is a non-prod writer that bypasses the lock and audit. In prod a missing or unparseable `VCP_PLANNER_LAZY_MATERIALIZE` is off. That path still calls `materializeOrgMonth` with four arguments and does not take `rpt_org_cohort_recompute_lock`. It is not rewired onto the lock.
+
+`POST /api/rpt/patient-cohorts/recompute` returns **202** `{ slug }` and does not write cohort rows in the request. There is no month cap. The slug is the work-item slug. The lock’s pending TTL is 45 minutes, which covers the 30-minute queue cadence plus time for this kind’s own first pass. The running TTL is five minutes and the worker renews it. The kind `rpt.patient_cohorts_recompute` is light: it does not take `cdr_org_ingest_lease`, so it drops the ADR-0011 serialization that keeps nightly precompute from writing beside a queued heavy run. A nightly snapshot may read cohort months while a recompute is mid-window. Each month write commits on its own, so one month is consistent, and the snapshot may mix months from before and after the rewrite. That mix is accepted. The next nightly run rewrites the snapshot. A held cohort lock skips that org’s cohort fill and skips `writeOrgPlannerMetricSnapshot` for that org. Hours still run, and the next org still runs. After a nightly takeover, a new POST can receive **409** for up to one queue cycle. That 409 clears on its own.
 
 ### Persisted `visit_anchor_at` and `visit_anchor_date`
 
@@ -168,10 +172,10 @@ Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/
 
 ### Env flags
 
-| Flag                                     | Purpose                             | Default                          | Applies to                              |
-| ---------------------------------------- | ----------------------------------- | -------------------------------- | --------------------------------------- |
-| `VCP_PLANNER_LAZY_MATERIALIZE`           | Request-path write of hours/cohorts | true outside prod; false in prod | API task only (precompute always fills) |
-| `VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS` | Precompute window length            | 13                               | Precompute task                         |
+| Flag                                     | Purpose                             | Default                                                               | Applies to                              |
+| ---------------------------------------- | ----------------------------------- | --------------------------------------------------------------------- | --------------------------------------- |
+| `VCP_PLANNER_LAZY_MATERIALIZE`           | Request-path write of hours/cohorts | true outside prod when unset; false in prod when unset or unparseable | API task only (precompute always fills) |
+| `VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS` | Precompute window length            | 13                                                                    | Precompute task                         |
 
 Planner actuals **always** prefer the metric snapshot (no env toggle). Live CDR is only the miss fallback.
 

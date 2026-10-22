@@ -121,6 +121,8 @@ Only recompute writes two (intent and completion).
 | A8 | Recompute `details` may carry `runSlug`, months, versions, environment, commit SHA, outcome, reason, `systemActor`, and the three counts. No patient data. The audit builder rejects a details object that contains `lockHolder`. | AC5. BH-84-P8. Blackhat F3. |
 | N1 | One org per run. HTTP and the status read use `principal.effectiveOrgId`. The controller does not read `X-Org-Context`. | AC7. |
 | Q4 | Second recompute is `409 /problems/conflict` at the lock, before an intent. | Question 4. BH-84-P2. |
+| BH2 | `setAuditContextModeForTests` throws when the mode is not `present` and `NODE_ENV` is not `test`. Production cannot delete the writer or stub `log` through this switch. | Blackhat BH2. |
+| J1 | Job audit rows are job-originated (`requestMethod` `JOB`). The `127.0.0.1` IP is a placeholder. A job has no client address. | Blackhat BH4. |
 
 ## Units
 

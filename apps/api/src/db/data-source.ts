@@ -135,6 +135,7 @@ import { CdrManagedCarePlanIndexes1745645100024 } from '../migrations/1745645100
 import { RptLocationMonthlyHours } from '../entities/RptLocationMonthlyHours'
 import { RptOrgMonthlyCohortMaterialized } from '../entities/RptOrgMonthlyCohortMaterialized'
 import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember'
+import { RptOrgCohortRecomputeLock } from '../entities/RptOrgCohortRecomputeLock'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnapshot'
 import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
@@ -197,6 +198,7 @@ import { NoahEsActionLocator1745645100113 } from '../migrations/1745645100113-No
 import { NoahEsEventCreatedIndex1745645100114 } from '../migrations/1745645100114-NoahEsEventCreatedIndex'
 import { NoahEsCertFollowup1745645100115 } from '../migrations/1745645100115-NoahEsCertFollowup'
 import { AssistantOauthGrant1745645100116 } from '../migrations/1745645100116-AssistantOauthGrant'
+import { RptOrgCohortRecomputeLock1745645100117 } from '../migrations/1745645100117-RptOrgCohortRecomputeLock'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -334,6 +336,7 @@ export const AppDataSource = new DataSource({
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
     RptOrgMonthlyCohortMember,
+    RptOrgCohortRecomputeLock,
     RptProviderLocationAssignment,
     RptOrgPlannerMetricSnapshot,
     VcpPlan,
@@ -479,6 +482,7 @@ export const AppDataSource = new DataSource({
     NoahEsEventCreatedIndex1745645100114,
     NoahEsCertFollowup1745645100115,
     AssistantOauthGrant1745645100116,
+    RptOrgCohortRecomputeLock1745645100117,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

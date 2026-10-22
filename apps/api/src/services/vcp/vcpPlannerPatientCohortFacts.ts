@@ -1,6 +1,7 @@
 import { In, type DataSource } from 'typeorm'
 import type { VcpPlannerFacts } from '@quiver/types'
 import { isVcpPlannerLazyMaterialize } from '../../config/env'
+import { assertCohortFence } from '../rpt/cohortRecomputeLock'
 import { RptOrgMonthlyCohortMaterialized } from '../../entities/RptOrgMonthlyCohortMaterialized'
 import {
   RptOrgMonthlyCohortMember,
@@ -137,13 +138,23 @@ async function ensureOrgCohortMonthsImpl(
   )
 }
 
+export type MaterializeOrgMonthOptions = {
+  throwIfLostLease?: () => void
+  fence?: { holder: string }
+}
+
+export type MaterializeOrgMonthCounts = {
+  rowsDeleted: number
+  rowsInserted: number
+}
+
 export async function materializeOrgMonth(
   dataSource: DataSource,
   orgId: number,
   year: number,
   month: number,
-  throwIfLostLease?: () => void,
-): Promise<void> {
+  options?: MaterializeOrgMonthOptions,
+): Promise<MaterializeOrgMonthCounts> {
   const monthIndex0 = month - 1
   const membership = await queryPatientCohortMembershipForMonth(
     dataSource,
@@ -151,10 +162,22 @@ export async function materializeOrgMonth(
     year,
     monthIndex0,
   )
-  throwIfLostLease?.()
+  options?.throwIfLostLease?.()
   const computedAt = new Date()
+  let rowsDeleted = 0
+  let rowsInserted = 0
 
   await dataSource.transaction(async (manager) => {
+    if (options?.fence != null) {
+      await assertCohortFence(
+        (sql, params) => manager.query(sql, params),
+        orgId,
+        options.fence.holder,
+      )
+    }
+    rowsDeleted = await manager.count(RptOrgMonthlyCohortMember, {
+      where: { orgId, year, month },
+    })
     await manager.delete(RptOrgMonthlyCohortMember, { orgId, year, month })
 
     const memberRows: Array<{
@@ -193,6 +216,7 @@ export async function materializeOrgMonth(
       })
     }
 
+    rowsInserted = memberRows.length
     if (memberRows.length > 0) {
       await manager.save(RptOrgMonthlyCohortMember, memberRows)
     }
@@ -213,4 +237,5 @@ export async function materializeOrgMonth(
       }),
     )
   })
+  return { rowsDeleted, rowsInserted }
 }

@@ -1,11 +1,16 @@
 import { type DataSource } from 'typeorm'
-import { isPracticeOrgTypeCode } from '@quiver/types'
+import { generateSlug, isPracticeOrgTypeCode } from '@quiver/types'
+import { getCommitSha, getEnvName } from '../../config/env'
 import { Org } from '../../entities/Org'
+import { nightlyCohortSystemActor, systemAuditIdentity } from '../rpt/cohortRecomputeAudit'
+import { patientCohortComputationVersion } from '../rpt/patientCohortComputationVersion'
 import {
-  createRptPatientCohortsService,
-  type RptPatientCohortsService,
-} from '../rpt/rptPatientCohortsService'
+  isCohortRunFailure,
+  runGuardedCohortRecompute,
+  type GuardedCohortRunResult,
+} from '../rpt/runGuardedCohortRecompute'
 import {
+  calendarMonthToIsoMonth,
   createRptProviderHoursService,
   enumerateCalendarMonths,
   type CalendarMonth,
@@ -43,6 +48,15 @@ export type PrecomputeVcpPlannerOptions = {
   backgroundLease?: { holder: string; maxConcurrentHeavy: number }
   /** Queue runner: stop before the next write when this org's lease was lost. */
   throwIfLostLease?: () => void
+  /**
+   * Who asked for this cohort fill. Omitted on the CLI nightly job, which
+   * records `vcp-nightly:<env>`. The work-queue handler always sets this.
+   */
+  cohortRequest?: {
+    actorUserId: number | null
+    actingAsUserId: number | null
+    systemActor?: string
+  }
 }
 
 export type PrecomputeOrgResult = {
@@ -127,19 +141,72 @@ async function precomputeOrgHours(
 }
 
 async function precomputeOrgCohorts(
-  cohorts: RptPatientCohortsService,
+  dataSource: DataSource,
   orgId: number,
   from: CalendarMonth,
   to: CalendarMonth,
   dryRun: boolean,
-  throwIfLostLease?: () => void,
-): Promise<number> {
+  throwIfLostLease: (() => void) | undefined,
+  cohortRequest: PrecomputeVcpPlannerOptions['cohortRequest'],
+): Promise<{ months: number; skippedSnapshot: boolean }> {
   const months = enumerateCalendarMonths(from, to)
   if (dryRun || months.length === 0) {
-    return months.length
+    return { months: months.length, skippedSnapshot: false }
   }
-  await cohorts.recomputeOrgMonths(orgId, from, to, { throwIfLostLease })
-  return months.length
+  const version = patientCohortComputationVersion()
+  const actorUserId = cohortRequest?.actorUserId ?? null
+  const systemActor =
+    actorUserId == null
+      ? (cohortRequest?.systemActor ?? nightlyCohortSystemActor())
+      : cohortRequest?.systemActor
+  const identity = systemAuditIdentity(
+    orgId,
+    systemActor,
+    actorUserId,
+    cohortRequest?.actingAsUserId ?? null,
+  )
+  const result = await runGuardedCohortRecompute({
+    dataSource,
+    orgId,
+    from: calendarMonthToIsoMonth(from),
+    to: calendarMonthToIsoMonth(to),
+    runSlug: generateSlug(),
+    identity,
+    oldVersion: version,
+    newVersion: version,
+    environment: getEnvName(),
+    commitSha: getCommitSha(),
+    writeIntent: true,
+    throwIfLostLease,
+  })
+  return cohortRunResult(result)
+}
+
+function cohortRunResult(result: GuardedCohortRunResult): {
+  months: number
+  skippedSnapshot: boolean
+} {
+  switch (result.outcome) {
+    case 'completed':
+      return { months: result.counts.monthsVisited, skippedSnapshot: false }
+    case 'skipped_lock_held':
+      return { months: 0, skippedSnapshot: true }
+    case 'malformed_payload':
+    case 'lock_expired_before_start':
+    case 'version_changed':
+    case 'cohort_lock_lost':
+    case 'handler_failed':
+    case 'completion_audit_failed':
+      if (!isCohortRunFailure(result.outcome)) {
+        const skipped: never = result.outcome
+        throw new Error(`Cohort recompute did not complete: ${String(skipped)}`)
+      }
+      throw new Error(`Cohort recompute did not complete: ${result.outcome}`)
+    default: {
+      const unreachable: never = result.outcome
+      throw new Error(`Cohort recompute did not complete: ${String(unreachable)}`)
+    }
+  }
 }
 
 /**
@@ -164,7 +231,6 @@ export async function precomputeAllOrgs(
   let visitAnchorDatesUpdated = 0
 
   const hours = createRptProviderHoursService(dataSource)
-  const cohorts = createRptPatientCohortsService(dataSource)
   const results: PrecomputeOrgResult[] = []
 
   for (const org of orgs) {
@@ -221,31 +287,27 @@ export async function precomputeAllOrgs(
       throwIfLost()
       const hoursCells = await precomputeOrgHours(hours, org.id, months, dryRun, throwIfLost)
       throwIfLost()
-      const cohortMonths = await precomputeOrgCohorts(
-        cohorts,
+      const cohort = await precomputeOrgCohorts(
+        dataSource,
         org.id,
         from,
         to,
         dryRun,
         throwIfLost,
+        opts.cohortRequest,
       )
       throwIfLost()
       let snapshotCells = 0
-      if (!dryRun) {
+      if (!dryRun && !cohort.skippedSnapshot) {
         // Snapshot slices are horizon-grained; hours + cohort fills above cover the
         // full trailing window so every horizon's read window is materialized.
-        snapshotCells = await writeOrgPlannerMetricSnapshot(
-          dataSource,
-          org.id,
-          asOf,
-          throwIfLost,
-        )
+        snapshotCells = await writeOrgPlannerMetricSnapshot(dataSource, org.id, asOf, throwIfLost)
       }
       results.push({
         orgId: org.id,
         slug: org.slug,
         hoursCells,
-        cohortMonths,
+        cohortMonths: cohort.months,
         snapshotCells,
       })
     } catch (err) {

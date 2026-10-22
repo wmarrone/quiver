@@ -596,15 +596,19 @@ export function getDocumentsUrlTtlSeconds(): number {
  * request path. When false, the nightly precompute owns fills and the read
  * path is read-only (missing cells contribute 0 / empty).
  * Default: true outside prod; false in prod once nightly precompute is live.
+ * In prod a missing or unparseable value is off. Only `true` and `false` parse.
  *
  * This gates the *request path only* — `precomputeAllOrgs` materializes hours
  * and cohorts unconditionally, so the flag never has to be set on the job.
  */
 export function isVcpPlannerLazyMaterialize(): boolean {
-  const v = process.env.VCP_PLANNER_LAZY_MATERIALIZE
-  if (v != null && v.length > 0) {
-    return v.toLowerCase() !== 'false'
+  const raw = process.env.VCP_PLANNER_LAZY_MATERIALIZE?.trim() ?? ''
+  if (raw.length === 0) {
+    return getEnvName() !== 'prod'
   }
+  const normalized = raw.toLowerCase()
+  if (normalized === 'true') return true
+  if (normalized === 'false') return false
   return getEnvName() !== 'prod'
 }
 

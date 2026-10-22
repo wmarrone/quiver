@@ -13,13 +13,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { backgroundWorkKindLabel } from './kindLabel'
 
 const LOG_KEY = ['operator', 'background-work'] as const
-
-function kindLabel(kind: OperatorBackgroundWorkItem['kind']): string {
-  if (kind === 'vcp.precompute') return 'Planner snapshot'
-  return 'Visit dates'
-}
 
 function countsText(item: OperatorBackgroundWorkItem): string {
   const counts = item.resultCounts
@@ -284,7 +280,7 @@ export default function AdminBackgroundWorkRoute() {
                     <tr key={item.slug} className="border-t">
                       <td className="px-2 py-2">{whenText(item)}</td>
                       <td className="px-2 py-2">{item.orgName}</td>
-                      <td className="px-2 py-2">{kindLabel(item.kind)}</td>
+                      <td className="px-2 py-2">{backgroundWorkKindLabel(item.kind)}</td>
                       <td className="px-2 py-2">{item.status}</td>
                       <td className="px-2 py-2">{item.outcome ?? ''}</td>
                       <td className="px-2 py-2">{item.attempt}</td>

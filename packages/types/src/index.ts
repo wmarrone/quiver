@@ -968,6 +968,8 @@ export type {
   RptPatientCohortStatusResponse,
   RptPatientCohortRebuildRangeResponse,
   RecomputeRptPatientCohortsRequest,
+  PatientCohortRecomputeAccepted,
+  PatientCohortRecomputeStatus,
 } from './api/rptPatientCohorts.js'
 export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'

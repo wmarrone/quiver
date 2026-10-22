@@ -235,6 +235,21 @@ describe('enqueueScheduledWork', () => {
     expect(appendAuditEvent).not.toHaveBeenCalled()
   })
 
+  it('logs and still returns the slug when the enqueue audit insert throws', async () => {
+    const db = createWorkDb()
+    vi.mocked(appendAuditEvent).mockRejectedValueOnce(new Error('audit down'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const queued = await enqueueScheduledWork(db.ds, {
+      orgId: 4,
+      kind: 'vcp.precompute',
+      payload: {},
+      now,
+    })
+    expect(queued.slug).toHaveLength(24)
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('enqueue-audit-failed'))
+    error.mockRestore()
+  })
+
   it('coalesces a second pending upsert and still allows a pending row while one is running', async () => {
     const db = createWorkDb()
     db.seed({
@@ -490,7 +505,7 @@ describe('listScheduledWorkForOrg', () => {
     expect(find.mock.calls[0]?.[0]).not.toHaveProperty('take')
     expect(items.find((item) => item.kind === 'vcp.precompute')?.status).toBe('running')
     expect(items.find((item) => item.kind === 'vcp.recompute_visit_dates')?.status).toBe('pending')
-    expect(findOne).toHaveBeenCalledTimes(1)
+    expect(findOne).toHaveBeenCalledTimes(2)
     expect(items.find((item) => item.kind === 'noah_es.drain_events')).toBeUndefined()
   })
 })
