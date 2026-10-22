@@ -13,10 +13,15 @@ import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { queryActiveDatabaseLocationMonthSeries } from './vcpPlannerActiveDatabaseActuals'
 import { queryHoursByLocationMonthly } from './vcpPlannerHoursAvailableActuals'
 import { queryClosersByLocationMonthly } from './vcpPlannerNewPatientChannelActuals'
-import { queryRevenueByLocationMonthly } from './vcpPlannerRevenueActuals'
+import { queryRevenueByLocationMonthly } from '../metrics/revenueByLocationMonth'
 import { queryUnitActualsByLocationMonthly } from './vcpPlannerUnitActuals'
 import { centsToDollars } from './vcpPlanMoney'
-import { isoDateUtc, utcMonthPeriodDates, type TrailingMonthWindow } from './vcpTrailingWindow'
+import {
+  isoDateUtc,
+  salesThroughDateExclusive,
+  utcMonthPeriodDates,
+  type TrailingMonthWindow,
+} from './vcpTrailingWindow'
 
 export type CompletedMonthKey = `${string}:${string}`
 
@@ -53,6 +58,7 @@ function monthWindow(start: VcpPlanMonth, lastCompleted: VcpPlanMonth): Trailing
     endDateExclusive: isoDateUtc(endExclusive),
     periodStart,
     periodEnd,
+    salesThroughDateExclusive: salesThroughDateExclusive(),
   }
 }
 

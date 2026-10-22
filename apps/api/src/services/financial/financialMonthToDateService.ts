@@ -1,4 +1,5 @@
 import { In, type DataSource } from 'typeorm'
+import { activeLineSql, countableInvoiceSql, EXCLUDED_INVOICE_STATUSES } from '@quiver/definitions'
 import {
   FINANCIAL_BILLING_QUEUE_STATUSES,
   type FinancialDashboardView,
@@ -26,7 +27,6 @@ import {
   billingTransactionSignedCentsSql,
 } from '../cdr/billingTransactionSignedCents'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
-import { EXCLUDED_INVOICE_STATUSES } from '../vcp/vcpPlannerInvoiceWindow'
 import { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 import {
   catalogHeadingYearMonth,
@@ -75,9 +75,10 @@ import {
 } from './financialWorklists'
 import { currentMonthWindow, FINANCIAL_FALLBACK_TIME_ZONE } from './locationMonthWindow'
 
-const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
 /** Outer collected-family scan admits current-draft invoices; other excluded statuses stay out. */
-const FAMILY_SCAN_EXCLUDED_STATUSES = EXCLUDED_STATUSES.filter((status) => status !== 'draft')
+const FAMILY_SCAN_EXCLUDED_STATUSES = EXCLUDED_INVOICE_STATUSES.filter(
+  (status) => status !== 'draft',
+)
 const BILLING_QUEUE_STATUSES = [...FINANCIAL_BILLING_QUEUE_STATUSES]
 const BILLING_FILE_KINDS = ['sale', 'line_item'] as const
 
@@ -296,8 +297,7 @@ export class FinancialMonthToDateService {
     const locSql = 'COALESCE(payment.location_id, invoice.location_id, 0)'
     const instantSql = 'payment.paid_at'
     const window = locationInstantWindowOr(locSql, instantSql, catalog, 'col', 'civilThroughAsOf')
-    const liveInvoice =
-      '(payment.invoice_id IS NULL OR (invoice.deactivated_at IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))'
+    const liveInvoice = `(payment.invoice_id IS NULL OR ${countableInvoiceSql('invoice')})`
     const signed = billingTransactionSignedCentsSql('payment')
     const inbound = billingInboundCentsSql('payment')
     const refundOutflow = billingRefundOutflowCentsSql('payment')
@@ -327,7 +327,6 @@ export class FinancialMonthToDateService {
         '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...scanExcludedStatuses))))',
         {
           draftStatus: 'draft',
-          excludedStatuses: EXCLUDED_STATUSES,
           scanExcludedStatuses: FAMILY_SCAN_EXCLUDED_STATUSES,
         },
       )
@@ -379,10 +378,7 @@ export class FinancialMonthToDateService {
     }
   }
 
-  private async queryLocationDayCents(
-    catalog: FinancialCatalog,
-    kind: 'invoiced' | 'adjustment',
-  ) {
+  private async queryLocationDayCents(catalog: FinancialCatalog, kind: 'invoiced' | 'adjustment') {
     if (kind === 'invoiced') {
       const locSql = attributedLocationSql('invoice.location_id')
       const instantSql = 'invoice.issued_at'
@@ -395,11 +391,8 @@ export class FinancialMonthToDateService {
         .addSelect(instantSql, 'metricAt')
         .addSelect('COALESCE(SUM(CAST(line.total_amount_cents AS SIGNED)), 0)', 'cents')
         .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-        .andWhere('line.deactivatedAt IS NULL')
-        .andWhere('invoice.deactivatedAt IS NULL')
-        .andWhere('(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))', {
-          excludedStatuses: EXCLUDED_STATUSES,
-        })
+        .andWhere(activeLineSql('line'))
+        .andWhere(countableInvoiceSql('invoice'))
         .andWhere('invoice.issued_at IS NOT NULL')
         .andWhere(window.sql, window.params)
         .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
@@ -427,10 +420,7 @@ export class FinancialMonthToDateService {
       .andWhere('adj.deactivatedAt IS NULL')
       .andWhere('adj.adjusted_at IS NOT NULL')
       .andWhere(window.sql, window.params)
-      .andWhere(
-        '(adj.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))',
-        { excludedStatuses: EXCLUDED_STATUSES },
-      )
+      .andWhere(`(adj.invoiceId IS NULL OR ${countableInvoiceSql('invoice')})`)
       .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
       .groupBy('adj.location_id')
       .addGroupBy('invoice.location_id')
@@ -479,11 +469,8 @@ export class FinancialMonthToDateService {
       .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
       .addSelect(`COALESCE(SUM(${unverifiedCase}), 0)`, 'unverifiedCents')
       .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-      .andWhere('line.deactivatedAt IS NULL')
-      .andWhere('invoice.deactivatedAt IS NULL')
-      .andWhere('(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))', {
-        excludedStatuses: EXCLUDED_STATUSES,
-      })
+      .andWhere(activeLineSql('line'))
+      .andWhere(countableInvoiceSql('invoice'))
       .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
       .andWhere(whereSql, {
         deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
@@ -582,10 +569,9 @@ export class FinancialMonthToDateService {
       .leftJoin(
         CdrInvoice,
         'invoice',
-        'invoice.visitId = visit.id AND invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-        { excludedStatuses: EXCLUDED_STATUSES },
+        `invoice.visitId = visit.id AND ${countableInvoiceSql('invoice')}`,
       )
-      .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+      .leftJoin(CdrLineItem, 'line', `line.invoiceId = invoice.id AND ${activeLineSql('line')}`)
       .leftJoin(
         CdrAppointmentType,
         'apt',
@@ -648,11 +634,8 @@ export class FinancialMonthToDateService {
       .addSelect('COUNT(DISTINCT invoice.id)', 'invoiceCount')
       .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
       .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-      .andWhere('line.deactivatedAt IS NULL')
-      .andWhere('invoice.deactivatedAt IS NULL')
-      .andWhere('(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))', {
-        excludedStatuses: EXCLUDED_STATUSES,
-      })
+      .andWhere(activeLineSql('line'))
+      .andWhere(countableInvoiceSql('invoice'))
       .andWhere('invoice.issuedAt IS NOT NULL')
       .andWhere(window.sql, window.params)
       .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
@@ -685,7 +668,7 @@ export class FinancialMonthToDateService {
     const rows = await this.dataSource
       .getRepository(CdrInvoice)
       .createQueryBuilder('invoice')
-      .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+      .leftJoin(CdrLineItem, 'line', `line.invoiceId = invoice.id AND ${activeLineSql('line')}`)
       .select(locSql, 'locationId')
       .addSelect('invoice.id', 'invoiceId')
       .addSelect('invoice.status', 'status')

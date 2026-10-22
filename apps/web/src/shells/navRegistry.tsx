@@ -141,6 +141,12 @@ export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
   icon: <ClipboardList className="size-4" />,
 }
 
+export const DEFINITIONS_NAV_LINK: NavLinkDefinition = {
+  title: 'Metric definitions',
+  url: '/definitions',
+  icon: <BookOpen className="size-4" />,
+}
+
 /**
  * When present, these links replace the single {@link FEATURE_NAV_LINKS} entry for
  * the feature and are emitted as flat top-level nav items (see FLAT_SECTIONS).

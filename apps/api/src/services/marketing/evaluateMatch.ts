@@ -1,3 +1,4 @@
+import { HEARING_AID_TYPE_CODE } from '@quiver/definitions'
 import {
   FITTING_QUIVER_TYPE_KEYS,
   deviceTriggerKey,
@@ -93,7 +94,7 @@ function isFittingVisit(visit: CandidateVisit): boolean {
 
 function liveHaidDevices(graph: CandidateGraph): CandidateDevice[] {
   return graph.devices.filter(
-    (d) => d.typeCode === 'HAID' && d.discardedAt == null && d.deactivatedAt == null,
+    (d) => d.typeCode === HEARING_AID_TYPE_CODE && d.discardedAt == null && d.deactivatedAt == null,
   )
 }
 

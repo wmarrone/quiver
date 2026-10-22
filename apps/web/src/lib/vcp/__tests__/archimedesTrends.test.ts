@@ -28,7 +28,7 @@ describe('archimedes trend copy', () => {
     )
     expect(text).toContain('scoped to Main Clinic')
     expect(text).not.toContain('rolled up across')
-    expect(text).toContain('sum of invoice totals')
+    expect(text).toContain('Sum of active line amounts')
   })
 
   it('names the Unattributed bucket when location id is 0', () => {
@@ -46,6 +46,36 @@ describe('archimedes trend copy', () => {
     expect(text).toContain('first-ever hearing test at the practice')
     expect(text).toContain('Lever value is the window total converted to a monthly rate.')
     expect(text).not.toContain("not this plan's sites")
+  })
+
+  it('uses the active-database patient definition and a readable window', () => {
+    const text = ARCHIMEDES_TREND_DEFINITIONS.activeDatabase.description(actuals())
+    expect(text).toContain(
+      'For 2025-07-01 through 2026-06-30 (T12), rolled up across 2 practice orgs: Distinct patients with completed, arrived, or ready visits in the prior 18 months.',
+    )
+    expect(text).not.toContain('Use it as a starting point')
+  })
+
+  it('keeps the measured decline sentence', () => {
+    const text = ARCHIMEDES_TREND_DEFINITIONS.declineRate.description(actuals())
+    expect(text).toContain(
+      "For 2025-07-01 through 2026-06-30 (T12), rolled up across 2 practice orgs: Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.",
+    )
+    expect(text).not.toContain('Choose whether')
+  })
+
+  it('describes available and used hours when both series are present', () => {
+    const text = ARCHIMEDES_TREND_DEFINITIONS.availableHours.description({
+      ...actuals(),
+      usedProviderHoursMonthlySeries: [
+        { periodStart: '2025-07-01', periodEnd: '2025-07-31', hours: 1 },
+      ],
+    })
+    expect(text).toContain(
+      'For 2025-07-01 through 2026-06-30 (T12), rolled up across all locations in 2 practice orgs: Monthly available and used provider hours.',
+    )
+    expect(text).toContain('dashed line is used hours')
+    expect(text).not.toContain('Raising this usually means hiring')
   })
 
   it('drops the lever sentence on Plan Details and says the chart is live practice actuals', () => {

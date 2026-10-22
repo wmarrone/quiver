@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { countableInvoiceSql, haidLineSql } from '@quiver/definitions'
 import { VcpPlannerActualsService } from '../vcpPlannerActualsService'
 import type { VcpOrgRollupService } from '../vcpOrgRollupService'
 
@@ -433,17 +434,9 @@ describe('VcpPlannerActualsService', () => {
     await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
 
     expect(invoiceQb.getRawMany).toHaveBeenCalled()
-    expect(invoiceQb.andWhere).toHaveBeenCalledWith(
-      '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-      { excludedStatuses: ['draft', 'canceled'] },
-    )
-    expect(lineQb.andWhere).toHaveBeenCalledWith(
-      '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-      { excludedStatuses: ['draft', 'canceled'] },
-    )
-    expect(lineQb.andWhere).toHaveBeenCalledWith('line.typeCode = :haidTypeCode', {
-      haidTypeCode: 'HAID',
-    })
+    expect(invoiceQb.andWhere).toHaveBeenCalledWith(countableInvoiceSql('invoice'))
+    expect(lineQb.andWhere).toHaveBeenCalledWith(countableInvoiceSql('invoice'))
+    expect(lineQb.andWhere).toHaveBeenCalledWith(haidLineSql('line'))
   })
 
   it('returns null tpa percent when total units are zero', async () => {

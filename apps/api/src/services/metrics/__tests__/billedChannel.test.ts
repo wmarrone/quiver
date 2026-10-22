@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { managedCareInvoiceCondition } from '../vcpManagedCare'
+import { managedCareInvoiceCondition } from '../billedChannel'
 
 describe('managedCareInvoiceCondition', () => {
   it('matches invoice or linked payment managed_care_plan', () => {

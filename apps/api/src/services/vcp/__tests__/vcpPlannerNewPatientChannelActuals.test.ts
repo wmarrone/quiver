@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 import {
   queryClosersByLocationMonthly,
   queryVcpPlannerNewPatientChannelActuals,
 } from '../vcpPlannerNewPatientChannelActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
 
 describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('returns nulls when orgIds is empty', async () => {
@@ -86,19 +85,17 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(totalsSql).toContain('booked_channel')
     expect(totalsSql).toContain('appointment_type_id')
     expect(totalsSql).toContain("payer_channel = 'tpa'")
-    expect(totalsSql).toContain("line.type_code = 'HAID'")
     expect(totalsSql).toContain('managed_care_plan')
     expect(totalsSql).toContain('bookedTpaClosedCount')
 
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(totalsParams).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
 
     const [monthSql, monthParams] = dataSource.query.mock.calls[1] as [string, unknown[]]
@@ -106,7 +103,6 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(monthSql).toContain('privateCount')
     expect(monthParams).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
@@ -232,7 +228,10 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     }
     const [totalsSql, totalsParams] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(totalsSql).toContain('newPatientTpaCount')
-    expect(totalsParams[totalsParams.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(totalsParams.slice(-2)).toEqual([
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
+    ])
   })
 })
 
@@ -272,14 +271,13 @@ describe('queryClosersByLocationMonthly', () => {
     expect(sql).toContain('cnp.location_id')
     expect(sql).not.toContain('invoice.location_id')
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(binds).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
   })
 })

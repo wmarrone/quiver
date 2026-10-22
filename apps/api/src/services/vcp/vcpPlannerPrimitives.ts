@@ -17,7 +17,8 @@ import {
   queryOpportunityCountsByLocationMonth,
   queryScheduledOpportunityCountsByLocation,
 } from './vcpPatientOpportunityQueries'
-import { queryRevenueByLocationMonthly, revenueActualFromCents } from './vcpPlannerRevenueActuals'
+import { queryRevenueByLocationMonthly } from '../metrics/revenueByLocationMonth'
+import { revenueActualFromCents } from './vcpPlannerRevenueActuals'
 import { queryRepurchaseRateCountsByLocation } from './vcpPlannerRepurchaseRateActuals'
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
 import { queryOpportunisticTestingCountsByLocation } from './vcpPlannerOpportunisticTestingActuals'

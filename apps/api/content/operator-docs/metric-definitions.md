@@ -1,0 +1,1255 @@
+# Metric definitions
+
+This page is generated from the definition registry. It is the catalog of KPIs, datapoints, and rules that the planner, the financial dashboards, and marketing hearing-aid checks share. The same catalog is on the Metric definitions screen and in the assistant tools.
+
+# Rules
+
+## Excluded invoice statuses (`rule.excluded-invoice-statuses`)
+
+- Id: `rule.excluded-invoice-statuses`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: invoice
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: none
+
+Draft and canceled invoices are omitted. A null status stays in.
+
+## Countable invoice (`rule.countable-invoice`)
+
+- Id: `rule.countable-invoice`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: invoice
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.excluded-invoice-statuses
+
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+
+## Active invoice line (`rule.active-line`)
+
+- Id: `rule.active-line`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: none
+
+A line counts when it is not deactivated.
+
+## Hearing-aid line (`rule.hearing-aid-line`)
+
+- Id: `rule.hearing-aid-line`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: none
+
+A hearing-aid line is a product whose catalog key is hearing_aid.
+
+## New-patient sale window (`rule.new-patient-sale-window`)
+
+- Id: `rule.new-patient-sale-window`
+- Kind: rule
+- Unit: days
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.hearing-aid-line, rule.countable-invoice
+
+A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89.
+
+## Testing appointment (`rule.testing-appointment`)
+
+- Id: `rule.testing-appointment`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: appointment
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: none
+
+A testing appointment has an appointment type mapped to testing or test_and_fit.
+
+## First-test tie-break (`rule.first-test-tie-break`)
+
+- Id: `rule.first-test-tie-break`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: visit
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.testing-appointment
+
+When two qualifying tests for one new patient share a timestamp, the visit with the lower visit id wins. A null appointment type does not win on that tie. The channel split, the cohort, and close rate use that same visit.
+
+## Tested not sold (`rule.tested-not-sold`)
+
+- Id: `rule.tested-not-sold`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.new-patient-sale-window
+
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.
+
+## New-patient membership (`rule.new-patient-membership`)
+
+- Id: `rule.new-patient-membership`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.testing-appointment, rule.first-test-tie-break
+
+For one window, the monthly cohort new-patient count and the close-rate new-patient count are the same count.
+
+## Repurchase opportunity (`rule.repurchase-opportunity`)
+
+- Id: `rule.repurchase-opportunity`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.hearing-aid-line, rule.countable-invoice
+
+A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
+
+## Upcoming opportunity visit (`rule.upcoming-opportunity-visit`)
+
+- Id: `rule.upcoming-opportunity-visit`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: visit
+- Bucket date: scheduled_at in the location month
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: rule.testing-appointment
+
+An upcoming opportunity visit is a visit Suno marked as an opportunity, or a testing appointment. Canceled and rescheduled visits are out. Draft stays in.
+
+## Billing-queue statuses (`rule.billing-queue-statuses`)
+
+- Id: `rule.billing-queue-statuses`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: invoice
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: none
+
+The billing queue is invoices whose status is ready to bill or in billing.
+
+## Stuck-visit statuses (`rule.stuck-visit-statuses`)
+
+- Id: `rule.stuck-visit-statuses`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: visit
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: none
+
+A stuck appointment is a visit whose status is confirmed, unconfirmed, arrived, or ready.
+
+## Kept visit statuses (`rule.kept-visit-statuses`)
+
+- Id: `rule.kept-visit-statuses`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: visit
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: none
+
+A kept hearing-test visit has status completed, arrived, or ready. The active database uses that same status list.
+
+## Device product types (`rule.device-product-types`)
+
+- Id: `rule.device-product-types`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: line
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: none
+
+Device dollars include hearing aids, accessories, supplies, and cochlear implants.
+
+## Serial product types (`rule.serial-product-types`)
+
+- Id: `rule.serial-product-types`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: line
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: rule.device-product-types
+
+Serial-numbered products are hearing aids and cochlear implants.
+
+## Unattributed location (`rule.unattributed-location`)
+
+- Id: `rule.unattributed-location`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: none
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: none
+
+A visit or invoice with no location is counted in the unattributed bucket, location 0.
+
+## Nonclinical unit grants (`rule.nonclinical-unit-grants`)
+
+- Id: `rule.nonclinical-unit-grants`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: none
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: none
+
+A membership with unit grants sees only the locations of those operating units. Unrestricted scope does not add a location predicate. Scope none sees no rows.
+
+# Datapoints
+
+## Qualifying hearing test (`datapoint.qualifying-hearing-test`)
+
+- Id: `datapoint.qualifying-hearing-test`
+- Kind: datapoint
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.testing-appointment, rule.kept-visit-statuses, rule.first-test-tie-break
+
+A qualifying hearing test is the earliest testing appointment, or an audiogram visit, for a patient in the window.
+
+## New patient (`datapoint.new-patient`)
+
+- Id: `datapoint.new-patient`
+- Kind: datapoint
+- Unit: count
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.qualifying-hearing-test, rule.new-patient-membership
+
+A new patient is a person whose first qualifying hearing test at the practice falls in the window.
+
+## Repurchase opportunity (`datapoint.repurchase-opportunity`)
+
+- Id: `datapoint.repurchase-opportunity`
+- Kind: datapoint
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.repurchase-opportunity
+
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
+
+## Scheduled testing appointment (`datapoint.testing-appointment-scheduled`)
+
+- Id: `datapoint.testing-appointment-scheduled`
+- Kind: datapoint
+- Unit: count
+- Axis: none
+- Grain: appointment
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.testing-appointment
+
+Mapped testing appointments in the window (appointment grain). Includes canceled and still-booked visits. Counts appointments, not distinct patients.
+
+## Kept testing appointment (`datapoint.testing-appointment-kept`)
+
+- Id: `datapoint.testing-appointment-kept`
+- Kind: datapoint
+- Unit: count
+- Axis: none
+- Grain: appointment
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.testing-appointment, rule.kept-visit-statuses
+
+Mapped testing appointments that reached arrived, ready, or completed status. Appointment grain.
+
+## Hearing-aid sale (`datapoint.haid-sale`)
+
+- Id: `datapoint.haid-sale`
+- Kind: datapoint
+- Unit: count
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.hearing-aid-line, rule.countable-invoice, rule.active-line, rule.new-patient-sale-window
+
+A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window.
+
+## Revenue (`datapoint.revenue`)
+
+- Id: `datapoint.revenue`
+- Kind: datapoint
+- Unit: cents
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.countable-invoice, rule.active-line
+
+Revenue is the sum of active line amounts on countable invoices. Deactivated lines are omitted.
+
+## Payment (`datapoint.payment`)
+
+- Id: `datapoint.payment`
+- Kind: datapoint
+- Unit: cents
+- Axis: none
+- Grain: payment
+- Bucket date: civil day of paid_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: rule.countable-invoice
+
+Collected sums payments and credit payments as positive and refunds as negative, using the UTC civil payment day through today.
+
+## Adjustment (`datapoint.adjustment`)
+
+- Id: `datapoint.adjustment`
+- Kind: datapoint
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: none
+
+Adjustments are write-offs and similar amounts posted in the month. They are not folded into collected.
+
+## Booked channel (`datapoint.booked-channel`)
+
+- Id: `datapoint.booked-channel`
+- Kind: datapoint
+- Unit: none
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.testing-appointment
+
+Booked channel is the payer channel on the patient’s first testing appointment type. An unmapped type, or a test recorded only from an audiogram, counts as private.
+
+## Billed channel (`datapoint.billed-channel`)
+
+- Id: `datapoint.billed-channel`
+- Kind: datapoint
+- Unit: none
+- Axis: billed
+- Grain: invoice
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.countable-invoice
+
+Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan.
+
+## Active-database patient (`datapoint.active-database-patient`)
+
+- Id: `datapoint.active-database-patient`
+- Kind: datapoint
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.kept-visit-statuses
+
+Distinct patients with completed, arrived, or ready visits in the prior 18 months.
+
+## Provider hours available (`datapoint.provider-hours-available`)
+
+- Id: `datapoint.provider-hours-available`
+- Kind: datapoint
+- Unit: hours
+- Axis: none
+- Grain: hour
+- Bucket date: none
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: none
+
+Provider hours available for patient care each month.
+
+## Provider hours used (`datapoint.provider-hours-used`)
+
+- Id: `datapoint.provider-hours-used`
+- Kind: datapoint
+- Unit: hours
+- Axis: none
+- Grain: hour
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: none
+
+Provider hours currently used for patient care each month.
+
+# KPIs
+
+## Revenue (`vcp.revenue-cents`)
+
+- Id: `vcp.revenue-cents`
+- Kind: kpi
+- Unit: cents
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.revenue, datapoint.billed-channel
+
+Sum of active line amounts by service date (issued_at), excluding draft, canceled, and deactivated invoices.
+
+## Revenue (dollars) (`vcp.revenue-dollars`)
+
+- Id: `vcp.revenue-dollars`
+- Kind: kpi
+- Unit: dollars
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.revenue
+
+Whole USD for the selected window, from the active-line revenue total.
+
+## Hearing-aid units (`vcp.ha-units`)
+
+- Id: `vcp.ha-units`
+- Kind: kpi
+- Unit: count
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.haid-sale
+
+Sum of hearing-aid line quantities. Whole units.
+
+## TPA hearing-aid units (`vcp.tpa-units`)
+
+- Id: `vcp.tpa-units`
+- Kind: kpi
+- Unit: count
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.haid-sale, datapoint.billed-channel
+
+Hearing-aid units on invoices or payments that carry a managed-care plan.
+
+## TPA unit mix (`vcp.tpa-unit-percent`)
+
+- Id: `vcp.tpa-unit-percent`
+- Kind: kpi
+- Unit: percent
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.tpa-units, vcp.ha-units
+
+TPA hearing-aid units as a percent of hearing-aid units. Null when the total is zero.
+
+## Average transaction price (`vcp.atp`)
+
+- Id: `vcp.atp`
+- Kind: kpi
+- Unit: dollars
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.haid-sale, datapoint.revenue
+
+Whole USD average of qualifying hearing-aid invoices. Null when there are none.
+
+## Avg transaction price (`vcp.private-atp`)
+
+- Id: `vcp.private-atp`
+- Kind: kpi
+- Unit: dollars
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.haid-sale, datapoint.billed-channel
+
+Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from billed-private HAID invoices (no managed-care plan on the invoice or a payment) when available.
+
+## TPA fitting fee (`vcp.tpa-fit-fee`)
+
+- Id: `vcp.tpa-fit-fee`
+- Kind: kpi
+- Unit: dollars
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.billed-channel
+
+Fee the provider collects per TPA fitting. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.
+
+## TPA add-on services (`vcp.tpa-add-on`)
+
+- Id: `vcp.tpa-add-on`
+- Kind: kpi
+- Unit: dollars
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.billed-channel
+
+Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.
+
+## Active database size (`vcp.active-database`)
+
+- Id: `vcp.active-database`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.active-database-patient
+
+Distinct patients seen in the last 18 months.
+
+## Database decline (`vcp.decline-rate`)
+
+- Id: `vcp.decline-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.active-database-patient
+
+Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.
+
+## Provider hours available (`vcp.hours-available`)
+
+- Id: `vcp.hours-available`
+- Kind: kpi
+- Unit: hours
+- Axis: none
+- Grain: hour
+- Bucket date: assignment month
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.provider-hours-available
+
+Provider hours available for patient care each month.
+
+## Provider hours used (`vcp.used-provider-hours`)
+
+- Id: `vcp.used-provider-hours`
+- Kind: kpi
+- Unit: hours
+- Axis: none
+- Grain: hour
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.provider-hours-used
+
+Provider hours currently used for patient care each month.
+
+## Utilization (`vcp.utilization`)
+
+- Id: `vcp.utilization`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: hour
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.used-provider-hours, vcp.hours-available
+
+Used provider hours divided by available hours. Null when available hours are zero.
+
+## Revenue / provider hour (`vcp.revenue-per-hour`)
+
+- Id: `vcp.revenue-per-hour`
+- Kind: kpi
+- Unit: dollars
+- Axis: billed
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.revenue, vcp.hours-available
+
+Whole USD per hour; null when hours are zero or no practice orgs.
+
+## Scheduled patient opportunities (`vcp.patient-opp-scheduled`)
+
+- Id: `vcp.patient-opp-scheduled`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.qualifying-hearing-test
+
+Distinct patients with a mapped testing or test-and-fit visit scheduled in each month who would qualify for the new-patient or repurchase cohort at schedule time (includes no-shows). Patient-level — earliest qualifying hearing-test event that month.
+
+## Completed patient opportunities (`vcp.patient-opportunity`)
+
+- Id: `vcp.patient-opportunity`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.new-patient, datapoint.repurchase-opportunity
+
+Sum of completed patient opportunities (new patients plus repurchase opportunities).
+
+## Show rate (`vcp.show-rate`)
+
+- Id: `vcp.show-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.patient-opp-scheduled, vcp.patient-opp-kept
+
+Kept patient opportunities divided by scheduled patient opportunities for the trailing window. Patient-level cohort; not comparable to appointment-grain test visit counts.
+
+## Kept patient opportunities (`vcp.patient-opp-kept`)
+
+- Id: `vcp.patient-opp-kept`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.qualifying-hearing-test, rule.kept-visit-statuses
+
+Scheduled patient opportunities whose visit reached arrived, ready, or completed status. Numerator companion to show rate.
+
+## Scheduled testing appointments (`vcp.test-appt-scheduled`)
+
+- Id: `vcp.test-appt-scheduled`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: appointment
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.testing-appointment-scheduled
+
+Mapped testing appointments in the window (appointment grain). Includes canceled and still-booked visits. Counts appointments, not distinct patients.
+
+## Kept testing appointments (`vcp.test-appt-kept`)
+
+- Id: `vcp.test-appt-kept`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: appointment
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.testing-appointment-kept
+
+Mapped testing appointments that reached arrived, ready, or completed status. Appointment grain.
+
+## No-show testing appointments (`vcp.test-appt-no-show`)
+
+- Id: `vcp.test-appt-no-show`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: appointment
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.testing-appointment
+
+Mapped testing appointments with status no_show. Appointment grain.
+
+## Canceled testing appointments (`vcp.test-appt-canceled`)
+
+- Id: `vcp.test-appt-canceled`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: appointment
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: rule.testing-appointment
+
+Mapped testing appointments with status canceled. Appointment grain.
+
+## Opportunistic opportunities (`vcp.opportunistic-opps`)
+
+- Id: `vcp.opportunistic-opps`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.qualifying-hearing-test, rule.testing-appointment
+
+Completed patient opportunities whose anchoring hearing test was not on a mapped testing or test-and-fit appointment type.
+
+## Opportunistic closes (`vcp.opportunistic-closed`)
+
+- Id: `vcp.opportunistic-closed`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.opportunistic-opps, datapoint.haid-sale
+
+Opportunistic opportunities with a hearing-aid sale within 90 days of the test.
+
+## Opportunistic share (`vcp.opportunistic-share`)
+
+- Id: `vcp.opportunistic-share`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.opportunistic-opps, vcp.patient-opportunity
+
+Opportunistic opportunities as a percent of all completed patient opportunities in the window.
+
+## Close rate (`vcp.close-rate`)
+
+- Id: `vcp.close-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.new-patient, datapoint.haid-sale
+
+Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, divided by new patients in the window.
+
+## New patient count (`vcp.new-patients`)
+
+- Id: `vcp.new-patients`
+- Kind: kpi
+- Unit: count
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.new-patient, rule.new-patient-membership
+
+Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. For one window, this count and the close-rate new-patient count are the same count.
+
+## New TPA patients (`vcp.new-patient-tpa`)
+
+- Id: `vcp.new-patient-tpa`
+- Kind: kpi
+- Unit: count
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.new-patient, datapoint.booked-channel
+
+New patients whose first hearing-test appointment type is mapped to TPA. Unmapped and audiogram-only tests count as private.
+
+## New private-pay patients (`vcp.new-patient-private`)
+
+- Id: `vcp.new-patient-private`
+- Kind: kpi
+- Unit: count
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.new-patient, datapoint.booked-channel
+
+New patients whose first hearing-test appointment type is private-pay or unmapped.
+
+## New patients by booked channel (`vcp.new-patient-channel-series`)
+
+- Id: `vcp.new-patient-channel-series`
+- Kind: kpi
+- Unit: count
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.new-patient-tpa, vcp.new-patient-private
+
+Monthly new patients by booked payer channel: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private).
+
+## Booked TPA, sold private (`vcp.booked-tpa-sold-private`)
+
+- Id: `vcp.booked-tpa-sold-private`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.booked-channel, datapoint.billed-channel, datapoint.haid-sale
+
+Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay.
+
+## Booked private, sold TPA (`vcp.booked-private-sold-tpa`)
+
+- Id: `vcp.booked-private-sold-tpa`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.booked-channel, datapoint.billed-channel, datapoint.haid-sale
+
+Closed new patients booked as private whose qualifying hearing-aid sale was TPA.
+
+## TPA fit rate (`vcp.tpa-fit-rate`)
+
+- Id: `vcp.tpa-fit-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.booked-channel, datapoint.haid-sale
+
+Share of booked-TPA new-patient opportunities that result in a fitting (any HAID close within 90 days). Measured from appointment-type payer-channel mapping — unmapped appointment types default to private, so the TPA denominator depends on mapping completeness.
+
+## Repurchase opportunities (`vcp.repurchase-opportunity`)
+
+- Id: `vcp.repurchase-opportunity`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.repurchase-opportunity
+
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
+
+## Repurchase rate (`vcp.repurchase-rate`)
+
+- Id: `vcp.repurchase-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.repurchase-opportunity, datapoint.haid-sale
+
+Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, divided by repurchase opportunities in the window.
+
+## Database repurchase (`vcp.repurchase-rate-monthly`)
+
+- Id: `vcp.repurchase-rate-monthly`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.repurchase-rate
+
+Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days) divided by the number of months in the window.
+
+## Tested not sold (`vcp.tested-not-sold-count`)
+
+- Id: `vcp.tested-not-sold-count`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.tested-not-sold, datapoint.new-patient
+
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.
+
+## New private-pay opportunities (`vcp.avail-new`)
+
+- Id: `vcp.avail-new`
+- Kind: kpi
+- Unit: count
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.new-patient, datapoint.booked-channel
+
+New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed HAID unit mix instead.
+
+## New TPA opportunities (`vcp.tpa-new`)
+
+- Id: `vcp.tpa-new`
+- Kind: kpi
+- Unit: count
+- Axis: booked
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: datapoint.new-patient, datapoint.booked-channel
+
+New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
+
+## Time / existing patient (`vcp.minutes-existing`)
+
+- Id: `vcp.minutes-existing`
+- Kind: kpi
+- Unit: minutes
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.active-database-patient
+
+Annual maintenance minutes per existing patient.
+
+## Existing patients seen (`vcp.existing-patients-seen`)
+
+- Id: `vcp.existing-patients-seen`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.active-database-patient
+
+Distinct existing patients actually seen in the window. Much smaller than the 18-month active database. The Planner uses it to calibrate existing-visit load.
+
+## Existing seen rate (`vcp.existing-seen-rate`)
+
+- Id: `vcp.existing-seen-rate`
+- Kind: kpi
+- Unit: none
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.existing-patients-seen, vcp.used-provider-hours, vcp.active-database
+
+Share of the active database actually seen for maintenance visits in a year. The Planner prefers a residual solve from measured used hours (after modelled new + repurchase load) so Current Actuals reconcile utilization; falls back to existing patients seen ÷ active database when residual inputs are missing.
+
+## Time / helped new patient (`vcp.minutes-new-helped`)
+
+- Id: `vcp.minutes-new-helped`
+- Kind: kpi
+- Unit: minutes
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.new-patient, datapoint.haid-sale
+
+Total minutes (including follow-ups) spent in the first year with a new patient who was helped.
+
+## Time / not-helped new patient (`vcp.minutes-new-not-helped`)
+
+- Id: `vcp.minutes-new-not-helped`
+- Kind: kpi
+- Unit: minutes
+- Axis: none
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.new-patient
+
+Total minutes spent with a new patient who did not receive help.
+
+## Time / TPA fitting (`vcp.minutes-tpa-helped`)
+
+- Id: `vcp.minutes-tpa-helped`
+- Kind: kpi
+- Unit: minutes
+- Axis: billed
+- Grain: patient
+- Bucket date: civil day of visit_anchor_date
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: datapoint.new-patient, datapoint.billed-channel
+
+Total provider minutes per TPA fitting. In the Planner, this is hydrated from visit time for helped new patients whose qualifying HAID invoice is managed-care when available.
+
+## Invoiced (`financial.invoiced`)
+
+- Id: `financial.invoiced`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: datapoint.revenue
+
+Dollars billed this month, using the invoice service date.
+
+## Delivered (`financial.delivered`)
+
+- Id: `financial.delivered`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: delivered_at civil day, or the completed visit day
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: rule.device-product-types
+
+What was actually given to the patient this month — not the invoice date.
+
+## Delivered, unverified (`financial.delivered-unverified`)
+
+- Id: `financial.delivered-unverified`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: financial.delivered
+
+Non-device lines with no visit whose service date has already passed. Included in Delivered and shown as its own subtotal.
+
+## Collected (`financial.collected`)
+
+- Id: `financial.collected`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: payment
+- Bucket date: civil day of paid_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: datapoint.payment
+
+Cash in this month: payments minus refunds, on live sales, on the day the payment posted.
+
+## Adjustments (`financial.adjustments`)
+
+- Id: `financial.adjustments`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: datapoint.adjustment
+
+Adjustments (write-offs and similar) posted this month. They are not folded into collected.
+
+## Draft-sale payments (`financial.draft-payments`)
+
+- Id: `financial.draft-payments`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: payment
+- Bucket date: civil day of paid_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: datapoint.payment
+
+Cash already taken on sales that are still draft. Those dollars are not inside Collected.
+
+## Refunds (`financial.refunds`)
+
+- Id: `financial.refunds`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: payment
+- Bucket date: civil day of paid_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: datapoint.payment
+
+Cash returned this month on live sales. Adding it back does not increase Collected; it is already netted out.
+
+## Net delivered (`financial.net-delivered`)
+
+- Id: `financial.net-delivered`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: financial.delivered, financial.adjustments
+
+This month's delivered plus this month's adjustments — not write-offs on these deliveries.
+
+## Upcoming opportunity visits (`financial.upcoming-opportunity-visits`)
+
+- Id: `financial.upcoming-opportunity-visits`
+- Kind: kpi
+- Unit: count
+- Axis: none
+- Grain: visit
+- Bucket date: scheduled_at in the location month
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: rule.upcoming-opportunity-visit
+
+Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked as an opportunity. This is a count of visits, not patients, and it is not the VCP show rate.
+
+## Upcoming invoiced (`financial.upcoming-invoiced`)
+
+- Id: `financial.upcoming-invoiced`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: civil day of issued_at
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: datapoint.revenue
+
+Billed sales whose service date is still this month, after today. The same line sum as Invoiced, on a later window.
+
+## Billing queue (`financial.billing-queue`)
+
+- Id: `financial.billing-queue`
+- Kind: kpi
+- Unit: cents
+- Axis: none
+- Grain: invoice
+- Bucket date: none
+- Completion clock: location time zone through as-of
+- Review: as-built
+- Inputs: rule.billing-queue-statuses, datapoint.revenue
+
+Invoices whose status is ready to bill or in billing. A completed sale with an outstanding balance is collected versus invoiced, not this queue.

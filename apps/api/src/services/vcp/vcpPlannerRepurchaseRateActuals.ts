@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm'
+import { haidSaleWithinWindowJoinSql, type SqlFragment } from '@quiver/definitions'
 import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
-import { NEW_PATIENT_TIME_ON_DAYS } from './vcpVisitDuration'
 
 export type VcpPlannerRepurchaseRateParams = {
   orgIds: number[]
@@ -52,7 +52,19 @@ function parseRepurchaseRatePercent(
   return Math.round((numerator / denominator) * 10000) / 100
 }
 
-function repurchaseOppsCte(monthsLength: number, locationIds?: number[]): string {
+function repurchaseSaleJoin(window: TrailingMonthWindow): SqlFragment {
+  return haidSaleWithinWindowJoinSql({
+    testAlias: 'wro',
+    testDateColumn: 'test_date',
+    salesThroughDateExclusive: window.salesThroughDateExclusive,
+  })
+}
+
+function repurchaseOppsCte(
+  monthsLength: number,
+  window: TrailingMonthWindow,
+  locationIds?: number[],
+): string {
   const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH window_repurchase_opps AS (
@@ -67,30 +79,21 @@ function repurchaseOppsCte(monthsLength: number, locationIds?: number[]): string
     repurchased_opps AS (
       SELECT DISTINCT wro.org_id, wro.patient_id, wro.test_date
       FROM window_repurchase_opps wro
-      INNER JOIN cdr_invoice invoice ON invoice.org_id = wro.org_id
-        AND invoice.patient_id = wro.patient_id
-        AND invoice.deactivated_at IS NULL
-        AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wro.test_date
-        AND invoice.issued_at < DATE_ADD(wro.test_date, INTERVAL ? DAY)
-        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
-      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
-        AND line.org_id = invoice.org_id
-        AND line.deactivated_at IS NULL
-        AND line.type_code = 'HAID'
+      ${repurchaseSaleJoin(window).sql}
     )
   `
 }
 
 function repurchaseBinds(
   orgIds: number[],
+  window: TrailingMonthWindow,
   months: ReturnType<typeof eachMonthInWindow>,
   locationIds: number[] | undefined,
 ): unknown[] {
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const binds: unknown[] = [orgIds, ...monthParams]
   if (locationIds != null) binds.push(locationIds)
-  binds.push(NEW_PATIENT_TIME_ON_DAYS)
+  binds.push(...repurchaseSaleJoin(window).binds)
   return binds
 }
 
@@ -111,7 +114,7 @@ export async function queryRepurchaseRateCounts(
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<RepurchaseRateRow[]>(
     `
-    ${repurchaseOppsCte(months.length, params.locationIds)}
+    ${repurchaseOppsCte(months.length, params.window, params.locationIds)}
     SELECT
       COUNT(*) AS repurchaseOppCount,
       COUNT(ro.patient_id) AS repurchasedCount
@@ -121,7 +124,7 @@ export async function queryRepurchaseRateCounts(
       AND ro.patient_id = wro.patient_id
       AND ro.test_date = wro.test_date
     `,
-    repurchaseBinds(params.orgIds, months, params.locationIds),
+    repurchaseBinds(params.orgIds, params.window, months, params.locationIds),
   )
 
   const row = rows[0]
@@ -141,10 +144,9 @@ export async function queryRepurchaseRateCountsByLocation(
   await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
-  const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const rows = await dataSource.query<RepurchaseRateLocationRow[]>(
     `
-    ${repurchaseOppsCte(months.length)}
+    ${repurchaseOppsCte(months.length, params.window)}
     SELECT
       wro.location_id AS locationId,
       COUNT(*) AS repurchaseOppCount,
@@ -156,7 +158,7 @@ export async function queryRepurchaseRateCountsByLocation(
       AND ro.test_date = wro.test_date
     GROUP BY wro.location_id
     `,
-    [params.orgIds, ...monthParams, NEW_PATIENT_TIME_ON_DAYS],
+    repurchaseBinds(params.orgIds, params.window, months, undefined),
   )
 
   return rows.map((row) => ({

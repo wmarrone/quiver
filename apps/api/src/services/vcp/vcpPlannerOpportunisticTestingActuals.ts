@@ -1,10 +1,17 @@
 import type { DataSource } from 'typeorm'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
+import {
+  haidSaleWithinWindowJoinSql,
+  testingAppointmentTypeSql,
+  type SqlFragment,
+} from '@quiver/definitions'
 import { attributedLocationSql } from './vcpAttributedLocation'
-import { hearingTestEventsUnionParams, sqlHearingTestEventsUnion } from './vcpHearingTestEvents'
+import {
+  firstQualifyingTestRankSql,
+  hearingTestEventsUnionParams,
+  sqlHearingTestEventsUnion,
+} from './vcpHearingTestEvents'
 import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
-import { NEW_PATIENT_TIME_ON_DAYS } from './vcpVisitDuration'
 
 export type VcpPlannerOpportunisticTestingParams = {
   orgIds: number[]
@@ -52,7 +59,19 @@ function parseCount(value: string | number | null | undefined): number {
  * Classifies from {@link sqlHearingTestEventsUnion} (carries appointment_type_id)
  * rather than rejoining cohort `test_date` to `cdr_visit.visit_anchor_at`.
  */
-function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[]): string {
+function opportunisticSaleJoin(window: TrailingMonthWindow): SqlFragment {
+  return haidSaleWithinWindowJoinSql({
+    testAlias: 'wo',
+    testDateColumn: 'test_date',
+    salesThroughDateExclusive: window.salesThroughDateExclusive,
+  })
+}
+
+function sqlOpportunisticTestingCtes(
+  monthsLength: number,
+  window: TrailingMonthWindow,
+  locationIds?: number[],
+): string {
   const locationClause = locationIds != null ? 'AND emt.location_id IN (?)' : ''
   return `
     WITH hearing_test_events AS (
@@ -69,10 +88,7 @@ function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[
         ${attributedLocationSql('location_id')} AS location_id,
         YEAR(test_date) AS year,
         MONTH(test_date) AS month,
-        ROW_NUMBER() OVER (
-          PARTITION BY org_id, patient_id, YEAR(test_date), MONTH(test_date)
-          ORDER BY test_at ASC, visit_id ASC
-        ) AS rn
+        ${firstQualifyingTestRankSql('YEAR(test_date), MONTH(test_date)')} AS rn
       FROM hearing_test_events
       WHERE test_date >= ?
         AND test_date < ?
@@ -113,23 +129,13 @@ function sqlOpportunisticTestingCtes(monthsLength: number, locationIds?: number[
         AND apt.org_id = emt.org_id
         AND apt.deactivated_at IS NULL
       WHERE (apt.quiver_appointment_type_key IS NULL
-        OR apt.quiver_appointment_type_key NOT IN (?))
+        OR NOT ${testingAppointmentTypeSql('apt')})
         ${locationClause}
     ),
     closed_opps AS (
       SELECT DISTINCT wo.org_id, wo.patient_id, wo.test_date
       FROM window_opps wo
-      INNER JOIN cdr_invoice invoice ON invoice.org_id = wo.org_id
-        AND invoice.patient_id = wo.patient_id
-        AND invoice.deactivated_at IS NULL
-        AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wo.test_date
-        AND invoice.issued_at < DATE_ADD(wo.test_date, INTERVAL ? DAY)
-        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
-      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
-        AND line.org_id = invoice.org_id
-        AND line.deactivated_at IS NULL
-        AND line.type_code = 'HAID'
+      ${opportunisticSaleJoin(window).sql}
     )
   `
 }
@@ -140,18 +146,16 @@ function opportunisticBinds(
   months: ReturnType<typeof eachMonthInWindow>,
   locationIds: number[] | undefined,
 ): unknown[] {
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const binds: unknown[] = [
-    ...hearingTestEventsUnionParams(orgIds, hearingTestKeys),
+    ...hearingTestEventsUnionParams(orgIds),
     window.startDateInclusive,
     window.endDateExclusive,
     orgIds,
     ...monthParams,
-    hearingTestKeys,
   ]
   if (locationIds != null) binds.push(locationIds)
-  binds.push(NEW_PATIENT_TIME_ON_DAYS)
+  binds.push(...opportunisticSaleJoin(window).binds)
   return binds
 }
 
@@ -171,7 +175,7 @@ export async function queryVcpPlannerOpportunisticTestingActuals(
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<OpportunisticCountRow[]>(
     `
-    ${sqlOpportunisticTestingCtes(months.length, params.locationIds)}
+    ${sqlOpportunisticTestingCtes(months.length, params.window, params.locationIds)}
     SELECT
       COUNT(*) AS opportunisticOppCount,
       COUNT(co.patient_id) AS opportunisticOppClosedCount
@@ -203,7 +207,7 @@ export async function queryOpportunisticTestingCountsByLocation(
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<OpportunisticLocationRow[]>(
     `
-    ${sqlOpportunisticTestingCtes(months.length)}
+    ${sqlOpportunisticTestingCtes(months.length, params.window)}
     SELECT
       wo.location_id AS locationId,
       COUNT(*) AS opportunisticCount,

@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 import { queryVcpPlannerCloseRateActuals } from '../vcpPlannerCloseRateActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
 
 describe('queryVcpPlannerCloseRateActuals', () => {
   it('returns null when orgIds is empty', async () => {
@@ -31,20 +30,15 @@ describe('queryVcpPlannerCloseRateActuals', () => {
 
     expect(result).toEqual({ closeRateActual: 40 })
     expect(dataSource.query).toHaveBeenCalledTimes(1)
-    const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
-    expect(sql).toContain('first_hearing_test')
-    expect(sql).toContain('window_new_patients')
-    expect(sql).toContain("line.type_code = 'HAID'")
-
+    const [, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(params).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
   })
 
@@ -76,7 +70,6 @@ describe('queryVcpPlannerCloseRateActuals', () => {
 
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('location_id IN (?)')
-    expect(params[params.length - 2]).toEqual([42, 43])
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params).toContainEqual([42, 43])
   })
 })

@@ -1,3 +1,4 @@
+import { definitionById } from '@quiver/definitions'
 import { archimedesBaselineLabel } from '@/lib/archimedes/baselineLabel'
 import { finalRevPerHourFromSim } from '@/lib/archimedes/breakoutMetrics'
 import { formatRelativeChangePct, relativeChange, relativeChangeTone } from '@/lib/format'
@@ -87,13 +88,13 @@ function compareColumns(horizonMonths: number): CompareCol[] {
       key: 'demandPp',
       label: 'PP',
       group: 'Opportunities',
-      title: 'New private-pay opportunities / mo',
+      title: `${definitionById('vcp.avail-new').label} / mo`,
     },
     {
       key: 'demandTpa',
       label: 'TPA',
       group: 'Opportunities',
-      title: 'New TPA opportunities / mo',
+      title: `${definitionById('vcp.tpa-new').label} / mo`,
     },
     { key: 'closePp', label: 'PP', group: 'Close' },
     { key: 'closeTpa', label: 'TPA', group: 'Close' },

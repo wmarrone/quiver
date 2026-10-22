@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm'
+import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
 import {
   type FinancialDashboardView,
   type FinancialOpportunityVisitResponse,
@@ -12,15 +13,12 @@ import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { offsetSkip } from '../../util/offsetListQuery'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
-import { EXCLUDED_INVOICE_STATUSES } from '../vcp/vcpPlannerInvoiceWindow'
 import type { FinancialCatalog } from './financialCatalog'
 import { centsString, parseCents } from './financialCents'
 import { applyFinancialForecastOpportunityWhere } from './financialForecastOpportunity'
 import { locationInstantWindowOr } from './financialLocationPredicates'
 import { asDate, asLocationId } from './financialParse'
 import { sunoAppointmentUrl } from './financialSunoLinks'
-
-const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
 
 export type FinancialOpportunityVisitPage = {
   page: number
@@ -124,8 +122,11 @@ export async function listOpportunityVisits(
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
   applyFinancialForecastOpportunityWhere(countQb)
   const total = parseCount(
-    (await countQb.select('COUNT(DISTINCT visit.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
-      ?.cnt,
+    (
+      await countQb
+        .select('COUNT(DISTINCT visit.id)', 'cnt')
+        .getRawOne<{ cnt: string | number | null }>()
+    )?.cnt,
   )
 
   const qb = dataSource
@@ -135,10 +136,9 @@ export async function listOpportunityVisits(
     .leftJoin(
       CdrInvoice,
       'invoice',
-      'invoice.visitId = visit.id AND invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-      { excludedStatuses: EXCLUDED_STATUSES },
+      `invoice.visitId = visit.id AND ${countableInvoiceSql('invoice')}`,
     )
-    .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+    .leftJoin(CdrLineItem, 'line', `line.invoiceId = invoice.id AND ${activeLineSql('line')}`)
     .leftJoin(
       CdrAppointmentType,
       'apt',

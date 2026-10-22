@@ -89,7 +89,9 @@ export function OpportunityVisitsPage({ view }: { view: FinancialDashboardView }
             Financial dashboard
           </Link>
         </p>
-        <h1 className="text-2xl font-semibold tracking-tight">Opportunity appointments this month</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Opportunity appointments this month
+        </h1>
         <p className="text-muted-foreground text-sm">
           {orgName} — remaining visits this month that Suno marked as an opportunity, or whose type
           is Testing or Test and Fit.
@@ -98,7 +100,9 @@ export function OpportunityVisitsPage({ view }: { view: FinancialDashboardView }
       {list.isError ? (
         <Alert variant="destructive">
           <AlertTitle>Could not load appointments</AlertTitle>
-          <AlertDescription>Refresh the page. If this keeps happening, check CDR freshness.</AlertDescription>
+          <AlertDescription>
+            Refresh the page. If this keeps happening, check CDR freshness.
+          </AlertDescription>
         </Alert>
       ) : null}
       {list.isLoading && list.data == null ? <Skeleton className="h-48 w-full" /> : null}
@@ -138,7 +142,9 @@ function OpportunityTable({
   const pageCount = data.pageSize > 0 ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
 
   if (!isLoading && data.items.length === 0) {
-    return <p className="text-muted-foreground text-sm">No remaining opportunity visits this month.</p>
+    return (
+      <p className="text-muted-foreground text-sm">No upcoming opportunity visits this month.</p>
+    )
   }
 
   return (
@@ -150,7 +156,9 @@ function OpportunityTable({
       searchPlaceholder="Filter patient or location…"
       isLoading={isLoading}
       isFetching={isFetching}
-      emptyState={<div className="text-muted-foreground text-center text-sm">No matching rows.</div>}
+      emptyState={
+        <div className="text-muted-foreground text-center text-sm">No matching rows.</div>
+      }
       manualPagination
       pageCount={pageCount}
       rowCount={data.total}
@@ -165,9 +173,7 @@ function OpportunityTable({
   )
 }
 
-function opportunityColumns(
-  canOpenClinical: boolean,
-): ColumnDef<FinancialOpportunityVisitRow>[] {
+function opportunityColumns(canOpenClinical: boolean): ColumnDef<FinancialOpportunityVisitRow>[] {
   return [
     {
       id: 'patient',
@@ -193,9 +199,7 @@ function opportunityColumns(
       id: 'appointment',
       accessorFn: (row) => row.ehrId ?? '',
       header: ({ column }) => <DataTableColumnHeader column={column} title="Appointment" />,
-      cell: ({ row }) => (
-        <span className="font-mono text-xs">{row.original.ehrId ?? '—'}</span>
-      ),
+      cell: ({ row }) => <span className="font-mono text-xs">{row.original.ehrId ?? '—'}</span>,
       meta: { label: 'Appointment', enableColumnFilter: true },
     },
     {
@@ -210,7 +214,9 @@ function opportunityColumns(
       accessorFn: (row) => row.scheduledAt ?? '',
       header: ({ column }) => <DataTableColumnHeader column={column} title="Scheduled" />,
       cell: ({ row }) => (
-        <span className="whitespace-nowrap text-xs">{formatDateTime(row.original.scheduledAt)}</span>
+        <span className="whitespace-nowrap text-xs">
+          {formatDateTime(row.original.scheduledAt)}
+        </span>
       ),
       meta: { label: 'Scheduled' },
     },

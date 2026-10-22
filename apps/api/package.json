@@ -39,6 +39,7 @@
     "@aws-sdk/client-secrets-manager": "^3.750.0",
     "@aws-sdk/client-ses": "^3.750.0",
     "@aws-sdk/s3-request-presigner": "^3.1037.0",
+    "@quiver/definitions": "workspace:*",
     "@quiver/email-branding": "workspace:*",
     "@quiver/types": "workspace:*",
     "@types/cookie-parser": "^1.4.10",

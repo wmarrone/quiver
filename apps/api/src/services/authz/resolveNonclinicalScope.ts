@@ -1,3 +1,4 @@
+import { definitionById } from '@quiver/definitions'
 import type { Request, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
 import {
@@ -28,6 +29,9 @@ export type NonclinicalScope =
       operatingUnitSlugs: string[]
       locationIds: number[]
     }
+
+/** Registry rule this resolver applies. The resolver itself stays here. */
+export const NONCLINICAL_SCOPE_RULE = definitionById('rule.nonclinical-unit-grants')
 
 export const UNRESTRICTED_NONCLINICAL_SCOPE: NonclinicalScope = { kind: 'unrestricted' }
 

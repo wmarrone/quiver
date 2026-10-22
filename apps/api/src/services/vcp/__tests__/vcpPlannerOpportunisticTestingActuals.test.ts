@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { eachMonthInWindow, trailingMonthWindow } from '../vcpTrailingWindow.js'
 import {
   queryOpportunisticTestingCountsByLocation,
   queryVcpPlannerOpportunisticTestingActuals,
 } from '../vcpPlannerOpportunisticTestingActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS, testingAppointmentTypeSql } from '@quiver/definitions'
 
 function materializedRowsForWindow(
   orgIds: number[],
@@ -75,24 +74,20 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
     expect(sql).toContain('ranked_monthly_tests')
     expect(sql).toContain('rpt_org_monthly_cohort_member')
     expect(sql).toContain('cdr_appointment_type')
-    expect(sql).toContain('quiver_appointment_type_key NOT IN (?)')
-    expect(sql).toContain("line.type_code = 'HAID'")
-    expect(sql).toContain('INTERVAL ? DAY')
+    expect(sql).toContain(`NOT ${testingAppointmentTypeSql('apt')}`)
     expect(sql).not.toContain('visit_anchor_at =')
 
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     const monthParams = eachMonthInWindow(window).flatMap(({ year, month }) => [year, month + 1])
     expect(params).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
       orgIds,
       ...monthParams,
-      keys,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
   })
 
@@ -131,8 +126,8 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
 
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('emt.location_id IN (?)')
-    expect(params[params.length - 2]).toEqual([42])
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params).toContainEqual([42])
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 
   it('binds a multi-location operating-unit set with IN', async () => {
@@ -151,8 +146,8 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
 
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('emt.location_id IN (?)')
-    expect(params[params.length - 2]).toEqual([42, 43])
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params).toContainEqual([42, 43])
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 })
 

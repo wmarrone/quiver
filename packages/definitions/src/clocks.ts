@@ -1,0 +1,6 @@
+export const CIVIL_TEST = 'civil day of visit_anchor_date'
+export const CENTRAL_MONTH = 'America/Chicago completed month'
+export const ISSUED_AT = 'civil day of issued_at'
+export const LOCATION_AS_OF = 'location time zone through as-of'
+export const PAID_AT = 'civil day of paid_at'
+export const NONE = 'none'

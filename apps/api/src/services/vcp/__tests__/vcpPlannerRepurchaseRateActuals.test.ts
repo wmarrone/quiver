@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eachMonthInWindow, trailingMonthWindow } from '../vcpTrailingWindow.js'
 import { queryVcpPlannerRepurchaseRateActuals } from '../vcpPlannerRepurchaseRateActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
 
 function materializedRowsForWindow(
   orgIds: number[],
@@ -51,8 +51,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('window_repurchase_opps')
     expect(sql).toContain("cohort_type = 'repurchase'")
-    expect(sql).toContain("line.type_code = 'HAID'")
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 
   it('returns null when there are no repurchase opportunities in the window', async () => {
@@ -93,7 +92,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
 
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('location_id IN (?)')
-    expect(params[params.length - 2]).toEqual([42, 43])
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params).toContainEqual([42, 43])
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 })
