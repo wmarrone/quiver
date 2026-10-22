@@ -51,6 +51,7 @@ import { createOperatorBackgroundWorkRouter } from './routes/operatorBackgroundW
 import { createVcpRouter } from './routes/vcp'
 import { createFinancialDashboardRouter } from './routes/financialDashboard'
 import { createArchimedesRouter } from './routes/archimedes'
+import { createDefinitionsRouter } from './routes/definitions'
 import { createCdrRouter } from './routes/cdr'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
@@ -400,6 +401,7 @@ export async function createApp(
   app.use('/api/vcp', createVcpRouter(dataSource))
   app.use('/api/financial', createFinancialDashboardRouter(dataSource, platformSettings))
   app.use('/api/archimedes', createArchimedesRouter(dataSource))
+  app.use('/api/definitions', createDefinitionsRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/operator/background-work', createOperatorBackgroundWorkRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))

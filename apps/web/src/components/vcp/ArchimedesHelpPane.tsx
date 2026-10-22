@@ -8,13 +8,14 @@ import {
 } from '@quiver/core-ui/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
-import { definitionById, leverPlainLanguage } from '@quiver/definitions'
+import { definitionById, LEVER_ENTRY_IDS, leverPlainLanguage } from '@quiver/definitions'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_USED_HOURS_DEFINITION,
 } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { LEVER_COACHING } from '@/lib/vcp/leverCoaching'
 
 export const ARCHIMEDES_HELP_TITLE = 'Inputs and how the engine works'
@@ -126,6 +127,12 @@ export function ArchimedesHelpPane({
                       {LEVER_COACHING[item.key] != null ? (
                         <p className="text-xs leading-relaxed">{LEVER_COACHING[item.key]}</p>
                       ) : null}
+                      <Link
+                        className="text-xs underline"
+                        to={`/definitions#${LEVER_ENTRY_IDS[item.key]}`}
+                      >
+                        Full definition
+                      </Link>
                     </div>
                   ))}
                   {group === 'Capacity' ? (

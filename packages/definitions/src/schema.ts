@@ -1,16 +1,7 @@
-/** Amended R22. `reviewStatus` uses the build-plan spellings. */
-export type DefinitionKind = 'kpi' | 'datapoint' | 'rule'
-export type DefinitionUnit =
-  | 'percent'
-  | 'cents'
-  | 'dollars'
-  | 'count'
-  | 'hours'
-  | 'minutes'
-  | 'days'
-  | 'none'
-export type ChannelAxis = 'booked' | 'billed' | 'none'
-export type ReviewStatus = 'as-built' | 'provisional-pending-sme' | 'sme-approved'
+import type { ChannelAxis, DefinitionKind, DefinitionUnit, ReviewStatus } from '@quiver/types'
+
+/** Amended R22. The wire unions live in `@quiver/types` so the route and the tools share them. */
+export type { ChannelAxis, DefinitionKind, DefinitionUnit, ReviewStatus }
 
 export const DEFINITION_OWNER = '@mark-arrowaud' as const
 export const DEFINITION_EFFECTIVE_DATE = '2026-10-21'

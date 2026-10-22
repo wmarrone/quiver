@@ -12,6 +12,7 @@ export {
   type ReviewStatus,
 } from './schema.js'
 export { DEFINITION_VERSION } from './version.js'
+export { definitionSurfaces } from './surfaces.js'
 export {
   DEVICE_PRODUCT_TYPE_KEYS,
   DEVICE_TYPE_CODES,

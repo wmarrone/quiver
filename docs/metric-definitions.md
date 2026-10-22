@@ -1,6 +1,6 @@
 # Metric definitions
 
-This page is generated from the definition registry. It is the catalog of KPIs, datapoints, and rules that the planner, the financial dashboards, and marketing hearing-aid checks share.
+This page is generated from the definition registry. It is the catalog of KPIs, datapoints, and rules that the planner, the financial dashboards, and marketing hearing-aid checks share. The same catalog is on the Metric definitions screen and in the assistant tools.
 
 # Rules
 

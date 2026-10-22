@@ -17,6 +17,7 @@ import { definitionById, FINANCIAL_KPI_ENTRY_IDS } from '@quiver/definitions'
 import type { FinancialKpiLedgerKind } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 
 export type FinancialKpiMetric = FinancialKpiLedgerKind
 
@@ -150,6 +151,11 @@ export function FinancialKpiHelp({ metric }: { metric: FinancialKpiMetric }) {
           </DialogHeader>
           <div className="text-muted-foreground min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-6 pb-4 text-sm leading-relaxed">
             {copy.body}
+            <p>
+              <Link className="underline" to={`/definitions#${FINANCIAL_KPI_ENTRY_IDS[metric]}`}>
+                Full definition
+              </Link>
+            </p>
           </div>
           <DialogFooter showCloseButton className="mx-0 mb-0 shrink-0 border-t px-6 pb-6 pt-4" />
         </DialogContent>

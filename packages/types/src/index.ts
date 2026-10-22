@@ -313,7 +313,26 @@ export {
   type GetPracticeInput,
   type ListPracticesInput,
   type ListPracticesOutput,
+  getDefinitionInputSchema,
+  listDefinitionsInputSchema,
+  type GetDefinitionInput,
+  type ListDefinitionsInput,
 } from './assistantGrant.js'
+export {
+  CHANNEL_AXES,
+  DEFINITIONS_FEATURE_KEYS,
+  DEFINITION_KINDS,
+  DEFINITION_SURFACES,
+  DEFINITION_UNITS,
+  REVIEW_STATUSES,
+  type ChannelAxis,
+  type DefinitionKind,
+  type DefinitionListItem,
+  type DefinitionSurface,
+  type DefinitionUnit,
+  type DefinitionsListResponse,
+  type ReviewStatus,
+} from './api/definitions.js'
 export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,

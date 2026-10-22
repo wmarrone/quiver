@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEFINITION_KINDS, DEFINITION_SURFACES } from './api/definitions.js'
 import { SLUG_MAX } from './schemas/_fields.js'
 
 /**
@@ -96,3 +97,26 @@ export const listPracticesOutputSchema = z
   .strict()
 
 export type ListPracticesOutput = z.infer<typeof listPracticesOutputSchema>
+
+/** `list_definitions` filters. Extra keys are rejected. */
+export const listDefinitionsInputSchema = z
+  .object({
+    kind: z.enum(DEFINITION_KINDS).optional(),
+    surface: z.enum(DEFINITION_SURFACES).optional(),
+    query: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict()
+
+export type ListDefinitionsInput = z.infer<typeof listDefinitionsInputSchema>
+
+/** `get_definition` takes one catalog id. */
+export const getDefinitionInputSchema = z
+  .object({
+    id: z
+      .string()
+      .max(80)
+      .regex(/^[a-z]+\.[a-z0-9-]+$/),
+  })
+  .strict()
+
+export type GetDefinitionInput = z.infer<typeof getDefinitionInputSchema>

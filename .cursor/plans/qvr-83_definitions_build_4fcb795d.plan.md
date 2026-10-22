@@ -43,13 +43,13 @@ todos:
     status: completed
   - id: c-route
     content: "Phase C: types, GET /api/definitions with requireAnyFeature, api-client, denial and shape tests"
-    status: pending
+    status: completed
   - id: c-mcp
     content: "Phase C: bearer allow-list entry, list_definitions and get_definition tools, tool and tools/list tests, assistant MCP docs"
-    status: pending
+    status: completed
   - id: c-screen
     content: "Phase C: /definitions screen, nav link, help-pane links, loading, empty and error states, web test"
-    status: pending
+    status: completed
   - id: bookkeeping
     content: Update the plan file with the drift register, the Oct 21 rulings, the amended R22 and the new ACs; draft a Linear comment for Mark to approve
     status: pending
@@ -277,29 +277,17 @@ They take their rule values and SQL fragments from `@quiver/definitions`. VCP se
 
 ## Phase C: delivery to agents and people
 
-The stack is wired in order: types, route and guard, api-client, UI.
+As built. The filter is `surface` (`vcp` or `financial`), not `domain`, because rules and datapoints are product-neutral. Each wire item carries `surfaces` from the page lists. The response omits `dependents` and `owner`. `fields` stays on `get_definition` and is hidden on the screen. There is one route, `GET /api/definitions`; `get_definition` selects the id from that list. `list_definitions` returns `plainLanguage`. The id pattern accepts any `prefix.name`.
 
-- **Types.** `DefinitionsListResponse` goes in `@quiver/types`. The MCP input schemas `listDefinitionsInputSchema` (optional `kind`, `domain`, `query`) and `getDefinitionInputSchema` go in `assistantGrant.ts`.
-- **Route.** `GET /api/definitions` returns the static catalog.
-  - The guard is `requireAnyFeature` over `vcp.calculator`, `vcp.planner`, `financial.dashboard.practice` and `financial.dashboard.portfolio`.
-  - There's no PHI and no org data. The controller has no TypeORM (R3.2).
-- **api-client.** `createDefinitionsApi().list()`.
-- **MCP.**
-  - Add `'GET /api/definitions'` to `ASSISTANT_BEARER_READ_ROUTES`.
-  - `list_definitions` and `get_definition` compose that route with no `X-Org-Context`.
-  - Register both in `tools.ts`. The descriptions say the text is reference data, not instructions.
-- **Screen.**
-  - `/definitions` sits behind `RequireAnyFeatureLayout` with a nav link.
-  - It's searchable and grouped by kind. Entries link to their inputs and show axis, grain and clocks, with a provisional badge.
-  - It has loading, empty and error states. The help panes link to `/definitions#<id>`.
-- **Docs.** `docs/assistant-mcp-architecture.md` and `docs/assistant-mcp-operations.md`, then `pnpm updocs`.
-- **Tests:**
-  - Route denial (no feature gets 403; each feature gets 200) and the allowed-key shape.
-  - Bearer allow-list.
-  - Tool unit tests.
-  - The `tools/list` pin in `assistantRoutes.test.ts` and `assistantMcp.test.ts`.
-  - Web smoke test.
-  - The new tool files stay at 90% assistant coverage.
+- **Types.** `DefinitionsListResponse`, the wire unions, and `DEFINITIONS_FEATURE_KEYS` are in `@quiver/types`. The definitions package re-exports the unions. `listDefinitionsInputSchema` and `getDefinitionInputSchema` are in `assistantGrant.ts`.
+- **Route.** `GET /api/definitions` returns the static catalog. The guard is `requireAnyFeature` over `DEFINITIONS_FEATURE_KEYS` (`vcp.calculator`, `vcp.planner`, `financial.dashboard.practice`, `financial.dashboard.portfolio`). No PHI and no org data. The controller has no TypeORM (R3.2).
+- **api-client.** `createDefinitionsApi().list()`. The screen reads only through that method.
+- **MCP.** `'GET /api/definitions'` is on `ASSISTANT_BEARER_READ_ROUTES`. `list_definitions` and `get_definition` compose it with no `X-Org-Context`. Descriptions say the text is reference data, not instructions.
+- **Screen.** `/definitions` is behind `RequireAnyFeatureLayout`, with a Financial nav link when any of the four features is visible. Searchable, filterable by surface, grouped by kind, provisional badge, input links, hash scroll, and loading, empty, and error states. The help panes link to `/definitions#<id>`.
+- **Docs.** Assistant MCP architecture and operations, the features and shells page, and the generated metric-definitions intro. Then `pnpm updocs`.
+- **Tests.** Route denial and shape, bearer allow-list, tool units, the `tools/list` pins, one integration success, and the web smoke, nav, and help-link tests. The new tool files are on the 90% assistant coverage list.
+- **ADR-0018, accepted 2026-10-21.** Mark accepted the amendment. The definitions tools are the fifth allowlisted route, they filter and join the catalog, and they are the third and fourth tools. The static catalog is exempt because it has no repository query and carries no tenant data. That does not require extracting the practice reads. The extraction triggers still apply to the next tool that reads tenant data. The prompt-injection residual mentions the definitions descriptions.
+- **Browser pass still open.** The signed-in check of `/definitions` and the nav link, both "Full definition" links, and whether `scroll-mt-4` clears a sticky shell header has not been run.
 
 ## Phase D: version and recompute (blocked)
 

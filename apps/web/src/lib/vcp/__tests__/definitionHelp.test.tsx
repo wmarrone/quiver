@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react'
 import { DEFINITIONS, definitionById, leverPlainLanguage } from '@quiver/definitions'
 import { ARCHIMEDES_LEVER_DEFINITIONS } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { ArchimedesHelpPane } from '@/components/vcp/ArchimedesHelpPane'
 import { buildArchimedesPlanningMetricHelp } from '@/lib/vcp/archimedesPlanningMetricHelp'
 import { LEVER_COACHING } from '@/lib/vcp/leverCoaching'
@@ -60,12 +61,20 @@ describe('definition help', () => {
   })
 
   it('shows each lever definition and its coaching line in the help pane', () => {
-    render(<ArchimedesHelpPane open onOpenChange={() => undefined} />)
+    render(
+      <MemoryRouter>
+        <ArchimedesHelpPane open onOpenChange={() => undefined} />
+      </MemoryRouter>,
+    )
     for (const lever of ARCHIMEDES_LEVER_DEFINITIONS) {
       expect(screen.getByText(leverPlainLanguage(lever.key))).toBeInTheDocument()
       const coaching = LEVER_COACHING[lever.key]
       if (coaching != null) expect(screen.getByText(coaching)).toBeInTheDocument()
     }
+    const links = screen.getAllByRole('link', { name: 'Full definition' })
+    expect(links.some((link) => link.getAttribute('href') === '/definitions#vcp.close-rate')).toBe(
+      true,
+    )
   })
 
   it('keeps coaching out of registry definitions', () => {

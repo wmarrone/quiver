@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFINITIONS, type DefinitionId } from '../catalog'
-import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from '../docsText'
+import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from '../surfaces'
 import { DEFINITION_ENTRY_KEYS, DEFINITION_OWNER } from '../schema'
 
 const repoRoot = resolve(__dirname, '../../../..')
