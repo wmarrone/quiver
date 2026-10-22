@@ -141,3 +141,258 @@ This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggr
 ## Freshness
 
 `lastSyncAt` is the latest `org_ehr_connection.last_sync_at` in the practice rollup. `lastBillingImportAt` is the latest consumed `sale` / `line_item` inbound file `imported_at` for those orgs’ `ehr_practice_id` values. The response `source` is `billing_file` when the file stamp is present and at least as new as harvest; otherwise `harvest` when harvest is present; otherwise `unknown`.
+
+<!-- definition-registry:start -->
+
+## Registry entries
+
+### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
+
+<!-- definition: rule.excluded-invoice-statuses -->
+
+Draft and canceled invoices are omitted. A null status stays in.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+
+<!-- /definition: rule.excluded-invoice-statuses -->
+
+### Countable invoice (`rule.countable-invoice`)
+
+<!-- definition: rule.countable-invoice -->
+
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+
+<!-- /definition: rule.countable-invoice -->
+
+### Active invoice line (`rule.active-line`)
+
+<!-- definition: rule.active-line -->
+
+A line counts when it is not deactivated.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: rule.active-line -->
+
+### Upcoming opportunity visit (`rule.upcoming-opportunity-visit`)
+
+<!-- definition: rule.upcoming-opportunity-visit -->
+
+An upcoming opportunity visit is a visit Suno marked as an opportunity, or a testing appointment. Canceled and rescheduled visits are out. Draft stays in.
+
+Bucket date: scheduled_at in the location month. Completion clock: location time zone through as-of. Grain: visit.
+
+<!-- /definition: rule.upcoming-opportunity-visit -->
+
+### Billing-queue statuses (`rule.billing-queue-statuses`)
+
+<!-- definition: rule.billing-queue-statuses -->
+
+The billing queue is invoices whose status is ready to bill or in billing.
+
+Bucket date: none. Completion clock: none. Grain: invoice.
+
+<!-- /definition: rule.billing-queue-statuses -->
+
+### Stuck-visit statuses (`rule.stuck-visit-statuses`)
+
+<!-- definition: rule.stuck-visit-statuses -->
+
+A stuck appointment is a visit whose status is confirmed, unconfirmed, arrived, or ready.
+
+Bucket date: none. Completion clock: none. Grain: visit.
+
+<!-- /definition: rule.stuck-visit-statuses -->
+
+### Device product types (`rule.device-product-types`)
+
+<!-- definition: rule.device-product-types -->
+
+Device dollars include hearing aids, accessories, supplies, and cochlear implants.
+
+Bucket date: none. Completion clock: none. Grain: line.
+
+<!-- /definition: rule.device-product-types -->
+
+### Serial product types (`rule.serial-product-types`)
+
+<!-- definition: rule.serial-product-types -->
+
+Serial-numbered products are hearing aids and cochlear implants.
+
+Bucket date: none. Completion clock: none. Grain: line.
+
+<!-- /definition: rule.serial-product-types -->
+
+### Unattributed location (`rule.unattributed-location`)
+
+<!-- definition: rule.unattributed-location -->
+
+A visit or invoice with no location is counted in the unattributed bucket, location 0.
+
+Bucket date: none. Completion clock: none. Grain: none.
+
+<!-- /definition: rule.unattributed-location -->
+
+### Nonclinical unit grants (`rule.nonclinical-unit-grants`)
+
+<!-- definition: rule.nonclinical-unit-grants -->
+
+A membership with unit grants sees only the locations of those operating units. Unrestricted scope does not add a location predicate. Scope none sees no rows.
+
+Bucket date: none. Completion clock: none. Grain: none.
+
+<!-- /definition: rule.nonclinical-unit-grants -->
+
+### Revenue (`datapoint.revenue`)
+
+<!-- definition: datapoint.revenue -->
+
+Revenue is the sum of active line amounts on countable invoices. Deactivated lines are omitted.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: datapoint.revenue -->
+
+### Payment (`datapoint.payment`)
+
+<!-- definition: datapoint.payment -->
+
+Collected sums payments and credit payments as positive and refunds as negative, using the UTC civil payment day through today.
+
+Bucket date: civil day of paid_at. Completion clock: location time zone through as-of. Grain: payment.
+
+<!-- /definition: datapoint.payment -->
+
+### Adjustment (`datapoint.adjustment`)
+
+<!-- definition: datapoint.adjustment -->
+
+Adjustments are write-offs and similar amounts posted in the month. They are not folded into collected.
+
+Bucket date: civil day of issued_at. Completion clock: location time zone through as-of. Grain: line.
+
+<!-- /definition: datapoint.adjustment -->
+
+### Billed channel (`datapoint.billed-channel`)
+
+<!-- definition: datapoint.billed-channel -->
+
+Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+
+<!-- /definition: datapoint.billed-channel -->
+
+### Invoiced (`financial.invoiced`)
+
+<!-- definition: financial.invoiced -->
+
+Dollars billed this month, using the invoice service date.
+
+Bucket date: civil day of issued_at. Completion clock: location time zone through as-of. Grain: line.
+
+<!-- /definition: financial.invoiced -->
+
+### Delivered (`financial.delivered`)
+
+<!-- definition: financial.delivered -->
+
+What was actually given to the patient this month — not the invoice date.
+
+Bucket date: delivered_at civil day, or the completed visit day. Completion clock: location time zone through as-of. Grain: line.
+
+<!-- /definition: financial.delivered -->
+
+### Delivered, unverified (`financial.delivered-unverified`)
+
+<!-- definition: financial.delivered-unverified -->
+
+Non-device lines with no visit whose service date has already passed. Included in Delivered and shown as its own subtotal.
+
+Bucket date: civil day of issued_at. Completion clock: location time zone through as-of. Grain: line.
+
+<!-- /definition: financial.delivered-unverified -->
+
+### Collected (`financial.collected`)
+
+<!-- definition: financial.collected -->
+
+Cash in this month: payments minus refunds, on live sales, on the day the payment posted.
+
+Bucket date: civil day of paid_at. Completion clock: location time zone through as-of. Grain: payment.
+
+<!-- /definition: financial.collected -->
+
+### Adjustments (`financial.adjustments`)
+
+<!-- definition: financial.adjustments -->
+
+Adjustments (write-offs and similar) posted this month. They are not folded into collected.
+
+Bucket date: civil day of issued_at. Completion clock: location time zone through as-of. Grain: line.
+
+<!-- /definition: financial.adjustments -->
+
+### Draft-sale payments (`financial.draft-payments`)
+
+<!-- definition: financial.draft-payments -->
+
+Cash already taken on sales that are still draft. Those dollars are not inside Collected.
+
+Bucket date: civil day of paid_at. Completion clock: location time zone through as-of. Grain: payment.
+
+<!-- /definition: financial.draft-payments -->
+
+### Refunds (`financial.refunds`)
+
+<!-- definition: financial.refunds -->
+
+Cash returned this month on live sales. Adding it back does not increase Collected; it is already netted out.
+
+Bucket date: civil day of paid_at. Completion clock: location time zone through as-of. Grain: payment.
+
+<!-- /definition: financial.refunds -->
+
+### Net delivered (`financial.net-delivered`)
+
+<!-- definition: financial.net-delivered -->
+
+This month's delivered plus this month's adjustments — not write-offs on these deliveries.
+
+Bucket date: civil day of issued_at. Completion clock: location time zone through as-of. Grain: line.
+
+<!-- /definition: financial.net-delivered -->
+
+### Upcoming opportunity visits (`financial.upcoming-opportunity-visits`)
+
+<!-- definition: financial.upcoming-opportunity-visits -->
+
+Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked as an opportunity. This is a count of visits, not patients, and it is not the VCP show rate.
+
+Bucket date: scheduled_at in the location month. Completion clock: location time zone through as-of. Grain: visit.
+
+<!-- /definition: financial.upcoming-opportunity-visits -->
+
+### Upcoming invoiced (`financial.upcoming-invoiced`)
+
+<!-- definition: financial.upcoming-invoiced -->
+
+Billed sales whose service date is still this month, after today. The same line sum as Invoiced, on a later window.
+
+Bucket date: civil day of issued_at. Completion clock: location time zone through as-of. Grain: line.
+
+<!-- /definition: financial.upcoming-invoiced -->
+
+### Billing queue (`financial.billing-queue`)
+
+<!-- definition: financial.billing-queue -->
+
+Invoices whose status is ready to bill or in billing. A completed sale with an outstanding balance is collected versus invoiced, not this queue.
+
+Bucket date: none. Completion clock: location time zone through as-of. Grain: invoice.
+
+<!-- /definition: financial.billing-queue -->
+<!-- definition-registry:end -->

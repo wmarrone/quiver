@@ -744,6 +744,12 @@ importers:
       '@types/node':
         specifier: ^24.12.2
         version: 24.12.2
+      prettier:
+        specifier: ^3.4.0
+        version: 3.8.3
+      tsx:
+        specifier: ^4.19.4
+        version: 4.21.0
       typescript:
         specifier: ~6.0.2
         version: 6.0.3

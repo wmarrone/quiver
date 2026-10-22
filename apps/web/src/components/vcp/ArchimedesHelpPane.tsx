@@ -8,12 +8,14 @@ import {
 } from '@quiver/core-ui/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
+import { definitionById, leverPlainLanguage } from '@quiver/definitions'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_USED_HOURS_DEFINITION,
 } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
+import { LEVER_COACHING } from '@/lib/vcp/leverCoaching'
 
 export const ARCHIMEDES_HELP_TITLE = 'Inputs and how the engine works'
 
@@ -120,7 +122,10 @@ export function ArchimedesHelpPane({
                         {item.label}{' '}
                         <span className="text-muted-foreground font-normal">({item.unit})</span>
                       </div>
-                      <p className="text-xs leading-relaxed">{item.help}</p>
+                      <p className="text-xs leading-relaxed">{leverPlainLanguage(item.key)}</p>
+                      {LEVER_COACHING[item.key] != null ? (
+                        <p className="text-xs leading-relaxed">{LEVER_COACHING[item.key]}</p>
+                      ) : null}
                     </div>
                   ))}
                   {group === 'Capacity' ? (
@@ -132,7 +137,7 @@ export function ArchimedesHelpPane({
                         </span>
                       </div>
                       <p className="text-xs leading-relaxed">
-                        {ARCHIMEDES_USED_HOURS_DEFINITION.help}
+                        {definitionById('vcp.used-provider-hours').plainLanguage}
                       </p>
                     </div>
                   ) : null}

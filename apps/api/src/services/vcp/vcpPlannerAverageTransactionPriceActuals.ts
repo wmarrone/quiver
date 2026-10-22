@@ -2,7 +2,7 @@ import type { DataSource } from 'typeorm'
 import { activeLineSql, haidLineSql } from '@quiver/definitions'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
-import { managedCareInvoiceCondition } from './vcpManagedCare'
+import { managedCareInvoiceCondition } from '../metrics/billedChannel'
 import {
   applyPositiveInvoiceTotalFilter,
   applyVcpPlannerInvoiceWindow,

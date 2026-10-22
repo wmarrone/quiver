@@ -7,7 +7,7 @@ import {
   VISIT_ANCHOR_DATE_SQL,
   VISIT_ANCHOR_SQL,
 } from './vcpHearingTestEvents'
-import { managedCareInvoiceCondition } from './vcpManagedCare'
+import { managedCareInvoiceCondition } from '../metrics/billedChannel'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
 import { sqlVisitTimeEligibleStatuses, VISIT_DURATION_MINUTES_SQL } from './vcpVisitDuration'
 

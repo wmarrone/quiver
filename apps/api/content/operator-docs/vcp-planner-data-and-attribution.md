@@ -328,3 +328,718 @@ The other scheduled jobs are listed in [Background processes](./background-proce
 - [Suno CDR patient sync](./suno-cdr-patient-sync.md) — how patient / visit / billing data lands in Quiver.
 - [Financial month-to-date — architecture](./financial-month-to-date-architecture.md) — live invoiced / delivered / collected for the in-progress month. Same location axis; different window and source.
 - [Clinical data repository operations](./clinical-data-repository-operations.md) — operator runbook for the CDR.
+
+<!-- definition-registry:start -->
+
+## Registry entries
+
+### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
+
+<!-- definition: rule.excluded-invoice-statuses -->
+
+Draft and canceled invoices are omitted. A null status stays in.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+
+<!-- /definition: rule.excluded-invoice-statuses -->
+
+### Countable invoice (`rule.countable-invoice`)
+
+<!-- definition: rule.countable-invoice -->
+
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+
+<!-- /definition: rule.countable-invoice -->
+
+### Active invoice line (`rule.active-line`)
+
+<!-- definition: rule.active-line -->
+
+A line counts when it is not deactivated.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: rule.active-line -->
+
+### Hearing-aid line (`rule.hearing-aid-line`)
+
+<!-- definition: rule.hearing-aid-line -->
+
+A hearing-aid line is a product whose catalog key is hearing_aid.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: rule.hearing-aid-line -->
+
+### New-patient sale window (`rule.new-patient-sale-window`)
+
+<!-- definition: rule.new-patient-sale-window -->
+
+A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: rule.new-patient-sale-window -->
+
+### Testing appointment (`rule.testing-appointment`)
+
+<!-- definition: rule.testing-appointment -->
+
+A testing appointment has an appointment type mapped to testing or test_and_fit.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: rule.testing-appointment -->
+
+### First-test tie-break (`rule.first-test-tie-break`)
+
+<!-- definition: rule.first-test-tie-break -->
+
+When two qualifying tests for one new patient share a timestamp, the visit with the lower visit id wins. A null appointment type does not win on that tie. The channel split, the cohort, and close rate use that same visit.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: visit.
+
+<!-- /definition: rule.first-test-tie-break -->
+
+### Tested not sold (`rule.tested-not-sold`)
+
+<!-- definition: rule.tested-not-sold -->
+
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: rule.tested-not-sold -->
+
+### New-patient membership (`rule.new-patient-membership`)
+
+<!-- definition: rule.new-patient-membership -->
+
+For one window, the monthly cohort new-patient count and the close-rate new-patient count are the same count.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: rule.new-patient-membership -->
+
+### Repurchase opportunity (`rule.repurchase-opportunity`)
+
+<!-- definition: rule.repurchase-opportunity -->
+
+A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: rule.repurchase-opportunity -->
+
+### Kept visit statuses (`rule.kept-visit-statuses`)
+
+<!-- definition: rule.kept-visit-statuses -->
+
+A kept hearing-test visit has status completed, arrived, or ready. The active database uses that same status list.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: visit.
+
+<!-- /definition: rule.kept-visit-statuses -->
+
+### Unattributed location (`rule.unattributed-location`)
+
+<!-- definition: rule.unattributed-location -->
+
+A visit or invoice with no location is counted in the unattributed bucket, location 0.
+
+Bucket date: none. Completion clock: none. Grain: none.
+
+<!-- /definition: rule.unattributed-location -->
+
+### Nonclinical unit grants (`rule.nonclinical-unit-grants`)
+
+<!-- definition: rule.nonclinical-unit-grants -->
+
+A membership with unit grants sees only the locations of those operating units. Unrestricted scope does not add a location predicate. Scope none sees no rows.
+
+Bucket date: none. Completion clock: none. Grain: none.
+
+<!-- /definition: rule.nonclinical-unit-grants -->
+
+### Qualifying hearing test (`datapoint.qualifying-hearing-test`)
+
+<!-- definition: datapoint.qualifying-hearing-test -->
+
+A qualifying hearing test is the earliest testing appointment, or an audiogram visit, for a patient in the window.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: datapoint.qualifying-hearing-test -->
+
+### New patient (`datapoint.new-patient`)
+
+<!-- definition: datapoint.new-patient -->
+
+A new patient is a person whose first qualifying hearing test at the practice falls in the window.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: datapoint.new-patient -->
+
+### Repurchase opportunity (`datapoint.repurchase-opportunity`)
+
+<!-- definition: datapoint.repurchase-opportunity -->
+
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: datapoint.repurchase-opportunity -->
+
+### Scheduled testing appointment (`datapoint.testing-appointment-scheduled`)
+
+<!-- definition: datapoint.testing-appointment-scheduled -->
+
+Mapped testing appointments in the window (appointment grain). Includes canceled and still-booked visits. Counts appointments, not distinct patients.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: datapoint.testing-appointment-scheduled -->
+
+### Kept testing appointment (`datapoint.testing-appointment-kept`)
+
+<!-- definition: datapoint.testing-appointment-kept -->
+
+Mapped testing appointments that reached arrived, ready, or completed status. Appointment grain.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: datapoint.testing-appointment-kept -->
+
+### Hearing-aid sale (`datapoint.haid-sale`)
+
+<!-- definition: datapoint.haid-sale -->
+
+A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: datapoint.haid-sale -->
+
+### Revenue (`datapoint.revenue`)
+
+<!-- definition: datapoint.revenue -->
+
+Revenue is the sum of active line amounts on countable invoices. Deactivated lines are omitted.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: datapoint.revenue -->
+
+### Booked channel (`datapoint.booked-channel`)
+
+<!-- definition: datapoint.booked-channel -->
+
+Booked channel is the payer channel on the patient’s first testing appointment type. An unmapped type, or a test recorded only from an audiogram, counts as private.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: datapoint.booked-channel -->
+
+### Billed channel (`datapoint.billed-channel`)
+
+<!-- definition: datapoint.billed-channel -->
+
+Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+
+<!-- /definition: datapoint.billed-channel -->
+
+### Active-database patient (`datapoint.active-database-patient`)
+
+<!-- definition: datapoint.active-database-patient -->
+
+Distinct patients with completed, arrived, or ready visits in the prior 18 months.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: datapoint.active-database-patient -->
+
+### Provider hours available (`datapoint.provider-hours-available`)
+
+<!-- definition: datapoint.provider-hours-available -->
+
+Provider hours available for patient care each month.
+
+Bucket date: none. Completion clock: America/Chicago completed month. Grain: hour.
+
+<!-- /definition: datapoint.provider-hours-available -->
+
+### Provider hours used (`datapoint.provider-hours-used`)
+
+<!-- definition: datapoint.provider-hours-used -->
+
+Provider hours currently used for patient care each month.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: hour.
+
+<!-- /definition: datapoint.provider-hours-used -->
+
+### Revenue (`vcp.revenue-cents`)
+
+<!-- definition: vcp.revenue-cents -->
+
+Sum of active line amounts by service date (issued_at), excluding draft, canceled, and deactivated invoices.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.revenue-cents -->
+
+### Revenue (dollars) (`vcp.revenue-dollars`)
+
+<!-- definition: vcp.revenue-dollars -->
+
+Whole USD for the selected window, from the active-line revenue total.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.revenue-dollars -->
+
+### Hearing-aid units (`vcp.ha-units`)
+
+<!-- definition: vcp.ha-units -->
+
+Sum of hearing-aid line quantities. Whole units.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.ha-units -->
+
+### TPA hearing-aid units (`vcp.tpa-units`)
+
+<!-- definition: vcp.tpa-units -->
+
+Hearing-aid units on invoices or payments that carry a managed-care plan.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.tpa-units -->
+
+### TPA unit mix (`vcp.tpa-unit-percent`)
+
+<!-- definition: vcp.tpa-unit-percent -->
+
+TPA hearing-aid units as a percent of hearing-aid units. Null when the total is zero.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.tpa-unit-percent -->
+
+### Average transaction price (`vcp.atp`)
+
+<!-- definition: vcp.atp -->
+
+Whole USD average of qualifying hearing-aid invoices. Null when there are none.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.atp -->
+
+### Avg transaction price (`vcp.private-atp`)
+
+<!-- definition: vcp.private-atp -->
+
+Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from billed-private HAID invoices (no managed-care plan on the invoice or a payment) when available.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.private-atp -->
+
+### TPA fitting fee (`vcp.tpa-fit-fee`)
+
+<!-- definition: vcp.tpa-fit-fee -->
+
+Fee the provider collects per TPA fitting. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.tpa-fit-fee -->
+
+### TPA add-on services (`vcp.tpa-add-on`)
+
+<!-- definition: vcp.tpa-add-on -->
+
+Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.tpa-add-on -->
+
+### Active database size (`vcp.active-database`)
+
+<!-- definition: vcp.active-database -->
+
+Distinct patients seen in the last 18 months.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.active-database -->
+
+### Database decline (`vcp.decline-rate`)
+
+<!-- definition: vcp.decline-rate -->
+
+Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.decline-rate -->
+
+### Provider hours available (`vcp.hours-available`)
+
+<!-- definition: vcp.hours-available -->
+
+Provider hours available for patient care each month.
+
+Bucket date: assignment month. Completion clock: America/Chicago completed month. Grain: hour.
+
+<!-- /definition: vcp.hours-available -->
+
+### Provider hours used (`vcp.used-provider-hours`)
+
+<!-- definition: vcp.used-provider-hours -->
+
+Provider hours currently used for patient care each month.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: hour.
+
+<!-- /definition: vcp.used-provider-hours -->
+
+### Utilization (`vcp.utilization`)
+
+<!-- definition: vcp.utilization -->
+
+Used provider hours divided by available hours. Null when available hours are zero.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: hour.
+
+<!-- /definition: vcp.utilization -->
+
+### Revenue / provider hour (`vcp.revenue-per-hour`)
+
+<!-- definition: vcp.revenue-per-hour -->
+
+Whole USD per hour; null when hours are zero or no practice orgs.
+
+Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: vcp.revenue-per-hour -->
+
+### Scheduled patient opportunities (`vcp.patient-opp-scheduled`)
+
+<!-- definition: vcp.patient-opp-scheduled -->
+
+Distinct patients with a mapped testing or test-and-fit visit scheduled in each month who would qualify for the new-patient or repurchase cohort at schedule time (includes no-shows). Patient-level — earliest qualifying hearing-test event that month.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.patient-opp-scheduled -->
+
+### Completed patient opportunities (`vcp.patient-opportunity`)
+
+<!-- definition: vcp.patient-opportunity -->
+
+Sum of completed patient opportunities (new patients plus repurchase opportunities).
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.patient-opportunity -->
+
+### Show rate (`vcp.show-rate`)
+
+<!-- definition: vcp.show-rate -->
+
+Kept patient opportunities divided by scheduled patient opportunities for the trailing window. Patient-level cohort; not comparable to appointment-grain test visit counts.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.show-rate -->
+
+### Kept patient opportunities (`vcp.patient-opp-kept`)
+
+<!-- definition: vcp.patient-opp-kept -->
+
+Scheduled patient opportunities whose visit reached arrived, ready, or completed status. Numerator companion to show rate.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.patient-opp-kept -->
+
+### Scheduled testing appointments (`vcp.test-appt-scheduled`)
+
+<!-- definition: vcp.test-appt-scheduled -->
+
+Mapped testing appointments in the window (appointment grain). Includes canceled and still-booked visits. Counts appointments, not distinct patients.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-scheduled -->
+
+### Kept testing appointments (`vcp.test-appt-kept`)
+
+<!-- definition: vcp.test-appt-kept -->
+
+Mapped testing appointments that reached arrived, ready, or completed status. Appointment grain.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-kept -->
+
+### No-show testing appointments (`vcp.test-appt-no-show`)
+
+<!-- definition: vcp.test-appt-no-show -->
+
+Mapped testing appointments with status no_show. Appointment grain.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-no-show -->
+
+### Canceled testing appointments (`vcp.test-appt-canceled`)
+
+<!-- definition: vcp.test-appt-canceled -->
+
+Mapped testing appointments with status canceled. Appointment grain.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-canceled -->
+
+### Opportunistic opportunities (`vcp.opportunistic-opps`)
+
+<!-- definition: vcp.opportunistic-opps -->
+
+Completed patient opportunities whose anchoring hearing test was not on a mapped testing or test-and-fit appointment type.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.opportunistic-opps -->
+
+### Opportunistic closes (`vcp.opportunistic-closed`)
+
+<!-- definition: vcp.opportunistic-closed -->
+
+Opportunistic opportunities with a hearing-aid sale within 90 days of the test.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.opportunistic-closed -->
+
+### Opportunistic share (`vcp.opportunistic-share`)
+
+<!-- definition: vcp.opportunistic-share -->
+
+Opportunistic opportunities as a percent of all completed patient opportunities in the window.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.opportunistic-share -->
+
+### Close rate (`vcp.close-rate`)
+
+<!-- definition: vcp.close-rate -->
+
+Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, divided by new patients in the window.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.close-rate -->
+
+### New patient count (`vcp.new-patients`)
+
+<!-- definition: vcp.new-patients -->
+
+Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. For one window, this count and the close-rate new-patient count are the same count.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.new-patients -->
+
+### New TPA patients (`vcp.new-patient-tpa`)
+
+<!-- definition: vcp.new-patient-tpa -->
+
+New patients whose first hearing-test appointment type is mapped to TPA. Unmapped and audiogram-only tests count as private.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.new-patient-tpa -->
+
+### New private-pay patients (`vcp.new-patient-private`)
+
+<!-- definition: vcp.new-patient-private -->
+
+New patients whose first hearing-test appointment type is private-pay or unmapped.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.new-patient-private -->
+
+### New patients by booked channel (`vcp.new-patient-channel-series`)
+
+<!-- definition: vcp.new-patient-channel-series -->
+
+Monthly new patients by booked payer channel: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private).
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.new-patient-channel-series -->
+
+### Booked TPA, sold private (`vcp.booked-tpa-sold-private`)
+
+<!-- definition: vcp.booked-tpa-sold-private -->
+
+Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.booked-tpa-sold-private -->
+
+### Booked private, sold TPA (`vcp.booked-private-sold-tpa`)
+
+<!-- definition: vcp.booked-private-sold-tpa -->
+
+Closed new patients booked as private whose qualifying hearing-aid sale was TPA.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.booked-private-sold-tpa -->
+
+### TPA fit rate (`vcp.tpa-fit-rate`)
+
+<!-- definition: vcp.tpa-fit-rate -->
+
+Share of booked-TPA new-patient opportunities that result in a fitting (any HAID close within 90 days). Measured from appointment-type payer-channel mapping — unmapped appointment types default to private, so the TPA denominator depends on mapping completeness.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.tpa-fit-rate -->
+
+### Repurchase opportunities (`vcp.repurchase-opportunity`)
+
+<!-- definition: vcp.repurchase-opportunity -->
+
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.repurchase-opportunity -->
+
+### Repurchase rate (`vcp.repurchase-rate`)
+
+<!-- definition: vcp.repurchase-rate -->
+
+Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, divided by repurchase opportunities in the window.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.repurchase-rate -->
+
+### Database repurchase (`vcp.repurchase-rate-monthly`)
+
+<!-- definition: vcp.repurchase-rate-monthly -->
+
+Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days) divided by the number of months in the window.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.repurchase-rate-monthly -->
+
+### Tested not sold (`vcp.tested-not-sold-count`)
+
+<!-- definition: vcp.tested-not-sold-count -->
+
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.tested-not-sold-count -->
+
+### New private-pay opportunities (`vcp.avail-new`)
+
+<!-- definition: vcp.avail-new -->
+
+New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed HAID unit mix instead.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.avail-new -->
+
+### New TPA opportunities (`vcp.tpa-new`)
+
+<!-- definition: vcp.tpa-new -->
+
+New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.tpa-new -->
+
+### Time / existing patient (`vcp.minutes-existing`)
+
+<!-- definition: vcp.minutes-existing -->
+
+Annual maintenance minutes per existing patient.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.minutes-existing -->
+
+### Existing patients seen (`vcp.existing-patients-seen`)
+
+<!-- definition: vcp.existing-patients-seen -->
+
+Distinct existing patients actually seen in the window. Much smaller than the 18-month active database. The Planner uses it to calibrate existing-visit load.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.existing-patients-seen -->
+
+### Existing seen rate (`vcp.existing-seen-rate`)
+
+<!-- definition: vcp.existing-seen-rate -->
+
+Share of the active database actually seen for maintenance visits in a year. The Planner prefers a residual solve from measured used hours (after modelled new + repurchase load) so Current Actuals reconcile utilization; falls back to existing patients seen ÷ active database when residual inputs are missing.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.existing-seen-rate -->
+
+### Time / helped new patient (`vcp.minutes-new-helped`)
+
+<!-- definition: vcp.minutes-new-helped -->
+
+Total minutes (including follow-ups) spent in the first year with a new patient who was helped.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.minutes-new-helped -->
+
+### Time / not-helped new patient (`vcp.minutes-new-not-helped`)
+
+<!-- definition: vcp.minutes-new-not-helped -->
+
+Total minutes spent with a new patient who did not receive help.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.minutes-new-not-helped -->
+
+### Time / TPA fitting (`vcp.minutes-tpa-helped`)
+
+<!-- definition: vcp.minutes-tpa-helped -->
+
+Total provider minutes per TPA fitting. In the Planner, this is hydrated from visit time for helped new patients whose qualifying HAID invoice is managed-care when available.
+
+Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.minutes-tpa-helped -->
+<!-- definition-registry:end -->

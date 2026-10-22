@@ -1,3 +1,4 @@
+import { definitionById, FINANCIAL_KPI_ENTRY_IDS } from '@quiver/definitions'
 import type {
   FinancialDashboardView,
   FinancialForecastResponse,
@@ -40,6 +41,13 @@ import {
 import { FinancialKpiHelp } from '@/components/financial/FinancialKpiHelp'
 import { FinancialKpiMonthChart } from '@/components/financial/FinancialKpiMonthChart'
 import { FinancialRollupTable } from '@/components/financial/FinancialRollupTable'
+
+const invoicedHelp = definitionById(FINANCIAL_KPI_ENTRY_IDS.invoiced)
+const deliveredHelp = definitionById(FINANCIAL_KPI_ENTRY_IDS.delivered)
+const collectedHelp = definitionById(FINANCIAL_KPI_ENTRY_IDS.collected)
+const opportunityVisitsHelp = definitionById('financial.upcoming-opportunity-visits')
+const upcomingInvoicedHelp = definitionById('financial.upcoming-invoiced')
+const billingQueueHelp = definitionById('financial.billing-queue')
 
 const MONTH_NAMES = [
   'January',
@@ -165,7 +173,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
           view={view}
           metric="invoiced"
           variant="gold"
-          label="Invoiced"
+          label={invoicedHelp.label}
           valueCents={data.totals.invoicedCents}
           daily={data.daily}
           canAccessPhi={principal.canAccessPhi}
@@ -175,7 +183,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
           view={view}
           metric="delivered"
           variant="forest"
-          label="Delivered"
+          label={deliveredHelp.label}
           valueCents={data.totals.deliveredCents}
           daily={data.daily}
           canAccessPhi={principal.canAccessPhi}
@@ -185,7 +193,7 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
           view={view}
           metric="collected"
           variant="nightfall"
-          label="Collected"
+          label={collectedHelp.label}
           valueCents={data.totals.collectedCents}
           daily={data.daily}
           canAccessPhi={principal.canAccessPhi}
@@ -364,8 +372,9 @@ function ForecastSection({
           <h2>Forecast</h2>
         </CardTitle>
         <CardDescription>
-          Upcoming opportunity visits, later-this-month invoiced sales, and the billing queue. These
-          lists can overlap; they do not partition the same dollars.
+          {opportunityVisitsHelp.label}, later-this-month invoiced sales, and the{' '}
+          {billingQueueHelp.label.toLowerCase()}. These lists can overlap; they do not partition the
+          same dollars.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -381,8 +390,8 @@ function ForecastSection({
         {forecast != null ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:grid-rows-[auto_auto_auto_minmax(0,1fr)]">
             <ForecastPanel
-              title="Upcoming opportunity visits"
-              description="Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked as an opportunity."
+              title={opportunityVisitsHelp.label}
+              description={opportunityVisitsHelp.plainLanguage}
               link={
                 canAccessPhi
                   ? {
@@ -398,7 +407,7 @@ function ForecastSection({
               emptyIsEmpty={forecast.opportunityVisits.length === 0}
             >
               <Table
-                accessibleName="Upcoming opportunity visits"
+                accessibleName={opportunityVisitsHelp.label}
                 containerClassName="border-0 bg-transparent shadow-none"
               >
                 <TableHeader>
@@ -422,8 +431,8 @@ function ForecastSection({
               </Table>
             </ForecastPanel>
             <ForecastPanel
-              title="Upcoming invoiced"
-              description="Service date still this month, after today. Later deliveries, payments, and adjustments are not listed here."
+              title={upcomingInvoicedHelp.label}
+              description={upcomingInvoicedHelp.plainLanguage}
               link={
                 canAccessPhi
                   ? {
@@ -439,7 +448,7 @@ function ForecastSection({
               emptyIsEmpty={forecast.upcomingInvoiced.length === 0}
             >
               <Table
-                accessibleName="Upcoming invoiced"
+                accessibleName={upcomingInvoicedHelp.label}
                 containerClassName="border-0 bg-transparent shadow-none"
               >
                 <TableHeader>
@@ -463,8 +472,8 @@ function ForecastSection({
               </Table>
             </ForecastPanel>
             <ForecastPanel
-              title="Billing queue"
-              description="Invoices still ready to bill or in billing — not unpaid completed sales."
+              title={billingQueueHelp.label}
+              description={billingQueueHelp.plainLanguage}
               link={
                 canAccessPhi
                   ? {
@@ -480,7 +489,7 @@ function ForecastSection({
               emptyIsEmpty={forecast.billingQueue.length === 0}
             >
               <Table
-                accessibleName="Billing queue"
+                accessibleName={billingQueueHelp.label}
                 containerClassName="border-0 bg-transparent shadow-none"
               >
                 <TableHeader>

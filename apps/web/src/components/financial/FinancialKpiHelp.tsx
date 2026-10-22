@@ -13,27 +13,25 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@quiver/core-ui/components/ui/tooltip'
+import { definitionById, FINANCIAL_KPI_ENTRY_IDS } from '@quiver/definitions'
 import type { FinancialKpiLedgerKind } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 export type FinancialKpiMetric = FinancialKpiLedgerKind
 
-const KPI_HELP: Record<
-  FinancialKpiMetric,
-  { title: string; summary: string; body: ReactNode }
-> = {
+const KPI_HELP: Record<FinancialKpiMetric, { title: string; summary: string; body: ReactNode }> = {
   invoiced: {
     title: 'What Invoiced includes',
-    summary: 'Dollars billed this month, using the invoice service date.',
+    summary: definitionById(FINANCIAL_KPI_ENTRY_IDS.invoiced).plainLanguage,
     body: (
       <>
         <p>
-          Invoiced is the sum of invoice line amounts whose <strong className="text-foreground">service
-          date</strong> (Suno calendar day on <code>issued_at</code>) falls in this month through
-          today. The clinic time zone chooses which calendar month and what “today” is;
-          Unattributed uses America/Chicago. The stamp itself is the UTC civil day Suno stored,
-          not the Chicago wall-clock of midnight UTC.
+          Invoiced is the sum of invoice line amounts whose{' '}
+          <strong className="text-foreground">service date</strong> (Suno calendar day on{' '}
+          <code>issued_at</code>) falls in this month through today. The clinic time zone chooses
+          which calendar month and what “today” is; Unattributed uses America/Chicago. The stamp
+          itself is the UTC civil day Suno stored, not the Chicago wall-clock of midnight UTC.
         </p>
         <p>
           Later service dates still in this month are on Forecast (Upcoming invoiced), not on this
@@ -49,14 +47,16 @@ const KPI_HELP: Record<
   },
   delivered: {
     title: 'What Delivered includes',
-    summary: 'What was actually given to the patient this month — not the invoice date.',
+    summary: definitionById(FINANCIAL_KPI_ENTRY_IDS.delivered).plainLanguage,
     body: (
       <>
         <p>
-          <strong className="text-foreground">Hearing aids, accessories, supplies, and cochlear
-          implants</strong> count when they have a delivery stamp (<code>delivered_at</code>) on a
-          UTC civil day in this month through today. A billed device with no delivery stamp is not
-          in this number — it is on the undelivered-devices worklist.
+          <strong className="text-foreground">
+            Hearing aids, accessories, supplies, and cochlear implants
+          </strong>{' '}
+          count when they have a delivery stamp (<code>delivered_at</code>) on a UTC civil day in
+          this month through today. A billed device with no delivery stamp is not in this number —
+          it is on the undelivered-devices worklist.
         </p>
         <p>
           <strong className="text-foreground">Services and fees</strong> count on the completed
@@ -79,7 +79,7 @@ const KPI_HELP: Record<
   },
   collected: {
     title: 'What Collected includes',
-    summary: 'Cash in this month: payments minus refunds, on live sales, on the day the payment posted.',
+    summary: definitionById(FINANCIAL_KPI_ENTRY_IDS.collected).plainLanguage,
     body: (
       <>
         <p>
@@ -144,7 +144,9 @@ export function FinancialKpiHelp({ metric }: { metric: FinancialKpiMetric }) {
         <DialogContent className="flex max-h-[min(90vh,640px)] min-h-0 min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
           <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
             <DialogTitle>{copy.title}</DialogTitle>
-            <DialogDescription className="text-pretty wrap-break-word">{copy.summary}</DialogDescription>
+            <DialogDescription className="wrap-break-word text-pretty">
+              {copy.summary}
+            </DialogDescription>
           </DialogHeader>
           <div className="text-muted-foreground min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-6 pb-4 text-sm leading-relaxed">
             {copy.body}

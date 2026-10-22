@@ -1402,10 +1402,8 @@ export {
 export {
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,
-  VCP_FACT_DEFINITIONS,
   VCP_FACT_FIELDS,
   emptyVcpPlannerFacts,
-  type VcpFactDefinition,
   type VcpFactField,
   type VcpPatientCohortMonthlySnapshot,
   type VcpPlannerFacts,

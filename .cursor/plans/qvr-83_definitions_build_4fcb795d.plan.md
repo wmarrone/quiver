@@ -1,6 +1,6 @@
 ---
 name: QVR-83 definitions build
-overview: "Build QVR-83 on this branch so the VCP planner, the financial dashboards, ledgers, worklists and marketing lists all use one set of definitions and one data path. Phase A fixes every drift item the research brief found, using Mark's rulings. Phase B builds the registry of KPIs, datapoints and rules, plus one shared data-access layer, generated docs and one source for help text. Phase C serves the registry over MCP and on a screen. Phase D is the approved slice 7 version and recompute work, once QVR-84 and QVR-80 are on master."
+overview: Build QVR-83 on this branch so the VCP planner, the financial dashboards, ledgers, worklists and marketing lists all use one set of definitions and one data path. Phase A fixes every drift item the research brief found, using Mark's rulings. Phase B builds the registry of KPIs, datapoints and rules, plus one shared data-access layer, generated docs and one source for help text. Phase C serves the registry over MCP and on a screen. Phase D is the approved slice 7 version and recompute work, once QVR-84 and QVR-80 are on master.
 todos:
   - id: a0-docs
     content: "Slice 0: fix the bucket date and completion clock sentence in docs/financial-month-to-date-operations.md, then run pnpm updocs"
@@ -25,22 +25,22 @@ todos:
     status: completed
   - id: b-package
     content: "Phase B: scaffold packages/definitions (package, tsconfig, web alias, CODEOWNERS, DEFINITION_VERSION)"
-    status: in_progress
+    status: completed
   - id: b-entries
     content: "Phase B: entry schema (kind, label, unit, inputs, fields, axis) plus the KPI, datapoint and rule catalog, with the helpers moved in"
-    status: pending
+    status: completed
   - id: b-datalayer
-    content: "Phase B: apps/api/src/services/metrics shared datapoint queries that VCP, financial, ledgers, worklists and marketing all call"
-    status: pending
+    content: "Phase B: completed as scoped by the Phase B plan, B6. Two builders moved into services/metrics (managed-care invoice predicate and location-month revenue). Financial services do not call services/metrics yet."
+    status: completed
   - id: b-checks
     content: "Phase B: schema and input-graph test, every-KPI-field-has-an-entry test, import boundary, importer, expanded literal scan, id and secret grep"
-    status: pending
+    status: completed
   - id: b-text
     content: "Phase B: FinancialKpiHelp, ArchimedesHelpPane, planning help, trends text, lever help and rollup tooltip read from the registry; delete VCP_FACT_DEFINITIONS"
-    status: pending
+    status: completed
   - id: b-docs
     content: "Phase B: generator for docs/metric-definitions.md (with a manifest entry) and the marker blocks, a drift test, and pnpm updocs"
-    status: pending
+    status: completed
   - id: c-route
     content: "Phase C: types, GET /api/definitions with requireAnyFeature, api-client, denial and shape tests"
     status: pending
@@ -196,7 +196,7 @@ type DefinitionEntry = {
 }
 ```
 
-Most entries start as `as-built`. The `provisional-pending-sme` entries are tested-not-sold, the matching new-patient counts, the tie-break, the revenue basis, and the `availNew` fallback.
+Most entries start as `as-built`. The `provisional-pending-sme` entries are tested-not-sold, the matching new-patient counts, the tie-break, the revenue basis, and the `availNew` fallback. Slice 3b also leaves `vcp.atp`, `vcp.private-atp`, and `vcp.revenue-per-hour` provisional. `financial.invoiced` and `financial.upcoming-invoiced` stay `as-built`.
 
 ### Catalog
 
@@ -215,6 +215,33 @@ Most entries start as `as-built`. The `provisional-pending-sme` entries are test
   - Active-database patient
   - Provider hours available, provider hours used
 - **Rules:** the approved plan's 16 entries, plus `countable-invoice`, `active-line`, `testing-appointment` and `first-test-tie-break`.
+
+Id convention (Mark, Oct 21). This supersedes the rule ids in the approved plan's table.
+
+- Rules start with `rule.` and datapoints start with `datapoint.`. Neither carries a product name.
+- KPIs start with the product surface that reports them: `vcp.` or `financial.` (later `marketing.`).
+- Feature keys such as `vcp.calculator` are a separate registry.
+
+| Old id | New id |
+| --- | --- |
+| vcp.excluded-invoice-statuses | rule.excluded-invoice-statuses |
+| vcp.countable-invoice | rule.countable-invoice |
+| vcp.active-line | rule.active-line |
+| vcp.hearing-aid-line | rule.hearing-aid-line |
+| vcp.new-patient-sale-window | rule.new-patient-sale-window |
+| vcp.testing-appointment | rule.testing-appointment |
+| vcp.channel-tie-break | rule.first-test-tie-break |
+| vcp.tested-not-sold | rule.tested-not-sold |
+| vcp.new-patient-count | rule.new-patient-membership |
+| vcp.repurchase-opportunity-count | rule.repurchase-opportunity |
+| vcp.cohort-entry-statuses | rule.kept-visit-statuses |
+| financial.forecast-opportunity | rule.upcoming-opportunity-visit |
+| financial.billing-queue-statuses | rule.billing-queue-statuses |
+| financial.stuck-visit-statuses | rule.stuck-visit-statuses |
+| financial.device-type-codes | rule.device-product-types |
+| financial.serial-type-codes | rule.serial-product-types |
+| scope.location-0 | rule.unattributed-location |
+| scope.nonclinical-unit-grants | rule.nonclinical-unit-grants |
 
 Simulation outputs and lever ranges are out of scope.
 

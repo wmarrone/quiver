@@ -8,11 +8,8 @@ import {
   queryCloseRateCounts,
   queryCloseRateCountsByLocation,
 } from '../vcpPlannerCloseRateActuals.js'
-import {
-  queryRevenueByLocationMonthly,
-  queryVcpPlannerRevenueActuals,
-  revenueActualFromCents,
-} from '../vcpPlannerRevenueActuals'
+import { queryRevenueByLocationMonthly } from '../../metrics/revenueByLocationMonth'
+import { queryVcpPlannerRevenueActuals, revenueActualFromCents } from '../vcpPlannerRevenueActuals'
 import { queryUnitActualsByLocation, queryVcpPlannerUnitActuals } from '../vcpPlannerUnitActuals'
 import { queryTnsCountsByLocation, queryVcpPlannerTnsActuals } from '../vcpPlannerTnsActuals.js'
 import {
@@ -352,9 +349,9 @@ describe('location-sum == practice-total reconciliation', () => {
     })
 
     expect(unit.revenueCents + unattributed.revenueCents).not.toBe(practice.revenueCents)
-    expect(
-      unit.revenueCents + unassigned.revenueCents + unattributed.revenueCents,
-    ).toBe(practice.revenueCents)
+    expect(unit.revenueCents + unassigned.revenueCents + unattributed.revenueCents).toBe(
+      practice.revenueCents,
+    )
   })
 
   it('two-location operating-unit units equal member sum; unit + unattributed = practice', async () => {

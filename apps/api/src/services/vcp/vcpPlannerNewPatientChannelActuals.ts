@@ -6,7 +6,7 @@ import {
   hearingTestEventsUnionParams,
   sqlHearingTestEventsUnion,
 } from './vcpHearingTestEvents'
-import { managedCareInvoiceCondition } from './vcpManagedCare'
+import { managedCareInvoiceCondition } from '../metrics/billedChannel'
 import { newPatientSaleJoin } from './vcpPlannerCloseRateActuals'
 import {
   eachMonthInWindow,

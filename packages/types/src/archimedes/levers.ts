@@ -34,7 +34,6 @@ export type ArchimedesLeverDefinition = {
   step: number
   dir: 1 | -1
   group: ArchimedesLeverGroup
-  help: string
   minExpected?: number
 }
 
@@ -90,7 +89,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'Demand',
-    help: 'New private-pay patient opportunities each month. Usually the easiest lever to grow — but adds nothing if the provider is already fully booked. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed HAID unit mix instead.',
   },
   {
     key: 'availableHours',
@@ -101,7 +99,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'Capacity',
-    help: 'Provider hours available for patient care each month. Raising this usually means hiring or extending schedules.',
   },
   {
     key: 'closeRate',
@@ -112,7 +109,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'Conversion',
-    help: 'Share of new opportunities that close to a sale. Usually the hardest lever to move.',
   },
   {
     key: 'atp',
@@ -123,7 +119,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 50,
     dir: 1,
     group: 'Conversion',
-    help: 'Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from billed-private HAID invoices (no managed-care plan on the invoice or a payment) when available.',
   },
   {
     key: 'tpaNew',
@@ -134,7 +129,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'Demand',
-    help: 'New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. TPA patients still take provider time but earn a fitting fee instead of the full transaction price. (Excluded from the lever ranking because "more TPA volume" can help or hurt — test it with a scenario tab.)',
   },
   {
     key: 'tpaCloseRate',
@@ -145,7 +139,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 1,
     dir: 1,
     group: 'Conversion',
-    help: 'Share of booked-TPA new-patient opportunities that result in a fitting (any HAID close within 90 days). Often higher than the private close rate because funding is already in place. Measured from appointment-type payer-channel mapping — unmapped appointment types default to private, so the TPA denominator depends on mapping completeness.',
   },
   {
     key: 'tpaFitFee',
@@ -156,7 +149,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 25,
     dir: 1,
     group: 'Conversion',
-    help: 'Fee the provider collects per TPA fitting — typically $400–$1,300, around $650 on average. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.',
   },
   {
     key: 'tpaAddlRevenue',
@@ -167,7 +159,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 25,
     dir: 1,
     group: 'Conversion',
-    help: 'Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.',
   },
   {
     key: 'tpaTimeHelped',
@@ -178,7 +169,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 5,
     dir: -1,
     group: 'Efficiency',
-    help: 'Total provider minutes per TPA fitting. Set it equal to a private fitting for a same-care model, or lower to model a minimized TPA service. In the Planner, this is hydrated from visit time for helped new patients whose qualifying HAID invoice is managed-care when available.',
   },
   {
     key: 'repurchaseRate',
@@ -189,7 +179,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 0.1,
     dir: 1,
     group: 'Retention',
-    help: 'Share of your existing active database that repurchases each month (typically around the 4-year mark). In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days) divided by the number of months in the window.',
   },
   {
     key: 'declineRate',
@@ -200,7 +189,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 0.5,
     dir: -1,
     group: 'Retention',
-    help: 'Rate at which patients leave your active database. Lower is better. Choose whether this rate is per year or per month.',
   },
   {
     key: 'timeNewHelped',
@@ -211,7 +199,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 5,
     dir: -1,
     group: 'Efficiency',
-    help: 'Total minutes (including follow-ups) spent in the first year with a new patient who was helped.',
   },
   {
     key: 'timeNewNotHelped',
@@ -222,7 +209,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 5,
     dir: -1,
     group: 'Efficiency',
-    help: 'Total minutes spent with a new patient who did not receive help.',
   },
   {
     key: 'timeOnExisting',
@@ -233,7 +219,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 5,
     dir: -1,
     group: 'Efficiency',
-    help: 'Annual maintenance minutes per existing patient. Lower frees capacity but may hurt retention. Recommended minimum is 30 min/yr.',
     minExpected: 30,
   },
   {
@@ -245,7 +230,6 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     step: 10,
     dir: 1,
     group: 'Retention',
-    help: 'Distinct patients seen in the last 18 months. Hard to set directly — it is largely an OUTPUT of the other levers over time. Use it as a starting point.',
   },
 ]
 
@@ -260,7 +244,6 @@ export const ARCHIMEDES_LEVER_DEFINITION_BY_KEY: Readonly<
 export const ARCHIMEDES_USED_HOURS_DEFINITION = {
   label: 'Provider hours used',
   unit: 'hrs / month',
-  help: 'Provider hours currently used for patient care each month.',
   min: 0,
   max: 400,
   step: 1,

@@ -13,7 +13,7 @@ import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import { queryActiveDatabaseLocationMonthSeries } from './vcpPlannerActiveDatabaseActuals'
 import { queryHoursByLocationMonthly } from './vcpPlannerHoursAvailableActuals'
 import { queryClosersByLocationMonthly } from './vcpPlannerNewPatientChannelActuals'
-import { queryRevenueByLocationMonthly } from './vcpPlannerRevenueActuals'
+import { queryRevenueByLocationMonthly } from '../metrics/revenueByLocationMonth'
 import { queryUnitActualsByLocationMonthly } from './vcpPlannerUnitActuals'
 import { centsToDollars } from './vcpPlanMoney'
 import {
