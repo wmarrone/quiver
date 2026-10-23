@@ -103,6 +103,22 @@ export const RULES = [
     reviewStatus: 'as-built',
   }),
   entry({
+    id: 'rule.hearing-aid-not-returned',
+    kind: 'rule',
+    label: 'Hearing aid not returned',
+    unit: 'none',
+    axis: 'none',
+    plainLanguage:
+      'A hearing-aid device counts as not returned when it is neither deactivated nor discarded and its linked hearing-aid line has no return date. The check is on the patient and is not tied to the triggering visit.',
+    inputs: ['rule.hearing-aid-line'],
+    fields: [],
+    dependents: [match],
+    bucketDate: NONE,
+    completionClock: NONE,
+    grain: 'device',
+    reviewStatus: 'as-built',
+  }),
+  entry({
     id: 'rule.new-patient-sale-window',
     kind: 'rule',
     label: 'New-patient sale window',
@@ -156,9 +172,10 @@ export const RULES = [
     label: 'Tested not sold',
     unit: 'none',
     axis: 'none',
-    plainLanguage:
-      'A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.',
-    inputs: ['rule.new-patient-sale-window'],
+    plainLanguage: pendingLanguage(
+      'A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return.',
+    ),
+    inputs: ['rule.new-patient-sale-window', 'datapoint.haid-sale', 'datapoint.close-reversal'],
     fields: [],
     dependents: [tns],
     bucketDate: VISIT_DATE,
@@ -188,15 +205,16 @@ export const RULES = [
     label: 'Repurchase opportunity',
     unit: 'none',
     axis: 'none',
-    plainLanguage:
-      'A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.',
+    plainLanguage: pendingLanguage(
+      'A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.',
+    ),
     inputs: ['rule.hearing-aid-line', 'rule.countable-invoice'],
     fields: [],
     dependents: [repurchase, hearing],
     bucketDate: VISIT_DATE,
     completionClock: CENTRAL_MONTH,
     grain: 'patient',
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'rule.upcoming-opportunity-visit',

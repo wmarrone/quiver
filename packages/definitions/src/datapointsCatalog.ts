@@ -7,6 +7,7 @@ import {
   LOCATION_AS_OF,
   NONE,
   PAID_AT,
+  RETURNED_AT,
   VISIT_DATE,
   pendingLanguage,
 } from './clocks.js'
@@ -51,15 +52,16 @@ export const DATAPOINTS = [
     label: 'Repurchase opportunity',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.',
+    plainLanguage: pendingLanguage(
+      'Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.',
+    ),
     inputs: ['rule.repurchase-opportunity'],
     fields: [],
     dependents: [],
     bucketDate: VISIT_DATE,
     completionClock: CENTRAL_MONTH,
     grain: 'patient',
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'datapoint.testing-appointment-scheduled',
@@ -99,8 +101,9 @@ export const DATAPOINTS = [
     label: 'Hearing-aid sale',
     unit: 'count',
     axis: 'billed',
-    plainLanguage:
-      'A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead.',
+    plainLanguage: pendingLanguage(
+      'A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return.',
+    ),
     inputs: [
       'rule.hearing-aid-line',
       'rule.countable-invoice',
@@ -112,7 +115,24 @@ export const DATAPOINTS = [
     bucketDate: ISSUED_AT,
     completionClock: CENTRAL_MONTH,
     grain: 'line',
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
+  }),
+  entry({
+    id: 'datapoint.close-reversal',
+    kind: 'datapoint',
+    label: 'Close reversal',
+    unit: 'count',
+    axis: 'none',
+    plainLanguage: pendingLanguage(
+      'A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the Central month of the return that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.',
+    ),
+    inputs: ['datapoint.haid-sale', 'rule.new-patient-sale-window'],
+    fields: [],
+    dependents: [],
+    bucketDate: RETURNED_AT,
+    completionClock: CENTRAL_MONTH,
+    grain: 'patient',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'datapoint.revenue',
@@ -193,7 +213,7 @@ export const DATAPOINTS = [
     dependents: [],
     bucketDate: ADJUSTED_AT,
     completionClock: LOCATION_AS_OF,
-    grain: 'line',
+    grain: 'adjustment',
     reviewStatus: 'as-built',
   }),
   entry({
@@ -236,7 +256,7 @@ export const DATAPOINTS = [
     unit: 'none',
     axis: 'billed',
     plainLanguage:
-      'Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan.',
+      'Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan. A payment that posts later with a managed-care plan moves the sale to TPA, so a closed month’s channel split can change.',
     inputs: ['rule.countable-invoice'],
     fields: [],
     dependents: [],
@@ -290,5 +310,23 @@ export const DATAPOINTS = [
     completionClock: CENTRAL_MONTH,
     grain: 'hour',
     reviewStatus: 'as-built',
+  }),
+  entry({
+    id: 'datapoint.hearing-aid-device-date',
+    kind: 'datapoint',
+    label: 'Hearing-aid device date',
+    unit: 'none',
+    axis: 'none',
+    plainLanguage: pendingLanguage(
+      'A hearing-aid device’s date is the delivery date of its linked hearing-aid line. When that line has no delivery date, the date is the device’s observed date. Marketing delay windows count that date in UTC calendar dates.',
+    ),
+    inputs: ['rule.hearing-aid-line'],
+    fields: [],
+    dependents: [],
+    bucketDate:
+      'delivery date (delivered_at) of the linked hearing-aid line, or the observed date when there is no delivery date',
+    completionClock: 'UTC calendar date',
+    grain: 'device',
+    reviewStatus: 'provisional-pending-sme',
   }),
 ]

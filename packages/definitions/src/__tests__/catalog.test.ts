@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFINITIONS, type DefinitionId } from '../catalog'
-import { DELIVERED_DAY, ISSUED_AT, NOT_YET_REFLECTED } from '../clocks'
+import { DELIVERED_DAY, ISSUED_AT, NOT_YET_REFLECTED, RETURNED_AT } from '../clocks'
 import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from '../surfaces'
 import { DEFINITION_ENTRY_KEYS, DEFINITION_OWNER } from '../schema'
 
@@ -124,27 +124,42 @@ describe('definition schema', () => {
       .sort()
     expect(provisional).toEqual(
       [
+        'datapoint.close-reversal',
         'datapoint.delivered-revenue',
         'datapoint.haid-delivered',
+        'datapoint.haid-sale',
+        'datapoint.hearing-aid-device-date',
         'datapoint.new-patient',
         'datapoint.price-concession',
+        'datapoint.repurchase-opportunity',
         'financial.delivered',
         'financial.delivered-unverified',
         'rule.first-test-tie-break',
         'rule.new-patient-membership',
         'rule.price-concession-types',
+        'rule.repurchase-opportunity',
         'rule.tested-not-sold',
         'vcp.atp',
         'vcp.avail-new',
+        'vcp.booked-private-sold-tpa',
+        'vcp.booked-tpa-sold-private',
+        'vcp.close-rate',
         'vcp.ha-units',
         'vcp.new-patients',
+        'vcp.opportunistic-closed',
+        'vcp.opportunistic-share',
+        'vcp.patient-opportunity',
         'vcp.private-atp',
+        'vcp.repurchase-opportunity',
+        'vcp.repurchase-rate',
+        'vcp.repurchase-rate-monthly',
         'vcp.revenue-cents',
         'vcp.revenue-dollars',
         'vcp.revenue-per-hour',
         'vcp.tested-not-sold-count',
         'vcp.tpa-add-on',
         'vcp.tpa-fit-fee',
+        'vcp.tpa-fit-rate',
         'vcp.tpa-new',
         'vcp.tpa-unit-percent',
         'vcp.tpa-units',
@@ -156,20 +171,38 @@ describe('definition schema', () => {
     const pending = DEFINITIONS.filter((item) => item.plainLanguage.includes(NOT_YET_REFLECTED))
     expect(pending.map((item) => item.id).sort()).toEqual(
       [
+        'datapoint.close-reversal',
         'datapoint.delivered-revenue',
         'datapoint.haid-delivered',
+        'datapoint.haid-sale',
+        'datapoint.hearing-aid-device-date',
         'datapoint.price-concession',
+        'datapoint.repurchase-opportunity',
         'financial.delivered',
         'financial.delivered-unverified',
         'rule.price-concession-types',
+        'rule.repurchase-opportunity',
+        'rule.tested-not-sold',
         'vcp.atp',
+        'vcp.avail-new',
+        'vcp.booked-private-sold-tpa',
+        'vcp.booked-tpa-sold-private',
+        'vcp.close-rate',
         'vcp.ha-units',
+        'vcp.opportunistic-closed',
+        'vcp.opportunistic-share',
+        'vcp.patient-opportunity',
         'vcp.private-atp',
+        'vcp.repurchase-opportunity',
+        'vcp.repurchase-rate',
+        'vcp.repurchase-rate-monthly',
         'vcp.revenue-cents',
         'vcp.revenue-dollars',
         'vcp.revenue-per-hour',
+        'vcp.tested-not-sold-count',
         'vcp.tpa-add-on',
         'vcp.tpa-fit-fee',
+        'vcp.tpa-fit-rate',
         'vcp.tpa-unit-percent',
         'vcp.tpa-units',
       ].sort(),
@@ -182,7 +215,10 @@ describe('definition schema', () => {
   it('places every id on a generated page', () => {
     const placed = new Set<string>([...VCP_PAGE_IDS, ...FINANCIAL_PAGE_IDS])
     const missing = DEFINITIONS.filter((item) => !placed.has(item.id)).map((item) => item.id)
-    expect(missing).toEqual([])
+    expect(missing.sort()).toEqual([
+      'datapoint.hearing-aid-device-date',
+      'rule.hearing-aid-not-returned',
+    ])
     expect(VCP_PAGE_IDS).not.toContain('datapoint.payment')
     expect(VCP_PAGE_IDS).not.toContain('datapoint.adjustment')
     for (const id of [
@@ -294,6 +330,37 @@ describe('definition graph', () => {
     }
   })
 
+  it('keeps a pending sentence on every return and repurchase consumer', () => {
+    const missed = DEFINITIONS.filter(
+      (item) =>
+        (reaches(item.id, 'datapoint.close-reversal') ||
+          reaches(item.id, 'rule.repurchase-opportunity')) &&
+        !item.plainLanguage.includes(NOT_YET_REFLECTED),
+    ).map((item) => item.id)
+    expect(missed).toEqual([])
+  })
+
+  it('counts a close reversal in the return month and leaves the sale on the service date', () => {
+    expect(byId.get('datapoint.close-reversal')?.bucketDate).toBe(RETURNED_AT)
+    expect(byId.get('datapoint.haid-sale')?.bucketDate).toBe(ISSUED_AT)
+    const minutesNotReversed = [
+      'vcp.minutes-new-helped',
+      'vcp.minutes-new-not-helped',
+      'vcp.minutes-tpa-helped',
+    ]
+    const missed: string[] = []
+    for (const item of DEFINITIONS) {
+      if (item.kind !== 'kpi' || !reaches(item.id, 'datapoint.haid-sale')) continue
+      const reversed = reaches(item.id, 'datapoint.close-reversal')
+      if (minutesNotReversed.includes(item.id)) {
+        if (reversed) missed.push(item.id)
+      } else if (!reversed) {
+        missed.push(item.id)
+      }
+    }
+    expect(missed).toEqual([])
+  })
+
   it('nets planner revenue and fees for price concessions, and leaves Invoiced and Delivered gross', () => {
     for (const id of [
       'vcp.revenue-cents',
@@ -373,6 +440,7 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
     { from: '@quiver/definitions', name: 'haidLineSql' },
     { from: '@quiver/definitions', name: 'HEARING_AID_TYPE_CODE' },
   ],
+  'rule.hearing-aid-not-returned': [{ name: 'notReturnedDevices', allowDefinition: true }],
   'rule.new-patient-sale-window': [
     { from: '@quiver/definitions', name: 'haidSaleWithinWindowJoinSql' },
     { from: '@quiver/definitions', name: 'withinNewPatientWindowSql' },

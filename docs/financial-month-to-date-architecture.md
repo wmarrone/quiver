@@ -148,7 +148,7 @@ This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggr
 
 ## Registry entries
 
-Every bucket date is a calendar date, not a time of day. The service, delivery, payment, and adjustment dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
+Every bucket date is a calendar date, not a time of day. The service, delivery, payment, adjustment, and return dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
 
 ### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
 
@@ -306,7 +306,7 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 Adjustments are write-offs and similar amounts posted in the month. They are not folded into collected.
 
-Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: line.
+Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: adjustment.
 
 <!-- /definition: datapoint.adjustment -->
 
@@ -324,7 +324,7 @@ Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago co
 
 <!-- definition: datapoint.billed-channel -->
 
-Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan.
+Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan. A payment that posts later with a managed-care plan moves the sale to TPA, so a closed month’s channel split can change.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
@@ -376,7 +376,7 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 Adjustments (write-offs and similar) posted this month. They are not folded into collected.
 
-Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: line.
+Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: adjustment.
 
 <!-- /definition: financial.adjustments -->
 

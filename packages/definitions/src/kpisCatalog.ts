@@ -35,6 +35,9 @@ const serviceDeliveredLine = {
 }
 const appointment = { bucketDate: VISIT_DATE, completionClock: CENTRAL_MONTH, grain: 'appointment' }
 
+const returnMonth =
+  'Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.'
+
 export const LEVER_ENTRY_IDS = {
   availNew: 'vcp.avail-new',
   tpaNew: 'vcp.tpa-new',
@@ -146,7 +149,7 @@ export const KPIS = [
     unit: 'dollars',
     axis: 'billed',
     plainLanguage: pendingLanguage(
-      "Pooled average of qualifying hearing-aid invoices: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. Null when there are none.",
+      "Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later concession can take an invoice out. Null when there are none.",
     ),
     inputs: [
       'datapoint.delivered-revenue',
@@ -339,8 +342,9 @@ export const KPIS = [
     label: 'Completed patient opportunities',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Sum of completed patient opportunities (new patients plus repurchase opportunities).',
+    plainLanguage: pendingLanguage(
+      'Sum of completed patient opportunities (new patients plus repurchase opportunities). A hearing-aid line returned before the test day is not a prior purchase, so the repurchase part of this count can change.',
+    ),
     inputs: ['datapoint.new-patient', 'datapoint.repurchase-opportunity'],
     fields: [
       response('patientOpportunityCountActual'),
@@ -348,7 +352,7 @@ export const KPIS = [
     ],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.show-rate',
@@ -452,13 +456,14 @@ export const KPIS = [
     label: 'Opportunistic closes',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Opportunistic opportunities with a hearing-aid sale within 90 days of the test.',
-    inputs: ['vcp.opportunistic-opps', 'datapoint.haid-sale'],
+    plainLanguage: pendingLanguage(
+      `Opportunistic opportunities with a hearing-aid sale within 90 days of the test, minus close reversals of those opportunities posted in the window. ${returnMonth}`,
+    ),
+    inputs: ['vcp.opportunistic-opps', 'datapoint.haid-sale', 'datapoint.close-reversal'],
     fields: [response('opportunisticOppClosedCountActual')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.opportunistic-share',
@@ -466,13 +471,14 @@ export const KPIS = [
     label: 'Opportunistic share',
     unit: 'percent',
     axis: 'none',
-    plainLanguage:
-      'Opportunistic opportunities as a percent of all completed patient opportunities in the window.',
+    plainLanguage: pendingLanguage(
+      'Opportunistic opportunities as a percent of all completed patient opportunities in the window. The denominator includes repurchase opportunities, so a returned prior purchase changes it.',
+    ),
     inputs: ['vcp.opportunistic-opps', 'vcp.patient-opportunity'],
     fields: [response('opportunisticOppSharePercentActual')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.close-rate',
@@ -480,13 +486,14 @@ export const KPIS = [
     label: 'Close rate',
     unit: 'percent',
     axis: 'none',
-    plainLanguage:
-      'Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, divided by new patients in the window.',
-    inputs: ['datapoint.new-patient', 'datapoint.haid-sale'],
+    plainLanguage: pendingLanguage(
+      `Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, minus close reversals posted in the window, divided by new patients in the window. A sale stays in its test month. ${returnMonth}`,
+    ),
+    inputs: ['datapoint.new-patient', 'datapoint.haid-sale', 'datapoint.close-reversal'],
     fields: [response('closeRateActual'), lever('closeRate')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.new-patients',
@@ -550,13 +557,19 @@ export const KPIS = [
     label: 'Booked TPA, sold private',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay.',
-    inputs: ['datapoint.booked-channel', 'datapoint.billed-channel', 'datapoint.haid-sale'],
+    plainLanguage: pendingLanguage(
+      `Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay, minus close reversals posted in the window for those sales. ${returnMonth}`,
+    ),
+    inputs: [
+      'datapoint.booked-channel',
+      'datapoint.billed-channel',
+      'datapoint.haid-sale',
+      'datapoint.close-reversal',
+    ],
     fields: [response('bookedTpaSoldPrivateCountActual')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.booked-private-sold-tpa',
@@ -564,13 +577,19 @@ export const KPIS = [
     label: 'Booked private, sold TPA',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Closed new patients booked as private whose qualifying hearing-aid sale was TPA.',
-    inputs: ['datapoint.booked-channel', 'datapoint.billed-channel', 'datapoint.haid-sale'],
+    plainLanguage: pendingLanguage(
+      `Closed new patients booked as private whose qualifying hearing-aid sale was TPA, minus close reversals posted in the window for those sales. ${returnMonth}`,
+    ),
+    inputs: [
+      'datapoint.booked-channel',
+      'datapoint.billed-channel',
+      'datapoint.haid-sale',
+      'datapoint.close-reversal',
+    ],
     fields: [response('bookedPrivateSoldTpaCountActual')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.tpa-fit-rate',
@@ -578,13 +597,14 @@ export const KPIS = [
     label: 'TPA fit rate',
     unit: 'percent',
     axis: 'booked',
-    plainLanguage:
-      'Share of booked-TPA new-patient opportunities that result in a fitting (any HAID close within 90 days). Measured from appointment-type payer-channel mapping — unmapped appointment types default to private, so the TPA denominator depends on mapping completeness.',
-    inputs: ['datapoint.booked-channel', 'datapoint.haid-sale'],
+    plainLanguage: pendingLanguage(
+      `Share of booked-TPA new-patient opportunities that result in a fitting: any hearing-aid close within 90 days, minus close reversals posted in the window, divided by booked-TPA new patients. Measured from appointment-type payer-channel mapping. Unmapped appointment types count as private, so the TPA denominator depends on mapping completeness. ${returnMonth}`,
+    ),
+    inputs: ['datapoint.booked-channel', 'datapoint.haid-sale', 'datapoint.close-reversal'],
     fields: [response('tpaCloseRateActual'), lever('tpaCloseRate')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.repurchase-opportunity',
@@ -592,13 +612,14 @@ export const KPIS = [
     label: 'Repurchase opportunities',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.',
+    plainLanguage: pendingLanguage(
+      'Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.',
+    ),
     inputs: ['datapoint.repurchase-opportunity'],
     fields: [facts('repurchaseOppCount'), facts('repurchaseCohortMonthlySeries')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.repurchase-rate',
@@ -606,13 +627,14 @@ export const KPIS = [
     label: 'Repurchase rate',
     unit: 'percent',
     axis: 'none',
-    plainLanguage:
-      'Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, divided by repurchase opportunities in the window.',
-    inputs: ['datapoint.repurchase-opportunity', 'datapoint.haid-sale'],
+    plainLanguage: pendingLanguage(
+      `Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, minus close reversals posted in the window, divided by repurchase opportunities in the window. ${returnMonth}`,
+    ),
+    inputs: ['datapoint.repurchase-opportunity', 'datapoint.haid-sale', 'datapoint.close-reversal'],
     fields: [response('repurchaseRateActual')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.repurchase-rate-monthly',
@@ -620,13 +642,14 @@ export const KPIS = [
     label: 'Database repurchase',
     unit: 'percent',
     axis: 'none',
-    plainLanguage:
-      'Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days) divided by the number of months in the window.',
+    plainLanguage: pendingLanguage(
+      `Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. ${returnMonth}`,
+    ),
     inputs: ['vcp.repurchase-rate'],
     fields: [lever('repurchaseRate')],
     dependents: [],
     ...patient,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.tested-not-sold-count',
@@ -634,9 +657,10 @@ export const KPIS = [
     label: 'Tested not sold',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.',
-    inputs: ['rule.tested-not-sold', 'datapoint.new-patient'],
+    plainLanguage: pendingLanguage(
+      `A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return. ${returnMonth}`,
+    ),
+    inputs: ['rule.tested-not-sold', 'datapoint.new-patient', 'datapoint.close-reversal'],
     fields: [response('patientTestedNotSoldCountActual')],
     dependents: [],
     ...patient,
@@ -648,8 +672,9 @@ export const KPIS = [
     label: 'New private-pay opportunities',
     unit: 'count',
     axis: 'booked',
-    plainLanguage:
-      'New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed HAID unit mix instead.',
+    plainLanguage: pendingLanguage(
+      "New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries.",
+    ),
     inputs: ['datapoint.new-patient', 'datapoint.booked-channel'],
     fields: [lever('availNew')],
     dependents: [],
@@ -718,7 +743,7 @@ export const KPIS = [
     unit: 'minutes',
     axis: 'none',
     plainLanguage:
-      'Total minutes (including follow-ups) spent in the first year with a new patient who was helped.',
+      'Total minutes (including follow-ups) spent in the first year with a new patient who was helped. A later return does not move these minutes.',
     inputs: ['datapoint.new-patient', 'datapoint.haid-sale'],
     fields: [response('minutesSpentNewHelpedActual'), lever('timeNewHelped')],
     dependents: [],
@@ -731,8 +756,9 @@ export const KPIS = [
     label: 'Time / not-helped new patient',
     unit: 'minutes',
     axis: 'none',
-    plainLanguage: 'Total minutes spent with a new patient who did not receive help.',
-    inputs: ['datapoint.new-patient'],
+    plainLanguage:
+      'Total minutes spent with a new patient who did not receive help. A later return does not move these minutes.',
+    inputs: ['datapoint.new-patient', 'datapoint.haid-sale'],
     fields: [response('minutesSpentNewNotHelpedActual'), lever('timeNewNotHelped')],
     dependents: [],
     ...patient,
@@ -745,8 +771,8 @@ export const KPIS = [
     unit: 'minutes',
     axis: 'billed',
     plainLanguage:
-      'Total provider minutes per TPA fitting. In the Planner, this is hydrated from visit time for helped new patients whose qualifying HAID invoice is managed-care when available.',
-    inputs: ['datapoint.new-patient', 'datapoint.billed-channel'],
+      'Total provider minutes per TPA fitting. In the Planner, this is hydrated from visit time for helped new patients whose qualifying hearing-aid invoice is managed-care when available. A later return does not move these minutes.',
+    inputs: ['datapoint.new-patient', 'datapoint.billed-channel', 'datapoint.haid-sale'],
     fields: [response('minutesSpentTpaHelpedActual'), lever('tpaTimeHelped')],
     dependents: [],
     ...patient,
@@ -826,6 +852,7 @@ export const KPIS = [
     dependents: [],
     ...lineLocation,
     bucketDate: ADJUSTED_AT,
+    grain: 'adjustment',
     reviewStatus: 'as-built',
   }),
   entry({

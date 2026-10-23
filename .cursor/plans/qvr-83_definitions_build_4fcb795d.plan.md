@@ -82,6 +82,14 @@ Mark's rulings on Oct 22, amending the revenue bullet above. The code and data f
 - A price concession counts in revenue in the month it posts, and stays with its sale in ATP. Write-offs of unpaid balances are not concessions. Timing, the type list, the no-line split, and whether the line total is already after discount and includes tax stay open for SME review.
 - "Bought within 90 days" stays on the service date, because it measures the patient's decision, not fulfillment.
 - `datapoint.revenue` is invoiced revenue only. Delivered revenue, delivered hearing aids, and price concessions are separate datapoints.
+- A returned hearing aid is handled like revenue and units. The sale stays a close in the test month. When the patient returns every hearing-aid line that made them a close, a close reversal posts in the month of the return, at the same location as the close. For a new-patient close, that patient is tested-not-sold in the return month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count and does not add to tested-not-sold. A partial return does not reverse the close. An exchange inside the 90-day window does not either. An exchange after day 89 does.
+- Counting the reversal in the return month has three accepted side effects. A single month does not tie to its own new patients, because the return month carries reversals from earlier cohorts. A short window's close count and close rate can go below zero, and the same is true of the channel closes, opportunistic closes, the TPA fit rate, and repurchase rate. The sale check cannot produce a reversal, so the reversal is a separate count and the sale check stays unchanged.
+- A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month's cohort. A patient whose only prior purchase was returned is neither a new patient nor a repurchase opportunity.
+- An invoice qualifies for average transaction price when it has an active hearing-aid line and its net pre-tax price is above zero.
+- When booked-channel counts are missing, the new-patient split falls back to delivered hearing-aid units, which mixes booked and billed channels and this month's tests with this month's deliveries.
+- A later payment with a managed-care plan can move a closed month's sale to TPA.
+- Marketing dates a hearing-aid device by the linked line's delivery date, and uses the observed date only when there is no delivery date.
+- A return long after the trial, an exchange after day 89, and whether visit time should move with a return stay open for SME review.
 
 The session is attended, so changes stay in the working tree until Mark asks for commits. Each deliberate behavior change (slices 2, 3 and 3b) gets its own labeled commit. Bob and Blackhat review afterward.
 

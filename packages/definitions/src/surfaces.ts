@@ -23,6 +23,7 @@ export const VCP_PAGE_IDS = [
   'datapoint.testing-appointment-scheduled',
   'datapoint.testing-appointment-kept',
   'datapoint.haid-sale',
+  'datapoint.close-reversal',
   'datapoint.revenue',
   'datapoint.delivered-revenue',
   'datapoint.haid-delivered',
