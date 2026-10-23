@@ -32,7 +32,7 @@ const KPI_HELP: Record<FinancialKpiMetric, { title: string; summary: string; bod
           <strong className="text-foreground">service date</strong> (Suno calendar day on{' '}
           <code>issued_at</code>) falls in this month through today. The clinic time zone chooses
           which calendar month and what “today” is; Unattributed uses America/Chicago. The stamp
-          itself is the UTC civil day Suno stored, not the Chicago wall-clock of midnight UTC.
+          itself is the UTC calendar date Suno stored, not the Chicago wall-clock of midnight UTC.
         </p>
         <p>
           Later service dates still in this month are on Forecast (Upcoming invoiced), not on this
@@ -55,9 +55,9 @@ const KPI_HELP: Record<FinancialKpiMetric, { title: string; summary: string; bod
           <strong className="text-foreground">
             Hearing aids, accessories, supplies, and cochlear implants
           </strong>{' '}
-          count when they have a delivery stamp (<code>delivered_at</code>) on a UTC civil day in
-          this month through today. A billed device with no delivery stamp is not in this number —
-          it is on the undelivered-devices worklist.
+          count when they have a delivery stamp (<code>delivered_at</code>) on a UTC calendar date
+          in this month through today. A billed device with no delivery stamp is not in this number
+          — it is on the undelivered-devices worklist.
         </p>
         <p>
           <strong className="text-foreground">Services and fees</strong> count on the completed
@@ -85,9 +85,9 @@ const KPI_HELP: Record<FinancialKpiMetric, { title: string; summary: string; bod
       <>
         <p>
           Collected sums payments and credit payments as positive and refunds as negative, using the
-          UTC civil payment day (<code>paid_at</code>) through today. Location comes from the
-          payment, or the invoice if the payment has none. Draft and canceled sales are omitted from
-          this headline.
+          payment date (<code>paid_at</code>), read as a UTC calendar date, through today. Location
+          comes from the payment, or the invoice if the payment has none. Draft and canceled sales
+          are omitted from this headline.
         </p>
         <p>
           <strong className="text-foreground">Draft-sale payments</strong> on this card is cash

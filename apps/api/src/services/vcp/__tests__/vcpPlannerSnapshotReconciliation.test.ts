@@ -837,7 +837,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     expect(live.revenueCents).toBeGreaterThan(0)
   })
 
-  it('misses with versionMismatch when the snapshot was computed before the civil-date axis', async () => {
+  it('misses with versionMismatch when the snapshot was computed before the calendar-date axis', async () => {
     await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
     for (const row of snapshotRows) row.computationVersion = 0
 

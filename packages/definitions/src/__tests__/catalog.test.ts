@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFINITIONS, type DefinitionId } from '../catalog'
+import { DELIVERED_DAY, ISSUED_AT, NOT_YET_REFLECTED } from '../clocks'
 import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from '../surfaces'
 import { DEFINITION_ENTRY_KEYS, DEFINITION_OWNER } from '../schema'
 
@@ -123,22 +124,59 @@ describe('definition schema', () => {
       .sort()
     expect(provisional).toEqual(
       [
+        'datapoint.delivered-revenue',
+        'datapoint.haid-delivered',
         'datapoint.new-patient',
-        'datapoint.revenue',
-        'vcp.avail-new',
+        'datapoint.price-concession',
+        'financial.delivered',
+        'financial.delivered-unverified',
         'rule.first-test-tie-break',
         'rule.new-patient-membership',
-        'vcp.new-patients',
+        'rule.price-concession-types',
+        'rule.tested-not-sold',
         'vcp.atp',
+        'vcp.avail-new',
+        'vcp.ha-units',
+        'vcp.new-patients',
         'vcp.private-atp',
         'vcp.revenue-cents',
         'vcp.revenue-dollars',
         'vcp.revenue-per-hour',
-        'rule.tested-not-sold',
         'vcp.tested-not-sold-count',
+        'vcp.tpa-add-on',
+        'vcp.tpa-fit-fee',
         'vcp.tpa-new',
+        'vcp.tpa-unit-percent',
+        'vcp.tpa-units',
       ].sort(),
     )
+  })
+
+  it('pins the entries whose reported numbers still follow the old rule', () => {
+    const pending = DEFINITIONS.filter((item) => item.plainLanguage.includes(NOT_YET_REFLECTED))
+    expect(pending.map((item) => item.id).sort()).toEqual(
+      [
+        'datapoint.delivered-revenue',
+        'datapoint.haid-delivered',
+        'datapoint.price-concession',
+        'financial.delivered',
+        'financial.delivered-unverified',
+        'rule.price-concession-types',
+        'vcp.atp',
+        'vcp.ha-units',
+        'vcp.private-atp',
+        'vcp.revenue-cents',
+        'vcp.revenue-dollars',
+        'vcp.revenue-per-hour',
+        'vcp.tpa-add-on',
+        'vcp.tpa-fit-fee',
+        'vcp.tpa-unit-percent',
+        'vcp.tpa-units',
+      ].sort(),
+    )
+    for (const item of pending) {
+      expect(item.reviewStatus, item.id).toBe('provisional-pending-sme')
+    }
   })
 
   it('places every id on a generated page', () => {
@@ -186,6 +224,91 @@ describe('definition graph', () => {
       visited.add(id)
     }
     for (const item of DEFINITIONS) walk(item.id)
+  })
+
+  function reaches(id: string, target: string): boolean {
+    const seen = new Set<string>()
+    const stack = [id]
+    while (stack.length > 0) {
+      const current = stack.pop()
+      if (current == null || seen.has(current)) continue
+      seen.add(current)
+      if (current === target && current !== id) return true
+      stack.push(...(byId.get(current)?.inputs ?? []))
+    }
+    return false
+  }
+
+  const DELIVERED_DATAPOINTS = ['datapoint.delivered-revenue', 'datapoint.haid-delivered'] as const
+  const PLANNER_MONEY_AND_UNITS = [
+    'vcp.revenue-cents',
+    'vcp.revenue-dollars',
+    'vcp.revenue-per-hour',
+    'vcp.atp',
+    'vcp.private-atp',
+    'vcp.tpa-fit-fee',
+    'vcp.tpa-add-on',
+    'vcp.ha-units',
+    'vcp.tpa-units',
+    'vcp.tpa-unit-percent',
+  ] as const
+  const CLOSE_WINDOW = [
+    'vcp.close-rate',
+    'vcp.tested-not-sold-count',
+    'vcp.repurchase-rate',
+    'vcp.repurchase-rate-monthly',
+    'vcp.tpa-fit-rate',
+    'vcp.booked-tpa-sold-private',
+    'vcp.booked-private-sold-tpa',
+    'vcp.opportunistic-closed',
+  ] as const
+
+  it('keeps planner money and units on delivery, and Invoiced on the service date', () => {
+    for (const id of PLANNER_MONEY_AND_UNITS) {
+      expect(
+        DELIVERED_DATAPOINTS.some((target) => reaches(id, target)),
+        id,
+      ).toBe(true)
+      expect(reaches(id, 'datapoint.revenue'), id).toBe(false)
+    }
+    for (const id of ['financial.invoiced', 'financial.upcoming-invoiced'] as const) {
+      expect(reaches(id, 'datapoint.revenue'), id).toBe(true)
+      for (const target of DELIVERED_DATAPOINTS) {
+        expect(reaches(id, target), `${id} -> ${target}`).toBe(false)
+      }
+    }
+  })
+
+  it('shares one Delivered bucket date across the card and planner revenue', () => {
+    for (const id of ['financial.delivered', 'datapoint.delivered-revenue', 'vcp.revenue-cents']) {
+      expect(byId.get(id)?.bucketDate, id).toBe(DELIVERED_DAY)
+    }
+  })
+
+  it('keeps the 90-day sale decision on the service date', () => {
+    expect(byId.get('datapoint.haid-sale')?.bucketDate).toBe(ISSUED_AT)
+    for (const id of CLOSE_WINDOW) {
+      for (const target of DELIVERED_DATAPOINTS) {
+        expect(reaches(id, target), `${id} -> ${target}`).toBe(false)
+      }
+    }
+  })
+
+  it('nets planner revenue and fees for price concessions, and leaves Invoiced and Delivered gross', () => {
+    for (const id of [
+      'vcp.revenue-cents',
+      'vcp.revenue-dollars',
+      'vcp.revenue-per-hour',
+      'vcp.atp',
+      'vcp.private-atp',
+      'vcp.tpa-fit-fee',
+      'vcp.tpa-add-on',
+    ]) {
+      expect(reaches(id, 'datapoint.price-concession'), id).toBe(true)
+    }
+    for (const id of ['financial.invoiced', 'financial.delivered'] as const) {
+      expect(reaches(id, 'datapoint.price-concession'), id).toBe(false)
+    }
   })
 
   it('traces every KPI to a datapoint or a rule', () => {

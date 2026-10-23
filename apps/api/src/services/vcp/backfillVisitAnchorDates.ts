@@ -14,7 +14,7 @@ export type BackfillVisitAnchorDatesOptions = {
   /** Checked before each visit write. A lost background lease stops the next row. */
   throwIfLostLease?: () => void
   /**
-   * When false, fill only NULL dates with the UTC civil day of the stamp.
+   * When false, fill only NULL dates with the UTC calendar date of the stamp.
    * When true, rewrite active rows from stamp provenance: CSV owns the date
    * only when `csv_source_updated_at` equals `shared_fields_source_updated_at`.
    */

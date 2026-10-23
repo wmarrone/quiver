@@ -38,13 +38,13 @@ function addDays(d: Date, days: number): Date {
   return new Date(startOfUtcDay(d).getTime() + days * MS_PER_DAY)
 }
 
-/** Minimum wait is civil UTC days (event date + N <= evaluation date). */
+/** Minimum wait is UTC calendar days (event date + N <= evaluation date). */
 function delayElapsed(eventAt: Date, delayDays: number, evaluationAt: Date): boolean {
   return addDays(eventAt, delayDays) <= startOfUtcDay(evaluationAt)
 }
 
 /**
- * Inclusive civil-UTC window. The maximum, when set, is event date + maxDelayDays
+ * Inclusive window of UTC calendar dates. The maximum, when set, is event date + maxDelayDays
  * still on or after the evaluation date. Omit it and the wait has no ceiling.
  */
 function delayInWindow(

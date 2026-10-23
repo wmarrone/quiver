@@ -30,7 +30,9 @@ Planner actuals are derived from the practice’s **EHR** data after it is synce
 | **Scheduling / visits** (appointments and visit outcomes) | Hearing-test cohorts, patient opportunity, tested-not-sold, active database, decline, visit time, used provider hours |
 | **Provider schedules / hours**                            | Hours available (provider capacity at each location)                                                                  |
 
-Revenue and ATP add up the active line amounts on each invoice that is not a draft or canceled. Those are the same dollars the financial dashboard calls Invoiced. A removed line does not count, and an invoice whose active lines add up to zero or less is not an ATP transaction.
+Revenue, units, and average transaction price follow the same delivery rule as the financial dashboard's Delivered card. A device counts on its delivery date. A service or fee on a completed visit counts on the visit date. A line with no visit counts on the service date once that day has passed. Amounts are before tax and net of price concessions. A partial delivery is credited in the month it happens. A removed line does not count. Invoiced is the gross billed line total on the service date, including tax. Net delivered on the dashboard includes every adjustment posted in the month, as stored, not only price concessions.
+
+Planner revenue, units, ATP, and TPA fee actuals are still computed on the invoice service date, gross, until the correction tracked for these definitions ships.
 
 Source-of-truth and sync detail for operators: [Suno CDR patient sync](./suno-cdr-patient-sync.md) and [Clinical data repository operations](./clinical-data-repository-operations.md).
 
@@ -51,12 +53,12 @@ Planner hours available still come only from `rpt_provider_location_assignment` 
 
 ### Which day a visit belongs to
 
-Planner months and follow-up windows use a **civil date**, not the visit instant.
+Planner months and follow-up windows use the visit's **calendar date**, not its time of day. This page calls it the visit date.
 
 - When the nightly file last set the appointment time, the visit belongs to the Suno appointment day (the calendar date on the file). The clinic time zone does not move that day.
 - When the appointment time is an HTTP instant, the visit belongs to the clinic-local day. A site with no stored zone uses Central.
 - A later write that does not replace the appointment time leaves that day in place. A file row with no appointment time does not clear it; a visit that has only an HTTP start instant stays on the clinic-local day of that instant.
-- A hearing-aid sale on the **same civil day** as the test counts toward close rate, channel close, repurchase close, opportunistic close, and visit-time helped. It does not count as tested-not-sold. The 90-day window is the test day through day 89.
+- A hearing-aid sale on the **same calendar day** as the test counts toward close rate, channel close, repurchase close, opportunistic close, and visit-time helped. It does not count as tested-not-sold. The 90-day window is the test day through day 89.
 - Tested-not-sold uses that same 90-day window. A patient with no hearing-aid sale from the test day through day 89 is tested-not-sold, and a sale on day 90 does not change that. No patient is both a close and tested-not-sold. Saved planner snapshots computed before this rule changed keep the older one-month figure until the nightly job rewrites them.
 - Every figure that asks whether a patient bought a hearing aid within 90 days of a test counts a sale only through the day the figure is computed (Central time). That covers close rate, tested-not-sold, the private and TPA closes, repurchase, opportunistic closes, and visit time for helped patients. A patient tested last week with no sale yet is tested-not-sold today, and becomes a close when the sale lands inside the 90 days. Live reads use today. Saved snapshots use the night they were computed.
 - Trailing windows close on the **Central** calendar month. A Pacific site can close about two hours before local midnight. That is intentional so every location in a rollup shares one month boundary.
@@ -72,16 +74,30 @@ The planner splits private pay and TPA two ways, and each figure says which one 
 
 **Repurchase rate** appears twice. The actuals figure is a window percent: the share of the window's repurchase opportunities that bought a hearing aid within 90 days. The planner lever is a monthly rate, that window percent divided by the number of months in the window.
 
+### Sale decision vs fulfillment
+
+"Bought within 90 days" uses the invoice service date. Close rate, tested-not-sold, repurchase, the channel closes, and opportunistic closes measure the patient's decision to buy. Delivery can come later, and it does not move that decision.
+
+Revenue, units, and average transaction price use delivery, because they measure fulfillment. A sale can close a test in one month and land its revenue and units in a later month.
+
+### Open for SME review
+
+- A price concession counts in revenue in the month it posts, and stays with its sale in average transaction price.
+- Because of that timing, revenue and average transaction price tie only over longer windows. A closed month's average transaction price can change when a later concession posts. Net revenue can be negative in a month with little delivered and a large concession.
+- Which Suno adjustment types are price concessions, and which are collection write-offs, is still an open list.
+- An adjustment that names no line is split across the invoice's active lines by pre-tax amount.
+- The line total is treated as already after the line discount, and as including line tax. Both need confirmation before the formula changes.
+
 ---
 
 ## How each metric is attributed to a location
 
 | Metric                                          | Counted at the location where…                                                                                                                                                                                                       |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Revenue**                                     | …the invoice was issued (location on the invoice).                                                                                                                                                                                   |
-| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line was issued.                                                                                                                                                                                    |
-| **Average transaction price (ATP)**             | Same invoice location. Practice ATP is a **pooled** average (all dollars ÷ all qualifying invoices), not an average of per-site averages.                                                                                            |
-| **TPA fit fee / add-on revenue**                | …the fee invoice was issued.                                                                                                                                                                                                         |
+| **Revenue**                                     | …the invoice is tagged (location on the invoice), in the month the lines were delivered.                                                                                                                                             |
+| **Units / TPA unit mix**                        | …the invoice for the hearing-aid line is tagged, in the month each aid was delivered.                                                                                                                                                |
+| **Average transaction price (ATP)**             | Same invoice location, in the delivery month, weighted by the share of aids delivered that month. Practice ATP is a **pooled** ratio, not an average of per-site averages.                                                           |
+| **TPA fit fee / add-on revenue**                | …the fee invoice is tagged, in the month of the completed visit, or the service date when the fee has no visit.                                                                                                                      |
 | **Hours available**                             | …the provider was scheduled / assigned for capacity. Day-0 setup can **seed** those assignment rows (and location office hours) from a first-to-last visit envelope; the planner still reads only saved assignment rows after apply. |
 | **Used provider hours**                         | …the visit took place (location on the visit). Minutes are additive per visit.                                                                                                                                                       |
 | **Visit time** (avg minutes spent)              | …the patient was **most recently seen** in the planner window (“last seen”). Practice averages are **pooled** (all minutes ÷ all patients in the bucket), not an average of per-site averages.                                       |
@@ -214,7 +230,7 @@ Network and Support Service hats stay on the effective org (no `X-Org-Context` p
 
 ## Freshness
 
-- Trailing windows (**T3** / **T12**) cover **completed calendar months in Central time**. A visit counts in the month of its civil appointment day: the Suno appointment day when the file last set the time, otherwise the clinic-local day of the HTTP instant.
+- Trailing windows (**T3** / **T12**) cover **completed calendar months in Central time**. A visit counts in the month of its visit date: the Suno appointment day when the file last set the time, otherwise the clinic-local day of the HTTP instant.
 - The **current in-progress month** is not the focus of those horizons; when it appears elsewhere, treat it as **partial** until the month closes and sync catches up.
 - After a location-attribution change or a historical recompute, numbers for past months can shift once membership is rebuilt with location—practice totals should still reconcile.
 
@@ -285,11 +301,11 @@ Breakout and hydrate are informational planner reads — no PHI audit event beyo
 For **March**:
 
 - **New patient** (and related opportunity / TNS logic keyed off that first test) attributes Alex to **North**—the earliest qualifying hearing test that month.
-- **Revenue / units** from the March 22 sale attribute to **South**—the invoice location.
+- **Revenue / units** from the March 22 sale attribute to **South**—the invoice location—in the month the aids are delivered. They are March figures only when delivery is in March.
 - **Active database** at month-end attributes Alex to **South**—the most recent visit in the lookback.
 - **Visit time** (if Alex is in the trailing window) attributes Alex’s summed visit minutes to **South**—last seen in the window—and those minutes enter the practice average via pooled sum-minutes ÷ sum-patients.
 
-River Hearing’s practice new-patient count still includes Alex once. North’s new-patient total includes Alex; South’s does not. South’s revenue includes the sale; North’s does not.
+River Hearing’s practice new-patient count still includes Alex once. North’s new-patient total includes Alex; South’s does not. South’s revenue and units include the sale in the month the aids are delivered, which is March only when delivery is in March. North’s do not.
 
 ---
 
@@ -297,7 +313,7 @@ River Hearing’s practice new-patient count still includes Alex once. North’s
 
 A Value Creation Plan is anchored to a **start calendar month**. The horizon (`12 / 24 / 36 / 60` months) derives the end date as the last day of the last included month. `?months=` on project is a **view window** only — it can shorten the displayed horizon, never lengthen it past the stored one.
 
-**Completed months** close on the Central calendar (`America/Chicago`), the same boundary as trailing windows above. On a bound planner plan they are that month’s additive actuals — revenue, HAID units, **new buyers** (first-test closers split by booked channel, not invoice-month units), and hours — not a T3/T12 snapshot and not a re-hydrated lever vector. Queries run once per `project()` call, and only while the plan is still pre-activate. After activate, completed months are read from the frozen revision.
+**Completed months** close on the Central calendar (`America/Chicago`), the same boundary as trailing windows above. On a bound planner plan they are that month’s additive actuals — net delivered revenue, delivered HAID units, **new buyers** (first-test closers split by booked channel, not delivery-month units), and hours — not a T3/T12 snapshot and not a re-hydrated lever vector. Queries run once per `project()` call, and only while the plan is still pre-activate. After activate, completed months are read from the frozen revision.
 
 **Unattributed** has no provider-hours history (`RptLocationMonthlyHours` is a location foreign key). Committed hours for that bucket stay **uncommitted (null), not zero**.
 
@@ -333,13 +349,15 @@ The other scheduled jobs are listed in [Background processes](./background-proce
 
 ## Registry entries
 
+Every bucket date is a calendar date, not a time of day. The service, delivery, payment, and adjustment dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
+
 ### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
 
 <!-- definition: rule.excluded-invoice-statuses -->
 
 Draft and canceled invoices are omitted. A null status stays in.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
 <!-- /definition: rule.excluded-invoice-statuses -->
 
@@ -349,7 +367,7 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
 <!-- /definition: rule.countable-invoice -->
 
@@ -359,7 +377,7 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 A line counts when it is not deactivated.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: rule.active-line -->
 
@@ -369,7 +387,7 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 A hearing-aid line is a product whose catalog key is hearing_aid.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: rule.hearing-aid-line -->
 
@@ -377,9 +395,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: rule.new-patient-sale-window -->
 
-A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89.
+A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89. That date is the day the patient decided to buy. Revenue, units, and average transaction price count on delivery instead.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: rule.new-patient-sale-window -->
 
@@ -389,7 +407,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 A testing appointment has an appointment type mapped to testing or test_and_fit.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
 
 <!-- /definition: rule.testing-appointment -->
 
@@ -399,7 +417,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 When two qualifying tests for one new patient share a timestamp, the visit with the lower visit id wins. A null appointment type does not win on that tie. The channel split, the cohort, and close rate use that same visit.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: visit.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: visit.
 
 <!-- /definition: rule.first-test-tie-break -->
 
@@ -409,7 +427,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: rule.tested-not-sold -->
 
@@ -419,7 +437,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 For one window, the monthly cohort new-patient count and the close-rate new-patient count are the same count.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: rule.new-patient-membership -->
 
@@ -429,7 +447,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: rule.repurchase-opportunity -->
 
@@ -439,9 +457,19 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 A kept hearing-test visit has status completed, arrived, or ready. The active database uses that same status list.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: visit.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: visit.
 
 <!-- /definition: rule.kept-visit-statuses -->
+
+### Price concession types (`rule.price-concession-types`)
+
+<!-- definition: rule.price-concession-types -->
+
+An adjustment is a price concession when its type is mapped as one, such as a contractual allowance or a courtesy reduction. A write-off of an unpaid balance is not a price concession. The mapped type list is open until the adjustment types are inventoried. Not yet reflected in reported numbers.
+
+Bucket date: none. Completion clock: none. Grain: adjustment.
+
+<!-- /definition: rule.price-concession-types -->
 
 ### Unattributed location (`rule.unattributed-location`)
 
@@ -469,7 +497,7 @@ Bucket date: none. Completion clock: none. Grain: none.
 
 A qualifying hearing test is the earliest testing appointment, or an audiogram visit, for a patient in the window.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: datapoint.qualifying-hearing-test -->
 
@@ -479,7 +507,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 A new patient is a person whose first qualifying hearing test at the practice falls in the window.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: datapoint.new-patient -->
 
@@ -489,7 +517,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: datapoint.repurchase-opportunity -->
 
@@ -499,7 +527,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Mapped testing appointments in the window (appointment grain). Includes canceled and still-booked visits. Counts appointments, not distinct patients.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
 
 <!-- /definition: datapoint.testing-appointment-scheduled -->
 
@@ -509,7 +537,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Mapped testing appointments that reached arrived, ready, or completed status. Appointment grain.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
 
 <!-- /definition: datapoint.testing-appointment-kept -->
 
@@ -517,21 +545,51 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 <!-- definition: datapoint.haid-sale -->
 
-A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window.
+A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: datapoint.haid-sale -->
 
-### Revenue (`datapoint.revenue`)
+### Invoiced revenue (`datapoint.revenue`)
 
 <!-- definition: datapoint.revenue -->
 
-Revenue is the sum of active line amounts on countable invoices. Deactivated lines are omitted.
+Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: datapoint.revenue -->
+
+### Delivered revenue (`datapoint.delivered-revenue`)
+
+<!-- definition: datapoint.delivered-revenue -->
+
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. A return reduces the amount once, on the return date. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+
+Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: datapoint.delivered-revenue -->
+
+### Delivered hearing aid (`datapoint.haid-delivered`)
+
+<!-- definition: datapoint.haid-delivered -->
+
+A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery. Not yet reflected in reported numbers.
+
+Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
+
+<!-- /definition: datapoint.haid-delivered -->
+
+### Price concession (`datapoint.price-concession`)
+
+<!-- definition: datapoint.price-concession -->
+
+A price concession is an adjustment mapped as a price concession on a countable invoice. In revenue it counts in the month it posts. Average transaction price ties it to its sale. Both timings are pending SME review. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts. Not yet reflected in reported numbers.
+
+Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago completed month. Grain: adjustment.
+
+<!-- /definition: datapoint.price-concession -->
 
 ### Booked channel (`datapoint.booked-channel`)
 
@@ -539,7 +597,7 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 Booked channel is the payer channel on the patient’s first testing appointment type. An unmapped type, or a test recorded only from an audiogram, counts as private.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: datapoint.booked-channel -->
 
@@ -549,7 +607,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Billed channel is managed care on the sale. A sale is TPA when the invoice or one of its payments carries a managed-care plan.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: invoice.
+Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
 <!-- /definition: datapoint.billed-channel -->
 
@@ -559,7 +617,7 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 Distinct patients with completed, arrived, or ready visits in the prior 18 months.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: datapoint.active-database-patient -->
 
@@ -579,7 +637,7 @@ Bucket date: none. Completion clock: America/Chicago completed month. Grain: hou
 
 Provider hours currently used for patient care each month.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: hour.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: hour.
 
 <!-- /definition: datapoint.provider-hours-used -->
 
@@ -587,9 +645,9 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 <!-- definition: vcp.revenue-cents -->
 
-Sum of active line amounts by service date (issued_at), excluding draft, canceled, and deactivated invoices.
+Sum of delivered revenue before tax, net of price concessions posted in the month, on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.revenue-cents -->
 
@@ -597,9 +655,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.revenue-dollars -->
 
-Whole USD for the selected window, from the active-line revenue total.
+Whole USD for the selected window, from delivered revenue before tax, net of price concessions posted in the month. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.revenue-dollars -->
 
@@ -607,9 +665,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.ha-units -->
 
-Sum of hearing-aid line quantities. Whole units.
+Sum of hearing-aid line quantities on the day each aid was delivered, less returned aids on their return date. Whole units. An undelivered aid is not a unit yet. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.ha-units -->
 
@@ -617,9 +675,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.tpa-units -->
 
-Hearing-aid units on invoices or payments that carry a managed-care plan.
+Delivered hearing-aid units on invoices or payments that carry a managed-care plan. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.tpa-units -->
 
@@ -627,9 +685,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.tpa-unit-percent -->
 
-TPA hearing-aid units as a percent of hearing-aid units. Null when the total is zero.
+TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.tpa-unit-percent -->
 
@@ -637,9 +695,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.atp -->
 
-Whole USD average of qualifying hearing-aid invoices. Null when there are none.
+Pooled average of qualifying hearing-aid invoices: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. Null when there are none. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.atp -->
 
@@ -647,9 +705,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.private-atp -->
 
-Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from billed-private HAID invoices (no managed-care plan on the invoice or a payment) when available.
+The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. In the Planner, this is hydrated from those invoices when available. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.private-atp -->
 
@@ -657,9 +715,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.tpa-fit-fee -->
 
-Fee the provider collects per TPA fitting. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.
+Fee the provider collects per TPA fitting, before tax and net of price concessions on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.tpa-fit-fee -->
 
@@ -667,9 +725,9 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 <!-- definition: vcp.tpa-add-on -->
 
-Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.
+Additional billable services per TPA patient after the fitting, before tax and net of price concessions on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.tpa-add-on -->
 
@@ -679,7 +737,7 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 Distinct patients seen in the last 18 months.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.active-database -->
 
@@ -689,7 +747,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.decline-rate -->
 
@@ -709,7 +767,7 @@ Bucket date: assignment month. Completion clock: America/Chicago completed month
 
 Provider hours currently used for patient care each month.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: hour.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: hour.
 
 <!-- /definition: vcp.used-provider-hours -->
 
@@ -719,7 +777,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Used provider hours divided by available hours. Null when available hours are zero.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: hour.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: hour.
 
 <!-- /definition: vcp.utilization -->
 
@@ -727,9 +785,9 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 <!-- definition: vcp.revenue-per-hour -->
 
-Whole USD per hour; null when hours are zero or no practice orgs.
+Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs. Not yet reflected in reported numbers.
 
-Bucket date: civil day of issued_at. Completion clock: America/Chicago completed month. Grain: line.
+Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.revenue-per-hour -->
 
@@ -739,7 +797,7 @@ Bucket date: civil day of issued_at. Completion clock: America/Chicago completed
 
 Distinct patients with a mapped testing or test-and-fit visit scheduled in each month who would qualify for the new-patient or repurchase cohort at schedule time (includes no-shows). Patient-level — earliest qualifying hearing-test event that month.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.patient-opp-scheduled -->
 
@@ -749,7 +807,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Sum of completed patient opportunities (new patients plus repurchase opportunities).
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.patient-opportunity -->
 
@@ -759,7 +817,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Kept patient opportunities divided by scheduled patient opportunities for the trailing window. Patient-level cohort; not comparable to appointment-grain test visit counts.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.show-rate -->
 
@@ -769,7 +827,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Scheduled patient opportunities whose visit reached arrived, ready, or completed status. Numerator companion to show rate.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.patient-opp-kept -->
 
@@ -779,7 +837,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Mapped testing appointments in the window (appointment grain). Includes canceled and still-booked visits. Counts appointments, not distinct patients.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
 
 <!-- /definition: vcp.test-appt-scheduled -->
 
@@ -789,7 +847,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Mapped testing appointments that reached arrived, ready, or completed status. Appointment grain.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
 
 <!-- /definition: vcp.test-appt-kept -->
 
@@ -799,7 +857,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Mapped testing appointments with status no_show. Appointment grain.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
 
 <!-- /definition: vcp.test-appt-no-show -->
 
@@ -809,7 +867,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Mapped testing appointments with status canceled. Appointment grain.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: appointment.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
 
 <!-- /definition: vcp.test-appt-canceled -->
 
@@ -819,7 +877,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Completed patient opportunities whose anchoring hearing test was not on a mapped testing or test-and-fit appointment type.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.opportunistic-opps -->
 
@@ -829,7 +887,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Opportunistic opportunities with a hearing-aid sale within 90 days of the test.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.opportunistic-closed -->
 
@@ -839,7 +897,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Opportunistic opportunities as a percent of all completed patient opportunities in the window.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.opportunistic-share -->
 
@@ -849,7 +907,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, divided by new patients in the window.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.close-rate -->
 
@@ -859,7 +917,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. For one window, this count and the close-rate new-patient count are the same count.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.new-patients -->
 
@@ -869,7 +927,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 New patients whose first hearing-test appointment type is mapped to TPA. Unmapped and audiogram-only tests count as private.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.new-patient-tpa -->
 
@@ -879,7 +937,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 New patients whose first hearing-test appointment type is private-pay or unmapped.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.new-patient-private -->
 
@@ -889,7 +947,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Monthly new patients by booked payer channel: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private).
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.new-patient-channel-series -->
 
@@ -899,7 +957,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.booked-tpa-sold-private -->
 
@@ -909,7 +967,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Closed new patients booked as private whose qualifying hearing-aid sale was TPA.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.booked-private-sold-tpa -->
 
@@ -919,7 +977,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Share of booked-TPA new-patient opportunities that result in a fitting (any HAID close within 90 days). Measured from appointment-type payer-channel mapping — unmapped appointment types default to private, so the TPA denominator depends on mapping completeness.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.tpa-fit-rate -->
 
@@ -929,7 +987,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.repurchase-opportunity -->
 
@@ -939,7 +997,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, divided by repurchase opportunities in the window.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.repurchase-rate -->
 
@@ -949,7 +1007,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days) divided by the number of months in the window.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.repurchase-rate-monthly -->
 
@@ -959,7 +1017,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.tested-not-sold-count -->
 
@@ -969,7 +1027,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed HAID unit mix instead.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.avail-new -->
 
@@ -979,7 +1037,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.tpa-new -->
 
@@ -989,7 +1047,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Annual maintenance minutes per existing patient.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.minutes-existing -->
 
@@ -999,7 +1057,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Distinct existing patients actually seen in the window. Much smaller than the 18-month active database. The Planner uses it to calibrate existing-visit load.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.existing-patients-seen -->
 
@@ -1009,7 +1067,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Share of the active database actually seen for maintenance visits in a year. The Planner prefers a residual solve from measured used hours (after modelled new + repurchase load) so Current Actuals reconcile utilization; falls back to existing patients seen ÷ active database when residual inputs are missing.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.existing-seen-rate -->
 
@@ -1019,7 +1077,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Total minutes (including follow-ups) spent in the first year with a new patient who was helped.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.minutes-new-helped -->
 
@@ -1029,7 +1087,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Total minutes spent with a new patient who did not receive help.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.minutes-new-not-helped -->
 
@@ -1039,7 +1097,7 @@ Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago c
 
 Total provider minutes per TPA fitting. In the Planner, this is hydrated from visit time for helped new patients whose qualifying HAID invoice is managed-care when available.
 
-Bucket date: civil day of visit_anchor_date. Completion clock: America/Chicago completed month. Grain: patient.
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.minutes-tpa-helped -->
 <!-- definition-registry:end -->

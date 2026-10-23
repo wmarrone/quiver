@@ -33,7 +33,7 @@ function chicagoCatalog(): FinancialCatalog {
   }
 }
 
-describe('financial civil date windows (requirement)', () => {
+describe('financial calendar-date windows (requirement)', () => {
   const catalog = chicagoCatalog()
   const loc = catalog.locations[0]!
   const sep1 = new Date('2026-09-01T00:00:00.000Z')
@@ -42,7 +42,7 @@ describe('financial civil date windows (requirement)', () => {
   const sep24 = new Date('2026-09-24T00:00:00.000Z')
   const visitStillAugust = new Date('2026-09-01T04:30:00.000Z')
 
-  it('Chicago mid-September puts Sep 1 and Sep 16 civil stamps in MTD, later days in upcoming', () => {
+  it('Chicago mid-September puts Sep 1 and Sep 16 date stamps in MTD, later days in upcoming', () => {
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
     expect(isInWindow(sep16, loc.civilThroughAsOf)).toBe(true)
     expect(isInWindow(sep17, loc.civilThroughAsOf)).toBe(false)
@@ -52,12 +52,12 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep16, loc.civilUpcoming)).toBe(false)
   })
 
-  it('the same Sep 1 civil stamp is still August on the visit instant window', () => {
+  it('the same Sep 1 date stamp is still August on the visit instant window', () => {
     expect(isInWindow(sep1, loc.window)).toBe(false)
     expect(isInWindow(visitStillAugust, loc.window)).toBe(false)
   })
 
-  it('related this-month payments on a Sep 1 invoice use the civil through-as-of window', () => {
+  it('related this-month payments on a Sep 1 invoice use the calendar-date through-as-of window', () => {
     const pred = locationInstantWindowOr(
       'COALESCE(payment.location_id, invoice.location_id, 0)',
       'payment.paidAt',
@@ -70,7 +70,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
   })
 
-  it('unverified CASE ANDs the civil window so an included row has a non-null metric instant', () => {
+  it('unverified CASE ANDs the calendar-date window so an included row has a non-null metric instant', () => {
     const window = locationInstantWindowOr(
       'invoice.locationId',
       'invoice.issuedAt',
@@ -83,7 +83,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
   })
 
-  it('KPI, ledger, children, and worklist callers pass the civil selector instead of defaulting to loc.window', () => {
+  it('KPI, ledger, children, and worklist callers pass the calendar-date selector instead of defaulting to loc.window', () => {
     const mtd = readFileSync(join(__dirname, '../financialMonthToDateService.ts'), 'utf8')
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'inv'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'col'[\s\S]*?'civilThroughAsOf'/)
@@ -139,7 +139,7 @@ describe('financial civil date windows (requirement)', () => {
     }
   })
 
-  it('invoiced KPI query ANDs civil through-as-of so Sep 1 is in and Sep 24 is out', async () => {
+  it('invoiced KPI query ANDs calendar-date through-as-of so Sep 1 is in and Sep 24 is out', async () => {
     const captured = captureAndWhere()
     const service = new FinancialMonthToDateService(captured.ds)
     await (
@@ -156,7 +156,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(bounds.end.toISOString()).toBe('2026-09-17T00:00:00.000Z')
   })
 
-  it('invoiced ledger query ANDs the same civil window; upcoming is the reverse and not collected', async () => {
+  it('invoiced ledger query ANDs the same calendar-date window; upcoming is the reverse and not collected', async () => {
     const invoiced = captureAndWhere()
     await listInvoicedLedger(
       invoiced.ds,
@@ -193,7 +193,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep1, upcomingBounds.window)).toBe(false)
   })
 
-  it('collected family KPI query ANDs the civil paid_at window and selects draft/refund CASE sums', async () => {
+  it('collected family KPI query ANDs the calendar-date paid_at window and selects draft/refund CASE sums', async () => {
     const captured = captureAndWhere()
     const service = new FinancialMonthToDateService(captured.ds)
     await (
@@ -226,7 +226,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(bounds.end.toISOString()).toBe('2026-09-17T00:00:00.000Z')
   })
 
-  it('draft-payments and refunds ledgers AND the civil paid_at window', async () => {
+  it('draft-payments and refunds ledgers AND the calendar-date paid_at window', async () => {
     const draft = captureAndWhere()
     await listFinancialLedger(
       draft.ds,
@@ -316,7 +316,7 @@ function civilBounds(
   const start = params[`${prefix}Start0`]
   const end = params[`${prefix}End0`]
   if (!(start instanceof Date) || !(end instanceof Date)) {
-    throw new Error(`missing ${prefix} civil window params`)
+    throw new Error(`missing ${prefix} calendar-date window params`)
   }
   return {
     start,

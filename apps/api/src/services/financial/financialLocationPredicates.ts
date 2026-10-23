@@ -14,7 +14,7 @@ export type { FinancialWindowKind }
 
 /**
  * Per-location month window as an OR of `(loc = id AND instant in [start, end))`.
- * Default `windowKind` is the location-TZ instant month (`loc.window`). Civil
+ * Default `windowKind` is the location-TZ instant month (`loc.window`). Suno-date
  * callers must pass `civilThroughAsOf` or `civilUpcoming` — attaching those
  * fields on the catalog does not change this helper.
  */

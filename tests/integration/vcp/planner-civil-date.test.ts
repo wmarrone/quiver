@@ -60,7 +60,7 @@ const AS_OF = new Date('2026-12-04T15:00:00.000Z')
 const WINDOW = trailingMonthWindow('T3', AS_OF)
 const orgIds: number[] = []
 
-describeDb('VCP planner civil-date axis', () => {
+describeDb('VCP planner calendar-date axis', () => {
   afterAll(async () => {
     if (!AppDataSource.isInitialized) return
     const named = await AppDataSource.query(`SELECT id FROM org WHERE name LIKE 'VCP civil %'`)

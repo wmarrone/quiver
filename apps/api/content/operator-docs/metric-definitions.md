@@ -2,6 +2,8 @@
 
 This page is generated from the definition registry. It is the catalog of KPIs, datapoints, and rules that the planner, the financial dashboards, and marketing hearing-aid checks share. The same catalog is on the Metric definitions screen and in the assistant tools.
 
+Every bucket date is a calendar date, not a time of day. The service, delivery, payment, and adjustment dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
+
 # Rules
 
 ## Excluded invoice statuses (`rule.excluded-invoice-statuses`)
@@ -11,7 +13,7 @@ This page is generated from the definition registry. It is the catalog of KPIs, 
 - Unit: none
 - Axis: none
 - Grain: invoice
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
@@ -25,7 +27,7 @@ Draft and canceled invoices are omitted. A null status stays in.
 - Unit: none
 - Axis: none
 - Grain: invoice
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.excluded-invoice-statuses
@@ -39,7 +41,7 @@ An invoice counts when it is not deactivated and its status is null or neither d
 - Unit: none
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
@@ -53,7 +55,7 @@ A line counts when it is not deactivated.
 - Unit: none
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
@@ -67,12 +69,12 @@ A hearing-aid line is a product whose catalog key is hearing_aid.
 - Unit: days
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.hearing-aid-line, rule.countable-invoice
 
-A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89.
+A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89. That date is the day the patient decided to buy. Revenue, units, and average transaction price count on delivery instead.
 
 ## Testing appointment (`rule.testing-appointment`)
 
@@ -81,7 +83,7 @@ A hearing-aid sale counts toward a test when the invoice service date falls on t
 - Unit: none
 - Axis: none
 - Grain: appointment
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
@@ -95,7 +97,7 @@ A testing appointment has an appointment type mapped to testing or test_and_fit.
 - Unit: none
 - Axis: none
 - Grain: visit
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: rule.testing-appointment
@@ -109,7 +111,7 @@ When two qualifying tests for one new patient share a timestamp, the visit with 
 - Unit: none
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: rule.new-patient-sale-window
@@ -123,7 +125,7 @@ A patient with a qualifying first hearing test and no hearing-aid sale in the sa
 - Unit: none
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: rule.testing-appointment, rule.first-test-tie-break
@@ -137,7 +139,7 @@ For one window, the monthly cohort new-patient count and the close-rate new-pati
 - Unit: none
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.hearing-aid-line, rule.countable-invoice
@@ -193,7 +195,7 @@ A stuck appointment is a visit whose status is confirmed, unconfirmed, arrived, 
 - Unit: none
 - Axis: none
 - Grain: visit
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
@@ -213,6 +215,20 @@ A kept hearing-test visit has status completed, arrived, or ready. The active da
 - Inputs: none
 
 Device dollars include hearing aids, accessories, supplies, and cochlear implants.
+
+## Price concession types (`rule.price-concession-types`)
+
+- Id: `rule.price-concession-types`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: adjustment
+- Bucket date: none
+- Completion clock: none
+- Review: provisional-pending-sme
+- Inputs: none
+
+An adjustment is a price concession when its type is mapped as one, such as a contractual allowance or a courtesy reduction. A write-off of an unpaid balance is not a price concession. The mapped type list is open until the adjustment types are inventoried. Not yet reflected in reported numbers.
 
 ## Serial product types (`rule.serial-product-types`)
 
@@ -265,7 +281,7 @@ A membership with unit grants sees only the locations of those operating units. 
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment, rule.kept-visit-statuses, rule.first-test-tie-break
@@ -279,7 +295,7 @@ A qualifying hearing test is the earliest testing appointment, or an audiogram v
 - Unit: count
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: datapoint.qualifying-hearing-test, rule.new-patient-membership
@@ -293,7 +309,7 @@ A new patient is a person whose first qualifying hearing test at the practice fa
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.repurchase-opportunity
@@ -307,7 +323,7 @@ Count of patients in the repurchase cohort across months in the selected window.
 - Unit: count
 - Axis: none
 - Grain: appointment
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment
@@ -321,7 +337,7 @@ Mapped testing appointments in the window (appointment grain). Includes canceled
 - Unit: count
 - Axis: none
 - Grain: appointment
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment, rule.kept-visit-statuses
@@ -335,26 +351,54 @@ Mapped testing appointments that reached arrived, ready, or completed status. Ap
 - Unit: count
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.hearing-aid-line, rule.countable-invoice, rule.active-line, rule.new-patient-sale-window
 
-A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window.
+A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead.
 
-## Revenue (`datapoint.revenue`)
+## Invoiced revenue (`datapoint.revenue`)
 
 - Id: `datapoint.revenue`
 - Kind: datapoint
 - Unit: cents
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
-- Review: provisional-pending-sme
+- Review: as-built
 - Inputs: rule.countable-invoice, rule.active-line
 
-Revenue is the sum of active line amounts on countable invoices. Deactivated lines are omitted.
+Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
+
+## Delivered revenue (`datapoint.delivered-revenue`)
+
+- Id: `datapoint.delivered-revenue`
+- Kind: datapoint
+- Unit: cents
+- Axis: none
+- Grain: line
+- Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.countable-invoice, rule.active-line, rule.device-product-types
+
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. A return reduces the amount once, on the return date. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+
+## Delivered hearing aid (`datapoint.haid-delivered`)
+
+- Id: `datapoint.haid-delivered`
+- Kind: datapoint
+- Unit: count
+- Axis: billed
+- Grain: line
+- Bucket date: delivery date (delivered_at) of the hearing-aid line
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.hearing-aid-line, rule.countable-invoice, rule.active-line
+
+A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery. Not yet reflected in reported numbers.
 
 ## Payment (`datapoint.payment`)
 
@@ -363,12 +407,12 @@ Revenue is the sum of active line amounts on countable invoices. Deactivated lin
 - Unit: cents
 - Axis: none
 - Grain: payment
-- Bucket date: civil day of paid_at
+- Bucket date: payment date (paid_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: rule.countable-invoice
 
-Collected sums payments and credit payments as positive and refunds as negative, using the UTC civil payment day through today.
+Collected sums payments and credit payments as positive and refunds as negative, on the payment date, read as a UTC calendar date, through today.
 
 ## Adjustment (`datapoint.adjustment`)
 
@@ -377,12 +421,26 @@ Collected sums payments and credit payments as positive and refunds as negative,
 - Unit: cents
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: adjustment date (adjusted_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: none
 
 Adjustments are write-offs and similar amounts posted in the month. They are not folded into collected.
+
+## Price concession (`datapoint.price-concession`)
+
+- Id: `datapoint.price-concession`
+- Kind: datapoint
+- Unit: cents
+- Axis: none
+- Grain: adjustment
+- Bucket date: adjustment date (adjusted_at)
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: rule.price-concession-types, rule.countable-invoice
+
+A price concession is an adjustment mapped as a price concession on a countable invoice. In revenue it counts in the month it posts. Average transaction price ties it to its sale. Both timings are pending SME review. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts. Not yet reflected in reported numbers.
 
 ## Booked channel (`datapoint.booked-channel`)
 
@@ -391,7 +449,7 @@ Adjustments are write-offs and similar amounts posted in the month. They are not
 - Unit: none
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment
@@ -405,7 +463,7 @@ Booked channel is the payer channel on the patient’s first testing appointment
 - Unit: none
 - Axis: billed
 - Grain: invoice
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.countable-invoice
@@ -419,7 +477,7 @@ Billed channel is managed care on the sale. A sale is TPA when the invoice or on
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.kept-visit-statuses
@@ -447,7 +505,7 @@ Provider hours available for patient care each month.
 - Unit: hours
 - Axis: none
 - Grain: hour
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
@@ -463,12 +521,12 @@ Provider hours currently used for patient care each month.
 - Unit: cents
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.revenue, datapoint.billed-channel
+- Inputs: datapoint.delivered-revenue, datapoint.price-concession, datapoint.billed-channel
 
-Sum of active line amounts by service date (issued_at), excluding draft, canceled, and deactivated invoices.
+Sum of delivered revenue before tax, net of price concessions posted in the month, on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. Not yet reflected in reported numbers.
 
 ## Revenue (dollars) (`vcp.revenue-dollars`)
 
@@ -477,12 +535,12 @@ Sum of active line amounts by service date (issued_at), excluding draft, cancele
 - Unit: dollars
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.revenue
+- Inputs: datapoint.delivered-revenue, datapoint.price-concession
 
-Whole USD for the selected window, from the active-line revenue total.
+Whole USD for the selected window, from delivered revenue before tax, net of price concessions posted in the month. Not yet reflected in reported numbers.
 
 ## Hearing-aid units (`vcp.ha-units`)
 
@@ -491,12 +549,12 @@ Whole USD for the selected window, from the active-line revenue total.
 - Unit: count
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) of the hearing-aid line
 - Completion clock: America/Chicago completed month
-- Review: as-built
-- Inputs: datapoint.haid-sale
+- Review: provisional-pending-sme
+- Inputs: datapoint.haid-delivered
 
-Sum of hearing-aid line quantities. Whole units.
+Sum of hearing-aid line quantities on the day each aid was delivered, less returned aids on their return date. Whole units. An undelivered aid is not a unit yet. Not yet reflected in reported numbers.
 
 ## TPA hearing-aid units (`vcp.tpa-units`)
 
@@ -505,12 +563,12 @@ Sum of hearing-aid line quantities. Whole units.
 - Unit: count
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) of the hearing-aid line
 - Completion clock: America/Chicago completed month
-- Review: as-built
-- Inputs: datapoint.haid-sale, datapoint.billed-channel
+- Review: provisional-pending-sme
+- Inputs: datapoint.haid-delivered, datapoint.billed-channel
 
-Hearing-aid units on invoices or payments that carry a managed-care plan.
+Delivered hearing-aid units on invoices or payments that carry a managed-care plan. Not yet reflected in reported numbers.
 
 ## TPA unit mix (`vcp.tpa-unit-percent`)
 
@@ -519,12 +577,12 @@ Hearing-aid units on invoices or payments that carry a managed-care plan.
 - Unit: percent
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) of the hearing-aid line
 - Completion clock: America/Chicago completed month
-- Review: as-built
+- Review: provisional-pending-sme
 - Inputs: vcp.tpa-units, vcp.ha-units
 
-TPA hearing-aid units as a percent of hearing-aid units. Null when the total is zero.
+TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero. Not yet reflected in reported numbers.
 
 ## Average transaction price (`vcp.atp`)
 
@@ -533,12 +591,12 @@ TPA hearing-aid units as a percent of hearing-aid units. Null when the total is 
 - Unit: dollars
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) of the hearing-aid line
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.haid-sale, datapoint.revenue
+- Inputs: datapoint.delivered-revenue, datapoint.haid-delivered, datapoint.price-concession
 
-Whole USD average of qualifying hearing-aid invoices. Null when there are none.
+Pooled average of qualifying hearing-aid invoices: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. Null when there are none. Not yet reflected in reported numbers.
 
 ## Avg transaction price (`vcp.private-atp`)
 
@@ -547,12 +605,12 @@ Whole USD average of qualifying hearing-aid invoices. Null when there are none.
 - Unit: dollars
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) of the hearing-aid line
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.haid-sale, datapoint.billed-channel
+- Inputs: datapoint.delivered-revenue, datapoint.haid-delivered, datapoint.price-concession, datapoint.billed-channel
 
-Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from billed-private HAID invoices (no managed-care plan on the invoice or a payment) when available.
+The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. In the Planner, this is hydrated from those invoices when available. Not yet reflected in reported numbers.
 
 ## TPA fitting fee (`vcp.tpa-fit-fee`)
 
@@ -561,12 +619,12 @@ Average price of a private-pay hearing-aid sale. In the Planner, this is hydrate
 - Unit: dollars
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: America/Chicago completed month
-- Review: as-built
-- Inputs: datapoint.billed-channel
+- Review: provisional-pending-sme
+- Inputs: datapoint.billed-channel, datapoint.delivered-revenue, datapoint.price-concession
 
-Fee the provider collects per TPA fitting. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.
+Fee the provider collects per TPA fitting, before tax and net of price concessions on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. Not yet reflected in reported numbers.
 
 ## TPA add-on services (`vcp.tpa-add-on`)
 
@@ -575,12 +633,12 @@ Fee the provider collects per TPA fitting. The bulk of the transaction happens d
 - Unit: dollars
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: America/Chicago completed month
-- Review: as-built
-- Inputs: datapoint.billed-channel
+- Review: provisional-pending-sme
+- Inputs: datapoint.billed-channel, datapoint.delivered-revenue, datapoint.price-concession
 
-Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.
+Additional billable services per TPA patient after the fitting, before tax and net of price concessions on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. Not yet reflected in reported numbers.
 
 ## Active database size (`vcp.active-database`)
 
@@ -589,7 +647,7 @@ Additional billable services per TPA patient after the fitting, if your arrangem
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.active-database-patient
@@ -603,7 +661,7 @@ Distinct patients seen in the last 18 months.
 - Unit: percent
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.active-database-patient
@@ -631,7 +689,7 @@ Provider hours available for patient care each month.
 - Unit: hours
 - Axis: none
 - Grain: hour
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.provider-hours-used
@@ -645,7 +703,7 @@ Provider hours currently used for patient care each month.
 - Unit: percent
 - Axis: none
 - Grain: hour
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: vcp.used-provider-hours, vcp.hours-available
@@ -659,12 +717,12 @@ Used provider hours divided by available hours. Null when available hours are ze
 - Unit: dollars
 - Axis: billed
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.revenue, vcp.hours-available
+- Inputs: datapoint.delivered-revenue, datapoint.price-concession, vcp.hours-available
 
-Whole USD per hour; null when hours are zero or no practice orgs.
+Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs. Not yet reflected in reported numbers.
 
 ## Scheduled patient opportunities (`vcp.patient-opp-scheduled`)
 
@@ -673,7 +731,7 @@ Whole USD per hour; null when hours are zero or no practice orgs.
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.qualifying-hearing-test
@@ -687,7 +745,7 @@ Distinct patients with a mapped testing or test-and-fit visit scheduled in each 
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.repurchase-opportunity
@@ -701,7 +759,7 @@ Sum of completed patient opportunities (new patients plus repurchase opportuniti
 - Unit: percent
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: vcp.patient-opp-scheduled, vcp.patient-opp-kept
@@ -715,7 +773,7 @@ Kept patient opportunities divided by scheduled patient opportunities for the tr
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.qualifying-hearing-test, rule.kept-visit-statuses
@@ -729,7 +787,7 @@ Scheduled patient opportunities whose visit reached arrived, ready, or completed
 - Unit: count
 - Axis: none
 - Grain: appointment
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.testing-appointment-scheduled
@@ -743,7 +801,7 @@ Mapped testing appointments in the window (appointment grain). Includes canceled
 - Unit: count
 - Axis: none
 - Grain: appointment
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.testing-appointment-kept
@@ -757,7 +815,7 @@ Mapped testing appointments that reached arrived, ready, or completed status. Ap
 - Unit: count
 - Axis: none
 - Grain: appointment
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment
@@ -771,7 +829,7 @@ Mapped testing appointments with status no_show. Appointment grain.
 - Unit: count
 - Axis: none
 - Grain: appointment
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment
@@ -785,7 +843,7 @@ Mapped testing appointments with status canceled. Appointment grain.
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.qualifying-hearing-test, rule.testing-appointment
@@ -799,7 +857,7 @@ Completed patient opportunities whose anchoring hearing test was not on a mapped
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: vcp.opportunistic-opps, datapoint.haid-sale
@@ -813,7 +871,7 @@ Opportunistic opportunities with a hearing-aid sale within 90 days of the test.
 - Unit: percent
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: vcp.opportunistic-opps, vcp.patient-opportunity
@@ -827,7 +885,7 @@ Opportunistic opportunities as a percent of all completed patient opportunities 
 - Unit: percent
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.haid-sale
@@ -841,7 +899,7 @@ Share of new opportunities that close to a sale: new patients with a hearing-aid
 - Unit: count
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: datapoint.new-patient, rule.new-patient-membership
@@ -855,7 +913,7 @@ Count of patients whose first-ever hearing test at the practice falls in each mo
 - Unit: count
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.booked-channel
@@ -869,7 +927,7 @@ New patients whose first hearing-test appointment type is mapped to TPA. Unmappe
 - Unit: count
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.booked-channel
@@ -883,7 +941,7 @@ New patients whose first hearing-test appointment type is private-pay or unmappe
 - Unit: count
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: vcp.new-patient-tpa, vcp.new-patient-private
@@ -897,7 +955,7 @@ Monthly new patients by booked payer channel: patients whose first-ever hearing 
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.booked-channel, datapoint.billed-channel, datapoint.haid-sale
@@ -911,7 +969,7 @@ Closed new patients booked as TPA whose qualifying hearing-aid sale was private-
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.booked-channel, datapoint.billed-channel, datapoint.haid-sale
@@ -925,7 +983,7 @@ Closed new patients booked as private whose qualifying hearing-aid sale was TPA.
 - Unit: percent
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.booked-channel, datapoint.haid-sale
@@ -939,7 +997,7 @@ Share of booked-TPA new-patient opportunities that result in a fitting (any HAID
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.repurchase-opportunity
@@ -953,7 +1011,7 @@ Count of patients in the repurchase cohort across months in the selected window.
 - Unit: percent
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.repurchase-opportunity, datapoint.haid-sale
@@ -967,7 +1025,7 @@ Repurchase rate for the window: repurchase opportunities with a hearing-aid sale
 - Unit: percent
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: vcp.repurchase-rate
@@ -981,7 +1039,7 @@ Share of your existing active database that repurchases each month. In the Plann
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: rule.tested-not-sold, datapoint.new-patient
@@ -995,7 +1053,7 @@ A patient with a qualifying first hearing test and no hearing-aid sale in the sa
 - Unit: count
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: datapoint.new-patient, datapoint.booked-channel
@@ -1009,7 +1067,7 @@ New private-pay patient opportunities each month. In the Planner, new patients a
 - Unit: count
 - Axis: booked
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: datapoint.new-patient, datapoint.booked-channel
@@ -1023,7 +1081,7 @@ New TPA (insurance-funded) patient opportunities each month. Your TPA share of n
 - Unit: minutes
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.active-database-patient
@@ -1037,7 +1095,7 @@ Annual maintenance minutes per existing patient.
 - Unit: count
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.active-database-patient
@@ -1051,7 +1109,7 @@ Distinct existing patients actually seen in the window. Much smaller than the 18
 - Unit: none
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: vcp.existing-patients-seen, vcp.used-provider-hours, vcp.active-database
@@ -1065,7 +1123,7 @@ Share of the active database actually seen for maintenance visits in a year. The
 - Unit: minutes
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.haid-sale
@@ -1079,7 +1137,7 @@ Total minutes (including follow-ups) spent in the first year with a new patient 
 - Unit: minutes
 - Axis: none
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient
@@ -1093,7 +1151,7 @@ Total minutes spent with a new patient who did not receive help.
 - Unit: minutes
 - Axis: billed
 - Grain: patient
-- Bucket date: civil day of visit_anchor_date
+- Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.billed-channel
@@ -1107,7 +1165,7 @@ Total provider minutes per TPA fitting. In the Planner, this is hydrated from vi
 - Unit: cents
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: datapoint.revenue
@@ -1121,12 +1179,12 @@ Dollars billed this month, using the invoice service date.
 - Unit: cents
 - Axis: none
 - Grain: line
-- Bucket date: delivered_at civil day, or the completed visit day
+- Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: location time zone through as-of
-- Review: as-built
-- Inputs: rule.device-product-types
+- Review: provisional-pending-sme
+- Inputs: datapoint.delivered-revenue
 
-What was actually given to the patient this month — not the invoice date.
+What was actually given to the patient this month, before tax — not the invoice date. Not yet reflected in reported numbers.
 
 ## Delivered, unverified (`financial.delivered-unverified`)
 
@@ -1135,12 +1193,12 @@ What was actually given to the patient this month — not the invoice date.
 - Unit: cents
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: location time zone through as-of
-- Review: as-built
+- Review: provisional-pending-sme
 - Inputs: financial.delivered
 
-Non-device lines with no visit whose service date has already passed. Included in Delivered and shown as its own subtotal.
+Non-device lines with no visit whose service date has already passed, before tax. Included in Delivered and shown as its own subtotal. The service date is the right day for a line with no visit. Not yet reflected in reported numbers.
 
 ## Collected (`financial.collected`)
 
@@ -1149,7 +1207,7 @@ Non-device lines with no visit whose service date has already passed. Included i
 - Unit: cents
 - Axis: none
 - Grain: payment
-- Bucket date: civil day of paid_at
+- Bucket date: payment date (paid_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: datapoint.payment
@@ -1163,7 +1221,7 @@ Cash in this month: payments minus refunds, on live sales, on the day the paymen
 - Unit: cents
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: adjustment date (adjusted_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: datapoint.adjustment
@@ -1177,7 +1235,7 @@ Adjustments (write-offs and similar) posted this month. They are not folded into
 - Unit: cents
 - Axis: none
 - Grain: payment
-- Bucket date: civil day of paid_at
+- Bucket date: payment date (paid_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: datapoint.payment
@@ -1191,7 +1249,7 @@ Cash already taken on sales that are still draft. Those dollars are not inside C
 - Unit: cents
 - Axis: none
 - Grain: payment
-- Bucket date: civil day of paid_at
+- Bucket date: payment date (paid_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: datapoint.payment
@@ -1205,12 +1263,12 @@ Cash returned this month on live sales. Adding it back does not increase Collect
 - Unit: cents
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: the Delivered date for delivered lines, and the adjustment date (adjusted_at) for adjustments
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: financial.delivered, financial.adjustments
 
-This month's delivered plus this month's adjustments — not write-offs on these deliveries.
+This month's delivered plus this month's adjustments, added as stored. A write-off is already negative, so it reduces the total. The sum includes every adjustment posted this month, not only write-offs on these deliveries. Planner net revenue takes price concessions into account only.
 
 ## Upcoming opportunity visits (`financial.upcoming-opportunity-visits`)
 
@@ -1233,7 +1291,7 @@ Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked 
 - Unit: cents
 - Axis: none
 - Grain: line
-- Bucket date: civil day of issued_at
+- Bucket date: service date (issued_at)
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: datapoint.revenue

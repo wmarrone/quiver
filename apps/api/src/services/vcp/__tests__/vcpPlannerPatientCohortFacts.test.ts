@@ -37,6 +37,7 @@ function window(
     endDateExclusive: '2026-02-01',
     periodStart,
     periodEnd,
+    salesThroughDateExclusive: '2026-02-01',
   }
 }
 

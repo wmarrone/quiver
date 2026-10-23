@@ -1,5 +1,17 @@
 import type { ArchimedesLeverKey, FinancialKpiLedgerKind } from '@quiver/types'
-import { CENTRAL_MONTH, CIVIL_TEST, ISSUED_AT, LOCATION_AS_OF, PAID_AT } from './clocks.js'
+import {
+  ADJUSTED_AT,
+  CENTRAL_MONTH,
+  DELIVERED_DAY,
+  HAID_DELIVERED_DAY,
+  ISSUED_AT,
+  LOCATION_AS_OF,
+  NET_DELIVERED_DAY,
+  PAID_AT,
+  SERVICE_DELIVERED_DAY,
+  VISIT_DATE,
+  pendingLanguage,
+} from './clocks.js'
 import { entry } from './schema.js'
 
 const response = (field: string) => `VcpPlannerActualsResponse.${field}`
@@ -8,10 +20,20 @@ const totals = (field: string) => `FinancialMonthToDateTotals.${field}`
 const forecast = (field: string) => `FinancialForecastResponse.${field}`
 const lever = (field: string) => `ArchimedesInputs.${field}`
 
-const patient = { bucketDate: CIVIL_TEST, completionClock: CENTRAL_MONTH, grain: 'patient' }
-const lineCentral = { bucketDate: ISSUED_AT, completionClock: CENTRAL_MONTH, grain: 'line' }
+const patient = { bucketDate: VISIT_DATE, completionClock: CENTRAL_MONTH, grain: 'patient' }
 const lineLocation = { bucketDate: ISSUED_AT, completionClock: LOCATION_AS_OF, grain: 'line' }
-const appointment = { bucketDate: CIVIL_TEST, completionClock: CENTRAL_MONTH, grain: 'appointment' }
+const deliveredLine = { bucketDate: DELIVERED_DAY, completionClock: CENTRAL_MONTH, grain: 'line' }
+const haidDeliveredLine = {
+  bucketDate: HAID_DELIVERED_DAY,
+  completionClock: CENTRAL_MONTH,
+  grain: 'line',
+}
+const serviceDeliveredLine = {
+  bucketDate: SERVICE_DELIVERED_DAY,
+  completionClock: CENTRAL_MONTH,
+  grain: 'line',
+}
+const appointment = { bucketDate: VISIT_DATE, completionClock: CENTRAL_MONTH, grain: 'appointment' }
 
 export const LEVER_ENTRY_IDS = {
   availNew: 'vcp.avail-new',
@@ -44,12 +66,17 @@ export const KPIS = [
     label: 'Revenue',
     unit: 'cents',
     axis: 'billed',
-    plainLanguage:
-      'Sum of active line amounts by service date (issued_at), excluding draft, canceled, and deactivated invoices.',
-    inputs: ['datapoint.revenue', 'datapoint.billed-channel'],
+    plainLanguage: pendingLanguage(
+      'Sum of delivered revenue before tax, net of price concessions posted in the month, on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded.',
+    ),
+    inputs: [
+      'datapoint.delivered-revenue',
+      'datapoint.price-concession',
+      'datapoint.billed-channel',
+    ],
     fields: [response('revenueCents'), response('revenueMonthlySeries')],
     dependents: [],
-    ...lineCentral,
+    ...deliveredLine,
     reviewStatus: 'provisional-pending-sme',
   }),
   entry({
@@ -58,11 +85,13 @@ export const KPIS = [
     label: 'Revenue (dollars)',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage: 'Whole USD for the selected window, from the active-line revenue total.',
-    inputs: ['datapoint.revenue'],
+    plainLanguage: pendingLanguage(
+      'Whole USD for the selected window, from delivered revenue before tax, net of price concessions posted in the month.',
+    ),
+    inputs: ['datapoint.delivered-revenue', 'datapoint.price-concession'],
     fields: [response('revenueActual')],
     dependents: [],
-    ...lineCentral,
+    ...deliveredLine,
     reviewStatus: 'provisional-pending-sme',
   }),
   entry({
@@ -71,12 +100,14 @@ export const KPIS = [
     label: 'Hearing-aid units',
     unit: 'count',
     axis: 'billed',
-    plainLanguage: 'Sum of hearing-aid line quantities. Whole units.',
-    inputs: ['datapoint.haid-sale'],
+    plainLanguage: pendingLanguage(
+      'Sum of hearing-aid line quantities on the day each aid was delivered, less returned aids on their return date. Whole units. An undelivered aid is not a unit yet.',
+    ),
+    inputs: ['datapoint.haid-delivered'],
     fields: [response('totalUnitCountActual')],
     dependents: [],
-    ...lineCentral,
-    reviewStatus: 'as-built',
+    ...haidDeliveredLine,
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.tpa-units',
@@ -84,12 +115,14 @@ export const KPIS = [
     label: 'TPA hearing-aid units',
     unit: 'count',
     axis: 'billed',
-    plainLanguage: 'Hearing-aid units on invoices or payments that carry a managed-care plan.',
-    inputs: ['datapoint.haid-sale', 'datapoint.billed-channel'],
+    plainLanguage: pendingLanguage(
+      'Delivered hearing-aid units on invoices or payments that carry a managed-care plan.',
+    ),
+    inputs: ['datapoint.haid-delivered', 'datapoint.billed-channel'],
     fields: [response('tpaUnitCountActual')],
     dependents: [],
-    ...lineCentral,
-    reviewStatus: 'as-built',
+    ...haidDeliveredLine,
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.tpa-unit-percent',
@@ -97,13 +130,14 @@ export const KPIS = [
     label: 'TPA unit mix',
     unit: 'percent',
     axis: 'billed',
-    plainLanguage:
-      'TPA hearing-aid units as a percent of hearing-aid units. Null when the total is zero.',
+    plainLanguage: pendingLanguage(
+      'TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero.',
+    ),
     inputs: ['vcp.tpa-units', 'vcp.ha-units'],
     fields: [response('tpaUnitPercentActual')],
     dependents: [],
-    ...lineCentral,
-    reviewStatus: 'as-built',
+    ...haidDeliveredLine,
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.atp',
@@ -111,12 +145,17 @@ export const KPIS = [
     label: 'Average transaction price',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage:
-      'Whole USD average of qualifying hearing-aid invoices. Null when there are none.',
-    inputs: ['datapoint.haid-sale', 'datapoint.revenue'],
+    plainLanguage: pendingLanguage(
+      "Pooled average of qualifying hearing-aid invoices: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. Null when there are none.",
+    ),
+    inputs: [
+      'datapoint.delivered-revenue',
+      'datapoint.haid-delivered',
+      'datapoint.price-concession',
+    ],
     fields: [response('averageTransactionPriceActual')],
     dependents: [],
-    ...lineCentral,
+    ...haidDeliveredLine,
     reviewStatus: 'provisional-pending-sme',
   }),
   entry({
@@ -125,12 +164,18 @@ export const KPIS = [
     label: 'Avg transaction price',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage:
-      'Average price of a private-pay hearing-aid sale. In the Planner, this is hydrated from billed-private HAID invoices (no managed-care plan on the invoice or a payment) when available.',
-    inputs: ['datapoint.haid-sale', 'datapoint.billed-channel'],
+    plainLanguage: pendingLanguage(
+      'The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. In the Planner, this is hydrated from those invoices when available.',
+    ),
+    inputs: [
+      'datapoint.delivered-revenue',
+      'datapoint.haid-delivered',
+      'datapoint.price-concession',
+      'datapoint.billed-channel',
+    ],
     fields: [response('privateAverageTransactionPriceActual'), lever('atp')],
     dependents: [],
-    ...lineCentral,
+    ...haidDeliveredLine,
     reviewStatus: 'provisional-pending-sme',
   }),
   entry({
@@ -139,13 +184,18 @@ export const KPIS = [
     label: 'TPA fitting fee',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage:
-      'Fee the provider collects per TPA fitting. The bulk of the transaction happens directly between the patient and the payer. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.',
-    inputs: ['datapoint.billed-channel'],
+    plainLanguage: pendingLanguage(
+      "Fee the provider collects per TPA fitting, before tax and net of price concessions on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.",
+    ),
+    inputs: [
+      'datapoint.billed-channel',
+      'datapoint.delivered-revenue',
+      'datapoint.price-concession',
+    ],
     fields: [response('tpaFitFeeActual'), lever('tpaFitFee')],
     dependents: [],
-    ...lineCentral,
-    reviewStatus: 'as-built',
+    ...serviceDeliveredLine,
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.tpa-add-on',
@@ -153,13 +203,18 @@ export const KPIS = [
     label: 'TPA add-on services',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage:
-      'Additional billable services per TPA patient after the fitting, if your arrangement allows it. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.',
-    inputs: ['datapoint.billed-channel'],
+    plainLanguage: pendingLanguage(
+      "Additional billable services per TPA patient after the fitting, before tax and net of price concessions on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.",
+    ),
+    inputs: [
+      'datapoint.billed-channel',
+      'datapoint.delivered-revenue',
+      'datapoint.price-concession',
+    ],
     fields: [response('tpaAddlRevenueActual'), lever('tpaAddlRevenue')],
     dependents: [],
-    ...lineCentral,
-    reviewStatus: 'as-built',
+    ...serviceDeliveredLine,
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'vcp.active-database',
@@ -225,7 +280,7 @@ export const KPIS = [
     inputs: ['datapoint.provider-hours-used'],
     fields: [response('usedProviderHoursActual'), response('usedProviderHoursMonthlySeries')],
     dependents: [],
-    bucketDate: CIVIL_TEST,
+    bucketDate: VISIT_DATE,
     completionClock: CENTRAL_MONTH,
     grain: 'hour',
     reviewStatus: 'as-built',
@@ -241,7 +296,7 @@ export const KPIS = [
     inputs: ['vcp.used-provider-hours', 'vcp.hours-available'],
     fields: [response('utilizationActual')],
     dependents: [],
-    bucketDate: CIVIL_TEST,
+    bucketDate: VISIT_DATE,
     completionClock: CENTRAL_MONTH,
     grain: 'hour',
     reviewStatus: 'as-built',
@@ -252,11 +307,13 @@ export const KPIS = [
     label: 'Revenue / provider hour',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage: 'Whole USD per hour; null when hours are zero or no practice orgs.',
-    inputs: ['datapoint.revenue', 'vcp.hours-available'],
+    plainLanguage: pendingLanguage(
+      'Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs.',
+    ),
+    inputs: ['datapoint.delivered-revenue', 'datapoint.price-concession', 'vcp.hours-available'],
     fields: [response('revenuePerHourActual')],
     dependents: [],
-    ...lineCentral,
+    ...deliveredLine,
     reviewStatus: 'provisional-pending-sme',
   }),
   entry({
@@ -714,14 +771,16 @@ export const KPIS = [
     label: 'Delivered',
     unit: 'cents',
     axis: 'none',
-    plainLanguage: 'What was actually given to the patient this month — not the invoice date.',
-    inputs: ['rule.device-product-types'],
+    plainLanguage: pendingLanguage(
+      'What was actually given to the patient this month, before tax — not the invoice date.',
+    ),
+    inputs: ['datapoint.delivered-revenue'],
     fields: [totals('deliveredCents')],
     dependents: [],
-    bucketDate: 'delivered_at civil day, or the completed visit day',
+    bucketDate: DELIVERED_DAY,
     completionClock: LOCATION_AS_OF,
     grain: 'line',
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'financial.delivered-unverified',
@@ -729,13 +788,14 @@ export const KPIS = [
     label: 'Delivered, unverified',
     unit: 'cents',
     axis: 'none',
-    plainLanguage:
-      'Non-device lines with no visit whose service date has already passed. Included in Delivered and shown as its own subtotal.',
+    plainLanguage: pendingLanguage(
+      'Non-device lines with no visit whose service date has already passed, before tax. Included in Delivered and shown as its own subtotal. The service date is the right day for a line with no visit.',
+    ),
     inputs: ['financial.delivered'],
     fields: [totals('deliveredUnverifiedCents')],
     dependents: [],
     ...lineLocation,
-    reviewStatus: 'as-built',
+    reviewStatus: 'provisional-pending-sme',
   }),
   entry({
     id: 'financial.collected',
@@ -765,6 +825,7 @@ export const KPIS = [
     fields: [totals('adjustmentCents')],
     dependents: [],
     ...lineLocation,
+    bucketDate: ADJUSTED_AT,
     reviewStatus: 'as-built',
   }),
   entry({
@@ -806,11 +867,12 @@ export const KPIS = [
     unit: 'cents',
     axis: 'none',
     plainLanguage:
-      "This month's delivered plus this month's adjustments — not write-offs on these deliveries.",
+      "This month's delivered plus this month's adjustments, added as stored. A write-off is already negative, so it reduces the total. The sum includes every adjustment posted this month, not only write-offs on these deliveries. Planner net revenue takes price concessions into account only.",
     inputs: ['financial.delivered', 'financial.adjustments'],
     fields: [],
     dependents: [],
     ...lineLocation,
+    bucketDate: NET_DELIVERED_DAY,
     reviewStatus: 'as-built',
   }),
   entry({

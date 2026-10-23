@@ -162,7 +162,7 @@ Paths (intentionally dual):
 | `stale`             | Row older than 36h relative to read time                                                                                                                                                                                                                         |
 | `monthKeysMismatch` | Stored month keys no longer match the trailing window                                                                                                                                                                                                            |
 | `schemaMismatch`    | Row exists but lacks required additive counters added after the first snapshot schema (test-appointment outcomes and opportunistic-testing counts). Coalescing to zero would silently under-report for up to 36h — treat as a miss and re-run precompute instead |
-| `versionMismatch`   | `computation_version` is not the current metric-definition version. The civil-date axis bumped this so a pre-fix slice is not served inside the 36h window. Re-run precompute.                                                                                   |
+| `versionMismatch`   | `computation_version` is not the current metric-definition version. The calendar-date axis (ADR-0010) bumped this so a pre-fix slice is not served inside the 36h window. Re-run precompute.                                                                     |
 
 The required counter keys are listed in [`REQUIRED_PRIMITIVE_COUNTER_KEYS`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts).
 

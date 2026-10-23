@@ -89,8 +89,8 @@ export function financialDeliveredUnverifiedCaseSql(unverifiedWindow: { sql: str
 }
 
 /**
- * Civil vs location-TZ day for the mixed delivered fold.
- * Device and unverified are UTC civil dates; completed-visit services are instants.
+ * UTC calendar date vs location-TZ day for the mixed delivered fold.
+ * Device and unverified are UTC calendar dates; completed-visit services are instants.
  */
 export function financialDeliveredDayModeSql(): string {
   const sql = `CASE

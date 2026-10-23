@@ -1,3 +1,4 @@
+import { DATE_READING } from './clocks.js'
 import type { DefinitionEntry } from './schema.js'
 import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from './surfaces.js'
 
@@ -29,7 +30,7 @@ export function markerBlock(item: DefinitionEntry): string {
 
 export function renderMarkerSection(entries: readonly DefinitionEntry[]): string {
   const blocks = entries.map((item) => `### ${item.label} (\`${item.id}\`)\n\n${markerBlock(item)}`)
-  return ['## Registry entries', '', blocks.join('\n\n'), ''].join('\n')
+  return ['## Registry entries', '', DATE_READING, '', blocks.join('\n\n'), ''].join('\n')
 }
 
 export function renderMetricDefinitionsMarkdown(entries: readonly DefinitionEntry[]): string {
@@ -61,6 +62,8 @@ export function renderMetricDefinitionsMarkdown(entries: readonly DefinitionEntr
     '# Metric definitions',
     '',
     'This page is generated from the definition registry. It is the catalog of KPIs, datapoints, and rules that the planner, the financial dashboards, and marketing hearing-aid checks share. The same catalog is on the Metric definitions screen and in the assistant tools.',
+    '',
+    DATE_READING,
     '',
     sections.join('\n'),
   ].join('\n')

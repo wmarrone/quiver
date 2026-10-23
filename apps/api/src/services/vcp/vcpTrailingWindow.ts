@@ -17,14 +17,14 @@ export type TrailingMonthWindow = {
   startInclusive: Date
   endInclusive: Date
   endExclusive: Date
-  /** YYYY-MM-DD civil start, inclusive. Visit and cohort filters use this. */
+  /** YYYY-MM-DD calendar date start, inclusive. Visit and cohort filters use this. */
   startDateInclusive: string
-  /** YYYY-MM-DD civil end, exclusive. */
+  /** YYYY-MM-DD calendar date end, exclusive. */
   endDateExclusive: string
   periodStart: string
   periodEnd: string
   /**
-   * YYYY-MM-DD civil, exclusive: the day after the as-of date in the planner reference zone.
+   * YYYY-MM-DD calendar date, exclusive: the day after the as-of date in the planner reference zone.
    * A sale counts toward a follow-up window only before this day, so a figure read on an
    * earlier day never sees a later sale.
    */
@@ -112,7 +112,7 @@ export function utcMonthPeriodDates(
   return { periodStart, periodEnd }
 }
 
-/** 18 civil months inclusive of the snapshot month, as YYYY-MM-DD bounds. */
+/** 18 calendar months inclusive of the snapshot month, as YYYY-MM-DD bounds. */
 export function activeDatabaseLookbackRange(
   snapshotYear: number,
   snapshotMonth: number,

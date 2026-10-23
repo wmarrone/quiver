@@ -75,7 +75,7 @@ describe('delivered SQL (production month-to-date query)', () => {
     expect(DELIVERED_SQL.service).not.toContain('ready')
   })
 
-  it('unverified is non-device, no visit, issued_at present; civil window is the cap', () => {
+  it('unverified is non-device, no visit, issued_at present; the calendar-date window is the cap', () => {
     expect(DELIVERED_SQL.unverified).toContain('invoice.visitId IS NULL')
     expect(DELIVERED_SQL.unverified).toContain('invoice.issuedAt IS NOT NULL')
     expect(DELIVERED_SQL.unverified).not.toContain('issuedAt <= :asOf')

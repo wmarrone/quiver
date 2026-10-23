@@ -88,7 +88,7 @@ export function firstQualifyingTestRankSql(extraPartition?: string): string {
   return `ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY test_at ASC, visit_id ASC)`
 }
 
-/** Earliest hearing-test civil day across org history, as UTC midnight, or null. */
+/** Earliest hearing-test visit date across org history, as UTC midnight, or null. */
 export async function queryEarliestHearingTestAt(
   dataSource: DataSource,
   orgIds: readonly number[],
@@ -123,7 +123,7 @@ export type HearingTestEventRow = {
   patientId: number
   /** Instant of the earliest qualifying event. Ordering only. */
   testAt: Date
-  /** Civil appointment date (YYYY-MM-DD) of that event. */
+  /** Visit date (YYYY-MM-DD) of that event. */
   testDate: string
   /** Attributed location of the earliest qualifying event (null → 0 / unattributed). */
   locationId: number
@@ -132,13 +132,13 @@ export type HearingTestEventRow = {
 export type ScheduledHearingTestEventRow = {
   patientId: number
   scheduledAt: Date
-  /** Civil appointment date (YYYY-MM-DD). */
+  /** Visit date (YYYY-MM-DD). */
   testDate: string
   /** Attributed location of the earliest qualifying scheduled visit (null → 0 / unattributed). */
   locationId: number
 }
 
-/** Distinct patients whose earliest qualifying test falls in the civil month of `visit_anchor_date`. */
+/** Distinct patients whose earliest qualifying test falls in the calendar month of `visit_anchor_date`. */
 export async function queryHearingTestEventsForMonth(
   dataSource: DataSource,
   params: HearingTestEventParams,
@@ -189,7 +189,7 @@ export async function queryHearingTestEventsForMonth(
 
 /**
  * Distinct patients whose testing appointment reached arrived, ready, or completed, bucketed
- * by the civil month of `visit_anchor_date`.
+ * by the calendar month of `visit_anchor_date`.
  */
 export async function queryScheduledCompletedHearingTestEventsForMonth(
   dataSource: DataSource,
@@ -249,7 +249,7 @@ export async function queryScheduledCompletedHearingTestEventsForMonth(
   }))
 }
 
-/** Each patient's earliest testing appointment scheduled in the civil month of `visit_anchor_date`. */
+/** Each patient's earliest testing appointment scheduled in the calendar month of `visit_anchor_date`. */
 export async function queryScheduledHearingTestEventsForMonth(
   dataSource: DataSource,
   params: HearingTestEventParams,

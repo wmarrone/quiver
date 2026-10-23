@@ -60,7 +60,7 @@ describe('financial location SQL predicates', () => {
     expect(pred.params.invEnd1).toEqual(pacific.endExclusive)
   })
 
-  it('civilThroughAsOf selector emits UTC-midnight civil bounds through as-of', () => {
+  it('civilThroughAsOf selector emits UTC-midnight calendar-date bounds through as-of', () => {
     const chicagoCivil = civilDateThroughAsOf(asOf, 'America/Chicago')
     const catalog = catalogOf(asOf, [{ id: 11, timeZone: 'America/Chicago' }])
     const pred = locationInstantWindowOr(

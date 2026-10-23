@@ -75,6 +75,14 @@ Mark's rulings on Oct 21:
 - Patient ids are unique across practices, so unifying the first-test partition changes no counts.
 - The new `docs/metric-definitions.md` goes into the operator-docs manifest, departing on purpose from BH-83-15. The card's R22 entry fields are amended. Mark approved both.
 
+Mark's rulings on Oct 22, amending the revenue bullet above. The code and data follow-up is QVR-109, on this same branch, reviewed with the definitions before merge:
+- Planner revenue, revenue per hour, ATP, private ATP, the TPA fitting fee, and the TPA add-on count on delivery, before tax, and net of price concessions. Hearing-aid units, TPA units, and TPA unit mix count on delivery. They are counts, so tax and price concessions do not apply. Invoiced stays gross on the service date. The Delivered card uses the same delivery rule and is before tax. It does not subtract price concessions.
+- The planner and the Delivered card share one delivery rule. A completed-visit service uses the visit date (`visit_anchor_date`). A return reduces revenue, units, and ATP on the return date. An exchange is a return plus a new delivery.
+- Partial delivery is partial credit, counted line by line. ATP weights each invoice's net price by the share of aids delivered that month.
+- A price concession counts in revenue in the month it posts, and stays with its sale in ATP. Write-offs of unpaid balances are not concessions. Timing, the type list, the no-line split, and whether the line total is already after discount and includes tax stay open for SME review.
+- "Bought within 90 days" stays on the service date, because it measures the patient's decision, not fulfillment.
+- `datapoint.revenue` is invoiced revenue only. Delivered revenue, delivered hearing aids, and price concessions are separate datapoints.
+
 The session is attended, so changes stay in the working tree until Mark asks for commits. Each deliberate behavior change (slices 2, 3 and 3b) gets its own labeled commit. Bob and Blackhat review afterward.
 
 ## Drift register
@@ -142,7 +150,7 @@ Slices 0 to 5 follow the approved plan, with the additions listed below.
 - **Slice 3b, new.** The revenue basis (drift 3). It gets its own labeled commit.
   - `vcpPlannerRevenueActuals.ts` sums `line.totalAmountCents` over active lines on countable invoices. The private and TPA split stays on the billed-channel condition.
   - `vcpPlannerAverageTransactionPriceActuals.ts` uses the same per-invoice active-line sum, keeping the HAID-line and positive-total conditions.
-  - Test, on CI MySQL with synthetic rows: an invoice with one deactivated line gives the same total in VCP revenue and in dashboard Invoiced for the same civil month. Without this change the VCP figure is higher.
+  - Test, on CI MySQL with synthetic rows: an invoice with one deactivated line gives the same total in VCP revenue and in dashboard Invoiced for the same calendar month. Without this change the VCP figure is higher.
   - Effect: stored planner snapshots carry `computation_version` 2 and are rewritten by the next nightly precompute with the deployed code, so the new figure appears within a day. The docs say so.
 - **Slices 4 and 5.** Delete the TypeScript forecast copy (AC6), then remove the duplicates (AC9 to AC13, AC15, AC16). In addition to the approved plan:
   - Add the countable-invoice and active-line predicates (drift 13).
