@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { haidSaleWithinWindowJoinSql, type SqlFragment } from '@quiver/definitions'
-import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
+import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
 
 export type VcpPlannerRepurchaseRateParams = {
@@ -109,7 +109,7 @@ export async function queryRepurchaseRateCounts(
     return { repurchaseOppCount: 0, repurchasedCount: 0 }
   }
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<RepurchaseRateRow[]>(
@@ -141,7 +141,7 @@ export async function queryRepurchaseRateCountsByLocation(
 ): Promise<VcpPlannerRepurchaseRateLocationCounts[]> {
   if (params.orgIds.length === 0) return []
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<RepurchaseRateLocationRow[]>(

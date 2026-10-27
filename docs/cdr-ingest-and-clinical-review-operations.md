@@ -345,7 +345,7 @@ pnpm --filter @quiver/api precompute:run -- --org <slug|id> --trailing-months 13
 
 **Nightly:** EventBridge Scheduler cron `0 2 * * ? *` America/Chicago → ECS Fargate task `node dist/jobs/precompute/run.js`. Toggle via Terraform `module.vcp_precompute` `enabled`.
 
-**Backfill after deploy:** run precompute once for each practice (or all orgs) so the always-on snapshot read path is warm. In prod `VCP_PLANNER_LAZY_MATERIALIZE` defaults to `false` — it only affects the API task, never this job, which always fills hours and cohorts. If a snapshot slice is missing or stale, the API falls back to live CDR, logs `[vcp-planner] snapshot miss`, and the planner UI shows a one-shot warning toast.
+**Backfill after deploy:** run precompute once for each practice (or all orgs) so the always-on snapshot read path is warm. In prod `VCP_PLANNER_LAZY_MATERIALIZE` defaults to `false` — it only affects hours fills on the API task, never this job, which always fills hours and cohorts. Planner reads never fill cohort months in any environment, so run precompute (or the admin recompute) after a fresh seed or deploy. If a snapshot slice is missing or stale, the API falls back to live CDR, logs `[vcp-planner] snapshot miss`, and the planner UI shows a one-shot warning toast.
 
 ## Pre-launch billing reprocess (operators)
 

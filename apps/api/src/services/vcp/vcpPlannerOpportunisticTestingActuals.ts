@@ -10,7 +10,7 @@ import {
   hearingTestEventsUnionParams,
   sqlHearingTestEventsUnion,
 } from './vcpHearingTestEvents'
-import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
+import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
 
 export type VcpPlannerOpportunisticTestingParams = {
@@ -170,7 +170,7 @@ export async function queryVcpPlannerOpportunisticTestingActuals(
     }
   }
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<OpportunisticCountRow[]>(
@@ -202,7 +202,7 @@ export async function queryOpportunisticTestingCountsByLocation(
 ): Promise<VcpPlannerOpportunisticTestingLocationCount[]> {
   if (params.orgIds.length === 0) return []
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<OpportunisticLocationRow[]>(

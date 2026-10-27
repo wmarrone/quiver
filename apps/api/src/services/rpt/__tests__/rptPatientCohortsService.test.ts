@@ -99,11 +99,22 @@ describe('RptPatientCohortsService.recomputeOrgMonths', () => {
   it('materializes each month in the inclusive range', async () => {
     const service = createRptPatientCohortsService(createMockDataSource(async () => []))
 
-    await service.recomputeOrgMonths(42, { year: 2025, month: 11 }, { year: 2026, month: 2 })
+    await service.recomputeOrgMonths(
+      42,
+      { year: 2025, month: 11 },
+      { year: 2026, month: 2 },
+      {
+        fence: { holder: 'holder' },
+      },
+    )
 
     expect(materializeOrgMonth).toHaveBeenCalledTimes(4)
-    expect(materializeOrgMonth).toHaveBeenNthCalledWith(1, expect.anything(), 42, 2025, 11)
-    expect(materializeOrgMonth).toHaveBeenLastCalledWith(expect.anything(), 42, 2026, 2)
+    expect(materializeOrgMonth).toHaveBeenNthCalledWith(1, expect.anything(), 42, 2025, 11, {
+      fence: { holder: 'holder' },
+    })
+    expect(materializeOrgMonth).toHaveBeenLastCalledWith(expect.anything(), 42, 2026, 2, {
+      fence: { holder: 'holder' },
+    })
   })
 
   it('stops before the next month when the lease is lost', async () => {
@@ -119,6 +130,7 @@ describe('RptPatientCohortsService.recomputeOrgMonths', () => {
         { year: 2026, month: 2 },
         {
           throwIfLostLease: stop,
+          fence: { holder: 'holder' },
         },
       ),
     ).rejects.toThrow('lost')
@@ -126,6 +138,7 @@ describe('RptPatientCohortsService.recomputeOrgMonths', () => {
     expect(materializeOrgMonth).toHaveBeenCalledTimes(1)
     expect(materializeOrgMonth).toHaveBeenCalledWith(expect.anything(), 42, 2025, 11, {
       throwIfLostLease: stop,
+      fence: { holder: 'holder' },
     })
   })
 
@@ -148,7 +161,14 @@ describe('RptPatientCohortsService.recomputeOrgMonths', () => {
     const service = createRptPatientCohortsService(createMockDataSource(async () => []))
     vi.mocked(materializeOrgMonth).mockRejectedValueOnce(new LostOrgIngestLeaseError(7, 'holder'))
     await expect(
-      service.recomputeOrgMonths(7, { year: 2026, month: 4 }, { year: 2026, month: 4 }),
+      service.recomputeOrgMonths(
+        7,
+        { year: 2026, month: 4 },
+        { year: 2026, month: 4 },
+        {
+          fence: { holder: 'holder' },
+        },
+      ),
     ).rejects.toBeInstanceOf(CohortMonthsStoppedError)
 
     vi.mocked(materializeOrgMonth).mockRejectedValueOnce(new CohortFenceLostError())

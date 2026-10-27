@@ -12,7 +12,7 @@ import { computeAverageTransactionPriceActual } from './vcpPlannerAverageTransac
 import { queryAverageTransactionPriceByLocation } from './vcpPlannerAverageTransactionPriceActuals'
 import { queryCloseRateCountsByLocation } from './vcpPlannerCloseRateActuals'
 import { queryChannelPrimitivesByLocation } from './vcpPlannerNewPatientChannelActuals'
-import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
+import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import {
   queryOpportunityCountsByLocationMonth,
   queryScheduledOpportunityCountsByLocation,
@@ -342,11 +342,9 @@ type CohortLocationRow = {
  * to practice and broken out per location.
  *
  * Hours are read-only here: missing `rpt_location_monthly_hours` cells contribute
- * 0, so run this *after* the precompute hours fill. Cohorts go through the same
- * {@link ensureOrgCohortMonths} gate as the request path (it fills only when
- * `VCP_PLANNER_LAZY_MATERIALIZE` is on); the ensure has to stay awaited here
- * because the queries below read `rpt_org_monthly_cohort_member` directly and
- * would otherwise race the fill.
+ * 0, so run this *after* the precompute hours fill. Cohorts are read-only too:
+ * {@link checkOrgCohortWatermarks} only reports missing months. Precompute writes
+ * cohort rows before this gather, so a completed run finds nothing missing.
  */
 export async function gatherPlannerPrimitives(
   dataSource: DataSource,
@@ -373,7 +371,7 @@ export async function gatherPlannerPrimitives(
     return { practice: emptyPrimitives(monthKeys), byLocation }
   }
 
-  await ensureOrgCohortMonths(dataSource, orgIds, window)
+  await checkOrgCohortWatermarks(dataSource, orgIds, window)
 
   const calendarMonths = eachMonthInWindow(window).map(({ year, month }) =>
     calendarMonthFromUtcMonthIndex(year, month),

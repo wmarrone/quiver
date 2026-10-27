@@ -1,6 +1,5 @@
 import { In, type DataSource } from 'typeorm'
 import type { VcpPlannerFacts } from '@quiver/types'
-import { isVcpPlannerLazyMaterialize } from '../../config/env'
 import { assertCohortFence } from '../rpt/cohortRecomputeLock'
 import { RptOrgMonthlyCohortMaterialized } from '../../entities/RptOrgMonthlyCohortMaterialized'
 import {
@@ -20,13 +19,6 @@ export type VcpPlannerPatientCohortParams = {
   locationIds?: number[]
 }
 
-/** In-flight ensures keyed by orgIds + window so parallel actuals share one pass. */
-const inFlightEnsures = new Map<string, Promise<void>>()
-
-function ensureKey(orgIds: readonly number[], window: TrailingMonthWindow): string {
-  return `${[...orgIds].sort((a, b) => a - b).join(',')}|${window.periodStart}|${window.periodEnd}`
-}
-
 export async function queryVcpPlannerPatientCohortFacts(
   dataSource: DataSource,
   params: VcpPlannerPatientCohortParams,
@@ -40,7 +32,7 @@ export async function queryVcpPlannerPatientCohortFacts(
     }
   }
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const actuals = await queryCohortCountsFromMembership(
     dataSource,
@@ -57,36 +49,19 @@ export async function queryVcpPlannerPatientCohortFacts(
 }
 
 /**
- * Ensure cohort membership is materialized for every (org, month) in the window.
- * Batches the existence check into one query and materializes only missing cells
- * in parallel. Concurrent callers for the same org set + window share one in-flight promise.
+ * Report missing cohort watermarks for the window. Never writes member rows.
+ * Precompute and the admin recompute are the only writers. A live-path snapshot
+ * miss logs once from each reader that calls this.
  */
-export async function ensureOrgCohortMonths(
-  dataSource: DataSource,
-  orgIds: readonly number[] | number,
-  window: TrailingMonthWindow,
-): Promise<void> {
-  const ids = typeof orgIds === 'number' ? [orgIds] : [...orgIds]
-  if (ids.length === 0) {
-    return
-  }
-
-  const key = ensureKey(ids, window)
-  let pending = inFlightEnsures.get(key)
-  if (pending == null) {
-    pending = ensureOrgCohortMonthsImpl(dataSource, ids, window).finally(() => {
-      inFlightEnsures.delete(key)
-    })
-    inFlightEnsures.set(key, pending)
-  }
-  return pending
-}
-
-async function ensureOrgCohortMonthsImpl(
+export async function checkOrgCohortWatermarks(
   dataSource: DataSource,
   orgIds: readonly number[],
   window: TrailingMonthWindow,
 ): Promise<void> {
+  if (orgIds.length === 0) {
+    return
+  }
+
   const months = eachMonthInWindow(window)
   if (months.length === 0) {
     return
@@ -112,35 +87,27 @@ async function ensureOrgCohortMonthsImpl(
       .map((row) => `${row.orgId}:${row.year}-${row.month}`),
   )
 
-  const missing: Array<{ orgId: number; year: number; month: number }> = []
+  let missing = 0
   for (const orgId of orgIds) {
     for (const { year, month } of calendarMonths) {
       if (!existingKeys.has(`${orgId}:${year}-${month}`)) {
-        missing.push({ orgId, year, month })
+        missing += 1
       }
     }
   }
 
-  if (missing.length === 0) {
+  if (missing === 0) {
     return
   }
 
-  if (!isVcpPlannerLazyMaterialize()) {
-    console.warn(
-      `[vcp-cohorts] lazy materialize off; skipping ${missing.length} missing cohort month(s) ` +
-        `(precompute owns fills)`,
-    )
-    return
-  }
-
-  await Promise.all(
-    missing.map(({ orgId, year, month }) => materializeOrgMonth(dataSource, orgId, year, month)),
+  console.warn(
+    `[vcp-cohorts] ${missing} missing cohort month(s) left empty; precompute or admin recompute fills them`,
   )
 }
 
 export type MaterializeOrgMonthOptions = {
   throwIfLostLease?: () => void
-  fence?: { holder: string }
+  fence: { holder: string }
 }
 
 export type MaterializeOrgMonthCounts = {
@@ -153,8 +120,13 @@ export async function materializeOrgMonth(
   orgId: number,
   year: number,
   month: number,
-  options?: MaterializeOrgMonthOptions,
+  options: MaterializeOrgMonthOptions,
 ): Promise<MaterializeOrgMonthCounts> {
+  // A cast or mock can omit the fence. Throw before any query or transaction.
+  const holder = (options as MaterializeOrgMonthOptions | undefined)?.fence?.holder
+  if (holder == null || holder.length === 0) {
+    throw new Error('materializeOrgMonth requires a cohort fence')
+  }
   const monthIndex0 = month - 1
   const membership = await queryPatientCohortMembershipForMonth(
     dataSource,
@@ -162,19 +134,17 @@ export async function materializeOrgMonth(
     year,
     monthIndex0,
   )
-  options?.throwIfLostLease?.()
+  options.throwIfLostLease?.()
   const computedAt = new Date()
   let rowsDeleted = 0
   let rowsInserted = 0
 
   await dataSource.transaction(async (manager) => {
-    if (options?.fence != null) {
-      await assertCohortFence(
-        (sql, params) => manager.query(sql, params),
-        orgId,
-        options.fence.holder,
-      )
-    }
+    await assertCohortFence(
+      (sql, params) => manager.query(sql, params),
+      orgId,
+      options.fence.holder,
+    )
     rowsDeleted = await manager.count(RptOrgMonthlyCohortMember, {
       where: { orgId, year, month },
     })

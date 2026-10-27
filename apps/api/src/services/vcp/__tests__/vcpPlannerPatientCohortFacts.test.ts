@@ -1,10 +1,9 @@
 import type { DataSource } from 'typeorm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isVcpPlannerLazyMaterialize } from '../../../config/env'
 import { setCohortRecomputeClockForTests } from '../../rpt/cohortRecomputeClock'
 import type { TrailingMonthWindow } from '../vcpTrailingWindow'
 import {
-  ensureOrgCohortMonths,
+  checkOrgCohortWatermarks,
   materializeOrgMonth,
   queryVcpPlannerPatientCohortFacts,
 } from '../vcpPlannerPatientCohortFacts'
@@ -14,14 +13,25 @@ vi.mock('../vcpPatientCohortQueries', () => ({
   queryCohortCountsFromMembership: vi.fn(),
 }))
 
-vi.mock('../../../config/env', () => ({
-  isVcpPlannerLazyMaterialize: vi.fn(() => true),
-}))
-
 import {
   queryCohortCountsFromMembership,
   queryPatientCohortMembershipForMonth,
 } from '../vcpPatientCohortQueries'
+
+const priorEnv = {
+  flag: process.env.VCP_PLANNER_LAZY_MATERIALIZE,
+  quiverEnv: process.env.QUIVER_ENV,
+  envName: process.env.ENV_NAME,
+}
+
+function restoreEnv(): void {
+  if (priorEnv.flag == null) delete process.env.VCP_PLANNER_LAZY_MATERIALIZE
+  else process.env.VCP_PLANNER_LAZY_MATERIALIZE = priorEnv.flag
+  if (priorEnv.quiverEnv == null) delete process.env.QUIVER_ENV
+  else process.env.QUIVER_ENV = priorEnv.quiverEnv
+  if (priorEnv.envName == null) delete process.env.ENV_NAME
+  else process.env.ENV_NAME = priorEnv.envName
+}
 
 function window(
   start: string,
@@ -41,7 +51,12 @@ function window(
   }
 }
 
-function dataSource(findImpl: () => Promise<unknown[]>): DataSource & { saved: unknown[] } {
+const januaryWindow = window('2026-01-01T00:00:00.000Z', '2026-01-31T00:00:00.000Z')
+
+function dataSource(findImpl: () => Promise<unknown[]>): DataSource & {
+  saved: unknown[]
+  transaction: ReturnType<typeof vi.fn>
+} {
   const saved: unknown[] = []
   const manager = {
     query: vi
@@ -62,16 +77,18 @@ function dataSource(findImpl: () => Promise<unknown[]>): DataSource & { saved: u
       }),
     }),
   }
+  const transaction = vi.fn(async (fn: (m: typeof manager) => Promise<void>) => fn(manager))
   return {
     saved,
+    transaction,
     getRepository: () => ({ find: vi.fn(findImpl) }),
-    transaction: async (fn: (m: typeof manager) => Promise<void>) => fn(manager),
-  } as unknown as DataSource & { saved: unknown[] }
+  } as unknown as DataSource & { saved: unknown[]; transaction: ReturnType<typeof vi.fn> }
 }
 
 describe('patient cohort facts', () => {
   afterEach(() => {
     setCohortRecomputeClockForTests(null)
+    restoreEnv()
     vi.clearAllMocks()
   })
 
@@ -84,71 +101,77 @@ describe('patient cohort facts', () => {
     expect(queryCohortCountsFromMembership).not.toHaveBeenCalled()
   })
 
-  it('shares one in-flight ensure and skips months that already exist', async () => {
-    let release: () => void = () => {}
-    const gate = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    const ds = dataSource(() =>
-      gate.then(() => [
-        { orgId: 4, year: 2026, month: 1 },
-        { orgId: 4, year: 2025, month: 6 },
-      ]),
-    )
+  it('stays quiet when every cohort month has a watermark', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const ds = dataSource(async () => [{ orgId: 4, year: 2026, month: 1 }])
     vi.mocked(queryCohortCountsFromMembership).mockResolvedValue({
       newPatientCount: 1,
       newPatientCohortMonthlySeries: [],
       repurchaseOppCount: 0,
       repurchaseCohortMonthlySeries: [],
     })
-    const one = queryVcpPlannerPatientCohortFacts(ds, {
+    const facts = await queryVcpPlannerPatientCohortFacts(ds, {
       orgIds: [4],
-      window: window('2026-01-01T00:00:00.000Z', '2026-01-31T00:00:00.000Z'),
+      window: januaryWindow,
       locationIds: [1],
     })
-    const two = ensureOrgCohortMonths(
-      ds,
-      4,
-      window('2026-01-01T00:00:00.000Z', '2026-01-31T00:00:00.000Z'),
-    )
-    release()
-    const facts = await one
-    await two
+    await checkOrgCohortWatermarks(ds, [4], januaryWindow)
     expect(facts.newPatientCount).toBe(1)
     expect(queryPatientCohortMembershipForMonth).not.toHaveBeenCalled()
+    expect(ds.transaction).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 
-  it('returns without writing when the window has no months', async () => {
+  it('returns without a membership query when the window has no months', async () => {
     const ds = dataSource(async () => [])
-    await ensureOrgCohortMonths(
+    await checkOrgCohortWatermarks(
       ds,
       [],
       window('2026-03-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'empty', 'empty'),
     )
-    await ensureOrgCohortMonths(
+    await checkOrgCohortWatermarks(
       ds,
       [4],
       window('2026-03-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'none', 'none'),
     )
     expect(queryPatientCohortMembershipForMonth).not.toHaveBeenCalled()
+    expect(ds.transaction).not.toHaveBeenCalled()
   })
 
-  it('skips missing months when lazy fill is off', async () => {
-    vi.mocked(isVcpPlannerLazyMaterialize).mockReturnValue(false)
+  it.each([
+    { label: 'flag true', flag: 'true', quiverEnv: undefined },
+    { label: 'flag unset in dev', flag: undefined, quiverEnv: 'dev' },
+    { label: 'flag true in prod', flag: 'true', quiverEnv: 'prod' },
+  ])('leaves a missing cohort month empty ($label)', async ({ flag, quiverEnv }) => {
+    delete process.env.ENV_NAME
+    if (flag == null) delete process.env.VCP_PLANNER_LAZY_MATERIALIZE
+    else process.env.VCP_PLANNER_LAZY_MATERIALIZE = flag
+    if (quiverEnv == null) delete process.env.QUIVER_ENV
+    else process.env.QUIVER_ENV = quiverEnv
+
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const ds = dataSource(async () => [])
-    await ensureOrgCohortMonths(
-      ds,
-      [4],
-      window('2026-01-01T00:00:00.000Z', '2026-01-31T00:00:00.000Z', 'off', 'off'),
-    )
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('lazy materialize off'))
+    await checkOrgCohortWatermarks(ds, [4], januaryWindow)
     expect(queryPatientCohortMembershipForMonth).not.toHaveBeenCalled()
+    expect(ds.transaction).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('missing cohort month'))
     warn.mockRestore()
   })
 
+  it('rejects a month write that has no fence before any query or transaction', async () => {
+    const ds = dataSource(async () => [])
+    await expect(materializeOrgMonth(ds, 4, 2026, 1, {} as never)).rejects.toThrow(
+      /requires a cohort fence/,
+    )
+    await expect(materializeOrgMonth(ds, 4, 2026, 1, undefined as never)).rejects.toThrow(
+      /requires a cohort fence/,
+    )
+    expect(queryPatientCohortMembershipForMonth).not.toHaveBeenCalled()
+    expect(ds.transaction).not.toHaveBeenCalled()
+  })
+
   it('writes members and a new watermark, then updates an existing watermark', async () => {
-    vi.mocked(isVcpPlannerLazyMaterialize).mockReturnValue(true)
     vi.mocked(queryPatientCohortMembershipForMonth).mockResolvedValue({
       newPatientMembers: [{ patientId: 1, testDate: '2026-01-02', locationId: 3 }],
       repurchaseMembers: [{ patientId: 2, testDate: '2026-01-04', locationId: 3 }],
@@ -165,7 +188,9 @@ describe('patient cohort facts', () => {
 
     const existing = { computedAt: new Date('2020-01-01T00:00:00.000Z') }
     const manager = {
-      query: vi.fn(),
+      query: vi
+        .fn()
+        .mockResolvedValue([{ holder: 'holder', expiresAt: new Date('2099-01-01T00:00:00.000Z') }]),
       count: vi.fn().mockResolvedValue(0),
       delete: vi.fn(),
       save: vi.fn(),
@@ -182,7 +207,7 @@ describe('patient cohort facts', () => {
       newPatientMembers: [],
       repurchaseMembers: [],
     })
-    const second = await materializeOrgMonth(updating, 4, 2026, 2)
+    const second = await materializeOrgMonth(updating, 4, 2026, 2, { fence: { holder: 'holder' } })
     expect(second.rowsInserted).toBe(0)
     expect(existing.computedAt).toBeInstanceOf(Date)
   })

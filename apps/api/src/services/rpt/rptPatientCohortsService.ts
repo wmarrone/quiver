@@ -50,7 +50,7 @@ export type CohortMonthWriteCounts = {
 
 export type CohortMonthWriteOptions = {
   throwIfLostLease?: () => void
-  fence?: { holder: string }
+  fence: { holder: string }
 }
 
 /** Partial counts from months that committed before the walk stopped. */
@@ -118,7 +118,7 @@ export class RptPatientCohortsService {
     orgId: number,
     from: CalendarMonth,
     to: CalendarMonth,
-    opts?: CohortMonthWriteOptions,
+    opts: CohortMonthWriteOptions,
   ): Promise<CohortMonthWriteCounts> {
     const months = enumerateCalendarMonths(from, to)
     const counts: CohortMonthWriteCounts = {
@@ -128,20 +128,11 @@ export class RptPatientCohortsService {
     }
     for (const { year, month } of months) {
       try {
-        opts?.throwIfLostLease?.()
-        const writeOptions =
-          opts?.throwIfLostLease != null || opts?.fence != null
-            ? {
-                ...(opts.throwIfLostLease != null
-                  ? { throwIfLostLease: opts.throwIfLostLease }
-                  : {}),
-                ...(opts.fence != null ? { fence: opts.fence } : {}),
-              }
-            : undefined
-        const written =
-          writeOptions == null
-            ? await materializeOrgMonth(this.dataSource, orgId, year, month)
-            : await materializeOrgMonth(this.dataSource, orgId, year, month, writeOptions)
+        opts.throwIfLostLease?.()
+        const written = await materializeOrgMonth(this.dataSource, orgId, year, month, {
+          fence: opts.fence,
+          ...(opts.throwIfLostLease != null ? { throwIfLostLease: opts.throwIfLostLease } : {}),
+        })
         counts.monthsVisited += 1
         counts.rowsDeleted += written.rowsDeleted
         counts.rowsInserted += written.rowsInserted

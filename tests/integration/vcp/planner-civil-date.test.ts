@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream'
 import { afterAll, expect, it } from 'vitest'
 import { generateSlug } from '@quiver/types'
+import { getCommitSha, getEnvName } from '../../../apps/api/src/config/env'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { CdrAppointmentType } from '../../../apps/api/src/entities/CdrAppointmentType'
 import { CdrEhrUser } from '../../../apps/api/src/entities/CdrEhrUser'
@@ -40,6 +41,9 @@ import {
 } from '../../../apps/api/src/services/vcp/vcpPlannerCloseRateActuals'
 import { queryVcpPlannerOpportunisticTestingActuals } from '../../../apps/api/src/services/vcp/vcpPlannerOpportunisticTestingActuals'
 import { queryVcpPlannerPatientCohortFacts } from '../../../apps/api/src/services/vcp/vcpPlannerPatientCohortFacts'
+import { systemAuditIdentity } from '../../../apps/api/src/services/rpt/cohortRecomputeAudit'
+import { patientCohortComputationVersion } from '../../../apps/api/src/services/rpt/patientCohortComputationVersion'
+import { runGuardedCohortRecompute } from '../../../apps/api/src/services/rpt/runGuardedCohortRecompute'
 import {
   PLANNER_SNAPSHOT_COMPUTATION_VERSION,
   getActualsFromSnapshot,
@@ -82,6 +86,9 @@ describeDb('VCP planner calendar-date axis', () => {
       `DELETE FROM rpt_org_monthly_cohort_materialized WHERE org_id IN (?)`,
       [ids],
     )
+    await AppDataSource.query(`DELETE FROM rpt_org_cohort_recompute_lock WHERE org_id IN (?)`, [
+      ids,
+    ])
     await AppDataSource.query(`DELETE FROM rpt_org_planner_metric_snapshot WHERE org_id IN (?)`, [
       ids,
     ])
@@ -166,6 +173,7 @@ describeDb('VCP planner calendar-date axis', () => {
     await seedHaid(fx, repurchase.id, chicago.id, new Date('2026-09-01T00:00:00.000Z'))
 
     const params = { orgIds: [fx.org.id], window: WINDOW }
+    await fillCohortMonths(fx)
     const close = await queryCloseRateCounts(AppDataSource, params)
     expect(close).toEqual({ newPatientCount: 4, closedCount: 3 })
 
@@ -267,6 +275,7 @@ describeDb('VCP planner calendar-date axis', () => {
 
     const closedCount = cases.filter((c) => c.closed).length
     const params = { orgIds: [fx.org.id], window: WINDOW }
+    await fillCohortMonths(fx)
     expect(await queryCloseRateCounts(AppDataSource, params)).toEqual({
       newPatientCount: cases.length,
       closedCount,
@@ -425,6 +434,7 @@ describeDb('VCP planner calendar-date axis', () => {
     await tested('NotKept', 'confirmed')
 
     const params = { orgIds: [fx.org.id], window: WINDOW }
+    await fillCohortMonths(fx)
     const close = await queryCloseRateCounts(AppDataSource, params)
     expect(close).toEqual({ newPatientCount: 7, closedCount: 1 })
 
@@ -682,6 +692,31 @@ describeDb('VCP planner calendar-date axis', () => {
     expect(snapshot).toEqual({ ok: false, missReason: 'versionMismatch' })
   })
 })
+
+async function fillCohortMonths(fx: Fixture): Promise<void> {
+  const previousAuditOrg = process.env.AUTH_SYSTEM_AUDIT_ORG_ID
+  process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(fx.org.id)
+  try {
+    const version = patientCohortComputationVersion()
+    const result = await runGuardedCohortRecompute({
+      dataSource: AppDataSource,
+      orgId: fx.org.id,
+      from: WINDOW.periodStart.slice(0, 7),
+      to: WINDOW.periodEnd.slice(0, 7),
+      runSlug: generateSlug(),
+      identity: systemAuditIdentity(fx.org.id, 'planner-civil-date-test', null, null),
+      oldVersion: version,
+      newVersion: version,
+      environment: getEnvName(),
+      commitSha: getCommitSha(),
+      writeIntent: true,
+    })
+    expect(result.outcome).toBe('completed')
+  } finally {
+    if (previousAuditOrg == null) delete process.env.AUTH_SYSTEM_AUDIT_ORG_ID
+    else process.env.AUTH_SYSTEM_AUDIT_ORG_ID = previousAuditOrg
+  }
+}
 
 type Fixture = {
   org: Org

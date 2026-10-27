@@ -178,6 +178,16 @@ describe('rollup hours fills', () => {
     expect(totals.get('2026-5')).toBe(10)
   })
 
+  it('writes a missing hours cell on the read path when lazy materialize is on', async () => {
+    process.env.VCP_PLANNER_LAZY_MATERIALIZE = 'true'
+    const { service, savedRows } = makeService()
+
+    await service.sumRollupLocationHoursForMonths([ORG_ID], MONTHS)
+
+    expect(savedRows).toHaveLength(1)
+    expect(savedRows[0]).toMatchObject({ orgId: ORG_ID, locationId: LOC_B, year: 2026, month: 5 })
+  })
+
   it('scopes the read path to one location', async () => {
     process.env.VCP_PLANNER_LAZY_MATERIALIZE = 'false'
     const { service } = makeService()

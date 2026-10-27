@@ -592,13 +592,14 @@ export function getDocumentsUrlTtlSeconds(): number {
 }
 
 /**
- * When true, GET /planner/actuals may write missing hours/cohort cells on the
- * request path. When false, the nightly precompute owns fills and the read
- * path is read-only (missing cells contribute 0 / empty).
+ * When true, a planner hours read may write missing hours cells on the request
+ * path. When false, the nightly precompute owns hours fills and a missing cell
+ * contributes 0. Cohort reads never write, in any environment and for any value
+ * of this flag.
  * Default: true outside prod; false in prod once nightly precompute is live.
  * In prod a missing or unparseable value is off. Only `true` and `false` parse.
  *
- * This gates the *request path only* — `precomputeAllOrgs` materializes hours
+ * This gates the hours request path only. `precomputeAllOrgs` materializes hours
  * and cohorts unconditionally, so the flag never has to be set on the job.
  */
 export function isVcpPlannerLazyMaterialize(): boolean {

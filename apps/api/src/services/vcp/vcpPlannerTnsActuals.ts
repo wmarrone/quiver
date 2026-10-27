@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { haidSaleWithinWindowJoinSql } from '@quiver/definitions'
-import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
+import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
 
 export type VcpPlannerTnsParams = {
@@ -87,7 +87,7 @@ export async function queryVcpPlannerTnsActuals(
     return { patientTestedNotSoldCountActual: null }
   }
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<TnsCountRow[]>(
@@ -117,7 +117,7 @@ export async function queryTnsCountsByLocation(
 ): Promise<VcpPlannerTnsLocationCount[]> {
   if (params.orgIds.length === 0) return []
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<TnsLocationRow[]>(
