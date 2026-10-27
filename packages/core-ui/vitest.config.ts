@@ -8,6 +8,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/__tests__/**/*.{test,spec}.{ts,tsx}'],
     setupFiles: ['./src/__tests__/setup.ts'],
+    // Recharts in jsdom exceeds Vitest's 5s default on CI (QVR-68-AC5, AC7).
+    testTimeout: 30_000,
     coverage: {
       enabled: true,
       provider: 'v8',

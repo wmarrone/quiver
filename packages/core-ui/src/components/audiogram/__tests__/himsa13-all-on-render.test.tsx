@@ -117,5 +117,5 @@ describe('HIMSA stand-in audiogram render', () => {
     expect(view.container.textContent).toContain('90')
     expect(view.container.textContent).toContain('Left')
     expect(view.container.textContent).toContain('No response')
-  }, 20_000)
+  })
 })
