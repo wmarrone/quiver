@@ -1,3 +1,13 @@
+import type { CloseReversalMonthRow } from '../metrics/closeReversal'
+
+export type CloserLocationMonthRow = {
+  locationId: number
+  year: number
+  month: number
+  privateClosedCount: number
+  tpaClosedCount: number
+}
+
 export type CloseReversalCounters = {
   closeReversalNewCount: number
   closeReversalOpportunisticCount: number
@@ -69,4 +79,32 @@ export function zeroCloseReversals(): CloseReversalCounters {
     closeReversalBookedTpaBilledPrivateCount: 0,
     closeReversalBookedPrivateBilledTpaCount: 0,
   }
+}
+
+/**
+ * Subtract return-month reversals from first-test-month closers.
+ * A return month with no closer row stays in the series as a negative count.
+ */
+export function applyMonthlyCloserReversals(
+  closers: readonly CloserLocationMonthRow[],
+  reversals: readonly CloseReversalMonthRow[],
+): CloserLocationMonthRow[] {
+  const byKey = new Map<string, CloserLocationMonthRow>()
+  for (const row of closers) {
+    byKey.set(`${row.locationId}-${row.year}-${row.month}`, { ...row })
+  }
+  for (const reversal of reversals) {
+    const key = `${reversal.locationId}-${reversal.returnYear}-${reversal.returnMonth}`
+    const cell = byKey.get(key) ?? {
+      locationId: reversal.locationId,
+      year: reversal.returnYear,
+      month: reversal.returnMonth,
+      privateClosedCount: 0,
+      tpaClosedCount: 0,
+    }
+    if (reversal.bookedChannel === 'private') cell.privateClosedCount -= reversal.count
+    else cell.tpaClosedCount -= reversal.count
+    byKey.set(key, cell)
+  }
+  return [...byKey.values()]
 }

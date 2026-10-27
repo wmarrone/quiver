@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMonthlyCloserReversals } from '../vcpPlannerNewPatientChannelActuals'
+import { applyMonthlyCloserReversals } from '../vcpPlannerCloseReversalApply'
 
 describe('applyMonthlyCloserReversals', () => {
   it('subtracts a reversal in its return month and booked channel', () => {

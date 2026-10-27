@@ -17,7 +17,12 @@ import {
   type CloseReversalLocationCounts,
   type CloseReversalMonthRow,
 } from '../metrics/closeReversal'
-import { applyCloseReversals, sumLocationReversals } from './vcpPlannerCloseReversalApply'
+import {
+  applyCloseReversals,
+  applyMonthlyCloserReversals,
+  sumLocationReversals,
+  type CloserLocationMonthRow,
+} from './vcpPlannerCloseReversalApply'
 
 export type VcpPlannerNewPatientChannelParams = {
   orgIds: number[]
@@ -402,14 +407,6 @@ export async function queryChannelPrimitivesByLocation(
   return [...byLocation.values()]
 }
 
-export type CloserLocationMonthRow = {
-  locationId: number
-  year: number
-  month: number
-  privateClosedCount: number
-  tpaClosedCount: number
-}
-
 /**
  * Month-additive HAID closers by booked channel, first-test location and
  * first-test calendar month. Not invoice-month units.
@@ -476,32 +473,4 @@ export async function queryClosersByLocationMonthly(
     tpaClosedCount: parseCount(row.tpaClosedCount) ?? 0,
   }))
   return applyMonthlyCloserReversals(closers, reversals)
-}
-
-/**
- * Subtract return-month reversals from first-test-month closers.
- * A return month with no closer row stays in the series as a negative count.
- */
-export function applyMonthlyCloserReversals(
-  closers: readonly CloserLocationMonthRow[],
-  reversals: readonly CloseReversalMonthRow[],
-): CloserLocationMonthRow[] {
-  const byKey = new Map<string, CloserLocationMonthRow>()
-  for (const row of closers) {
-    byKey.set(`${row.locationId}-${row.year}-${row.month}`, { ...row })
-  }
-  for (const reversal of reversals) {
-    const key = `${reversal.locationId}-${reversal.returnYear}-${reversal.returnMonth}`
-    const cell = byKey.get(key) ?? {
-      locationId: reversal.locationId,
-      year: reversal.returnYear,
-      month: reversal.returnMonth,
-      privateClosedCount: 0,
-      tpaClosedCount: 0,
-    }
-    if (reversal.bookedChannel === 'private') cell.privateClosedCount -= reversal.count
-    else cell.tpaClosedCount -= reversal.count
-    byKey.set(key, cell)
-  }
-  return [...byKey.values()]
 }

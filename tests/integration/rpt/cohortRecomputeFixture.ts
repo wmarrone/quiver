@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import request from 'supertest'
 import type { Express } from 'express'
 import type { QueryFailedError as QueryFailedErrorType } from 'typeorm'
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import {
   generateSlug,
   NONCLINICAL_SCOPE_BY_KEY,
@@ -51,7 +52,7 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 export const INTENT = 'RPT_PATIENT_COHORTS_RECOMPUTE_INTENT'
 export const COMPLETED = 'RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED'
 export const SKIPPED = 'RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED'
-export const COMPUTATION_VERSION = 1
+export const COMPUTATION_VERSION = DEFINITION_VERSION
 
 export type CohortAgent = ReturnType<typeof request.agent>
 
