@@ -91,6 +91,8 @@ const item = {
   payload: {},
   attempt: 0,
   requestedByUserId: null,
+  origin: 'operator',
+  actingAsUserId: null,
 }
 
 function deps() {

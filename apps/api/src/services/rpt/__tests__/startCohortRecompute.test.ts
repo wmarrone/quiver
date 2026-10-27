@@ -43,7 +43,9 @@ vi.mock('../rptPatientCohortsService', () => ({
 }))
 
 const principal = testPrincipal({ userId: 8, orgId: 4, effectiveOrgId: 4, homeOrgId: 1 })
-const dataSource = {} as DataSource
+const dataSource = {
+  query: vi.fn().mockResolvedValue([{ n: 0, nulls: 0, minVersion: null }]),
+} as unknown as DataSource
 const writeIntent = vi.fn()
 
 describe('startCohortRecompute', () => {

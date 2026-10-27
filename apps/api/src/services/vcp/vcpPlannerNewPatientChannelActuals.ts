@@ -1,12 +1,10 @@
 import type { DataSource } from 'typeorm'
 import type { VcpNewPatientChannelMonthlySnapshot } from '@quiver/types'
 import { attributedLocationSql } from './vcpAttributedLocation'
-import {
-  firstQualifyingTestRankSql,
-  hearingTestEventsUnionParams,
-  sqlHearingTestEventsUnion,
-} from './vcpHearingTestEvents'
+import { bookedChannelCaseSql } from '../metrics/bookedChannel'
+import { firstQualifyingTestRankSql } from '../metrics/firstQualifyingTest'
 import { managedCareInvoiceCondition } from '../metrics/billedChannel'
+import { hearingTestEventsUnionParams, sqlHearingTestEventsUnion } from './vcpHearingTestEvents'
 import { newPatientSaleJoin } from './vcpPlannerCloseRateActuals'
 import {
   eachMonthInWindow,
@@ -129,10 +127,7 @@ function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
         fht.patient_id,
         fht.first_test_date,
         fht.location_id,
-        CASE
-          WHEN apt.payer_channel = 'tpa' THEN 'tpa'
-          ELSE 'private'
-        END AS booked_channel
+        ${bookedChannelCaseSql('apt')} AS booked_channel
       FROM first_hearing_test fht
       LEFT JOIN cdr_appointment_type apt
         ON apt.id = fht.appointment_type_id

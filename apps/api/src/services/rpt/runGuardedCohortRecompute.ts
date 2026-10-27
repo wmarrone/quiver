@@ -23,6 +23,7 @@ import {
   type CohortRunDetails,
 } from './cohortRecomputeAudit'
 import { patientCohortComputationVersion } from './patientCohortComputationVersion'
+import { writeOrgPlannerMetricSnapshot } from '../vcp/vcpPlannerMetricSnapshot'
 import {
   CohortMonthsStoppedError,
   createRptPatientCohortsService,
@@ -47,6 +48,8 @@ export type GuardedCohortRunInput = {
   commitSha: string | null
   /** Nightly and vcp.precompute write the intent here. The HTTP worker already did. */
   writeIntent: boolean
+  receiptSlug?: string
+  taskId?: string | null
   /**
    * The work queue finishes the row before releasing the lock. Leaving the
    * release in this function opens a gap where the row is still `running`
@@ -106,13 +109,14 @@ export type GuardedCohortRunResult = {
   outcome: CohortRunOutcome
   skipped: boolean
   counts: CohortMonthWriteCounts
+  snapshotRows: number
 }
 
 function completionFrom(
   base: CohortRunDetails,
   counts: CohortMonthWriteCounts,
   outcome: 'succeeded' | 'failed',
-  extra?: { reason?: string; workerCommitSha?: string | null },
+  extra?: { reason?: string; workerCommitSha?: string | null; snapshotRows?: number },
 ): CohortCompletionDetails {
   return {
     ...base,
@@ -120,6 +124,7 @@ function completionFrom(
     outcome,
     ...(extra?.reason != null ? { reason: extra.reason } : {}),
     ...(extra?.workerCommitSha !== undefined ? { workerCommitSha: extra.workerCommitSha } : {}),
+    ...(extra?.snapshotRows != null ? { snapshotRows: extra.snapshotRows } : {}),
   }
 }
 
@@ -138,6 +143,7 @@ async function failWith(
     outcome: wrote ? reason : 'completion_audit_failed',
     skipped: false,
     counts,
+    snapshotRows: 0,
   }
 }
 
@@ -175,7 +181,7 @@ export async function runGuardedCohortRecompute(
   const from = parseCalendarMonth(input.from)
   const to = parseCalendarMonth(input.to)
   if (from == null || to == null) {
-    return { outcome: 'malformed_payload', skipped: false, counts: ZERO }
+    return { outcome: 'malformed_payload', skipped: false, counts: ZERO, snapshotRows: 0 }
   }
 
   let holder = input.holder
@@ -193,7 +199,7 @@ export async function runGuardedCohortRecompute(
         to: input.to,
         environment: input.environment,
       })
-      return { outcome: 'skipped_lock_held', skipped: true, counts: ZERO }
+      return { outcome: 'skipped_lock_held', skipped: true, counts: ZERO, snapshotRows: 0 }
     }
   }
 
@@ -207,6 +213,9 @@ export async function runGuardedCohortRecompute(
     environment: input.environment,
     commitSha: input.commitSha,
     ...(input.identity.systemActor != null ? { systemActor: input.identity.systemActor } : {}),
+    start: input.identity.systemActor?.startsWith('vcp-nightly:') ? 'scheduled' : 'manual',
+    ...(input.receiptSlug != null ? { receiptSlug: input.receiptSlug } : {}),
+    ...(input.taskId != null ? { taskId: input.taskId } : {}),
   }
 
   let lost = false
@@ -272,11 +281,30 @@ export async function runGuardedCohortRecompute(
       return failWith(input, base, counts, 'handler_failed')
     }
 
-    const wrote = await writeCompletionRetry(input, completionFrom(base, counts, 'succeeded'))
-    if (!wrote) {
-      return { outcome: 'completion_audit_failed', skipped: false, counts }
+    let snapshotRows = 0
+    try {
+      snapshotRows = await writeOrgPlannerMetricSnapshot(
+        input.dataSource,
+        input.orgId,
+        new Date(),
+        input.throwIfLostLease,
+        { holder },
+      )
+    } catch (err) {
+      if (err instanceof CohortFenceLostError) {
+        return failWith(input, base, counts, 'cohort_lock_lost')
+      }
+      return failWith(input, base, counts, 'handler_failed')
     }
-    return { outcome: 'completed', skipped: false, counts }
+
+    const wrote = await writeCompletionRetry(
+      input,
+      completionFrom(base, counts, 'succeeded', { snapshotRows }),
+    )
+    if (!wrote) {
+      return { outcome: 'completion_audit_failed', skipped: false, counts, snapshotRows }
+    }
+    return { outcome: 'completed', skipped: false, counts, snapshotRows }
   } finally {
     stopTimer()
     if (input.deferRelease !== true) {

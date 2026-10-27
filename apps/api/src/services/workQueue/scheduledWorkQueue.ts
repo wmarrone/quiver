@@ -1,7 +1,8 @@
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import { generateSlug, SCHEDULED_WORK_KINDS } from '@quiver/types'
 import type { OperatorBackgroundWorkItem, ScheduledWorkResultCounts } from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
-import { getAuthSystemAuditOrgId } from '../../config/env'
+import { getAuthSystemAuditOrgId, getCommitSha, getEnvName } from '../../config/env'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import type {
   ScheduledWorkItemResponse,
@@ -28,7 +29,7 @@ import {
   readCohortRecomputeLock,
   releaseCohortRecomputeLock,
 } from '../rpt/cohortRecomputeLock'
-import { writeCohortCompletionIfAbsent } from '../rpt/cohortRecomputeAudit'
+import { systemAuditIdentity, writeCohortCompletionIfAbsent } from '../rpt/cohortRecomputeAudit'
 import {
   failedCompletionFromPayload,
   parseCohortPayload,
@@ -42,6 +43,13 @@ export type EnqueueScheduledWorkInput = {
   kind: ScheduledWorkKind
   payload: VisitDateRecomputePayload | Record<string, never>
   requestedByUserId?: number | null
+  /**
+   * Follow-on origin stored on a visit-date row. The handler copies it onto
+   * the planner rebuild. It is not read from the request body.
+   */
+  precomputeOrigin?: VcpPrecomputeOrigin | null
+  /** Set from the session when an operator is impersonating. Never from a request body. */
+  actingAsUserId?: number | null
   /** Interruptions already recorded. A fresh enqueue is 0. */
   attempt?: number
   now?: Date
@@ -66,6 +74,8 @@ type WorkRow = {
   finishedAt: Date | string | null
   requestedByUserId: number | null
   holder: string | null
+  origin: string | null
+  actingAsUserId: number | null
 }
 
 function asDate(value: Date | string | null): Date | null {
@@ -89,10 +99,19 @@ function toResponse(row: WorkRow): ScheduledWorkItemResponse {
   }
 }
 
+export const VCP_PRECOMPUTE_ORIGINS = ['timezone-save', 'operator', 'operator-follow-on'] as const
+
+export type VcpPrecomputeOrigin = (typeof VCP_PRECOMPUTE_ORIGINS)[number]
+
+export function isVcpPrecomputeOrigin(value: unknown): value is VcpPrecomputeOrigin {
+  return (VCP_PRECOMPUTE_ORIGINS as readonly unknown[]).includes(value)
+}
+
 const ROW_SELECT = `
   id, slug, org_id AS orgId, kind, payload_json AS payloadJson, status, attempt,
   outcome, available_at AS availableAt, claimed_at AS claimedAt,
-  finished_at AS finishedAt, requested_by_user_id AS requestedByUserId, holder
+  finished_at AS finishedAt, requested_by_user_id AS requestedByUserId, holder,
+  origin, acting_as_user_id AS actingAsUserId
 `
 
 /**
@@ -104,6 +123,43 @@ type WorkDb = {
 }
 
 export async function enqueueScheduledWork(
+  dataSource: WorkDb,
+  input: EnqueueScheduledWorkInput,
+): Promise<ScheduledWorkItemResponse> {
+  if (input.kind === 'vcp.precompute') {
+    throw new Error('vcp.precompute is inserted only by enqueueVcpPrecompute')
+  }
+  return insertScheduledWork(dataSource, input)
+}
+
+/** The only insert of `vcp.precompute`. Origin is a column, never a payload key. */
+export async function enqueueVcpPrecompute(
+  dataSource: WorkDb,
+  input: {
+    orgId: number
+    origin: VcpPrecomputeOrigin
+    requestedByUserId: number | null
+    actingAsUserId?: number | null
+    recordJobAudit?: boolean
+    now?: Date
+  },
+): Promise<ScheduledWorkItemResponse> {
+  if (!isVcpPrecomputeOrigin(input.origin)) {
+    throw new Error('refused vcp.precompute origin')
+  }
+  return insertScheduledWork(dataSource, {
+    orgId: input.orgId,
+    kind: 'vcp.precompute',
+    payload: {},
+    requestedByUserId: input.requestedByUserId,
+    actingAsUserId: input.actingAsUserId ?? null,
+    precomputeOrigin: input.origin,
+    recordJobAudit: input.recordJobAudit,
+    now: input.now,
+  })
+}
+
+async function insertScheduledWork(
   dataSource: WorkDb,
   input: EnqueueScheduledWorkInput,
 ): Promise<ScheduledWorkItemResponse> {
@@ -159,8 +215,9 @@ export async function enqueueScheduledWork(
   await dataSource.query(
     `
     INSERT INTO scheduled_work_item (
-      slug, org_id, kind, payload_json, status, available_at, attempt, requested_by_user_id
-    ) VALUES (?, ?, ?, CAST(? AS JSON), 'pending', ?, ?, ?)
+      slug, org_id, kind, payload_json, status, available_at, attempt,
+      requested_by_user_id, origin, acting_as_user_id
+    ) VALUES (?, ?, ?, CAST(? AS JSON), 'pending', ?, ?, ?, ?, ?)
     ON DUPLICATE KEY UPDATE
       payload_json = CASE
         WHEN kind = 'vcp.recompute_visit_dates' AND (
@@ -178,9 +235,21 @@ export async function enqueueScheduledWork(
       END,
       attempt = GREATEST(attempt, VALUES(attempt)),
       available_at = VALUES(available_at),
-      requested_by_user_id = COALESCE(requested_by_user_id, VALUES(requested_by_user_id))
+      requested_by_user_id = COALESCE(requested_by_user_id, VALUES(requested_by_user_id)),
+      origin = COALESCE(origin, VALUES(origin)),
+      acting_as_user_id = COALESCE(acting_as_user_id, VALUES(acting_as_user_id))
     `,
-    [slug, input.orgId, input.kind, payload, now, attempt, input.requestedByUserId ?? null],
+    [
+      slug,
+      input.orgId,
+      input.kind,
+      payload,
+      now,
+      attempt,
+      input.requestedByUserId ?? null,
+      input.precomputeOrigin ?? null,
+      input.actingAsUserId ?? null,
+    ],
   )
 
   const rows = await dataSource.query(
@@ -224,6 +293,7 @@ export async function enqueueLocationTimeZoneChange(
     previousTimeZone: string | null
     nextTimeZone: string | null
     requestedByUserId: number | null
+    actingAsUserId?: number | null
     recordJobAudit?: boolean
   },
 ): Promise<ScheduledWorkItemResponse | null> {
@@ -233,6 +303,8 @@ export async function enqueueLocationTimeZoneChange(
     kind: 'vcp.recompute_visit_dates',
     payload: { scope: 'locations', locationSlugs: [input.locationSlug] },
     requestedByUserId: input.requestedByUserId,
+    actingAsUserId: input.actingAsUserId ?? null,
+    precomputeOrigin: 'timezone-save',
     recordJobAudit: input.recordJobAudit,
   })
 }
@@ -305,6 +377,8 @@ export async function listScheduledWorkForOrg(
       finishedAt: row.finishedAt,
       requestedByUserId: row.requestedByUserId,
       holder: row.holder,
+      origin: row.origin,
+      actingAsUserId: row.actingAsUserId,
     }),
   )
 }
@@ -401,6 +475,8 @@ export type ClaimedWorkItem = {
   payload: unknown
   attempt: number
   requestedByUserId: number | null
+  origin: string | null
+  actingAsUserId: number | null
 }
 
 export async function listDuePendingWork(
@@ -438,6 +514,8 @@ export async function listDuePendingWork(
     payload: typeof row.payloadJson === 'string' ? JSON.parse(row.payloadJson) : row.payloadJson,
     attempt: row.attempt,
     requestedByUserId: row.requestedByUserId,
+    origin: row.origin ?? null,
+    actingAsUserId: row.actingAsUserId ?? null,
   }))
 }
 
@@ -549,6 +627,33 @@ async function reclaimCohortRunsWithoutHolder(dataSource: DataSource, now: Date)
   await interruptRows(dataSource, stale, 'stale_heartbeat', now)
 }
 
+/** An interrupted planner rebuild is not queued again. The completion says it failed. */
+async function recordInterruptedPrecompute(dataSource: DataSource, row: WorkRow): Promise<void> {
+  const month = new Date().toISOString().slice(0, 7)
+  const identity = systemAuditIdentity(
+    row.orgId,
+    undefined,
+    row.requestedByUserId,
+    row.actingAsUserId,
+  )
+  await writeCohortCompletionIfAbsent(dataSource, row.orgId, identity, {
+    runSlug: row.slug,
+    from: month,
+    to: month,
+    orgId: row.orgId,
+    oldVersion: DEFINITION_VERSION,
+    newVersion: DEFINITION_VERSION,
+    environment: getEnvName(),
+    commitSha: getCommitSha(),
+    outcome: 'failed',
+    reason: 'interrupted',
+    monthsVisited: 0,
+    rowsDeleted: 0,
+    rowsInserted: 0,
+    start: 'manual',
+  })
+}
+
 async function interruptRows(
   dataSource: DataSource,
   rows: WorkRow[],
@@ -575,17 +680,27 @@ async function interruptRows(
     if (leaseHolder != null) {
       await releaseOrgIngestLease(dataSource, row.orgId, leaseHolder)
     }
+    if (row.kind === 'vcp.precompute') {
+      await recordInterruptedPrecompute(dataSource, row)
+      console.log(
+        `[work-queue] org=${row.orgId} kind=${row.kind} status=interrupted outcome=${outcome}`,
+      )
+      continue
+    }
     const payload =
       row.kind === 'vcp.recompute_visit_dates'
         ? parseVisitDatePayload(
             typeof row.payloadJson === 'string' ? JSON.parse(row.payloadJson) : row.payloadJson,
           )
         : {}
+    const origin = isVcpPrecomputeOrigin(row.origin) ? row.origin : null
     await enqueueScheduledWork(dataSource, {
       orgId: row.orgId,
       kind: row.kind as ScheduledWorkKind,
       payload,
       requestedByUserId: row.requestedByUserId,
+      actingAsUserId: row.actingAsUserId,
+      precomputeOrigin: origin,
       attempt: nextAttempt,
       now,
     })

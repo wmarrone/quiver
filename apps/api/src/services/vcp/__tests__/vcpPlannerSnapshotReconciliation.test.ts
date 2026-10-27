@@ -837,6 +837,16 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     expect(live.revenueCents).toBeGreaterThan(0)
   })
 
+  it('misses with versionMismatch when definition_version is not the deployed constant', async () => {
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    for (const row of snapshotRows) row.definitionVersion = 0
+
+    const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
+      asOf,
+    })
+    expect(snapshot).toEqual({ ok: false, missReason: 'versionMismatch' })
+  })
+
   it('misses with versionMismatch when the snapshot was computed before the calendar-date axis', async () => {
     await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
     for (const row of snapshotRows) row.computationVersion = 0
@@ -899,6 +909,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       horizon: 'T3',
       primitives: practiceRow!.primitives,
       computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
+      definitionVersion: 1,
       computedAt: asOf,
       createdAt: asOf,
       updatedAt: asOf,

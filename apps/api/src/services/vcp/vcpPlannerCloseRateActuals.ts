@@ -1,11 +1,8 @@
 import type { DataSource } from 'typeorm'
 import { haidSaleWithinWindowJoinSql, type SqlFragment } from '@quiver/definitions'
 import { attributedLocationSql } from './vcpAttributedLocation'
-import {
-  firstQualifyingTestRankSql,
-  hearingTestEventsUnionParams,
-  sqlHearingTestEventsUnion,
-} from './vcpHearingTestEvents'
+import { firstQualifyingTestRankSql } from '../metrics/firstQualifyingTest'
+import { hearingTestEventsUnionParams, sqlHearingTestEventsUnion } from './vcpHearingTestEvents'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
 
 export type VcpPlannerCloseRateParams = {

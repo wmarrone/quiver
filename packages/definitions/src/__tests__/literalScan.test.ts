@@ -15,6 +15,18 @@ const LITERAL_CLASSES: ReadonlyArray<{ name: string; pattern: RegExp }> = [
     name: 'testing appointment',
     pattern: /quiver_appointment_type_key (NOT )?IN \(\?\)|quiverAppointmentTypeKey IN \(:/,
   },
+  {
+    name: 'countable invoice predicate',
+    pattern: /deactivated_at IS NULL AND \([^)]*status NOT IN \(/,
+  },
+  {
+    name: 'draft invoice equality',
+    pattern: /status = (?::draftStatus|'draft')/,
+  },
+  {
+    name: 'canceled-only exclusion',
+    pattern: /NOT IN \('canceled'\)/,
+  },
 ]
 
 function sourceFiles(dir: string): string[] {
@@ -34,7 +46,16 @@ describe('definition literals', () => {
     for (const root of scannedRoots) {
       for (const file of sourceFiles(join(repoRoot, root))) {
         const text = readFileSync(file, 'utf8')
+        const inMetrics = file.includes(join('services', 'metrics'))
         for (const { name, pattern } of LITERAL_CLASSES) {
+          if (
+            (name === 'countable invoice predicate' ||
+              name === 'draft invoice equality' ||
+              name === 'canceled-only exclusion') &&
+            inMetrics
+          ) {
+            continue
+          }
           if (pattern.test(text)) hits.push(`${relative(repoRoot, file)}: ${name}`)
         }
       }

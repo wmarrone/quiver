@@ -6,6 +6,7 @@ import {
   testingAppointmentTypeSql,
 } from '@quiver/definitions'
 import { utcCalendarDate } from '../time/civilDate'
+import { firstQualifyingTestRankSql } from '../metrics/firstQualifyingTest'
 import { attributedLocationId } from './vcpAttributedLocation'
 import { ACTIVE_DATABASE_VISIT_STATUSES } from './vcpPlannerActiveDatabaseActuals'
 
@@ -75,17 +76,6 @@ export function sqlHearingTestEventsUnion(): string {
  */
 export function hearingTestEventsUnionParams(orgIds: readonly number[]): unknown[] {
   return [orgIds, orgIds]
-}
-
-/**
- * Ranks rows of {@link sqlHearingTestEventsUnion} so `rn = 1` is a patient's first
- * qualifying test: the earliest `test_at`, then the lower visit id on a tie. The cohort,
- * close rate and the channel split all pick that same visit and its location.
- */
-export function firstQualifyingTestRankSql(extraPartition?: string): string {
-  const partition =
-    extraPartition != null ? `org_id, patient_id, ${extraPartition}` : 'org_id, patient_id'
-  return `ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY test_at ASC, visit_id ASC)`
 }
 
 /** Earliest hearing-test visit date across org history, as UTC midnight, or null. */

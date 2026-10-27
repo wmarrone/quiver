@@ -613,12 +613,6 @@ export function isVcpPlannerLazyMaterialize(): boolean {
   return getEnvName() !== 'prod'
 }
 
-/** Trailing months for nightly/local VCP precompute (default 13 = T12 + current). */
-export function getVcpPlannerPrecomputeTrailingMonths(): number {
-  const n = parseInt(process.env.VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS ?? '13', 10)
-  return Number.isFinite(n) && n > 0 ? n : 13
-}
-
 /**
  * `qa` or `us`. Empty and unknown names fail closed. Hosts live in noahEsTargets.
  * Client id and secret are not config.

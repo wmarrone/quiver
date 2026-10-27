@@ -44,6 +44,7 @@ export default function AdminBackgroundWorkRoute() {
   const client = useApiClient()
   const qc = useQueryClient()
   const [orgSlug, setOrgSlug] = useState('')
+  const [receiptSlug, setReceiptSlug] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [confirm, setConfirm] = useState<'locations' | 'org' | null>(null)
 
@@ -71,13 +72,27 @@ export default function AdminBackgroundWorkRoute() {
   }
 
   const snapshot = useMutation({
-    mutationFn: () => client.operatorBackgroundWork.enqueueOperatorPlannerSnapshot({ orgSlug }),
-    onSuccess: async () => {
+    mutationFn: () =>
+      client.operatorBackgroundWork.enqueueOperatorPlannerSnapshot(
+        receiptSlug == null ? { orgSlug, dryRun: true } : { orgSlug, receiptSlug },
+      ),
+    onSuccess: async (result) => {
+      if ('receiptSlug' in result) {
+        setReceiptSlug(result.receiptSlug)
+        toast.success('Dry run recorded. Apply it within 24 hours.')
+        return
+      }
+      setReceiptSlug(null)
       toast.success('Planner snapshot queued for the next background pass.')
       await refreshLog()
     },
     onError: () => {
-      toast.error('Could not queue the planner snapshot.')
+      toast.error(
+        receiptSlug == null
+          ? 'Could not record the dry run.'
+          : 'Could not queue the planner snapshot. Record a new dry run.',
+      )
+      setReceiptSlug(null)
     },
   })
 
@@ -131,6 +146,7 @@ export default function AdminBackgroundWorkRoute() {
               value={orgSlug}
               onChange={(event) => {
                 setOrgSlug(event.target.value)
+                setReceiptSlug(null)
                 setSelected([])
                 setConfirm(null)
               }}
@@ -150,16 +166,22 @@ export default function AdminBackgroundWorkRoute() {
         <CardHeader>
           <CardTitle>Rebuild planner snapshot</CardTitle>
           <CardDescription>
-            Queues a snapshot rebuild for the selected practice. It does not recompute visit dates.
+            Record a dry run, then apply it. The apply queues a snapshot rebuild for the selected
+            practice. It does not recompute visit dates. A dry run lasts 24 hours and works once.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          {receiptSlug != null ? (
+            <p className="text-muted-foreground text-sm">
+              Dry run recorded. Apply it to queue the rebuild.
+            </p>
+          ) : null}
           <Button
             type="button"
             disabled={orgSlug.length === 0 || busy}
             onClick={() => snapshot.mutate()}
           >
-            Rebuild planner snapshot
+            {receiptSlug == null ? 'Record dry run' : 'Apply planner snapshot'}
           </Button>
         </CardContent>
       </Card>
@@ -174,7 +196,9 @@ export default function AdminBackgroundWorkRoute() {
         </CardHeader>
         <CardContent className="space-y-4">
           {orgSlug.length === 0 ? (
-            <p className="text-muted-foreground text-sm">Select a practice to list its locations.</p>
+            <p className="text-muted-foreground text-sm">
+              Select a practice to list its locations.
+            </p>
           ) : locationsQuery.isLoading ? (
             <p className="text-muted-foreground text-sm">Loading locations…</p>
           ) : locationsQuery.isError ? (
@@ -223,9 +247,7 @@ export default function AdminBackgroundWorkRoute() {
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  visitDates.mutate({ scope: 'locations', locationSlugs: selected })
-                }
+                onClick={() => visitDates.mutate({ scope: 'locations', locationSlugs: selected })}
               >
                 Queue selected locations
               </Button>
@@ -238,7 +260,11 @@ export default function AdminBackgroundWorkRoute() {
                 This recomputes visit dates for the whole practice, including visits with no
                 location. It runs on the next background pass.
               </p>
-              <Button type="button" disabled={busy} onClick={() => visitDates.mutate({ scope: 'org' })}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => visitDates.mutate({ scope: 'org' })}
+              >
                 Queue whole practice
               </Button>
             </div>

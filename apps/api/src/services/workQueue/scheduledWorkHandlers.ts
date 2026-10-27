@@ -4,11 +4,12 @@ import type { SecretsLoader } from '../secrets/SecretsLoader'
 import { In } from 'typeorm'
 import type { VisitDateRecomputePayload } from '@quiver/types'
 import { Location } from '../../entities/Location'
-import { getAuthSystemAuditOrgId } from '../../config/env'
+import { DEFINITION_VERSION } from '@quiver/definitions'
+import { getAuthSystemAuditOrgId, getCommitSha, getEnvName } from '../../config/env'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../vcp/backfillVisitAnchorDates'
 import { precomputeAllOrgs } from '../vcp/precomputeVcpPlanner'
-import { workQueuePrecomputeSystemActor } from '../rpt/cohortRecomputeAudit'
+import { systemAuditIdentity, writeCohortCompletionIfAbsent } from '../rpt/cohortRecomputeAudit'
 import { runFromPayload } from '../rpt/cohortRecomputeRun'
 import {
   isCohortRunFailure,
@@ -16,7 +17,8 @@ import {
   runGuardedCohortRecompute,
 } from '../rpt/runGuardedCohortRecompute'
 import { COHORT_RECOMPUTE_WORK_KIND, cohortRecomputePayloadSchema } from './scheduledWorkPayload'
-import { enqueueScheduledWork } from './scheduledWorkQueue'
+import { enqueueVcpPrecompute, isVcpPrecomputeOrigin } from './scheduledWorkQueue'
+import { recheckVcpPrecomputeRequester } from './vcpPrecomputeAccess'
 import {
   isScheduledWorkKind,
   parseVisitDatePayload,
@@ -119,19 +121,32 @@ async function runVcpPrecompute(
   item: ClaimedWorkItem,
   throwIfLostLease?: () => void,
 ): Promise<WorkHandlerResult> {
+  const payload = item.payload
+  if (payload != null && typeof payload === 'object' && 'origin' in payload) {
+    return { outcome: 'handler_failed', counts: {} }
+  }
+  if (!isVcpPrecomputeOrigin(item.origin)) {
+    return { outcome: 'handler_failed', counts: {} }
+  }
   const requestedBy = item.requestedByUserId
+  if (requestedBy == null) {
+    return { outcome: 'handler_failed', counts: {} }
+  }
+  const access = await recheckVcpPrecomputeRequester(dataSource, {
+    origin: item.origin,
+    userId: requestedBy,
+    orgId: item.orgId,
+    actingAsUserId: item.actingAsUserId,
+  })
+  if (!access.ok) {
+    await recordRefusedPrecompute(dataSource, item, access.reason)
+    return { outcome: 'handler_failed', counts: {} }
+  }
   const result = await precomputeAllOrgs(dataSource, {
     orgIds: [item.orgId],
     recomputeVisitDates: false,
     throwIfLostLease,
-    cohortRequest:
-      requestedBy != null
-        ? { actorUserId: requestedBy, actingAsUserId: null }
-        : {
-            actorUserId: null,
-            actingAsUserId: null,
-            systemActor: workQueuePrecomputeSystemActor(),
-          },
+    cohortRequest: { actorUserId: requestedBy, actingAsUserId: access.actingAsUserId },
   })
   if (result.orgIds.length === 0) {
     return { outcome: 'skipped_ineligible', counts: {} }
@@ -164,12 +179,14 @@ async function runVisitDateRecompute(
     force: true,
     throwIfLostLease,
   })
-  await enqueueScheduledWork(dataSource, {
-    orgId: item.orgId,
-    kind: 'vcp.precompute',
-    payload: {},
-    requestedByUserId: item.requestedByUserId,
-  })
+  if (item.origin === 'timezone-save' || item.origin === 'operator-follow-on') {
+    await enqueueVcpPrecompute(dataSource, {
+      orgId: item.orgId,
+      origin: item.origin,
+      requestedByUserId: item.requestedByUserId,
+      actingAsUserId: item.actingAsUserId,
+    })
+  }
   return {
     outcome: 'completed',
     counts: {
@@ -177,6 +194,35 @@ async function runVisitDateRecompute(
       visitRowsUpdated,
     },
   }
+}
+
+async function recordRefusedPrecompute(
+  dataSource: DataSource,
+  item: ClaimedWorkItem,
+  reason: string,
+): Promise<void> {
+  const month = new Date().toISOString().slice(0, 7)
+  await writeCohortCompletionIfAbsent(
+    dataSource,
+    item.orgId,
+    systemAuditIdentity(item.orgId, undefined, item.requestedByUserId, item.actingAsUserId),
+    {
+      runSlug: item.slug,
+      from: month,
+      to: month,
+      orgId: item.orgId,
+      oldVersion: DEFINITION_VERSION,
+      newVersion: DEFINITION_VERSION,
+      environment: getEnvName(),
+      commitSha: getCommitSha(),
+      outcome: 'failed',
+      reason,
+      monthsVisited: 0,
+      rowsDeleted: 0,
+      rowsInserted: 0,
+      start: 'manual',
+    },
+  )
 }
 
 async function resolveLocationIds(

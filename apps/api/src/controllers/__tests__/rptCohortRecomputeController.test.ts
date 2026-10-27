@@ -133,6 +133,21 @@ describe('rpt cohort recompute controller', () => {
     expect(mocks.startCohortRecompute).not.toHaveBeenCalled()
   })
 
+  it('rejects a definitionVersion key and does not start the run', async () => {
+    const res = response()
+    await controller.start(withAudit({ definitionVersion: 999 }), res, next)
+    expect(res.statusCode).toBe(400)
+    expect(mocks.startCohortRecompute).not.toHaveBeenCalled()
+  })
+
+  it('accepts a recompute with 202 and a body of exactly { slug }', async () => {
+    const res = response()
+    await controller.start(withAudit({}), res, next)
+    expect(res.statusCode).toBe(202)
+    expect(res.body).toEqual({ slug: 'a'.repeat(24) })
+    expect(Object.keys(res.body as object)).toEqual(['slug'])
+  })
+
   it('returns 400 for a bad body, a month that is not a month, and a reversed range', async () => {
     const extra = response()
     await controller.start(

@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "hashes:write": "tsx scripts/write-definition-hashes.ts",
     "docs:generate": "tsx scripts/generate-docs.ts"
   },
   "dependencies": {

@@ -414,7 +414,8 @@ describe('import boundary', () => {
       if (item.dependents.length === 0) continue
       expect(carriers, item.id).toBeDefined()
       for (const dependent of item.dependents) {
-        const text = readFileSync(join(repoRoot, dependent), 'utf8')
+        const file = join(repoRoot, dependent)
+        const text = readFileSync(file, 'utf8')
         const ok = carriers?.some((carrier) => carries(text, carrier)) ?? false
         if (!ok) misses.push(`${item.id} ${dependent}`)
       }
@@ -433,6 +434,7 @@ type Carrier = {
 const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
   'rule.excluded-invoice-statuses': [
     { from: '@quiver/definitions', name: 'EXCLUDED_INVOICE_STATUSES' },
+    { from: '@quiver/definitions', name: 'countableInvoiceSql' },
   ],
   'rule.countable-invoice': [{ from: '@quiver/definitions', name: 'countableInvoiceSql' }],
   'rule.active-line': [{ from: '@quiver/definitions', name: 'activeLineSql' }],
@@ -445,7 +447,10 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
     { from: '@quiver/definitions', name: 'haidSaleWithinWindowJoinSql' },
     { from: '@quiver/definitions', name: 'withinNewPatientWindowSql' },
   ],
-  'rule.testing-appointment': [{ from: '@quiver/definitions', name: 'testingAppointmentTypeSql' }],
+  'rule.testing-appointment': [
+    { from: '@quiver/definitions', name: 'testingAppointmentTypeSql' },
+    { name: 'upcomingOpportunityVisitsWhere' },
+  ],
   'rule.first-test-tie-break': [{ name: 'firstQualifyingTestRankSql', allowDefinition: true }],
   'rule.tested-not-sold': [{ from: '@quiver/definitions', name: 'haidSaleWithinWindowJoinSql' }],
   'rule.new-patient-membership': [{ name: 'firstQualifyingTestRankSql', allowDefinition: true }],
@@ -455,6 +460,7 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
   ],
   'rule.upcoming-opportunity-visit': [
     { from: '@quiver/definitions', name: 'testingAppointmentTypeSql' },
+    { name: 'upcomingOpportunityVisitsWhere' },
   ],
   'rule.billing-queue-statuses': [
     { from: '@quiver/types', name: 'FINANCIAL_BILLING_QUEUE_STATUSES' },
@@ -484,6 +490,14 @@ function importedNames(text: string, from: string | undefined): Set<string> {
   return names
 }
 
+function namesTheCarrier(text: string, carrier: Carrier): boolean {
+  if (importedNames(text, carrier.from).has(carrier.name)) return true
+  const reexport = new RegExp(
+    `export\\s+\\{[\\s\\S]*?\\b${carrier.name}\\b[\\s\\S]*?\\}\\s+from\\s+['"][^'"]+['"]`,
+  )
+  return reexport.test(text)
+}
+
 function carries(text: string, carrier: Carrier): boolean {
   if (carrier.name === 'definitionById') {
     return (
@@ -491,10 +505,12 @@ function carries(text: string, carrier: Carrier): boolean {
       text.includes("definitionById('rule.nonclinical-unit-grants')")
     )
   }
-  if (importedNames(text, carrier.from).has(carrier.name)) return true
-  if (!carrier.allowDefinition) return false
-  const defined = new RegExp(
-    `(?:export\\s+)?(?:async\\s+)?function\\s+${carrier.name}\\b|export\\s+const\\s+${carrier.name}\\b`,
-  )
-  return defined.test(text)
+  if (namesTheCarrier(text, carrier)) return true
+  if (carrier.allowDefinition) {
+    const defined = new RegExp(
+      `(?:export\\s+)?(?:async\\s+)?function\\s+${carrier.name}\\b|export\\s+const\\s+${carrier.name}\\b`,
+    )
+    if (defined.test(text)) return true
+  }
+  return false
 }

@@ -44,6 +44,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@api-src': apiSrc,
+      '@quiver/definitions': path.join(repoRoot, 'packages/definitions/src/index.ts'),
       '@vitest/coverage-v8': path.join(__dirname, 'node_modules/@vitest/coverage-v8'),
     },
   },
@@ -85,7 +86,7 @@ export default defineConfig({
     server: {
       deps: {
         /** Resolve transitive `@aws-sdk/*` and other CJS deps from `apps/api` when tests live at repo root. */
-        inline: [/@aws-sdk\//, 'supertest', 'superagent'],
+        inline: [/@aws-sdk\//, 'supertest', 'superagent', '@quiver/definitions'],
       },
     },
   },

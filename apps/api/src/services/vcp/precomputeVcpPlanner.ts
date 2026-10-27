@@ -3,7 +3,7 @@ import { generateSlug, isPracticeOrgTypeCode } from '@quiver/types'
 import { getCommitSha, getEnvName } from '../../config/env'
 import { Org } from '../../entities/Org'
 import { nightlyCohortSystemActor, systemAuditIdentity } from '../rpt/cohortRecomputeAudit'
-import { patientCohortComputationVersion } from '../rpt/patientCohortComputationVersion'
+import { resolveCohortDefinitionVersions } from '../rpt/resolveCohortDefinitionVersions'
 import {
   isCohortRunFailure,
   runGuardedCohortRecompute,
@@ -23,7 +23,6 @@ import {
   renewOrgIngestLease,
 } from '../cdr/orgIngestLease'
 import { backfillVisitAnchorDates } from './backfillVisitAnchorDates'
-import { writeOrgPlannerMetricSnapshot } from './vcpPlannerMetricSnapshot'
 import { referenceWallMonth } from './vcpTrailingWindow'
 
 export type PrecomputeVcpPlannerOptions = {
@@ -56,7 +55,10 @@ export type PrecomputeVcpPlannerOptions = {
     actorUserId: number | null
     actingAsUserId: number | null
     systemActor?: string
+    receiptSlug?: string
   }
+  /** ECS task id for the audit. Null off ECS. */
+  taskId?: string | null
 }
 
 export type PrecomputeOrgResult = {
@@ -148,12 +150,18 @@ async function precomputeOrgCohorts(
   dryRun: boolean,
   throwIfLostLease: (() => void) | undefined,
   cohortRequest: PrecomputeVcpPlannerOptions['cohortRequest'],
-): Promise<{ months: number; skippedSnapshot: boolean }> {
+  taskId: string | null | undefined,
+): Promise<{ months: number; skippedSnapshot: boolean; snapshotRows: number }> {
   const months = enumerateCalendarMonths(from, to)
   if (dryRun || months.length === 0) {
-    return { months: months.length, skippedSnapshot: false }
+    return { months: months.length, skippedSnapshot: false, snapshotRows: 0 }
   }
-  const version = patientCohortComputationVersion()
+  const versions = await resolveCohortDefinitionVersions(
+    dataSource,
+    orgId,
+    calendarMonthToIsoMonth(from),
+    calendarMonthToIsoMonth(to),
+  )
   const actorUserId = cohortRequest?.actorUserId ?? null
   const systemActor =
     actorUserId == null
@@ -172,12 +180,14 @@ async function precomputeOrgCohorts(
     to: calendarMonthToIsoMonth(to),
     runSlug: generateSlug(),
     identity,
-    oldVersion: version,
-    newVersion: version,
+    oldVersion: versions.oldVersion,
+    newVersion: versions.newVersion,
     environment: getEnvName(),
     commitSha: getCommitSha(),
     writeIntent: true,
     throwIfLostLease,
+    receiptSlug: cohortRequest?.receiptSlug,
+    taskId,
   })
   return cohortRunResult(result)
 }
@@ -185,12 +195,17 @@ async function precomputeOrgCohorts(
 function cohortRunResult(result: GuardedCohortRunResult): {
   months: number
   skippedSnapshot: boolean
+  snapshotRows: number
 } {
   switch (result.outcome) {
     case 'completed':
-      return { months: result.counts.monthsVisited, skippedSnapshot: false }
+      return {
+        months: result.counts.monthsVisited,
+        skippedSnapshot: false,
+        snapshotRows: result.snapshotRows,
+      }
     case 'skipped_lock_held':
-      return { months: 0, skippedSnapshot: true }
+      return { months: 0, skippedSnapshot: true, snapshotRows: 0 }
     case 'malformed_payload':
     case 'lock_expired_before_start':
     case 'version_changed':
@@ -295,20 +310,15 @@ export async function precomputeAllOrgs(
         dryRun,
         throwIfLost,
         opts.cohortRequest,
+        opts.taskId,
       )
       throwIfLost()
-      let snapshotCells = 0
-      if (!dryRun && !cohort.skippedSnapshot) {
-        // Snapshot slices are horizon-grained; hours + cohort fills above cover the
-        // full trailing window so every horizon's read window is materialized.
-        snapshotCells = await writeOrgPlannerMetricSnapshot(dataSource, org.id, asOf, throwIfLost)
-      }
       results.push({
         orgId: org.id,
         slug: org.slug,
         hoursCells,
         cohortMonths: cohort.months,
-        snapshotCells,
+        snapshotCells: dryRun ? 0 : cohort.snapshotRows,
       })
     } catch (err) {
       if (lease != null && err instanceof LostOrgIngestLeaseError) {

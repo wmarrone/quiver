@@ -15,7 +15,7 @@ import { offsetSkip } from '../../util/offsetListQuery'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import type { FinancialCatalog } from './financialCatalog'
 import { centsString, parseCents } from './financialCents'
-import { applyFinancialForecastOpportunityWhere } from './financialForecastOpportunity'
+import { upcomingOpportunityVisitsWhere } from '../metrics/upcomingOpportunityVisits'
 import { locationInstantWindowOr } from './financialLocationPredicates'
 import { asDate, asLocationId } from './financialParse'
 import { sunoAppointmentUrl } from './financialSunoLinks'
@@ -120,7 +120,7 @@ export async function listOpportunityVisits(
     .andWhere('visit.scheduledAt >= :asOf', { asOf })
     .andWhere(window.sql, window.params)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-  applyFinancialForecastOpportunityWhere(countQb)
+  upcomingOpportunityVisitsWhere(countQb)
   const total = parseCount(
     (
       await countQb
@@ -163,7 +163,7 @@ export async function listOpportunityVisits(
     .andWhere('visit.scheduledAt >= :asOf', { asOf })
     .andWhere(window.sql, window.params)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-  applyFinancialForecastOpportunityWhere(qb)
+  upcomingOpportunityVisitsWhere(qb)
   const raw = await qb
     .groupBy('visit.id')
     .addGroupBy('patient.id')

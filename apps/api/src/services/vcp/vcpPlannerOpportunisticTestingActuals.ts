@@ -4,12 +4,9 @@ import {
   testingAppointmentTypeSql,
   type SqlFragment,
 } from '@quiver/definitions'
+import { firstQualifyingTestRankSql } from '../metrics/firstQualifyingTest'
 import { attributedLocationSql } from './vcpAttributedLocation'
-import {
-  firstQualifyingTestRankSql,
-  hearingTestEventsUnionParams,
-  sqlHearingTestEventsUnion,
-} from './vcpHearingTestEvents'
+import { hearingTestEventsUnionParams, sqlHearingTestEventsUnion } from './vcpHearingTestEvents'
 import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
 

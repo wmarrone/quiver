@@ -22,6 +22,8 @@ Public handles are opaque slugs. Numeric location ids appear only as the existin
 
 ---
 
+Invoiced, collected, refunds, draft payments, and adjustments are read through `apps/api/src/services/metrics`. Countable-invoice and active-line SQL come from the definitions package. Draft payments match a draft status in `services/metrics/invoiceScope.ts`. Delivered stays in the financial service until the delivery rule on QVR-109 lands. Upcoming opportunity visits use the same testing-appointment rule as the planner, from `services/metrics/upcomingOpportunityVisits.ts`. The first qualifying test rank lives in `services/metrics/firstQualifyingTest.ts`.
+
 ## Metric date bases
 
 The location IANA time zone chooses **which calendar month** and **what “today” is**. Unattributed rows and locations with a null time zone use `America/Chicago`. Suno date stamps (`issued_at`, `paid_at`, `adjusted_at`, `delivered_at`) are stored as UTC midnight of that calendar day. Month-to-date for those columns is the UTC calendar date from local month-day-1 through the local as-of day, not the Chicago wall-clock of midnight UTC. Visit `scheduled_at` stays a real timestamp and uses the location-TZ instant month.

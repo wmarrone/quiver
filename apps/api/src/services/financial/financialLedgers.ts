@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
+import { draftInvoiceWhere } from '../metrics/invoiceScope'
 import {
   FINANCIAL_BILLING_QUEUE_STATUSES,
   type FinancialDashboardView,
@@ -427,7 +428,7 @@ export async function listDeliveredLedger(
 type PaymentLedgerMode = 'collected' | 'draft-payments' | 'refunds'
 
 const LIVE_INVOICE_OK = `(payment.invoiceId IS NULL OR ${countableInvoiceSql('invoice')})`
-const DRAFT_INVOICE_OK = '(invoice.deactivatedAt IS NULL AND invoice.status = :draftStatus)'
+const DRAFT_INVOICE_OK = draftInvoiceWhere('invoice')
 
 function paymentLedgerSpec(mode: PaymentLedgerMode): {
   prefix: string
@@ -442,7 +443,7 @@ function paymentLedgerSpec(mode: PaymentLedgerMode): {
       prefix: 'ledDraft',
       childPrefix: 'ledDraftCh',
       invoiceSql: DRAFT_INVOICE_OK,
-      invoiceParams: { draftStatus: 'draft' },
+      invoiceParams: {},
       typeSql: "payment.transaction_type IN ('payment', 'credit_payment')",
       sumSql: billingInboundCentsSql('payment'),
     }
@@ -892,10 +893,8 @@ async function loadRelatedThisMonth(
     'civilThroughAsOf',
   )
   const relatedInvoiceSql =
-    invoiceMode === 'draft'
-      ? '(invoice.deactivatedAt IS NULL AND invoice.status = :draftStatus)'
-      : countableInvoiceSql('invoice')
-  const relatedInvoiceParams = invoiceMode === 'draft' ? { draftStatus: 'draft' } : {}
+    invoiceMode === 'draft' ? draftInvoiceWhere('invoice') : countableInvoiceSql('invoice')
+  const relatedInvoiceParams = {}
 
   const [payments, adjustments] = await Promise.all([
     dataSource

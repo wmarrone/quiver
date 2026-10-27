@@ -73,6 +73,7 @@ function dataSource(): DataSource {
   }
   return {
     getRepository: () => ({ createQueryBuilder: () => qb }),
+    query: vi.fn().mockResolvedValue([{ n: 0, nulls: 0, minVersion: null }]),
   } as unknown as DataSource
 }
 
@@ -86,6 +87,7 @@ describe('precomputeAllOrgs', () => {
       outcome: 'completed',
       skipped: false,
       counts: { monthsVisited: 2, rowsDeleted: 0, rowsInserted: 0 },
+      snapshotRows: 4,
     })
     mocks.snapshot.mockResolvedValue(4)
     mocks.acquire.mockResolvedValue({ ok: true, tookOverStale: false })
@@ -147,6 +149,7 @@ describe('precomputeAllOrgs', () => {
       outcome: 'skipped_lock_held',
       skipped: true,
       counts: { monthsVisited: 0, rowsDeleted: 0, rowsInserted: 0 },
+      snapshotRows: 0,
     })
     const skipped = await precomputeAllOrgs(dataSource(), { dryRun: false, trailingMonths: 1 })
     expect(skipped.results[0]?.snapshotCells).toBe(0)

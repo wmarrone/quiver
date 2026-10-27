@@ -10,7 +10,7 @@ import {
   type CohortAuditIdentity,
   type CohortRunDetails,
 } from './cohortRecomputeAudit'
-import { patientCohortComputationVersion } from './patientCohortComputationVersion'
+import { resolveCohortDefinitionVersions } from './resolveCohortDefinitionVersions'
 import { compareCalendarMonths, createRptPatientCohortsService } from './rptPatientCohortsService'
 import {
   calendarMonthToIsoMonth,
@@ -57,15 +57,21 @@ function identityFromPrincipal(principal: Principal): CohortAuditIdentity {
   }
 }
 
-function runDetails(runSlug: string, orgId: number, from: string, to: string): CohortRunDetails {
-  const version = patientCohortComputationVersion()
+async function runDetails(
+  dataSource: DataSource,
+  runSlug: string,
+  orgId: number,
+  from: string,
+  to: string,
+): Promise<CohortRunDetails> {
+  const versions = await resolveCohortDefinitionVersions(dataSource, orgId, from, to)
   return {
     runSlug,
     from,
     to,
     orgId,
-    oldVersion: version,
-    newVersion: version,
+    oldVersion: versions.oldVersion,
+    newVersion: versions.newVersion,
     environment: getEnvName(),
     commitSha: getCommitSha(),
   }
@@ -115,7 +121,7 @@ export async function startCohortRecompute(
   if (!acquired) throw new CohortRecomputeConflictError()
 
   const identity = identityFromPrincipal(principal)
-  const details = runDetails(runSlug, orgId, fromIso, toIso)
+  const details = await runDetails(dataSource, runSlug, orgId, fromIso, toIso)
   const now = await cohortRecomputeInstant(dataSource)
   let intentWritten = false
   try {

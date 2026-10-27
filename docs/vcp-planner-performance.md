@@ -94,7 +94,7 @@ Items 2–5 below are **implemented**. Server-side response cache (#1) remains o
 | ECS one-off      | [`scripts/cd/run-precompute-task.sh`](../scripts/cd/run-precompute-task.sh) + [`precompute-taskdef.template.json`](../scripts/cd/precompute-taskdef.template.json) |
 | Nightly schedule | EventBridge Scheduler → ECS Fargate (`infra/modules/ecs_scheduled_precompute`, wired in `infra/envs/{test,prod}/vcp_precompute.tf`)                                |
 
-Default trailing window: **13 months** (T12 completed + current), override via `VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS`.
+Default trailing window: **13 months** (T12 completed + current), fixed in the precompute job. A manual run can pass `--trailing-months`.
 
 ### Off-read materialization
 
@@ -156,13 +156,13 @@ Paths (intentionally dual):
 
 **Snapshot miss reasons** ([`SnapshotMissReason`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts)):
 
-| Reason              | Meaning                                                                                                                                                                                                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `missing`           | No row for `(org, location slice, horizon)`                                                                                                                                                                                                                      |
-| `stale`             | Row older than 36h relative to read time                                                                                                                                                                                                                         |
-| `monthKeysMismatch` | Stored month keys no longer match the trailing window                                                                                                                                                                                                            |
-| `schemaMismatch`    | Row exists but lacks required additive counters added after the first snapshot schema (test-appointment outcomes and opportunistic-testing counts). Coalescing to zero would silently under-report for up to 36h — treat as a miss and re-run precompute instead |
-| `versionMismatch`   | `computation_version` is not the current metric-definition version. The calendar-date axis (ADR-0010) bumped this so a pre-fix slice is not served inside the 36h window. Re-run precompute.                                                                     |
+| Reason              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `missing`           | No row for `(org, location slice, horizon)`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `stale`             | Row older than 36h relative to read time                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `monthKeysMismatch` | Stored month keys no longer match the trailing window                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `schemaMismatch`    | Row exists but lacks required additive counters added after the first snapshot schema (test-appointment outcomes and opportunistic-testing counts). Coalescing to zero would silently under-report for up to 36h — treat as a miss and re-run precompute instead                                                                                                                                                                                       |
+| `versionMismatch`   | `computation_version` is not 2, or `definition_version` is not the deployed definition version (a null column counts as a miss). The read falls back to live. Re-run precompute. Cohort member rows and the cohort watermark carry the same nullable `definition_version`. The nightly job and the admin recompute stamp it from the build constant. A request body cannot set it. The audit pair records the stored version and the deployed version. |
 
 The required counter keys are listed in [`REQUIRED_PRIMITIVE_COUNTER_KEYS`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts).
 
@@ -172,10 +172,9 @@ Equality is guarded by [`vcpPlannerSnapshotReconciliation.test.ts`](../apps/api/
 
 ### Env flags
 
-| Flag                                     | Purpose                     | Default                                                               | Applies to                              |
-| ---------------------------------------- | --------------------------- | --------------------------------------------------------------------- | --------------------------------------- |
-| `VCP_PLANNER_LAZY_MATERIALIZE`           | Request-path write of hours | true outside prod when unset; false in prod when unset or unparseable | API task only (precompute always fills) |
-| `VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS` | Precompute window length    | 13                                                                    | Precompute task                         |
+| Flag                           | Purpose                     | Default                                                               | Applies to                              |
+| ------------------------------ | --------------------------- | --------------------------------------------------------------------- | --------------------------------------- |
+| `VCP_PLANNER_LAZY_MATERIALIZE` | Request-path write of hours | true outside prod when unset; false in prod when unset or unparseable | API task only (precompute always fills) |
 
 Planner actuals **always** prefer the metric snapshot (no env toggle). Live CDR is only the miss fallback.
 

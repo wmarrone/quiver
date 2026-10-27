@@ -46,6 +46,13 @@ describeDb('QVR-84 cohort recompute HTTP and appointment-type audit', () => {
     expect(await memberCount(fx.org.id)).toBe(0)
 
     fx.http = fx.adminAgent
+    const bodyVersion = await fx.http
+      .post('/api/rpt/patient-cohorts/recompute')
+      .send({ definitionVersion: 999 })
+    expect(bodyVersion.status).toBe(400)
+    expect(await memberCount(fx.org.id)).toBe(0)
+    expect(await cohortWorkCount(fx.org.id)).toBe(0)
+
     const accepted = await fx.http
       .post('/api/rpt/patient-cohorts/recompute')
       .send({ from: '2026-01', to: '2026-02', version: 'ignored' })

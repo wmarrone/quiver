@@ -1,6 +1,7 @@
 import { In, type DataSource } from 'typeorm'
 import type { VcpPlannerFacts } from '@quiver/types'
 import { assertCohortFence } from '../rpt/cohortRecomputeLock'
+import { patientCohortComputationVersion } from '../rpt/patientCohortComputationVersion'
 import { RptOrgMonthlyCohortMaterialized } from '../../entities/RptOrgMonthlyCohortMaterialized'
 import {
   RptOrgMonthlyCohortMember,
@@ -136,6 +137,7 @@ export async function materializeOrgMonth(
   )
   options.throwIfLostLease?.()
   const computedAt = new Date()
+  const definitionVersion = patientCohortComputationVersion()
   let rowsDeleted = 0
   let rowsInserted = 0
 
@@ -159,6 +161,7 @@ export async function materializeOrgMonth(
       patientId: number
       testDate: string
       computedAt: Date
+      definitionVersion: number
     }> = []
 
     for (const member of membership.newPatientMembers) {
@@ -171,6 +174,7 @@ export async function materializeOrgMonth(
         patientId: member.patientId,
         testDate: member.testDate,
         computedAt,
+        definitionVersion,
       })
     }
     for (const member of membership.repurchaseMembers) {
@@ -183,6 +187,7 @@ export async function materializeOrgMonth(
         patientId: member.patientId,
         testDate: member.testDate,
         computedAt,
+        definitionVersion,
       })
     }
 
@@ -195,6 +200,7 @@ export async function materializeOrgMonth(
     const existing = await materializedRepo.findOne({ where: { orgId, year, month } })
     if (existing != null) {
       existing.computedAt = computedAt
+      existing.definitionVersion = definitionVersion
       await materializedRepo.save(existing)
       return
     }
@@ -204,6 +210,7 @@ export async function materializeOrgMonth(
         year,
         month,
         computedAt,
+        definitionVersion,
       }),
     )
   })

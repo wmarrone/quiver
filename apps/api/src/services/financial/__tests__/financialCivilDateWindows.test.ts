@@ -88,11 +88,16 @@ describe('financial calendar-date windows (requirement)', () => {
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'inv'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'col'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toContain('queryCollectedFamilyCents')
-    expect(mtd).toContain('billingInboundCentsSql')
-    expect(mtd).toContain('billingRefundOutflowCentsSql')
-    expect(mtd).toContain('FAMILY_SCAN_EXCLUDED_STATUSES')
-    expect(mtd).toContain('scanExcludedStatuses')
-    expect(mtd).toContain('invoice.status = :draftStatus')
+    const collected = readFileSync(
+      join(__dirname, '../../metrics/collectedByLocationInstant.ts'),
+      'utf8',
+    )
+    expect(collected).toContain('billingInboundCentsSql')
+    expect(collected).toContain('billingRefundOutflowCentsSql')
+    expect(collected).toContain('collectedFamilyScanInvoiceWhere')
+    const scope = readFileSync(join(__dirname, '../../metrics/invoiceScope.ts'), 'utf8')
+    expect(scope).toContain("status = 'draft'")
+    expect(scope).toContain("status !== 'draft'")
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'adj'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delDev'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delUnv'[\s\S]*?'civilThroughAsOf'/)
@@ -206,7 +211,7 @@ describe('financial calendar-date windows (requirement)', () => {
     expect(
       captured.sqls.some(
         (sql) =>
-          sql.includes('invoice.status = :draftStatus') &&
+          sql.includes("invoice.status = 'draft'") &&
           sql.includes("IN ('payment', 'credit_payment')") &&
           !sql.includes("= 'refund'"),
       ),
@@ -218,7 +223,8 @@ describe('financial calendar-date windows (requirement)', () => {
           sql.includes("WHEN payment.transaction_type = 'refund' THEN ABS("),
       ),
     ).toBe(true)
-    expect(captured.params.scanExcludedStatuses).toEqual(['canceled'])
+    expect(captured.sqls.join('\n')).toContain("NOT IN ('canceled')")
+    expect(captured.params.draftStatus).toBeUndefined()
     expect(isInWindow(sep1, bounds.window)).toBe(true)
     expect(isInWindow(sep16, bounds.window)).toBe(true)
     expect(isInWindow(sep24, bounds.window)).toBe(false)

@@ -1409,6 +1409,7 @@ export {
   SCHEDULED_WORK_STATUSES,
   type OperatorBackgroundWorkItem,
   type OperatorBackgroundWorkListResponse,
+  type OperatorPlannerSnapshotDryRunResponse,
   type OperatorPlannerSnapshotEnqueueRequest,
   type OperatorPracticeLocation,
   type OperatorPracticeLocationsResponse,

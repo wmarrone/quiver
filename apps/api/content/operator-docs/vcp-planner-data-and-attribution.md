@@ -22,6 +22,8 @@ The planner can show practice-, operating-unit-, location-, or tag-scoped actual
 
 ## Where the data comes from
 
+The hearing-aid sale window and the testing-appointment rule are SQL in the definitions package. The first qualifying test rank lives in `apps/api/src/services/metrics/firstQualifyingTest.ts`. Booked channel stays in `services/metrics`. Help text and the catalog still come from the definitions package.
+
 Planner actuals are derived from the practice’s **EHR** data after it is synced into Quiver’s clinical data repository:
 
 | Business source                                           | What we use it for                                                                                                    |

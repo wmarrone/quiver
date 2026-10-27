@@ -1,9 +1,8 @@
-/**
- * Deployed cohort computation version until a definition-version column exists.
- * The request body cannot change it.
- */
-export const PATIENT_COHORT_COMPUTATION_VERSION = 1
+import { DEFINITION_VERSION } from '@quiver/definitions'
+
+/** The deployed definition version. The request body cannot change it. */
+export const PATIENT_COHORT_COMPUTATION_VERSION = DEFINITION_VERSION
 
 export function patientCohortComputationVersion(): number {
-  return PATIENT_COHORT_COMPUTATION_VERSION
+  return DEFINITION_VERSION
 }

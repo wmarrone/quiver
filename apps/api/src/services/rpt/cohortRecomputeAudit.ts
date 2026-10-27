@@ -33,7 +33,11 @@ const PAIRED_KEYS = new Set([
   'monthsVisited',
   'rowsDeleted',
   'rowsInserted',
+  'snapshotRows',
   'workerCommitSha',
+  'start',
+  'receiptSlug',
+  'taskId',
 ])
 
 const SKIP_KEYS = new Set(['from', 'to', 'orgId', 'environment', 'reason', 'systemActor'])
@@ -73,6 +77,10 @@ function detailsRecord(details: object, kind: 'paired' | 'skip'): Record<string,
   if (record.systemActor === undefined) delete record.systemActor
   if (record.reason === undefined) delete record.reason
   if (record.workerCommitSha === undefined) delete record.workerCommitSha
+  if (record.snapshotRows === undefined) delete record.snapshotRows
+  if (record.start === undefined) delete record.start
+  if (record.receiptSlug === undefined) delete record.receiptSlug
+  if (record.taskId === undefined) delete record.taskId
   assertCohortAuditDetails(record, kind)
   return record
 }

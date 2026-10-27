@@ -4,7 +4,8 @@ import { appendAuditEvent } from '../../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../../vcp/backfillVisitAnchorDates'
 import { runNoahEsCatchUpForOrg } from '../../noahEs/noahEsEventCatchUp'
 import { precomputeAllOrgs, type PrecomputeVcpPlannerResult } from '../../vcp/precomputeVcpPlanner'
-import { enqueueScheduledWork } from '../scheduledWorkQueue'
+import { enqueueVcpPrecompute } from '../scheduledWorkQueue'
+import { recheckVcpPrecomputeRequester } from '../vcpPrecomputeAccess'
 import { runScheduledWorkHandler, workOutcomeFailed } from '../scheduledWorkHandlers'
 import { parseVisitDatePayload } from '../scheduledWorkPayload'
 import type { ClaimedWorkItem } from '../scheduledWorkQueue'
@@ -28,7 +29,13 @@ vi.mock('../../vcp/precomputeVcpPlanner', () => ({
 }))
 
 vi.mock('../scheduledWorkQueue', () => ({
-  enqueueScheduledWork: vi.fn().mockResolvedValue({ slug: 'follow', status: 'pending' }),
+  enqueueVcpPrecompute: vi.fn().mockResolvedValue({ slug: 'follow', status: 'pending' }),
+  isVcpPrecomputeOrigin: (value: unknown) =>
+    value === 'timezone-save' || value === 'operator' || value === 'operator-follow-on',
+}))
+
+vi.mock('../vcpPrecomputeAccess', () => ({
+  recheckVcpPrecomputeRequester: vi.fn().mockResolvedValue({ ok: true, actingAsUserId: null }),
 }))
 
 vi.mock('../../noahEs/noahEsEventCatchUp', () => ({
@@ -39,7 +46,8 @@ vi.mock('../../noahEs/noahEsEventCatchUp', () => ({
 
 const backfill = vi.mocked(backfillVisitAnchorDates)
 const precompute = vi.mocked(precomputeAllOrgs)
-const enqueue = vi.mocked(enqueueScheduledWork)
+const enqueue = vi.mocked(enqueueVcpPrecompute)
+const recheck = vi.mocked(recheckVcpPrecomputeRequester)
 
 function item(overrides: Partial<ClaimedWorkItem> = {}): ClaimedWorkItem {
   return {
@@ -50,6 +58,8 @@ function item(overrides: Partial<ClaimedWorkItem> = {}): ClaimedWorkItem {
     payload: { scope: 'org' },
     attempt: 0,
     requestedByUserId: 8,
+    origin: 'operator-follow-on',
+    actingAsUserId: null,
     ...overrides,
   }
 }
@@ -59,6 +69,8 @@ describe('runScheduledWorkHandler', () => {
     backfill.mockClear()
     precompute.mockReset()
     enqueue.mockClear()
+    recheck.mockReset()
+    recheck.mockResolvedValue({ ok: true, actingAsUserId: null })
   })
 
   it('enqueues planner precompute after a visit-date run', async () => {
@@ -70,7 +82,7 @@ describe('runScheduledWorkHandler', () => {
     )
     expect(enqueue).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ kind: 'vcp.precompute', orgId: 4, payload: {} }),
+      expect.objectContaining({ origin: 'operator-follow-on', orgId: 4 }),
     )
   })
 
@@ -138,7 +150,7 @@ describe('runScheduledWorkHandler', () => {
     })
     const result = await runScheduledWorkHandler(
       {} as DataSource,
-      item({ kind: 'vcp.precompute', payload: {} }),
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'operator' }),
     )
     expect(result.outcome).toBe('skipped_ineligible')
     expect(precompute).toHaveBeenCalledWith(
@@ -151,29 +163,53 @@ describe('runScheduledWorkHandler', () => {
     )
   })
 
-  it('uses the work-queue actor when the precompute row has no requester', async () => {
-    precompute.mockResolvedValue({
-      from: { year: 2026, month: 1 },
-      to: { year: 2026, month: 1 },
-      orgIds: [4],
-      dryRun: false,
-      visitAnchorDatesUpdated: 0,
-      results: [{ orgId: 4, slug: 'practice', hoursCells: 0, cohortMonths: 0, snapshotCells: 0 }],
-    })
-    await runScheduledWorkHandler(
-      {} as DataSource,
-      item({ kind: 'vcp.precompute', payload: {}, requestedByUserId: null }),
+  it('writes a failed completion and no rows when the requester fails the re-check', async () => {
+    recheck.mockResolvedValue({ ok: false, reason: 'not_operator' })
+    const query = vi.fn().mockResolvedValue([])
+    const result = await runScheduledWorkHandler(
+      { query } as unknown as DataSource,
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'operator' }),
     )
-    expect(precompute).toHaveBeenCalledWith(
+    expect(precompute).not.toHaveBeenCalled()
+    expect(result.outcome).toBe('handler_failed')
+    expect(appendAuditEvent).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        cohortRequest: {
-          actorUserId: null,
-          actingAsUserId: null,
-          systemActor: expect.stringMatching(/^work-queue:vcp\.precompute:\S+$/),
-        },
+        details: expect.objectContaining({ outcome: 'failed', reason: 'not_operator' }),
       }),
     )
+  })
+
+  it('writes no rows when a vcp.precompute row has no requesting user', async () => {
+    const result = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'operator', requestedByUserId: null }),
+    )
+    expect(precompute).not.toHaveBeenCalled()
+    expect(result.outcome).toBe('handler_failed')
+  })
+
+  it('refuses a planner rebuild whose column origin is not on the allow-list', async () => {
+    const result = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'nightly', requestedByUserId: 8 }),
+    )
+    expect(precompute).not.toHaveBeenCalled()
+    expect(result.outcome).toBe('handler_failed')
+  })
+
+  it('rejects a vcp.precompute payload that carries an origin', async () => {
+    const result = await runScheduledWorkHandler(
+      {} as DataSource,
+      item({
+        kind: 'vcp.precompute',
+        payload: { origin: 'operator' },
+        origin: 'operator',
+        requestedByUserId: 8,
+      }),
+    )
+    expect(precompute).not.toHaveBeenCalled()
+    expect(result.outcome).toBe('handler_failed')
   })
 
   it('treats cohort failure outcomes as failed and refuses a malformed payload', async () => {
@@ -210,7 +246,7 @@ describe('runScheduledWorkHandler', () => {
     } as PrecomputeVcpPlannerResult)
     const result = await runScheduledWorkHandler(
       {} as DataSource,
-      item({ kind: 'vcp.precompute', payload: {} }),
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'operator' }),
     )
     expect(result.outcome).toBe('completed')
     expect(result.counts).toMatchObject({ hoursCells: 0, cohortMonths: 0, snapshotCells: 0 })
@@ -229,7 +265,7 @@ describe('runScheduledWorkHandler', () => {
     })
     const skipped = await runScheduledWorkHandler(
       {} as DataSource,
-      item({ kind: 'vcp.precompute', payload: {} }),
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'operator' }),
     )
     expect(skipped.outcome).toBe('skipped_ineligible')
 

@@ -30,6 +30,11 @@ export type CohortRunDetails = {
   environment: string
   commitSha: string | null
   systemActor?: string
+  /** `scheduled` for the no-argument nightly job. `manual` for every other writer. */
+  start?: 'scheduled' | 'manual'
+  receiptSlug?: string
+  /** ECS task id. Null when the job is not on ECS. Never an account id. */
+  taskId?: string | null
 }
 
 export type CohortCompletionDetails = CohortRunDetails & {
@@ -37,6 +42,7 @@ export type CohortCompletionDetails = CohortRunDetails & {
   monthsVisited: number
   rowsDeleted: number
   rowsInserted: number
+  snapshotRows?: number
   reason?: string
   workerCommitSha?: string | null
 }

@@ -32,7 +32,6 @@ module "vcp_precompute" {
     QUIVER_ENV                             = local.env
     AWS_REGION                             = local.aws_region
     DB_SSL_CA_PATH                         = "/opt/aws-rds/global-bundle.pem"
-    VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS = "13"
   }
 
   secret_env_mappings = {
