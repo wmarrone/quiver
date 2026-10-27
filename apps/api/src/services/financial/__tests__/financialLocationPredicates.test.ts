@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildFinancialLocationMeta, type FinancialCatalog } from '../financialCatalog'
-import {
-  locationBeforeInstantOr,
-  locationInstantWindowOr,
-  locationServiceDeliveredWindowOr,
-} from '../financialLocationPredicates'
+import { locationBeforeInstantOr, locationInstantWindowOr } from '../financialLocationPredicates'
 import { civilDateThroughAsOf, currentMonthWindow } from '../locationMonthWindow'
 
 function catalogOf(
@@ -74,16 +70,6 @@ describe('financial location SQL predicates', () => {
     expect(pred.params.invEnd0).toEqual(chicagoCivil.endExclusive)
     expect((pred.params.invStart0 as Date).toISOString()).toBe('2026-09-01T00:00:00.000Z')
     expect((pred.params.invEnd0 as Date).toISOString()).toBe('2026-09-16T00:00:00.000Z')
-  })
-
-  it('service delivered window keeps Chicago September on local EOD, not UTC midnight', () => {
-    const asOfMid = new Date('2026-09-16T18:30:00.000Z')
-    const catalog = catalogOf(asOfMid, [{ id: 11, timeZone: 'America/Chicago' }])
-    const pred = locationServiceDeliveredWindowOr('invoice.locationId', catalog, asOfMid, 'delSvc')
-    const stillAugust = new Date('2026-09-01T04:30:00.000Z')
-    expect((pred.params.delSvcStart0 as Date).getTime()).toBeGreaterThan(stillAugust.getTime())
-    expect(pred.sql).toContain('visit.scheduledAt')
-    expect(pred.sql).toContain('delSvcEod')
   })
 
   it('stuck-appointment bound is per-location end of local day', () => {

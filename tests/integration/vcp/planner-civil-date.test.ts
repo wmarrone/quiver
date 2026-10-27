@@ -308,7 +308,7 @@ describeDb('VCP planner calendar-date axis', () => {
     }
   }
 
-  it('sums active lines for revenue and ATP, matching dashboard Invoiced for the month', async () => {
+  it('counts delivered lines for planner revenue and leaves undelivered aids in Invoiced', async () => {
     const fx = await seedPractice('civil-revenue')
     const chicago = await seedLocation(fx, 'Chicago', 'America/Chicago')
     const patient = await seedPatient(fx, 'Revenue')
@@ -326,11 +326,26 @@ describeDb('VCP planner calendar-date axis', () => {
     await invoice('15', {
       headerCents: 12_500,
       lines: [
-        { typeCode: 'HAID', cents: 10_000 },
+        {
+          typeCode: 'HAID',
+          cents: 10_000,
+          quantity: 1,
+          deliveredAt: new Date('2026-09-15T00:00:00.000Z'),
+        },
         { typeCode: 'SERV', cents: 2_500, deactivated: true },
       ],
     })
-    await invoice('16', { headerCents: 4_000, lines: [{ typeCode: 'HAID', cents: 4_000 }] })
+    await invoice('16', {
+      headerCents: 4_000,
+      lines: [
+        {
+          typeCode: 'HAID',
+          cents: 4_000,
+          quantity: 1,
+          deliveredAt: new Date('2026-09-16T00:00:00.000Z'),
+        },
+      ],
+    })
     await invoice('17', { headerCents: 3_000, lines: [] })
     await invoice('17', {
       headerCents: 2_000,
@@ -348,14 +363,15 @@ describeDb('VCP planner calendar-date axis', () => {
     const params = { orgIds: [fx.org.id], window: WINDOW }
     const series = await queryRevenueMonthlySeries(AppDataSource, params)
     const september = series.find((point) => point.periodStart === '2026-09-01')
-    expect(september?.revenueCents).toBe(14_000)
+    expect(september?.revenueCents).toBe(12_000)
 
     const mtd = await new FinancialMonthToDateService(AppDataSource).getMonthToDate(
       fx.org.id,
       'practice',
       { asOf: new Date('2026-09-30T20:00:00.000Z') },
     )
-    expect(mtd.totals.invoicedCents).toBe(String(september?.revenueCents))
+    expect(mtd.totals.invoicedCents).toBe('14000')
+    expect(mtd.totals.deliveredCents).toBe('12000')
 
     const atp = await queryVcpPlannerAverageTransactionPriceActuals(AppDataSource, params)
     expect(atp.averageTransactionPriceActual).toBe(70)
@@ -394,7 +410,9 @@ describeDb('VCP planner calendar-date axis', () => {
       })
 
     const sold = await tested('Sold')
-    await sale(sold, { lines: [{ typeCode: 'HAID', cents: 10_000 }] })
+    await sale(sold, {
+      lines: [{ typeCode: 'HAID', cents: 10_000, deliveredAt: saleOn }],
+    })
     await sale(await tested('Draft'), {
       status: 'draft',
       lines: [{ typeCode: 'HAID', cents: 1_000 }],
@@ -410,7 +428,9 @@ describeDb('VCP planner calendar-date axis', () => {
     await sale(await tested('DeactivatedLine'), {
       lines: [{ typeCode: 'HAID', cents: 1_000, deactivated: true }],
     })
-    await sale(await tested('Accessory'), { lines: [{ typeCode: 'ACC', cents: 3_000 }] })
+    await sale(await tested('Accessory'), {
+      lines: [{ typeCode: 'ACC', cents: 3_000, deliveredAt: saleOn }],
+    })
 
     const pair = await tested('SameInstantPair')
     await seedHearingVisit(fx, {
@@ -875,7 +895,13 @@ type InvoiceInput = {
   headerCents: number
   status?: string
   deactivated?: boolean
-  lines: ReadonlyArray<{ typeCode: string; cents: number; deactivated?: boolean }>
+  lines: ReadonlyArray<{
+    typeCode: string
+    cents: number
+    deactivated?: boolean
+    quantity?: number
+    deliveredAt?: Date
+  }>
 }
 
 async function seedInvoice(fx: Fixture, input: InvoiceInput): Promise<void> {
@@ -897,6 +923,8 @@ async function seedInvoice(fx: Fixture, input: InvoiceInput): Promise<void> {
     line.sourceCaptureId = fx.captureId
     line.typeCode = item.typeCode
     line.totalAmountCents = String(item.cents)
+    line.quantity = item.quantity == null ? null : String(item.quantity)
+    line.deliveredAt = item.deliveredAt ?? null
     line.deactivatedAt = item.deactivated === true ? new Date() : null
     await AppDataSource.getRepository(CdrLineItem).save(line)
   }

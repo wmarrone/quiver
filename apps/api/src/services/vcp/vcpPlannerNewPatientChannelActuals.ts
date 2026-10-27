@@ -11,6 +11,13 @@ import {
   utcMonthPeriodDates,
   type TrailingMonthWindow,
 } from './vcpTrailingWindow'
+import {
+  queryCloseReversalsByLocation,
+  queryCloseReversalsByLocationMonthly,
+  type CloseReversalLocationCounts,
+  type CloseReversalMonthRow,
+} from '../metrics/closeReversal'
+import { applyCloseReversals, sumLocationReversals } from './vcpPlannerCloseReversalApply'
 
 export type VcpPlannerNewPatientChannelParams = {
   orgIds: number[]
@@ -162,6 +169,7 @@ function channelWindowBinds(
 export async function queryVcpPlannerNewPatientChannelActuals(
   dataSource: DataSource,
   params: VcpPlannerNewPatientChannelParams,
+  reversalRows?: readonly CloseReversalLocationCounts[],
 ): Promise<VcpPlannerNewPatientChannelActuals> {
   if (params.orgIds.length === 0) {
     return emptyChannelActuals()
@@ -259,15 +267,29 @@ export async function queryVcpPlannerNewPatientChannelActuals(
   })
 
   const tpaCount = tpa ?? 0
-  const bookedTpaClosedCountActual = parseCount(row?.bookedTpaClosedCount) ?? 0
+  const reversal = sumLocationReversals(
+    reversalRows ?? (await queryCloseReversalsByLocation(dataSource, params)),
+  )
+  const adjusted = applyCloseReversals(
+    {
+      closeClosedCount: 0,
+      tnsCount: 0,
+      opportunisticOppClosedCount: 0,
+      repurchasedCount: 0,
+      channelBookedTpaClosedCount: parseCount(row?.bookedTpaClosedCount) ?? 0,
+      channelBookedTpaSoldPrivateCount: parseCount(row?.bookedTpaSoldPrivateCount) ?? 0,
+      channelBookedPrivateSoldTpaCount: parseCount(row?.bookedPrivateSoldTpaCount) ?? 0,
+    },
+    reversal,
+  )
 
   return {
     newPatientTpaCountActual: tpaCount,
     newPatientPrivateCountActual: priv ?? 0,
-    bookedTpaSoldPrivateCountActual: parseCount(row?.bookedTpaSoldPrivateCount) ?? 0,
-    bookedPrivateSoldTpaCountActual: parseCount(row?.bookedPrivateSoldTpaCount) ?? 0,
-    bookedTpaClosedCountActual,
-    tpaCloseRateActual: parseTpaCloseRatePercent(bookedTpaClosedCountActual, tpaCount),
+    bookedTpaSoldPrivateCountActual: adjusted.channelBookedTpaSoldPrivateCount,
+    bookedPrivateSoldTpaCountActual: adjusted.channelBookedPrivateSoldTpaCount,
+    bookedTpaClosedCountActual: adjusted.channelBookedTpaClosedCount,
+    tpaCloseRateActual: parseTpaCloseRatePercent(adjusted.channelBookedTpaClosedCount, tpaCount),
     newPatientChannelMonthlySeries,
   }
 }
@@ -394,53 +416,92 @@ export type CloserLocationMonthRow = {
  */
 export async function queryClosersByLocationMonthly(
   dataSource: DataSource,
-  params: { orgIds: number[]; window: TrailingMonthWindow },
+  params: {
+    orgIds: number[]
+    window: TrailingMonthWindow
+    /** Month-grain reversals already loaded for this window. Skips a second scan. */
+    reversalRows?: readonly CloseReversalMonthRow[]
+  },
 ): Promise<CloserLocationMonthRow[]> {
   if (params.orgIds.length === 0) return []
   const windowCtes = sqlWindowNewPatientsCtes()
   const saleJoin = newPatientSaleJoin(params.window)
   const hearingParams = hearingTestEventsUnionParams(params.orgIds)
   const windowParams = [params.window.startDateInclusive, params.window.endDateExclusive] as const
-  const rows = await dataSource.query<
-    Array<{
-      locationId: string | number
-      year: string | number
-      month: string | number
-      privateClosedCount: string | number | null
-      tpaClosedCount: string | number | null
-    }>
-  >(
-    `
-    ${windowCtes},
-    closed_new_patients AS (
+  const [rows, reversals] = await Promise.all([
+    dataSource.query<
+      Array<{
+        locationId: string | number
+        year: string | number
+        month: string | number
+        privateClosedCount: string | number | null
+        tpaClosedCount: string | number | null
+      }>
+    >(
+      `
+      ${windowCtes},
+      closed_new_patients AS (
+        SELECT
+          wnp.org_id,
+          wnp.patient_id,
+          wnp.booked_channel,
+          wnp.location_id,
+          wnp.first_test_date
+        FROM window_new_patients wnp
+        ${saleJoin.sql}
+        GROUP BY wnp.org_id, wnp.patient_id, wnp.booked_channel, wnp.location_id, wnp.first_test_date
+      )
       SELECT
-        wnp.org_id,
-        wnp.patient_id,
-        wnp.booked_channel,
-        wnp.location_id,
-        wnp.first_test_date
-      FROM window_new_patients wnp
-      ${saleJoin.sql}
-      GROUP BY wnp.org_id, wnp.patient_id, wnp.booked_channel, wnp.location_id, wnp.first_test_date
-    )
-    SELECT
-      cnp.location_id AS locationId,
-      YEAR(cnp.first_test_date) AS year,
-      MONTH(cnp.first_test_date) AS month,
-      COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'private' THEN cnp.patient_id END)
-        AS privateClosedCount,
-      COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id END)
-        AS tpaClosedCount
-    FROM closed_new_patients cnp
-    GROUP BY cnp.location_id, YEAR(cnp.first_test_date), MONTH(cnp.first_test_date)
-    `,
-    [...hearingParams, ...windowParams, ...saleJoin.binds],
-  )
-  return rows.map((row) => ({
+        cnp.location_id AS locationId,
+        YEAR(cnp.first_test_date) AS year,
+        MONTH(cnp.first_test_date) AS month,
+        COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'private' THEN cnp.patient_id END)
+          AS privateClosedCount,
+        COUNT(DISTINCT CASE WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id END)
+          AS tpaClosedCount
+      FROM closed_new_patients cnp
+      GROUP BY cnp.location_id, YEAR(cnp.first_test_date), MONTH(cnp.first_test_date)
+      `,
+      [...hearingParams, ...windowParams, ...saleJoin.binds],
+    ),
+    params.reversalRows != null
+      ? Promise.resolve(params.reversalRows)
+      : queryCloseReversalsByLocationMonthly(dataSource, params),
+  ])
+  const closers = rows.map((row) => ({
     locationId: Number(row.locationId) || 0,
     year: Number(row.year),
     month: Number(row.month),
     privateClosedCount: parseCount(row.privateClosedCount) ?? 0,
     tpaClosedCount: parseCount(row.tpaClosedCount) ?? 0,
   }))
+  return applyMonthlyCloserReversals(closers, reversals)
+}
+
+/**
+ * Subtract return-month reversals from first-test-month closers.
+ * A return month with no closer row stays in the series as a negative count.
+ */
+export function applyMonthlyCloserReversals(
+  closers: readonly CloserLocationMonthRow[],
+  reversals: readonly CloseReversalMonthRow[],
+): CloserLocationMonthRow[] {
+  const byKey = new Map<string, CloserLocationMonthRow>()
+  for (const row of closers) {
+    byKey.set(`${row.locationId}-${row.year}-${row.month}`, { ...row })
+  }
+  for (const reversal of reversals) {
+    const key = `${reversal.locationId}-${reversal.returnYear}-${reversal.returnMonth}`
+    const cell = byKey.get(key) ?? {
+      locationId: reversal.locationId,
+      year: reversal.returnYear,
+      month: reversal.returnMonth,
+      privateClosedCount: 0,
+      tpaClosedCount: 0,
+    }
+    if (reversal.bookedChannel === 'private') cell.privateClosedCount -= reversal.count
+    else cell.tpaClosedCount -= reversal.count
+    byKey.set(key, cell)
+  }
+  return [...byKey.values()]
 }

@@ -56,18 +56,19 @@ const KPI_HELP: Record<FinancialKpiMetric, { title: string; summary: string; bod
             Hearing aids, accessories, supplies, and cochlear implants
           </strong>{' '}
           count when they have a delivery stamp (<code>delivered_at</code>) on a UTC calendar date
-          in this month through today. A billed device with no delivery stamp is not in this number
-          — it is on the undelivered-devices worklist.
+          in this month through today. Dollars are before tax. Return dollars are not in this number
+          until the export check. A billed device with no delivery stamp is not in this number — it
+          is on the undelivered-devices worklist.
         </p>
         <p>
-          <strong className="text-foreground">Services and fees</strong> count on the completed
-          visit’s scheduled day in the clinic time zone, through today. Arrived or ready is not
-          complete. The visit’s end time is not used.
+          <strong className="text-foreground">Services and fees</strong> on a completed visit count
+          on the visit date, or on the scheduled day when the visit date is blank, through today.
+          Arrived or ready is not complete. The visit’s end time is not used.
         </p>
         <p>
           <strong className="text-foreground">Unverified</strong> is a small bucket of non-device
           lines with no visit whose service date has already passed. It is included in Delivered and
-          shown as its own subtotal under the cards.
+          shown as its own subtotal under the cards, including returns of those same lines.
         </p>
         <p>
           <strong className="text-foreground">Net delivered</strong> on the location table is this

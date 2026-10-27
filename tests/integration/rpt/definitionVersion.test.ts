@@ -271,7 +271,7 @@ describeDb('definition version on cohort rows', () => {
       )) as Array<{ computationVersion: number; definitionVersion: number | null }>
       expect(snapshots.length).toBeGreaterThan(0)
       expect(
-        snapshots.every((row) => row.computationVersion === 2 && row.definitionVersion === 2),
+        snapshots.every((row) => row.computationVersion === 3 && row.definitionVersion === 2),
       ).toBe(true)
       const intents = await auditsFor(INTENT, org.id)
       expect(intents.length).toBeGreaterThan(0)

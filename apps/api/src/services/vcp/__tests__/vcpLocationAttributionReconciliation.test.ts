@@ -45,26 +45,67 @@ describe('location-sum == practice-total reconciliation', () => {
 
   it('sums multi-location + unattributed revenue to the practice total', async () => {
     const invoiceQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
       addGroupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([
-        { year: 2026, month: 5, locationId: 101, totalCents: '10000' },
-        { year: 2026, month: 5, locationId: 102, totalCents: '20000' },
-        { year: 2026, month: 5, locationId: 0, totalCents: '5000' },
-        { year: 2026, month: 4, locationId: 101, totalCents: '7000' },
-      ]),
+      getRawMany: vi.fn().mockImplementation(() => {
+        const call = invoiceQb.getRawMany.mock.calls.length
+        if (call % 2 === 0) return Promise.resolve([])
+        return Promise.resolve([
+          {
+            year: 2026,
+            month: 5,
+            locationId: 101,
+            netCents: '10000',
+            tpaNetCents: '0',
+            units: '0',
+            tpaUnits: '0',
+          },
+          {
+            year: 2026,
+            month: 5,
+            locationId: 102,
+            netCents: '20000',
+            tpaNetCents: '0',
+            units: '0',
+            tpaUnits: '0',
+          },
+          {
+            year: 2026,
+            month: 5,
+            locationId: 0,
+            netCents: '5000',
+            tpaNetCents: '0',
+            units: '0',
+            tpaUnits: '0',
+          },
+          {
+            year: 2026,
+            month: 4,
+            locationId: 101,
+            netCents: '7000',
+            tpaNetCents: '0',
+            units: '0',
+            tpaUnits: '0',
+          },
+        ])
+      }),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+      query: vi.fn().mockResolvedValue([]),
     }
 
-    const byLocation = await queryRevenueByLocationMonthly(dataSource as never, {
-      orgIds: [10],
-      window,
-    })
+    const byLocation = (
+      await queryRevenueByLocationMonthly(dataSource as never, {
+        orgIds: [10],
+        window,
+      })
+    ).rows
     const practice = await queryVcpPlannerRevenueActuals(dataSource as never, {
       orgIds: [10],
       window,
@@ -80,19 +121,50 @@ describe('location-sum == practice-total reconciliation', () => {
   it('sums multi-location + unattributed units to the practice total', async () => {
     const lineQb = {
       innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([
-        { locationId: 101, totalUnits: '10', tpaUnits: '2' },
-        { locationId: 102, totalUnits: '5', tpaUnits: '1' },
-        { locationId: 0, totalUnits: '3', tpaUnits: '0' },
-      ]),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockImplementation(() => {
+        const call = lineQb.getRawMany.mock.calls.length
+        if (call % 2 === 0) return Promise.resolve([])
+        return Promise.resolve([
+          {
+            year: 2026,
+            month: 5,
+            locationId: 101,
+            netCents: '0',
+            tpaNetCents: '0',
+            units: '10',
+            tpaUnits: '2',
+          },
+          {
+            year: 2026,
+            month: 5,
+            locationId: 102,
+            netCents: '0',
+            tpaNetCents: '0',
+            units: '5',
+            tpaUnits: '1',
+          },
+          {
+            year: 2026,
+            month: 5,
+            locationId: 0,
+            netCents: '0',
+            tpaNetCents: '0',
+            units: '3',
+            tpaUnits: '0',
+          },
+        ])
+      }),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => lineQb }),
+      query: vi.fn().mockResolvedValue([]),
     }
 
     const byLocation = await queryUnitActualsByLocation(dataSource as never, {
@@ -114,30 +186,22 @@ describe('location-sum == practice-total reconciliation', () => {
 
   it('pools ATP across locations so practice equals sum(cents)/sum(count)', async () => {
     const invoiceQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([
-        {
-          locationId: 101,
-          totalCents: '100000',
-          invoiceCount: '1',
-          privateTotalCents: '100000',
-          privateInvoiceCount: '1',
-        },
-        {
-          locationId: 0,
-          totalCents: '500000',
-          invoiceCount: '2',
-          privateTotalCents: '0',
-          privateInvoiceCount: '0',
-        },
-      ]),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockResolvedValue([]),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+      query: vi.fn().mockResolvedValue([
+        { locationId: 101, haidQty: 1, netCents: 100000, dq: 1, managedCare: 0 },
+        { locationId: 0, haidQty: 1, netCents: 250000, dq: 2, managedCare: 1 },
+      ]),
     }
 
     const practice = await queryVcpPlannerAverageTransactionPriceActuals(dataSource as never, {
@@ -224,19 +288,46 @@ describe('location-sum == practice-total reconciliation', () => {
 
   it('sums location-scoped revenue responses to the practice response', async () => {
     const invoiceQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
       addGroupBy: vi.fn().mockReturnThis(),
       getRawMany: vi.fn().mockResolvedValue([
-        { year: 2026, month: 5, locationId: 101, totalCents: '10000' },
-        { year: 2026, month: 5, locationId: 102, totalCents: '20000' },
-        { year: 2026, month: 5, locationId: 0, totalCents: '5000' },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 101,
+          netCents: '10000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 102,
+          netCents: '20000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 0,
+          netCents: '5000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
       ]),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+      query: vi.fn().mockResolvedValue([]),
     }
 
     const practice = await queryVcpPlannerRevenueActuals(dataSource as never, {
@@ -266,19 +357,46 @@ describe('location-sum == practice-total reconciliation', () => {
 
   it('two-location operating-unit revenue equals member sum; unit + unattributed = practice', async () => {
     const invoiceQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
       addGroupBy: vi.fn().mockReturnThis(),
       getRawMany: vi.fn().mockResolvedValue([
-        { year: 2026, month: 5, locationId: 101, totalCents: '10000' },
-        { year: 2026, month: 5, locationId: 102, totalCents: '20000' },
-        { year: 2026, month: 5, locationId: 0, totalCents: '5000' },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 101,
+          netCents: '10000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 102,
+          netCents: '20000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 0,
+          netCents: '5000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
       ]),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+      query: vi.fn().mockResolvedValue([]),
     }
 
     const practice = await queryVcpPlannerRevenueActuals(dataSource as never, {
@@ -312,20 +430,55 @@ describe('location-sum == practice-total reconciliation', () => {
 
   it('unassigned location residual: unit + unattributed ≠ practice until every site is assigned', async () => {
     const invoiceQb = {
+      innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
       addGroupBy: vi.fn().mockReturnThis(),
       getRawMany: vi.fn().mockResolvedValue([
-        { year: 2026, month: 5, locationId: 101, totalCents: '10000' },
-        { year: 2026, month: 5, locationId: 102, totalCents: '20000' },
-        { year: 2026, month: 5, locationId: 103, totalCents: '7000' }, // unassigned to any OU
-        { year: 2026, month: 5, locationId: 0, totalCents: '5000' },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 101,
+          netCents: '10000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 102,
+          netCents: '20000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 103,
+          netCents: '7000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 0,
+          netCents: '5000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
       ]),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => invoiceQb }),
+      query: vi.fn().mockResolvedValue([]),
     }
 
     const practice = await queryVcpPlannerRevenueActuals(dataSource as never, {
@@ -357,19 +510,50 @@ describe('location-sum == practice-total reconciliation', () => {
   it('two-location operating-unit units equal member sum; unit + unattributed = practice', async () => {
     const lineQb = {
       innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([
-        { locationId: 101, totalUnits: '10', tpaUnits: '2' },
-        { locationId: 102, totalUnits: '5', tpaUnits: '1' },
-        { locationId: 0, totalUnits: '3', tpaUnits: '0' },
-      ]),
+      addGroupBy: vi.fn().mockReturnThis(),
+      getRawMany: vi.fn().mockImplementation(() => {
+        const call = lineQb.getRawMany.mock.calls.length
+        if (call % 2 === 0) return Promise.resolve([])
+        return Promise.resolve([
+          {
+            year: 2026,
+            month: 5,
+            locationId: 101,
+            netCents: '0',
+            tpaNetCents: '0',
+            units: '10',
+            tpaUnits: '2',
+          },
+          {
+            year: 2026,
+            month: 5,
+            locationId: 102,
+            netCents: '0',
+            tpaNetCents: '0',
+            units: '5',
+            tpaUnits: '1',
+          },
+          {
+            year: 2026,
+            month: 5,
+            locationId: 0,
+            netCents: '0',
+            tpaNetCents: '0',
+            units: '3',
+            tpaUnits: '0',
+          },
+        ])
+      }),
     }
     const dataSource = {
       getRepository: () => ({ createQueryBuilder: () => lineQb }),
+      query: vi.fn().mockResolvedValue([]),
     }
 
     const practice = await queryVcpPlannerUnitActuals(dataSource as never, {

@@ -130,7 +130,7 @@ When two qualifying tests for one new patient share a timestamp, the visit with 
 - Review: provisional-pending-sme
 - Inputs: rule.new-patient-sale-window, datapoint.haid-sale, datapoint.close-reversal
 
-A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return. Not yet reflected in reported numbers.
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return.
 
 ## New-patient membership (`rule.new-patient-membership`)
 
@@ -158,7 +158,7 @@ For one window, the monthly cohort new-patient count and the close-rate new-pati
 - Review: provisional-pending-sme
 - Inputs: rule.hearing-aid-line, rule.countable-invoice
 
-A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
+A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.
 
 ## Upcoming opportunity visit (`rule.upcoming-opportunity-visit`)
 
@@ -328,7 +328,7 @@ A new patient is a person whose first qualifying hearing test at the practice fa
 - Review: provisional-pending-sme
 - Inputs: rule.repurchase-opportunity
 
-Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.
 
 ## Scheduled testing appointment (`datapoint.testing-appointment-scheduled`)
 
@@ -370,7 +370,7 @@ Mapped testing appointments that reached arrived, ready, or completed status. Ap
 - Review: provisional-pending-sme
 - Inputs: rule.hearing-aid-line, rule.countable-invoice, rule.active-line, rule.new-patient-sale-window
 
-A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return. Not yet reflected in reported numbers.
+A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return.
 
 ## Close reversal (`datapoint.close-reversal`)
 
@@ -384,7 +384,7 @@ A hearing-aid sale is an active hearing-aid line on a countable invoice inside t
 - Review: provisional-pending-sme
 - Inputs: datapoint.haid-sale, rule.new-patient-sale-window
 
-A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the Central month of the return that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the calendar month of the return date that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## Invoiced revenue (`datapoint.revenue`)
 
@@ -412,7 +412,7 @@ Invoiced revenue is the sum of active line amounts on countable invoices, on the
 - Review: provisional-pending-sme
 - Inputs: rule.countable-invoice, rule.active-line, rule.device-product-types
 
-Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. A return reduces the amount once, on the return date. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
 
 ## Delivered hearing aid (`datapoint.haid-delivered`)
 
@@ -426,7 +426,7 @@ Delivered revenue is the sum of active line amounts on countable invoices, on th
 - Review: provisional-pending-sme
 - Inputs: rule.hearing-aid-line, rule.countable-invoice, rule.active-line
 
-A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery. Not yet reflected in reported numbers.
+A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery.
 
 ## Payment (`datapoint.payment`)
 
@@ -552,7 +552,7 @@ Provider hours currently used for patient care each month.
 - Review: provisional-pending-sme
 - Inputs: rule.hearing-aid-line
 
-A hearing-aid device’s date is the delivery date of its linked hearing-aid line. When that line has no delivery date, the date is the device’s observed date. Marketing delay windows count that date in UTC calendar dates. Not yet reflected in reported numbers.
+A hearing-aid device’s date is the delivery date of its linked hearing-aid line. When that line has no delivery date, the date is the device’s observed date. Marketing delay windows count that date in UTC calendar dates.
 
 # KPIs
 
@@ -596,7 +596,7 @@ Whole USD for the selected window, from delivered revenue before tax, net of pri
 - Review: provisional-pending-sme
 - Inputs: datapoint.haid-delivered
 
-Sum of hearing-aid line quantities on the day each aid was delivered, less returned aids on their return date. Whole units. An undelivered aid is not a unit yet. Not yet reflected in reported numbers.
+Sum of hearing-aid line quantities on the day each aid was delivered, less returned aids on their return date. Whole units. An undelivered aid is not a unit yet.
 
 ## TPA hearing-aid units (`vcp.tpa-units`)
 
@@ -610,7 +610,7 @@ Sum of hearing-aid line quantities on the day each aid was delivered, less retur
 - Review: provisional-pending-sme
 - Inputs: datapoint.haid-delivered, datapoint.billed-channel
 
-Delivered hearing-aid units on invoices or payments that carry a managed-care plan. Not yet reflected in reported numbers.
+Delivered hearing-aid units on invoices or payments that carry a managed-care plan.
 
 ## TPA unit mix (`vcp.tpa-unit-percent`)
 
@@ -624,7 +624,7 @@ Delivered hearing-aid units on invoices or payments that carry a managed-care pl
 - Review: provisional-pending-sme
 - Inputs: vcp.tpa-units, vcp.ha-units
 
-TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero. Not yet reflected in reported numbers.
+TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero.
 
 ## Average transaction price (`vcp.atp`)
 
@@ -792,7 +792,7 @@ Distinct patients with a mapped testing or test-and-fit visit scheduled in each 
 - Review: provisional-pending-sme
 - Inputs: datapoint.new-patient, datapoint.repurchase-opportunity
 
-Sum of completed patient opportunities (new patients plus repurchase opportunities). A hearing-aid line returned before the test day is not a prior purchase, so the repurchase part of this count can change. Not yet reflected in reported numbers.
+Sum of completed patient opportunities (new patients plus repurchase opportunities). A hearing-aid line returned before the test day is not a prior purchase, so the repurchase part of this count can change.
 
 ## Show rate (`vcp.show-rate`)
 
@@ -904,7 +904,7 @@ Completed patient opportunities whose anchoring hearing test was not on a mapped
 - Review: provisional-pending-sme
 - Inputs: vcp.opportunistic-opps, datapoint.haid-sale, datapoint.close-reversal
 
-Opportunistic opportunities with a hearing-aid sale within 90 days of the test, minus close reversals of those opportunities posted in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Opportunistic opportunities with a hearing-aid sale within 90 days of the test, minus close reversals of those opportunities posted in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## Opportunistic share (`vcp.opportunistic-share`)
 
@@ -918,7 +918,7 @@ Opportunistic opportunities with a hearing-aid sale within 90 days of the test, 
 - Review: provisional-pending-sme
 - Inputs: vcp.opportunistic-opps, vcp.patient-opportunity
 
-Opportunistic opportunities as a percent of all completed patient opportunities in the window. The denominator includes repurchase opportunities, so a returned prior purchase changes it. Not yet reflected in reported numbers.
+Opportunistic opportunities as a percent of all completed patient opportunities in the window. The denominator includes repurchase opportunities, so a returned prior purchase changes it.
 
 ## Close rate (`vcp.close-rate`)
 
@@ -932,7 +932,7 @@ Opportunistic opportunities as a percent of all completed patient opportunities 
 - Review: provisional-pending-sme
 - Inputs: datapoint.new-patient, datapoint.haid-sale, datapoint.close-reversal
 
-Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, minus close reversals posted in the window, divided by new patients in the window. A sale stays in its test month. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, minus close reversals posted in the window, divided by new patients in the window. A sale stays in its test month. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## New patient count (`vcp.new-patients`)
 
@@ -1002,7 +1002,7 @@ Monthly new patients by booked payer channel: patients whose first-ever hearing 
 - Review: provisional-pending-sme
 - Inputs: datapoint.booked-channel, datapoint.billed-channel, datapoint.haid-sale, datapoint.close-reversal
 
-Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## Booked private, sold TPA (`vcp.booked-private-sold-tpa`)
 
@@ -1016,7 +1016,7 @@ Closed new patients booked as TPA whose qualifying hearing-aid sale was private-
 - Review: provisional-pending-sme
 - Inputs: datapoint.booked-channel, datapoint.billed-channel, datapoint.haid-sale, datapoint.close-reversal
 
-Closed new patients booked as private whose qualifying hearing-aid sale was TPA, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Closed new patients booked as private whose qualifying hearing-aid sale was TPA, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## TPA fit rate (`vcp.tpa-fit-rate`)
 
@@ -1030,7 +1030,7 @@ Closed new patients booked as private whose qualifying hearing-aid sale was TPA,
 - Review: provisional-pending-sme
 - Inputs: datapoint.booked-channel, datapoint.haid-sale, datapoint.close-reversal
 
-Share of booked-TPA new-patient opportunities that result in a fitting: any hearing-aid close within 90 days, minus close reversals posted in the window, divided by booked-TPA new patients. Measured from appointment-type payer-channel mapping. Unmapped appointment types count as private, so the TPA denominator depends on mapping completeness. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Share of booked-TPA new-patient opportunities that result in a fitting: any hearing-aid close within 90 days, minus close reversals posted in the window, divided by booked-TPA new patients. Measured from appointment-type payer-channel mapping. Unmapped appointment types count as private, so the TPA denominator depends on mapping completeness. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## Repurchase opportunities (`vcp.repurchase-opportunity`)
 
@@ -1044,7 +1044,7 @@ Share of booked-TPA new-patient opportunities that result in a fitting: any hear
 - Review: provisional-pending-sme
 - Inputs: datapoint.repurchase-opportunity
 
-Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.
 
 ## Repurchase rate (`vcp.repurchase-rate`)
 
@@ -1058,7 +1058,7 @@ Count of patients in the repurchase cohort across months in the selected window.
 - Review: provisional-pending-sme
 - Inputs: datapoint.repurchase-opportunity, datapoint.haid-sale, datapoint.close-reversal
 
-Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, minus close reversals posted in the window, divided by repurchase opportunities in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, minus close reversals posted in the window, divided by repurchase opportunities in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## Database repurchase (`vcp.repurchase-rate-monthly`)
 
@@ -1072,7 +1072,7 @@ Repurchase rate for the window: repurchase opportunities with a hearing-aid sale
 - Review: provisional-pending-sme
 - Inputs: vcp.repurchase-rate
 
-Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## Tested not sold (`vcp.tested-not-sold-count`)
 
@@ -1086,7 +1086,7 @@ Share of your existing active database that repurchases each month. In the Plann
 - Review: provisional-pending-sme
 - Inputs: rule.tested-not-sold, datapoint.new-patient, datapoint.close-reversal
 
-A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## New private-pay opportunities (`vcp.avail-new`)
 
@@ -1100,7 +1100,7 @@ A patient with a qualifying first hearing test and no hearing-aid sale in the sa
 - Review: provisional-pending-sme
 - Inputs: datapoint.new-patient, datapoint.booked-channel
 
-New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries. Not yet reflected in reported numbers.
+New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries.
 
 ## New TPA opportunities (`vcp.tpa-new`)
 
@@ -1114,7 +1114,7 @@ New private-pay patient opportunities each month. In the Planner, new patients a
 - Review: provisional-pending-sme
 - Inputs: datapoint.new-patient, datapoint.booked-channel
 
-New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
+New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. When booked-channel counts are missing, Archimedes writes this count from the delivered hearing-aid unit mix. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
 
 ## Time / existing patient (`vcp.minutes-existing`)
 
@@ -1226,7 +1226,7 @@ Dollars billed this month, using the invoice service date.
 - Review: provisional-pending-sme
 - Inputs: datapoint.delivered-revenue
 
-What was actually given to the patient this month, before tax — not the invoice date. Not yet reflected in reported numbers.
+What was actually given to the patient this month, before tax — not the invoice date.
 
 ## Delivered, unverified (`financial.delivered-unverified`)
 
@@ -1240,7 +1240,7 @@ What was actually given to the patient this month, before tax — not the invoic
 - Review: provisional-pending-sme
 - Inputs: financial.delivered
 
-Non-device lines with no visit whose service date has already passed, before tax. Included in Delivered and shown as its own subtotal. The service date is the right day for a line with no visit. Not yet reflected in reported numbers.
+Non-device lines with no visit whose service date has already passed, before tax. Included in Delivered and shown as its own subtotal. The service date is the right day for a line with no visit.
 
 ## Collected (`financial.collected`)
 

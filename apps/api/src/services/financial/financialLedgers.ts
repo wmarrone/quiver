@@ -23,17 +23,10 @@ import {
 } from '../cdr/billingTransactionSignedCents'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import { offsetSkip } from '../../util/offsetListQuery'
-import {
-  FINANCIAL_DELIVERED_DEVICE_CODES,
-  financialDeliveredCandidateSql,
-  financialDeliveredInstantSql,
-} from './deliveredClassification'
+import { deliveredLedgerSql } from '../metrics/deliveredLedger'
 import type { FinancialCatalog } from './financialCatalog'
 import { centsString, parseCents } from './financialCents'
-import {
-  locationInstantWindowOr,
-  locationServiceDeliveredWindowOr,
-} from './financialLocationPredicates'
+import { locationInstantWindowOr } from './financialLocationPredicates'
 import type { FinancialWindowKind } from './financialCatalog'
 import { asDate, asLocationId } from './financialParse'
 import { sunoPatientUrl } from './financialSunoLinks'
@@ -334,40 +327,22 @@ export async function listDeliveredLedger(
   asOf: Date,
   view: FinancialDashboardView,
 ): Promise<FinancialLedgerResponse> {
-  const locSql = attributedLocationSql('invoice.locationId')
-  const instantSql = financialDeliveredInstantSql()
-  const deviceWindow = locationInstantWindowOr(
-    locSql,
-    'line.deliveredAt',
-    catalog,
-    'ledDelDev',
-    'civilThroughAsOf',
-  )
-  const serviceWindow = locationServiceDeliveredWindowOr(locSql, catalog, asOf, 'ledDelSvc')
-  const unverifiedWindow = locationInstantWindowOr(
-    locSql,
-    'invoice.issuedAt',
-    catalog,
-    'ledDelUnv',
-    'civilThroughAsOf',
-  )
-  const whereSql = financialDeliveredCandidateSql({
-    deviceWindow,
-    serviceWindow,
-    unverifiedWindow,
-  })
-  const deliveredParams = {
-    deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-    ...deviceWindow.params,
-    ...serviceWindow.params,
-    ...unverifiedWindow.params,
-  }
+  const delivered = deliveredLedgerSql(catalog, 'ledDel')
+  const locSql = delivered.locSql
+  const whereSql = delivered.whereSql
+  const instantSql = delivered.dateSql
+  const amountSql = delivered.amountSql
+  const deliveredParams = delivered.params
 
   const countQb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
-    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId AND invoice.orgId = line.orgId')
+    .leftJoin(
+      CdrVisit,
+      'visit',
+      'visit.id = invoice.visitId AND visit.orgId = invoice.orgId AND visit.deactivatedAt IS NULL',
+    )
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
     .andWhere(activeLineSql('line'))
     .andWhere(countableInvoiceSql('invoice'))
@@ -385,9 +360,17 @@ export async function listDeliveredLedger(
   const rawQb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
-    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-    .innerJoin(CdrPatient, 'patient', 'patient.id = invoice.patientId')
-    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId AND invoice.orgId = line.orgId')
+    .innerJoin(
+      CdrPatient,
+      'patient',
+      'patient.id = invoice.patientId AND patient.orgId = invoice.orgId',
+    )
+    .leftJoin(
+      CdrVisit,
+      'visit',
+      'visit.id = invoice.visitId AND visit.orgId = invoice.orgId AND visit.deactivatedAt IS NULL',
+    )
     .select('invoice.id', 'invoiceId')
     .addSelect('invoice.slug', 'invoiceSlug')
     .addSelect('MAX(invoice.ehr_id)', 'invoiceEhrId')
@@ -397,7 +380,7 @@ export async function listDeliveredLedger(
     .addSelect('patient.familyName', 'familyName')
     .addSelect('patient.ehrId', 'patientEhrId')
     .addSelect(locSql, 'locationId')
-    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect(`COALESCE(SUM(${amountSql}), 0)`, 'cents')
     .addSelect('MIN(invoice.issued_at)', 'issuedAt')
     .addSelect(`MIN(${instantSql})`, 'metricAt')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
@@ -408,7 +391,7 @@ export async function listDeliveredLedger(
     .setParameters({ orgIds: catalog.orgIds, locationIds: catalog.locationIds, ...deliveredParams })
     .groupBy('invoice.id')
     .addGroupBy('patient.id')
-    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .orderBy(`COALESCE(SUM(${amountSql}), 0)`, page.order)
     .addOrderBy('invoice.id', page.order)
   const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
@@ -631,7 +614,7 @@ async function loadLineChildren(
   catalog: FinancialCatalog,
   invoiceIds: string[],
   kind: FinancialLedgerKind,
-  asOf?: Date,
+  _asOf?: Date,
 ): Promise<Map<string, FinancialLedgerChild[]>> {
   const out = new Map<string, FinancialLedgerChild[]>()
   if (invoiceIds.length === 0) return out
@@ -718,53 +701,30 @@ async function loadLineChildren(
       return out
     }
     case 'delivered': {
-      const instantSql = financialDeliveredInstantSql()
-      const deviceWindow = locationInstantWindowOr(
-        locSql,
-        'line.deliveredAt',
-        catalog,
-        'ledDelChDev',
-        'civilThroughAsOf',
-      )
-      const serviceWindow = locationServiceDeliveredWindowOr(
-        locSql,
-        catalog,
-        asOf ?? new Date(),
-        'ledDelChSvc',
-      )
-      const unverifiedWindow = locationInstantWindowOr(
-        locSql,
-        'invoice.issuedAt',
-        catalog,
-        'ledDelChUnv',
-        'civilThroughAsOf',
-      )
-      const whereSql = financialDeliveredCandidateSql({
-        deviceWindow,
-        serviceWindow,
-        unverifiedWindow,
-      })
+      const child = deliveredLedgerSql(catalog, 'ledDelCh')
       const rows = await dataSource
         .getRepository(CdrLineItem)
         .createQueryBuilder('line')
-        .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-        .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+        .innerJoin(
+          CdrInvoice,
+          'invoice',
+          'invoice.id = line.invoiceId AND invoice.orgId = line.orgId',
+        )
+        .leftJoin(
+          CdrVisit,
+          'visit',
+          'visit.id = invoice.visitId AND visit.orgId = invoice.orgId AND visit.deactivatedAt IS NULL',
+        )
         .select('invoice.id', 'invoiceId')
         .addSelect('line.slug', 'slug')
         .addSelect('line.description', 'description')
-        .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
-        .addSelect(instantSql, 'metricAt')
+        .addSelect(child.amountSql, 'cents')
+        .addSelect(child.dateSql, 'metricAt')
         .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
         .andWhere(activeLineSql('line'))
         .andWhere(countableInvoiceSql('invoice'))
-        .andWhere(whereSql)
-        .setParameters({
-          invoiceIds,
-          deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-          ...deviceWindow.params,
-          ...serviceWindow.params,
-          ...unverifiedWindow.params,
-        })
+        .andWhere(child.whereSql)
+        .setParameters({ invoiceIds, ...child.params })
         .getRawMany<{
           invoiceId: string
           slug: string

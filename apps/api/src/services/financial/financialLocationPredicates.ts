@@ -3,7 +3,6 @@ import {
   type FinancialCatalog,
   type FinancialWindowKind,
 } from './financialCatalog'
-import { endOfLocalDayExclusive } from './locationMonthWindow'
 
 export type SqlPredicate = {
   sql: string
@@ -41,28 +40,6 @@ export function locationInstantWindowOr(
     params[endKey] = window.endExclusive
   })
   return { sql: `(${parts.join(' OR ')})`, params }
-}
-
-/**
- * Delivered services: location-TZ month AND before local end of the as-of day.
- */
-export function locationServiceDeliveredWindowOr(
-  locExpr: string,
-  catalog: FinancialCatalog,
-  asOf: Date,
-  prefix: string,
-): SqlPredicate {
-  const month = locationInstantWindowOr(locExpr, 'visit.scheduledAt', catalog, prefix, 'instant')
-  const eod = locationBeforeInstantOr(
-    locExpr,
-    'visit.scheduledAt',
-    catalog.locations.map((loc) => ({
-      locationId: loc.id,
-      before: endOfLocalDayExclusive(asOf, loc.timeZone),
-    })),
-    `${prefix}Eod`,
-  )
-  return { sql: `(${month.sql} AND ${eod.sql})`, params: { ...month.params, ...eod.params } }
 }
 
 /** Per-location exclusive upper bound: `(loc = id AND instant < before)`. */

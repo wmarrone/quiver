@@ -5,7 +5,7 @@ import { FINANCIAL_LEDGER_KINDS } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { buildFinancialLocationMeta, type FinancialCatalog } from '../financialCatalog'
-import { financialDeliveredUnverifiedCaseSql } from '../deliveredClassification'
+import { deliveredUnverifiedBranchSql } from '@quiver/definitions'
 import { locationInstantWindowOr } from '../financialLocationPredicates'
 import { listFinancialLedger, listInvoicedLedger } from '../financialLedgers'
 import { FinancialMonthToDateService } from '../financialMonthToDateService'
@@ -70,16 +70,16 @@ describe('financial calendar-date windows (requirement)', () => {
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
   })
 
-  it('unverified CASE ANDs the calendar-date window so an included row has a non-null metric instant', () => {
+  it('unverified delivery uses the calendar-date window so an included row has a passed service day', () => {
     const window = locationInstantWindowOr(
-      'invoice.locationId',
-      'invoice.issuedAt',
+      'invoice.location_id',
+      'invoice.issued_at',
       catalog,
       'delUnv',
       'civilThroughAsOf',
     )
-    const unverifiedCase = financialDeliveredUnverifiedCaseSql(window)
-    expect(unverifiedCase).toContain(window.sql)
+    expect(deliveredUnverifiedBranchSql()).toContain('invoice.visit_id IS NULL')
+    expect(window.sql).toContain('invoice.issued_at')
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
   })
 
@@ -99,8 +99,10 @@ describe('financial calendar-date windows (requirement)', () => {
     expect(scope).toContain("status = 'draft'")
     expect(scope).toContain("status !== 'draft'")
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'adj'[\s\S]*?'civilThroughAsOf'/)
-    expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delDev'[\s\S]*?'civilThroughAsOf'/)
-    expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delUnv'[\s\S]*?'civilThroughAsOf'/)
+    const delivered = readFileSync(join(__dirname, '../../metrics/deliveredQuery.ts'), 'utf8')
+    expect(delivered).toMatch(/locationInstantWindowOr\([\s\S]*?'civilThroughAsOf'/)
+    expect(delivered).toContain('line.delivered_at')
+    expect(delivered).toContain('invoice.issued_at')
     expect(mtd).toContain(
       "locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppFcst')",
     )
@@ -120,9 +122,8 @@ describe('financial calendar-date windows (requirement)', () => {
     expect(ledgers).toMatch(/prefix: 'ledUp'[\s\S]*childKind: 'upcoming-invoiced'/)
     expect(ledgers).toContain("'ledInvCh'")
     expect(ledgers).toContain("'ledUpCh'")
-    expect(ledgers).toContain("'ledDelChDev'")
-    expect(ledgers).toContain("'ledDelChSvc'")
-    expect(ledgers).toContain("'ledDelChUnv'")
+    expect(ledgers).toContain("deliveredLedgerSql(catalog, 'ledDelCh')")
+    expect(ledgers).toContain("deliveredLedgerSql(catalog, 'ledDel')")
     expect(ledgers).toContain("'ledRelPay'")
     expect(ledgers).toContain("'ledRelAdj'")
     expect(ledgers).toMatch(/kind === 'upcoming-invoiced' \? 'civilUpcoming' : 'civilThroughAsOf'/)

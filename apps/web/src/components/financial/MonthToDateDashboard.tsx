@@ -163,9 +163,10 @@ export function MonthToDateDashboard({ view }: { view: FinancialDashboardView })
       </div>
 
       <p className="text-muted-foreground max-w-3xl text-sm">
-        Invoiced uses the invoice service date. Delivered uses device <code>delivered_at</code> or
-        the completed visit&apos;s scheduled day — not the invoice date. Collected uses payment
-        date. The three cards are not expected to match within a month.
+        Invoiced uses the invoice service date. Delivered is before tax: a device on its delivery
+        date, a completed visit on its visit date (the scheduled day when that date is blank), or a
+        service with no visit on the service date. Collected uses payment date. The three cards are
+        not expected to match within a month.
       </p>
 
       <div className="grid gap-4 sm:grid-cols-3">

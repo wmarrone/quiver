@@ -1,12 +1,8 @@
 import type { DataSource } from 'typeorm'
-import { CdrInvoice } from '../../entities/CdrInvoice'
-import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
-import {
-  applyVcpPlannerInvoiceWindow,
-  invoiceActiveLineCentsSql,
-} from '../vcp/vcpPlannerInvoiceWindow'
+import { UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import type { TrailingMonthWindow } from '../vcp/vcpTrailingWindow'
-import { managedCareInvoiceCondition } from './billedChannel'
+import { queryDeliveredByLocationMonth } from './deliveredEvents'
+import { queryPriceConcessionsByLocationMonth } from './priceConcessions'
 
 export type VcpPlannerRevenueParams = {
   orgIds: readonly number[]
@@ -24,66 +20,52 @@ export type RevenueLocationMonthRow = {
   tpaCents: number
 }
 
-type RevenueMonthRow = {
-  year: string | number
-  month: string | number
-  locationId: string | number | null
-  totalCents: string | number | null
-  privateCents: string | number | null
-  tpaCents: string | number | null
+export type RevenueMonthResult = {
+  rows: RevenueLocationMonthRow[]
+  nullLinkCount: number
 }
 
 /**
- * Location-grained revenue for the trailing window (incl. unattributed).
- * Practice month totals = SUM over locations.
+ * Delivered revenue by location and month: delivery events, return events, and
+ * price concessions posted in the month. Private is the remainder after TPA.
  */
 export async function queryRevenueByLocationMonthly(
   dataSource: DataSource,
   params: VcpPlannerRevenueParams,
-): Promise<RevenueLocationMonthRow[]> {
-  if (params.orgIds.length === 0) {
-    return []
+): Promise<RevenueMonthResult> {
+  const delivered = await queryDeliveredByLocationMonth(dataSource, params)
+  const concessions = await queryPriceConcessionsByLocationMonth(dataSource, params)
+  const byKey = new Map<string, RevenueLocationMonthRow>()
+  const put = (row: RevenueLocationMonthRow) => {
+    const key = `${row.year}-${row.month}-${row.locationId}`
+    const existing = byKey.get(key)
+    if (existing == null) byKey.set(key, { ...row })
+    else {
+      existing.revenueCents += row.revenueCents
+      existing.privateCents += row.privateCents
+      existing.tpaCents += row.tpaCents
+    }
   }
-
-  const invoiceCents = invoiceActiveLineCentsSql('invoice')
-  const qb = dataSource
-    .getRepository(CdrInvoice)
-    .createQueryBuilder('invoice')
-    .select('YEAR(invoice.issuedAt)', 'year')
-    .addSelect('MONTH(invoice.issuedAt)', 'month')
-    .addSelect(attributedLocationSql('invoice.locationId'), 'locationId')
-    .addSelect(`COALESCE(SUM(${invoiceCents}), 0)`, 'totalCents')
-    .addSelect(
-      `COALESCE(SUM(CASE WHEN NOT ${managedCareInvoiceCondition('invoice')} THEN ${invoiceCents} ELSE 0 END), 0)`,
-      'privateCents',
-    )
-    .addSelect(
-      `COALESCE(SUM(CASE WHEN ${managedCareInvoiceCondition('invoice')} THEN ${invoiceCents} ELSE 0 END), 0)`,
-      'tpaCents',
-    )
-    .groupBy('YEAR(invoice.issuedAt)')
-    .addGroupBy('MONTH(invoice.issuedAt)')
-    .addGroupBy(attributedLocationSql('invoice.locationId'))
-
-  applyVcpPlannerInvoiceWindow(qb, {
-    orgIds: [...params.orgIds],
-    window: params.window,
-  })
-
-  const rows = await qb.getRawMany<RevenueMonthRow>()
-  return rows
-    .map((row) => {
-      const year = Number(row.year)
-      const month = Number(row.month)
-      if (!Number.isFinite(year) || !Number.isFinite(month)) return null
-      return {
-        year,
-        month,
-        locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
-        revenueCents: parseInt(String(row.totalCents ?? 0), 10) || 0,
-        privateCents: parseInt(String(row.privateCents ?? 0), 10) || 0,
-        tpaCents: parseInt(String(row.tpaCents ?? 0), 10) || 0,
-      }
+  for (const row of delivered) {
+    const privateCents = row.netCents - row.tpaNetCents
+    put({
+      year: row.year,
+      month: row.month,
+      locationId: row.locationId || UNATTRIBUTED_LOCATION_ID,
+      revenueCents: row.netCents,
+      privateCents,
+      tpaCents: row.tpaNetCents,
     })
-    .filter((row): row is RevenueLocationMonthRow => row != null)
+  }
+  for (const row of concessions.rows) {
+    put({
+      year: row.year,
+      month: row.month,
+      locationId: row.locationId,
+      revenueCents: row.cents,
+      privateCents: row.privateCents,
+      tpaCents: row.tpaCents,
+    })
+  }
+  return { rows: [...byKey.values()], nullLinkCount: concessions.nullLinkCount }
 }

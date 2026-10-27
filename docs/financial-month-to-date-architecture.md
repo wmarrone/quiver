@@ -22,7 +22,7 @@ Public handles are opaque slugs. Numeric location ids appear only as the existin
 
 ---
 
-Invoiced, collected, refunds, draft payments, and adjustments are read through `apps/api/src/services/metrics`. Countable-invoice and active-line SQL come from the definitions package. Draft payments match a draft status in `services/metrics/invoiceScope.ts`. Delivered stays in the financial service until the delivery rule on QVR-109 lands. Upcoming opportunity visits use the same testing-appointment rule as the planner, from `services/metrics/upcomingOpportunityVisits.ts`. The first qualifying test rank lives in `services/metrics/firstQualifyingTest.ts`.
+Invoiced, collected, refunds, draft payments, and adjustments are read through `apps/api/src/services/metrics`. Countable-invoice and active-line SQL come from the definitions package. Draft payments match a draft status in `services/metrics/invoiceScope.ts`. Delivered is read through `services/metrics` (the day card, the ledger, and planner events) from the shared delivery fragments in the definitions package. Upcoming opportunity visits use the same testing-appointment rule as the planner, from `services/metrics/upcomingOpportunityVisits.ts`. The first qualifying test rank lives in `services/metrics/firstQualifyingTest.ts`.
 
 ## Metric date bases
 
@@ -32,14 +32,14 @@ Draft and canceled invoices (`EXCLUDED_INVOICE_STATUSES`) and any `deactivated_a
 
 HTTP harvest may write `delivered_at` as an offset datetime (`parseIsoDateTime`). The date fold still uses that instant’s **UTC** calendar date. File-feed dates stay UTC midnight.
 
-| Metric                  | What is summed                                                                                                                                                                                                                                                                                                                                                                                                            | Date column                                                                                                                          | Window                                                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Invoiced**            | `cdr_line_item.total_amount_cents`                                                                                                                                                                                                                                                                                                                                                                                        | Parent invoice `issued_at` (Suno service date / `sale_service_date` / CSV Service Date). There is no separate `service_date` column. | UTC date through as-of                                                                                                             |
-| **Collected**           | `cdr_payment.amount_cents` signed by `billingTransactionSignedCents` (`payment` and `credit_payment` positive, `refund` negative) on live invoices (null invoice, or not draft/canceled). The live `SUM` uses `billingTransactionSignedCentsSql` so the helper and the query cannot drift; unknown types are 0 in the aggregate. Draft-sale inbound cash is not in this total.                                            | Payment `paid_at`. Location is `COALESCE(payment.location_id, invoice.location_id)`.                                                 | UTC date through as-of                                                                                                             |
-| **Draft-sale payments** | Inbound `payment` / `credit_payment` only, on invoices whose **current** `status = 'draft'` (not deactivated). Not refunds. Not canceled. Not the undelivered-devices worklist. Lives on `totals.draftPaymentsCents` only — no location column, no `daily` series. Same payment scan as Collected (CASE SUM), same date window. When the sale leaves draft, those `paid_at` dollars leave this total and enter Collected. | Payment `paid_at`                                                                                                                    | UTC date through as-of                                                                                                             |
-| **Refunds**             | Positive outflow (`ABS` of `transaction_type = 'refund'`) in the **same invoice filter as Collected**. These dollars are already subtracted from the Collected headline. Lives on `totals.refundsCents` only.                                                                                                                                                                                                             | Payment `paid_at`                                                                                                                    | UTC date through as-of                                                                                                             |
-| **Adjustments**         | `cdr_adjustment.amount_cents` as stored                                                                                                                                                                                                                                                                                                                                                                                   | `adjusted_at`. Reported as its own total, not folded into collected cash.                                                            | UTC date through as-of                                                                                                             |
-| **Delivered**           | Line `total_amount_cents` whose _delivery_ lands in the month                                                                                                                                                                                                                                                                                                                                                             | Per the classification below — **not** always `issued_at`.                                                                           | Devices and unverified: UTC date through as-of. Completed-visit services: location-TZ month and before local end of the as-of day. |
+| Metric                  | What is summed                                                                                                                                                                                                                                                                                                                                                                                                            | Date column                                                                                                                                  | Window                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| **Invoiced**            | `cdr_line_item.total_amount_cents`                                                                                                                                                                                                                                                                                                                                                                                        | Parent invoice `issued_at` (Suno service date / `sale_service_date` / CSV Service Date). There is no separate `service_date` column.         | UTC date through as-of                            |
+| **Collected**           | `cdr_payment.amount_cents` signed by `billingTransactionSignedCents` (`payment` and `credit_payment` positive, `refund` negative) on live invoices (null invoice, or not draft/canceled). The live `SUM` uses `billingTransactionSignedCentsSql` so the helper and the query cannot drift; unknown types are 0 in the aggregate. Draft-sale inbound cash is not in this total.                                            | Payment `paid_at`. Location is `COALESCE(payment.location_id, invoice.location_id)`.                                                         | UTC date through as-of                            |
+| **Draft-sale payments** | Inbound `payment` / `credit_payment` only, on invoices whose **current** `status = 'draft'` (not deactivated). Not refunds. Not canceled. Not the undelivered-devices worklist. Lives on `totals.draftPaymentsCents` only — no location column, no `daily` series. Same payment scan as Collected (CASE SUM), same date window. When the sale leaves draft, those `paid_at` dollars leave this total and enter Collected. | Payment `paid_at`                                                                                                                            | UTC date through as-of                            |
+| **Refunds**             | Positive outflow (`ABS` of `transaction_type = 'refund'`) in the **same invoice filter as Collected**. These dollars are already subtracted from the Collected headline. Lives on `totals.refundsCents` only.                                                                                                                                                                                                             | Payment `paid_at`                                                                                                                            | UTC date through as-of                            |
+| **Adjustments**         | `cdr_adjustment.amount_cents` as stored                                                                                                                                                                                                                                                                                                                                                                                   | `adjusted_at`. Reported as its own total, not folded into collected cash.                                                                    | UTC date through as-of                            |
+| **Delivered**           | Line total less line tax, on the day the line was delivered. A return dated in the window is included once the export check records how Suno stores return dollars; until then return dollars are zero. The card does not subtract price concessions.                                                                                                                                                                     | Device `delivered_at`. Completed visit: `visit_anchor_date`, or `DATE(scheduled_at)` when the anchor is null. No visit: invoice `issued_at`. | UTC calendar date through as-of for every branch. |
 
 Invoiced and delivered therefore do not reconcile within a month: a device invoiced in August and delivered in September is August invoiced dollars and September delivered revenue.
 
@@ -49,20 +49,22 @@ Closest Suno Payments-report comparison (gross Payment rows): `collectedCents + 
 
 ## Delivered classification
 
-Correction pending: a completed-visit service will move to the visit date, and Delivered will be before tax. Reported Delivered dollars still follow the rules below until that correction ships.
-
-Classification is by `cdr_line_item.type_code`, not the vendor `item_type` label.
+Classification is by `cdr_line_item.type_code`, not the vendor `item_type` label. The amount is the line total less line tax.
 
 **Device branch** (`HAID`, `ACC`, `SUP`, `COIM`): if `delivered_at` is set, the line is delivered on that UTC calendar date through as-of; otherwise it is not delivered (worklist 1 when also invoiced this month).
 
 **Non-device** (`SVC`, `FEE`, and unknown `type_code`):
 
-- Invoice linked to a visit with `cdr_visit.status = 'completed'` — delivered on the visit’s `scheduled_at` when that instant is in the location-TZ month and before local end of the as-of day. Do not use `ended_at` or `visit_anchor_at`. Do not treat `arrived` or `ready` as complete (`ACTIVE_DATABASE_VISIT_STATUSES` is the wrong set).
+- Invoice linked to a visit with `cdr_visit.status = 'completed'` — delivered on `visit_anchor_date`. When that date is null, the day is `DATE(scheduled_at)`. Do not use `ended_at`. Do not treat `arrived` or `ready` as complete.
 - Invoice linked to a visit that is not completed — not delivered.
-- No visit, and `issued_at` is a UTC calendar date through as-of — delivered, unverified (own subtotal under Delivered). The unverified WHERE and SELECT CASE stay in lockstep on that date window; do not cap unverified with `issued_at <= :asOf` (an as-of instant can still be the previous local day).
+- No visit, and `issued_at` is a UTC calendar date through as-of — delivered, unverified (own subtotal under Delivered, including reversals of that same branch). The window is the calendar date through as-of.
 - No visit, and `issued_at` is after as-of — pending, not delivered.
 
-The candidate set for Delivered is every active non-draft line whose _delivery_ lands in the through-as-of window, regardless of invoice month. The dashboard sums that set in SQL per location: device `delivered_at`, completed-visit `scheduled_at`, unverified `issued_at`. Device and unverified days fold on the UTC calendar date; service days fold on the location wall date. There is no parallel in-process classifier on the request path. The query does not select `ended_at` or `visit_anchor_at`.
+A return reduces the Delivered unit count once, on the return date, when the original line passes this classification. Return dollars stay zero until a real export confirms whether Suno stamps `returned_at` on the original line or posts a separate negative line. The card does not subtract price concessions.
+
+A hearing-aid line with a null quantity is not a unit and does not enter the average-transaction-price pool. A line on a deactivated visit matches neither the completed-visit branch nor the no-visit branch, so it is not delivered. Both exclusions are an accepted tradeoff until a counter is stored.
+
+Every Delivered day folds on the UTC calendar date. There is no parallel in-process classifier on the request path.
 
 ---
 
@@ -114,7 +116,7 @@ Each KPI card’s day-by-day cents **sum to that card’s total**. There is no s
 
 `daily` is filled from day 1 of the heading year/month through as-of (zeros for empty heading days). Extra map dates outside that fill are **kept** so the series still sums to the card: earlier mixed-TZ dates (Pacific still August 31 while the heading is September) and later dates when another location’s today is ahead of the heading zone (Eastern already September 16 at 11:30pm Chicago). Later-this-month invoices never enter the maps — each location query already stops at that location’s as-of day. `runningCents` is derived in the UI from the sorted series and is not stored on the API.
 
-Delivered day uses the classification instant (`delivered_at` / completed `scheduled_at` / unverified `issued_at`), not always `issued_at`. Device and unverified rows fold on the UTC calendar date; completed-visit services fold on the location wall date. The two folds merge so the card still equals the sparkline.
+Delivered day uses the classification date (device delivery, visit date, or unverified service date), not always `issued_at`. Every Delivered day folds on the UTC calendar date, so the card equals the sparkline.
 
 ---
 
@@ -138,7 +140,7 @@ Each read emits `req.audit.log` with action `financial_dashboard.ledger.read`. D
 
 **Same-month formula, not net-of-those-sales.** Delivered and adjustments are independent month buckets: a September write-off can sit on an August delivery. Net delivered = `deliveredCents + adjustmentCents` (signed as stored; write-offs typically negative). Do not take `abs`. Parent net equals the sum of child nets because both fields already fold. The column is derived in the UI from the existing month-to-date payload; there is no extra KPI query.
 
-This dashboard will not dollar-tie-out against the VCP Planner. The Planner aggregates completed months in Central time from a precomputed snapshot, and each visit belongs to its visit date (the Suno appointment day on the nightly file, or the clinic-local day of an HTTP instant). This view aggregates live rows by the location time zone over an in-progress month, including days after the as-of instant. A Pacific site can still close its planner month about two hours before local midnight.
+One location and one closed month, with no price concessions, ties this Delivered card to planner delivered revenue. An in-progress month, more than one time zone, or a concession posted after the sale can still differ. Return dollars on both sides stay zero until the export check records how a return is stored.
 
 ---
 
@@ -276,7 +278,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: datapoint.delivered-revenue -->
 
-Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. A return reduces the amount once, on the return date. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -286,7 +288,7 @@ Bucket date: delivery date (delivered_at) for a device, the visit date (visit_an
 
 <!-- definition: datapoint.haid-delivered -->
 
-A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery. Not yet reflected in reported numbers.
+A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -346,7 +348,7 @@ Bucket date: service date (issued_at). Completion clock: location time zone thro
 
 <!-- definition: financial.delivered -->
 
-What was actually given to the patient this month, before tax — not the invoice date. Not yet reflected in reported numbers.
+What was actually given to the patient this month, before tax — not the invoice date.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: location time zone through as-of. Grain: line.
 
@@ -356,7 +358,7 @@ Bucket date: delivery date (delivered_at) for a device, the visit date (visit_an
 
 <!-- definition: financial.delivered-unverified -->
 
-Non-device lines with no visit whose service date has already passed, before tax. Included in Delivered and shown as its own subtotal. The service date is the right day for a line with no visit. Not yet reflected in reported numbers.
+Non-device lines with no visit whose service date has already passed, before tax. Included in Delivered and shown as its own subtotal. The service date is the right day for a line with no visit.
 
 Bucket date: service date (issued_at). Completion clock: location time zone through as-of. Grain: line.
 

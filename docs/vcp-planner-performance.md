@@ -152,7 +152,7 @@ Paths (intentionally dual):
 
 - **Live:** `Promise.all` of location-filterable metric queries in [`VcpPlannerActualsService`](../apps/api/src/services/vcp/vcpPlannerActualsService.ts).
 - **Snapshot write:** [`writeOrgPlannerMetricSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`gatherPlannerPrimitives`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts) per horizon. Gather is read-only for **hours** (missing cells contribute 0), so it must run after the hours fill. For **cohorts** it only checks watermarks and does not fill missing months, which is why `precomputeAllOrgs` recomputes cohorts first. After upserts it **deletes** location rows not in the current gather keep-set so orphans cannot be served within the 36h freshness window.
-- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerPrimitives.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch / **schema mismatch** / **computation version mismatch**) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
+- **Snapshot read (always on):** [`getActualsFromSnapshot`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts) → [`assemblePlannerActuals`](../apps/api/src/services/vcp/vcpPlannerAssemble.ts). Practice = merge every rollup org's `-1` slice; location scope = that location's slice. On a miss (missing / stale &gt; 36h / month-key mismatch / **schema mismatch** / **computation version mismatch**) the service falls back to live CDR, sets `source: 'live'`, logs a structured warning, and the web app shows a one-shot Sonner toast. Hits return `source: 'snapshot'`.
 
 **Snapshot miss reasons** ([`SnapshotMissReason`](../apps/api/src/services/vcp/vcpPlannerMetricSnapshot.ts)):
 
@@ -235,6 +235,7 @@ When investigating remaining latency:
 
 1. Time each branch inside `getActuals` (or enable temporary structured logs around the `Promise.all` entries).
 2. `EXPLAIN` revenue and active-database queries on `visit_anchor_at` indexes.
-3. Compare snapshot-served vs live for the same org/horizon/locationId.
+3. After the delivery-date indexes deploy, `EXPLAIN` the delivered, returned, and exchanged line scans on the test database. The migration adds `IX_cdr_line_item_org_delivered`, `IX_cdr_line_item_org_returned`, and `IX_cdr_line_item_org_exchanged`. Those scans filter on the bare timestamp columns. A representative `EXPLAIN` is a human check after deploy; it is not run from this repository.
+4. Compare snapshot-served vs live for the same org/horizon/locationId.
 
 No production timings are recorded in-repo yet; capture p50/p95 for a representative multi-practice rollup when profiling.

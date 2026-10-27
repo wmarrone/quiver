@@ -4,6 +4,11 @@ import { attributedLocationSql } from './vcpAttributedLocation'
 import { firstQualifyingTestRankSql } from '../metrics/firstQualifyingTest'
 import { hearingTestEventsUnionParams, sqlHearingTestEventsUnion } from './vcpHearingTestEvents'
 import type { TrailingMonthWindow } from './vcpTrailingWindow'
+import {
+  queryCloseReversalsByLocation,
+  type CloseReversalLocationCounts,
+} from '../metrics/closeReversal'
+import { applyCloseReversals, sumLocationReversals } from './vcpPlannerCloseReversalApply'
 
 export type VcpPlannerCloseRateParams = {
   orgIds: number[]
@@ -178,9 +183,25 @@ export async function queryCloseRateCountsByLocation(
 export async function queryVcpPlannerCloseRateActuals(
   dataSource: DataSource,
   params: VcpPlannerCloseRateParams,
+  reversalRows?: readonly CloseReversalLocationCounts[],
 ): Promise<VcpPlannerCloseRateActuals> {
-  const counts = await queryCloseRateCounts(dataSource, params)
+  const [counts, reversals] = await Promise.all([
+    queryCloseRateCounts(dataSource, params),
+    reversalRows ?? queryCloseReversalsByLocation(dataSource, params),
+  ])
+  const adjusted = applyCloseReversals(
+    {
+      closeClosedCount: counts.closedCount,
+      tnsCount: 0,
+      opportunisticOppClosedCount: 0,
+      repurchasedCount: 0,
+      channelBookedTpaClosedCount: 0,
+      channelBookedTpaSoldPrivateCount: 0,
+      channelBookedPrivateSoldTpaCount: 0,
+    },
+    sumLocationReversals(reversals),
+  )
   return {
-    closeRateActual: parseCloseRatePercent(counts.closedCount, counts.newPatientCount),
+    closeRateActual: parseCloseRatePercent(adjusted.closeClosedCount, counts.newPatientCount),
   }
 }

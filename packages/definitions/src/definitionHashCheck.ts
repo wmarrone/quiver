@@ -10,8 +10,7 @@
  */
 export const FLAGGED_SCOPE_TESTS = {
   'rule.excluded-invoice-statuses': 'packages/definitions/src/__tests__/rules.test.ts',
-  'rule.device-product-types':
-    'apps/api/src/services/financial/__tests__/deliveredClassification.test.ts',
+  'rule.device-product-types': 'apps/api/src/services/metrics/__tests__/deliveredQuery.test.ts',
   'rule.serial-product-types': 'packages/definitions/src/__tests__/rules.test.ts',
   'rule.billing-queue-statuses':
     'apps/api/src/services/financial/__tests__/financialBillingQueue.test.ts',

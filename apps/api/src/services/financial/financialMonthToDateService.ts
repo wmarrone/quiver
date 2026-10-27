@@ -31,18 +31,9 @@ import {
 } from './financialCatalog'
 import { centsString, parseCents } from './financialCents'
 import { foldBillingQueueByLocation } from './financialBillingQueue'
-import {
-  FINANCIAL_DELIVERED_DEVICE_CODES,
-  financialDeliveredCandidateSql,
-  financialDeliveredDayModeSql,
-  financialDeliveredInstantSql,
-  financialDeliveredUnverifiedCaseSql,
-} from './deliveredClassification'
+import { queryDeliveredDayRows } from '../metrics/deliveredCard'
 import { upcomingOpportunityVisitsWhere } from '../metrics/upcomingOpportunityVisits'
-import {
-  locationInstantWindowOr,
-  locationServiceDeliveredWindowOr,
-} from './financialLocationPredicates'
+import { locationInstantWindowOr } from './financialLocationPredicates'
 import { asDate, asLocationId } from './financialParse'
 import { emptyFinancialTotals, sumFinancialLocationTotals } from './financialMoneyFold'
 import { loadFinancialRollupTree } from './financialRollup'
@@ -124,7 +115,7 @@ export class FinancialMonthToDateService {
         this.queryLocationDayCents(catalog, 'invoiced'),
         this.queryCollectedFamilyCents(catalog),
         this.queryLocationDayCents(catalog, 'adjustment'),
-        this.queryDeliveredDayCents(catalog, asOf),
+        this.queryDeliveredDayCents(catalog),
         this.queryFreshness(catalog.orgIds),
       ])
     const collectedFold = collectedFamily.collected
@@ -355,85 +346,12 @@ export class FinancialMonthToDateService {
     return foldLocationInstantCents(toInstantRows(rows, 'civil'), catalog)
   }
 
-  /**
-   * Delivered stays here until QVR-109 replaces the delivery rule. Do not move
-   * this query into services/metrics ahead of that card.
-   */
-  private async queryDeliveredDayCents(catalog: FinancialCatalog, asOf: Date) {
-    const locSql = attributedLocationSql('invoice.locationId')
-    const instantSql = financialDeliveredInstantSql()
-    const dayModeSql = financialDeliveredDayModeSql()
-    const deviceWindow = locationInstantWindowOr(
-      locSql,
-      'line.deliveredAt',
+  private async queryDeliveredDayCents(catalog: FinancialCatalog) {
+    const rows = await queryDeliveredDayRows(this.dataSource, catalog)
+    return foldLocationInstantCents(
+      rows.map((row) => ({ ...row, dayMode: 'civil' as const })),
       catalog,
-      'delDev',
-      'civilThroughAsOf',
     )
-    const serviceWindow = locationServiceDeliveredWindowOr(locSql, catalog, asOf, 'delSvc')
-    const unverifiedWindow = locationInstantWindowOr(
-      locSql,
-      'invoice.issuedAt',
-      catalog,
-      'delUnv',
-      'civilThroughAsOf',
-    )
-    const whereSql = financialDeliveredCandidateSql({
-      deviceWindow,
-      serviceWindow,
-      unverifiedWindow,
-    })
-    const unverifiedCase = financialDeliveredUnverifiedCaseSql(unverifiedWindow)
-    const rows = await this.dataSource
-      .getRepository(CdrLineItem)
-      .createQueryBuilder('line')
-      .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-      .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
-      .select(locSql, 'locationId')
-      .addSelect(instantSql, 'metricAt')
-      .addSelect(dayModeSql, 'dayMode')
-      .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
-      .addSelect(`COALESCE(SUM(${unverifiedCase}), 0)`, 'unverifiedCents')
-      .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-      .andWhere(activeLineSql('line'))
-      .andWhere(countableInvoiceSql('invoice'))
-      .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-      .andWhere(whereSql, {
-        deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-        ...deviceWindow.params,
-        ...serviceWindow.params,
-        ...unverifiedWindow.params,
-      })
-      .setParameters({
-        deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-        ...deviceWindow.params,
-        ...serviceWindow.params,
-        ...unverifiedWindow.params,
-      })
-      .groupBy(locSql)
-      .addGroupBy(instantSql)
-      .addGroupBy(dayModeSql)
-      .getRawMany<{
-        locationId: string | number | null
-        metricAt: Date | string | null
-        dayMode: string | null
-        cents: string | number | null
-        unverifiedCents: string | number | null
-      }>()
-
-    const instants: LocationInstantCents[] = []
-    for (const row of rows) {
-      const instant = asDate(row.metricAt)
-      if (instant == null) continue
-      instants.push({
-        locationId: asLocationId(row.locationId),
-        instant,
-        cents: parseCents(row.cents),
-        unverifiedCents: parseCents(row.unverifiedCents),
-        dayMode: row.dayMode === 'civil' ? 'civil' : 'instant',
-      })
-    }
-    return foldLocationInstantCents(instants, catalog)
   }
 
   private async queryFreshness(orgIds: number[]): Promise<FinancialFreshness> {

@@ -1,4 +1,5 @@
 import { QueryFailedError } from 'typeorm'
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import type { DataSource } from 'typeorm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
@@ -105,8 +106,8 @@ describe('startCohortRecompute', () => {
         actorOrgId: 1,
         effectiveOrgId: 4,
         actingAsUserId: null,
-        oldVersion: 1,
-        newVersion: 1,
+        oldVersion: DEFINITION_VERSION,
+        newVersion: DEFINITION_VERSION,
         environment: 'test',
         commitSha: null,
         runSlug: 'oldslugoldslugoldslug1',

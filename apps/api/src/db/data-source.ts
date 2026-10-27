@@ -203,6 +203,7 @@ import { RptOrgCohortRecomputeLock1745645100117 } from '../migrations/1745645100
 import { CohortDefinitionVersion1745645100118 } from '../migrations/1745645100118-CohortDefinitionVersion'
 import { CohortRecomputeReceipt1745645100119 } from '../migrations/1745645100119-CohortRecomputeReceipt'
 import { ScheduledWorkActingAs1745645100120 } from '../migrations/1745645100120-ScheduledWorkActingAs'
+import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/1745645100121-CdrLineItemDeliveryDates'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -491,6 +492,7 @@ export const AppDataSource = new DataSource({
     CohortDefinitionVersion1745645100118,
     CohortRecomputeReceipt1745645100119,
     ScheduledWorkActingAs1745645100120,
+    CdrLineItemDeliveryDates1745645100121,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

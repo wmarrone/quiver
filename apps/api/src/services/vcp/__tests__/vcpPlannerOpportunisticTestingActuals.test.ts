@@ -29,7 +29,10 @@ function mockDataSourceWithCohort(
     findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
   }
   return {
-    query: vi.fn().mockResolvedValue(queryResult),
+    query: vi.fn((sql: string, _params: unknown[] = []) => {
+      if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
+      return Promise.resolve(queryResult)
+    }),
     getRepository: vi.fn(() => cohortMaterializedRepo),
   }
 }
@@ -68,7 +71,9 @@ describe('queryVcpPlannerOpportunisticTestingActuals', () => {
       opportunisticOppCountActual: 7,
       opportunisticOppClosedCountActual: 3,
     })
-    expect(dataSource.query).toHaveBeenCalledTimes(1)
+    expect(dataSource.query).toHaveBeenCalledTimes(2)
+    const [reversalSql] = dataSource.query.mock.calls[1] as [string, unknown[]]
+    expect(reversalSql).toContain('SELECT DISTINCT invoice.org_id AS orgId')
     const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('hearing_test_events')
     expect(sql).toContain('ranked_monthly_tests')

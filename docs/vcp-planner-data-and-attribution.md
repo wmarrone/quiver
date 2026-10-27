@@ -84,7 +84,7 @@ A hearing-aid line returned before the test day is not a prior purchase. A retur
 
 Revenue, units, and average transaction price use delivery, because they measure fulfillment. A sale can close a test in one month and land its revenue and units in a later month.
 
-A return of the hearing aids that made a patient a close is counted in the month of the return, the same way revenue and units take a return back, so a closed month does not change. The sale stays a close in the patient's test month. When the patient later returns every hearing-aid line from that window, a close reversal posts in the Central month of the return that completes it, at the same location as the close. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both the test month and the return month, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count and does not add to tested-not-sold. A partial return does not reverse the close while at least one of those lines is not returned. An exchange does not reverse the close when the replacement's service date is inside the 90-day window. An exchange after day 89 does.
+A return of the hearing aids that made a patient a close is counted in the month of the return, the same way revenue and units take a return back, so a closed month does not change. The sale stays a close in the patient's test month. When the patient later returns every hearing-aid line from that window, a close reversal posts in the calendar month of the return date that completes it, at the same location as the close. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both the test month and the return month, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count and does not add to tested-not-sold. A partial return does not reverse the close while at least one of those lines is not returned. An exchange does not reverse the close when the replacement's service date is inside the 90-day window. An exchange after day 89 does.
 
 ### Tradeoffs of counting returns in the return month
 
@@ -444,7 +444,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: rule.tested-not-sold -->
 
-A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return. Not yet reflected in reported numbers.
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -464,7 +464,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: rule.repurchase-opportunity -->
 
-A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
+A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -534,7 +534,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: datapoint.repurchase-opportunity -->
 
-Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -564,7 +564,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: datapoint.haid-sale -->
 
-A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return. Not yet reflected in reported numbers.
+A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
@@ -574,7 +574,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: datapoint.close-reversal -->
 
-A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the Central month of the return that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the calendar month of the return date that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: return date (returned_at). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -594,7 +594,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: datapoint.delivered-revenue -->
 
-Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. A return reduces the amount once, on the return date. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -604,7 +604,7 @@ Bucket date: delivery date (delivered_at) for a device, the visit date (visit_an
 
 <!-- definition: datapoint.haid-delivered -->
 
-A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery. Not yet reflected in reported numbers.
+A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -694,7 +694,7 @@ Bucket date: delivery date (delivered_at) for a device, the visit date (visit_an
 
 <!-- definition: vcp.ha-units -->
 
-Sum of hearing-aid line quantities on the day each aid was delivered, less returned aids on their return date. Whole units. An undelivered aid is not a unit yet. Not yet reflected in reported numbers.
+Sum of hearing-aid line quantities on the day each aid was delivered, less returned aids on their return date. Whole units. An undelivered aid is not a unit yet.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -704,7 +704,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: vcp.tpa-units -->
 
-Delivered hearing-aid units on invoices or payments that carry a managed-care plan. Not yet reflected in reported numbers.
+Delivered hearing-aid units on invoices or payments that carry a managed-care plan.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -714,7 +714,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: vcp.tpa-unit-percent -->
 
-TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero. Not yet reflected in reported numbers.
+TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -834,7 +834,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.patient-opportunity -->
 
-Sum of completed patient opportunities (new patients plus repurchase opportunities). A hearing-aid line returned before the test day is not a prior purchase, so the repurchase part of this count can change. Not yet reflected in reported numbers.
+Sum of completed patient opportunities (new patients plus repurchase opportunities). A hearing-aid line returned before the test day is not a prior purchase, so the repurchase part of this count can change.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -914,7 +914,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.opportunistic-closed -->
 
-Opportunistic opportunities with a hearing-aid sale within 90 days of the test, minus close reversals of those opportunities posted in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Opportunistic opportunities with a hearing-aid sale within 90 days of the test, minus close reversals of those opportunities posted in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -924,7 +924,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.opportunistic-share -->
 
-Opportunistic opportunities as a percent of all completed patient opportunities in the window. The denominator includes repurchase opportunities, so a returned prior purchase changes it. Not yet reflected in reported numbers.
+Opportunistic opportunities as a percent of all completed patient opportunities in the window. The denominator includes repurchase opportunities, so a returned prior purchase changes it.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -934,7 +934,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.close-rate -->
 
-Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, minus close reversals posted in the window, divided by new patients in the window. A sale stays in its test month. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Share of new opportunities that close to a sale: new patients with a hearing-aid sale within 90 days of their first test, minus close reversals posted in the window, divided by new patients in the window. A sale stays in its test month. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -984,7 +984,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.booked-tpa-sold-private -->
 
-Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Closed new patients booked as TPA whose qualifying hearing-aid sale was private-pay, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -994,7 +994,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.booked-private-sold-tpa -->
 
-Closed new patients booked as private whose qualifying hearing-aid sale was TPA, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Closed new patients booked as private whose qualifying hearing-aid sale was TPA, minus close reversals posted in the window for those sales. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1004,7 +1004,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.tpa-fit-rate -->
 
-Share of booked-TPA new-patient opportunities that result in a fitting: any hearing-aid close within 90 days, minus close reversals posted in the window, divided by booked-TPA new patients. Measured from appointment-type payer-channel mapping. Unmapped appointment types count as private, so the TPA denominator depends on mapping completeness. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Share of booked-TPA new-patient opportunities that result in a fitting: any hearing-aid close within 90 days, minus close reversals posted in the window, divided by booked-TPA new patients. Measured from appointment-type payer-channel mapping. Unmapped appointment types count as private, so the TPA denominator depends on mapping completeness. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1014,7 +1014,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.repurchase-opportunity -->
 
-Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
+Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1024,7 +1024,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.repurchase-rate -->
 
-Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, minus close reversals posted in the window, divided by repurchase opportunities in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Repurchase rate for the window: repurchase opportunities with a hearing-aid sale within 90 days of the test, minus close reversals posted in the window, divided by repurchase opportunities in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1034,7 +1034,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.repurchase-rate-monthly -->
 
-Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1044,7 +1044,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.tested-not-sold-count -->
 
-A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero. Not yet reflected in reported numbers.
+A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1054,7 +1054,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.avail-new -->
 
-New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries. Not yet reflected in reported numbers.
+New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1064,7 +1064,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.tpa-new -->
 
-New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
+New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. When booked-channel counts are missing, Archimedes writes this count from the delivered hearing-aid unit mix. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 

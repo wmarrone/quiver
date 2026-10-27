@@ -1,3 +1,4 @@
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import type { DataSource } from 'typeorm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LostOrgIngestLeaseError } from '../../cdr/orgIngestLease'
@@ -69,8 +70,8 @@ function input(overrides: Record<string, unknown> = {}) {
       effectiveOrgId: 4,
       actingAsUserId: null,
     },
-    oldVersion: 1,
-    newVersion: 1,
+    oldVersion: DEFINITION_VERSION,
+    newVersion: DEFINITION_VERSION,
     environment: 'test',
     commitSha: null,
     writeIntent: false,

@@ -19,6 +19,7 @@ import {
 } from './vcpPlannerUsedProviderHoursActuals'
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
+import { queryCloseReversalsByLocation } from '../metrics/closeReversal'
 import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
 import { queryVcpPlannerNewPatientChannelActuals } from './vcpPlannerNewPatientChannelActuals'
 import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
@@ -29,10 +30,7 @@ import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActu
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
-import {
-  getActualsFromSnapshot,
-  type SnapshotActualsResult,
-} from './vcpPlannerMetricSnapshot'
+import { getActualsFromSnapshot, type SnapshotActualsResult } from './vcpPlannerMetricSnapshot'
 import { trailingMonthWindow } from './vcpTrailingWindow'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
@@ -250,6 +248,7 @@ export class VcpPlannerActualsService {
     )
 
     const windowParams = { orgIds: rollup.orgIds, window, locationIds }
+    const closeReversals = queryCloseReversalsByLocation(this.dataSource, windowParams)
 
     const [
       revenueActuals,
@@ -281,12 +280,20 @@ export class VcpPlannerActualsService {
       queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
       queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
       queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
-      queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
-      queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams),
-      queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
-      queryVcpPlannerTnsActuals(this.dataSource, windowParams),
+      closeReversals.then((rows) =>
+        queryVcpPlannerCloseRateActuals(this.dataSource, windowParams, rows),
+      ),
+      closeReversals.then((rows) =>
+        queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams, rows),
+      ),
+      closeReversals.then((rows) =>
+        queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams, rows),
+      ),
+      closeReversals.then((rows) => queryVcpPlannerTnsActuals(this.dataSource, windowParams, rows)),
       queryVcpPlannerTestAppointmentOutcomeActuals(this.dataSource, windowParams),
-      queryVcpPlannerOpportunisticTestingActuals(this.dataSource, windowParams),
+      closeReversals.then((rows) =>
+        queryVcpPlannerOpportunisticTestingActuals(this.dataSource, windowParams, rows),
+      ),
     ])
 
     const { revenueCents, revenueActual } = revenueActuals

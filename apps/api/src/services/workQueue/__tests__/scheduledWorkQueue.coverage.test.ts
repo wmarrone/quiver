@@ -1,3 +1,4 @@
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { Org } from '../../../entities/Org'
@@ -41,8 +42,8 @@ const payload = {
   actorOrgId: 1,
   effectiveOrgId: 4,
   actingAsUserId: null,
-  oldVersion: 1,
-  newVersion: 1,
+  oldVersion: DEFINITION_VERSION,
+  newVersion: DEFINITION_VERSION,
   environment: 'test',
   commitSha: null,
   runSlug: 'runslugrunslugrunslug1',

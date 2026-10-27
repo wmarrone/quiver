@@ -37,7 +37,10 @@ describe('queryVcpPlannerTnsActuals', () => {
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
-      query: vi.fn().mockResolvedValue([{ tnsCount: '2' }]),
+      query: vi.fn((sql: string, _params: unknown[] = []) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
+        return Promise.resolve([{ tnsCount: '2' }])
+      }),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
 

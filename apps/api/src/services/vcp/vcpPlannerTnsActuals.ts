@@ -2,6 +2,11 @@ import type { DataSource } from 'typeorm'
 import { haidSaleWithinWindowJoinSql } from '@quiver/definitions'
 import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
+import {
+  queryCloseReversalsByLocation,
+  type CloseReversalLocationCounts,
+} from '../metrics/closeReversal'
+import { applyCloseReversals, sumLocationReversals } from './vcpPlannerCloseReversalApply'
 
 export type VcpPlannerTnsParams = {
   orgIds: number[]
@@ -82,6 +87,7 @@ function tnsBinds(
 export async function queryVcpPlannerTnsActuals(
   dataSource: DataSource,
   params: VcpPlannerTnsParams,
+  reversalRows?: readonly CloseReversalLocationCounts[],
 ): Promise<VcpPlannerTnsActuals> {
   if (params.orgIds.length === 0) {
     return { patientTestedNotSoldCountActual: null }
@@ -105,8 +111,23 @@ export async function queryVcpPlannerTnsActuals(
   )
 
   const row = rows[0]
+  const reversal = sumLocationReversals(
+    reversalRows ?? (await queryCloseReversalsByLocation(dataSource, params)),
+  )
+  const adjusted = applyCloseReversals(
+    {
+      closeClosedCount: 0,
+      tnsCount: parseTnsCount(row?.tnsCount),
+      opportunisticOppClosedCount: 0,
+      repurchasedCount: 0,
+      channelBookedTpaClosedCount: 0,
+      channelBookedTpaSoldPrivateCount: 0,
+      channelBookedPrivateSoldTpaCount: 0,
+    },
+    reversal,
+  )
   return {
-    patientTestedNotSoldCountActual: parseTnsCount(row?.tnsCount),
+    patientTestedNotSoldCountActual: adjusted.tnsCount,
   }
 }
 

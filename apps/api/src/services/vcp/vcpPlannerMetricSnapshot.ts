@@ -29,7 +29,7 @@ const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
  * slices counted HAID and FEE as zero. Run migration 1745645100102 before
  * precompute on this version, or the zero slice is stored at version 2.
  */
-export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 2
+export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 3
 
 function snapshotVersionsMatch(row: {
   computationVersion: number
@@ -53,6 +53,17 @@ const REQUIRED_PRIMITIVE_COUNTER_KEYS = [
   'testApptCanceledCount',
   'opportunisticOppCount',
   'opportunisticOppClosedCount',
+  'atpWeightedCents',
+  'atpShareSum',
+  'atpPrivateWeightedCents',
+  'atpPrivateShareSum',
+  'closeReversalNewCount',
+  'closeReversalOpportunisticCount',
+  'closeReversalRepurchaseCount',
+  'closeReversalBookedTpaCount',
+  'closeReversalBookedTpaBilledPrivateCount',
+  'closeReversalBookedPrivateBilledTpaCount',
+  'adjustmentNullLinkCount',
 ] as const satisfies readonly (keyof PlannerPrimitives)[]
 
 export type SnapshotMissReason =

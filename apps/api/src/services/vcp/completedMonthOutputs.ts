@@ -156,7 +156,7 @@ export async function queryCompletedMonthOutputs(
   ])
 
   const revByLocMonth = new Map<string, { priv: number; tpa: number }>()
-  for (const row of revenueRows) {
+  for (const row of revenueRows.rows) {
     revByLocMonth.set(`${row.locationId}:${row.year}-${row.month}`, {
       priv: row.privateCents,
       tpa: row.tpaCents,

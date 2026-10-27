@@ -104,7 +104,7 @@ function notReturnedDevices(graph: CandidateGraph): CandidateDevice[] {
 }
 
 function deviceEventAt(device: CandidateDevice): Date | null {
-  return asDate(device.observedAt) ?? asDate(device.lineDeliveredAt)
+  return asDate(device.lineDeliveredAt) ?? asDate(device.observedAt)
 }
 
 function latestVisitTrigger(visits: CandidateVisit[]): MatchTrigger | undefined {

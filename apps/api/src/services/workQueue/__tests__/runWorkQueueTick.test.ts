@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import type { DataSource } from 'typeorm'
 
 const { LostOrgIngestLeaseError } = vi.hoisted(() => {
@@ -391,8 +392,8 @@ describe('runWorkQueueTick', () => {
         actorOrgId: 1,
         effectiveOrgId: 4,
         actingAsUserId: null,
-        oldVersion: 1,
-        newVersion: 1,
+        oldVersion: DEFINITION_VERSION,
+        newVersion: DEFINITION_VERSION,
         environment: 'test',
         commitSha: null,
         runSlug: 'runslugrunslugrunslug1',

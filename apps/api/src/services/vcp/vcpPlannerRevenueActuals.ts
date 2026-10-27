@@ -32,7 +32,7 @@ export async function queryRevenueMonthlySeries(
     })
   }
 
-  const locationRows = await queryRevenueByLocationMonthly(dataSource, params)
+  const locationRows = (await queryRevenueByLocationMonthly(dataSource, params)).rows
   const idSet = params.locationIds != null ? new Set(params.locationIds) : null
   const scopedRows = locationRows.filter((row) => idSet == null || idSet.has(row.locationId))
 

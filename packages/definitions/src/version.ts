@@ -1,4 +1,6 @@
 /**
- * Deployed definition version. Nothing reads this until the cohort stamp takes it over.
+ * Deployed definition version. Cohort stamps and planner snapshots both read it.
+ * Bump it when the computation fingerprint changes, and regenerate the hash baseline
+ * in the same change.
  */
-export const DEFINITION_VERSION = 1
+export const DEFINITION_VERSION = 2

@@ -9,6 +9,11 @@ import { attributedLocationSql } from './vcpAttributedLocation'
 import { hearingTestEventsUnionParams, sqlHearingTestEventsUnion } from './vcpHearingTestEvents'
 import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
+import {
+  queryCloseReversalsByLocation,
+  type CloseReversalLocationCounts,
+} from '../metrics/closeReversal'
+import { applyCloseReversals, sumLocationReversals } from './vcpPlannerCloseReversalApply'
 
 export type VcpPlannerOpportunisticTestingParams = {
   orgIds: number[]
@@ -159,6 +164,7 @@ function opportunisticBinds(
 export async function queryVcpPlannerOpportunisticTestingActuals(
   dataSource: DataSource,
   params: VcpPlannerOpportunisticTestingParams,
+  reversalRows?: readonly CloseReversalLocationCounts[],
 ): Promise<VcpPlannerOpportunisticTestingActuals> {
   if (params.orgIds.length === 0) {
     return {
@@ -186,9 +192,25 @@ export async function queryVcpPlannerOpportunisticTestingActuals(
   )
 
   const row = rows[0]
+  const reversal = sumLocationReversals(
+    reversalRows ?? (await queryCloseReversalsByLocation(dataSource, params)),
+  )
+  const closed = parseCount(row?.opportunisticOppClosedCount)
+  const adjusted = applyCloseReversals(
+    {
+      closeClosedCount: 0,
+      tnsCount: 0,
+      opportunisticOppClosedCount: closed ?? 0,
+      repurchasedCount: 0,
+      channelBookedTpaClosedCount: 0,
+      channelBookedTpaSoldPrivateCount: 0,
+      channelBookedPrivateSoldTpaCount: 0,
+    },
+    reversal,
+  )
   return {
     opportunisticOppCountActual: parseCount(row?.opportunisticOppCount),
-    opportunisticOppClosedCountActual: parseCount(row?.opportunisticOppClosedCount),
+    opportunisticOppClosedCountActual: closed == null ? null : adjusted.opportunisticOppClosedCount,
   }
 }
 

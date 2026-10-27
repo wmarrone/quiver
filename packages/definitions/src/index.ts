@@ -34,3 +34,18 @@ export {
   type HaidSaleWithinWindowOptions,
   type SqlFragment,
 } from './sql.js'
+export {
+  RETURN_DOLLAR_MODE,
+  deliveredDateSql,
+  deliveredDeviceBranchSql,
+  deliveredInWindowSql,
+  deliveredServiceBranchSql,
+  deliveredUnverifiedBranchSql,
+  netLineCentsSql,
+  returnDollarsCentsSql,
+  returnedDateSql,
+  returnedInWindowSql,
+  unitEligibleHaidLineSql,
+  type DeliveryAliases,
+} from './deliverySql.js'
+export { PRICE_CONCESSION_ADJUSTMENT_TYPES, priceConcessionTypeSql } from './priceConcession.js'

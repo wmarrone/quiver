@@ -6,6 +6,7 @@ import {
   testingAppointmentTypeSql,
 } from '@quiver/definitions'
 import { utcCalendarDate } from '../time/civilDate'
+import { chunkRows } from '../metrics/queryChunks'
 import { firstQualifyingTestRankSql } from '../metrics/firstQualifyingTest'
 import { attributedLocationId } from './vcpAttributedLocation'
 import { ACTIVE_DATABASE_VISIT_STATUSES } from './vcpPlannerActiveDatabaseActuals'
@@ -76,6 +77,20 @@ export function sqlHearingTestEventsUnion(): string {
  */
 export function hearingTestEventsUnionParams(orgIds: readonly number[]): unknown[] {
   return [orgIds, orgIds]
+}
+
+/**
+ * Rank over the union alone. Callers that join appointment types or candidate
+ * invoices must use this derived table: `org_id` and `patient_id` are ambiguous
+ * once those tables are in the same SELECT.
+ */
+export function sqlRankedHearingTestEvents(): string {
+  return `
+    SELECT hearing_tests.*, ${firstQualifyingTestRankSql()} AS rn
+    FROM (
+      ${sqlHearingTestEventsUnion()}
+    ) hearing_tests
+  `
 }
 
 /** Earliest hearing-test visit date across org history, as UTC midnight, or null. */
@@ -338,43 +353,68 @@ export function subtractUtcYears(date: Date, years: number): Date {
 
 export const REPURCHASE_LOOKBACK_YEARS = 4
 
+/**
+ * One query for every event. A key is `patientId|testDate` when that test date
+ * has a most recent prior hearing-aid purchase at least four years before the
+ * test, and that purchase was not returned before the test day.
+ */
+export async function repurchaseEventKeysForEvents(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+  events: readonly { patientId: number; testDate: string }[],
+): Promise<Set<string>> {
+  if (orgIds.length === 0 || events.length === 0) return new Set()
+  const keys = new Set<string>()
+  for (const chunk of chunkRows(events, 2)) {
+    const selects = chunk.map(() => 'SELECT ? AS patient_id, ? AS test_date').join(' UNION ALL ')
+    const binds: unknown[] = []
+    for (const event of chunk) binds.push(event.patientId, event.testDate.slice(0, 10))
+    binds.push([...orgIds])
+    const rows = await dataSource.query<
+      Array<{ patientId: number; testDate: string | Date; issuedAt: Date | string | null }>
+    >(
+      `
+      SELECT ev.patient_id AS patientId, ev.test_date AS testDate, MAX(invoice.issued_at) AS issuedAt
+      FROM (${selects}) ev
+      LEFT JOIN cdr_invoice invoice
+        ON invoice.patient_id = ev.patient_id
+        AND invoice.org_id IN (?)
+        AND ${countableInvoiceSql('invoice')}
+        AND invoice.issued_at IS NOT NULL
+        AND invoice.issued_at < ev.test_date
+        AND EXISTS (
+          SELECT 1 FROM cdr_line_item line
+          WHERE line.invoice_id = invoice.id
+            AND line.org_id = invoice.org_id
+            AND ${activeLineSql('line')}
+            AND ${haidLineSql('line')}
+            AND (line.returned_at IS NULL OR line.returned_at >= ev.test_date)
+        )
+      GROUP BY ev.patient_id, ev.test_date
+      `,
+      binds,
+    )
+    for (const row of rows) {
+      if (row.issuedAt == null) continue
+      const testDate =
+        row.testDate instanceof Date
+          ? row.testDate.toISOString().slice(0, 10)
+          : String(row.testDate).slice(0, 10)
+      const issuedAt = row.issuedAt instanceof Date ? row.issuedAt : new Date(row.issuedAt)
+      const cutoff = subtractUtcYears(civilDateInstant(testDate), REPURCHASE_LOOKBACK_YEARS)
+      if (issuedAt <= cutoff) keys.add(`${Number(row.patientId)}|${testDate}`)
+    }
+  }
+  return keys
+}
+
 export async function patientIdsInRepurchaseCohortForEvents(
   dataSource: DataSource,
   orgIds: readonly number[],
   events: readonly { patientId: number; testDate: string }[],
 ): Promise<Set<number>> {
-  if (orgIds.length === 0 || events.length === 0) {
-    return new Set()
-  }
-
-  const repurchasePatientIds = new Set<number>()
-  for (const event of events) {
-    const cutoff = subtractUtcYears(civilDateInstant(event.testDate), REPURCHASE_LOOKBACK_YEARS)
-    const lastPurchaseAtRows = await dataSource.query<Array<{ issuedAt: Date | string | null }>>(
-      `
-      SELECT MAX(invoice.issued_at) AS issuedAt
-      FROM cdr_invoice invoice
-      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
-        AND line.org_id = invoice.org_id
-        AND ${activeLineSql('line')}
-        AND ${haidLineSql('line')}
-      WHERE invoice.org_id IN (?)
-        AND invoice.patient_id = ?
-        AND ${countableInvoiceSql('invoice')}
-        AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at < ?
-      `,
-      [orgIds, event.patientId, event.testDate],
-    )
-    const issuedAtRaw = lastPurchaseAtRows[0]?.issuedAt
-    if (issuedAtRaw == null) {
-      continue
-    }
-    const issuedAt = issuedAtRaw instanceof Date ? issuedAtRaw : new Date(issuedAtRaw)
-    if (issuedAt <= cutoff) {
-      repurchasePatientIds.add(event.patientId)
-    }
-  }
-
-  return repurchasePatientIds
+  const keys = await repurchaseEventKeysForEvents(dataSource, orgIds, events)
+  const ids = new Set<number>()
+  for (const key of keys) ids.add(Number(key.slice(0, key.indexOf('|'))))
+  return ids
 }

@@ -52,9 +52,8 @@ export const DATAPOINTS = [
     label: 'Repurchase opportunity',
     unit: 'count',
     axis: 'none',
-    plainLanguage: pendingLanguage(
+    plainLanguage:
       'Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.',
-    ),
     inputs: ['rule.repurchase-opportunity'],
     fields: [],
     dependents: [],
@@ -101,9 +100,8 @@ export const DATAPOINTS = [
     label: 'Hearing-aid sale',
     unit: 'count',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
+    plainLanguage:
       'A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return.',
-    ),
     inputs: [
       'rule.hearing-aid-line',
       'rule.countable-invoice',
@@ -123,9 +121,8 @@ export const DATAPOINTS = [
     label: 'Close reversal',
     unit: 'count',
     axis: 'none',
-    plainLanguage: pendingLanguage(
-      'A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the Central month of the return that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.',
-    ),
+    plainLanguage:
+      'A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the calendar month of the return date that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.',
     inputs: ['datapoint.haid-sale', 'rule.new-patient-sale-window'],
     fields: [],
     dependents: [],
@@ -157,7 +154,7 @@ export const DATAPOINTS = [
     unit: 'cents',
     axis: 'none',
     plainLanguage: pendingLanguage(
-      'Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. A return reduces the amount once, on the return date. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax.',
+      'Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax.',
     ),
     inputs: ['rule.countable-invoice', 'rule.active-line', 'rule.device-product-types'],
     fields: [],
@@ -173,9 +170,8 @@ export const DATAPOINTS = [
     label: 'Delivered hearing aid',
     unit: 'count',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
+    plainLanguage:
       'A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery.',
-    ),
     inputs: ['rule.hearing-aid-line', 'rule.countable-invoice', 'rule.active-line'],
     fields: [],
     dependents: [],
@@ -317,9 +313,8 @@ export const DATAPOINTS = [
     label: 'Hearing-aid device date',
     unit: 'none',
     axis: 'none',
-    plainLanguage: pendingLanguage(
+    plainLanguage:
       'A hearing-aid device’s date is the delivery date of its linked hearing-aid line. When that line has no delivery date, the date is the device’s observed date. Marketing delay windows count that date in UTC calendar dates.',
-    ),
     inputs: ['rule.hearing-aid-line'],
     fields: [],
     dependents: [],

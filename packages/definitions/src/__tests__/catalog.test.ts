@@ -171,40 +171,16 @@ describe('definition schema', () => {
     const pending = DEFINITIONS.filter((item) => item.plainLanguage.includes(NOT_YET_REFLECTED))
     expect(pending.map((item) => item.id).sort()).toEqual(
       [
-        'datapoint.close-reversal',
         'datapoint.delivered-revenue',
-        'datapoint.haid-delivered',
-        'datapoint.haid-sale',
-        'datapoint.hearing-aid-device-date',
         'datapoint.price-concession',
-        'datapoint.repurchase-opportunity',
-        'financial.delivered',
-        'financial.delivered-unverified',
         'rule.price-concession-types',
-        'rule.repurchase-opportunity',
-        'rule.tested-not-sold',
         'vcp.atp',
-        'vcp.avail-new',
-        'vcp.booked-private-sold-tpa',
-        'vcp.booked-tpa-sold-private',
-        'vcp.close-rate',
-        'vcp.ha-units',
-        'vcp.opportunistic-closed',
-        'vcp.opportunistic-share',
-        'vcp.patient-opportunity',
         'vcp.private-atp',
-        'vcp.repurchase-opportunity',
-        'vcp.repurchase-rate',
-        'vcp.repurchase-rate-monthly',
         'vcp.revenue-cents',
         'vcp.revenue-dollars',
         'vcp.revenue-per-hour',
-        'vcp.tested-not-sold-count',
         'vcp.tpa-add-on',
         'vcp.tpa-fit-fee',
-        'vcp.tpa-fit-rate',
-        'vcp.tpa-unit-percent',
-        'vcp.tpa-units',
       ].sort(),
     )
     for (const item of pending) {
@@ -330,11 +306,11 @@ describe('definition graph', () => {
     }
   })
 
-  it('keeps a pending sentence on every return and repurchase consumer', () => {
+  it('keeps a pending sentence on every price-concession consumer while the type list is empty', () => {
     const missed = DEFINITIONS.filter(
       (item) =>
-        (reaches(item.id, 'datapoint.close-reversal') ||
-          reaches(item.id, 'rule.repurchase-opportunity')) &&
+        (reaches(item.id, 'datapoint.price-concession') ||
+          reaches(item.id, 'rule.price-concession-types')) &&
         !item.plainLanguage.includes(NOT_YET_REFLECTED),
     ).map((item) => item.id)
     expect(missed).toEqual([])
@@ -441,6 +417,7 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
   'rule.hearing-aid-line': [
     { from: '@quiver/definitions', name: 'haidLineSql' },
     { from: '@quiver/definitions', name: 'HEARING_AID_TYPE_CODE' },
+    { from: '@quiver/definitions', name: 'unitEligibleHaidLineSql' },
   ],
   'rule.hearing-aid-not-returned': [{ name: 'notReturnedDevices', allowDefinition: true }],
   'rule.new-patient-sale-window': [
@@ -467,7 +444,16 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
   ],
   'rule.stuck-visit-statuses': [{ from: '@quiver/types', name: 'FINANCIAL_STUCK_VISIT_STATUSES' }],
   'rule.kept-visit-statuses': [{ name: 'HEARING_TEST_VISIT_STATUSES', allowDefinition: true }],
-  'rule.device-product-types': [{ from: '@quiver/definitions', name: 'DEVICE_TYPE_CODES' }],
+  'rule.device-product-types': [
+    { from: '@quiver/definitions', name: 'DEVICE_TYPE_CODES' },
+    { from: '@quiver/definitions', name: 'deliveredDeviceBranchSql' },
+    { from: '@quiver/definitions', name: 'deliveredDateSql' },
+    { from: '@quiver/definitions', name: 'deliveredInWindowSql' },
+  ],
+  'rule.price-concession-types': [
+    { from: '@quiver/definitions', name: 'priceConcessionTypeSql' },
+    { from: '@quiver/definitions', name: 'PRICE_CONCESSION_ADJUSTMENT_TYPES' },
+  ],
   'rule.serial-product-types': [{ from: '@quiver/definitions', name: 'SERIAL_TYPE_CODES' }],
   'rule.unattributed-location': [{ name: 'UNATTRIBUTED_LOCATION_ID' }],
   'rule.nonclinical-unit-grants': [{ from: '@quiver/definitions', name: 'definitionById' }],

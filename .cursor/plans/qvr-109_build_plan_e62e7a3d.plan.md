@@ -1,38 +1,38 @@
 ---
 name: QVR-109 build plan
-overview: "Make planner revenue, units, ATP, TPA fee/add-on and the Delivered card/ledger follow the QVR-83 definitions. One bind-free delivery fragment set in @quiver/definitions, one return-reversal helper, a concession module with an empty-until-approved type list, close reversal, both version stamps, docs, copy, and tests. No new endpoint, shape, feature key, or audit event. Revision 3: registry wiring moves with the files it names, close-reversal consumers and counters corrected, G2 unit and share rule, ATP null on a non-positive share sum, fee populations, registry end states. Revision 4: one close-reversal helper and one ATP/fee compute function shared by the snapshot and live paths, reconciliation fixtures extended, candidate-patient join for the test-event union, unit-eligible fragment composed from haidLineSql."
+overview: "Make planner revenue, units, ATP, TPA fee/add-on and the Delivered card/ledger follow the QVR-83 definitions. One bind-free delivery fragment set in @quiver/definitions, one return-reversal helper, a concession module with an empty-until-approved type list, close reversal, both version stamps, docs, copy, and tests. No new endpoint, shape, feature key, or audit event. Revision 3: registry wiring moves with the files it names, close-reversal consumers and counters corrected, G2 unit and share rule, ATP null on a non-positive share sum, fee populations, registry end states. Revision 4: one close-reversal helper and one ATP/fee compute function shared by the snapshot and live paths, reconciliation fixtures extended, candidate-patient join for the test-event union, unit-eligible fragment composed from haidLineSql. Revision 5 (Bob fold-ins): monthly close-reversal export for queryClosersByLocationMonthly, repurchase-rate-monthly follows repurchaseRateActual, RULE_CARRIERS for unitEligibleHaidLineSql and rule.price-concession-types."
 todos:
   - id: p0-preconditions
     content: "P0: record on the card (words only) the 11-defaults approval, decisions D1-D8, export check (G1/G2/G3, negative-line type code, quantity sign, date stamps), concession type inventory (codes only)"
     status: pending
   - id: p1-definitions
     content: "P1: deliverySql.ts fragments (no binds), concession type constant (empty), sqlComputation + ruleComputation, new RULE_CARRIERS entries, DEFINITION_VERSION to 2, hashes:write. No dependents or scope-path edits yet"
-    status: pending
+    status: completed
   - id: p2-building-blocks
     content: "P2: extract PlannerPrimitives helpers; deliveredQuery.ts + deliveredEvents.ts, priceConcessions.ts, closeReversal.ts (each added to rulesCatalog dependents in the same commit); repurchase lookback; marketing device date. Return-dollar helper stubbed to 0 until P5"
-    status: pending
+    status: completed
   - id: p3-card-ledger
     content: "P3: deliveredCard.ts and deliveredLedger.ts on deliveredQuery.ts; move scope test + FLAGGED_SCOPE_TESTS path + flaggedRelatedComputation + delivered dependents in one commit; delete deliveredClassification; hashes:write"
-    status: pending
+    status: completed
   - id: p4-planner
     content: "P4: planner revenue, units, ATP, TPA fee/add-on, close KPIs onto the rule; applyCloseReversals helper and shared ATP/fee compute used by both snapshot and live paths (all five live services); PLANNER_SNAPSHOT_COMPUTATION_VERSION to 3; delete invoice window helper and its dependents entries"
-    status: pending
+    status: completed
   - id: p5-return-dollars
     content: "P5 (gated): G1 implements return dollars; G2 keeps returnDollarsCentsSql at 0 as the final decided behavior (D8); G3 stops and returns to Mark"
     status: pending
   - id: p6-versions-index-deploy
     content: "P6: expand-only index migration, deploy order, recompute trigger, final hashes:write"
-    status: pending
+    status: completed
   - id: p7-registry-docs-copy
     content: "P7: registry end states per id (reviewStatus unchanged), pinned NOT_YET_REFLECTED list and :333 guard per D6, docs, UI copy and tests, docs:generate, updocs, remove holding comments"
-    status: pending
+    status: completed
   - id: p8-tests
     content: "P8: new integration test file(s), rewrites, denial and scope cases, injected clock everywhere"
-    status: pending
+    status: completed
 isProject: false
 ---
 
-# QVR-109 build plan (revision 4): align reporting data with consolidated definitions
+# QVR-109 build plan (revision 5): align reporting data with consolidated definitions
 
 Card: QVR-109, `Planning the Build`. The spec is the card description. The evidence is the Linear document "QVR-109 research brief". Where this plan and the registry text disagree, the registry text in `packages/definitions/src/{datapointsCatalog,kpisCatalog,rulesCatalog}.ts` wins. Quotes below are from branch `feature/definition-registry-kpi-cleanup-2026-10` at `df28286e`.
 
@@ -143,13 +143,19 @@ Constants:
 
 Phase 1 registry edits (none of them names a file path):
 - Add the fragment computation to `sqlComputation()`.
-- Add the carriers to `RULE_CARRIERS` in `catalog.test.ts` (`:434-474`). For `rule.device-product-types`, keep `DEVICE_TYPE_CODES` (the worklists still import it) and add `deliveredDeviceBranchSql`, `deliveredDateSql`, and `deliveredInWindowSql`, each `from: '@quiver/definitions'`. Adding a carrier is harmless before a dependent uses it. `countableInvoiceSql` and `activeLineSql` already carry their rules.
+- Add the carriers to `RULE_CARRIERS` in `catalog.test.ts` (`:434-474`), each `from: '@quiver/definitions'`. Adding a carrier is harmless before a dependent uses it. `countableInvoiceSql` and `activeLineSql` already carry their rules.
+  - `rule.device-product-types`: keep `DEVICE_TYPE_CODES` (the worklists still import it) and add `deliveredDeviceBranchSql`, `deliveredDateSql`, and `deliveredInWindowSql`.
+  - `rule.hearing-aid-line` (`:441-444`): add `unitEligibleHaidLineSql` beside `haidLineSql` and `HEARING_AID_TYPE_CODE`.
+  - `rule.price-concession-types`: add a new entry with `priceConcessionTypeSql` and `PRICE_CONCESSION_ADJUSTMENT_TYPES`. It must exist before Phase 2 adds `priceConcessions.ts` to that rule's `dependents`, because `catalog.test.ts:415` expects carriers for any entry with dependents.
 - Bump `DEFINITION_VERSION` from 1 to 2 once, here. Fix the stale doc comment in `version.ts` ("Nothing reads this until the cohort stamp takes it over").
 - Run `pnpm --filter @quiver/definitions hashes:write`. This is safe now because every `FLAGGED_SCOPE_TESTS` path still exists. The hash test (`definitionHashCheck.test.ts:43`) compares the live fingerprint with the committed baseline, so run `hashes:write` again at the end of every later phase that edits a fragment, the constant, or a scope-test file, and as the last step of the work.
 
 ## Phase 2. Shared building blocks (no consumer changes yet)
 
-Order inside the phase matters. Each new file is added to `rulesCatalog.ts` `dependents` in the commit that creates it. That means `countableDependents` and `activeLineDependents` (`:30-40`) get the new modules that call `countableInvoiceSql` or `activeLineSql`, and each new file must import its carrier.
+Order inside the phase matters. Each new file is added to `rulesCatalog.ts` `dependents` in the commit that creates it, and each new file must import its carrier:
+- `countableDependents` and `activeLineDependents` (`:30-40`) get the new modules that call `countableInvoiceSql` or `activeLineSql`.
+- `rule.hearing-aid-line` `dependents` gets `deliveredEvents.ts`, which imports `unitEligibleHaidLineSql`.
+- `rule.price-concession-types` `dependents` (`rulesCatalog.ts:309`, empty today) gets `priceConcessions.ts`, which imports `priceConcessionTypeSql`.
 
 1. **Pure refactor commit first:** extract the `PlannerPrimitives` type, `emptyPrimitives`, `primitivesHaveActivity`, and `mergePrimitives` from [vcpPlannerPrimitives.ts](apps/api/src/services/vcp/vcpPlannerPrimitives.ts) (756 lines) into a new `apps/api/src/services/vcp/vcpPlannerPrimitiveTypes.ts`, re-exported from the old path. There is no behavior change and the existing tests pass. The new counters (Phase 4) are added only in the new file, plus the gather step that stays in the old file.
 2. **Base query and events:** `deliveredQuery.ts` and `deliveredEvents.ts`. Every join carries `org_id` (`visit.org_id = invoice.org_id`, `line2.org_id = line.org_id`). The events give amounts and unit-eligible HAID quantities by location and month, split private and TPA by `managedCareInvoiceCondition`. The return-dollar part is a named function `returnDollarsCentsSql()` in `deliveredQuery.ts`, stubbed to the constant `0` in this phase with a comment that Phase 5 decides it. No PR leaves Building while it is still an undecided stub.
@@ -176,6 +182,7 @@ Order inside the phase matters. Each new file is added to `rulesCatalog.ts` `dep
      - `bookedChannel`: from the appointment type payer-channel mapping on the event, as in the channel consumer.
      - `billedChannel`: `managedCareInvoiceCondition` on the sale invoice, as the cross-channel counts use it.
      - `locationId`: the close's location, attributed the way each consumer attributes its close (first-test or cohort location).
+   - **Exports:** `queryCloseReversalsByLocation` (window totals per location, with the attributes above, for the six window counters) and `queryCloseReversalsByLocationMonthly` (new-patient reversal counts keyed by `(locationId, returnYear, returnMonth, bookedChannel)`, where `bookedChannel` is `'private'` or `'tpa'`, the same key shape `queryClosersByLocationMonthly` returns).
    - **Consumers:** listed with their counters in Phase 4. `vcpPlannerVisitTimeActuals.ts` must NOT consume the reversal. A catalog test near `catalog.test.ts:344` ("counts a close reversal in the return month and leaves the sale on the service date") enforces this at the registry level.
 5. **Repurchase lookback:** in [vcpHearingTestEvents.ts](apps/api/src/services/vcp/vcpHearingTestEvents.ts) (`patientIdsInRepurchaseCohortForEvents`, `:341-379`), ignore a hearing-aid line whose `returned_at` date is before the test day. Only `returned_at` removes a prior purchase. An exchanged line (`exchanged_at` set, `returned_at` null) still counts as a prior purchase, because the replacement exists. A return after the test day does not change that month's cohort. Optional (Could): fold the per-event `MAX(invoice.issued_at)` queries into one set query in the same edit.
 6. **Marketing device date:** in [evaluateMatch.ts](apps/api/src/services/marketing/evaluateMatch.ts), `deviceEventAt` (`:106-108`) becomes `asDate(device.lineDeliveredAt) ?? asDate(device.observedAt)`. Add the both-dates case to the existing `apps/api/src/services/marketing/__tests__/evaluateMatch.test.ts`.
@@ -234,7 +241,7 @@ Files: [revenueByLocationMonth.ts](apps/api/src/services/metrics/revenueByLocati
 - **Close-reversal counters.** All seven are numbers in `REQUIRED_PRIMITIVE_COUNTER_KEYS`. They are stored separately and subtracted in `assemblePlannerActuals`, so the raw closes stay visible in the snapshot.
   - `closeReversalNewCount` is subtracted from `closeClosedCount` in `closeRateActual` (`percent2(p.closeClosedCount, p.closeNewPatientCount)`, `vcpPlannerPrimitives.ts:732`). It is added to `tnsCount` in `patientTestedNotSoldCountActual` (`:740`).
   - `closeReversalOpportunisticCount` is subtracted from `opportunisticOppClosedCount` in `opportunisticOppClosedCountActual` (`:730`).
-  - `closeReversalRepurchaseCount` is subtracted from `repurchasedCount` in `repurchaseRateActual` (`:739`) and in the per-month repurchase series behind `vcp.repurchase-rate-monthly`. It does not add to `tnsCount`.
+  - `closeReversalRepurchaseCount` is subtracted from `repurchasedCount` in `repurchaseRateActual` (`:739`). It does not add to `tnsCount`. There is no per-month repurchase close series: `vcp.repurchase-rate-monthly` is derived in `hydrateFromPlannerActuals.ts:163-166` as `repurchaseRateActual / months`, so it picks up the reversal through `repurchaseRateActual` with no extra code.
   - `closeReversalBookedTpaCount` (new patients, booked TPA) is subtracted from `channelBookedTpaClosedCount` in `tpaCloseRateActual` (`percent2(p.channelBookedTpaClosedCount, p.channelNewTpaCount)`, `:737`). The TPA fit rate is a booked-channel KPI (`vcp.tpa-fit-rate`, axis `booked`).
   - `closeReversalBookedTpaBilledPrivateCount` is subtracted from `channelBookedTpaSoldPrivateCount` in `bookedTpaSoldPrivateCountActual` (`:735`, `vcp.booked-tpa-sold-private`).
   - `closeReversalBookedPrivateBilledTpaCount` is subtracted from `channelBookedPrivateSoldTpaCount` in `bookedPrivateSoldTpaCountActual` (`:736`, `vcp.booked-private-sold-tpa`).
@@ -242,7 +249,8 @@ Files: [revenueByLocationMonth.ts](apps/api/src/services/metrics/revenueByLocati
   - **Both paths apply the reversals through one helper.** On a snapshot miss, `VcpPlannerActualsService` (`vcpPlannerActualsService.ts:254-367`) builds the response straight from the separate live services and never calls `assemblePlannerActuals`. After deploy, every snapshot misses for up to 36 hours, which is exactly when the live path serves.
     - Add `apps/api/src/services/vcp/vcpPlannerCloseReversalApply.ts` with one pure function, `applyCloseReversals(base, reversals)`. It takes the raw close counters (`closeClosedCount`, `tnsCount`, `opportunisticOppClosedCount`, `repurchasedCount`, `channelBookedTpaClosedCount`, `channelBookedTpaSoldPrivateCount`, `channelBookedPrivateSoldTpaCount`) and the six reversal counters, and returns the adjusted counters using the mapping above.
     - `assemblePlannerActuals` calls it before computing `percent2(...)`.
-    - Each of the five live services calls `queryCloseReversalsByLocation` (from `closeReversal.ts`) for its window, then the same helper, before computing its rate or count: `vcpPlannerCloseRateActuals.ts`, `vcpPlannerOpportunisticTestingActuals.ts`, `vcpPlannerRepurchaseRateActuals.ts`, `vcpPlannerTnsActuals.ts`, and `vcpPlannerNewPatientChannelActuals.ts` (`parseTpaCloseRatePercent`, defined at `:78` and called at `:270`, and the monthly closers series `queryClosersByLocationMonthly` at `:395` where it feeds a close count by month).
+    - Each of the five live services calls `queryCloseReversalsByLocation` (from `closeReversal.ts`) for its window, then the same helper, before computing its rate or count: `vcpPlannerCloseRateActuals.ts`, `vcpPlannerOpportunisticTestingActuals.ts`, `vcpPlannerRepurchaseRateActuals.ts`, `vcpPlannerTnsActuals.ts`, and `vcpPlannerNewPatientChannelActuals.ts` (`parseTpaCloseRatePercent`, defined at `:78` and called at `:270`).
+    - **Monthly closers:** `queryClosersByLocationMonthly` (`vcpPlannerNewPatientChannelActuals.ts:395-445`, called by `completedMonthOutputs.ts:150`) is a close count by `(locationId, year, month, booked_channel)`. Subtract `queryCloseReversalsByLocationMonthly` rows on the same key, matching the reversal's return year and month to the closer row's year and month. A key that has reversals but no closer row emits a row with a negative count; do not drop it (R0).
     - To avoid five reversal queries per live request, `VcpPlannerActualsService` may run the reversal query once and pass the rows to the five services. The builder picks one way and uses it for all five.
     - Unit-test `applyCloseReversals` alone. The reconciliation test in Phase 8 proves the two paths agree.
   - Counts and rates may go below zero in a short window, as the registry's accepted tradeoff says. Do not clamp.
@@ -345,6 +353,7 @@ Put new focused files under `tests/integration/vcp/` or `tests/integration/finan
   - Visit-time minutes do not change on a return.
   - Closes plus tested-not-sold equal new patients over a window holding both months.
   - A reversal in the window for a close from a test month before the window is counted.
+  - The monthly closers series subtracts a reversal in its return month and booked channel, including a month with reversals and no closes.
   - A partial return does not reverse.
   - An exchange with an in-window replacement does not reverse.
   - The negative tests from comment 637f9163: a return does not change the test month's close rate; a repurchase return does not add to tested-not-sold; a returned prior purchase does not block repurchase.

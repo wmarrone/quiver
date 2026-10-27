@@ -11,6 +11,20 @@ import {
 } from './rules.js'
 import type { DefinitionEntry } from './schema.js'
 import {
+  RETURN_DOLLAR_MODE,
+  deliveredDateSql,
+  deliveredDeviceBranchSql,
+  deliveredInWindowSql,
+  deliveredServiceBranchSql,
+  deliveredUnverifiedBranchSql,
+  netLineCentsSql,
+  returnDollarsCentsSql,
+  returnedDateSql,
+  returnedInWindowSql,
+  unitEligibleHaidLineSql,
+} from './deliverySql.js'
+import { PRICE_CONCESSION_ADJUSTMENT_TYPES, priceConcessionTypeSql } from './priceConcession.js'
+import {
   activeLineSql,
   countableInvoiceSql,
   haidLineSql,
@@ -61,6 +75,25 @@ export function sqlComputation(): unknown {
       testDateColumn: 'test_date',
       salesThroughDateExclusive: '2026-01-01',
     }),
+    deliveredDevice: deliveredDeviceBranchSql(),
+    deliveredService: deliveredServiceBranchSql(),
+    deliveredUnverified: deliveredUnverifiedBranchSql(),
+    deliveredDate: deliveredDateSql(),
+    deliveredInWindow: deliveredInWindowSql({
+      device: 'device_window',
+      service: 'service_window',
+      serviceScheduledFallback: 'service_fallback_window',
+      unverified: 'unverified_window',
+    }),
+    returnedDate: returnedDateSql(),
+    returnedInWindow: returnedInWindowSql({
+      returned: 'returned_window',
+      exchanged: 'exchanged_window',
+    }),
+    netLineCents: netLineCentsSql(),
+    unitEligibleHaid: unitEligibleHaidLineSql('line'),
+    returnDollars: returnDollarsCentsSql(),
+    priceConcessionType: priceConcessionTypeSql('adj'),
   }
 }
 
@@ -73,6 +106,8 @@ export function ruleComputation(): unknown {
     SERIAL_PRODUCT_TYPE_KEYS: [...SERIAL_PRODUCT_TYPE_KEYS],
     DEVICE_TYPE_CODES: [...DEVICE_TYPE_CODES],
     SERIAL_TYPE_CODES: [...SERIAL_TYPE_CODES],
+    PRICE_CONCESSION_ADJUSTMENT_TYPES: [...PRICE_CONCESSION_ADJUSTMENT_TYPES],
+    RETURN_DOLLAR_MODE,
   }
 }
 
@@ -92,6 +127,14 @@ export function flaggedRelatedComputation(id: string): unknown {
         keys: [...DEVICE_PRODUCT_TYPE_KEYS],
         codes: [...DEVICE_TYPE_CODES],
         haidLine: haidLineSql('line'),
+        deliveredDevice: deliveredDeviceBranchSql(),
+        deliveredDate: deliveredDateSql(),
+        deliveredInWindow: deliveredInWindowSql({
+          device: 'device_window',
+          service: 'service_window',
+          serviceScheduledFallback: 'service_fallback_window',
+          unverified: 'unverified_window',
+        }),
       }
     case 'rule.serial-product-types':
       return {

@@ -8,14 +8,11 @@ import {
 } from './clocks.js'
 import { entry } from './schema.js'
 
-const invoiceWindow = 'apps/api/src/services/vcp/vcpPlannerInvoiceWindow.ts'
 const mtd = 'apps/api/src/services/financial/financialMonthToDateService.ts'
 const ledgers = 'apps/api/src/services/financial/financialLedgers.ts'
 const worklists = 'apps/api/src/services/financial/financialWorklists.ts'
 const opportunityVisits = 'apps/api/src/services/financial/financialOpportunityVisits.ts'
 const billingQueue = 'apps/api/src/services/financial/financialBillingQueue.ts'
-const atp = 'apps/api/src/services/vcp/vcpPlannerAverageTransactionPriceActuals.ts'
-const units = 'apps/api/src/services/vcp/vcpPlannerUnitActuals.ts'
 const hearing = 'apps/api/src/services/vcp/vcpHearingTestEvents.ts'
 const close = 'apps/api/src/services/vcp/vcpPlannerCloseRateActuals.ts'
 const opportunistic = 'apps/api/src/services/vcp/vcpPlannerOpportunisticTestingActuals.ts'
@@ -24,19 +21,32 @@ const tns = 'apps/api/src/services/vcp/vcpPlannerTnsActuals.ts'
 const visitTime = 'apps/api/src/services/vcp/vcpPlannerVisitTimeActuals.ts'
 const outcomes = 'apps/api/src/services/vcp/vcpPlannerTestAppointmentOutcomeActuals.ts'
 const forecast = 'apps/api/src/services/financial/financialForecastOpportunity.ts'
-const delivered = 'apps/api/src/services/financial/deliveredClassification.ts'
+const deliveredQuery = 'apps/api/src/services/metrics/deliveredQuery.ts'
+const deliveredEvents = 'apps/api/src/services/metrics/deliveredEvents.ts'
+const priceConcessions = 'apps/api/src/services/metrics/priceConcessions.ts'
+const closeReversal = 'apps/api/src/services/metrics/closeReversal.ts'
 const match = 'apps/api/src/services/marketing/evaluateMatch.ts'
 
-const countableDependents = [invoiceWindow, mtd, ledgers, worklists, opportunityVisits, hearing]
-const activeLineDependents = [
-  invoiceWindow,
+const countableDependents = [
   mtd,
   ledgers,
   worklists,
   opportunityVisits,
-  atp,
-  units,
   hearing,
+  deliveredQuery,
+  deliveredEvents,
+  priceConcessions,
+  closeReversal,
+]
+const activeLineDependents = [
+  mtd,
+  ledgers,
+  worklists,
+  opportunityVisits,
+  hearing,
+  deliveredQuery,
+  deliveredEvents,
+  closeReversal,
 ]
 const saleWindowDependents = [close, opportunistic, repurchase, tns, visitTime]
 
@@ -96,7 +106,7 @@ export const RULES = [
     plainLanguage: 'A hearing-aid line is a product whose catalog key is hearing_aid.',
     inputs: [],
     fields: [],
-    dependents: [match, hearing, atp, units],
+    dependents: [match, hearing, deliveredEvents, closeReversal],
     bucketDate: ISSUED_AT,
     completionClock: CENTRAL_MONTH,
     grain: 'line',
@@ -172,9 +182,8 @@ export const RULES = [
     label: 'Tested not sold',
     unit: 'none',
     axis: 'none',
-    plainLanguage: pendingLanguage(
+    plainLanguage:
       'A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return.',
-    ),
     inputs: ['rule.new-patient-sale-window', 'datapoint.haid-sale', 'datapoint.close-reversal'],
     fields: [],
     dependents: [tns],
@@ -205,9 +214,8 @@ export const RULES = [
     label: 'Repurchase opportunity',
     unit: 'none',
     axis: 'none',
-    plainLanguage: pendingLanguage(
+    plainLanguage:
       'A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.',
-    ),
     inputs: ['rule.hearing-aid-line', 'rule.countable-invoice'],
     fields: [],
     dependents: [repurchase, hearing],
@@ -289,7 +297,7 @@ export const RULES = [
       'Device dollars include hearing aids, accessories, supplies, and cochlear implants.',
     inputs: [],
     fields: [],
-    dependents: [delivered, worklists],
+    dependents: [deliveredQuery, worklists],
     bucketDate: NONE,
     completionClock: NONE,
     grain: 'line',
@@ -306,7 +314,7 @@ export const RULES = [
     ),
     inputs: [],
     fields: [],
-    dependents: [],
+    dependents: [priceConcessions, deliveredEvents],
     bucketDate: NONE,
     completionClock: NONE,
     grain: 'adjustment',

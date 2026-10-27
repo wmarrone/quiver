@@ -2,6 +2,11 @@ import type { DataSource } from 'typeorm'
 import { haidSaleWithinWindowJoinSql, type SqlFragment } from '@quiver/definitions'
 import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
+import {
+  queryCloseReversalsByLocation,
+  type CloseReversalLocationCounts,
+} from '../metrics/closeReversal'
+import { applyCloseReversals, sumLocationReversals } from './vcpPlannerCloseReversalApply'
 
 export type VcpPlannerRepurchaseRateParams = {
   orgIds: number[]
@@ -171,11 +176,27 @@ export async function queryRepurchaseRateCountsByLocation(
 export async function queryVcpPlannerRepurchaseRateActuals(
   dataSource: DataSource,
   params: VcpPlannerRepurchaseRateParams,
+  reversalRows?: readonly CloseReversalLocationCounts[],
 ): Promise<VcpPlannerRepurchaseRateActuals> {
-  const counts = await queryRepurchaseRateCounts(dataSource, params)
+  const [counts, reversals] = await Promise.all([
+    queryRepurchaseRateCounts(dataSource, params),
+    reversalRows ?? queryCloseReversalsByLocation(dataSource, params),
+  ])
+  const adjusted = applyCloseReversals(
+    {
+      closeClosedCount: 0,
+      tnsCount: 0,
+      opportunisticOppClosedCount: 0,
+      repurchasedCount: counts.repurchasedCount,
+      channelBookedTpaClosedCount: 0,
+      channelBookedTpaSoldPrivateCount: 0,
+      channelBookedPrivateSoldTpaCount: 0,
+    },
+    sumLocationReversals(reversals),
+  )
   return {
     repurchaseRateActual: parseRepurchaseRatePercent(
-      counts.repurchasedCount,
+      adjusted.repurchasedCount,
       counts.repurchaseOppCount,
     ),
   }

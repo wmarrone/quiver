@@ -396,6 +396,32 @@ describe('evaluateMatch event delay ceiling', () => {
       triggerKey: 'device:20',
     })
   })
+
+  it('uses the delivery date when a device also has an observed date', () => {
+    const capped: MarketingSupportListCriteria = {
+      version: 1,
+      all: [{ type: 'event_delay', event: 'ha_fit', delayDays: 45, maxDelayDays: 120 }],
+    }
+    const deliveredInWindow = device({
+      observedAt: endedDaysBefore(200),
+      lineDeliveredAt: endedDaysBefore(60),
+    })
+    expect(
+      evaluateMatch(graph({ visits: [], devices: [deliveredInWindow] }), capped, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(true)
+
+    const deliveredOutside = device({
+      observedAt: endedDaysBefore(60),
+      lineDeliveredAt: endedDaysBefore(200),
+    })
+    expect(
+      evaluateMatch(graph({ visits: [], devices: [deliveredOutside] }), capped, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(false)
+  })
 })
 
 describe('evaluateMatch exclude email domains', () => {

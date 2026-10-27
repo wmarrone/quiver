@@ -17,9 +17,8 @@ export type LocationInstantCentsRow = {
 
 /**
  * Invoiced dollars: active line cents on countable invoices, by attributed
- * location and service date (`issued_at`). Both this query and planner revenue
- * apply the countable-invoice and active-line scope. QVR-109 changes the
- * planner revenue basis, so the two figures are not the same calculation.
+ * location and service date (`issued_at`). Planner revenue uses the delivery
+ * date and is before tax, so the two figures are not the same calculation.
  */
 export async function queryInvoicedLocationInstants(
   dataSource: DataSource,

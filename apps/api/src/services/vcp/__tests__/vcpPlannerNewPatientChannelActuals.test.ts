@@ -31,6 +31,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('splits new patients by booked channel and counts crossover', async () => {
     const dataSource = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -80,7 +81,9 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       privateCount: 0,
       tpaCount: 0,
     })
-    expect(dataSource.query).toHaveBeenCalledTimes(2)
+    expect(dataSource.query).toHaveBeenCalledTimes(3)
+    const [reversalSql] = dataSource.query.mock.calls[2] as [string, unknown[]]
+    expect(reversalSql).toContain('SELECT DISTINCT invoice.org_id AS orgId')
     const [totalsSql, totalsParams] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(totalsSql).toContain('booked_channel')
     expect(totalsSql).toContain('appointment_type_id')
@@ -112,6 +115,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('returns zeros when the window has no new patients', async () => {
     const dataSource = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -148,6 +152,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('computes TPA fit rate from booked-TPA closers and nulls when no TPA opportunities', async () => {
     const withClosers = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -173,6 +178,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
 
     const noTpa = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -198,6 +204,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('binds locationIds with IN when filtering locations', async () => {
     const dataSource = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -220,8 +227,10 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       locationIds: [42, 43],
     })
 
-    expect(dataSource.query).toHaveBeenCalledTimes(2)
-    for (const call of dataSource.query.mock.calls) {
+    expect(dataSource.query).toHaveBeenCalledTimes(3)
+    const [reversalSql] = dataSource.query.mock.calls[2] as [string, unknown[]]
+    expect(reversalSql).toContain('SELECT DISTINCT invoice.org_id AS orgId')
+    for (const call of dataSource.query.mock.calls.slice(0, 2)) {
       const [sql, params] = call as [string, unknown[]]
       expect(sql).toContain('fht.location_id IN (?)')
       expect(params).toContainEqual([42, 43])
@@ -249,11 +258,12 @@ describe('queryClosersByLocationMonthly', () => {
 
   it('groups closers by first-test location and first-test month, not invoice units', async () => {
     const dataSource = {
-      query: vi
-        .fn()
-        .mockResolvedValue([
+      query: vi.fn((sql: string, _params: unknown[] = []) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
+        return Promise.resolve([
           { locationId: 11, year: 2026, month: 6, privateClosedCount: '2', tpaClosedCount: '1' },
-        ]),
+        ])
+      }),
     }
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const rows = await queryClosersByLocationMonthly(dataSource as never, {

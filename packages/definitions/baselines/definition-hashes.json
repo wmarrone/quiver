@@ -1,6 +1,6 @@
 {
-  "definitionVersion": 1,
-  "fingerprint": "709265c393176890232ebf875efcb7d6fe5787c1044ad1fc8c6834b57945966a",
+  "definitionVersion": 2,
+  "fingerprint": "be49b4bb08c6a644cae3eccb3ab7e4a52d87c418a7373b630b73cdd13de450e3",
   "flagged": {
     "rule.excluded-invoice-statuses": {
       "entryHash": "61aa404255a6a18fae394b244ecc20e7b72320be9d77a22f08377f1d69baa389",
@@ -8,9 +8,9 @@
       "scopeTestHash": "d0eba0f8df60b67fb2d7041e9adbfe3073d320857758d245051a86a8f244c13f"
     },
     "rule.device-product-types": {
-      "entryHash": "c9954ca499fe2439dde919953ab046efc107a42f871a233b1ec6c0e55a898cfc",
-      "scopeTest": "apps/api/src/services/financial/__tests__/deliveredClassification.test.ts",
-      "scopeTestHash": "cd5a50b9863304afd6d44a6829471612a5f6ffdcbe5a7097db01dc5bb9827f63"
+      "entryHash": "3df3975a0911e6d7533a02f83c0db1dc1c464fdaa39e5a16ae792e0fbc0df047",
+      "scopeTest": "apps/api/src/services/metrics/__tests__/deliveredQuery.test.ts",
+      "scopeTestHash": "d2533cb0d01d369a0d310cf0f7cc6f5fc5ad5f33a2d0540fc6c49b0edbda5a99"
     },
     "rule.serial-product-types": {
       "entryHash": "08767b1ae56896176f95518de835d0c207e3d81a5911bf3f661c0aeadbbdb3f0",
@@ -25,7 +25,7 @@
     "rule.stuck-visit-statuses": {
       "entryHash": "20511d8392c7cc01c6d2575581297f44c36daa9d334ef7d3babe32a7f6ce67ad",
       "scopeTest": "packages/definitions/src/__tests__/catalog.test.ts",
-      "scopeTestHash": "b032814dcf79e0f5cda79833f84362f009f32f5ba5f64bcb284d6ddd1f929932"
+      "scopeTestHash": "29fc9afbe52e9a79ee0a22ae269120552cb478ed8ebfc72709065d8bfe3d206a"
     },
     "rule.upcoming-opportunity-visit": {
       "entryHash": "7861f64d7f343d716b7e35ec4a5135c9d68adfce857f55687e02df581bbdf293",

@@ -172,7 +172,7 @@ describeDb('integration: invoiced and planner revenue share invoice scope', () =
   })
 
   it('drops canceled, draft, and deactivated invoices from both scopes', async () => {
-    // QVR-109 changes the planner revenue basis. This compares invoice scope only.
+    // Planner revenue is delivered and before tax. This compares invoice scope only.
     const scope = (await AppDataSource.query(
       `
       SELECT CAST(line.total_amount_cents AS SIGNED) AS cents
@@ -199,7 +199,7 @@ describeDb('integration: invoiced and planner revenue share invoice scope', () =
         params: { start: window.startInclusive, endExclusive: window.endExclusive },
       },
     })
-    const revenueCents = revenue.reduce((sum, row) => sum + row.revenueCents, 0)
+    const revenueCents = revenue.rows.reduce((sum, row) => sum + row.revenueCents, 0)
     const invoicedCents = invoiced.reduce((sum, row) => sum + (Number(row.cents) || 0), 0)
     expect(revenueCents).toBe(scopeCents)
     expect(invoicedCents).toBe(scopeCents)

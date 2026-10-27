@@ -1,3 +1,4 @@
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
 import { getEnvName } from '../../../config/env'
@@ -77,8 +78,8 @@ describe('cohort recompute audit details', () => {
         from: '2026-01',
         to: '2026-02',
         orgId: 4,
-        oldVersion: 1,
-        newVersion: 1,
+        oldVersion: DEFINITION_VERSION,
+        newVersion: DEFINITION_VERSION,
         environment: 'test',
         commitSha: null,
       },
@@ -111,8 +112,8 @@ describe('cohort recompute audit details', () => {
         from: '2026-01',
         to: '2026-01',
         orgId: 4,
-        oldVersion: 1,
-        newVersion: 1,
+        oldVersion: DEFINITION_VERSION,
+        newVersion: DEFINITION_VERSION,
         environment: 'test',
         commitSha: null,
         outcome: 'succeeded',
