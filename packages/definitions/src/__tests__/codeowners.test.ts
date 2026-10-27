@@ -25,6 +25,16 @@ export function codeownersFor(path: string): { pattern: string; owners: string[]
 }
 
 describe('CODEOWNERS for the definitions package', () => {
+  it('uses only directory or file prefixes, which is all this matcher supports', () => {
+    const patterns = codeowners
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith('#'))
+      .map((line) => line.split(/\s+/)[0]!)
+      .filter((pattern) => pattern !== '*')
+    expect(patterns.filter((pattern) => /[*?[\]!]/.test(pattern))).toEqual([])
+  })
+
   it('last match for version.ts is exactly the definitions owner', () => {
     expect(codeownersFor('packages/definitions/src/version.ts')).toEqual({
       pattern: '/packages/definitions/',

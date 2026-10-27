@@ -9,7 +9,11 @@ import { getAuthSystemAuditOrgId, getCommitSha, getEnvName } from '../../config/
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../vcp/backfillVisitAnchorDates'
 import { precomputeAllOrgs } from '../vcp/precomputeVcpPlanner'
-import { systemAuditIdentity, writeCohortCompletionIfAbsent } from '../rpt/cohortRecomputeAudit'
+import {
+  systemAuditIdentity,
+  workQueuePrecomputeSystemActor,
+  writeCohortCompletionIfAbsent,
+} from '../rpt/cohortRecomputeAudit'
 import { runFromPayload } from '../rpt/cohortRecomputeRun'
 import {
   isCohortRunFailure,
@@ -123,13 +127,16 @@ async function runVcpPrecompute(
 ): Promise<WorkHandlerResult> {
   const payload = item.payload
   if (payload != null && typeof payload === 'object' && 'origin' in payload) {
+    await recordRefusedPrecompute(dataSource, item, 'payload_origin')
     return { outcome: 'handler_failed', counts: {} }
   }
   if (!isVcpPrecomputeOrigin(item.origin)) {
+    await recordRefusedPrecompute(dataSource, item, 'origin_refused')
     return { outcome: 'handler_failed', counts: {} }
   }
   const requestedBy = item.requestedByUserId
   if (requestedBy == null) {
+    await recordRefusedPrecompute(dataSource, item, 'no_requester')
     return { outcome: 'handler_failed', counts: {} }
   }
   const access = await recheckVcpPrecomputeRequester(dataSource, {
@@ -146,7 +153,11 @@ async function runVcpPrecompute(
     orgIds: [item.orgId],
     recomputeVisitDates: false,
     throwIfLostLease,
-    cohortRequest: { actorUserId: requestedBy, actingAsUserId: access.actingAsUserId },
+    cohortRequest: {
+      actorUserId: requestedBy,
+      actingAsUserId: access.actingAsUserId,
+      runSlug: item.slug,
+    },
   })
   if (result.orgIds.length === 0) {
     return { outcome: 'skipped_ineligible', counts: {} }
@@ -205,7 +216,12 @@ async function recordRefusedPrecompute(
   await writeCohortCompletionIfAbsent(
     dataSource,
     item.orgId,
-    systemAuditIdentity(item.orgId, undefined, item.requestedByUserId, item.actingAsUserId),
+    systemAuditIdentity(
+      item.orgId,
+      item.requestedByUserId == null ? workQueuePrecomputeSystemActor() : undefined,
+      item.requestedByUserId,
+      item.actingAsUserId,
+    ),
     {
       runSlug: item.slug,
       from: month,

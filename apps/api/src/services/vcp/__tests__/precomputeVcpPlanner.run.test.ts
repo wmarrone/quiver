@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   materializeHours: vi.fn(),
   backfill: vi.fn(),
   cohort: vi.fn(),
-  snapshot: vi.fn(),
   acquire: vi.fn(),
   renew: vi.fn(),
   release: vi.fn(),
@@ -46,10 +45,6 @@ vi.mock('../../rpt/runGuardedCohortRecompute', async () => {
     runGuardedCohortRecompute: mocks.cohort,
   }
 })
-
-vi.mock('../vcpPlannerMetricSnapshot', () => ({
-  writeOrgPlannerMetricSnapshot: mocks.snapshot,
-}))
 
 vi.mock('../../cdr/orgIngestLease', async () => {
   const actual = await vi.importActual<typeof OrgIngestLeaseModule>('../../cdr/orgIngestLease')
@@ -89,7 +84,6 @@ describe('precomputeAllOrgs', () => {
       counts: { monthsVisited: 2, rowsDeleted: 0, rowsInserted: 0 },
       snapshotRows: 4,
     })
-    mocks.snapshot.mockResolvedValue(4)
     mocks.acquire.mockResolvedValue({ ok: true, tookOverStale: false })
     mocks.renew.mockResolvedValue(undefined)
     mocks.release.mockResolvedValue(undefined)
@@ -111,7 +105,7 @@ describe('precomputeAllOrgs', () => {
     expect(mocks.andWhere).toHaveBeenCalled()
     expect(dry.orgIds).toEqual([4])
     expect(mocks.cohort).not.toHaveBeenCalled()
-    expect(mocks.snapshot).not.toHaveBeenCalled()
+    expect(dry.results[0]?.snapshotCells).toBe(0)
 
     mocks.andWhere.mockClear()
     await precomputeAllOrgs(dataSource(), { orgSlug: '', dryRun: true, trailingMonths: 1 })
@@ -153,7 +147,6 @@ describe('precomputeAllOrgs', () => {
     })
     const skipped = await precomputeAllOrgs(dataSource(), { dryRun: false, trailingMonths: 1 })
     expect(skipped.results[0]?.snapshotCells).toBe(0)
-    expect(mocks.snapshot).not.toHaveBeenCalled()
 
     vi.useFakeTimers()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -189,16 +182,15 @@ describe('precomputeAllOrgs', () => {
       'lock_expired_before_start',
     ]
     for (const outcome of outcomes) {
-      mocks.snapshot.mockClear()
       mocks.cohort.mockResolvedValueOnce({
         outcome,
         skipped: false,
         counts: { monthsVisited: 1, rowsDeleted: 0, rowsInserted: 0 },
+        snapshotRows: 0,
       })
       await expect(
         precomputeAllOrgs(dataSource(), { dryRun: false, trailingMonths: 1 }),
       ).rejects.toThrow(outcome)
-      expect(mocks.snapshot).not.toHaveBeenCalled()
     }
   })
 

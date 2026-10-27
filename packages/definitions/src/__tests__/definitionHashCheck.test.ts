@@ -7,6 +7,7 @@ import {
   FLAGGED_SCOPE_TESTS,
   definitionHashErrors,
   type DefinitionHashBaseline,
+  type FlaggedHash,
 } from '../definitionHashCheck.js'
 import {
   computationFingerprint,
@@ -90,17 +91,14 @@ describe('definition hashes', () => {
 
   it('accepts a flagged computation change when the scope test changed and the version moved', () => {
     const id = 'rule.excluded-invoice-statuses'
+    const flaggedBaseline: Record<string, FlaggedHash> = {}
+    for (const [flaggedId, scopeTest] of Object.entries(FLAGGED_SCOPE_TESTS)) {
+      flaggedBaseline[flaggedId] = { entryHash: 'old', scopeTest, scopeTestHash: 'test' }
+    }
     const baseline: DefinitionHashBaseline = {
       definitionVersion: 1,
       fingerprint: 'aaa',
-      flagged: {},
-    }
-    for (const [flaggedId, scopeTest] of Object.entries(FLAGGED_SCOPE_TESTS)) {
-      baseline.flagged[flaggedId] = {
-        entryHash: 'old',
-        scopeTest,
-        scopeTestHash: 'test',
-      }
+      flagged: flaggedBaseline,
     }
     const flagged = currentFlagged()
     for (const flaggedId of Object.keys(FLAGGED_SCOPE_TESTS)) {

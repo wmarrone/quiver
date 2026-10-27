@@ -158,7 +158,7 @@ describe('runScheduledWorkHandler', () => {
       expect.objectContaining({
         orgIds: [4],
         recomputeVisitDates: false,
-        cohortRequest: { actorUserId: 8, actingAsUserId: null },
+        cohortRequest: { actorUserId: 8, actingAsUserId: null, runSlug: 'work' },
       }),
     )
   })
@@ -181,26 +181,42 @@ describe('runScheduledWorkHandler', () => {
   })
 
   it('writes no rows when a vcp.precompute row has no requesting user', async () => {
+    const query = vi.fn().mockResolvedValue([])
     const result = await runScheduledWorkHandler(
-      {} as DataSource,
+      { query } as unknown as DataSource,
       item({ kind: 'vcp.precompute', payload: {}, origin: 'operator', requestedByUserId: null }),
     )
     expect(precompute).not.toHaveBeenCalled()
     expect(result.outcome).toBe('handler_failed')
+    expect(appendAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        actorUserId: null,
+        details: expect.objectContaining({ outcome: 'failed', reason: 'no_requester' }),
+      }),
+    )
   })
 
   it('refuses a planner rebuild whose column origin is not on the allow-list', async () => {
+    const query = vi.fn().mockResolvedValue([])
     const result = await runScheduledWorkHandler(
-      {} as DataSource,
+      { query } as unknown as DataSource,
       item({ kind: 'vcp.precompute', payload: {}, origin: 'nightly', requestedByUserId: 8 }),
     )
     expect(precompute).not.toHaveBeenCalled()
     expect(result.outcome).toBe('handler_failed')
+    expect(appendAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        details: expect.objectContaining({ outcome: 'failed', reason: 'origin_refused' }),
+      }),
+    )
   })
 
   it('rejects a vcp.precompute payload that carries an origin', async () => {
+    const query = vi.fn().mockResolvedValue([])
     const result = await runScheduledWorkHandler(
-      {} as DataSource,
+      { query } as unknown as DataSource,
       item({
         kind: 'vcp.precompute',
         payload: { origin: 'operator' },
@@ -210,6 +226,12 @@ describe('runScheduledWorkHandler', () => {
     )
     expect(precompute).not.toHaveBeenCalled()
     expect(result.outcome).toBe('handler_failed')
+    expect(appendAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        details: expect.objectContaining({ outcome: 'failed', reason: 'payload_origin' }),
+      }),
+    )
   })
 
   it('treats cohort failure outcomes as failed and refuses a malformed payload', async () => {

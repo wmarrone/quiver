@@ -849,7 +849,7 @@ export function createLocationController(dataSource: DataSource): {
             locationSlug: row.slug,
             previousTimeZone,
             nextTimeZone: row.timeZone,
-            requestedByUserId: p.userId,
+            requestedByUserId: p.homeUserId,
             actingAsUserId: p.actingAsUserId,
             recordJobAudit: false,
           })

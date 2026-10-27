@@ -56,6 +56,7 @@ export type PrecomputeVcpPlannerOptions = {
     actingAsUserId: number | null
     systemActor?: string
     receiptSlug?: string
+    runSlug?: string
   }
   /** ECS task id for the audit. Null off ECS. */
   taskId?: string | null
@@ -178,7 +179,7 @@ async function precomputeOrgCohorts(
     orgId,
     from: calendarMonthToIsoMonth(from),
     to: calendarMonthToIsoMonth(to),
-    runSlug: generateSlug(),
+    runSlug: cohortRequest?.runSlug ?? generateSlug(),
     identity,
     oldVersion: versions.oldVersion,
     newVersion: versions.newVersion,

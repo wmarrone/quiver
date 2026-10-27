@@ -170,6 +170,34 @@ describe('runGuardedCohortRecompute', () => {
     expect(mocks.completion).toHaveBeenCalledOnce()
   })
 
+  it('rethrows a lost ingest lease from the snapshot write after a failed completion', async () => {
+    mocks.snapshot.mockRejectedValue(new LostOrgIngestLeaseError(4, 'lease'))
+    await expect(runGuardedCohortRecompute(input())).rejects.toBeInstanceOf(LostOrgIngestLeaseError)
+    expect(mocks.completion).toHaveBeenCalledOnce()
+    expect(mocks.completion).toHaveBeenCalledWith(
+      expect.anything(),
+      4,
+      expect.anything(),
+      expect.objectContaining({ outcome: 'failed', reason: 'lost_lease' }),
+    )
+  })
+
+  it('passes the ingest lease check into the snapshot write', async () => {
+    mocks.snapshot.mockImplementation(async (_ds, _org, _at, cb: (() => void) | undefined) => {
+      cb?.()
+      return 0
+    })
+    await expect(
+      runGuardedCohortRecompute(
+        input({
+          throwIfLostLease: () => {
+            throw new LostOrgIngestLeaseError(4, 'lease')
+          },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(LostOrgIngestLeaseError)
+  })
+
   it('records handler_failed when the month walk throws', async () => {
     mocks.recompute.mockRejectedValue(new Error('sql'))
     const result = await runGuardedCohortRecompute(input())

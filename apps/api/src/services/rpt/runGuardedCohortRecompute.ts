@@ -1,6 +1,7 @@
 import { generateSlug } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { getCommitSha } from '../../config/env'
+import { LostOrgIngestLeaseError } from '../cdr/orgIngestLease'
 import {
   acquireCohortRecomputeLock,
   CohortFenceLostError,
@@ -258,12 +259,13 @@ export async function runGuardedCohortRecompute(
 
     const cohorts = createRptPatientCohortsService(input.dataSource)
     let counts = ZERO
+    const throwIfStopped = (): void => {
+      input.throwIfLostLease?.()
+      if (lost) throw new CohortFenceLostError()
+    }
     try {
       counts = await cohorts.recomputeOrgMonths(input.orgId, from, to, {
-        throwIfLostLease: () => {
-          input.throwIfLostLease?.()
-          if (lost) throw new CohortFenceLostError()
-        },
+        throwIfLostLease: throwIfStopped,
         fence: { holder },
       })
     } catch (err) {
@@ -287,10 +289,17 @@ export async function runGuardedCohortRecompute(
         input.dataSource,
         input.orgId,
         new Date(),
-        input.throwIfLostLease,
+        throwIfStopped,
         { holder },
       )
     } catch (err) {
+      if (err instanceof LostOrgIngestLeaseError) {
+        await writeCompletionRetry(
+          input,
+          completionFrom(base, counts, 'failed', { reason: 'lost_lease' }),
+        )
+        throw err
+      }
       if (err instanceof CohortFenceLostError) {
         return failWith(input, base, counts, 'cohort_lock_lost')
       }

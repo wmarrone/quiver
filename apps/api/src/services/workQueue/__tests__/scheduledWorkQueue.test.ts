@@ -97,9 +97,11 @@ function createWorkDb() {
             : pending.payloadJson
         pending.attempt = Math.max(pending.attempt, attempt)
         pending.availableAt = availableAt
-        pending.requestedByUserId = pending.requestedByUserId ?? requestedByUserId
-        pending.origin = pending.origin ?? origin
-        pending.actingAsUserId = pending.actingAsUserId ?? actingAsUserId
+        if (pending.requestedByUserId == null) {
+          pending.origin = origin
+          pending.actingAsUserId = actingAsUserId
+          pending.requestedByUserId = requestedByUserId
+        }
         return { affectedRows: 2 }
       }
       rows.push({
@@ -283,6 +285,32 @@ describe('enqueueScheduledWork', () => {
     expect(queued.slug).toHaveLength(24)
     expect(error).toHaveBeenCalledWith(expect.stringContaining('enqueue-audit-failed'))
     error.mockRestore()
+  })
+
+  it('keeps the first writer when a later time-zone save is impersonated', async () => {
+    const db = createWorkDb()
+    await enqueueScheduledWork(db.ds, {
+      orgId: 4,
+      kind: 'vcp.recompute_visit_dates',
+      payload: { scope: 'org' },
+      requestedByUserId: 8,
+      precomputeOrigin: 'operator-follow-on',
+      recordJobAudit: false,
+      now,
+    })
+    await enqueueLocationTimeZoneChange(db.ds, {
+      orgId: 4,
+      locationSlug: 'north',
+      previousTimeZone: 'America/Chicago',
+      nextTimeZone: 'America/Denver',
+      requestedByUserId: 9,
+      actingAsUserId: 3,
+      recordJobAudit: false,
+    })
+    const pending = db.rows.find((row) => row.status === 'pending')
+    expect(pending?.origin).toBe('operator-follow-on')
+    expect(pending?.actingAsUserId).toBeNull()
+    expect(pending?.requestedByUserId).toBe(8)
   })
 
   it('coalesces a second pending upsert and still allows a pending row while one is running', async () => {

@@ -185,7 +185,7 @@ export function createOperatorBackgroundWorkController(dataSource: DataSource): 
           orgId: org.id,
           kind: 'vcp.recompute_visit_dates',
           payload: { scope: 'locations', locationSlugs },
-          requestedByUserId: principal.userId,
+          requestedByUserId: principal.homeUserId,
           precomputeOrigin: 'operator-follow-on',
           recordJobAudit: false,
         })
@@ -197,7 +197,7 @@ export function createOperatorBackgroundWorkController(dataSource: DataSource): 
         orgId: org.id,
         kind: 'vcp.recompute_visit_dates',
         payload: { scope: 'org' },
-        requestedByUserId: principal.userId,
+        requestedByUserId: principal.homeUserId,
         precomputeOrigin: 'operator-follow-on',
         recordJobAudit: false,
       })

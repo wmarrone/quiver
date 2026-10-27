@@ -235,9 +235,10 @@ async function insertScheduledWork(
       END,
       attempt = GREATEST(attempt, VALUES(attempt)),
       available_at = VALUES(available_at),
-      requested_by_user_id = COALESCE(requested_by_user_id, VALUES(requested_by_user_id)),
-      origin = COALESCE(origin, VALUES(origin)),
-      acting_as_user_id = COALESCE(acting_as_user_id, VALUES(acting_as_user_id))
+      -- requester, origin and acting-as are one first-writer tuple; keep requested_by_user_id last.
+      origin = IF(requested_by_user_id IS NULL, VALUES(origin), origin),
+      acting_as_user_id = IF(requested_by_user_id IS NULL, VALUES(acting_as_user_id), acting_as_user_id),
+      requested_by_user_id = COALESCE(requested_by_user_id, VALUES(requested_by_user_id))
     `,
     [
       slug,
