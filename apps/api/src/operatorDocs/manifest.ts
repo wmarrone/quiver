@@ -218,6 +218,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'metric-definitions',
+    title: 'Metric definitions',
+    sourceFile: 'metric-definitions.md',
+    group: 'reference',
+  },
+  {
     slug: 'secrets-and-encryption',
     title: 'Secrets and encryption',
     sourceFile: 'secrets-and-encryption.md',

@@ -33,12 +33,20 @@ describe('operator background work routes', () => {
       '/api/operator/background-work/locations?orgSlug=river',
     )
     const snapshot = await request(server).post('/api/operator/background-work/vcp-precompute')
+    const dryRun = await request(server)
+      .post('/api/operator/background-work/vcp-precompute')
+      .send({ orgSlug: 'river', dryRun: true })
+    const apply = await request(server)
+      .post('/api/operator/background-work/vcp-precompute')
+      .send({ orgSlug: 'river', receiptSlug: 'a'.repeat(24) })
     const visitDates = await request(server).post(
       '/api/operator/background-work/vcp-recompute-visit-dates',
     )
     expect(list.status).toBe(403)
     expect(locations.status).toBe(403)
     expect(snapshot.status).toBe(403)
+    expect(dryRun.status).toBe(403)
+    expect(apply.status).toBe(403)
     expect(visitDates.status).toBe(403)
   })
 })

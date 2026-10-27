@@ -22,6 +22,7 @@
       "@/*": ["./src/*"],
       "@quiver/api-client": ["../../packages/api-client/src/index.ts"],
       "@quiver/types": ["../../packages/types/src/index.ts"],
+      "@quiver/definitions": ["../../packages/definitions/src/index.ts"],
       "@quiver/core-ui": ["../../packages/core-ui/src/index.ts"],
       "@quiver/core-ui/components/*": ["../../packages/core-ui/src/components/*"],
       "@quiver/core-ui/lib/*": ["../../packages/core-ui/src/lib/*"],

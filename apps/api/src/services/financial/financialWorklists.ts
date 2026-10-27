@@ -1,7 +1,11 @@
 import type { DataSource, ObjectLiteral, SelectQueryBuilder } from 'typeorm'
 import {
-  FINANCIAL_DEVICE_TYPE_CODES,
-  FINANCIAL_SERIAL_TYPE_CODES,
+  activeLineSql,
+  countableInvoiceSql,
+  DEVICE_TYPE_CODES,
+  SERIAL_TYPE_CODES,
+} from '@quiver/definitions'
+import {
   FINANCIAL_STUCK_VISIT_STATUSES,
   type FinancialDashboardView,
   type FinancialWorklistKind,
@@ -16,7 +20,6 @@ import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
-import { EXCLUDED_INVOICE_STATUSES } from '../vcp/vcpPlannerInvoiceWindow'
 import type { FinancialCatalog } from './financialCatalog'
 import { centsString, parseCents } from './financialCents'
 import { locationBeforeInstantOr, locationInstantWindowOr } from './financialLocationPredicates'
@@ -25,9 +28,8 @@ import { asDate, asLocationId } from './financialParse'
 import { endOfLocalDayExclusive } from './locationMonthWindow'
 import { offsetSkip } from '../../util/offsetListQuery'
 
-const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
-const DEVICE_CODES = [...FINANCIAL_DEVICE_TYPE_CODES]
-const SERIAL_CODES = [...FINANCIAL_SERIAL_TYPE_CODES]
+const DEVICE_CODES = [...DEVICE_TYPE_CODES]
+const SERIAL_CODES = [...SERIAL_TYPE_CODES]
 const STUCK_STATUSES = [...FINANCIAL_STUCK_VISIT_STATUSES]
 
 export type FinancialWorklistPage = {
@@ -141,11 +143,8 @@ export async function listUndeliveredDevicesWorklist(
     .addSelect(locSql, 'locationId')
     .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere('invoice.deactivatedAt IS NULL')
-    .andWhere('(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))', {
-      excludedStatuses: EXCLUDED_STATUSES,
-    })
+    .andWhere(activeLineSql('line'))
+    .andWhere(countableInvoiceSql('invoice'))
     .andWhere('line.typeCode IN (:...deviceCodes)', { deviceCodes: DEVICE_CODES })
     .andWhere('line.deliveredAt IS NULL')
     .andWhere('invoice.issuedAt IS NOT NULL')
@@ -211,8 +210,11 @@ export async function listStuckAppointmentsWorklist(
     .andWhere(before.sql, before.params)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
   const total = parseCount(
-    (await countQb.select('COUNT(DISTINCT visit.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
-      ?.cnt,
+    (
+      await countQb
+        .select('COUNT(DISTINCT visit.id)', 'cnt')
+        .getRawOne<{ cnt: string | number | null }>()
+    )?.cnt,
   )
 
   const raw = await dataSource
@@ -222,10 +224,9 @@ export async function listStuckAppointmentsWorklist(
     .leftJoin(
       CdrInvoice,
       'invoice',
-      'invoice.visitId = visit.id AND invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-      { excludedStatuses: EXCLUDED_STATUSES },
+      `invoice.visitId = visit.id AND ${countableInvoiceSql('invoice')}`,
     )
-    .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+    .leftJoin(CdrLineItem, 'line', `line.invoiceId = invoice.id AND ${activeLineSql('line')}`)
     .leftJoin(
       CdrAppointmentType,
       'apptType',
@@ -340,11 +341,8 @@ export async function listMissingSerialWorklist(
     .addSelect('line.serialNumber', 'serialNumber')
     .addSelect('device.serialNumber', 'deviceSerialNumber')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere('invoice.deactivatedAt IS NULL')
-    .andWhere('(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))', {
-      excludedStatuses: EXCLUDED_STATUSES,
-    })
+    .andWhere(activeLineSql('line'))
+    .andWhere(countableInvoiceSql('invoice'))
     .andWhere('line.typeCode IN (:...serialCodes)', { serialCodes: SERIAL_CODES })
     .andWhere('line.deliveredAt IS NOT NULL')
     .andWhere(deliveredWindow.sql, deliveredWindow.params)
@@ -360,11 +358,8 @@ export async function listMissingSerialWorklist(
         .createQueryBuilder('line')
         .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
         .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-        .andWhere('line.deactivatedAt IS NULL')
-        .andWhere('invoice.deactivatedAt IS NULL')
-        .andWhere('(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))', {
-          excludedStatuses: EXCLUDED_STATUSES,
-        })
+        .andWhere(activeLineSql('line'))
+        .andWhere(countableInvoiceSql('invoice'))
         .andWhere('line.typeCode IN (:...serialCodes)', { serialCodes: SERIAL_CODES })
         .andWhere('line.deliveredAt IS NOT NULL')
         .andWhere(deliveredWindow.sql, deliveredWindow.params)

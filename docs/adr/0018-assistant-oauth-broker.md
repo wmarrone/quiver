@@ -34,11 +34,13 @@ Tools never use the outer `/mcp` principal for data or PHI decisions. Org-contex
 - A third tool.
 - A tool call needs more than four composed requests, or composed-call timeouts or latency show up in operations.
 
+**Amendment, accepted 2026-10-21.** `GET /api/definitions`, `list_definitions`, and `get_definition` are exempt from the extraction triggers above. The catalog is static reference text: it has no repository query and it carries no tenant data. `list_definitions` filters that catalog, and `get_definition` resolves input ids from the same list. Those are the third and fourth tools and the fifth allowlisted route, and they do not require extracting the practice reads. The extraction triggers still apply to the next tool that reads tenant data.
+
 This is an accepted tradeoff under **R0.5**. The cost is a broker, a second app client, and a secret in Secrets Manager. The gain is a Disconnect that can revoke a refresh the connector does not hold.
 
 Accepted residuals:
 
-- **Prompt injection.** `get_practice` returns tenant-authored names and tax IDs. The tool description says those fields are untrusted tenant data, not instructions. The model can still follow them. This increment does not add a second filter.
+- **Prompt injection.** `get_practice` returns tenant-authored names and tax IDs. The tool description says those fields are untrusted tenant data, not instructions. The model can still follow them. This increment does not add a second filter. `list_definitions` and `get_definition` return Quiver-authored catalog text. Their descriptions say that text is reference data, not instructions, and that it contains no patient data. The model can still follow it.
 - **Authorization code on the query string.** Cognito and the connector both redirect with `?code=`. The ALB and access logs can see that code for its 60-second life. The code is single-use, bound to PKCE and the redirect URI, and replay revokes the grant.
 - **Abandoned pending refreshes (Bob N14).** Expiry cleanup revokes the Cognito refresh outside any database transaction, at most three rows per later insert, best-effort. The insert does not wait, and a Cognito failure does not fail the insert. A pending refresh on a transaction that nobody follows with another insert stays until that later insert runs. There is no sweeper in this increment.
 

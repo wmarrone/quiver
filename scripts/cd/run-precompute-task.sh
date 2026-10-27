@@ -8,9 +8,6 @@
 #   AWS_REGION, ECS_CLUSTER, TASK_FAMILY, EXECUTION_ROLE_ARN, TASK_ROLE_ARN,
 #   SUBNET_IDS, SECURITY_GROUP_IDS, LOG_GROUP, DB_CREDENTIALS_SECRET_ARN
 #
-# Optional:
-#   TRAILING_MONTHS  — default 13
-#
 # Requires: aws CLI v2, envsubst (gettext), python3
 
 set -euo pipefail
@@ -20,7 +17,6 @@ IMAGE_URI="${2:?usage: $0 <test|prod> <full-ecr-image-uri>}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEMPLATE="${SCRIPT_DIR}/precompute-taskdef.template.json"
 PREFIX="[run-precompute-task:${ENV_NAME}]"
-TRAILING_MONTHS="${TRAILING_MONTHS:-13}"
 
 : "${AWS_REGION:?}"
 : "${ECS_CLUSTER:?}"
@@ -40,7 +36,7 @@ for cmd in aws envsubst python3; do
 done
 
 export IMAGE_URI EXECUTION_ROLE_ARN TASK_ROLE_ARN LOG_GROUP AWS_REGION TASK_FAMILY \
-  DB_CREDENTIALS_SECRET_ARN ENV_NAME TRAILING_MONTHS
+  DB_CREDENTIALS_SECRET_ARN ENV_NAME
 
 TMP_TASKDEF="$(mktemp)"
 TMP_RUN="$(mktemp)"

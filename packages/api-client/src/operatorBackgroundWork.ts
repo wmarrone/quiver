@@ -1,5 +1,6 @@
 import type {
   OperatorBackgroundWorkListResponse,
+  OperatorPlannerSnapshotDryRunResponse,
   OperatorPlannerSnapshotEnqueueRequest,
   OperatorPracticeLocationsResponse,
   OperatorVisitDateEnqueueRequest,
@@ -12,8 +13,10 @@ export type OperatorBackgroundWorkApi = {
   listOperatorPracticeLocations(orgSlug: string): Promise<OperatorPracticeLocationsResponse>
   enqueueOperatorPlannerSnapshot(
     body: OperatorPlannerSnapshotEnqueueRequest,
+  ): Promise<ScheduledWorkItemResponse | OperatorPlannerSnapshotDryRunResponse>
+  enqueueOperatorVisitDates(
+    body: OperatorVisitDateEnqueueRequest,
   ): Promise<ScheduledWorkItemResponse>
-  enqueueOperatorVisitDates(body: OperatorVisitDateEnqueueRequest): Promise<ScheduledWorkItemResponse>
 }
 
 export function createOperatorBackgroundWorkApi(client: ApiRequester): OperatorBackgroundWorkApi {

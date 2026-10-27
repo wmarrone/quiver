@@ -54,61 +54,121 @@ function mount(principal: Principal | undefined, dataSource: DataSource = {} as 
     next()
   })
   const ds = dataSource
-  const c = createFinancialDashboardController(ds, {
-    getEffective: vi.fn().mockResolvedValue({ suno: { appBaseUrl: 'https://app.suno.tech' } }),
-  } as unknown as PlatformSettingsService, {
-    service: {
-      getMonthToDate,
-      getForecast,
-      getWorklist,
-      getLedger,
-      getOpportunityVisits,
-    } as unknown as FinancialMonthToDateService,
-    rollupService: { resolvePracticeOrgs } as never,
-  })
+  const c = createFinancialDashboardController(
+    ds,
+    {
+      getEffective: vi.fn().mockResolvedValue({ suno: { appBaseUrl: 'https://app.suno.tech' } }),
+    } as unknown as PlatformSettingsService,
+    {
+      service: {
+        getMonthToDate,
+        getForecast,
+        getWorklist,
+        getLedger,
+        getOpportunityVisits,
+      } as unknown as FinancialMonthToDateService,
+      rollupService: { resolvePracticeOrgs } as never,
+    },
+  )
   const practice = requireFeature(ds, 'financial.dashboard.practice')
   const portfolio = requireFeature(ds, 'financial.dashboard.portfolio')
   const phi = requirePhiAccess()
-  app.get('/api/financial/practice/month-to-date', (req, _res, next) => {
-    req.params.view = 'practice'
-    next()
-  }, practice, c.getMonthToDate)
-  app.get('/api/financial/practice/forecast', (req, _res, next) => {
-    req.params.view = 'practice'
-    next()
-  }, practice, c.getForecast)
-  app.get('/api/financial/portfolio/month-to-date', (req, _res, next) => {
-    req.params.view = 'portfolio'
-    next()
-  }, portfolio, c.getMonthToDate)
-  app.get('/api/financial/portfolio/forecast', (req, _res, next) => {
-    req.params.view = 'portfolio'
-    next()
-  }, portfolio, c.getForecast)
-  app.get('/api/financial/practice/worklist', (req, _res, next) => {
-    req.params.view = 'practice'
-    next()
-  }, practice, phi, c.getWorklist)
-  app.get('/api/financial/portfolio/worklist', (req, _res, next) => {
-    req.params.view = 'portfolio'
-    next()
-  }, portfolio, phi, c.getWorklist)
-  app.get('/api/financial/practice/ledger', (req, _res, next) => {
-    req.params.view = 'practice'
-    next()
-  }, practice, phi, c.getLedger)
-  app.get('/api/financial/portfolio/ledger', (req, _res, next) => {
-    req.params.view = 'portfolio'
-    next()
-  }, portfolio, phi, c.getLedger)
-  app.get('/api/financial/practice/opportunity-visits', (req, _res, next) => {
-    req.params.view = 'practice'
-    next()
-  }, practice, phi, c.getOpportunityVisits)
-  app.get('/api/financial/portfolio/opportunity-visits', (req, _res, next) => {
-    req.params.view = 'portfolio'
-    next()
-  }, portfolio, phi, c.getOpportunityVisits)
+  app.get(
+    '/api/financial/practice/month-to-date',
+    (req, _res, next) => {
+      req.params.view = 'practice'
+      next()
+    },
+    practice,
+    c.getMonthToDate,
+  )
+  app.get(
+    '/api/financial/practice/forecast',
+    (req, _res, next) => {
+      req.params.view = 'practice'
+      next()
+    },
+    practice,
+    c.getForecast,
+  )
+  app.get(
+    '/api/financial/portfolio/month-to-date',
+    (req, _res, next) => {
+      req.params.view = 'portfolio'
+      next()
+    },
+    portfolio,
+    c.getMonthToDate,
+  )
+  app.get(
+    '/api/financial/portfolio/forecast',
+    (req, _res, next) => {
+      req.params.view = 'portfolio'
+      next()
+    },
+    portfolio,
+    c.getForecast,
+  )
+  app.get(
+    '/api/financial/practice/worklist',
+    (req, _res, next) => {
+      req.params.view = 'practice'
+      next()
+    },
+    practice,
+    phi,
+    c.getWorklist,
+  )
+  app.get(
+    '/api/financial/portfolio/worklist',
+    (req, _res, next) => {
+      req.params.view = 'portfolio'
+      next()
+    },
+    portfolio,
+    phi,
+    c.getWorklist,
+  )
+  app.get(
+    '/api/financial/practice/ledger',
+    (req, _res, next) => {
+      req.params.view = 'practice'
+      next()
+    },
+    practice,
+    phi,
+    c.getLedger,
+  )
+  app.get(
+    '/api/financial/portfolio/ledger',
+    (req, _res, next) => {
+      req.params.view = 'portfolio'
+      next()
+    },
+    portfolio,
+    phi,
+    c.getLedger,
+  )
+  app.get(
+    '/api/financial/practice/opportunity-visits',
+    (req, _res, next) => {
+      req.params.view = 'practice'
+      next()
+    },
+    practice,
+    phi,
+    c.getOpportunityVisits,
+  )
+  app.get(
+    '/api/financial/portfolio/opportunity-visits',
+    (req, _res, next) => {
+      req.params.view = 'portfolio'
+      next()
+    },
+    portfolio,
+    phi,
+    c.getOpportunityVisits,
+  )
   return app
 }
 
@@ -126,7 +186,9 @@ describe('financial dashboard routes', () => {
     })
     getWorklist.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     getLedger.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
-    getOpportunityVisits.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
+    getOpportunityVisits
+      .mockReset()
+      .mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     resolvePracticeOrgs.mockReset().mockResolvedValue({ orgIds: [1], orgSlugs: ['a'] })
     auditLog = []
   })
@@ -234,9 +296,7 @@ describe('financial dashboard routes', () => {
         canAccessPhi: false,
       }),
     )
-    const res = await request(app).get(
-      '/api/financial/practice/worklist?kind=undelivered-devices',
-    )
+    const res = await request(app).get('/api/financial/practice/worklist?kind=undelivered-devices')
     expect(res.status).toBe(403)
     expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
     expect(getWorklist).not.toHaveBeenCalled()
@@ -244,10 +304,10 @@ describe('financial dashboard routes', () => {
 
   it('audits worklist reads without PHI in details', async () => {
     grant(['financial.dashboard.practice'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
-    const res = await request(app).get(
-      '/api/financial/practice/worklist?kind=undelivered-devices',
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
     )
+    const res = await request(app).get('/api/financial/practice/worklist?kind=undelivered-devices')
     expect(res.status).toBe(200)
     expect(getWorklist).toHaveBeenCalled()
     expect(auditLog[0]).toEqual(
@@ -267,9 +327,27 @@ describe('financial dashboard routes', () => {
 
   it('denies practice ledger without financial.dashboard.practice', async () => {
     grant(['financial.dashboard.portfolio'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/ledger?kind=invoiced')
     expect(res.status).toBe(403)
+    expect(getLedger).not.toHaveBeenCalled()
+  })
+
+  it('403s the delivered ledger when canAccessPhi is false', async () => {
+    grant(['financial.dashboard.practice'])
+    const app = mount(
+      testPrincipal({
+        userId: 1,
+        orgId: 10,
+        effectiveOrgId: 10,
+        canAccessPhi: false,
+      }),
+    )
+    const res = await request(app).get('/api/financial/practice/ledger?kind=delivered')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
     expect(getLedger).not.toHaveBeenCalled()
   })
 
@@ -318,7 +396,9 @@ describe('financial dashboard routes', () => {
 
   it('accepts limit=all on the ledger without a silent cap', async () => {
     grant(['financial.dashboard.practice'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/ledger?kind=invoiced&limit=all')
     expect(res.status).toBe(200)
     expect(getLedger).toHaveBeenCalledWith(
@@ -342,7 +422,9 @@ describe('financial dashboard routes', () => {
 
   it('rejects limit=all on opportunity-visits', async () => {
     grant(['financial.dashboard.practice'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/opportunity-visits?limit=all')
     expect(res.status).toBe(400)
     expect(getOpportunityVisits).not.toHaveBeenCalled()
@@ -350,7 +432,9 @@ describe('financial dashboard routes', () => {
 
   it('audits ledger reads without PHI in details', async () => {
     grant(['financial.dashboard.practice'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/ledger?kind=collected')
     expect(res.status).toBe(200)
     expect(getLedger).toHaveBeenCalled()
@@ -390,7 +474,9 @@ describe('financial dashboard routes', () => {
 
   it('denies draft-payments ledger without financial.dashboard.practice', async () => {
     grant(['financial.dashboard.portfolio'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/ledger?kind=draft-payments')
     expect(res.status).toBe(403)
     expect(getLedger).not.toHaveBeenCalled()
@@ -414,7 +500,9 @@ describe('financial dashboard routes', () => {
 
   it('denies refunds ledger without financial.dashboard.practice', async () => {
     grant(['financial.dashboard.portfolio'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/ledger?kind=refunds')
     expect(res.status).toBe(403)
     expect(getLedger).not.toHaveBeenCalled()
@@ -438,7 +526,9 @@ describe('financial dashboard routes', () => {
 
   it('denies upcoming-invoiced ledger without financial.dashboard.practice', async () => {
     grant(['financial.dashboard.portfolio'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/ledger?kind=upcoming-invoiced')
     expect(res.status).toBe(403)
     expect(getLedger).not.toHaveBeenCalled()
@@ -478,7 +568,9 @@ describe('financial dashboard routes', () => {
 
   it('audits opportunity-visits reads without PHI in details', async () => {
     grant(['financial.dashboard.practice'])
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }))
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10, canAccessPhi: true }),
+    )
     const res = await request(app).get('/api/financial/practice/opportunity-visits')
     expect(res.status).toBe(200)
     expect(getOpportunityVisits).toHaveBeenCalled()
@@ -550,7 +642,9 @@ describe('financial dashboard routes', () => {
       }),
       ds,
     )
-    const res = await request(app).get('/api/financial/portfolio/month-to-date?practiceSlug=foreign')
+    const res = await request(app).get(
+      '/api/financial/portfolio/month-to-date?practiceSlug=foreign',
+    )
     expect(res.status).toBe(404)
     expect(getMonthToDate).not.toHaveBeenCalled()
   })
