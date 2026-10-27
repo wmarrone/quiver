@@ -52,6 +52,8 @@ This is a classic SII teaching visualization — it connects the abstract index 
 
 Sound-field thresholds can appear on the chart and are not part of the Arrow Speech Index.
 
+The index reads hearing level only. An SPL threshold is labelled dB SPL and excluded from the score. An unrecognized level unit is excluded the same way. SPL is not converted to hearing level. The chart caption says when points were withheld, and the info control on the ASI audiogram panel states the same rule.
+
 ### How this differs from the printed count-the-dots chart
 
 ANSI S3.5 defines the **math and band-importance tables** for the Speech Intelligibility Index — not a fixed picture of dots. The familiar **printed count-the-dots chart** (Mueller-Killion) is a clinical **shortcut**: 100 fixed dots, each worth about 1%, laid out for an average conversational speech spectrum (~55–60 dB SPL).

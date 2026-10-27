@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { emptyAudgBackfillCounts } from '../audgBackfillAccounting'
 import {
   assertClinicalMeasuresBackfillStart,
+  clinicalMeasuresAudgSummaryCounts,
   clinicalMeasuresProjectionCountName,
   parseClinicalMeasuresCommitSha,
   parseClinicalMeasuresMarkGoUrl,
@@ -17,6 +19,25 @@ describe('clinical measures backfill gate', () => {
   it('names the dry-run count and the write count separately', () => {
     expect(clinicalMeasuresProjectionCountName(true)).toBe('audg_projection_would_change')
     expect(clinicalMeasuresProjectionCountName(false)).toBe('audg_projection_changed')
+  })
+
+  it('puts audg_tone_status_unrecognized on the dry run and the write', () => {
+    const audg = emptyAudgBackfillCounts()
+    audg.audg_tone_status_unrecognized = 4
+    audg.audg_stimulus_undetermined = 1
+    audg.projectionCount = 2
+    const dry = clinicalMeasuresAudgSummaryCounts(true, audg)
+    const write = clinicalMeasuresAudgSummaryCounts(false, audg)
+    expect(dry.audg_tone_status_unrecognized).toBe(4)
+    expect(write.audg_tone_status_unrecognized).toBe(4)
+    expect(dry.audg_stimulus_undetermined).toBe(1)
+    expect(dry.audg_projection_would_change).toBe(2)
+    expect(write.audg_projection_changed).toBe(2)
+    expect(dry.audg_weber_only_created).toBe(0)
+    expect(dry.audg_masking_only_created).toBe(0)
+    expect(write.audg_weber_and_masking_only_created).toBe(0)
+    expect(dry).not.toHaveProperty('audg_projection_changed')
+    expect(write).not.toHaveProperty('audg_projection_would_change')
   })
 
   it('accepts a 40-hex SHA and an https go link on an allowlisted host', () => {

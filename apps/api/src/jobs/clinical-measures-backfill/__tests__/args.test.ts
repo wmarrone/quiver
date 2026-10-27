@@ -24,15 +24,36 @@ describe('parseClinicalMeasuresBackfillArgs', () => {
     })
   })
 
-  it('treats 0 and an empty dry-run flag as not a dry run', () => {
+  it('treats an unset or empty dry-run setting as a dry run', () => {
     expect(
       parseClinicalMeasuresBackfillArgs(['--org', 'clinic-slug'], {
-        CLINICAL_MEASURES_BACKFILL_DRY_RUN: '0',
+        CLINICAL_MEASURES_BACKFILL_OPERATOR: 'operator-slug',
+      }).dryRun,
+    ).toBe(true)
+    expect(
+      parseClinicalMeasuresBackfillArgs(['--org', 'clinic-slug'], {
+        CLINICAL_MEASURES_BACKFILL_DRY_RUN: '',
+        CLINICAL_MEASURES_BACKFILL_OPERATOR: 'operator-slug',
+      }).dryRun,
+    ).toBe(true)
+    expect(
+      parseClinicalMeasuresBackfillArgs(['--org', 'clinic-slug'], {
+        CLINICAL_MEASURES_BACKFILL_DRY_RUN: 'true',
+        CLINICAL_MEASURES_BACKFILL_OPERATOR: 'operator-slug',
+      }).dryRun,
+    ).toBe(true)
+  })
+
+  it('treats false and 0 as a writing run', () => {
+    expect(
+      parseClinicalMeasuresBackfillArgs(['--org', 'clinic-slug'], {
+        CLINICAL_MEASURES_BACKFILL_DRY_RUN: 'false',
         CLINICAL_MEASURES_BACKFILL_OPERATOR: 'operator-slug',
       }).dryRun,
     ).toBe(false)
     expect(
       parseClinicalMeasuresBackfillArgs(['--org', 'clinic-slug'], {
+        CLINICAL_MEASURES_BACKFILL_DRY_RUN: '0',
         CLINICAL_MEASURES_BACKFILL_OPERATOR: 'operator-slug',
       }).dryRun,
     ).toBe(false)

@@ -1,6 +1,6 @@
 'use client'
 
-import { formatFrequencyHz } from './audg-data.js'
+import { formatFrequencyHz, isNoResponseStatus } from './audg-data.js'
 import type { PlottedPointHit } from './audiogram-chart-utils.js'
 
 export type AudiogramNearestTooltipProps = {
@@ -16,11 +16,19 @@ export function AudiogramNearestTooltip({ hit, style }: AudiogramNearestTooltipP
       role="tooltip"
     >
       <p className="font-medium">{hit.seriesLabel}</p>
-      <p className="text-muted-foreground mt-1">
-        {formatFrequencyHz(hit.frequencyHz)} Hz · {hit.levelDb} dB HL
-      </p>
-      {hit.status !== 'Normal' ? (
-        <p className="text-muted-foreground mt-0.5">Status: {hit.status}</p>
+      {hit.statusLabel != null ? (
+        <p className="text-muted-foreground mt-1">
+          {formatFrequencyHz(hit.frequencyHz)} Hz · {hit.statusLabel}
+        </p>
+      ) : (
+        <p className="text-muted-foreground mt-1">
+          {formatFrequencyHz(hit.frequencyHz)} Hz · {hit.levelDb} dB HL
+        </p>
+      )}
+      {hit.statusLabel == null && hit.status !== 'Normal' ? (
+        <p className="text-muted-foreground mt-0.5">
+          Status: {isNoResponseStatus(hit.status) ? 'No response' : hit.status}
+        </p>
       ) : null}
       {hit.masked ? <p className="text-muted-foreground mt-0.5">Masked</p> : null}
     </div>

@@ -4,9 +4,14 @@ import {
   audgSpeechPointV1Schema,
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
+  canonicalizeTonePointStatus,
+  hearingLevelDb,
+  isNoResponseStatus,
+  isToneThreshold,
   type AudgDataV1,
   type AudgEarV1,
   type AudgStimulusOutput,
+  type AudgTonePointStatus,
 } from '@quiver/types'
 
 export {
@@ -15,9 +20,13 @@ export {
   audgSpeechPointV1Schema,
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
+  canonicalizeTonePointStatus,
+  isNoResponseStatus,
+  isToneThreshold,
   type AudgDataV1,
   type AudgEarV1,
   type AudgStimulusOutput,
+  type AudgTonePointStatus,
 }
 
 /** ANSI S3.21 / ASHA symbols for audiogram plotting. */
@@ -35,14 +44,19 @@ export type AudiogramSymbolKind =
   | 'unknown_circle'
   | 'unknown_cross'
   | 'unknown_square'
+  | 'status_marker'
+
+export type AudiogramStatusMarkerLabel = 'CNT' | 'DNT' | 'NM' | 'Unrecognized'
 
 export type AudiogramChartPoint = {
   frequencyHz: number
-  levelDb: number
+  /** Null breaks the threshold line. A status marker does not use the placeholder level. */
+  levelDb: number | null
   status: string
   masked: boolean
   symbolKind: AudiogramSymbolKind
   noResponse: boolean
+  statusLabel?: AudiogramStatusMarkerLabel
 }
 
 export type AudiogramChartSeries = {
@@ -90,6 +104,12 @@ export const AUDIOGRAM_DB_HL_TICKS = [
 
 export const AUDIOGRAM_DB_HL_DOMAIN: [number, number] = [-10, 120]
 
+/**
+ * Fixed Y for CNT, DNT, NotMeasurable, and Unrecognized marks.
+ * Inside the plot, along the bottom, and never the placeholder level.
+ */
+export const AUDIOGRAM_STATUS_MARKER_LANE_DB = 112
+
 /** Clamp speech-overlay dB HL to the audiogram plot range (SPL→HL can fall below −10). */
 export function clampAudiogramDbHl(levelDbHl: number): number {
   return Math.max(AUDIOGRAM_DB_HL_DOMAIN[0], Math.min(AUDIOGRAM_DB_HL_DOMAIN[1], levelDbHl))
@@ -115,9 +135,23 @@ export const STANDARD_AUDIO_FREQS_HZ = AUDIOGRAM_FREQUENCY_TICKS_HZ
 
 const KNOWN_STIMULUS = new Set(['AC', 'BC', 'SF', 'OTHER'])
 const KNOWN_EAR = new Set(['left', 'right', 'binaural', 'unknown'])
+const KNOWN_LEVEL_UNIT = new Set(['hl', 'spl', 'unknown'])
+const KNOWN_LATERALIZATION = new Set(['left', 'right', 'midline', 'unknown'])
+const KNOWN_TRANSDUCER = new Set(['headphone', 'insert', 'bone', 'sound_field'])
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value != null && !Array.isArray(value)
+}
+
+function tolerateTonePoint(point: unknown): unknown {
+  if (!isPlainRecord(point)) return point
+  const next: Record<string, unknown> = {
+    ...point,
+    status: canonicalizeTonePointStatus(point.status),
+  }
+  if (!('levelUnit' in point)) return next
+  if (typeof point.levelUnit === 'string' && KNOWN_LEVEL_UNIT.has(point.levelUnit)) return next
+  return { ...next, levelUnit: 'unknown' }
 }
 
 function tolerateSection(section: unknown): unknown {
@@ -132,13 +166,66 @@ function tolerateSection(section: unknown): unknown {
   return next
 }
 
+function tolerateToneSection(section: unknown): unknown {
+  const next = tolerateSection(section)
+  if (!isPlainRecord(next) || !Array.isArray(next.tonePoints)) return next
+  return { ...next, tonePoints: next.tonePoints.map(tolerateTonePoint) }
+}
+
+function dropUnknownTransducer(record: Record<string, unknown>): void {
+  if (typeof record.transducer === 'string' && !KNOWN_TRANSDUCER.has(record.transducer)) {
+    delete record.transducer
+  }
+}
+
+function tolerateWeber(weber: unknown): unknown {
+  if (!isPlainRecord(weber)) return weber
+  const next: Record<string, unknown> = { ...weber }
+  if (next.earSide !== 'binaural') next.earSide = 'binaural'
+  dropUnknownTransducer(next)
+  if (Array.isArray(next.points)) {
+    next.points = next.points.map((point) => {
+      if (!isPlainRecord(point)) return point
+      if (
+        typeof point.lateralization !== 'string' ||
+        !KNOWN_LATERALIZATION.has(point.lateralization)
+      ) {
+        return { ...point, lateralization: 'unknown' }
+      }
+      return point
+    })
+  }
+  return next
+}
+
+function tolerateAdditionalMasking(rows: unknown): unknown {
+  if (!Array.isArray(rows)) return rows
+  return rows.map((row) => {
+    if (!isPlainRecord(row)) return row
+    const next: Record<string, unknown> = { ...row }
+    if (typeof next.earSide === 'string' && !KNOWN_EAR.has(next.earSide)) {
+      next.earSide = 'unknown'
+    }
+    if (typeof next.stimulusOutput === 'string' && !KNOWN_STIMULUS.has(next.stimulusOutput)) {
+      next.stimulusOutput = 'OTHER'
+    }
+    dropUnknownTransducer(next)
+    return next
+  })
+}
+
 function tolerateAudgEnums(data: unknown): unknown {
   if (!isPlainRecord(data)) return data
   const next: Record<string, unknown> = { ...data }
   for (const key of ['ears', 'speechDiscrimination', 'speechReception', 'uncomfortableLevel']) {
     const sections = next[key]
     if (!Array.isArray(sections)) continue
-    next[key] = sections.map(tolerateSection)
+    const toneSection = key === 'ears' || key === 'uncomfortableLevel'
+    next[key] = sections.map(toneSection ? tolerateToneSection : tolerateSection)
+  }
+  if (next.weber != null) next.weber = tolerateWeber(next.weber)
+  if (next.additionalMasking != null) {
+    next.additionalMasking = tolerateAdditionalMasking(next.additionalMasking)
   }
   return next
 }
@@ -148,19 +235,103 @@ export function parseAudgData(data: unknown): AudgDataV1 | null {
   return result.success ? result.data : null
 }
 
+function isChartableFrequency(frequencyHz: number): boolean {
+  return Number.isFinite(frequencyHz) && frequencyHz > 0
+}
+
+function chartHearingLevel(point: {
+  levelDb?: number | null
+  levelUnit?: 'hl' | 'spl' | 'unknown' | null
+}): number | null {
+  if (point.levelDb == null || !Number.isFinite(point.levelDb)) return null
+  return hearingLevelDb({ levelDb: point.levelDb, levelUnit: point.levelUnit })
+}
+
 export function hasPlottableAudiogram(data: unknown): boolean {
   const audg = parseAudgData(data)
   if (audg == null) return false
   return audg.ears.some((ear) =>
-    ear.tonePoints.some(
-      (p) => Number.isFinite(p.frequencyHz) && Number.isFinite(p.levelDb) && p.frequencyHz > 0,
-    ),
+    ear.tonePoints.some((p) => {
+      if (!isChartableFrequency(p.frequencyHz)) return false
+      if (!isToneThreshold(p.status)) return true
+      return chartHearingLevel(p) != null
+    }),
   )
 }
 
-export function isNoResponseStatus(status: string): boolean {
-  const normalized = status.replace(/\s+/g, '').toLowerCase()
-  return normalized === 'noresponse' || normalized.includes('noresponse')
+export function tonePointStatusMarkerLabel(status: string): AudiogramStatusMarkerLabel | null {
+  const canonical = canonicalizeTonePointStatus(status)
+  if (canonical === 'CouldNotTest') return 'CNT'
+  if (canonical === 'DidNotTest') return 'DNT'
+  if (canonical === 'NotMeasurable') return 'NM'
+  if (canonical === 'Unrecognized') return 'Unrecognized'
+  return null
+}
+
+export function audiogramPointCaption(point: AudiogramChartPoint): {
+  levelText: string | null
+  statusText: string
+} {
+  if (point.symbolKind === 'status_marker') {
+    return { levelText: null, statusText: point.statusLabel ?? point.status }
+  }
+  return {
+    levelText: point.levelDb == null ? null : `${point.levelDb} dB HL`,
+    statusText: point.noResponse ? 'No response' : point.status,
+  }
+}
+
+function withheldCounts(audg: AudgDataV1): { spl: number; unknown: number } {
+  let spl = 0
+  let unknown = 0
+  for (const ear of audg.ears) {
+    for (const point of ear.tonePoints) {
+      if (!isChartableFrequency(point.frequencyHz) || chartHearingLevel(point) != null) continue
+      if (point.levelDb == null || !Number.isFinite(point.levelDb)) continue
+      if (point.levelUnit === 'spl') spl += 1
+      else if (point.levelUnit === 'unknown') unknown += 1
+    }
+  }
+  return { spl, unknown }
+}
+
+function withheldCountPhrase(count: number, phrase: string): string {
+  const noun = count === 1 ? 'point' : 'points'
+  return `${count} ${noun} withheld (${phrase})`
+}
+
+/** Caption for levels left off the dB HL chart. The vendor token is not included. */
+export function withheldLevelNote(audg: AudgDataV1): string | null {
+  const { spl, unknown } = withheldCounts(audg)
+  const parts: string[] = []
+  if (spl > 0) parts.push(withheldCountPhrase(spl, 'dB SPL'))
+  if (unknown > 0) parts.push(withheldCountPhrase(unknown, 'level unit not recognised'))
+  if (parts.length === 0) return null
+  return `${parts.join('. ')}.`
+}
+
+export type WithheldSplRow = {
+  label: string
+  frequencyHz: number
+  levelDb: number
+}
+
+/** SPL levels withheld from the dB HL table. Unknown units are counted, not listed here. */
+export function withheldSplRows(audg: AudgDataV1): WithheldSplRow[] {
+  const rows: WithheldSplRow[] = []
+  for (const [index, ear] of audg.ears.entries()) {
+    for (const point of ear.tonePoints) {
+      if (point.levelUnit !== 'spl') continue
+      if (!isChartableFrequency(point.frequencyHz) || point.levelDb == null) continue
+      if (!Number.isFinite(point.levelDb)) continue
+      rows.push({
+        label: earDisplayLabel(ear.earSide, index, ear.stimulusOutput, ear.transducer),
+        frequencyHz: point.frequencyHz,
+        levelDb: point.levelDb,
+      })
+    }
+  }
+  return rows
 }
 
 function unknownSymbol(params: {
@@ -235,27 +406,49 @@ export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
   const results: AudiogramChartSeries[] = []
   for (const [index, ear] of audg.ears.entries()) {
     const rawPoints = ear.tonePoints
-      .filter(
-        (p) => Number.isFinite(p.frequencyHz) && Number.isFinite(p.levelDb) && p.frequencyHz > 0,
-      )
+      .flatMap((p) => {
+        if (!isChartableFrequency(p.frequencyHz)) return []
+        if (!isToneThreshold(p.status)) return [p]
+        const level = chartHearingLevel(p)
+        if (level == null) return []
+        return [{ ...p, levelDb: level }]
+      })
       .sort((a, b) => a.frequencyHz - b.frequencyHz)
     if (rawPoints.length === 0) continue
 
     const earIndex = ear.earSide === 'unknown' ? unknownIndex++ : index
     const hint = ear.earSide === 'unknown' ? unknownEarHint(earIndex) : undefined
-    const points: AudiogramChartPoint[] = rawPoints.map((p) => ({
-      frequencyHz: p.frequencyHz,
-      levelDb: p.levelDb,
-      status: p.status,
-      masked: p.masked,
-      noResponse: isNoResponseStatus(p.status),
-      symbolKind: resolvePointSymbol({
-        earSide: ear.earSide,
-        stimulusOutput: ear.stimulusOutput,
+    const points: AudiogramChartPoint[] = []
+    for (const p of rawPoints) {
+      const status = canonicalizeTonePointStatus(p.status)
+      if (!isToneThreshold(status)) {
+        points.push({
+          frequencyHz: p.frequencyHz,
+          levelDb: null,
+          status,
+          masked: p.masked,
+          noResponse: false,
+          symbolKind: 'status_marker',
+          statusLabel: tonePointStatusMarkerLabel(status) ?? 'Unrecognized',
+        })
+        continue
+      }
+      if (p.levelDb == null || !Number.isFinite(p.levelDb)) continue
+      points.push({
+        frequencyHz: p.frequencyHz,
+        levelDb: p.levelDb,
+        status,
         masked: p.masked,
-        unknownEarHint: hint,
-      }),
-    }))
+        noResponse: isNoResponseStatus(p.status),
+        symbolKind: resolvePointSymbol({
+          earSide: ear.earSide,
+          stimulusOutput: ear.stimulusOutput,
+          masked: p.masked,
+          unknownEarHint: hint,
+        }),
+      })
+    }
+    if (points.length === 0) continue
 
     const key = `${ear.earSide}-${ear.stimulusOutput ?? 'na'}-${index}`
     results.push({
@@ -286,4 +479,9 @@ export function frequencyTickValues(_series: AudiogramChartSeries[]): number[] {
 
 export function formatFrequencyHz(hz: number): string {
   return String(hz)
+}
+
+/** Recharts frequency tick. Accepts the numeric tick or the string Recharts sometimes passes. */
+export function formatAudiogramFrequencyTick(value: unknown): string {
+  return formatFrequencyHz(Number(value))
 }
