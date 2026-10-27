@@ -27,6 +27,12 @@ vi.mock('@quiver/api-client', () => ({
 }))
 
 const GRANT = 'grantslugaaaaaaaaaaaaaa'
+const SLUG_B = 'grantslugbbbbbbbbbbbbbbb'
+
+function goToHash(hash: string) {
+  window.history.pushState(null, '', `/m${hash}`)
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+}
 
 function setHash(hash: string) {
   window.history.pushState(null, '', `/m${hash}`)
@@ -122,5 +128,101 @@ describe('MarketingDownloadPage', () => {
     await waitFor(() => expect(document.title).toBe('North Clinic Recall'))
     cleanup()
     expect(document.title).toBe(APEX_DOCUMENT_TITLE)
+  })
+
+  it('resets a verified page when the hash changes and binds later calls to the new slug', async () => {
+    const user = userEvent.setup()
+    let resolveB: (value: { grantSlug: string; listName: string }) => void = () => undefined
+    const pendingB = new Promise<{ grantSlug: string; listName: string }>((resolve) => {
+      resolveB = resolve
+    })
+    start.mockImplementation((slug: string) => {
+      if (slug === SLUG_B) return pendingB
+      return Promise.resolve({ grantSlug: slug, listName: 'List A' })
+    })
+    setHash(`#${GRANT}`)
+    const view = render(<MarketingDownloadPage />)
+    expect(await screen.findByRole('heading')).toHaveTextContent('Download support list: List A')
+    startEmailOtp.mockResolvedValue({ attemptId: 'attempt-a' })
+    verify.mockResolvedValue({ verified: true })
+    await user.click(screen.getByRole('button', { name: 'Email me a code' }))
+    await user.type(screen.getByLabelText('Email code'), '123456')
+    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    expect(await screen.findByRole('button', { name: 'Download CSV' })).toBeInTheDocument()
+
+    const startsBefore = start.mock.calls.length
+    goToHash(`#${SLUG_B}`)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Download CSV' })).toBeNull())
+    expect(start).toHaveBeenCalledWith(SLUG_B)
+    expect(start.mock.calls.length).toBeGreaterThan(startsBefore)
+    resolveB({ grantSlug: SLUG_B, listName: 'List B' })
+    expect(await screen.findByRole('heading')).toHaveTextContent('Download support list: List B')
+
+    startEmailOtp.mockResolvedValue({ attemptId: 'attempt-b' })
+    verify.mockResolvedValue({ verified: true })
+    downloadCsv.mockResolvedValue({ filename: 'list-b.csv', csv: 'Grace' })
+    await user.click(screen.getByRole('button', { name: 'Email me a code' }))
+    expect(startEmailOtp).toHaveBeenLastCalledWith(SLUG_B)
+    await user.type(screen.getByLabelText('Email code'), '654321')
+    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    expect(verify).toHaveBeenLastCalledWith({
+      grantSlug: SLUG_B,
+      attemptId: 'attempt-b',
+      code: '654321',
+    })
+    await user.click(await screen.findByRole('button', { name: 'Download CSV' }))
+    expect(downloadCsv).toHaveBeenCalledWith(SLUG_B)
+
+    const callsAtUnmount = start.mock.calls.length
+    view.unmount()
+    goToHash('#grantslugcccccccccccccccc')
+    expect(start.mock.calls.length).toBe(callsAtUnmount)
+  })
+
+  it('ignores a late start from the previous hash', async () => {
+    let resolveA: (value: { grantSlug: string; listName: string }) => void = () => undefined
+    const pendingA = new Promise<{ grantSlug: string; listName: string }>((resolve) => {
+      resolveA = resolve
+    })
+    start.mockImplementation((slug: string) => {
+      if (slug === GRANT) return pendingA
+      return Promise.resolve({ grantSlug: slug, listName: 'List B' })
+    })
+    setHash(`#${GRANT}`)
+    render(<MarketingDownloadPage />)
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    goToHash(`#${SLUG_B}`)
+    expect(await screen.findByRole('heading')).toHaveTextContent('Download support list: List B')
+    resolveA({ grantSlug: GRANT, listName: 'List A' })
+    await waitFor(() =>
+      expect(screen.getByRole('heading')).toHaveTextContent('Download support list: List B'),
+    )
+    expect(screen.queryByText('Download support list: List A')).toBeNull()
+  })
+
+  it('ignores a late email rejection and finally from the previous hash', async () => {
+    const user = userEvent.setup()
+    let rejectEmail: (err: Error) => void = () => undefined
+    const pendingEmail = new Promise<{ attemptId: string }>((_resolve, reject) => {
+      rejectEmail = reject
+    })
+    start.mockImplementation((slug: string) =>
+      Promise.resolve({ grantSlug: slug, listName: slug === GRANT ? 'List A' : 'List B' }),
+    )
+    startEmailOtp.mockImplementation((slug: string) => {
+      if (slug === GRANT) return pendingEmail
+      return new Promise<{ attemptId: string }>(() => undefined)
+    })
+    setHash(`#${GRANT}`)
+    render(<MarketingDownloadPage />)
+    await user.click(await screen.findByRole('button', { name: 'Email me a code' }))
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument()
+    goToHash(`#${SLUG_B}`)
+    await user.click(await screen.findByRole('button', { name: 'Email me a code' }))
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument()
+    rejectEmail(new Error('late'))
+    await waitFor(() => expect(startEmailOtp).toHaveBeenCalledWith(SLUG_B))
+    expect(screen.queryByText('Could not send the code')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument()
   })
 })

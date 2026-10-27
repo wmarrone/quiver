@@ -1710,7 +1710,11 @@ export {
 } from './marketingListName.js'
 export {
   createMarketingSupportListRequestSchema,
+  marketingGuestCsvQuerySchema,
+  marketingGuestEmailStartRequestSchema,
+  marketingGuestGrantSlugSchema,
   marketingGuestStartResponseSchema,
+  marketingGuestVerifyRequestSchema,
   marketingListNameField,
   marketingSupportListActivateRequestSchema,
   marketingSupportListBulkActivateRequestSchema,
