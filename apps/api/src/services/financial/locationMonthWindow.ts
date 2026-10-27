@@ -8,12 +8,7 @@ import {
 /** Unattributed rows and locations with a null TZ use Central. */
 export const FINANCIAL_FALLBACK_TIME_ZONE = CIVIL_FALLBACK_TIME_ZONE
 
-export {
-  calendarDateInZone,
-  utcCalendarDate,
-  wallPartsInZone,
-  wallToUtc,
-} from '../time/civilDate'
+export { calendarDateInZone, utcCalendarDate, wallPartsInZone, wallToUtc } from '../time/civilDate'
 
 export type LocationMonthWindow = {
   locationId: number
@@ -55,7 +50,7 @@ function nextUtcMonthStart(year: number, month: number): Date {
 }
 
 /**
- * Suno civil dates in the location's current wall month, through today's
+ * Suno calendar dates in the location's current wall month, through today's
  * wall date. Bounds are UTC midnight of those calendar days.
  */
 export function civilDateThroughAsOf(asOf: Date, timeZone: string): LocationMonthWindow {
@@ -76,7 +71,7 @@ export function civilDateThroughAsOf(asOf: Date, timeZone: string): LocationMont
 }
 
 /**
- * Suno civil dates after today and still in the location's current wall month.
+ * Suno calendar dates after today and still in the location's current wall month.
  * Empty when as-of is the last local day of the month (`start === end`).
  */
 export function civilDateUpcoming(asOf: Date, timeZone: string): LocationMonthWindow {

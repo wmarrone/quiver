@@ -96,7 +96,7 @@ describe('VcpMonthlyDriverModal smoke', () => {
       />,
     )
     await user.click(screen.getByRole('radio', { name: 'Committed targets' }))
-    expect(screen.getByText('Revenue private ($)')).toBeInTheDocument()
-    expect(screen.getByText('New buyers private')).toBeInTheDocument()
+    expect(screen.getByText('Revenue private, billed ($)')).toBeInTheDocument()
+    expect(screen.getByText('New buyers private, booked')).toBeInTheDocument()
   })
 })

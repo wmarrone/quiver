@@ -381,7 +381,7 @@ export function makeMemoryDataSource() {
 }
 
 describe('canonicalPlanStartDate', () => {
-  it('keeps a UTC midnight on its civil month and only uses Central time for a blank start', () => {
+  it('keeps a UTC midnight on its calendar month and only uses Central time for a blank start', () => {
     expect(canonicalPlanStartDate('2026-01-01')).toBe('2026-01-01')
     expect(canonicalPlanStartDate('2026-01-01T00:00:00.000Z')).toBe('2026-01-01')
     expect(canonicalPlanStartDate(new Date('2026-01-01T00:00:00.000Z'))).toBe('2026-01-01')

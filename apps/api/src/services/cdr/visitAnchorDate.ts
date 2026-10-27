@@ -1,7 +1,7 @@
 import { calendarDateInZone, resolveCivilTimeZone, utcCalendarDate } from '../time/civilDate'
 
 /**
- * Fields the civil date is derived from. `scheduledAt` is shared. `startedAt`
+ * Fields the visit date is derived from. `scheduledAt` is shared. `startedAt`
  * is API-owned. CSV owns the shared stamp only when its provenance instant
  * equals `sharedFieldsSourceUpdatedAt` — a CSV write that loses the shared
  * merge still sets `csvSourceUpdatedAt`, and must not redate the HTTP instant.
@@ -38,7 +38,7 @@ export function csvOwnsSharedVisitStamp(row: VisitAnchorDateInput): boolean {
 }
 
 /**
- * Civil appointment day of the stamp that currently owns `scheduled_at`.
+ * Visit date (calendar date) of the stamp that currently owns `scheduled_at`.
  * CSV ownership uses that composed instant only. A CSV write can win shared
  * fields (`status`, `deactivated_at`) without a parseable appointment time;
  * `scheduled_at` stays null and the date is the clinic day of `started_at`,

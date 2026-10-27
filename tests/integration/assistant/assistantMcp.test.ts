@@ -1576,9 +1576,37 @@ describeDb('integration: assistant MCP over createApp', () => {
         description: string
         inputSchema: { properties?: { practiceSlug?: unknown } }
       }[]
-      expect(tools.map((tool) => tool.name)).toEqual(['get_practice', 'list_practices'])
+      expect(tools.map((tool) => tool.name)).toEqual([
+        'get_practice',
+        'list_practices',
+        'list_definitions',
+        'get_definition',
+      ])
       expect(tools[0]?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
       expect(tools[0]?.description).toContain('networks and stakeholders')
+    })
+
+    it('lists definitions and writes one assistant.mcp row', async () => {
+      const audits = AppDataSource.getRepository(AuditLog)
+      const before = await audits.count({
+        where: { action: 'assistant.mcp', actorUserId: userId },
+      })
+      const listed = await call(
+        toolCall(31, 'list_definitions', { kind: 'kpi', surface: 'vcp', query: 'close' }),
+      )
+      expect(listed.status).toBe(200)
+      expect(listed.body.result.isError).toBe(false)
+      const definitions = listed.body.result.structuredContent.definitions as { id: string }[]
+      expect(definitions.some((item) => item.id === 'vcp.close-rate')).toBe(true)
+      expect(await audits.count({ where: { action: 'assistant.mcp', actorUserId: userId } })).toBe(
+        before + 1,
+      )
+      const row = await audits.findOne({
+        where: { action: 'assistant.mcp', actorUserId: userId },
+        order: { id: 'DESC' },
+      })
+      expect(row?.details['mcpTool']).toBe('list_definitions')
+      expect(row?.details['result']).toBeUndefined()
     })
 
     it('matches the home cookie profile when practiceSlug is omitted', async () => {

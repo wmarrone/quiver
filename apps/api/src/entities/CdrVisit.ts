@@ -100,7 +100,7 @@ export class CdrVisit {
   visitAnchorAt!: Date | null
 
   /**
-   * Civil appointment day. CSV rows use the UTC calendar date of the composed
+   * Visit date (calendar date of the appointment). CSV rows use the UTC calendar date of the composed
    * stamp (Suno appointment_date). HTTP rows use the location's local date.
    * App-derived; not channel-owned.
    */
