@@ -5,6 +5,7 @@ export const SCHEDULED_WORK_KINDS = [
   'vcp.precompute',
   'vcp.recompute_visit_dates',
   'noah_es.drain_events',
+  'rpt.patient_cohorts_recompute',
 ] as const
 
 export type ScheduledWorkKind = (typeof SCHEDULED_WORK_KINDS)[number]
@@ -72,6 +73,12 @@ export type OperatorPracticeLocationsResponse = {
 
 export type OperatorPlannerSnapshotEnqueueRequest = {
   orgSlug: string
+  dryRun?: boolean
+  receiptSlug?: string
+}
+
+export type OperatorPlannerSnapshotDryRunResponse = {
+  receiptSlug: string
 }
 
 export type OperatorVisitDateEnqueueRequest =
@@ -79,8 +86,15 @@ export type OperatorVisitDateEnqueueRequest =
   | { orgSlug: string; scope: 'locations'; locationSlugs: string[] }
 
 export const operatorPlannerSnapshotEnqueueRequestSchema = z
-  .object({ orgSlug: z.string().min(1) })
+  .object({
+    orgSlug: z.string().min(1),
+    dryRun: z.boolean().optional(),
+    receiptSlug: z.string().min(1).optional(),
+  })
   .strict()
+  .refine((body) => !(body.dryRun === true && body.receiptSlug != null), {
+    message: 'A dry run does not take a receipt',
+  })
 
 export const operatorVisitDateEnqueueRequestSchema = z.discriminatedUnion('scope', [
   z.object({ orgSlug: z.string().min(1), scope: z.literal('org') }).strict(),

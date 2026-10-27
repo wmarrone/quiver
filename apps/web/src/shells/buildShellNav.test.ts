@@ -285,8 +285,12 @@ describe('buildShellNav', () => {
     ).toEqual(['Administration', 'Clinical', 'Financial'])
 
     const financial = categoryGroup(groups, 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(financial?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'VCP Plans',
+      'Metric definitions',
+    ])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
     expect(financial?.items[0]?.matchEnd).toBe(true)
     expect(financial?.items.every((i) => i.items == null)).toBe(true)
 
@@ -302,7 +306,7 @@ describe('buildShellNav', () => {
       omitStandaloneVcpPlans: true,
     })
     const financial = categoryGroup(groups, 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator'])
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'Metric definitions'])
     expect(flattenNavTitles(groups)).not.toContain('VCP Plans')
     expect(financial?.items[0]?.items).toBeUndefined()
   })
@@ -417,10 +421,12 @@ describe('buildShellNav', () => {
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'Metric definitions',
     ])
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.url)).toEqual([
       '/vcp',
       '/vcp/plans',
+      '/definitions',
     ])
   })
 
@@ -433,10 +439,12 @@ describe('buildShellNav', () => {
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'Metric definitions',
     ])
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.url)).toEqual([
       '/vcp',
       '/vcp/plans',
+      '/definitions',
     ])
   })
 
@@ -481,7 +489,6 @@ describe('buildShellNav', () => {
   })
 })
 
-
 describe('shell landing paths', () => {
   it('defaults operator admins to /admin/orgs and empty nav to /no-access', () => {
     expect(shellDefaultPath('operator', principal({ homeIsAdmin: true }), access([]))).toBe(
@@ -491,14 +498,22 @@ describe('shell landing paths', () => {
       '/no-access',
     )
     expect(
-      shellDefaultPath('operator', principal({ homeIsAdmin: false }), access(['bullseye.simulator'])),
+      shellDefaultPath(
+        'operator',
+        principal({ homeIsAdmin: false }),
+        access(['bullseye.simulator']),
+      ),
     ).toBe('/bullseye/simulator')
     expect(platformDefaultPath(principal({ homeIsAdmin: true }), access([]))).toBe('/admin/orgs')
   })
 
   it('defaults practice users to the first visible nav item', () => {
     expect(
-      shellDefaultPath('practice', principal({ orgType: 2, homeOrgType: 2 }), access(['cdr.clinical-review.read'])),
+      shellDefaultPath(
+        'practice',
+        principal({ orgType: 2, homeOrgType: 2 }),
+        access(['cdr.clinical-review.read']),
+      ),
     ).toBe('/clinical-review')
     expect(
       shellDefaultPath(

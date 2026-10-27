@@ -102,7 +102,8 @@ export function hydrateArchimedesFromPlannerActuals(
 
   // Split the measured new-patient cohort into private vs TPA. Prefer the
   // booked-channel share from appointment-type mapping; fall back to HAID
-  // unit mix when channel counts are unavailable. Total is ALWAYS conserved
+  // unit mix when channel counts are unavailable. That fallback is the billed
+  // channel, so the demand split then mixes the two axes. Total is ALWAYS conserved
   // against facts.newPatientCount — `availNew` + `tpaNew` == total / months.
   const newPatientCount = actuals.facts.newPatientCount
   const tpaUnitPct = actuals.tpaUnitPercentActual

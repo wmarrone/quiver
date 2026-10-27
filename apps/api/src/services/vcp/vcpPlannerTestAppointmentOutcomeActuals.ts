@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
+import { testingAppointmentTypeSql } from '@quiver/definitions'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
   HEARING_TEST_VISIT_STATUSES,
@@ -72,7 +72,6 @@ export async function queryTestAppointmentOutcomeCountsByLocation(
     return []
   }
 
-  const hearingTestKeys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
   const scheduledStatuses = [...SCHEDULED_WITH_CANCELED_HEARING_TEST_VISIT_STATUSES]
   const keptStatuses = [...HEARING_TEST_VISIT_STATUSES]
 
@@ -87,7 +86,7 @@ export async function queryTestAppointmentOutcomeCountsByLocation(
     INNER JOIN cdr_appointment_type apt ON apt.id = visit.appointment_type_id
       AND apt.org_id = visit.org_id
       AND apt.deactivated_at IS NULL
-      AND apt.quiver_appointment_type_key IN (?)
+      AND ${testingAppointmentTypeSql('apt')}
     WHERE visit.org_id IN (?)
       AND visit.deactivated_at IS NULL
       AND visit.status IN (?)
@@ -98,7 +97,6 @@ export async function queryTestAppointmentOutcomeCountsByLocation(
     `,
     [
       keptStatuses,
-      hearingTestKeys,
       params.orgIds,
       scheduledStatuses,
       params.window.startDateInclusive,

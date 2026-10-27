@@ -2,7 +2,7 @@
 
 Research only. This page recommends. It does not change application code.
 
-The card's remaining scope is two process guardrails: numbered acceptance criteria before a card can enter planning, and a feedback path when implemented code diverges from the plan. Mark ruled that the definition registry is its own card. That research is QVR-83: `docs/research/QVR-83.md`, which exists only on PR 36 (`7b58f542`).
+The card's remaining scope is two process guardrails: numbered acceptance criteria before a card can enter planning, and a feedback path when implemented code diverges from the plan. Mark ruled that the definition registry is its own card. That research is QVR-83, and its build record is a document on the QVR-83 card in Linear.
 
 This file is a research note. It is outside the operator-docs manifest (`apps/api/src/operatorDocs/manifest.ts` lines 5–6 require a deliberate entry). It is a live contract for neither product.
 
@@ -12,17 +12,17 @@ This file is a research note. It is outside the operator-docs manifest (`apps/ap
 
 Nine plans sit under `.cursor/plans/`. Eight open with a filled `name`, `overview`, and `todos`. `.cursor/plans/staff_and_employment_module_a2d533fd.plan.md:2` sets `name: ""` in a first frontmatter block. A second block opens at line 8, and line 9 is `name: Staff and employment module`. There is no shared acceptance-criteria schema, no rulings table required by a template, and no machine-readable `files:` or `criteria:` list.
 
-| Plan | Title |
-| --- | --- |
-| `.cursor/plans/feat_24_inc_002_bullseye_default_chart.plan.md:17` | FEAT-24 Increment-002 |
-| `.cursor/plans/feat_51_inc_001_agent_mcp.plan.md:23` | FEAT-51 Increment-001 |
-| `.cursor/plans/portfolio_work_surface_d564f9c3.plan.md:23` | Portfolio work surface |
-| `.cursor/plans/noah_es_harvest_8cff1f19.plan.md:29` | FEAT-50 Increment-002 |
-| `.cursor/plans/qvr_69_audiogram_parser_66a.plan.md:29` | QVR-69 audiogram parser |
-| `.cursor/plans/feat_50_cert_followup.plan.md:32` | FEAT-50 cert follow-up |
-| `.cursor/plans/vcp_plan_timeframes_ef57de28.plan.md:32` | VCP plan timeframes |
-| `.cursor/plans/noah_es_webhooks_7386c0a5.plan.md:35` | Increment-003 NOAH ES webhooks |
-| `.cursor/plans/staff_and_employment_module_a2d533fd.plan.md:54` | Staff and employment |
+| Plan                                                              | Title                          |
+| ----------------------------------------------------------------- | ------------------------------ |
+| `.cursor/plans/feat_24_inc_002_bullseye_default_chart.plan.md:17` | FEAT-24 Increment-002          |
+| `.cursor/plans/feat_51_inc_001_agent_mcp.plan.md:23`              | FEAT-51 Increment-001          |
+| `.cursor/plans/portfolio_work_surface_d564f9c3.plan.md:23`        | Portfolio work surface         |
+| `.cursor/plans/noah_es_harvest_8cff1f19.plan.md:29`               | FEAT-50 Increment-002          |
+| `.cursor/plans/qvr_69_audiogram_parser_66a.plan.md:29`            | QVR-69 audiogram parser        |
+| `.cursor/plans/feat_50_cert_followup.plan.md:32`                  | FEAT-50 cert follow-up         |
+| `.cursor/plans/vcp_plan_timeframes_ef57de28.plan.md:32`           | VCP plan timeframes            |
+| `.cursor/plans/noah_es_webhooks_7386c0a5.plan.md:35`              | Increment-003 NOAH ES webhooks |
+| `.cursor/plans/staff_and_employment_module_a2d533fd.plan.md:54`   | Staff and employment           |
 
 Exit language, where it exists, uses different headings:
 
@@ -111,7 +111,7 @@ Recommended. Mark still decides the wording.
 
 **Out.**
 
-- The definition registry, its conflicts, its copied predicates, and its tests. Those are QVR-83: `docs/research/QVR-83.md`, which exists only on PR 36 (`7b58f542`).
+- The definition registry, its conflicts, its copied predicates, and its tests. Those are QVR-83, whose build record is a document on the QVR-83 card in Linear.
 - The coverage gate and the criterion-id check belong to QVR-80.
 - This research page stays out of operator-docs.
 

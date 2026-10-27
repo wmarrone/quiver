@@ -14,13 +14,6 @@ export function isFinancialWorklistKind(value: string): value is FinancialWorkli
   return (FINANCIAL_WORKLIST_KINDS as readonly string[]).includes(value)
 }
 
-/** Physical-goods `cdr_line_item.type_code` values that use `delivered_at`. */
-export const FINANCIAL_DEVICE_TYPE_CODES = ['HAID', 'ACC', 'SUP', 'COIM'] as const
-export type FinancialDeviceTypeCode = (typeof FINANCIAL_DEVICE_TYPE_CODES)[number]
-
-/** Hearing-aid / cochlear lines that should carry a serial. */
-export const FINANCIAL_SERIAL_TYPE_CODES = ['HAID', 'COIM'] as const
-
 export const FINANCIAL_BILLING_QUEUE_STATUSES = ['ready_to_bill', 'in_billing'] as const
 export const FINANCIAL_STUCK_VISIT_STATUSES = [
   'confirmed',

@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
+import { createRptCohortRecomputeController } from '../controllers/rptCohortRecomputeController'
 import { createRptController } from '../controllers/rptController'
 import { requireFeature } from '../services/authz/featureGuards'
 
@@ -7,6 +8,7 @@ export function createRptRouter(dataSource: DataSource): ReturnType<typeof Route
   const r = Router()
   const guard = requireFeature(dataSource, 'org-admin.locations.manage')
   const c = createRptController(dataSource)
+  const cohortRecompute = createRptCohortRecomputeController(dataSource)
 
   r.use(guard)
   r.get('/providers', c.listProviders)
@@ -21,7 +23,8 @@ export function createRptRouter(dataSource: DataSource): ReturnType<typeof Route
   r.post('/location-monthly-hours/recompute', c.recomputeLocationMonthlyHours)
   r.get('/patient-cohorts', c.listPatientCohortStatus)
   r.get('/patient-cohorts/rebuild-range', c.getPatientCohortRebuildRange)
-  r.post('/patient-cohorts/recompute', c.recomputePatientCohorts)
+  r.post('/patient-cohorts/recompute', cohortRecompute.start)
+  r.get('/patient-cohorts/recomputes/:slug', cohortRecompute.status)
 
   return r
 }

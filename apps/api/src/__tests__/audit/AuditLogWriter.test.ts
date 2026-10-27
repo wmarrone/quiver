@@ -23,6 +23,11 @@ describe('redactDetails', () => {
     expect(r.password).toBe('[REDACTED]')
     expect(r.token).toBe('[REDACTED]')
     expect((r as { my_secret: string }).my_secret).toBe('[REDACTED]')
+    expect(redactDetails(null)).toEqual({})
+    expect(redactDetails({ merged_into_guid: 'g', nested: { token: 't', ok: 1 } }).nested).toEqual({
+      token: '[REDACTED]',
+      ok: 1,
+    })
   })
 })
 
@@ -187,6 +192,59 @@ describe('AuditLogWriter.log', () => {
     expect(row.requestPath).toBe('/api/test')
     expect(row.requestMethod).toBe('POST')
   })
+
+  it('falls back to the principal and ignores a non-string user agent', async () => {
+    const cap = { rows: [] as object[] }
+    const w = new AuditLogWriter(mockDataSource(cap), () => {
+      return {
+        headers: { 'user-agent': ['not-a-string'] },
+        ip: '10.0.0.1',
+        method: 'GET',
+        url: '/api/only',
+        principal: undefined,
+      } as unknown as Request
+    })
+    const p: Principal = testPrincipal({
+      userId: 9,
+      orgId: 3,
+      homeUserId: 9,
+      homeOrgId: 3,
+      effectiveOrgId: 3,
+      actingAsUserId: 2,
+    })
+    await w.log({ action: 'test.action', resourceType: 'res', resourceId: 1 }, p)
+    const row = cap.rows[0] as {
+      actorUserId: number | null
+      userAgent: string | null
+      actingAsUserId: number | null
+    }
+    expect(row.actorUserId).toBe(9)
+    expect(row.userAgent).toBeNull()
+    expect(row.actingAsUserId).toBe(2)
+  })
+
+  it('uses a null actor when the event omits one and there is no principal', async () => {
+    const cap = { rows: [] as object[] }
+    const w = new AuditLogWriter(mockDataSource(cap), () => {
+      return { headers: { 'user-agent': '' }, ip: '127.0.0.1', method: 'GET' } as unknown as Request
+    })
+    await w.log({
+      action: 'test.action',
+      resourceType: 'res',
+      resourceId: 1,
+      actorUserId: undefined,
+      actorOrgId: 3,
+      actingAsUserId: undefined,
+    })
+    const row = cap.rows[0] as {
+      actorUserId: number | null
+      actingAsUserId: number | null
+      requestPath: string | null
+    }
+    expect(row.actorUserId).toBeNull()
+    expect(row.actingAsUserId).toBeNull()
+    expect(row.requestPath).toBeNull()
+  })
 })
 
 function mockDataSourceForAppend(capture: { rows: object[] }): DataSource {
@@ -229,5 +287,47 @@ describe('appendAuditEvent', () => {
     expect(typeof inserted.details.requestId).toBe('string')
     expect(inserted.details.requestId.length).toBeGreaterThan(0)
     expect(inserted.effectiveOrgId).toBe(2)
+  })
+
+  it('keeps a supplied request id and stores blank request fields as null', async () => {
+    const cap = { rows: [] as object[] }
+    await appendAuditEvent(mockDataSourceForAppend(cap), {
+      action: 'LOGIN',
+      actorUserId: null,
+      actorOrgId: 2,
+      resourceType: 'user',
+      resourceId: 1,
+      details: { requestId: 'fixed' },
+      ipAddress: '127.0.0.1',
+      userAgent: 'a'.repeat(600),
+      requestPath: '',
+      requestMethod: '',
+      actingAsUserId: 3,
+    })
+    const inserted = cap.rows[0] as {
+      details: { requestId: string }
+      userAgent: string | null
+      requestPath: string | null
+      requestMethod: string | null
+      actingAsUserId: number | null
+    }
+    expect(inserted.details.requestId).toBe('fixed')
+    expect(inserted.userAgent).toHaveLength(512)
+    expect(inserted.requestPath).toBeNull()
+    expect(inserted.requestMethod).toBeNull()
+    expect(inserted.actingAsUserId).toBe(3)
+  })
+})
+
+describe('AuditLogWriter missing actor org', () => {
+  it('throws before insert when neither the event nor the principal has an org', async () => {
+    const cap = { rows: [] as object[] }
+    const w = new AuditLogWriter(mockDataSource(cap), () => {
+      return { headers: {}, ip: '127.0.0.1', method: 'GET', url: '' } as unknown as Request
+    })
+    await expect(
+      w.log({ action: 'TEST', resourceType: 'res', resourceId: 1, actorUserId: null }),
+    ).rejects.toThrow(/actor org/)
+    expect(cap.rows).toHaveLength(0)
   })
 })

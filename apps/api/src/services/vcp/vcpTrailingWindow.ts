@@ -1,4 +1,9 @@
-import { currentPlanMonth, type VcpActualsHorizon } from '@quiver/types'
+import {
+  currentPlanMonth,
+  PLANNER_REFERENCE_TIME_ZONE,
+  type VcpActualsHorizon,
+} from '@quiver/types'
+import { wallPartsInZone } from '../time/civilDate'
 
 /**
  * Completed-month boundary shared by snapshot write and live read.
@@ -12,12 +17,18 @@ export type TrailingMonthWindow = {
   startInclusive: Date
   endInclusive: Date
   endExclusive: Date
-  /** YYYY-MM-DD civil start, inclusive. Visit and cohort filters use this. */
+  /** YYYY-MM-DD calendar date start, inclusive. Visit and cohort filters use this. */
   startDateInclusive: string
-  /** YYYY-MM-DD civil end, exclusive. */
+  /** YYYY-MM-DD calendar date end, exclusive. */
   endDateExclusive: string
   periodStart: string
   periodEnd: string
+  /**
+   * YYYY-MM-DD calendar date, exclusive: the day after the as-of date in the planner reference zone.
+   * A sale counts toward a follow-up window only before this day, so a figure read on an
+   * earlier day never sees a later sale.
+   */
+  salesThroughDateExclusive: string
 }
 
 export type UtcMonth = {
@@ -47,6 +58,11 @@ export function lastCompletedMonthEnd(asOf: Date = new Date()): Date {
   return new Date(Date.UTC(year, month - 1, 0, 23, 59, 59, 999))
 }
 
+export function salesThroughDateExclusive(asOf: Date = new Date()): string {
+  const wall = wallPartsInZone(asOf, PLANNER_REFERENCE_TIME_ZONE)
+  return isoDateUtc(new Date(Date.UTC(wall.year, wall.month - 1, wall.day + 1)))
+}
+
 export function trailingMonthWindow(horizon: VcpActualsHorizon, asOf?: Date): TrailingMonthWindow {
   const endInclusive = lastCompletedMonthEnd(asOf)
   const monthCount = horizon === 'T3' ? 3 : 12
@@ -62,6 +78,7 @@ export function trailingMonthWindow(horizon: VcpActualsHorizon, asOf?: Date): Tr
     endDateExclusive: isoDateUtc(endExclusive),
     periodStart: isoDateUtc(startInclusive),
     periodEnd: isoDateUtc(endInclusive),
+    salesThroughDateExclusive: salesThroughDateExclusive(asOf),
   }
 }
 
@@ -95,7 +112,7 @@ export function utcMonthPeriodDates(
   return { periodStart, periodEnd }
 }
 
-/** 18 civil months inclusive of the snapshot month, as YYYY-MM-DD bounds. */
+/** 18 calendar months inclusive of the snapshot month, as YYYY-MM-DD bounds. */
 export function activeDatabaseLookbackRange(
   snapshotYear: number,
   snapshotMonth: number,

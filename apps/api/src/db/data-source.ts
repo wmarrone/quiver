@@ -87,6 +87,7 @@ import {
   VcpPlanRevision,
   VcpPlanUnit,
   ScheduledWorkItem,
+  CohortRecomputeReceipt,
   MarketingSupportList,
   MarketingSupportListDelivery,
   MarketingSupportListDownloadGrant,
@@ -135,6 +136,7 @@ import { CdrManagedCarePlanIndexes1745645100024 } from '../migrations/1745645100
 import { RptLocationMonthlyHours } from '../entities/RptLocationMonthlyHours'
 import { RptOrgMonthlyCohortMaterialized } from '../entities/RptOrgMonthlyCohortMaterialized'
 import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember'
+import { RptOrgCohortRecomputeLock } from '../entities/RptOrgCohortRecomputeLock'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnapshot'
 import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
@@ -197,6 +199,11 @@ import { NoahEsActionLocator1745645100113 } from '../migrations/1745645100113-No
 import { NoahEsEventCreatedIndex1745645100114 } from '../migrations/1745645100114-NoahEsEventCreatedIndex'
 import { NoahEsCertFollowup1745645100115 } from '../migrations/1745645100115-NoahEsCertFollowup'
 import { AssistantOauthGrant1745645100116 } from '../migrations/1745645100116-AssistantOauthGrant'
+import { RptOrgCohortRecomputeLock1745645100117 } from '../migrations/1745645100117-RptOrgCohortRecomputeLock'
+import { CohortDefinitionVersion1745645100118 } from '../migrations/1745645100118-CohortDefinitionVersion'
+import { CohortRecomputeReceipt1745645100119 } from '../migrations/1745645100119-CohortRecomputeReceipt'
+import { ScheduledWorkActingAs1745645100120 } from '../migrations/1745645100120-ScheduledWorkActingAs'
+import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/1745645100121-CdrLineItemDeliveryDates'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -334,6 +341,7 @@ export const AppDataSource = new DataSource({
     RptLocationMonthlyHours,
     RptOrgMonthlyCohortMaterialized,
     RptOrgMonthlyCohortMember,
+    RptOrgCohortRecomputeLock,
     RptProviderLocationAssignment,
     RptOrgPlannerMetricSnapshot,
     VcpPlan,
@@ -342,6 +350,7 @@ export const AppDataSource = new DataSource({
     VcpPlanRevision,
     VcpPlanUnit,
     ScheduledWorkItem,
+    CohortRecomputeReceipt,
     MarketingSupportList,
     MarketingSupportListDelivery,
     MarketingSupportListDownloadGrant,
@@ -479,6 +488,11 @@ export const AppDataSource = new DataSource({
     NoahEsEventCreatedIndex1745645100114,
     NoahEsCertFollowup1745645100115,
     AssistantOauthGrant1745645100116,
+    RptOrgCohortRecomputeLock1745645100117,
+    CohortDefinitionVersion1745645100118,
+    CohortRecomputeReceipt1745645100119,
+    ScheduledWorkActingAs1745645100120,
+    CdrLineItemDeliveryDates1745645100121,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
