@@ -34,6 +34,12 @@ export {
 } from './audg-data.js'
 export { AudiogramChart, type AudiogramChartProps } from './audiogram-chart.js'
 export {
+  ALL_ON_AUDIOGRAM_DISPLAY_KEY,
+  AUDIOGRAM_DISPLAY_LEGEND_LABELS,
+  type AudiogramDisplayKey,
+  type AudiogramDisplayKeyId,
+} from './audiogram-display-key.js'
+export {
   AudiogramSpeechDotsLayer,
   type AudiogramSpeechDotsLayerProps,
 } from './audiogram-speech-dots.js'

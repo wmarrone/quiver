@@ -4,12 +4,13 @@ import type { ArrowSpeechIndexConditionKey, ArrowSpeechIndexComputeResponse } fr
 import * as React from 'react'
 
 import {
+  ALL_ON_AUDIOGRAM_DISPLAY_KEY,
   AudiogramChart,
   hasPlottableAudiogram,
   parseAudgData,
-  toChartSeries,
   withheldLevelNote,
   withheldSplRows,
+  type AudiogramDisplayKey,
   type WithheldSplRow,
 } from '../audiogram/index.js'
 import { Info } from 'lucide-react'
@@ -37,18 +38,21 @@ export type AsiAudiogramPanelProps = {
   audgData: unknown
   computeResult: ArrowSpeechIndexComputeResponse
   className?: string
+  displayKeyPreset?: AudiogramDisplayKey
 }
 
 function ConditionAudiogramChart({
   conditionKey,
   computeResult,
-  series,
+  audg,
+  displayKeyPreset,
   caption,
   withheldSpl,
 }: {
   conditionKey: ArrowSpeechIndexConditionKey
   computeResult: ArrowSpeechIndexComputeResponse
-  series: ReturnType<typeof toChartSeries>
+  audg: NonNullable<ReturnType<typeof parseAudgData>>
+  displayKeyPreset: AudiogramDisplayKey
   caption?: string
   withheldSpl: WithheldSplRow[]
 }) {
@@ -88,7 +92,8 @@ function ConditionAudiogramChart({
       <CardContent>
         {condition.available ? (
           <AudiogramChart
-            series={series}
+            audg={audg}
+            displayKeyPreset={displayKeyPreset}
             interactionEnabled={false}
             speechDots={dots}
             speechThresholdCurve={thresholdCurve}
@@ -103,14 +108,18 @@ function ConditionAudiogramChart({
   )
 }
 
-export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAudiogramPanelProps) {
+export function AsiAudiogramPanel({
+  audgData,
+  computeResult,
+  className,
+  displayKeyPreset = ALL_ON_AUDIOGRAM_DISPLAY_KEY,
+}: AsiAudiogramPanelProps) {
   const audg = React.useMemo(() => (audgData != null ? parseAudgData(audgData) : null), [audgData])
-  const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
   const caption = audg != null ? withheldLevelNote(audg) : null
   const withheldSpl = React.useMemo(() => (audg != null ? withheldSplRows(audg) : []), [audg])
   const plottable = audgData != null && hasPlottableAudiogram(audgData)
 
-  if ((!plottable || series.length === 0) && caption == null) {
+  if (!plottable && caption == null) {
     return (
       <Card className={className}>
         <CardHeader>
@@ -181,14 +190,15 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
           </span>
         </div>
       </div>
-      {series.length > 0 ? (
+      {plottable && audg != null ? (
         <div className="grid gap-4 xl:grid-cols-3">
           {CONDITION_ORDER.map((conditionKey) => (
             <ConditionAudiogramChart
               key={conditionKey}
               conditionKey={conditionKey}
               computeResult={computeResult}
-              series={series}
+              audg={audg}
+              displayKeyPreset={displayKeyPreset}
               caption={caption ?? undefined}
               withheldSpl={withheldSpl}
             />
