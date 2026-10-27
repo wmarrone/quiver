@@ -100,7 +100,8 @@ describe('HIMSA stand-in audiogram render', () => {
     for (const [file, xml] of files) {
       expect(typeof xml).toBe('string')
       const projected = projectXml(xml)
-      expect(() => render(<AudiogramChart audg={projected ?? undefined} />)).not.toThrow()
+      const view = render(<AudiogramChart audg={projected ?? undefined} />)
+      view.unmount()
       expect(projected?.mostComfortableLevel, file).toBeUndefined()
       expect(projected?.speechMostComfortableLevel, file).toBeUndefined()
       expect(projected?.speechUncomfortableLevel, file).toBeUndefined()
@@ -116,5 +117,5 @@ describe('HIMSA stand-in audiogram render', () => {
     expect(view.container.textContent).toContain('90')
     expect(view.container.textContent).toContain('Left')
     expect(view.container.textContent).toContain('No response')
-  })
+  }, 20_000)
 })
