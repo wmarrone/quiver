@@ -8,12 +8,15 @@ import {
 } from '@quiver/core-ui/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@quiver/core-ui/components/ui/tooltip'
 import { cn } from '@quiver/core-ui/lib/utils'
+import { definitionById, LEVER_ENTRY_IDS, leverPlainLanguage } from '@quiver/definitions'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_USED_HOURS_DEFINITION,
 } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { LEVER_COACHING } from '@/lib/vcp/leverCoaching'
 
 export const ARCHIMEDES_HELP_TITLE = 'Inputs and how the engine works'
 
@@ -96,6 +99,13 @@ export function ArchimedesHelpPane({
                 fittings earn the fitting fee plus add-ons. Both draw on the same capacity.
               </p>
               <p>
+                <span className="text-foreground font-medium">Booked and billed channel.</span> The
+                Planner splits private and TPA two ways. New-patient demand, new buyers, and the TPA
+                fit rate use the booked channel: the payer channel on the appointment type. Revenue,
+                ATP, and units use the billed channel: a sale is TPA when the invoice or a payment
+                carries a managed-care plan. The two can disagree for the same patient.
+              </p>
+              <p>
                 <span className="text-foreground font-medium">Database dynamics.</span> Each month
                 the active database loses patients to decline and gains new buyers, so a growing
                 database tightens capacity for new acquisition over time.
@@ -113,7 +123,16 @@ export function ArchimedesHelpPane({
                         {item.label}{' '}
                         <span className="text-muted-foreground font-normal">({item.unit})</span>
                       </div>
-                      <p className="text-xs leading-relaxed">{item.help}</p>
+                      <p className="text-xs leading-relaxed">{leverPlainLanguage(item.key)}</p>
+                      {LEVER_COACHING[item.key] != null ? (
+                        <p className="text-xs leading-relaxed">{LEVER_COACHING[item.key]}</p>
+                      ) : null}
+                      <Link
+                        className="text-xs underline"
+                        to={`/definitions#${LEVER_ENTRY_IDS[item.key]}`}
+                      >
+                        Full definition
+                      </Link>
                     </div>
                   ))}
                   {group === 'Capacity' ? (
@@ -125,7 +144,7 @@ export function ArchimedesHelpPane({
                         </span>
                       </div>
                       <p className="text-xs leading-relaxed">
-                        {ARCHIMEDES_USED_HOURS_DEFINITION.help}
+                        {definitionById('vcp.used-provider-hours').plainLanguage}
                       </p>
                     </div>
                   ) : null}

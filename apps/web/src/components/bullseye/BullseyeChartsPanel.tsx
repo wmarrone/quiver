@@ -5,6 +5,8 @@ import {
   hasPlottableAudiogram,
   parseAudgData,
   toChartSeries,
+  withheldLevelNote,
+  withheldSplRows,
 } from '@quiver/core-ui/components/audiogram'
 import { BullseyeChart } from '@quiver/core-ui/components/bullseye'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -46,7 +48,10 @@ export function BullseyeChartsPanel({
     [audiogramSource],
   )
   const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
+  const caption = audg != null ? withheldLevelNote(audg) : null
+  const withheldSpl = React.useMemo(() => (audg != null ? withheldSplRows(audg) : []), [audg])
   const plottable = audiogramSource != null && hasPlottableAudiogram(audiogramSource)
+  const showAudiogram = plottable || caption != null
 
   return (
     <div
@@ -76,8 +81,12 @@ export function BullseyeChartsPanel({
           <CardTitle className="text-base">Audiogram</CardTitle>
         </CardHeader>
         <CardContent>
-          {plottable ? (
-            <AudiogramChart series={series} />
+          {showAudiogram ? (
+            <AudiogramChart
+              series={series}
+              caption={caption ?? undefined}
+              withheldSpl={withheldSpl}
+            />
           ) : (
             <p className="text-muted-foreground text-sm">No threshold points to display.</p>
           )}

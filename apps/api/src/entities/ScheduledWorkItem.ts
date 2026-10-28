@@ -51,6 +51,17 @@ export class ScheduledWorkItem {
   @Column({ type: 'int', nullable: true, name: 'requested_by_user_id' })
   requestedByUserId!: number | null
 
+  /**
+   * Who asked for a planner rebuild. Set by enqueueVcpPrecompute.
+   * A visit-date row stores the follow-on origin the handler may copy.
+   */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  origin!: string | null
+
+  /** Impersonated user at enqueue time. Null when nobody was impersonating. */
+  @Column({ type: 'int', nullable: true, name: 'acting_as_user_id' })
+  actingAsUserId!: number | null
+
   @Column({ type: 'varchar', length: 64, nullable: true })
   outcome!: string | null
 

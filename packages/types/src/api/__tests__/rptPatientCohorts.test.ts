@@ -28,6 +28,13 @@ describe('recomputeRptPatientCohortsRequestSchema', () => {
     expect(parsed.success).toBe(false)
   })
 
+  it('accepts and ignores version', () => {
+    expect(recomputeRptPatientCohortsRequestSchema.safeParse({ version: 1 }).success).toBe(true)
+    expect(recomputeRptPatientCohortsRequestSchema.safeParse({ version: 'nope' }).success).toBe(
+      true,
+    )
+  })
+
   it('rejects extra fields', () => {
     const parsed = recomputeRptPatientCohortsRequestSchema.safeParse({
       from: '2025-07',

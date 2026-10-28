@@ -1,12 +1,7 @@
 import type { FinancialLedgerRow } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import { formatDate } from '../../format'
-import {
-  LEDGER_CSV_HEADERS,
-  ledgerCsvFilename,
-  ledgerServiceDate,
-  ledgerToCsv,
-} from '../ledgerCsv'
+import { LEDGER_CSV_HEADERS, ledgerCsvFilename, ledgerServiceDate, ledgerToCsv } from '../ledgerCsv'
 
 function row(partial: Partial<FinancialLedgerRow> = {}): FinancialLedgerRow {
   return {
@@ -61,7 +56,7 @@ describe('ledgerToCsv', () => {
     expect(csv).not.toContain('line-secret')
   })
 
-  it('prints a UTC-midnight civil service date as that calendar day without changing formatDate', () => {
+  it('prints a UTC-midnight service date as that calendar day without changing formatDate', () => {
     const iso = '2026-09-01T00:00:00.000Z'
     expect(ledgerServiceDate(iso)).toBe('2026-09-01')
     expect(

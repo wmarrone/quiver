@@ -22,8 +22,11 @@ const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
   'apps/api/src/routes/__tests__/assistantConnectConsentToken.test.ts',
+  'apps/api/src/routes/__tests__/assistantSetupStatus.test.ts',
   'apps/api/src/middleware/__tests__/assistantBearer.test.ts',
+  'apps/api/src/mcp/__tests__/getDefinitionTool.test.ts',
   'apps/api/src/mcp/__tests__/getPracticeTool.test.ts',
+  'apps/api/src/mcp/__tests__/listDefinitionsTool.test.ts',
   'apps/api/src/mcp/__tests__/listPracticesTool.test.ts',
   'apps/api/src/mcp/__tests__/mcpRateCharge.test.ts',
   'apps/api/src/services/cognito/__tests__/CognitoAccessTokenVerifier.test.ts',
@@ -41,6 +44,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@api-src': apiSrc,
+      '@quiver/definitions': path.join(repoRoot, 'packages/definitions/src/index.ts'),
       '@vitest/coverage-v8': path.join(__dirname, 'node_modules/@vitest/coverage-v8'),
     },
   },
@@ -82,7 +86,7 @@ export default defineConfig({
     server: {
       deps: {
         /** Resolve transitive `@aws-sdk/*` and other CJS deps from `apps/api` when tests live at repo root. */
-        inline: [/@aws-sdk\//, 'supertest', 'superagent'],
+        inline: [/@aws-sdk\//, 'supertest', 'superagent', '@quiver/definitions'],
       },
     },
   },

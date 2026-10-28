@@ -1,10 +1,5 @@
 import { ACTIVE_DATABASE_VISIT_STATUSES } from './vcpPlannerActiveDatabaseActuals'
 
-export const NEW_PATIENT_TIME_ON_DAYS = 90
-
-/** HAID sale follow-up window for tested-not-sold (TNS) opportunities. */
-export const TNS_SALE_FOLLOW_UP_MONTHS = 1
-
 /** Provider visits with a resolvable patient encounter time. */
 export const VISIT_TIME_ELIGIBLE_STATUSES = ACTIVE_DATABASE_VISIT_STATUSES
 

@@ -6,6 +6,7 @@ import type { DataSource } from 'typeorm'
 import {
   enqueueLocationTimeZoneChange,
   enqueueScheduledWork,
+  enqueueVcpPrecompute,
   interruptRunningForHolder,
   listScheduledWorkForOrg,
   markWorkRunning,
@@ -19,6 +20,8 @@ vi.mock('../../audit/AuditLogWriter', () => ({
 
 vi.mock('../../config/env', () => ({
   getAuthSystemAuditOrgId: () => 1,
+  getEnvName: () => 'test',
+  getCommitSha: () => null,
 }))
 
 type MemRow = {
@@ -36,6 +39,8 @@ type MemRow = {
   requestedByUserId: number | null
   holder: string | null
   lastError: string | null
+  origin?: string | null
+  actingAsUserId?: number | null
 }
 
 function mergeVisitPayload(current: unknown, incoming: unknown): unknown {
@@ -60,13 +65,25 @@ function createWorkDb() {
       compact.startsWith('INSERT INTO scheduled_work_item') &&
       compact.includes('ON DUPLICATE KEY UPDATE')
     ) {
-      const [slug, orgId, kind, payloadText, availableAt, attempt, requestedByUserId] = params as [
+      const [
+        slug,
+        orgId,
+        kind,
+        payloadText,
+        availableAt,
+        attempt,
+        requestedByUserId,
+        origin,
+        actingAsUserId,
+      ] = params as [
         string,
         number,
         string,
         string,
         Date,
         number,
+        number | null,
+        string | null,
         number | null,
       ]
       const incoming = JSON.parse(payloadText) as unknown
@@ -80,7 +97,11 @@ function createWorkDb() {
             : pending.payloadJson
         pending.attempt = Math.max(pending.attempt, attempt)
         pending.availableAt = availableAt
-        pending.requestedByUserId = pending.requestedByUserId ?? requestedByUserId
+        if (pending.requestedByUserId == null) {
+          pending.origin = origin
+          pending.actingAsUserId = actingAsUserId
+          pending.requestedByUserId = requestedByUserId
+        }
         return { affectedRows: 2 }
       }
       rows.push({
@@ -98,9 +119,13 @@ function createWorkDb() {
         requestedByUserId,
         holder: null,
         lastError: null,
+        origin,
+        actingAsUserId,
       })
       return { affectedRows: 1 }
     }
+
+    if (compact.includes('FROM audit_log')) return []
 
     if (compact.startsWith('UPDATE scheduled_work_item') && compact.includes("'attempt_limit'")) {
       const [payloadText, , finishedAt, attempt, orgId, kind] = params as [
@@ -222,17 +247,70 @@ describe('enqueueScheduledWork', () => {
     vi.mocked(appendAuditEvent).mockClear()
   })
 
+  it('refuses to insert vcp.precompute', async () => {
+    const db = createWorkDb()
+    await expect(
+      enqueueScheduledWork(db.ds, {
+        orgId: 4,
+        kind: 'vcp.precompute',
+        payload: {},
+        now,
+      }),
+    ).rejects.toThrow('enqueueVcpPrecompute')
+    expect(db.sql).toHaveLength(0)
+  })
+
   it('leaves HTTP enqueues for the request audit writer', async () => {
     const db = createWorkDb()
-    await enqueueScheduledWork(db.ds, {
+    await enqueueVcpPrecompute(db.ds, {
       orgId: 4,
-      kind: 'vcp.precompute',
-      payload: {},
+      origin: 'operator',
       requestedByUserId: 3,
       recordJobAudit: false,
       now,
     })
     expect(appendAuditEvent).not.toHaveBeenCalled()
+  })
+
+  it('logs and still returns the slug when the enqueue audit insert throws', async () => {
+    const db = createWorkDb()
+    vi.mocked(appendAuditEvent).mockRejectedValueOnce(new Error('audit down'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const queued = await enqueueVcpPrecompute(db.ds, {
+      orgId: 4,
+      origin: 'timezone-save',
+      requestedByUserId: null,
+      now,
+    })
+    expect(queued.slug).toHaveLength(24)
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('enqueue-audit-failed'))
+    error.mockRestore()
+  })
+
+  it('keeps the first writer when a later time-zone save is impersonated', async () => {
+    const db = createWorkDb()
+    await enqueueScheduledWork(db.ds, {
+      orgId: 4,
+      kind: 'vcp.recompute_visit_dates',
+      payload: { scope: 'org' },
+      requestedByUserId: 8,
+      precomputeOrigin: 'operator-follow-on',
+      recordJobAudit: false,
+      now,
+    })
+    await enqueueLocationTimeZoneChange(db.ds, {
+      orgId: 4,
+      locationSlug: 'north',
+      previousTimeZone: 'America/Chicago',
+      nextTimeZone: 'America/Denver',
+      requestedByUserId: 9,
+      actingAsUserId: 3,
+      recordJobAudit: false,
+    })
+    const pending = db.rows.find((row) => row.status === 'pending')
+    expect(pending?.origin).toBe('operator-follow-on')
+    expect(pending?.actingAsUserId).toBeNull()
+    expect(pending?.requestedByUserId).toBe(8)
   })
 
   it('coalesces a second pending upsert and still allows a pending row while one is running', async () => {
@@ -344,7 +422,7 @@ describe('enqueueScheduledWork', () => {
     expect(pending?.attempt).toBe(1)
   })
 
-  it('fails the successor on the third interruption', async () => {
+  it('does not re-queue an interrupted vcp.precompute row', async () => {
     const db = createWorkDb()
     db.seed({
       slug: 'run',
@@ -352,7 +430,7 @@ describe('enqueueScheduledWork', () => {
       kind: 'vcp.precompute',
       payloadJson: {},
       status: 'running',
-      attempt: 2,
+      attempt: 0,
       outcome: null,
       availableAt: now,
       claimedAt: now,
@@ -365,9 +443,41 @@ describe('enqueueScheduledWork', () => {
     await interruptRunningForHolder(db.ds, 'worker-1', 'shutdown', now)
 
     expect(db.rows.find((row) => row.status === 'pending')).toBeUndefined()
-    const failed = db.rows.find((row) => row.outcome === 'attempt_limit')
-    expect(failed?.status).toBe('failed')
-    expect(failed?.attempt).toBe(3)
+    expect(db.rows.find((row) => row.status === 'interrupted')?.outcome).toBe('shutdown')
+    expect(db.sql.some((statement) => statement.startsWith('INSERT'))).toBe(false)
+    expect(appendAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        details: expect.objectContaining({ outcome: 'failed', reason: 'interrupted' }),
+      }),
+    )
+  })
+
+  it('keeps the time-zone origin on the visit-date row queued after an interrupt', async () => {
+    const db = createWorkDb()
+    db.seed({
+      slug: 'run',
+      orgId: 4,
+      kind: 'vcp.recompute_visit_dates',
+      payloadJson: { scope: 'locations', locationSlugs: ['north'] },
+      status: 'running',
+      attempt: 0,
+      outcome: null,
+      availableAt: now,
+      claimedAt: now,
+      finishedAt: null,
+      requestedByUserId: 9,
+      holder: 'worker-1',
+      lastError: null,
+      origin: 'timezone-save',
+      actingAsUserId: 3,
+    })
+
+    await interruptRunningForHolder(db.ds, 'worker-1', 'shutdown', now)
+
+    const pending = db.rows.find((row) => row.status === 'pending')
+    expect(pending?.origin).toBe('timezone-save')
+    expect(pending?.actingAsUserId).toBe(3)
   })
 
   it('keeps queued locations on the failed row after the third interruption', async () => {
@@ -428,6 +538,8 @@ describe('markWorkRunning', () => {
         payload: {},
         attempt: 0,
         requestedByUserId: null,
+        origin: 'operator',
+        actingAsUserId: null,
       },
       'worker',
       now,
@@ -466,7 +578,7 @@ describe('enqueueLocationTimeZoneChange', () => {
   })
 
   it('is the location update path and does not call the backfill', () => {
-    const src = readFileSync(join(process.cwd(), 'src/controllers/locationController.ts'), 'utf8')
+    const src = readFileSync(join(__dirname, '../../../controllers/locationController.ts'), 'utf8')
     expect(src).toContain('enqueueLocationTimeZoneChange(em,')
     expect(src).not.toContain('backfillVisitAnchorDates')
   })
@@ -490,7 +602,7 @@ describe('listScheduledWorkForOrg', () => {
     expect(find.mock.calls[0]?.[0]).not.toHaveProperty('take')
     expect(items.find((item) => item.kind === 'vcp.precompute')?.status).toBe('running')
     expect(items.find((item) => item.kind === 'vcp.recompute_visit_dates')?.status).toBe('pending')
-    expect(findOne).toHaveBeenCalledTimes(1)
+    expect(findOne).toHaveBeenCalledTimes(2)
     expect(items.find((item) => item.kind === 'noah_es.drain_events')).toBeUndefined()
   })
 })

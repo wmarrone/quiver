@@ -42,12 +42,12 @@ type Props = {
 }
 
 const OUTPUT_FIELDS: Array<{ key: keyof VcpCommittedOutputs; label: string; hours?: boolean }> = [
-  { key: 'revenuePriv', label: 'Revenue private ($)' },
-  { key: 'revenueTpa', label: 'Revenue TPA ($)' },
-  { key: 'unitsPriv', label: 'Units private' },
-  { key: 'unitsTpa', label: 'Units TPA' },
-  { key: 'newBuyersPriv', label: 'New buyers private' },
-  { key: 'newBuyersTpa', label: 'New buyers TPA' },
+  { key: 'revenuePriv', label: 'Revenue private, billed ($)' },
+  { key: 'revenueTpa', label: 'Revenue TPA, billed ($)' },
+  { key: 'unitsPriv', label: 'Units private, billed' },
+  { key: 'unitsTpa', label: 'Units TPA, billed' },
+  { key: 'newBuyersPriv', label: 'New buyers private, booked' },
+  { key: 'newBuyersTpa', label: 'New buyers TPA, booked' },
   { key: 'hoursAvailable', label: 'Hours available', hours: true },
 ]
 

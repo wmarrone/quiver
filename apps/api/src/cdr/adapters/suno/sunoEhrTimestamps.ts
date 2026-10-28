@@ -44,13 +44,10 @@ export function parseTwelveHourClockToUtcParts(raw: string): {
 }
 
 /**
- * Civil `MM/DD/YYYY` + 12-hour `hh:mm AM/PM` as a UTC instant.
+ * Calendar date `MM/DD/YYYY` + 12-hour `hh:mm AM/PM` as a UTC instant.
  * Empty date or empty clock → omit (null). Do not apply clinic zone.
  */
-export function composeUtcAppointmentInstant(
-  dateRaw: unknown,
-  timeRaw: unknown,
-): Date | null {
+export function composeUtcAppointmentInstant(dateRaw: unknown, timeRaw: unknown): Date | null {
   if (typeof dateRaw !== 'string' || typeof timeRaw !== 'string') return null
   const dateTrim = dateRaw.trim()
   const timeTrim = timeRaw.trim()

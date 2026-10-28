@@ -1,5 +1,12 @@
-import { getPracticeInputSchema, listPracticesInputSchema } from '@quiver/types'
+import {
+  getDefinitionInputSchema,
+  getPracticeInputSchema,
+  listDefinitionsInputSchema,
+  listPracticesInputSchema,
+} from '@quiver/types'
+import { executeGetDefinition, GET_DEFINITION_DESCRIPTION } from './getDefinitionTool'
 import { executeGetPractice, GET_PRACTICE_DESCRIPTION } from './getPracticeTool'
+import { executeListDefinitions, LIST_DEFINITIONS_DESCRIPTION } from './listDefinitionsTool'
 import { executeListPractices, LIST_PRACTICES_DESCRIPTION } from './listPracticesTool'
 import { type McpTool } from './mcpToolContract'
 
@@ -27,7 +34,28 @@ const listPracticesTool: McpTool = {
   execute: executeListPractices,
 }
 
-export const MCP_TOOLS: readonly McpTool[] = [getPracticeTool, listPracticesTool]
+const listDefinitionsTool: McpTool = {
+  name: 'list_definitions',
+  description: LIST_DEFINITIONS_DESCRIPTION,
+  failureMessage: 'The definitions list did not finish.',
+  inputSchema: listDefinitionsInputSchema,
+  execute: executeListDefinitions,
+}
+
+const getDefinitionTool: McpTool = {
+  name: 'get_definition',
+  description: GET_DEFINITION_DESCRIPTION,
+  failureMessage: 'The definition read did not finish.',
+  inputSchema: getDefinitionInputSchema,
+  execute: executeGetDefinition,
+}
+
+export const MCP_TOOLS: readonly McpTool[] = [
+  getPracticeTool,
+  listPracticesTool,
+  listDefinitionsTool,
+  getDefinitionTool,
+]
 
 export function findMcpTool(name: string): McpTool | undefined {
   return MCP_TOOLS.find((tool) => tool.name === name)
