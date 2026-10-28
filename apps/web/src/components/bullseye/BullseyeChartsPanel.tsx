@@ -1,12 +1,14 @@
 import { buildAudgFromEarFreqMap } from '@/components/bullseye/bullseyeAudgUtils'
 import type { BullseyeComputeResponse, BullseyeMeasurementMaps } from '@quiver/types'
 import {
+  ALL_ON_AUDIOGRAM_DISPLAY_KEY,
   AudiogramChart,
   hasPlottableAudiogram,
   parseAudgData,
   toChartSeries,
   withheldLevelNote,
   withheldSplRows,
+  type AudiogramDisplayKey,
 } from '@quiver/core-ui/components/audiogram'
 import { BullseyeChart } from '@quiver/core-ui/components/bullseye'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -22,6 +24,7 @@ type BullseyeChartsPanelProps = {
   isLoading?: boolean
   /** When false, only the audiogram card is shown (preview without a score). */
   showBullseyeChart?: boolean
+  displayKeyPreset?: AudiogramDisplayKey
 }
 
 export function BullseyeChartsPanel({
@@ -30,6 +33,7 @@ export function BullseyeChartsPanel({
   result,
   isLoading = false,
   showBullseyeChart = true,
+  displayKeyPreset = ALL_ON_AUDIOGRAM_DISPLAY_KEY,
 }: BullseyeChartsPanelProps) {
   const highlight =
     result.highlight.bandId != null && result.highlight.sign != null
@@ -83,6 +87,8 @@ export function BullseyeChartsPanel({
         <CardContent>
           {showAudiogram ? (
             <AudiogramChart
+              audg={audg ?? undefined}
+              displayKeyPreset={displayKeyPreset}
               series={series}
               caption={caption ?? undefined}
               withheldSpl={withheldSpl}

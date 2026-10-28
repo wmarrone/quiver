@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import Bzip2 from 'compressjs/lib/Bzip2'
-import { decodePrivateBlobFromAction, decodeSunoNoahAction } from '../sunoNoahXmlDecode'
+import {
+  decodePrivateBlobFromAction,
+  decodeSunoNoahAction,
+  parseNoahXmlToJson,
+} from '../sunoNoahXmlDecode'
 
 const MINIMAL_AUDG_DECODED = {
   HIMSAAudiometricStandard: {
@@ -98,5 +102,38 @@ describe('decodeSunoNoahAction', () => {
     const result = decodeSunoNoahAction(action)
     expect(result.sourceUsed).toBe('metadata_only')
     expect(result.normalized).toBeNull()
+  })
+})
+
+describe('parseNoahXmlToJson comfort arrays', () => {
+  it('QVR-67-AC1: one comfort element and two are both arrays', () => {
+    const one = `<?xml version="1.0"?>
+<HIMSAAudiometricStandard Version="500">
+  <MostComfortableLevel><EarSide>Left</EarSide></MostComfortableLevel>
+  <SpeechDiscriminationAudiogram>
+    <SpeechDiscriminationPoints><StimulusLevel>40</StimulusLevel></SpeechDiscriminationPoints>
+  </SpeechDiscriminationAudiogram>
+</HIMSAAudiometricStandard>`
+    const parsedOne = parseNoahXmlToJson(one)
+    const stdOne = parsedOne?.HIMSAAudiometricStandard as Record<string, unknown>
+    expect(Array.isArray(stdOne.MostComfortableLevel)).toBe(true)
+    expect(stdOne.MostComfortableLevel).toHaveLength(1)
+    const speechOne = (stdOne.SpeechDiscriminationAudiogram as Record<string, unknown>[])[0]
+    expect(Array.isArray(speechOne?.SpeechDiscriminationPoints)).toBe(true)
+    expect(speechOne?.SpeechDiscriminationPoints).toHaveLength(1)
+
+    const two = `<?xml version="1.0"?>
+<HIMSAAudiometricStandard Version="500">
+  <MostComfortableLevel><EarSide>Left</EarSide></MostComfortableLevel>
+  <MostComfortableLevel><EarSide>Right</EarSide></MostComfortableLevel>
+  <SpeechDiscriminationAudiogram>
+    <SpeechDiscriminationPoints><StimulusLevel>40</StimulusLevel></SpeechDiscriminationPoints>
+    <SpeechDiscriminationPoints><StimulusLevel>55</StimulusLevel></SpeechDiscriminationPoints>
+  </SpeechDiscriminationAudiogram>
+</HIMSAAudiometricStandard>`
+    const stdTwo = parseNoahXmlToJson(two)?.HIMSAAudiometricStandard as Record<string, unknown>
+    expect(stdTwo.MostComfortableLevel).toHaveLength(2)
+    const speechTwo = (stdTwo.SpeechDiscriminationAudiogram as Record<string, unknown>[])[0]
+    expect(speechTwo?.SpeechDiscriminationPoints).toHaveLength(2)
   })
 })

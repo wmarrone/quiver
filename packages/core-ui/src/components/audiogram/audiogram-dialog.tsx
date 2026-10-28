@@ -23,6 +23,7 @@ import {
   withheldSplRows,
 } from './audg-data.js'
 import { AudiogramChart } from './audiogram-chart.js'
+import { ALL_ON_AUDIOGRAM_DISPLAY_KEY, type AudiogramDisplayKey } from './audiogram-display-key.js'
 
 export type AudiogramDialogProps = {
   open: boolean
@@ -31,6 +32,7 @@ export type AudiogramDialogProps = {
   title?: string
   description?: React.ReactNode
   className?: string
+  displayKeyPreset?: AudiogramDisplayKey
 }
 
 function AudiometerMetadata({ audg }: { audg: NonNullable<ReturnType<typeof parseAudgData>> }) {
@@ -70,8 +72,15 @@ export function AudiogramDialog({
   title = 'Audiogram',
   description,
   className,
+  displayKeyPreset = ALL_ON_AUDIOGRAM_DISPLAY_KEY,
 }: AudiogramDialogProps) {
   const [showSeverityBands, setShowSeverityBands] = React.useState(false)
+  const [viewGeneration, setViewGeneration] = React.useState(0)
+  const wasOpen = React.useRef(false)
+  React.useEffect(() => {
+    if (open && !wasOpen.current) setViewGeneration((generation) => generation + 1)
+    wasOpen.current = open
+  }, [open])
   const audg = React.useMemo(() => parseAudgData(data), [data])
   const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
   const caption = audg != null ? withheldLevelNote(audg) : null
@@ -123,6 +132,9 @@ export function AudiogramDialog({
             <>
               <AudiogramChart
                 key={chartKey}
+                audg={audg ?? undefined}
+                displayKeyPreset={displayKeyPreset}
+                viewGeneration={viewGeneration}
                 series={series}
                 interactionEnabled={open}
                 showSeverityBands={showSeverityBands}
