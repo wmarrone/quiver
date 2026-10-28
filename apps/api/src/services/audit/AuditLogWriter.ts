@@ -183,6 +183,7 @@ export async function appendAuditEvent(
     userAgent?: string | null
     requestPath?: string | null
     requestMethod?: string | null
+    actingAsUserId?: number | null
   },
 ): Promise<void> {
   const d = redactDetails({ ...event.details })
@@ -199,7 +200,7 @@ export async function appendAuditEvent(
     actorUserId: event.actorUserId,
     actorOrgId: event.actorOrgId,
     effectiveOrgId: event.effectiveOrgId ?? event.actorOrgId,
-    actingAsUserId: null,
+    actingAsUserId: event.actingAsUserId ?? null,
     action: event.action,
     resourceType: event.resourceType,
     resourceId: event.resourceId,

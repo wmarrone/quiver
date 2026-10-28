@@ -1,3 +1,4 @@
+import { HEARING_AID_TYPE_CODE } from '@quiver/definitions'
 import {
   FITTING_QUIVER_TYPE_KEYS,
   deviceTriggerKey,
@@ -37,13 +38,13 @@ function addDays(d: Date, days: number): Date {
   return new Date(startOfUtcDay(d).getTime() + days * MS_PER_DAY)
 }
 
-/** Minimum wait is civil UTC days (event date + N <= evaluation date). */
+/** Minimum wait is UTC calendar days (event date + N <= evaluation date). */
 function delayElapsed(eventAt: Date, delayDays: number, evaluationAt: Date): boolean {
   return addDays(eventAt, delayDays) <= startOfUtcDay(evaluationAt)
 }
 
 /**
- * Inclusive civil-UTC window. The maximum, when set, is event date + maxDelayDays
+ * Inclusive window of UTC calendar dates. The maximum, when set, is event date + maxDelayDays
  * still on or after the evaluation date. Omit it and the wait has no ceiling.
  */
 function delayInWindow(
@@ -93,7 +94,7 @@ function isFittingVisit(visit: CandidateVisit): boolean {
 
 function liveHaidDevices(graph: CandidateGraph): CandidateDevice[] {
   return graph.devices.filter(
-    (d) => d.typeCode === 'HAID' && d.discardedAt == null && d.deactivatedAt == null,
+    (d) => d.typeCode === HEARING_AID_TYPE_CODE && d.discardedAt == null && d.deactivatedAt == null,
   )
 }
 
@@ -103,7 +104,7 @@ function notReturnedDevices(graph: CandidateGraph): CandidateDevice[] {
 }
 
 function deviceEventAt(device: CandidateDevice): Date | null {
-  return asDate(device.observedAt) ?? asDate(device.lineDeliveredAt)
+  return asDate(device.lineDeliveredAt) ?? asDate(device.observedAt)
 }
 
 function latestVisitTrigger(visits: CandidateVisit[]): MatchTrigger | undefined {

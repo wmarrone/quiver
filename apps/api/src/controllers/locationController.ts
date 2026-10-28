@@ -634,18 +634,20 @@ export function createLocationController(dataSource: DataSource): {
         saved.operatingUnitId != null ? [saved.operatingUnitId] : [],
       )
       const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, [saved.id])
-      res.status(201).json(
-        locationToResponse(
-          saved,
-          hoursToEntries(hoursMap.get(saved.id) ?? []),
-          target.ownerOrgSlug,
-          target.ownerName,
-          target.ownerEhrSystem,
-          target.ownerEhrPracticeId,
-          saved.operatingUnitId != null ? (ouSlugMap.get(saved.operatingUnitId) ?? null) : null,
-          tagSlugMap.get(saved.id) ?? [],
-        ),
-      )
+      res
+        .status(201)
+        .json(
+          locationToResponse(
+            saved,
+            hoursToEntries(hoursMap.get(saved.id) ?? []),
+            target.ownerOrgSlug,
+            target.ownerName,
+            target.ownerEhrSystem,
+            target.ownerEhrPracticeId,
+            saved.operatingUnitId != null ? (ouSlugMap.get(saved.operatingUnitId) ?? null) : null,
+            tagSlugMap.get(saved.id) ?? [],
+          ),
+        )
     },
 
     importBulk: async (req: Request, res: Response) => {
@@ -653,9 +655,7 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, locationImportRequestSchema)
@@ -849,7 +849,8 @@ export function createLocationController(dataSource: DataSource): {
             locationSlug: row.slug,
             previousTimeZone,
             nextTimeZone: row.timeZone,
-            requestedByUserId: p.userId,
+            requestedByUserId: p.homeUserId,
+            actingAsUserId: p.actingAsUserId,
             recordJobAudit: false,
           })
           return { row, ch, backgroundWork }

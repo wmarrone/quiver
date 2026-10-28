@@ -169,6 +169,22 @@ export const marketingListNameField = z
     message: 'name contains characters that are not allowed',
   })
 
+export const marketingGuestGrantSlugSchema = slugField
+
+export const marketingGuestEmailStartRequestSchema = z.object({
+  grantSlug: marketingGuestGrantSlugSchema,
+})
+
+export const marketingGuestVerifyRequestSchema = z.object({
+  grantSlug: marketingGuestGrantSlugSchema,
+  attemptId: z.string(),
+  code: z.string(),
+})
+
+export const marketingGuestCsvQuerySchema = z.object({
+  grantSlug: marketingGuestGrantSlugSchema,
+})
+
 export const marketingGuestStartResponseSchema = z.object({
   grantSlug: slugField,
   listName: z.string().optional(),

@@ -1,3 +1,4 @@
+import { DEFINITIONS_FEATURE_KEYS } from '@quiver/types'
 import { ShellSelector } from '@/shells/ShellSelector'
 import { VersionFooter } from '@/components/common/VersionFooter'
 import { getApiBaseUrl } from '@/lib/env'
@@ -82,6 +83,7 @@ import { HomeRedirect } from '@/routes/HomeRedirect'
 import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
 import VcpPlansRoute from '@/routes/vcp/plans'
+import DefinitionsRoute from '@/routes/definitions'
 import VcpPlanDetailRoute from '@/routes/vcp/plan-detail'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
@@ -138,6 +140,9 @@ export default function App() {
                 </Route>
                 <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                   <Route path="/vcp/planner" element={<VcpPlannerRoute />} />
+                </Route>
+                <Route element={<RequireAnyFeatureLayout features={DEFINITIONS_FEATURE_KEYS} />}>
+                  <Route path="/definitions" element={<DefinitionsRoute />} />
                 </Route>
                 <Route
                   element={<RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />}

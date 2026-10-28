@@ -1,4 +1,6 @@
 import type { DataSource } from 'typeorm'
+import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
+import { draftInvoiceWhere } from '../metrics/invoiceScope'
 import {
   FINANCIAL_BILLING_QUEUE_STATUSES,
   type FinancialDashboardView,
@@ -20,24 +22,15 @@ import {
   billingTransactionSignedCentsSql,
 } from '../cdr/billingTransactionSignedCents'
 import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
-import { EXCLUDED_INVOICE_STATUSES } from '../vcp/vcpPlannerInvoiceWindow'
 import { offsetSkip } from '../../util/offsetListQuery'
-import {
-  FINANCIAL_DELIVERED_DEVICE_CODES,
-  financialDeliveredCandidateSql,
-  financialDeliveredInstantSql,
-} from './deliveredClassification'
+import { deliveredLedgerSql } from '../metrics/deliveredLedger'
 import type { FinancialCatalog } from './financialCatalog'
 import { centsString, parseCents } from './financialCents'
-import {
-  locationInstantWindowOr,
-  locationServiceDeliveredWindowOr,
-} from './financialLocationPredicates'
+import { locationInstantWindowOr } from './financialLocationPredicates'
 import type { FinancialWindowKind } from './financialCatalog'
 import { asDate, asLocationId } from './financialParse'
 import { sunoPatientUrl } from './financialSunoLinks'
 
-const EXCLUDED_STATUSES = [...EXCLUDED_INVOICE_STATUSES]
 const BILLING_QUEUE_STATUSES = [...FINANCIAL_BILLING_QUEUE_STATUSES]
 
 export type FinancialLedgerPage = {
@@ -125,10 +118,6 @@ function applyLedgerPaging<T extends { skip: (n: number) => T; take: (n: number)
   return qb.skip(offsetSkip(page.page, page.pageSize)).take(page.pageSize)
 }
 
-function invoiceActiveSql(): string {
-  return '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))'
-}
-
 export async function listFinancialLedger(
   dataSource: DataSource,
   catalog: FinancialCatalog,
@@ -206,14 +195,17 @@ async function listIssuedAtLedger(
     .createQueryBuilder('line')
     .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere(activeLineSql('line'))
+    .andWhere(countableInvoiceSql('invoice'))
     .andWhere('invoice.issuedAt IS NOT NULL')
     .andWhere(window.sql, window.params)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
   const total = parseCount(
-    (await countQb.select('COUNT(DISTINCT invoice.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
-      ?.cnt,
+    (
+      await countQb
+        .select('COUNT(DISTINCT invoice.id)', 'cnt')
+        .getRawOne<{ cnt: string | number | null }>()
+    )?.cnt,
   )
 
   const rawQb = dataSource
@@ -234,8 +226,8 @@ async function listIssuedAtLedger(
     .addSelect('MIN(invoice.issued_at)', 'issuedAt')
     .addSelect('MIN(invoice.issued_at)', 'metricAt')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
+    .andWhere(activeLineSql('line'))
+    .andWhere(countableInvoiceSql('invoice'))
     .andWhere('invoice.issuedAt IS NOT NULL')
     .andWhere(window.sql, window.params)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
@@ -280,14 +272,17 @@ export async function listBillingQueueLedger(
     .andWhere('invoice.status IN (:...queueStatuses)', { queueStatuses: BILLING_QUEUE_STATUSES })
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
   const total = parseCount(
-    (await countQb.select('COUNT(DISTINCT invoice.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
-      ?.cnt,
+    (
+      await countQb
+        .select('COUNT(DISTINCT invoice.id)', 'cnt')
+        .getRawOne<{ cnt: string | number | null }>()
+    )?.cnt,
   )
 
   const rawQb = dataSource
     .getRepository(CdrInvoice)
     .createQueryBuilder('invoice')
-    .leftJoin(CdrLineItem, 'line', 'line.invoiceId = invoice.id AND line.deactivatedAt IS NULL')
+    .leftJoin(CdrLineItem, 'line', `line.invoiceId = invoice.id AND ${activeLineSql('line')}`)
     .innerJoin(CdrPatient, 'patient', 'patient.id = invoice.patientId')
     .select('invoice.id', 'invoiceId')
     .addSelect('invoice.slug', 'invoiceSlug')
@@ -332,58 +327,50 @@ export async function listDeliveredLedger(
   asOf: Date,
   view: FinancialDashboardView,
 ): Promise<FinancialLedgerResponse> {
-  const locSql = attributedLocationSql('invoice.locationId')
-  const instantSql = financialDeliveredInstantSql()
-  const deviceWindow = locationInstantWindowOr(
-    locSql,
-    'line.deliveredAt',
-    catalog,
-    'ledDelDev',
-    'civilThroughAsOf',
-  )
-  const serviceWindow = locationServiceDeliveredWindowOr(locSql, catalog, asOf, 'ledDelSvc')
-  const unverifiedWindow = locationInstantWindowOr(
-    locSql,
-    'invoice.issuedAt',
-    catalog,
-    'ledDelUnv',
-    'civilThroughAsOf',
-  )
-  const whereSql = financialDeliveredCandidateSql({
-    deviceWindow,
-    serviceWindow,
-    unverifiedWindow,
-  })
-  const deliveredParams = {
-    deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-    excludedStatuses: EXCLUDED_STATUSES,
-    ...deviceWindow.params,
-    ...serviceWindow.params,
-    ...unverifiedWindow.params,
-  }
+  const delivered = deliveredLedgerSql(catalog, 'ledDel')
+  const locSql = delivered.locSql
+  const whereSql = delivered.whereSql
+  const instantSql = delivered.dateSql
+  const amountSql = delivered.amountSql
+  const deliveredParams = delivered.params
 
   const countQb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
-    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId AND invoice.orgId = line.orgId')
+    .leftJoin(
+      CdrVisit,
+      'visit',
+      'visit.id = invoice.visitId AND visit.orgId = invoice.orgId AND visit.deactivatedAt IS NULL',
+    )
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere(invoiceActiveSql())
+    .andWhere(activeLineSql('line'))
+    .andWhere(countableInvoiceSql('invoice'))
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
     .andWhere(whereSql)
     .setParameters({ orgIds: catalog.orgIds, locationIds: catalog.locationIds, ...deliveredParams })
   const total = parseCount(
-    (await countQb.select('COUNT(DISTINCT invoice.id)', 'cnt').getRawOne<{ cnt: string | number | null }>())
-      ?.cnt,
+    (
+      await countQb
+        .select('COUNT(DISTINCT invoice.id)', 'cnt')
+        .getRawOne<{ cnt: string | number | null }>()
+    )?.cnt,
   )
 
   const rawQb = dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
-    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-    .innerJoin(CdrPatient, 'patient', 'patient.id = invoice.patientId')
-    .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+    .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId AND invoice.orgId = line.orgId')
+    .innerJoin(
+      CdrPatient,
+      'patient',
+      'patient.id = invoice.patientId AND patient.orgId = invoice.orgId',
+    )
+    .leftJoin(
+      CdrVisit,
+      'visit',
+      'visit.id = invoice.visitId AND visit.orgId = invoice.orgId AND visit.deactivatedAt IS NULL',
+    )
     .select('invoice.id', 'invoiceId')
     .addSelect('invoice.slug', 'invoiceSlug')
     .addSelect('MAX(invoice.ehr_id)', 'invoiceEhrId')
@@ -393,18 +380,18 @@ export async function listDeliveredLedger(
     .addSelect('patient.familyName', 'familyName')
     .addSelect('patient.ehrId', 'patientEhrId')
     .addSelect(locSql, 'locationId')
-    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect(`COALESCE(SUM(${amountSql}), 0)`, 'cents')
     .addSelect('MIN(invoice.issued_at)', 'issuedAt')
     .addSelect(`MIN(${instantSql})`, 'metricAt')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere(invoiceActiveSql())
+    .andWhere(activeLineSql('line'))
+    .andWhere(countableInvoiceSql('invoice'))
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
     .andWhere(whereSql)
     .setParameters({ orgIds: catalog.orgIds, locationIds: catalog.locationIds, ...deliveredParams })
     .groupBy('invoice.id')
     .addGroupBy('patient.id')
-    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .orderBy(`COALESCE(SUM(${amountSql}), 0)`, page.order)
     .addOrderBy('invoice.id', page.order)
   const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
@@ -423,9 +410,8 @@ export async function listDeliveredLedger(
 
 type PaymentLedgerMode = 'collected' | 'draft-payments' | 'refunds'
 
-const LIVE_INVOICE_OK =
-  '(payment.invoiceId IS NULL OR (invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))))'
-const DRAFT_INVOICE_OK = '(invoice.deactivatedAt IS NULL AND invoice.status = :draftStatus)'
+const LIVE_INVOICE_OK = `(payment.invoiceId IS NULL OR ${countableInvoiceSql('invoice')})`
+const DRAFT_INVOICE_OK = draftInvoiceWhere('invoice')
 
 function paymentLedgerSpec(mode: PaymentLedgerMode): {
   prefix: string
@@ -440,7 +426,7 @@ function paymentLedgerSpec(mode: PaymentLedgerMode): {
       prefix: 'ledDraft',
       childPrefix: 'ledDraftCh',
       invoiceSql: DRAFT_INVOICE_OK,
-      invoiceParams: { draftStatus: 'draft' },
+      invoiceParams: {},
       typeSql: "payment.transaction_type IN ('payment', 'credit_payment')",
       sumSql: billingInboundCentsSql('payment'),
     }
@@ -450,7 +436,7 @@ function paymentLedgerSpec(mode: PaymentLedgerMode): {
       prefix: 'ledRef',
       childPrefix: 'ledRefCh',
       invoiceSql: LIVE_INVOICE_OK,
-      invoiceParams: { excludedStatuses: EXCLUDED_STATUSES },
+      invoiceParams: {},
       typeSql: "payment.transaction_type = 'refund'",
       sumSql: billingRefundOutflowCentsSql('payment'),
     }
@@ -459,7 +445,7 @@ function paymentLedgerSpec(mode: PaymentLedgerMode): {
     prefix: 'ledCol',
     childPrefix: 'ledColCh',
     invoiceSql: LIVE_INVOICE_OK,
-    invoiceParams: { excludedStatuses: EXCLUDED_STATUSES },
+    invoiceParams: {},
     typeSql: null,
     sumSql: billingTransactionSignedCentsSql('payment'),
   }
@@ -497,8 +483,11 @@ export async function listCollectedLedger(
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
   if (spec.typeSql != null) countQb.andWhere(spec.typeSql)
   const total = parseCount(
-    (await countQb.select(`COUNT(DISTINCT ${groupSql})`, 'cnt').getRawOne<{ cnt: string | number | null }>())
-      ?.cnt,
+    (
+      await countQb
+        .select(`COUNT(DISTINCT ${groupSql})`, 'cnt')
+        .getRawOne<{ cnt: string | number | null }>()
+    )?.cnt,
   )
 
   const rawQb = dataSource
@@ -625,7 +614,7 @@ async function loadLineChildren(
   catalog: FinancialCatalog,
   invoiceIds: string[],
   kind: FinancialLedgerKind,
-  asOf?: Date,
+  _asOf?: Date,
 ): Promise<Map<string, FinancialLedgerChild[]>> {
   const out = new Map<string, FinancialLedgerChild[]>()
   if (invoiceIds.length === 0) return out
@@ -642,9 +631,11 @@ async function loadLineChildren(
         .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
         .addSelect('invoice.issuedAt', 'metricAt')
         .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
-        .andWhere('line.deactivatedAt IS NULL')
+        .andWhere(activeLineSql('line'))
         .andWhere('invoice.deactivatedAt IS NULL')
-        .andWhere('invoice.status IN (:...queueStatuses)', { queueStatuses: BILLING_QUEUE_STATUSES })
+        .andWhere('invoice.status IN (:...queueStatuses)', {
+          queueStatuses: BILLING_QUEUE_STATUSES,
+        })
         .getRawMany<{
           invoiceId: string
           slug: string
@@ -685,8 +676,8 @@ async function loadLineChildren(
         .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
         .addSelect('invoice.issuedAt', 'metricAt')
         .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
-        .andWhere('line.deactivatedAt IS NULL')
-        .andWhere(invoiceActiveSql(), { excludedStatuses: EXCLUDED_STATUSES })
+        .andWhere(activeLineSql('line'))
+        .andWhere(countableInvoiceSql('invoice'))
         .andWhere(window.sql, window.params)
         .getRawMany<{
           invoiceId: string
@@ -710,54 +701,30 @@ async function loadLineChildren(
       return out
     }
     case 'delivered': {
-      const instantSql = financialDeliveredInstantSql()
-      const deviceWindow = locationInstantWindowOr(
-        locSql,
-        'line.deliveredAt',
-        catalog,
-        'ledDelChDev',
-        'civilThroughAsOf',
-      )
-      const serviceWindow = locationServiceDeliveredWindowOr(
-        locSql,
-        catalog,
-        asOf ?? new Date(),
-        'ledDelChSvc',
-      )
-      const unverifiedWindow = locationInstantWindowOr(
-        locSql,
-        'invoice.issuedAt',
-        catalog,
-        'ledDelChUnv',
-        'civilThroughAsOf',
-      )
-      const whereSql = financialDeliveredCandidateSql({
-        deviceWindow,
-        serviceWindow,
-        unverifiedWindow,
-      })
+      const child = deliveredLedgerSql(catalog, 'ledDelCh')
       const rows = await dataSource
         .getRepository(CdrLineItem)
         .createQueryBuilder('line')
-        .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
-        .leftJoin(CdrVisit, 'visit', 'visit.id = invoice.visitId AND visit.deactivatedAt IS NULL')
+        .innerJoin(
+          CdrInvoice,
+          'invoice',
+          'invoice.id = line.invoiceId AND invoice.orgId = line.orgId',
+        )
+        .leftJoin(
+          CdrVisit,
+          'visit',
+          'visit.id = invoice.visitId AND visit.orgId = invoice.orgId AND visit.deactivatedAt IS NULL',
+        )
         .select('invoice.id', 'invoiceId')
         .addSelect('line.slug', 'slug')
         .addSelect('line.description', 'description')
-        .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
-        .addSelect(instantSql, 'metricAt')
+        .addSelect(child.amountSql, 'cents')
+        .addSelect(child.dateSql, 'metricAt')
         .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
-        .andWhere('line.deactivatedAt IS NULL')
-        .andWhere(invoiceActiveSql())
-        .andWhere(whereSql)
-        .setParameters({
-          invoiceIds,
-          excludedStatuses: EXCLUDED_STATUSES,
-          deviceCodes: FINANCIAL_DELIVERED_DEVICE_CODES,
-          ...deviceWindow.params,
-          ...serviceWindow.params,
-          ...unverifiedWindow.params,
-        })
+        .andWhere(activeLineSql('line'))
+        .andWhere(countableInvoiceSql('invoice'))
+        .andWhere(child.whereSql)
+        .setParameters({ invoiceIds, ...child.params })
         .getRawMany<{
           invoiceId: string
           slug: string
@@ -886,13 +853,8 @@ async function loadRelatedThisMonth(
     'civilThroughAsOf',
   )
   const relatedInvoiceSql =
-    invoiceMode === 'draft'
-      ? '(invoice.deactivatedAt IS NULL AND invoice.status = :draftStatus)'
-      : '(invoice.deactivatedAt IS NULL AND (invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses)))'
-  const relatedInvoiceParams =
-    invoiceMode === 'draft'
-      ? { draftStatus: 'draft' }
-      : { excludedStatuses: EXCLUDED_STATUSES }
+    invoiceMode === 'draft' ? draftInvoiceWhere('invoice') : countableInvoiceSql('invoice')
+  const relatedInvoiceParams = {}
 
   const [payments, adjustments] = await Promise.all([
     dataSource

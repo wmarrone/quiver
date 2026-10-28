@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { countableInvoiceSql } from '@quiver/definitions'
 import { VcpPlannerActualsService } from '../vcpPlannerActualsService'
 import type { VcpOrgRollupService } from '../vcpOrgRollupService'
 
@@ -16,11 +17,13 @@ describe('VcpPlannerActualsService', () => {
   }
   let lineQb: {
     innerJoin: ReturnType<typeof vi.fn>
+    leftJoin: ReturnType<typeof vi.fn>
     select: ReturnType<typeof vi.fn>
     addSelect: ReturnType<typeof vi.fn>
     where: ReturnType<typeof vi.fn>
     andWhere: ReturnType<typeof vi.fn>
     groupBy: ReturnType<typeof vi.fn>
+    addGroupBy: ReturnType<typeof vi.fn>
     getRawOne: ReturnType<typeof vi.fn>
     getRawMany: ReturnType<typeof vi.fn>
   }
@@ -64,11 +67,13 @@ describe('VcpPlannerActualsService', () => {
     }
     lineQb = {
       innerJoin: vi.fn().mockReturnThis(),
+      leftJoin: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
+      addGroupBy: vi.fn().mockReturnThis(),
       getRawOne: vi.fn(),
       getRawMany: vi.fn().mockResolvedValue([]),
     }
@@ -185,6 +190,13 @@ describe('VcpPlannerActualsService', () => {
         (sql.includes('AS opportunisticCount') || sql.includes('AS opportunisticOppCount'))
       ) {
         return Promise.resolve([{ opportunisticOppCount: '0', opportunisticOppClosedCount: '0' }])
+      }
+      if (typeof sql === 'string' && sql.includes('AS haidQty')) {
+        return Promise.resolve([
+          { locationId: 1, haidQty: 1, netCents: 100000, dq: 1, managedCare: 1 },
+          { locationId: 1, haidQty: 1, netCents: 250000, dq: 1, managedCare: 0 },
+          { locationId: 1, haidQty: 1, netCents: 250000, dq: 1, managedCare: 0 },
+        ])
       }
       return Promise.resolve([])
     })
@@ -314,35 +326,79 @@ describe('VcpPlannerActualsService', () => {
       }
       return rows
     })
-    let invoiceBuilderCalls = 0
-    invoiceQb.getRawMany.mockImplementation(async () => {
-      invoiceBuilderCalls += 1
-      // Promise.all starts revenue before ATP; first invoice QB = revenue, second = ATP.
-      if (invoiceBuilderCalls === 1) {
+    const aliases: string[] = []
+    const clauses: string[] = []
+    lineQb.addSelect.mockImplementation((_sql: unknown, alias?: string) => {
+      if (alias) aliases.push(alias)
+      return lineQb
+    })
+    lineQb.andWhere.mockImplementation((sql: unknown) => {
+      if (typeof sql === 'string') clauses.push(sql)
+      return lineQb
+    })
+    lineQb.getRawMany.mockImplementation(async () => {
+      const isReturn = clauses.some((sql) => sql.includes('returned_at'))
+      const isFee = aliases.includes('feeRole')
+      aliases.length = 0
+      clauses.length = 0
+      if (isReturn) return []
+      if (isFee) {
         return [
-          { year: 2026, month: 3, locationId: 1, totalCents: '40000' },
-          { year: 2026, month: 4, locationId: 1, totalCents: '40000' },
-          { year: 2026, month: 5, locationId: 1, totalCents: '43450' },
+          {
+            locationId: 1,
+            lineId: 'fit-a',
+            invoiceId: 'inv-1',
+            preTaxCents: '65000',
+            deliveredOn: '2026-04-15',
+            feeRole: 'tpa_fitting_fee',
+          },
+          {
+            locationId: 1,
+            lineId: 'fit-b',
+            invoiceId: 'inv-1',
+            preTaxCents: '65000',
+            deliveredOn: '2026-04-16',
+            feeRole: 'tpa_fitting_fee',
+          },
+          {
+            locationId: 1,
+            lineId: 'add-a',
+            invoiceId: 'inv-2',
+            preTaxCents: '30000',
+            deliveredOn: '2026-05-01',
+            feeRole: 'tpa_addl',
+          },
         ]
       }
       return [
         {
+          year: 2026,
+          month: 3,
           locationId: 1,
-          totalCents: '600000',
-          invoiceCount: '3',
-          privateTotalCents: '500000',
-          privateInvoiceCount: '2',
+          netCents: '40000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 4,
+          locationId: 1,
+          netCents: '40000',
+          tpaNetCents: '0',
+          units: '0',
+          tpaUnits: '0',
+        },
+        {
+          year: 2026,
+          month: 5,
+          locationId: 1,
+          netCents: '43450',
+          tpaNetCents: '0',
+          units: '100',
+          tpaUnits: '25',
         },
       ]
-    })
-    let lineBuilderCalls = 0
-    lineQb.getRawMany.mockImplementation(async () => {
-      lineBuilderCalls += 1
-      // Units before TPA economics in Promise.all.
-      if (lineBuilderCalls === 1) {
-        return [{ locationId: 1, totalUnits: '100.0', tpaUnits: '25.0' }]
-      }
-      return [{ locationId: 1, fitCents: '130000', fitCount: '2', addlCents: '30000' }]
     })
     locationRepo.find.mockResolvedValue([
       { id: 1, orgId: 10 },
@@ -406,7 +462,6 @@ describe('VcpPlannerActualsService', () => {
     expect(result.patientOpportunityMonthlySeries).toHaveLength(3)
     expect(result.practiceOrgCount).toBe(2)
     expect(visitQb.getRawOne).not.toHaveBeenCalled()
-    expect(invoiceQb.getRawMany).toHaveBeenCalled()
     expect(lineQb.getRawMany).toHaveBeenCalled()
     expect(result.periodStart).toBe('2026-03-01')
     expect(result.periodEnd).toBe('2026-05-31')
@@ -432,18 +487,11 @@ describe('VcpPlannerActualsService', () => {
 
     await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
 
-    expect(invoiceQb.getRawMany).toHaveBeenCalled()
-    expect(invoiceQb.andWhere).toHaveBeenCalledWith(
-      '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-      { excludedStatuses: ['draft', 'canceled'] },
-    )
-    expect(lineQb.andWhere).toHaveBeenCalledWith(
-      '(invoice.status IS NULL OR invoice.status NOT IN (:...excludedStatuses))',
-      { excludedStatuses: ['draft', 'canceled'] },
-    )
-    expect(lineQb.andWhere).toHaveBeenCalledWith('line.typeCode = :haidTypeCode', {
-      haidTypeCode: 'HAID',
-    })
+    expect(lineQb.getRawMany).toHaveBeenCalled()
+    expect(lineQb.andWhere).toHaveBeenCalledWith(countableInvoiceSql('invoice'))
+    expect(
+      lineQb.addSelect.mock.calls.some((call) => String(call[0]).includes("type_code = 'HAID'")),
+    ).toBe(true)
   })
 
   it('returns null tpa percent when total units are zero', async () => {
@@ -462,7 +510,8 @@ describe('VcpPlannerActualsService', () => {
       return rows
     })
     invoiceQb.getRawMany.mockResolvedValue([])
-    lineQb.getRawMany.mockResolvedValue([{ locationId: 1, totalUnits: '0', tpaUnits: '0' }])
+    lineQb.getRawMany.mockResolvedValue([])
+    queryMock.mockResolvedValue([])
 
     const result = await service.getActuals(1, 'T12', new Date('2026-06-04T00:00:00.000Z'))
     expect(result.totalUnitCountActual).toBe(0)

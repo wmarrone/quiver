@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { FinancialRollupNode, FinancialRollupNodeKind } from '@quiver/types'
+import { definitionById } from '@quiver/definitions'
 import {
   Table,
   TableCell,
@@ -19,8 +20,7 @@ import { Link } from 'react-router-dom'
 import { formatUsdFromCents } from '@/lib/format'
 import { netDeliveredCents } from '@/lib/financial/netDelivered'
 
-const NET_DELIVERED_HELP =
-  "This month's delivered plus this month's adjustments — not write-offs on these deliveries"
+const NET_DELIVERED_HELP = definitionById('financial.net-delivered').plainLanguage
 
 function kindSubtitle(kind: FinancialRollupNodeKind): string | undefined {
   switch (kind) {
@@ -68,13 +68,7 @@ function buildTreeRows(rows: FinancialRollupNode[]): {
   return { roots, childrenByParent }
 }
 
-function MoneyCells({
-  row,
-  emphasize,
-}: {
-  row: FinancialRollupNode
-  emphasize: boolean
-}) {
+function MoneyCells({ row, emphasize }: { row: FinancialRollupNode; emphasize: boolean }) {
   const valueClass = emphasize
     ? 'text-foreground text-sm font-semibold tabular-nums tracking-tight'
     : 'text-foreground/90 text-sm font-semibold tabular-nums tracking-tight'
@@ -155,10 +149,7 @@ function RollupTreeBranch({
         </div>
       }
       cells={
-        <MoneyCells
-          row={row}
-          emphasize={row.kind === 'location' || row.kind === 'unattributed'}
-        />
+        <MoneyCells row={row} emphasize={row.kind === 'location' || row.kind === 'unattributed'} />
       }
     >
       {children.map((child) => (
@@ -183,10 +174,7 @@ export function FinancialRollupTable({
 }) {
   const rows = useMemo(() => [...nodes], [nodes])
   const parentIds = useMemo(
-    () =>
-      rows
-        .filter((n) => n.kind !== 'location' && n.kind !== 'unattributed')
-        .map((n) => n.id),
+    () => rows.filter((n) => n.kind !== 'location' && n.kind !== 'unattributed').map((n) => n.id),
     [rows],
   )
   const [expandedIds, setExpandedIds] = useState<string[]>(parentIds)
@@ -204,60 +192,64 @@ export function FinancialRollupTable({
 
   return (
     <TooltipProvider>
-    <div className="space-y-2">
-      <p className="text-muted-foreground text-xs">{NET_DELIVERED_HELP}.</p>
-      <Table role="treegrid" aria-label="Locations by practice and operating unit" className="min-w-max">
-        <TableHeader sticky>
-          <TableRow className="hover:bg-transparent">
-            <TableHead sticky="left" size="compact" className="min-w-56">
-              Practice / unit / location
-            </TableHead>
-            <TableHead size="compact" align="right">
-              Invoiced
-            </TableHead>
-            <TableHead size="compact" align="right">
-              Delivered
-            </TableHead>
-            <TableHead size="compact" align="right">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="cursor-help border-b border-dotted border-current">
-                    Net delivered
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs">{NET_DELIVERED_HELP}</TooltipContent>
-              </Tooltip>
-            </TableHead>
-            <TableHead size="compact" align="right">
-              Unverified
-            </TableHead>
-            <TableHead size="compact" align="right">
-              Collected
-            </TableHead>
-            <TableHead size="compact" align="right">
-              Adjustments
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <Tree
-          variant="table"
-          selectedId={selectedId}
-          onSelectedIdChange={setSelectedId}
-          expandedIds={expandedIds}
-          onExpandedIdsChange={setExpandedIds}
+      <div className="space-y-2">
+        <p className="text-muted-foreground text-xs">{NET_DELIVERED_HELP}.</p>
+        <Table
+          role="treegrid"
+          aria-label="Locations by practice and operating unit"
+          className="min-w-max"
         >
-          {roots.map((root) => (
-            <RollupTreeBranch
-              key={root.id}
-              row={root}
-              childrenByParent={childrenByParent}
-              expandedIds={expandedIds}
-              practiceViewHref={practiceViewHref}
-            />
-          ))}
-        </Tree>
-      </Table>
-    </div>
+          <TableHeader sticky>
+            <TableRow className="hover:bg-transparent">
+              <TableHead sticky="left" size="compact" className="min-w-56">
+                Practice / unit / location
+              </TableHead>
+              <TableHead size="compact" align="right">
+                Invoiced
+              </TableHead>
+              <TableHead size="compact" align="right">
+                Delivered
+              </TableHead>
+              <TableHead size="compact" align="right">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="cursor-help border-b border-dotted border-current">
+                      Net delivered
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs">{NET_DELIVERED_HELP}</TooltipContent>
+                </Tooltip>
+              </TableHead>
+              <TableHead size="compact" align="right">
+                Unverified
+              </TableHead>
+              <TableHead size="compact" align="right">
+                Collected
+              </TableHead>
+              <TableHead size="compact" align="right">
+                Adjustments
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <Tree
+            variant="table"
+            selectedId={selectedId}
+            onSelectedIdChange={setSelectedId}
+            expandedIds={expandedIds}
+            onExpandedIdsChange={setExpandedIds}
+          >
+            {roots.map((root) => (
+              <RollupTreeBranch
+                key={root.id}
+                row={root}
+                childrenByParent={childrenByParent}
+                expandedIds={expandedIds}
+                practiceViewHref={practiceViewHref}
+              />
+            ))}
+          </Tree>
+        </Table>
+      </div>
     </TooltipProvider>
   )
 }

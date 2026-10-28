@@ -1,4 +1,9 @@
-import type { FeatureAccessResponse, FeatureDecision, FeatureKey, SessionPrincipal } from '@quiver/types'
+import type {
+  FeatureAccessResponse,
+  FeatureDecision,
+  FeatureKey,
+  SessionPrincipal,
+} from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import { buildFeatureNavGroups } from './buildFeatureNavGroups'
 
@@ -55,16 +60,11 @@ describe('buildFeatureNavGroups', () => {
     const groups = buildFeatureNavGroups({
       shell: 'practice',
       principal: principal({ canAccessPhi: false }),
-      features: access(
-        [
-          'financial.dashboard.practice',
-        ],
-        {
-          'cdr.clinical-review.read': { visible: false, reason: 'phi-restricted' },
-          'bullseye.viewer': { visible: false, reason: 'phi-restricted' },
-          'guest-workflow-access': { visible: false, reason: 'phi-restricted' },
-        },
-      ),
+      features: access(['financial.dashboard.practice'], {
+        'cdr.clinical-review.read': { visible: false, reason: 'phi-restricted' },
+        'bullseye.viewer': { visible: false, reason: 'phi-restricted' },
+        'guest-workflow-access': { visible: false, reason: 'phi-restricted' },
+      }),
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
     expect(titles).not.toContain('Clinical Data Review')
@@ -82,8 +82,12 @@ describe('buildFeatureNavGroups', () => {
       features: { features: ['vcp.calculator', 'vcp.planner'] },
     })
     const financial = groups.find((g) => g.label === 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(financial?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'VCP Plans',
+      'Metric definitions',
+    ])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
     expect(financial?.items.every((i) => i.items == null)).toBe(true)
   })
 
@@ -94,8 +98,12 @@ describe('buildFeatureNavGroups', () => {
       features: { features: ['vcp.calculator'] },
     })
     const financial = groups.find((g) => g.label === 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(financial?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'VCP Plans',
+      'Metric definitions',
+    ])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
   })
 
   it('emits flat VCP links for operator when calculator is enabled', () => {
@@ -105,8 +113,12 @@ describe('buildFeatureNavGroups', () => {
       features: { features: ['vcp.calculator'] },
     })
     const financial = groups.find((g) => g.label === 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'VCP Plans'])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans'])
+    expect(financial?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'VCP Plans',
+      'Metric definitions',
+    ])
+    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
   })
 
   it('omits standalone Plans for operator when org-detail already has them', () => {
@@ -117,8 +129,35 @@ describe('buildFeatureNavGroups', () => {
       omitStandaloneVcpPlans: true,
     })
     const financial = groups.find((g) => g.label === 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator'])
+    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'Metric definitions'])
     expect(financial?.items[0]?.items).toBeUndefined()
+  })
+
+  it('shows Metric definitions for a calculator grant, a practice dashboard grant, and hides it otherwise', () => {
+    const calculator = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ homeOrgType: 2, orgType: 2 }),
+      features: { features: ['vcp.calculator'] },
+    })
+    expect(
+      calculator.flatMap((group) => group.items).some((item) => item.url === '/definitions'),
+    ).toBe(true)
+    const dashboard = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ homeOrgType: 2, orgType: 2 }),
+      features: { features: ['financial.dashboard.practice'] },
+    })
+    expect(
+      dashboard.flatMap((group) => group.items).some((item) => item.title === 'Metric definitions'),
+    ).toBe(true)
+    const none = buildFeatureNavGroups({
+      shell: 'practice',
+      principal: principal({ homeOrgType: 2, orgType: 2 }),
+      features: { features: ['operational.facilities.manage'] },
+    })
+    expect(none.flatMap((group) => group.items).some((item) => item.url === '/definitions')).toBe(
+      false,
+    )
   })
 
   it('omits operator-only sections on practice shell', () => {
@@ -226,7 +265,9 @@ describe('buildFeatureNavGroups', () => {
         },
       ),
     })
-    const titles = groups.flatMap((g) => g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]))
+    const titles = groups.flatMap((g) =>
+      g.items.flatMap((i) => [i.title, ...(i.items ?? []).map((s) => s.title)]),
+    )
     expect(titles).toContain('VCP Calculator')
     expect(titles).not.toContain('VCP Planner')
     expect(titles).toContain('VCP Plans')
@@ -281,11 +322,7 @@ describe('buildFeatureNavGroups', () => {
       shell: 'portfolio',
       principal: principal({ orgType: 1, homeOrgType: 1, canAccessPhi: true }),
       features: {
-        features: [
-          'cdr.clinical-review.read',
-          'bullseye.viewer',
-          'financial.dashboard.portfolio',
-        ],
+        features: ['cdr.clinical-review.read', 'bullseye.viewer', 'financial.dashboard.portfolio'],
       },
     })
     const titles = groups.flatMap((g) => g.items.map((i) => i.title))
@@ -350,13 +387,10 @@ describe('buildFeatureNavGroups', () => {
         orgType: 2,
         homeOrgType: 2,
       }),
-      features: access(
-        ['operational.facilities.manage', 'operational.equipment.manage'],
-        {
-          'operational.facilities.manage': { visible: false, reason: 'no-operational-scope' },
-          'operational.equipment.manage': { visible: false, reason: 'no-operational-scope' },
-        },
-      ),
+      features: access(['operational.facilities.manage', 'operational.equipment.manage'], {
+        'operational.facilities.manage': { visible: false, reason: 'no-operational-scope' },
+        'operational.equipment.manage': { visible: false, reason: 'no-operational-scope' },
+      }),
     })
     const titles = groups.flatMap((g) => g.items).map((i) => i.title)
     expect(titles).not.toContain('Contracts')
