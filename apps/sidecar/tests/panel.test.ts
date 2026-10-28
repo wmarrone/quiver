@@ -3,6 +3,7 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mountSpikePanel, SPIKE_BANNER_TEXT, SPIKE_PANEL_HOST_ID } from '../src/panel.js'
 import { createSpaHrefWatcher, syncSidecar } from '../src/sync.js'
+import { CHART_NOTES } from './fixtures/unconfirmed-urls.js'
 
 const LOGIN = 'https://app.suno.tech/login'
 const OTHER_IN_ORIGIN = 'https://app.suno.tech/some-other-path'
@@ -31,11 +32,11 @@ describe('mountSpikePanel', () => {
   it('keeps the SPIKE / not-for-PHI-sharing banner on loading and error', () => {
     const loading = mountSpikePanel(document, { kind: 'loading' })
     expect(loading.shadowRoot?.textContent).toContain(SPIKE_BANNER_TEXT)
-    expect(loading.shadowRoot?.textContent).toContain('classifying…')
+    expect(loading.shadowRoot?.textContent).toContain('"kind": "loading"')
 
     const errored = mountSpikePanel(document, { kind: 'error' })
     expect(errored.shadowRoot?.textContent).toContain(SPIKE_BANNER_TEXT)
-    expect(errored.shadowRoot?.textContent).toContain('classification failed')
+    expect(errored.shadowRoot?.textContent).toContain('"kind": "error"')
     expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
   })
 
@@ -44,7 +45,9 @@ describe('mountSpikePanel', () => {
       kind: 'ready',
       originOk: true,
       session: 'signed_out',
-      page: 'login',
+      route: '/login',
+      params: {},
+      extras: {},
       identity: { kind: 'not_observed' },
     })
     const text = host.shadowRoot?.textContent ?? ''
@@ -84,6 +87,15 @@ describe('PHI non-echo', () => {
   })
 })
 
+describe('route template on the rail', () => {
+  it('prints the path template and the named id', () => {
+    syncSidecar(document, CHART_NOTES)
+    const text = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    expect(text).toContain('"/patients/:patientId/chart-notes"')
+    expect(text).toContain('"patientId": "9000001"')
+  })
+})
+
 describe('SPA href watcher', () => {
   it('updates panel fields on pathname change and keeps one host', () => {
     let href = LOGIN
@@ -101,7 +113,7 @@ describe('SPA href watcher', () => {
     watcher.notify()
     expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
     const otherText = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
-    expect(otherText).toContain('other')
+    expect(otherText).toContain('"/some-other-path"')
     expect(otherText).not.toContain('session: signed_out')
 
     document.body.innerHTML = '<nav><a href="/scheduling">Schedule</a></nav>'
@@ -110,7 +122,7 @@ describe('SPA href watcher', () => {
     expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
     const schedulingText =
       document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
-    expect(schedulingText).toContain('scheduler')
+    expect(schedulingText).toContain('"/scheduling"')
     expect(schedulingText).toContain('signed_in')
     expect(schedulingText).toContain('not_observed')
   })

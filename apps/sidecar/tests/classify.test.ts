@@ -1,25 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  classifyOrigin,
-  classifyPage,
-  classifySession,
-  extractIdentity,
-  parseSunoPathIds,
-} from '../src/classify.js'
-import {
-  HOME,
-  MEDICAL_SCRIBES,
-  PATIENT_DETAIL_LIVE,
-  PATIENT_DETAIL_LIVE_PATH,
-  PATIENT_DETAIL_NON_DIGIT,
-  PATIENTS_LIST,
-  PATIENTS_LIST_SLASH,
-  SCHEDULING,
-  SCHEDULING_PREFIX,
-  VISIT_DETAIL_LIVE,
-  VISIT_DETAIL_LIVE_PATH,
-  VISIT_DETAIL_NON_DIGIT,
-} from './fixtures/unconfirmed-urls.js'
+import { classifyOrigin, classifyRoute, classifySession, extractIdentity } from '../src/classify.js'
+import { SCHEDULING, SCHEDULING_PREFIX } from './fixtures/unconfirmed-urls.js'
 
 const LOGIN = 'https://app.suno.tech/login'
 const OTHER_IN_ORIGIN = 'https://app.suno.tech/some-other-path'
@@ -65,56 +46,71 @@ describe('classifySession', () => {
   })
 })
 
-describe('classifyPage', () => {
-  it('is login on the locked login URL', () => {
-    expect(classifyPage(LOGIN)).toBe('login')
+describe('classifyRoute', () => {
+  it('returns null off the app origin', () => {
+    expect(classifyRoute(PARTNER_API)).toBeNull()
+    expect(classifyRoute('https://example.com/patients/1')).toBeNull()
   })
 
-  it('is scheduler on /scheduling and /scheduling/…', () => {
-    expect(classifyPage(SCHEDULING)).toBe('scheduler')
-    expect(classifyPage(SCHEDULING_PREFIX)).toBe('scheduler')
-  })
-
-  it('is other on live list/home/scribe paths, not patient_detail', () => {
-    expect(classifyPage(HOME)).toBe('other')
-    expect(classifyPage(PATIENTS_LIST)).toBe('other')
-    expect(classifyPage(PATIENTS_LIST_SLASH)).toBe('other')
-    expect(classifyPage('/patients')).toBe('other')
-    expect(classifyPage(MEDICAL_SCRIBES)).toBe('other')
-    expect(classifyPage(OTHER_IN_ORIGIN)).toBe('other')
-  })
-
-  it('is patient_detail on /patients/{digits}/ (Mark live shape)', () => {
-    expect(classifyPage(PATIENT_DETAIL_LIVE_PATH)).toBe('patient_detail')
-    expect(classifyPage(PATIENT_DETAIL_LIVE)).toBe('patient_detail')
-    expect(classifyPage('/patients/2540263')).toBe('patient_detail')
-  })
-
-  it('is visit_detail on /patients/{digits}/appointments/{digits} (Mark live shape)', () => {
-    expect(classifyPage(VISIT_DETAIL_LIVE_PATH)).toBe('visit_detail')
-    expect(classifyPage(VISIT_DETAIL_LIVE)).toBe('visit_detail')
-    expect(classifyPage('/patients/2541797/appointments/10217020/')).toBe('visit_detail')
-  })
-
-  it('matches appointments before a bare patient id', () => {
-    expect(classifyPage('/patients/2541797/appointments/10217020')).toBe('visit_detail')
-    expect(classifyPage('/patients/2541797/')).toBe('patient_detail')
-  })
-
-  it('does not emit detail classes from non-digit slugs', () => {
-    expect(classifyPage(PATIENT_DETAIL_NON_DIGIT)).toBe('other')
-    expect(classifyPage(VISIT_DETAIL_NON_DIGIT)).toBe('other')
-  })
-})
-
-describe('parseSunoPathIds', () => {
-  it('parses digits from patient and visit paths and ignores the list', () => {
-    expect(parseSunoPathIds(PATIENT_DETAIL_LIVE_PATH)).toEqual({ sunoPatientId: '2540263' })
-    expect(parseSunoPathIds(VISIT_DETAIL_LIVE_PATH)).toEqual({
-      sunoPatientId: '2541797',
-      appointmentId: '10217020',
+  it('collapses the login and scheduling sections', () => {
+    expect(classifyRoute(LOGIN)).toEqual({ route: '/login', params: {} })
+    expect(classifyRoute('https://app.suno.tech/login/sso?next=/patients')).toEqual({
+      route: '/login',
+      params: {},
     })
-    expect(parseSunoPathIds(PATIENTS_LIST)).toEqual({})
+    expect(classifyRoute(SCHEDULING)).toEqual({ route: '/scheduling', params: {} })
+    expect(classifyRoute(SCHEDULING_PREFIX)).toEqual({ route: '/scheduling', params: {} })
+    expect(classifyRoute('https://app.suno.tech/scheduling/week/9000001')).toEqual({
+      route: '/scheduling',
+      params: {},
+    })
+  })
+
+  it('leaves a path with no digits as that pathname', () => {
+    expect(classifyRoute('https://app.suno.tech/home')).toEqual({ route: '/home', params: {} })
+    expect(classifyRoute('https://app.suno.tech/patients/')).toEqual({
+      route: '/patients',
+      params: {},
+    })
+    expect(classifyRoute(OTHER_IN_ORIGIN)).toEqual({ route: '/some-other-path', params: {} })
+  })
+
+  it('names a digit from the word before it', () => {
+    expect(classifyRoute('/patients/9000001')).toEqual({
+      route: '/patients/:patientId',
+      params: { patientId: '9000001' },
+    })
+    expect(classifyRoute('/reports/9000007')).toEqual({
+      route: '/reports/:reportId',
+      params: { reportId: '9000007' },
+    })
+    expect(classifyRoute('/visit-tracker/9000006')).toEqual({
+      route: '/visit-tracker/:visitTrackerId',
+      params: { visitTrackerId: '9000006' },
+    })
+    expect(classifyRoute('/chart-notes/9000002')).toEqual({
+      route: '/chart-notes/:chartNoteId',
+      params: { chartNoteId: '9000002' },
+    })
+    expect(classifyRoute('/address/9000008')).toEqual({
+      route: '/address/:addressId',
+      params: { addressId: '9000008' },
+    })
+    expect(classifyRoute('/patients/9000001/appointments/9000002/edit?tab=open')).toEqual({
+      route: '/patients/:patientId/appointments/:appointmentId/edit',
+      params: { patientId: '9000001', appointmentId: '9000002' },
+    })
+  })
+
+  it('does not name a digit that follows a digit or a non-digit slug', () => {
+    expect(classifyRoute('/patients/9000001/9000002')).toEqual({
+      route: '/patients/:patientId/:id',
+      params: { patientId: '9000001' },
+    })
+    expect(classifyRoute('/patients/fakeehrid0001/appointments/fakevisit0001')).toEqual({
+      route: '/patients/fakeehrid0001/appointments/fakevisit0001',
+      params: {},
+    })
   })
 })
 

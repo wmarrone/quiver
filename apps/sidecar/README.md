@@ -11,17 +11,20 @@ This is not a Quiver client. Do not expect OAuth, a product overlay, or a store 
 3. Enable **Developer mode**.
 4. **Load unpacked** and select this folder: `apps/sidecar`.
 5. Open `https://app.suno.tech/login`.
-6. Expect a right-edge rail with the **SPIKE / not-for-PHI-sharing** banner, `signed_out`, and page `login`. The rail must sit next to the login UI, not over the password field.
+6. Expect a right-edge rail with the **SPIKE / not-for-PHI-sharing** banner and the classification JSON (`"session": "signed_out"`, `"route": "/login"`). The rail must sit next to the login UI, not over the password field.
 
-After a real clinician sign-in, reload the unpacked extension and walk the live paths:
+After a real clinician sign-in, reload the unpacked extension. The rail prints the classification JSON. Two sections are fixed. Every other path follows one id rule.
 
-- `/login` → session `signed_out`, page `login`
-- `/scheduling` (and `/scheduling/…`) → session `signed_in` when the shell nav has an `<a href>` to `/scheduling` or `/patients`, page `scheduler`
-- `/patients/{digits}/appointments/{digits}` → page `visit_detail` (match appointments **before** bare patient id)
-- `/patients/{digits}` or `/patients/{digits}/` → page `patient_detail`
-- `/patients` or `/patients/` (list, no id), `/home`, `/medical-scribes` → page `other`
+- `/login` and `/login/…` → route `/login`. Session is `signed_out` on that page, or when a password field is present.
+- `/scheduling` and `/scheduling/…` → route `/scheduling`. Session is `signed_in` when the shell has an `<a href>` to `/scheduling` or `/patients`. Digits under scheduling are not params.
+- Any other path keeps its words. A digit after a word is that word's id: kebab-case becomes camelCase, one trailing plural `s` is dropped, then `Id` is appended (`patients/1` → `patientId`, `visit-tracker/2` → `visitTrackerId`, `chart-notes/3` → `chartNoteId`). A word ending in `ss` is left as-is (`address/4` → `addressId`). A digit that does not follow a word stays `:id` and is left out of params. A query string and a trailing slash are ignored.
 
-Digits only. The panel shows page class, not patient ids. Practice/staff join fields may appear when Ask A / Ask B allowlists fill (see below).
+`extras` is separate from that rule. A reader is attached to one or more exact route templates and fills a shared bag. Markup added or removed re-reads extras even when the URL stays the same. Readers today:
+
+- `/patients/:patientId/noah` → `noah_id` from `input#noah-id`, `noah_es_id` from `input#noah-es-id`
+- `/inventory/:inventoryId/edit` → `order_number` from `input#clinic-order-number`
+
+Practice/staff join fields may appear when Ask A / Ask B allowlists fill (see below).
 
 **Live verification is navigate + read the panel only (Mark lock).** Do not create or edit appointments, patients, visits, or notes. This extension is a read-only observer: it must not click EHR buttons, fill scheduling or patient fields, autosubmit, or send any write (no POST/PUT/PATCH/DELETE, no Quiver writes, no network).
 

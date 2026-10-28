@@ -1,5 +1,6 @@
 import { mapIdentitySignals, mapSessionSignals } from './adapter.js'
-import { classifyOrigin, classifyPage, classifySession, extractIdentity } from './classify.js'
+import { classifyOrigin, classifyRoute, classifySession, extractIdentity } from './classify.js'
+import { collectExtras } from './extras.js'
 import { mountSpikePanel } from './panel.js'
 import { selectedClinicStorage } from './selectedClinic.js'
 import type { IdentitySignals } from './types.js'
@@ -10,14 +11,28 @@ export function syncSidecar(
   staffFromMain: IdentitySignals = {},
 ): void {
   const origin = classifyOrigin(href)
-  if (!origin.ok) return
+  const classified = classifyRoute(href)
+  if (!origin.ok || !classified) return
   mountSpikePanel(doc, {
     kind: 'ready',
     originOk: true,
     session: classifySession(href, mapSessionSignals(doc)),
-    page: classifyPage(href),
+    route: classified.route,
+    params: classified.params,
+    extras: collectExtras(doc, classified.route),
     identity: extractIdentity(mapIdentitySignals(doc, selectedClinicStorage(), staffFromMain)),
   })
+}
+
+/** Re-read the page when nodes are added or removed, including when the URL is unchanged. */
+export function watchDocumentMarkup(doc: Document, onMarkup: () => void): () => void {
+  const observer = new MutationObserver(() => {
+    onMarkup()
+  })
+  observer.observe(doc.documentElement, { subtree: true, childList: true })
+  return () => {
+    observer.disconnect()
+  }
 }
 
 export function createSpaHrefWatcher(

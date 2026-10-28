@@ -15,13 +15,16 @@ export type IdentitySignals = {
 
 export type SessionClass = 'signed_out' | 'signed_in' | 'unknown'
 
-export type PageClass =
-  | 'login'
-  | 'scheduler'
-  | 'patient_detail'
-  | 'visit_detail'
-  | 'other'
-  | 'unknown'
+/** Ids named from the word in front of a digit segment. */
+export type RouteParams = Record<string, string>
+
+export type ClassifiedRoute = {
+  route: string
+  params: RouteParams
+}
+
+/** Route readers fill this bag. Keys are shared across routes; the route decides which reader runs. */
+export type PageExtras = Record<string, string>
 
 export type IdentityView =
   | { kind: 'not_observed' }
@@ -48,6 +51,8 @@ export type PanelState =
       kind: 'ready'
       originOk: boolean
       session: SessionClass
-      page: PageClass
+      route: string
+      params: RouteParams
+      extras: PageExtras
       identity: IdentityView
     }

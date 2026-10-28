@@ -74,7 +74,9 @@ describe('mapSelectedClinic', () => {
       kind: 'ready',
       originOk: true,
       session: 'signed_in',
-      page: 'other',
+      route: '/patients',
+      params: {},
+      extras: {},
       identity,
     })
     const text = host.shadowRoot?.textContent ?? ''

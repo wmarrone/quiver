@@ -1,5 +1,5 @@
 import { staffFromBridgeEvent } from './bridge.js'
-import { createSpaHrefWatcher, syncSidecar } from './sync.js'
+import { createSpaHrefWatcher, syncSidecar, watchDocumentMarkup } from './sync.js'
 import type { IdentitySignals } from './types.js'
 
 // Observe-only (Mark): classify the tab the clinician already opened.
@@ -32,11 +32,7 @@ window.addEventListener('hashchange', () => {
   watcher.notify()
 })
 
-const root = document.documentElement
-const mo = new MutationObserver(() => {
-  watcher.notify()
-})
-mo.observe(root, { subtree: true, childList: true })
+const stopMarkupWatch = watchDocumentMarkup(document, run)
 window.addEventListener('pagehide', () => {
-  mo.disconnect()
+  stopMarkupWatch()
 })

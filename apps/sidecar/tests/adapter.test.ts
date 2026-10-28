@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mapIdentitySignals, mapSessionSignals } from '../src/adapter.js'
-import { classifyPage, classifySession, extractIdentity } from '../src/classify.js'
+import { classifyRoute, classifySession, extractIdentity } from '../src/classify.js'
 import { mountSpikePanel, SPIKE_PANEL_HOST_ID } from '../src/panel.js'
 import { PATIENTS_LIST, SCHEDULING } from './fixtures/unconfirmed-urls.js'
 
@@ -45,7 +45,9 @@ describe('mapSessionSignals', () => {
       kind: 'ready',
       originOk: true,
       session: 'signed_out',
-      page: 'login',
+      route: '/login',
+      params: {},
+      extras: {},
       identity,
     })
     expect(host.id).toBe(SPIKE_PANEL_HOST_ID)
@@ -62,7 +64,7 @@ describe('mapSessionSignals', () => {
     const signals = mapSessionSignals(document)
     expect(signals).toEqual({ loginChromeVisible: false, appChromeVisible: true })
     expect(classifySession(SCHEDULING, signals)).toBe('signed_in')
-    expect(classifyPage(SCHEDULING)).toBe('scheduler')
+    expect(classifyRoute(SCHEDULING)).toEqual({ route: '/scheduling', params: {} })
     expect(extractIdentity(mapIdentitySignals(document))).toEqual({ kind: 'not_observed' })
   })
 
@@ -80,7 +82,7 @@ describe('mapSessionSignals', () => {
     const signals = mapSessionSignals(document)
     expect(signals.appChromeVisible).toBe(true)
     expect(classifySession(PATIENTS_LIST, signals)).toBe('signed_in')
-    expect(classifyPage(PATIENTS_LIST)).toBe('other')
+    expect(classifyRoute(PATIENTS_LIST)).toEqual({ route: '/patients', params: {} })
 
     const identity = extractIdentity(mapIdentitySignals(document))
     expect(identity).toEqual({ kind: 'not_observed' })
@@ -89,7 +91,9 @@ describe('mapSessionSignals', () => {
       kind: 'ready',
       originOk: true,
       session: 'signed_in',
-      page: 'other',
+      route: '/patients',
+      params: {},
+      extras: {},
       identity,
     })
     const text = host.shadowRoot?.textContent ?? ''
