@@ -1,4 +1,9 @@
+import { ApiError } from '@quiver/api-client'
 import {
+  COHORT_RECOMPUTE_CONFLICT,
+  COHORT_RECOMPUTE_FAILED,
+  COHORT_RECOMPUTE_QUEUED,
+  COHORT_RECOMPUTE_RUNNING,
   useRecomputeRptPatientCohortsMutation,
   useRptPatientCohortRebuildRangeQuery,
   useRptPatientCohortStatusQuery,
@@ -73,7 +78,7 @@ export function RptPatientCohortRefreshCard({
     setFrom(defaultRange.from)
     setTo(defaultRange.to)
     setAppliedRange({ from: defaultRange.from, to: defaultRange.to })
-  }, [defaultRange?.from, defaultRange?.to])
+  }, [defaultRange])
 
   const statusQuery = useRptPatientCohortStatusQuery(appliedRange ?? { from: '', to: '' }, {
     enabled: appliedRange != null,
@@ -88,16 +93,29 @@ export function RptPatientCohortRefreshCard({
     return { materializedCount, newPatientTotal, repurchaseTotal, monthCount: months.length }
   }, [statusQuery.data?.months])
 
+  function toastHttpFailure(err: unknown): void {
+    if (err instanceof ApiError && err.status === 409) {
+      toast.error(COHORT_RECOMPUTE_CONFLICT)
+      return
+    }
+    toast.error(COHORT_RECOMPUTE_FAILED)
+  }
+
   async function handleRefresh(range: { from: string; to: string }) {
     setAppliedRange(range)
     try {
-      await recompute.mutateAsync({ from: range.from, to: range.to })
-      toast.success('Patient cohort data refreshed')
-      onRefreshSucceeded?.(range)
-    } catch {
-      toast.error(
-        'Failed to refresh patient cohort data. A long range can time out in the browser while the server is still recomputing.',
-      )
+      const result = await recompute.run({ from: range.from, to: range.to }, (next) => {
+        if (next === 'pending') toast(COHORT_RECOMPUTE_QUEUED)
+      })
+      if (result === 'stopped') return
+      if (result === 'succeeded') {
+        toast.success('Patient cohort data refreshed')
+        onRefreshSucceeded?.(range)
+        return
+      }
+      toast.error(COHORT_RECOMPUTE_FAILED)
+    } catch (err) {
+      toastHttpFailure(err)
     }
   }
 
@@ -151,10 +169,10 @@ export function RptPatientCohortRefreshCard({
             </Button>
             <Button
               type="button"
-              disabled={recompute.isPending || from.length === 0 || to.length === 0}
+              disabled={recompute.busy || from.length === 0 || to.length === 0}
               onClick={() => void handleRefresh({ from, to })}
             >
-              {recompute.isPending ? (
+              {recompute.busy ? (
                 <>
                   <Spinner className="mr-2 size-4" />
                   Refreshing…
@@ -165,6 +183,13 @@ export function RptPatientCohortRefreshCard({
             </Button>
           </div>
         )}
+
+        {recompute.phase === 'pending' ? (
+          <p className="text-sm">{COHORT_RECOMPUTE_QUEUED}</p>
+        ) : null}
+        {recompute.phase === 'running' ? (
+          <p className="text-sm">{COHORT_RECOMPUTE_RUNNING}</p>
+        ) : null}
 
         {statusQuery.isLoading ? (
           <Skeleton className="h-48 w-full" />
@@ -220,7 +245,14 @@ export function usePatientCohortFullRefresh(opts?: {
 
   async function refreshFromEarliestData(): Promise<boolean> {
     try {
-      await recompute.mutateAsync({})
+      const result = await recompute.run({}, (next) => {
+        if (next === 'pending') toast(COHORT_RECOMPUTE_QUEUED)
+      })
+      if (result === 'stopped') return false
+      if (result !== 'succeeded') {
+        toast.error(COHORT_RECOMPUTE_FAILED)
+        return false
+      }
       const range = rebuildRangeQuery.data
       toast.success(
         range?.earliestDataMonth != null
@@ -229,17 +261,19 @@ export function usePatientCohortFullRefresh(opts?: {
       )
       opts?.onRefreshSucceeded?.('earliest')
       return true
-    } catch {
-      toast.error(
-        'Failed to refresh patient cohort data. A long range can time out in the browser while the server is still recomputing.',
-      )
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        toast.error(COHORT_RECOMPUTE_CONFLICT)
+      } else {
+        toast.error(COHORT_RECOMPUTE_FAILED)
+      }
       return false
     }
   }
 
   return {
     refreshFromEarliestData,
-    isPending: recompute.isPending,
+    isPending: recompute.busy,
     rebuildRange: rebuildRangeQuery.data,
   }
 }

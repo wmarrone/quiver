@@ -37,7 +37,7 @@ describe('locationMonthWindow', () => {
     expect(utc.month).toBe(9)
   })
 
-  it('civil through-as-of includes UTC midnight Sep 1 and stops after as-of day', () => {
+  it('calendar-date through-as-of includes UTC midnight Sep 1 and stops after as-of day', () => {
     const asOf = new Date('2026-09-16T18:30:00.000Z')
     const window = civilDateThroughAsOf(asOf, 'America/Chicago')
     expect(window.startInclusive.toISOString()).toBe('2026-09-01T00:00:00.000Z')
@@ -48,7 +48,7 @@ describe('locationMonthWindow', () => {
     expect(isInWindow(new Date('2026-09-24T00:00:00.000Z'), window)).toBe(false)
   })
 
-  it('civil upcoming is after as-of through month end', () => {
+  it('calendar-date upcoming is after as-of through month end', () => {
     const asOf = new Date('2026-09-16T18:30:00.000Z')
     const window = civilDateUpcoming(asOf, 'America/Chicago')
     expect(window.startInclusive.toISOString()).toBe('2026-09-17T00:00:00.000Z')

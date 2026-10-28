@@ -1,5 +1,5 @@
+import { testingAppointmentTypeSql } from '@quiver/definitions'
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import {
   HEARING_TEST_VISIT_STATUSES,
   SCHEDULED_HEARING_TEST_VISIT_STATUSES,
@@ -71,13 +71,12 @@ describe('queryVcpPlannerTestAppointmentOutcomeActuals', () => {
     const [sql, params] = query.mock.calls[0] as [string, unknown[]]
     expect(sql).toContain('visit.visit_anchor_date')
     expect(sql).toContain('cdr_appointment_type')
-    expect(sql).toContain('quiver_appointment_type_key IN (?)')
+    expect(sql).toContain(testingAppointmentTypeSql('apt'))
     expect(sql).toContain("visit.status = 'no_show'")
     expect(sql).toContain("visit.status = 'canceled'")
     expect(sql).toContain('COALESCE(visit.location_id, 0)')
     expect(params).toEqual([
       [...HEARING_TEST_VISIT_STATUSES],
-      [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS],
       [10],
       [...SCHEDULED_WITH_CANCELED_HEARING_TEST_VISIT_STATUSES],
       window.startDateInclusive,

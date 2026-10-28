@@ -139,7 +139,7 @@ export function ArchimedesDriverPanels({
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
       <DriverComparePanel
         title="New demand / mo"
-        subtitle="now"
+        subtitle="now · booked channel"
         alert={anyWaste}
         titleAction={
           showNewPatientTrend ? (

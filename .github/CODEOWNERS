@@ -9,6 +9,7 @@
 /apps/ @mark-arrowaud
 /infra/ @mark-arrowaud
 /packages/ @mark-arrowaud
+/packages/definitions/ @mark-arrowaud
 /scripts/ @mark-arrowaud
 /.claude/ @mark-arrowaud
 /.vscode/ @mark-arrowaud

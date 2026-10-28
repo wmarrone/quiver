@@ -15,6 +15,7 @@
     "@hookform/resolvers": "^5.2.2",
     "@quiver/api-client": "workspace:*",
     "@quiver/core-ui": "workspace:*",
+    "@quiver/definitions": "workspace:*",
     "@quiver/types": "workspace:*",
     "@tanstack/react-query": "^5.90.2",
     "@tanstack/react-table": "^8.21.3",

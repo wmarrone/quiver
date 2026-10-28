@@ -1,14 +1,8 @@
 import type { DataSource } from 'typeorm'
-import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
-import { CdrLineItem } from '../../entities/CdrLineItem'
-import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
-import { managedCareInvoiceCondition } from './vcpManagedCare'
 import {
-  applyVcpPlannerInvoiceWindow,
+  queryDeliveredByLocationMonth,
   type VcpPlannerInvoiceWindowParams,
-} from './vcpPlannerInvoiceWindow'
-
-const HAID_TYPE_CODE = PRODUCT_TYPE_BY_KEY.get('hearing_aid')!.code
+} from '../metrics/deliveredEvents'
 
 export type VcpPlannerUnitActuals = {
   totalUnitCountActual: number
@@ -35,94 +29,45 @@ export function computeTpaUnitPercentActual(totalUnits: number, tpaUnits: number
   return Math.round((tpaUnits / totalUnits) * 1000) / 10
 }
 
+function sumUnits(rows: UnitLocationMonthRow[]): UnitLocationRow[] {
+  const byLocation = new Map<number, UnitLocationRow>()
+  for (const row of rows) {
+    const existing = byLocation.get(row.locationId) ?? {
+      locationId: row.locationId,
+      totalUnits: 0,
+      tpaUnits: 0,
+    }
+    existing.totalUnits += row.totalUnits
+    existing.tpaUnits += row.tpaUnits
+    byLocation.set(row.locationId, existing)
+  }
+  return [...byLocation.values()]
+}
+
 /** Location-grained HAID units (incl. unattributed). Practice = SUM over locations. */
 export async function queryUnitActualsByLocation(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<UnitLocationRow[]> {
-  const managedCareCondition = managedCareInvoiceCondition('invoice')
-
-  const qb = dataSource
-    .getRepository(CdrLineItem)
-    .createQueryBuilder('line')
-    .innerJoin('line.invoice', 'invoice')
-    .select(attributedLocationSql('invoice.locationId'), 'locationId')
-    .addSelect(`COALESCE(SUM(CAST(line.quantity AS DECIMAL(12,3))), 0)`, 'totalUnits')
-    .addSelect(
-      `COALESCE(SUM(CASE WHEN ${managedCareCondition} THEN CAST(line.quantity AS DECIMAL(12,3)) ELSE 0 END), 0)`,
-      'tpaUnits',
-    )
-    .where('line.orgId IN (:...orgIds)', { orgIds: params.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere('line.typeCode = :haidTypeCode', { haidTypeCode: HAID_TYPE_CODE })
-    .groupBy(attributedLocationSql('invoice.locationId'))
-
-  applyVcpPlannerInvoiceWindow(qb, params)
-
-  const rows = await qb.getRawMany<{
-    locationId: string | number | null
-    totalUnits: string | number | null
-    tpaUnits: string | number | null
-  }>()
-
-  return rows.map((row) => ({
-    locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
-    totalUnits: parseFloat(String(row.totalUnits ?? 0)) || 0,
-    tpaUnits: parseFloat(String(row.tpaUnits ?? 0)) || 0,
-  }))
+  return sumUnits(await queryUnitActualsByLocationMonthly(dataSource, params))
 }
 
+/** Location- and month-grained HAID units. */
 export async function queryUnitActualsByLocationMonthly(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<UnitLocationMonthRow[]> {
-  const managedCareCondition = managedCareInvoiceCondition('invoice')
-
-  const qb = dataSource
-    .getRepository(CdrLineItem)
-    .createQueryBuilder('line')
-    .innerJoin('line.invoice', 'invoice')
-    .select('YEAR(invoice.issuedAt)', 'year')
-    .addSelect('MONTH(invoice.issuedAt)', 'month')
-    .addSelect(attributedLocationSql('invoice.locationId'), 'locationId')
-    .addSelect(`COALESCE(SUM(CAST(line.quantity AS DECIMAL(12,3))), 0)`, 'totalUnits')
-    .addSelect(
-      `COALESCE(SUM(CASE WHEN ${managedCareCondition} THEN CAST(line.quantity AS DECIMAL(12,3)) ELSE 0 END), 0)`,
-      'tpaUnits',
-    )
-    .where('line.orgId IN (:...orgIds)', { orgIds: params.orgIds })
-    .andWhere('line.deactivatedAt IS NULL')
-    .andWhere('line.typeCode = :haidTypeCode', { haidTypeCode: HAID_TYPE_CODE })
-    .groupBy('YEAR(invoice.issuedAt)')
-    .addGroupBy('MONTH(invoice.issuedAt)')
-    .addGroupBy(attributedLocationSql('invoice.locationId'))
-
-  applyVcpPlannerInvoiceWindow(qb, params)
-
-  const rows = await qb.getRawMany<{
-    year: string | number
-    month: string | number
-    locationId: string | number | null
-    totalUnits: string | number | null
-    tpaUnits: string | number | null
-  }>()
-
-  return rows
-    .map((row) => {
-      const year = Number(row.year)
-      const month = Number(row.month)
-      if (!Number.isFinite(year) || !Number.isFinite(month)) return null
-      return {
-        year,
-        month,
-        locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
-        totalUnits: parseFloat(String(row.totalUnits ?? 0)) || 0,
-        tpaUnits: parseFloat(String(row.tpaUnits ?? 0)) || 0,
-      }
-    })
-    .filter((row): row is UnitLocationMonthRow => row != null)
+  const rows = await queryDeliveredByLocationMonth(dataSource, params)
+  return rows.map((row) => ({
+    year: row.year,
+    month: row.month,
+    locationId: row.locationId,
+    totalUnits: row.units,
+    tpaUnits: row.tpaUnits,
+  }))
 }
 
+/** Practice HAID units for one trailing window. */
 export async function queryVcpPlannerUnitActuals(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
@@ -130,11 +75,8 @@ export async function queryVcpPlannerUnitActuals(
   const byLocation = await queryUnitActualsByLocation(dataSource, params)
   const idSet = params.locationIds != null ? new Set(params.locationIds) : null
   const scoped = byLocation.filter((row) => idSet == null || idSet.has(row.locationId))
-  const totalUnits = scoped.reduce((sum, row) => sum + row.totalUnits, 0)
-  const tpaUnits = scoped.reduce((sum, row) => sum + row.tpaUnits, 0)
-  const totalUnitCountActual = Math.round(totalUnits)
-  const tpaUnitCountActual = Math.round(tpaUnits)
-
+  const totalUnitCountActual = scoped.reduce((sum, row) => sum + row.totalUnits, 0)
+  const tpaUnitCountActual = scoped.reduce((sum, row) => sum + row.tpaUnits, 0)
   return {
     totalUnitCountActual,
     tpaUnitCountActual,

@@ -8,12 +8,117 @@ export const audgEarSideSchema = z.enum(['left', 'right', 'binaural', 'unknown']
 
 export const audgTransducerSchema = z.enum(['headphone', 'insert', 'bone', 'sound_field'])
 
-export const audgTonePointV1Schema = z.object({
+export const AUDG_TONE_POINT_STATUSES = [
+  'Normal',
+  'NoResponse',
+  'CouldNotTest',
+  'DidNotTest',
+  'NotMeasurable',
+  'Unrecognized',
+] as const
+
+export const audgTonePointStatusSchema = z.enum(AUDG_TONE_POINT_STATUSES)
+
+export type AudgTonePointStatus = z.infer<typeof audgTonePointStatusSchema>
+
+/**
+ * Arrow matcher. Exact `noresponse`, or any longer string that contains it.
+ * Scoring uses {@link canonicalizeTonePointStatus}, which accepts only the
+ * exact word.
+ */
+export function isNoResponseStatus(status: string): boolean {
+  const normalized = status.replace(/\s+/g, '').toLowerCase()
+  return normalized === 'noresponse' || normalized.includes('noresponse')
+}
+
+/**
+ * One canonicalizer for HIMSA tone points, the private-blob boolean, and
+ * parseAudgData. Unknown strings stay on the point as Unrecognized.
+ * `NoResponse` is an exact match after whitespace is stripped. A longer
+ * string that only contains that word is Unrecognized.
+ */
+export function canonicalizeTonePointStatus(raw: unknown): AudgTonePointStatus {
+  if (typeof raw !== 'string') return 'Unrecognized'
+  const normalized = raw.replace(/\s+/g, '').toLowerCase()
+  if (normalized.length === 0) return 'Unrecognized'
+  if (normalized === 'noresponse') return 'NoResponse'
+  if (normalized === 'normal') return 'Normal'
+  if (normalized === 'couldnottest') return 'CouldNotTest'
+  if (normalized === 'didnottest') return 'DidNotTest'
+  if (normalized === 'notmeasurable') return 'NotMeasurable'
+  return 'Unrecognized'
+}
+
+/** True only for Normal and NoResponse. A missing status is not a threshold. */
+export function isToneThreshold(status: unknown): boolean {
+  const canonical = canonicalizeTonePointStatus(status)
+  return canonical === 'Normal' || canonical === 'NoResponse'
+}
+
+export function toneThresholdPoints<T extends { status?: unknown; levelDb?: number | null }>(
+  points: readonly T[],
+): Array<T & { levelDb: number }> {
+  const kept: Array<T & { levelDb: number }> = []
+  for (const point of points) {
+    if (!isToneThreshold(point.status)) continue
+    if (point.levelDb == null || !Number.isFinite(point.levelDb)) continue
+    kept.push(point as T & { levelDb: number })
+  }
+  return kept
+}
+
+/** Scale of a tone point's raw `levelDb`. Absent on a row this slice has not rewritten. */
+export const audgLevelUnitSchema = z.enum(['hl', 'spl', 'unknown'])
+
+/**
+ * `levelDb` may be omitted on a non-threshold point. A Normal or NoResponse
+ * point still requires a finite level. The schema does not invent one.
+ * `levelUnit` is optional so a stored row this slice has not rewritten still parses.
+ */
+export const audgTonePointV1Schema = z
+  .object({
+    frequencyHz: z.number(),
+    levelDb: z.number().optional(),
+    levelUnit: audgLevelUnitSchema.optional(),
+    status: z.preprocess(canonicalizeTonePointStatus, audgTonePointStatusSchema),
+    masked: z.boolean(),
+    maskingLevelDb: z.number().optional(),
+  })
+  .superRefine((point, ctx) => {
+    if (point.status !== 'Normal' && point.status !== 'NoResponse') return
+    if (typeof point.levelDb === 'number' && Number.isFinite(point.levelDb)) return
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['levelDb'],
+      message: 'A Normal or NoResponse point requires levelDb',
+    })
+  })
+
+/** Where the patient heard a Weber tone. This is not the Weber ear. */
+export const audgWeberLateralizationSchema = z.enum(['left', 'right', 'midline', 'unknown'])
+
+export const audgWeberPointV1Schema = z.object({
   frequencyHz: z.number(),
-  levelDb: z.number(),
-  status: z.string(),
-  masked: z.boolean(),
-  maskingLevelDb: z.number().optional(),
+  lateralization: audgWeberLateralizationSchema,
+})
+
+/**
+ * Weber is one binaural collection. Lateralization lives on each point so a
+ * point cannot be stored as a left or right ear.
+ */
+export const audgWeberV1Schema = z.object({
+  earSide: z.literal('binaural'),
+  transducer: audgTransducerSchema.optional(),
+  points: z.array(audgWeberPointV1Schema),
+})
+
+/** AdditionalMasking is a sibling of tone-point masking, not a replacement. */
+export const audgAdditionalMaskingPointV1Schema = z.object({
+  frequencyHz: z.number(),
+  maskingLevelDb: z.number(),
+  earSide: audgEarSideSchema.optional(),
+  stimulusOutput: audgStimulusOutputSchema.optional(),
+  transducer: audgTransducerSchema.optional(),
 })
 
 export const audgEarV1Schema = z.object({
@@ -60,13 +165,20 @@ export const audgDataV1Schema = z.object({
       right: z.array(z.number()).optional(),
     })
     .optional(),
+  weber: audgWeberV1Schema.optional(),
+  additionalMasking: z.array(audgAdditionalMaskingPointV1Schema).optional(),
 })
 
 export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
 export type AudgEarV1 = z.infer<typeof audgEarV1Schema>
+export type AudgTonePointV1 = z.infer<typeof audgTonePointV1Schema>
 export type AudgStimulusOutput = z.infer<typeof audgStimulusOutputSchema>
 export type AudgEarSide = z.infer<typeof audgEarSideSchema>
 export type AudgTransducer = z.infer<typeof audgTransducerSchema>
+export type AudgLevelUnit = z.infer<typeof audgLevelUnitSchema>
+export type AudgWeberV1 = z.infer<typeof audgWeberV1Schema>
+export type AudgWeberLateralization = z.infer<typeof audgWeberLateralizationSchema>
+export type AudgAdditionalMaskingPointV1 = z.infer<typeof audgAdditionalMaskingPointV1Schema>
 
 /**
  * Bullseye and ASI air-conduction scoring. True only for literal AC on a
@@ -77,4 +189,30 @@ export function isAcScoringEar(ear: {
   earSide?: string | null
 }): ear is { stimulusOutput: 'AC'; earSide: 'left' | 'right' } {
   return ear.stimulusOutput === 'AC' && (ear.earSide === 'left' || ear.earSide === 'right')
+}
+
+/**
+ * Hearing level for a chart Y or a scoring map.
+ * Absent and `hl` use the raw `levelDb`. `spl` and `unknown` are withheld.
+ * A later conversion extends this function. Callers keep using it.
+ */
+export function hearingLevelDb(point: {
+  levelDb?: number | null
+  levelUnit?: AudgLevelUnit | null
+}): number | null {
+  if (point.levelDb == null) return null
+  const unit = point.levelUnit ?? undefined
+  switch (unit) {
+    case undefined:
+    case 'hl':
+      return Number.isFinite(point.levelDb) ? point.levelDb : null
+    case 'spl':
+    case 'unknown':
+      return null
+    default: {
+      const _exhaustive: never = unit
+      void _exhaustive
+      return null
+    }
+  }
 }

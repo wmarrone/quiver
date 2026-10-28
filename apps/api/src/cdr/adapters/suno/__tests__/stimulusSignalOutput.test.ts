@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isAcScoringEar } from '@quiver/types'
+import { hearingLevelDb, isAcScoringEar } from '@quiver/types'
 import { extractAsiMeasurements } from '../../../../services/arrowSpeechIndex/asiMeasureExtract'
 import { extractBullseyeMeasurements } from '../../../../services/bullseye/bullseyeMeasureExtract'
 import { buildMeasureCaptureFromClinicalAction } from '../sunoPatientMeasureProjections'
@@ -9,9 +9,42 @@ import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import {
   audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
+  readStimulusDbWeighting,
+  stimulusDbWeightingRaw,
   UNRECOGNIZED_STIMULUS_LOG_CAP,
+  type UnrecognizedTokenLog,
 } from '../stimulusSignalOutput'
 import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../noahEs/noahEsLimits'
+
+/** Private-blob exam. The 1000 Hz trace is SPL; the 2000 Hz trace is HL. */
+const PRIVATE_SPL_AND_HL_TRACE = {
+  PuretoneAudiometryExam: {
+    Traces: {
+      PuretoneAudiometry_Trace: [
+        {
+          Parameters: {
+            StimulusSide: 'Left',
+            StimulusOutput: 'AC',
+            StimulusdBWeighting: 'spl',
+          },
+          Points: {
+            PuretoneAudiometry_Point: { StimulusFrequency: 1000, StimulusDBLevel: 40 },
+          },
+        },
+        {
+          Parameters: {
+            StimulusSide: 'Right',
+            StimulusOutput: 'AC',
+            StimulusdBWeighting: 'HL',
+          },
+          Points: {
+            PuretoneAudiometry_Point: { StimulusFrequency: 2000, StimulusDBLevel: 25 },
+          },
+        },
+      ],
+    },
+  },
+}
 
 const MINIMAL_REMS = {
   noahStandardVersion: '500',
@@ -28,26 +61,56 @@ const MINIMAL_REMS = {
   ],
 }
 
-function projectXml(xml: string, onUnrecognized?: (sanitized: string) => void) {
+function projectXml(xml: string, onUnrecognized?: (event: UnrecognizedTokenLog) => void) {
   const parsed = parseNoahXmlToJson(xml)
   expect(parsed).not.toBeNull()
   return projectAudgFromHimsa(parsed!, 'unknown', onUnrecognized)
 }
 
-function toneXml(stimulus: string | null, earSide = 'Left'): string {
+function toneXml(
+  stimulus: string | null,
+  earSide = 'Left',
+  status: string | null = 'Normal',
+  weighting?: string | null,
+): string {
   const stimulusXml =
     stimulus == null ? '' : `<StimulusSignalOutput>${stimulus}</StimulusSignalOutput>`
+  const statusXml = status == null ? '' : `<TonePointStatus>${status}</TonePointStatus>`
+  const weightingXml =
+    weighting === undefined
+      ? ''
+      : weighting == null
+        ? '<StimulusdBWeighting></StimulusdBWeighting>'
+        : `<StimulusdBWeighting>${weighting}</StimulusdBWeighting>`
   return `<HIMSAAudiometricStandard Version="500">
     <ToneThresholdAudiogram>
       <EarSide>${earSide}</EarSide>
-      <AudMeasurementConditions>${stimulusXml}</AudMeasurementConditions>
+      <AudMeasurementConditions>${stimulusXml}${weightingXml}</AudMeasurementConditions>
       <TonePoints>
         <StimulusFrequency>1000</StimulusFrequency>
         <StimulusLevel>40</StimulusLevel>
-        <TonePointStatus>Normal</TonePointStatus>
+        ${statusXml}
       </TonePoints>
     </ToneThresholdAudiogram>
   </HIMSAAudiometricStandard>`
+}
+
+function scoredAt1000(data: unknown): {
+  bullseye: number | undefined
+  asiPrimary: number | undefined
+  asiStrict: number | undefined
+} {
+  const bullseye = extractBullseyeMeasurements(data, [MINIMAL_REMS])
+  const asi = extractAsiMeasurements(data, [])
+  const sideValue = (map: {
+    left: Record<number, { valueDb: number } | undefined>
+    right: Record<number, { valueDb: number } | undefined>
+  }) => map.left[1000]?.valueDb ?? map.right[1000]?.valueDb
+  return {
+    bullseye: bullseye?.audiogram.left[1000] ?? bullseye?.audiogram.right[1000],
+    asiPrimary: sideValue(asi.audiogramPrimary),
+    asiStrict: sideValue(asi.audiogramStrict),
+  }
 }
 
 function audiogramAt1000(data: unknown): { bullseye: unknown; asi: unknown } {
@@ -101,17 +164,28 @@ describe('classifyStimulusSignalOutput', () => {
   })
 
   it('logs Acoustic only as the sanitized value', () => {
-    const seen: string[] = []
+    const seen: UnrecognizedTokenLog[] = []
     const dirty = `Acoustic\n\u202E\u200E${'x'.repeat(80)}`
-    const result = classifyStimulusSignalOutput(dirty, (value) => seen.push(value))
+    const result = classifyStimulusSignalOutput(dirty, (event) => seen.push(event))
     expect(result.stimulusOutput).toBe('OTHER')
     expect(seen).toHaveLength(1)
-    expect([...seen[0]!].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20)).toBe(false)
-    expect(seen[0]!.includes('\u202E')).toBe(false)
-    expect(seen[0]!.includes('\u200E')).toBe(false)
-    expect(seen[0]!.length).toBeLessThanOrEqual(UNRECOGNIZED_STIMULUS_LOG_CAP)
-    expect(seen[0]!.startsWith('Acoustic')).toBe(true)
-    expect(result.logValue).toBe(seen[0])
+    expect(seen[0]!.field).toBe('StimulusSignalOutput')
+    const token = seen[0]!.token
+    expect([...token].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20)).toBe(false)
+    expect(token.includes('\u202E')).toBe(false)
+    expect(token.includes('\u200E')).toBe(false)
+    expect(token.length).toBeLessThanOrEqual(UNRECOGNIZED_STIMULUS_LOG_CAP)
+    expect(token.startsWith('Acoustic')).toBe(true)
+    expect(result.logValue).toBe(token)
+  })
+
+  it('does not log a stimulus token that sanitizes to empty', () => {
+    const spy = vi.fn()
+    expect(classifyStimulusSignalOutput('\u0001', spy)).toMatchObject({
+      stimulusOutput: 'OTHER',
+      logValue: '',
+    })
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it('reads a whole-word audiogram ear and leaves other text unset', () => {
@@ -132,6 +206,18 @@ describe('classifyStimulusSignalOutput', () => {
 })
 
 describe('audiogram scoring after classification', () => {
+  it('insert-phone regression snapshot is unchanged', () => {
+    const insert = projectXml(toneXml('InsertPhoneLeft'))
+    expect(extractBullseyeMeasurements(insert, [MINIMAL_REMS])?.audiogram).toEqual({
+      left: { 1000: 40 },
+      right: {},
+    })
+    expect(extractAsiMeasurements(insert, []).audiogramPrimary).toEqual({
+      left: { 1000: { valueDb: 40, source: 'measured' } },
+      right: {},
+    })
+  })
+
   it('gives AirConductor and InsertPhone the same Bullseye and ASI maps', () => {
     const air = projectXml(toneXml('AirConductorLeft'))
     const insert = projectXml(toneXml('InsertPhoneLeft'))
@@ -166,15 +252,62 @@ describe('audiogram scoring after classification', () => {
 
   it('missing StimulusSignalOutput is not air conduction', () => {
     for (const stimulus of [null, '', '   ']) {
-      const data = projectXml(toneXml(stimulus))
-      expect(data?.ears[0]?.stimulusOutput).toBeUndefined()
-      expect(data?.ears[0]?.earSide).toBe('left')
-      const bullseye = extractBullseyeMeasurements(data, [MINIMAL_REMS])
-      const asi = extractAsiMeasurements(data, [])
-      expect(bullseye?.audiogram.left[1000]).toBeUndefined()
-      expect(bullseye?.audiogram.right[1000]).toBeUndefined()
-      expect(asi.audiogramPrimary.left[1000]).toBeUndefined()
-      expect(asi.audiogramPrimary.right[1000]).toBeUndefined()
+      for (const status of ['Normal', 'CouldNotTest', null]) {
+        const data = projectXml(toneXml(stimulus, 'Left', status))
+        expect(data?.ears[0]?.stimulusOutput).toBeUndefined()
+        expect(data?.ears[0]?.earSide).toBe('left')
+        expect(data?.ears[0]?.tonePoints[0]?.levelUnit).toBe('hl')
+        const scored = scoredAt1000(data)
+        expect(scored.bullseye).toBeUndefined()
+        expect(scored.asiPrimary).toBeUndefined()
+        expect(scored.asiStrict).toBeUndefined()
+      }
+    }
+
+    const missingWithHl = {
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left' as const,
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 40,
+              levelUnit: 'hl' as const,
+              status: 'Normal',
+              masked: false,
+            },
+          ],
+        },
+      ],
+    }
+    expect(scoredAt1000(missingWithHl)).toEqual({
+      bullseye: undefined,
+      asiPrimary: undefined,
+      asiStrict: undefined,
+    })
+
+    for (const stimulusOutput of ['', '   ']) {
+      expect(
+        scoredAt1000({
+          noahStandardVersion: '500',
+          ears: [
+            {
+              earSide: 'left',
+              stimulusOutput,
+              tonePoints: [
+                {
+                  frequencyHz: 1000,
+                  levelDb: 40,
+                  levelUnit: 'hl',
+                  status: 'Normal',
+                  masked: false,
+                },
+              ],
+            },
+          ],
+        }),
+      ).toEqual({ bullseye: undefined, asiPrimary: undefined, asiStrict: undefined })
     }
   })
 
@@ -194,14 +327,239 @@ describe('audiogram scoring after classification', () => {
     expect(data?.ears[0]?.stimulusOutput).toBe('AC')
     expect(data?.ears[0]?.earSide).toBe('left')
     expect(data?.ears[0]?.transducer).toBeUndefined()
+    expect(data?.ears[0]?.tonePoints[0]?.levelUnit).toBe('hl')
+  })
+})
+
+describe('stimulusDbWeightingRaw', () => {
+  it('reads the first present weighting key and keeps an empty element', () => {
+    expect(stimulusDbWeightingRaw(null)).toBeUndefined()
+    expect(stimulusDbWeightingRaw({})).toBeUndefined()
+    expect(stimulusDbWeightingRaw({ StimulusdBWeighting: '' })).toBe('')
+    expect(stimulusDbWeightingRaw({ stimulusdBWeighting: 'spl' })).toBe('spl')
+    expect(stimulusDbWeightingRaw({ stimulusDbWeighting: 'HL' })).toBe('HL')
+    expect(stimulusDbWeightingRaw({ StimulusdBWeighting: '', stimulusDbWeighting: 'SPL' })).toBe('')
+  })
+})
+
+describe('readStimulusDbWeighting', () => {
+  it('missing StimulusdBWeighting is HL', () => {
+    expect(readStimulusDbWeighting(undefined)).toEqual({ levelUnit: 'hl' })
+    const data = projectXml(toneXml('AirConductorLeft'))
+    expect(data?.ears[0]?.tonePoints[0]?.levelUnit).toBe('hl')
+    expect(data?.ears[0]?.tonePoints[0]?.levelDb).toBe(40)
+    expect(hearingLevelDb(data!.ears[0]!.tonePoints[0]!)).toBe(40)
+    expect(scoredAt1000(data)).toEqual({ bullseye: 40, asiPrimary: 40, asiStrict: 40 })
+  })
+
+  it('keeps explicit HL plotted and scored, and keeps the raw level', () => {
+    const data = projectXml(toneXml('AirConductorLeft', 'Left', 'Normal', 'hl'))
+    expect(data?.ears[0]?.tonePoints[0]).toMatchObject({ levelDb: 40, levelUnit: 'hl' })
+    expect(hearingLevelDb(data!.ears[0]!.tonePoints[0]!)).toBe(40)
+    expect(scoredAt1000(data)).toEqual({ bullseye: 40, asiPrimary: 40, asiStrict: 40 })
+  })
+
+  it('withholds an SPL point from the HL chart and from both audiogram maps', () => {
+    const data = projectXml(toneXml('AirConductorLeft', 'Left', 'Normal', 'SPL'))
+    expect(data?.ears[0]?.tonePoints[0]).toMatchObject({ levelDb: 40, levelUnit: 'spl' })
+    expect(data?.ears[0]?.conditions).toMatchObject({ StimulusdBWeighting: 'SPL' })
+    expect(hearingLevelDb(data!.ears[0]!.tonePoints[0]!)).toBeNull()
+    expect(scoredAt1000(data)).toEqual({
+      bullseye: undefined,
+      asiPrimary: undefined,
+      asiStrict: undefined,
+    })
+    const hl = projectXml(toneXml('AirConductorLeft', 'Left', 'Normal', 'HL'))
+    expect(scoredAt1000(hl)).toEqual({ bullseye: 40, asiPrimary: 40, asiStrict: 40 })
+
+    const camel = projectAudgFromHimsa(
+      {
+        HIMSAAudiometricStandard: {
+          ToneThresholdAudiogram: [
+            {
+              EarSide: 'Left',
+              AudMeasurementConditions: {
+                StimulusSignalOutput: 'AirConductorLeft',
+                stimulusdBWeighting: 'SPL',
+              },
+              TonePoints: [{ StimulusFrequency: '1000', StimulusLevel: '40' }],
+            },
+          ],
+        },
+      },
+      'unknown',
+    )
+    expect(camel?.ears[0]?.tonePoints[0]?.levelUnit).toBe('spl')
+  })
+
+  it('tags HLX as StimulusdBWeighting and does not log a blank token', () => {
+    const spy = vi.fn()
+    expect(readStimulusDbWeighting('', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
+    expect(readStimulusDbWeighting('   ', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
+    expect(spy).not.toHaveBeenCalled()
+    expect(readStimulusDbWeighting('HLX', spy)).toEqual({ levelUnit: 'unknown', logValue: 'HLX' })
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(spy).toHaveBeenCalledWith({ field: 'StimulusdBWeighting', token: 'HLX' })
+  })
+
+  it('unknown StimulusdBWeighting fails closed', () => {
+    const seen: UnrecognizedTokenLog[] = []
+    const spy = (event: UnrecognizedTokenLog) => seen.push(event)
+    expect(readStimulusDbWeighting('', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
+    expect(readStimulusDbWeighting('   ', spy)).toEqual({ levelUnit: 'unknown', logValue: '' })
+    expect(seen).toEqual([])
+    expect(readStimulusDbWeighting('HLX', spy)).toEqual({ levelUnit: 'unknown', logValue: 'HLX' })
+    expect(readStimulusDbWeighting('SPLHL', spy)).toEqual({
+      levelUnit: 'unknown',
+      logValue: 'SPLHL',
+    })
+    expect(readStimulusDbWeighting(12, spy)).toEqual({ levelUnit: 'unknown' })
+    expect(readStimulusDbWeighting(null, spy)).toEqual({ levelUnit: 'unknown' })
+
+    const dirty = `HL\u2028X\u202E\u2066${'y'.repeat(80)}`
+    const read = readStimulusDbWeighting(dirty, spy)
+    expect(read.levelUnit).toBe('unknown')
+    expect(read.logValue).toBe(seen.at(-1)?.token)
+    expect(seen.at(-1)?.field).toBe('StimulusdBWeighting')
+    expect(read.logValue!.includes('\u2028')).toBe(false)
+    expect(read.logValue!.includes('\u202E')).toBe(false)
+    expect(read.logValue!.includes('\u2066')).toBe(false)
+    expect(read.logValue!.length).toBeLessThanOrEqual(UNRECOGNIZED_STIMULUS_LOG_CAP)
+    expect(
+      seen.filter(
+        (event) =>
+          event.token.includes('\u2028') ||
+          event.token.includes('\u202E') ||
+          event.token.includes('\u2066'),
+      ),
+    ).toEqual([])
+
+    const projected = projectXml(toneXml('AirConductorLeft', 'Left', 'Normal', 'HLX'), spy)
+    expect(projected?.ears[0]?.tonePoints[0]?.levelUnit).toBe('unknown')
+    expect(hearingLevelDb(projected!.ears[0]!.tonePoints[0]!)).toBeNull()
+    expect(scoredAt1000(projected)).toEqual({
+      bullseye: undefined,
+      asiPrimary: undefined,
+      asiStrict: undefined,
+    })
+
+    const empty = projectXml(toneXml('AirConductorLeft', 'Left', 'Normal', null))
+    expect(empty?.ears[0]?.tonePoints[0]?.levelUnit).toBe('unknown')
+    const whitespace = projectXml(toneXml('AirConductorLeft', 'Left', 'Normal', '   '))
+    expect(whitespace?.ears[0]?.tonePoints[0]?.levelUnit).toBe('unknown')
+  })
+
+  it('uses the structured levelUnit and ignores a contradictory conditions bag', () => {
+    const splWins = {
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left' as const,
+          stimulusOutput: 'AC' as const,
+          conditions: { StimulusdBWeighting: 'HL' },
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 40,
+              levelUnit: 'spl' as const,
+              status: 'Normal',
+              masked: false,
+            },
+          ],
+        },
+      ],
+    }
+    expect(hearingLevelDb(splWins.ears[0]!.tonePoints[0]!)).toBeNull()
+    expect(scoredAt1000(splWins).bullseye).toBeUndefined()
+    expect(scoredAt1000(splWins).asiPrimary).toBeUndefined()
+    expect(scoredAt1000(splWins).asiStrict).toBeUndefined()
+
+    const legacy = {
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left' as const,
+          stimulusOutput: 'AC' as const,
+          conditions: { StimulusdBWeighting: 'SPL' },
+          tonePoints: [{ frequencyHz: 1000, levelDb: 40, status: 'Normal', masked: false }],
+        },
+      ],
+    }
+    expect(hearingLevelDb(legacy.ears[0]!.tonePoints[0]!)).toBe(40)
+    expect(scoredAt1000(legacy)).toEqual({ bullseye: 40, asiPrimary: 40, asiStrict: 40 })
+  })
+
+  it('keeps a private-blob SPL trace out of both scoring maps', () => {
+    const seen: UnrecognizedTokenLog[] = []
+    const spl = projectAudgFromPrivateData(PRIVATE_SPL_AND_HL_TRACE, (event) => seen.push(event))
+    expect(spl?.ears[0]?.tonePoints[0]).toMatchObject({
+      frequencyHz: 1000,
+      levelDb: 40,
+      levelUnit: 'spl',
+    })
+    expect(spl?.ears[1]?.tonePoints[0]).toMatchObject({
+      frequencyHz: 2000,
+      levelDb: 25,
+      levelUnit: 'hl',
+    })
+    expect(seen).toEqual([])
+    const bullseye = extractBullseyeMeasurements(spl, [MINIMAL_REMS])
+    const asi = extractAsiMeasurements(spl, [])
+    expect(bullseye?.audiogram.left[1000]).toBeUndefined()
+    expect(bullseye?.audiogram.right[2000]).toBe(25)
+    expect(asi.audiogramPrimary.left[1000]).toBeUndefined()
+    expect(asi.audiogramStrict.left[1000]).toBeUndefined()
+    expect(asi.audiogramPrimary.right[2000]?.valueDb).toBe(25)
+    expect(asi.audiogramStrict.right[2000]?.valueDb).toBe(25)
+
+    const camel = projectAudgFromPrivateData({
+      PuretoneAudiometryExam: {
+        Traces: {
+          PuretoneAudiometry_Trace: {
+            Parameters: { StimulusSide: 'Right', StimulusOutput: 'AC', stimulusDbWeighting: 'HL' },
+            Points: {
+              PuretoneAudiometry_Point: { StimulusFrequency: 1000, StimulusDBLevel: 25 },
+            },
+          },
+        },
+      },
+    })
+    expect(camel?.ears[0]?.tonePoints[0]?.levelUnit).toBe('hl')
+    expect(scoredAt1000(camel).bullseye).toBe(25)
+  })
+
+  it('copies the unit onto uncomfortable-level tone points', () => {
+    const data = projectAudgFromHimsa(
+      {
+        HIMSAAudiometricStandard: {
+          UncomfortableLevel: [
+            {
+              EarSide: 'Left',
+              AudMeasurementConditions: {
+                StimulusSignalOutput: 'AirConductorLeft',
+                StimulusdBWeighting: 'SPL',
+              },
+              TonePoints: [
+                { StimulusFrequency: '500', StimulusLevel: '90', TonePointStatus: 'Normal' },
+              ],
+            },
+          ],
+        },
+      },
+      'unknown',
+    )
+    expect(data?.uncomfortableLevel?.[0]?.tonePoints[0]).toMatchObject({
+      levelDb: 90,
+      levelUnit: 'spl',
+    })
+    expect(data?.uncomfortableLevel?.[0]?.tonePoints[0]).not.toHaveProperty('levelDbHl')
   })
 })
 
 describe('harvest unrecognized stimulus', () => {
-  it('warns with the sanitized token and does not log the stripped control character', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const result = buildMeasureCaptureFromClinicalAction({
-      source: 'suno_api',
+  function audgAction(conditions: Record<string, unknown>) {
+    return {
+      source: 'suno_api' as const,
       canonicalEhrId: '11111111-1111-1111-1111-111111111111',
       dataType: 1,
       typeOfData: null,
@@ -215,13 +573,13 @@ describe('harvest unrecognized stimulus', () => {
         HIMSAAudiometricStandard: {
           ToneThresholdAudiogram: [
             {
-              AudMeasurementConditions: { StimulusSignalOutput: 'not-a-token\u0001' },
+              AudMeasurementConditions: conditions,
               TonePoints: [{ StimulusFrequency: '1000', StimulusLevel: '40' }],
             },
           ],
         },
       },
-      sourceUsed: 'decoded_detail_data',
+      sourceUsed: 'decoded_detail_data' as const,
       captureFields: {
         id: 1,
         action_id: '11111111-1111-1111-1111-111111111111',
@@ -231,11 +589,44 @@ describe('harvest unrecognized stimulus', () => {
         session_id: null,
         patient_id: null,
       },
-    })
+    }
+  }
+
+  it('warns with the sanitized token and does not log the stripped control character', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const result = buildMeasureCaptureFromClinicalAction(
+      audgAction({ StimulusSignalOutput: 'not-a-token\u0001' }),
+    )
     expect(result).not.toBeNull()
-    const text = warn.mock.calls.map((call) => String(call[0])).join(' ')
-    expect(text).toContain('not-a-token')
-    expect(text).not.toContain('\u0001')
+    expect(warn).toHaveBeenCalledWith(
+      'CDR NOAH unrecognized StimulusSignalOutput token=not-a-token',
+    )
+    warn.mockRestore()
+  })
+
+  it('tags a weighting token and does not log an empty or whitespace element', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const blank of ['', '   ']) {
+      const stored = buildMeasureCaptureFromClinicalAction(
+        audgAction({
+          StimulusSignalOutput: 'AirConductorLeft',
+          StimulusdBWeighting: blank,
+        }),
+      )
+      const point = (stored?.partial.data as { ears?: { tonePoints?: { levelUnit?: string }[] }[] })
+        .ears?.[0]?.tonePoints?.[0]
+      expect(point?.levelUnit).toBe('unknown')
+    }
+    expect(warn).not.toHaveBeenCalled()
+
+    buildMeasureCaptureFromClinicalAction(
+      audgAction({
+        StimulusSignalOutput: 'AirConductorLeft',
+        StimulusdBWeighting: 'HLX',
+      }),
+    )
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('CDR NOAH unrecognized StimulusdBWeighting token=HLX')
     warn.mockRestore()
   })
 })

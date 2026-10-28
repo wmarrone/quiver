@@ -6,6 +6,11 @@ import { HIMSA_13_RECORD_IDS, type Himsa13RecordId } from '@quiver/types'
  * Unity6.4.0, and INNOFORCE ENTstatistics 6.0. HIMSA05–HIMSA31 use placeholder
  * names. The 2026-10-14 format tally is 1×100, 7×200, 11×500, and 10×502, which
  * sums to 29. HIMSA30 and HIMSA31 sit outside that tally.
+ *
+ * None of these stand-ins is Format500CNTDNT, and none stores CouldNotTest,
+ * DidNotTest, or NotMeasurable. The licensed pack is not in this repo, so the
+ * other D4 record ids are not invented here. Format500CNTDNT is the inline test
+ * of that name.
  */
 export type Himsa13UnfixedDefect = 'D1' | 'D2' | 'D3'
 

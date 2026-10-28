@@ -5,12 +5,21 @@ import {
   audgSpeechPointV1Schema,
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
+  canonicalizeTonePointStatus,
+  isToneThreshold,
   type AudgDataV1,
   type AudgEarV1,
   type AudgStimulusOutput,
 } from '@quiver/types'
 import { isRecord } from './guards'
-import { audgEarSideFromHimsaText, classifyStimulusSignalOutput } from './stimulusSignalOutput'
+import { mapWeberAndAdditionalMasking } from './audgWeberMasking'
+import {
+  audgEarSideFromHimsaText,
+  classifyStimulusSignalOutput,
+  readStimulusDbWeighting,
+  stimulusDbWeightingRaw,
+  type UnrecognizedTokenLog,
+} from './stimulusSignalOutput'
 import {
   computeTargetSpl,
   parseSignalLevelDb,
@@ -179,20 +188,24 @@ function hearingConditionFromAudMeasurementConditions(
 
 function mapTonePointsFromHimsa(
   pointsRaw: unknown[],
+  levelUnit: z.infer<typeof audgEarV1Schema>['tonePoints'][number]['levelUnit'],
 ): z.infer<typeof audgEarV1Schema>['tonePoints'] {
   return pointsRaw
     .map((pt) => {
       if (!isRecord(pt)) return null
       const freq = parseNum(pt.StimulusFrequency ?? pt.Frequency)
+      if (freq == null) return null
       const level = parseNum(pt.StimulusLevel ?? pt.Level)
-      if (freq == null || level == null) return null
+      const status = canonicalizeTonePointStatus(pt.TonePointStatus)
+      if (isToneThreshold(status) && level == null) return null
       const maskedField = parseBool(pt.Masked)
       const maskingFreq = parseNum(pt.MaskingFrequency)
       const maskingLevelDb = parseNum(pt.MaskingLevel ?? pt.MaskingDBLevel)
       return {
         frequencyHz: freq,
-        levelDb: level,
-        status: typeof pt.TonePointStatus === 'string' ? pt.TonePointStatus : 'Unknown',
+        ...(level != null ? { levelDb: level } : {}),
+        ...(levelUnit != null ? { levelUnit } : {}),
+        status,
         masked: maskedField ?? (maskingFreq != null && maskingFreq === freq && maskingFreq > 0),
         maskingLevelDb: maskingLevelDb ?? undefined,
       }
@@ -204,7 +217,7 @@ function classifiedToneEar(
   earElement: unknown,
   audConditions: Record<string, unknown> | null,
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): Pick<AudgDataV1['ears'][number], 'earSide' | 'stimulusOutput' | 'transducer'> {
   const classified = classifyStimulusSignalOutput(
     stimulusRawFromConditions(audConditions),
@@ -227,7 +240,7 @@ function classifiedToneEar(
 function mapAudiogramEarSections(
   sections: unknown[],
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgDataV1['ears'] {
   const ears: AudgDataV1['ears'] = []
   for (const ag of sections) {
@@ -240,7 +253,8 @@ function mapAudiogramEarSections(
       onUnrecognized,
     )
     const pointsRaw = asArray(ag.TonePoints ?? ag.TonePoint)
-    const tonePoints = mapTonePointsFromHimsa(pointsRaw)
+    const weighting = readStimulusDbWeighting(stimulusDbWeightingRaw(audConditions), onUnrecognized)
+    const tonePoints = mapTonePointsFromHimsa(pointsRaw, weighting.levelUnit)
     if (tonePoints.length === 0) continue
     ears.push({
       earSide: tone.earSide,
@@ -261,7 +275,7 @@ function mapSpeechSections(
   sections: unknown[],
   pointsKey: string,
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): z.infer<typeof audgSpeechSectionV1Schema>[] {
   const out: z.infer<typeof audgSpeechSectionV1Schema>[] = []
   for (const ag of sections) {
@@ -325,7 +339,7 @@ function mapPtaAverages(std: Record<string, unknown>): AudgDataV1['ptaAverages']
 export function projectAudgFromHimsa(
   normalized: Record<string, unknown>,
   fallbackEar: EarSideKey,
-  onUnrecognized?: (sanitized: string) => void,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): AudgDataV1 | null {
   const std = normalized.HIMSAAudiometricStandard
   if (!isRecord(std)) return null
@@ -354,12 +368,15 @@ export function projectAudgFromHimsa(
     onUnrecognized,
   )
   const ptaAverages = mapPtaAverages(std)
+  const weberMasking = mapWeberAndAdditionalMasking(std, onUnrecognized)
 
   if (
     ears.length === 0 &&
     speechDiscrimination.length === 0 &&
     speechReception.length === 0 &&
-    uncomfortableLevel.length === 0
+    uncomfortableLevel.length === 0 &&
+    weberMasking.weber == null &&
+    weberMasking.additionalMasking == null
   ) {
     return null
   }
@@ -386,6 +403,10 @@ export function projectAudgFromHimsa(
     speechReception: speechReception.length > 0 ? speechReception : undefined,
     uncomfortableLevel: uncomfortableLevel.length > 0 ? uncomfortableLevel : undefined,
     ptaAverages,
+    ...(weberMasking.weber != null ? { weber: weberMasking.weber } : {}),
+    ...(weberMasking.additionalMasking != null
+      ? { additionalMasking: weberMasking.additionalMasking }
+      : {}),
   }
 }
 

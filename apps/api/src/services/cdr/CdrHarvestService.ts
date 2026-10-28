@@ -122,9 +122,10 @@ import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
 import { drainFeedImportCandidates, listFeedImportCandidates } from './sunoFeed/feedCandidates'
 import { feedImportBudgetMs, shouldSkipFeedDrainResidual } from './sunoFeed/feedImportConstants'
 import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
+import { AUDG_COLLECTION_ONLY_CREATED_NOTE } from './audgBackfillAccounting'
 import {
   assertClinicalMeasuresBackfillStart,
-  clinicalMeasuresProjectionCountName,
+  clinicalMeasuresAudgSummaryCounts,
   resolveClinicalMeasuresBackfillOptions,
   type ClinicalMeasuresBackfillOptions,
   type ResolvedClinicalMeasuresBackfill,
@@ -1162,7 +1163,6 @@ export class CdrHarvestService {
         skipUnchangedAudg: true,
       })
       noahClinicalStats = backfillResult.stats
-      const projectionKey = clinicalMeasuresProjectionCountName(backfill.dryRun)
       const finishedAt = new Date().toISOString()
       const backfillMeta = {
         patientsProcessed: backfillResult.patientsProcessed,
@@ -1174,10 +1174,8 @@ export class CdrHarvestService {
         finishedAt,
         commitSha: backfill.commitSha,
         ...(backfill.markGoUrl != null ? { markGoUrl: backfill.markGoUrl } : {}),
-        missingStimulusBefore: backfillResult.audg.missingStimulusBefore,
-        missingStimulusAfter: backfillResult.audg.missingStimulusAfter,
-        audg_stimulus_undetermined: backfillResult.audg.audg_stimulus_undetermined,
-        [projectionKey]: backfillResult.audg.projectionCount,
+        ...clinicalMeasuresAudgSummaryCounts(backfill.dryRun, backfillResult.audg),
+        audg_collection_only_created_note: AUDG_COLLECTION_ONLY_CREATED_NOTE,
       }
 
       const patientFailures = noahClinicalStats.filter((s) => s.status === 'failed').length

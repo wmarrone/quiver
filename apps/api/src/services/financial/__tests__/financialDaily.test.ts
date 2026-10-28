@@ -59,8 +59,7 @@ describe('financial daily series fold', () => {
       adjustment: new Map(),
     })
     const daySum = daily.reduce((acc, row) => acc + parseCents(row.invoicedCents), 0)
-    const locSum =
-      (fold.byLocation.get(11) ?? 0) + (fold.byLocation.get(12) ?? 0)
+    const locSum = (fold.byLocation.get(11) ?? 0) + (fold.byLocation.get(12) ?? 0)
     expect(daySum).toBe(locSum)
     expect(daySum).toBe(3900)
     expect(daily.some((d) => d.date === '2026-09-01' && d.invoicedCents === '0')).toBe(true)
@@ -203,7 +202,7 @@ describe('financial daily series fold', () => {
     expect(fold.byDay.has('2026-09-16')).toBe(false)
   })
 
-  it('keeps an Eastern-ahead civil date after the Chicago heading as-of so the series still ties out', () => {
+  it('keeps an Eastern-ahead calendar date after the Chicago heading as-of so the series still ties out', () => {
     // 11:30pm Chicago Sep 15; New York is already Sep 16. Heading stays Chicago.
     const lateChicago = new Date('2026-09-16T04:30:00.000Z')
     const daily = assembleFinancialDailySeries({

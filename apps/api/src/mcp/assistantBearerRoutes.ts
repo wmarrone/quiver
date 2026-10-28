@@ -6,6 +6,7 @@ export const ASSISTANT_BEARER_READ_ROUTES = [
   'GET /api/locations',
   'GET /api/operating-units',
   'GET /api/ops-scope/practices',
+  'GET /api/definitions',
 ] as const
 
 export type AssistantBearerReadRoute = (typeof ASSISTANT_BEARER_READ_ROUTES)[number]

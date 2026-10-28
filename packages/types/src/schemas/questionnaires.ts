@@ -1,5 +1,36 @@
 import { z } from 'zod'
-import { isoDateField } from './_fields.js'
+import {
+  questionIdField,
+  sectionIdField,
+  type ShowIfRule,
+} from './questionnaires/itemTypes/shared.js'
+import {
+  answerSchemaFor,
+  booleanQuestionSchema,
+  dateQuestionSchema,
+  formatRegisteredAnswer,
+  freeTextQuestionSchema,
+  isEmptyAnswer,
+  type itemTypeRegistry,
+  multiSelectQuestionSchema,
+  numericQuestionSchema,
+  optionCodesFor,
+  scaleQuestionSchema,
+  singleSelectQuestionSchema,
+} from './questionnaires/itemTypes/registry.js'
+
+export { formatDefaultAnswer } from './questionnaires/itemTypes/formatDefaultAnswer.js'
+export { selectOptionSchema, showIfRuleSchema } from './questionnaires/itemTypes/shared.js'
+export type { SelectOption, ShowIfRule } from './questionnaires/itemTypes/shared.js'
+export {
+  singleSelectQuestionSchema,
+  multiSelectQuestionSchema,
+  freeTextQuestionSchema,
+  numericQuestionSchema,
+  scaleQuestionSchema,
+  dateQuestionSchema,
+  booleanQuestionSchema,
+}
 
 /** Launch question types (FEAT-26). */
 export const QUESTION_TYPES = [
@@ -13,109 +44,16 @@ export const QUESTION_TYPES = [
 ] as const
 export type QuestionType = (typeof QUESTION_TYPES)[number]
 
-const questionIdField = z
-  .string()
-  .min(1, 'question id is required')
-  .max(64, 'question id is too long')
-  .regex(/^[a-z][a-z0-9_]*$/, 'question id must be snake_case starting with a letter')
+type _RegistryMissing = Exclude<QuestionType, keyof typeof itemTypeRegistry>
+type _RegistryExtra = Exclude<keyof typeof itemTypeRegistry, QuestionType>
+const _registryMatchesQuestionTypes: [_RegistryMissing] extends [never]
+  ? [_RegistryExtra] extends [never]
+    ? true
+    : never
+  : never = true
+void _registryMatchesQuestionTypes
 
-const sectionIdField = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(/^[a-z][a-z0-9_]*$/, 'section id must be snake_case starting with a letter')
-
-export const selectOptionSchema = z.object({
-  code: z.string().min(1).max(32),
-  label: z.string().min(1).max(500),
-})
-
-export type SelectOption = z.infer<typeof selectOptionSchema>
-
-/** Simple conditional display: show question when a prior answer matches. */
-export const showIfRuleSchema = z.discriminatedUnion('operator', [
-  z
-    .object({
-      operator: z.literal('equals'),
-      questionId: questionIdField,
-      value: z.union([z.string(), z.number(), z.boolean()]),
-    })
-    .strict(),
-  z
-    .object({
-      operator: z.literal('in'),
-      questionId: questionIdField,
-      values: z.array(z.union([z.string(), z.number(), z.boolean()])).min(1),
-    })
-    .strict(),
-  z
-    .object({
-      operator: z.literal('answered'),
-      questionId: questionIdField,
-    })
-    .strict(),
-])
-
-export type ShowIfRule = z.infer<typeof showIfRuleSchema>
-
-const questionBaseSchema = z.object({
-  id: questionIdField,
-  prompt: z.string().min(1).max(2000),
-  helpText: z.string().max(2000).optional(),
-  required: z.boolean().default(true),
-  sectionId: sectionIdField,
-  order: z.number().int().min(0),
-  showIf: showIfRuleSchema.optional(),
-})
-
-export const singleSelectQuestionSchema = questionBaseSchema.extend({
-  type: z.literal('single_select'),
-  options: z.array(selectOptionSchema).min(1),
-})
-
-export const multiSelectQuestionSchema = questionBaseSchema.extend({
-  type: z.literal('multi_select'),
-  options: z.array(selectOptionSchema).min(1),
-  minSelections: z.number().int().min(0).optional(),
-  maxSelections: z.number().int().positive().optional(),
-})
-
-export const freeTextQuestionSchema = questionBaseSchema.extend({
-  type: z.literal('free_text'),
-  maxLength: z.number().int().positive().max(10000).optional(),
-  multiline: z.boolean().default(false),
-})
-
-export const numericQuestionSchema = questionBaseSchema.extend({
-  type: z.literal('numeric'),
-  min: z.number().optional(),
-  max: z.number().optional(),
-  step: z.number().positive().optional(),
-  integerOnly: z.boolean().default(false),
-})
-
-export const scaleQuestionSchema = questionBaseSchema.extend({
-  type: z.literal('scale'),
-  min: z.number().int(),
-  max: z.number().int(),
-  step: z.number().int().positive().default(1),
-  minLabel: z.string().max(200).optional(),
-  maxLabel: z.string().max(200).optional(),
-})
-
-export const dateQuestionSchema = questionBaseSchema.extend({
-  type: z.literal('date'),
-  minDate: isoDateField.optional(),
-  maxDate: isoDateField.optional(),
-})
-
-export const booleanQuestionSchema = questionBaseSchema.extend({
-  type: z.literal('boolean'),
-  trueLabel: z.string().max(200).default('Yes'),
-  falseLabel: z.string().max(200).default('No'),
-})
-
-export const questionSchema = z.discriminatedUnion('type', [
+const definitionSchemas = [
   singleSelectQuestionSchema,
   multiSelectQuestionSchema,
   freeTextQuestionSchema,
@@ -123,7 +61,26 @@ export const questionSchema = z.discriminatedUnion('type', [
   scaleQuestionSchema,
   dateQuestionSchema,
   booleanQuestionSchema,
-])
+] as const
+
+type DefinitionTypeAt<I extends keyof typeof definitionSchemas & number> = z.infer<
+  (typeof definitionSchemas)[I]
+>['type']
+type _DefinitionOrder = [
+  DefinitionTypeAt<0>,
+  DefinitionTypeAt<1>,
+  DefinitionTypeAt<2>,
+  DefinitionTypeAt<3>,
+  DefinitionTypeAt<4>,
+  DefinitionTypeAt<5>,
+  DefinitionTypeAt<6>,
+] extends typeof QUESTION_TYPES
+  ? true
+  : never
+const _definitionOrderMatchesQuestionTypes: _DefinitionOrder = true
+void _definitionOrderMatchesQuestionTypes
+
+export const questionSchema = z.discriminatedUnion('type', definitionSchemas)
 
 export type Question = z.infer<typeof questionSchema>
 
@@ -261,7 +218,7 @@ export const questionnaireSchema = z
             path: ['questions'],
           })
         } else {
-          const refCodes = selectOptionCodes(ref)
+          const refCodes = optionCodesFor(ref)
           if (refCodes != null) {
             if (q.showIf.operator === 'equals' && typeof q.showIf.value === 'string') {
               if (!refCodes.has(q.showIf.value)) {
@@ -322,7 +279,8 @@ export const questionnaireSchema = z
             })
             continue
           }
-          if (q.type === 'single_select' || q.type === 'multi_select') {
+          const codes = optionCodesFor(q)
+          if (codes != null) {
             if (term.optionWeights == null) {
               ctx.addIssue({
                 code: 'custom',
@@ -330,7 +288,6 @@ export const questionnaireSchema = z
                 path: ['scoring'],
               })
             } else {
-              const codes = selectOptionCodes(q)!
               for (const key of Object.keys(term.optionWeights)) {
                 if (!codes.has(key)) {
                   ctx.addIssue({
@@ -362,13 +319,6 @@ export type ScoringProvenance =
   | { kind: 'module'; moduleName: string; moduleVersion: string }
 
 export type QuestionnaireAnswers = Record<string, unknown>
-
-function selectOptionCodes(question: Question): Set<string> | null {
-  if (question.type === 'single_select' || question.type === 'multi_select') {
-    return new Set(question.options.map((o) => o.code))
-  }
-  return null
-}
 
 function cutoffBounds(c: ScoreCutoff): { min: number; max: number } {
   return {
@@ -426,69 +376,6 @@ export function visibleQuestions(
   })
 }
 
-function isAnswerEmpty(value: unknown): boolean {
-  if (value === undefined || value === null) return true
-  if (typeof value === 'string' && value.trim() === '') return true
-  if (Array.isArray(value) && value.length === 0) return true
-  return false
-}
-
-function buildAnswerFieldSchema(question: Question): z.ZodTypeAny {
-  switch (question.type) {
-    case 'single_select': {
-      const codes = question.options.map((o) => o.code) as [string, ...string[]]
-      return z.enum(codes)
-    }
-    case 'multi_select': {
-      const codes = question.options.map((o) => o.code) as [string, ...string[]]
-      let s = z.array(z.enum(codes))
-      if (question.minSelections != null) {
-        s = s.min(question.minSelections)
-      }
-      if (question.maxSelections != null) {
-        s = s.max(question.maxSelections)
-      }
-      return s
-    }
-    case 'free_text': {
-      let s = z.string()
-      if (question.maxLength != null) {
-        s = s.max(question.maxLength)
-      }
-      return s
-    }
-    case 'numeric': {
-      let s = z.number()
-      if (question.min != null) s = s.min(question.min)
-      if (question.max != null) s = s.max(question.max)
-      if (question.integerOnly) s = s.int()
-      return s
-    }
-    case 'scale': {
-      let s = z.number().int().min(question.min).max(question.max)
-      if (question.step != null && question.step > 1) {
-        s = s.refine(
-          (v) => (v - question.min) % question.step === 0,
-          `value must align to step ${question.step}`,
-        )
-      }
-      return s
-    }
-    case 'date': {
-      let s = isoDateField
-      if (question.minDate != null) {
-        s = s.refine((d) => d >= question.minDate!, 'date is before minimum')
-      }
-      if (question.maxDate != null) {
-        s = s.refine((d) => d <= question.maxDate!, 'date is after maximum')
-      }
-      return s
-    }
-    case 'boolean':
-      return z.boolean()
-  }
-}
-
 export type AnswerValidationResult =
   | { ok: true; answers: QuestionnaireAnswers }
   | { ok: false; errors: Array<{ questionId: string; message: string }> }
@@ -506,13 +393,13 @@ export function validateQuestionnaireAnswers(
 
   for (const q of visible) {
     const raw = answers[q.id]
-    if (q.required && isAnswerEmpty(raw)) {
+    if (q.required && isEmptyAnswer(q, raw)) {
       errors.push({ questionId: q.id, message: 'This question is required' })
       continue
     }
-    if (!q.required && isAnswerEmpty(raw)) continue
+    if (!q.required && isEmptyAnswer(q, raw)) continue
 
-    const fieldSchema = buildAnswerFieldSchema(q)
+    const fieldSchema = answerSchemaFor(q)
     const parsed = fieldSchema.safeParse(raw)
     if (!parsed.success) {
       const msg = parsed.error.issues.map((i) => i.message).join('; ') || 'Invalid answer'
@@ -522,6 +409,11 @@ export function validateQuestionnaireAnswers(
 
   if (errors.length > 0) return { ok: false, errors }
   return { ok: true, answers: pruneToVisibleAnswers(schema, answers) }
+}
+
+/** Staff display string for a question that is present on the schema. */
+export function formatAnswer(def: Question, answer: unknown): string {
+  return formatRegisteredAnswer(def, answer)
 }
 
 /** Parse and validate a stored questionnaire schema JSON blob. */
