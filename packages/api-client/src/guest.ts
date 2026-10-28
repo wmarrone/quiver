@@ -30,9 +30,13 @@ export class GuestApiError extends Error {
 /** Guest API client interface — implemented by delivery apps (FEAT-41/42). */
 export type MarketingGuestApi = {
   start(grantSlug: string): Promise<{ grantSlug: string; listName?: string }>
-  startEmailOtp(): Promise<{ attemptId: string; devCode?: string }>
-  verify(body: { attemptId: string; code: string }): Promise<{ verified: boolean }>
-  downloadCsv(): Promise<{ filename: string; csv: string }>
+  startEmailOtp(grantSlug: string): Promise<{ attemptId: string; devCode?: string }>
+  verify(body: {
+    grantSlug: string
+    attemptId: string
+    code: string
+  }): Promise<{ verified: boolean }>
+  downloadCsv(grantSlug: string): Promise<{ filename: string; csv: string }>
 }
 
 export type GuestApi = {
@@ -141,10 +145,12 @@ export function createMarketingGuestApi(config: GuestApiClientConfig): Marketing
       const data = await requestJson<unknown>('POST', '/guest/marketing/start', { grantSlug })
       return parseWithSchema(marketingGuestStartResponseSchema, data, 'guest.marketing.start')
     },
-    startEmailOtp: () => requestJson('POST', '/guest/marketing/verify/email/start'),
+    startEmailOtp: (grantSlug) =>
+      requestJson('POST', '/guest/marketing/verify/email/start', { grantSlug }),
     verify: (body) => requestJson('POST', '/guest/marketing/verify', body),
-    async downloadCsv() {
-      const res = await fetchImpl(`${baseUrl}/guest/marketing/csv`, {
+    async downloadCsv(grantSlug) {
+      const query = encodeURIComponent(grantSlug)
+      const res = await fetchImpl(`${baseUrl}/guest/marketing/csv?grantSlug=${query}`, {
         method: 'GET',
         credentials: 'include',
       })
