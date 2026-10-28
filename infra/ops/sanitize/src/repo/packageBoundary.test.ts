@@ -56,16 +56,25 @@ function gitText(args: readonly string[]): string {
   return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' })
 }
 
+function hasRef(name: string): boolean {
+  try {
+    gitText(['rev-parse', '--verify', '--quiet', name])
+    return true
+  } catch {
+    return false
+  }
+}
+
 function baseRef(): string {
   for (const name of ['origin/master', 'master']) {
-    try {
-      gitText(['rev-parse', '--verify', '--quiet', name])
-      return name
-    } catch {
-      continue
-    }
+    if (hasRef(name)) return name
   }
-  throw new Error('no master ref')
+  // ci-pr checks out the pull request at depth 1, so master is not local.
+  const base = process.env.GITHUB_BASE_REF ?? 'master'
+  const remote = `origin/${base}`
+  gitText(['fetch', '--no-tags', '--depth=1', 'origin', `+${base}:refs/remotes/${remote}`])
+  if (!hasRef(remote)) throw new Error('no master ref')
+  return remote
 }
 
 describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {

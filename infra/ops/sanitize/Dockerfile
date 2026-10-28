@@ -29,9 +29,10 @@ RUN test -f /out/dist/cli.js
 
 FROM node:24-bookworm-slim AS runtime
 USER root
+# RPM-GPG-KEY-mysql-2023 expired 2025-10-22. The 2025 file is that key renewed through 2027-10-23.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
-  && curl -fsSL https://repo.mysql.com/RPM-GPG-KEY-mysql-2023 | gpg --dearmor -o /usr/share/keyrings/mysql.gpg \
+  && curl -fsSL https://repo.mysql.com/RPM-GPG-KEY-mysql-2025 | gpg --dearmor -o /usr/share/keyrings/mysql.gpg \
   && echo "deb [signed-by=/usr/share/keyrings/mysql.gpg] https://repo.mysql.com/apt/debian bookworm mysql-8.0" > /etc/apt/sources.list.d/mysql.list \
   && apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mysql-community-client \

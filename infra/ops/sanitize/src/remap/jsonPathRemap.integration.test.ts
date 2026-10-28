@@ -44,31 +44,23 @@ async function reset(conn: Connection): Promise<void> {
   await conn.query('SET FOREIGN_KEY_CHECKS = 1')
 }
 
-async function fixture(conn: Connection, locationId: number): Promise<void> {
-  await conn.query(
-    'CREATE TABLE `marketing_support_list_membership` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
-  )
-  await conn.query(
-    'CREATE TABLE `location` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
-  )
-  await conn.query(
-    'CREATE TABLE `vcp_plan_group` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
-  )
-  await conn.query(
-    'CREATE TABLE `vcp_plan_unit` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
-  )
-  await conn.query(
-    'CREATE TABLE `marketing_support_list_download_grant` (`id` INT NOT NULL PRIMARY KEY, `member_slugs_json` JSON NULL)',
-  )
-  await conn.query(
-    'CREATE TABLE `scheduled_work_item` (`id` INT NOT NULL PRIMARY KEY, `payload_json` JSON NULL)',
-  )
-  await conn.query(
-    'CREATE TABLE `vcp_plan_frozen_month` (`id` INT NOT NULL PRIMARY KEY, `payload` JSON NULL)',
-  )
-  await conn.query(
-    'CREATE TABLE `vcp_plan_revision` (`id` INT NOT NULL PRIMARY KEY, `working_snapshot` JSON NULL)',
-  )
+const fixtureTables = [
+  'CREATE TABLE `marketing_support_list_membership` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
+  'CREATE TABLE `location` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
+  'CREATE TABLE `vcp_plan_group` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
+  'CREATE TABLE `vcp_plan_unit` (`id` INT NOT NULL PRIMARY KEY, `slug` VARCHAR(64) NOT NULL)',
+  'CREATE TABLE `marketing_support_list_download_grant` (`id` INT NOT NULL PRIMARY KEY, `member_slugs_json` JSON NULL)',
+  'CREATE TABLE `scheduled_work_item` (`id` INT NOT NULL PRIMARY KEY, `payload_json` JSON NULL)',
+  'CREATE TABLE `vcp_plan_frozen_month` (`id` INT NOT NULL PRIMARY KEY, `payload` JSON NULL)',
+  'CREATE TABLE `vcp_plan_revision` (`id` INT NOT NULL PRIMARY KEY, `working_snapshot` JSON NULL)',
+  'CREATE TABLE `_sanitize_idmap` (`table_name` VARCHAR(64) NOT NULL, `old_id` BIGINT NOT NULL, `new_id` BIGINT NOT NULL, PRIMARY KEY (`table_name`, `old_id`))',
+]
+
+async function createFixtureTables(conn: Connection): Promise<void> {
+  for (const sql of fixtureTables) await conn.query(sql)
+}
+
+async function seedFixture(conn: Connection, locationId: number): Promise<void> {
   await conn.query('INSERT INTO `marketing_support_list_membership` (`id`, `slug`) VALUES (1, ?)', [
     oldSlug,
   ])
@@ -102,18 +94,15 @@ async function fixture(conn: Connection, locationId: number): Promise<void> {
     JSON.stringify(snapshot),
   ])
   await conn.query(
-    `CREATE TABLE \`_sanitize_idmap\` (
-      \`table_name\` VARCHAR(64) NOT NULL,
-      \`old_id\` BIGINT NOT NULL,
-      \`new_id\` BIGINT NOT NULL,
-      PRIMARY KEY (\`table_name\`, \`old_id\`)
-    )`,
-  )
-  await conn.query(
     'INSERT INTO `_sanitize_idmap` (`table_name`, `old_id`, `new_id`) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)',
     ['location', 10, 2, 'operating_unit', 20, 4, 'org', 30, 1],
   )
   await createWatermark(asSql(conn), 'run', 'fixture', new Date('2026-03-15T00:00:00.000Z'))
+}
+
+async function fixture(conn: Connection, locationId: number): Promise<void> {
+  await createFixtureTables(conn)
+  await seedFixture(conn, locationId)
 }
 
 describe('json path remap on MySQL', () => {
