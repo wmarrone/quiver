@@ -13,7 +13,7 @@ export type LocationInstantCents = {
   instant: Date
   cents: number
   unverifiedCents?: number
-  /** Civil Suno stamps use UTC date; visit instants use location wall date. */
+  /** Suno date stamps use the UTC calendar date; visit instants use location wall date. */
   dayMode?: 'instant' | 'civil'
 }
 
@@ -91,7 +91,13 @@ export function assembleFinancialDailySeries(opts: {
   for (let day = 1; day <= lastFillDay; day++) {
     dates.add(isoDate(opts.year, opts.month, day))
   }
-  for (const map of [opts.invoiced, opts.delivered, opts.unverified, opts.collected, opts.adjustment]) {
+  for (const map of [
+    opts.invoiced,
+    opts.delivered,
+    opts.unverified,
+    opts.collected,
+    opts.adjustment,
+  ]) {
     for (const date of map.keys()) {
       dates.add(date)
     }

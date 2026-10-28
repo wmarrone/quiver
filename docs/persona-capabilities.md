@@ -1,6 +1,6 @@
 # Quiver — Capabilities by Persona
 
-> **As of:** 2026-09-16 · **Status:** Living reference — kept in sync with shipped capabilities.
+> **As of:** 2026-10-21 · **Status:** Living reference — kept in sync with shipped capabilities.
 
 > **Purpose:** Presentation source material describing what the Quiver platform (by Arrow Audiology)
 > can do today, organized by the people we build for. This is a capability catalog, not a technical
@@ -159,6 +159,7 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 | Capability                                     | Status  | Notes                                                                                                                                                                                                                       |
 | ---------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Month-to-date invoiced / delivered / collected | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows. |
+| Metric definitions                             | Shipped | `/definitions`. Sortable table of KPIs, datapoints, and rules shared by the planner and the financial dashboards. Search, kind, and surface narrow the list. Shown when any VCP or financial dashboard feature is visible.  |
 | Triage worklists                               | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true.                                          |
 
 ### Arrow Speech Index (ASI)

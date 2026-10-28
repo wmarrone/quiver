@@ -313,7 +313,26 @@ export {
   type GetPracticeInput,
   type ListPracticesInput,
   type ListPracticesOutput,
+  getDefinitionInputSchema,
+  listDefinitionsInputSchema,
+  type GetDefinitionInput,
+  type ListDefinitionsInput,
 } from './assistantGrant.js'
+export {
+  CHANNEL_AXES,
+  DEFINITIONS_FEATURE_KEYS,
+  DEFINITION_KINDS,
+  DEFINITION_SURFACES,
+  DEFINITION_UNITS,
+  REVIEW_STATUSES,
+  type ChannelAxis,
+  type DefinitionKind,
+  type DefinitionListItem,
+  type DefinitionSurface,
+  type DefinitionUnit,
+  type DefinitionsListResponse,
+  type ReviewStatus,
+} from './api/definitions.js'
 export {
   EHR_SYSTEMS,
   EHR_SYSTEM_BY_CODE,
@@ -844,12 +863,10 @@ export type {
 export {
   FINANCIAL_BILLING_QUEUE_STATUSES,
   FINANCIAL_DASHBOARD_VIEWS,
-  FINANCIAL_DEVICE_TYPE_CODES,
   FINANCIAL_KPI_LEDGER_KINDS,
   FINANCIAL_LEDGER_CHILD_KINDS,
   FINANCIAL_LEDGER_KINDS,
   FINANCIAL_ROLLUP_NODE_KINDS,
-  FINANCIAL_SERIAL_TYPE_CODES,
   FINANCIAL_STUCK_VISIT_STATUSES,
   FINANCIAL_WORKLIST_KINDS,
   isFinancialLedgerKind,
@@ -951,6 +968,8 @@ export type {
   RptPatientCohortStatusResponse,
   RptPatientCohortRebuildRangeResponse,
   RecomputeRptPatientCohortsRequest,
+  PatientCohortRecomputeAccepted,
+  PatientCohortRecomputeStatus,
 } from './api/rptPatientCohorts.js'
 export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
@@ -1390,6 +1409,7 @@ export {
   SCHEDULED_WORK_STATUSES,
   type OperatorBackgroundWorkItem,
   type OperatorBackgroundWorkListResponse,
+  type OperatorPlannerSnapshotDryRunResponse,
   type OperatorPlannerSnapshotEnqueueRequest,
   type OperatorPracticeLocation,
   type OperatorPracticeLocationsResponse,
@@ -1404,10 +1424,8 @@ export {
 export {
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,
-  VCP_FACT_DEFINITIONS,
   VCP_FACT_FIELDS,
   emptyVcpPlannerFacts,
-  type VcpFactDefinition,
   type VcpFactField,
   type VcpPatientCohortMonthlySnapshot,
   type VcpPlannerFacts,

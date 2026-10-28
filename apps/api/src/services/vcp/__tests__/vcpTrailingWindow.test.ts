@@ -35,4 +35,14 @@ describe('vcpTrailingWindow', () => {
     expect(window.periodStart).toBe('2025-11-01')
     expect(window.periodEnd).toBe('2026-01-31')
   })
+
+  it('counts sales through the as-of day in Central time', () => {
+    // 9 p.m. Central on Dec 4 is already Dec 5 in UTC.
+    expect(trailingMonthWindow('T3', new Date('2026-12-05T03:00:00.000Z'))).toMatchObject({
+      salesThroughDateExclusive: '2026-12-05',
+    })
+    expect(trailingMonthWindow('T3', new Date('2026-12-31T23:30:00.000Z'))).toMatchObject({
+      salesThroughDateExclusive: '2027-01-01',
+    })
+  })
 })

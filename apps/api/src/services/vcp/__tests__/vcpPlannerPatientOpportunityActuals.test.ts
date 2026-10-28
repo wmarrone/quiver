@@ -11,7 +11,7 @@ import {
 import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 
 vi.mock('../vcpPlannerPatientCohortFacts.js', () => ({
-  ensureOrgCohortMonths: vi.fn().mockResolvedValue(undefined),
+  checkOrgCohortWatermarks: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../vcpPatientOpportunityQueries.js', async (importOriginal) => {

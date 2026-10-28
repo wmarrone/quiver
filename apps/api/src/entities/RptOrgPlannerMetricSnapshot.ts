@@ -54,6 +54,10 @@ export class RptOrgPlannerMetricSnapshot {
   @Column({ type: 'int', name: 'computation_version', default: 0 })
   computationVersion!: number
 
+  /** Deployed definition version. A different value, including null, is a snapshot miss. */
+  @Column({ type: 'int', name: 'definition_version', nullable: true })
+  definitionVersion!: number | null
+
   @Column({ type: 'datetime', precision: 3, name: 'computed_at' })
   computedAt!: Date
 
