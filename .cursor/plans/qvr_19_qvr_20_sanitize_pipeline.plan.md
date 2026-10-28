@@ -293,6 +293,8 @@ TypeScript files are new unless marked modify. Budgets: file ≤ 500 lines, func
 
 ### Pipeline modules (`src/`)
 
+The schema-coverage gate lives in `schema-coverage/`, not `coverage/`. The repository `.gitignore` ignores every directory named `coverage` because that is where Vitest and Istanbul write reports. A source directory with that name is dropped on checkout, and `runPipeline.ts` cannot typecheck. The module names stay `coverageGate`, `jsonPathWalk`, and `liveSchema`. `--stop-after coverage` is the phase name and does not change.
+
 | File | Responsibility | Lines |
 | --- | --- | --- |
 | `log.ts` | The one logger every module uses. Redacts the keys `password`, `pepper`, `authorization`, `token` (case-insensitive) and the password in a connection URL, with `***`. No module calls `console` directly. | ~60 |
@@ -301,9 +303,9 @@ TypeScript files are new unless marked modify. Budgets: file ≤ 500 lines, func
 | `runPipeline.ts` | Order: preflight, lock, isolate (restore or snapshot fallback), provenance gate, password, connect, identity probe, coverage, watermark, triggers, delete, remap, rewrite, scrub, generalize, guards, secrets, smoke, pack, audit, teardown in `finally`. Honors `--stop-after`. | ~220 |
 | `map/mapSchema.ts` | Zod for one entry. Exhaustive `action`, `guard`, `rewrite`, `fake_format`, and `remap_format` unions (`R3.6`). | ~200 |
 | `map/loadMap.ts` | Read YAML, reject duplicate table+column and table+path, require `fake_format` on every `scrub_fake`, require `remap_domain` (or a composite `remap_format`) on every `structural_remap` JSON path, reject an unknown guard name, compute `map_sha256` over the file bytes. | ~140 |
-| `coverage/liveSchema.ts` | `INFORMATION_SCHEMA.COLUMNS`, `TRIGGERS`, and `STATISTICS` queries. | ~100 |
-| `coverage/coverageGate.ts` | Both directions for tables and columns. Ignores tables whose name starts `_sanitize_`. Fails when a `scrub_fake` column in a unique index is shorter than 16 characters, and when a column `structural_remap` integer has neither a discovered FK nor `remap_domain`. | ~170 |
-| `coverage/jsonPathWalk.ts` | Streamed row cursor, set of seen key paths, recursion stops at `secrets_null` and at `guard` open maps. | ~170 |
+| `schema-coverage/liveSchema.ts` | `INFORMATION_SCHEMA.COLUMNS`, `TRIGGERS`, and `STATISTICS` queries. | ~100 |
+| `schema-coverage/coverageGate.ts` | Both directions for tables and columns. Ignores tables whose name starts `_sanitize_`. Fails when a `scrub_fake` column in a unique index is shorter than 16 characters, and when a column `structural_remap` integer has neither a discovered FK nor `remap_domain`. | ~170 |
+| `schema-coverage/jsonPathWalk.ts` | Streamed row cursor, set of seen key paths, recursion stops at `secrets_null` and at `guard` open maps. | ~170 |
 | `sql/generatedColumns.ts` | Skip `EXTRA` containing `GENERATED`. | ~50 |
 | `sql/secretsNull.ts` | `NULL`, `'{}'`, `''`, or the token-hash digest. | ~80 |
 | `sql/deleteRows.ts` | `DELETE` for table-level `delete_rows` after triggers are gone. | ~40 |
@@ -390,9 +392,9 @@ Paths are under `infra/ops/sanitize/src/` unless stated. Each row lists the acce
 | --- | --- |
 | `map/loadMap.test.ts` | QVR-19-AC11, QVR-19-AC28, QVR-19-AC4 (action flip) |
 | `determination.test.ts` | QVR-20-AC1, QVR-20-AC2, QVR-20-AC22 (real map names), QVR-20-AC11 (manifest keys) |
-| `coverage/coverageGate.integration.test.ts` | QVR-19-AC5, QVR-19-AC29 (unique-index length) |
-| `coverage/jsonPathWalk.integration.test.ts` | QVR-19-AC23, QVR-19-AC40 |
-| `coverage/realSchema.integration.test.ts` | QVR-19-AC35, QVR-20-AC18 (writes the pack for the script) |
+| `schema-coverage/coverageGate.integration.test.ts` | QVR-19-AC5, QVR-19-AC29 (unique-index length) |
+| `schema-coverage/jsonPathWalk.integration.test.ts` | QVR-19-AC23, QVR-19-AC40 |
+| `schema-coverage/realSchema.integration.test.ts` | QVR-19-AC35, QVR-20-AC18 (writes the pack for the script) |
 | `runPipeline.integration.test.ts` | QVR-19-AC1, QVR-19-AC2, QVR-19-AC3, QVR-19-AC8, QVR-19-AC9, QVR-19-AC17, QVR-19-AC20, QVR-19-AC22, QVR-19-AC24, QVR-19-AC33, QVR-19-AC36, QVR-19-AC37, QVR-19-AC46, QVR-20-AC9, QVR-20-AC21 |
 | `smoke/smokeRules.integration.test.ts` | QVR-19-AC6, QVR-19-AC7, QVR-19-AC27 |
 | `transform/generalizeDob.test.ts` | QVR-19-AC15, QVR-19-AC16 |

@@ -1,0 +1,77 @@
+import { EventEmitter } from 'node:events'
+import { gzipSync } from 'node:zlib'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { describe, expect, it, vi } from 'vitest'
+import { importMysqlCli, restorePack } from './restorePack.js'
+
+let exitCode = 1
+
+const spawned = vi.hoisted(() => [] as string[][])
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = (await importOriginal()) as object
+  return {
+    ...actual,
+    spawn: (_command: string, args: readonly string[]) => {
+      spawned.push([...args])
+      const child = new EventEmitter() as EventEmitter & {
+        stdin: PassThrough
+        stderr: PassThrough
+        stdout: null
+      }
+      child.stdin = new PassThrough()
+      child.stderr = new PassThrough()
+      child.stdout = null
+      child.stdin.on('finish', () => {
+        child.stderr.emit('data', Buffer.from('x'.repeat(500)))
+        child.stderr.emit('data', Buffer.from('y'))
+        child.emit('close', exitCode)
+      })
+      return child
+    },
+  }
+})
+
+describe('importMysqlCli', () => {
+  it('refuses a nonzero mysql exit and imports when the client exits 0', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sanitize-import-'))
+    const body = gzipSync('SELECT 1;\n')
+    const pack = join(dir, 'pack.sql.gz')
+    const manifest = join(dir, 'manifest.json')
+    writeFileSync(pack, body)
+    const { createHash } = await import('node:crypto')
+    const sha = createHash('sha256').update(body).digest('hex')
+    writeFileSync(manifest, JSON.stringify({ sha256: sha }))
+    await expect(
+      importMysqlCli(pack, {
+        host: '127.0.0.1',
+        user: 'root',
+        password: 'root',
+        database: 'quiver_sanitize',
+      }),
+    ).rejects.toThrow(/mysql import exited 1/)
+    expect(spawned.flat().join(' ')).not.toContain('--password=')
+    expect(spawned.flat().some((arg) => arg.startsWith('--defaults-extra-file='))).toBe(true)
+    exitCode = 0
+    const conn = { host: '127.0.0.1', query: async () => [{ id: 9 }] }
+    await restorePack({
+      packPath: pack,
+      manifestPath: manifest,
+      host: '127.0.0.1',
+      devOperatorEmail: 'operator@example.invalid',
+      mysql: { host: '127.0.0.1', user: 'root', password: 'root', database: 'quiver_sanitize' },
+      conn,
+    })
+    await expect(
+      restorePack({
+        packPath: pack,
+        manifestPath: manifest,
+        host: '127.0.0.1',
+        devOperatorEmail: 'operator@example.invalid',
+      }),
+    ).rejects.toThrow(/needs a connection/)
+  })
+})

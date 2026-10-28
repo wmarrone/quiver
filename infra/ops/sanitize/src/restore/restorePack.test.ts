@@ -1,0 +1,82 @@
+import { gzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { restorePack } from './restorePack.js'
+
+function files(body: string, sha?: string): { packPath: string; manifestPath: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'sanitize-restore-unit-'))
+  const packPath = join(dir, 'pack.sql.gz')
+  const gzip = gzipSync(body)
+  writeFileSync(packPath, gzip)
+  const manifestPath = join(dir, 'manifest.json')
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({ sha256: sha ?? createHash('sha256').update(gzip).digest('hex') }),
+  )
+  return { packPath, manifestPath }
+}
+
+describe('restorePack', () => {
+  it('verifies, imports, and refuses a missing importer', async () => {
+    const good = files('SELECT 1;')
+    await restorePack({ ...good, host: '127.0.0.1', verifyOnly: true })
+    let imported = 0
+    await restorePack({
+      ...good,
+      host: '127.0.0.1',
+      importPack: async () => {
+        imported += 1
+      },
+    })
+    expect(imported).toBe(1)
+    await expect(restorePack({ ...good, host: '127.0.0.1' })).rejects.toThrow(/needs an importer/)
+    await expect(
+      restorePack({ ...files('SELECT 1;', 'aa'.repeat(32)), host: '127.0.0.1', verifyOnly: true }),
+    ).rejects.toThrow(/mismatch/)
+  })
+
+  it('links one platform user on localhost', async () => {
+    const good = files('SELECT 1;')
+    const steps: string[] = []
+    await restorePack({
+      ...good,
+      host: '::1',
+      conn: {
+        host: '::1',
+        query: async (sql) => {
+          steps.push(sql)
+          return sql.includes('SELECT') ? [{ id: 1 }] : []
+        },
+      },
+      devOperatorEmail: 'operator@example.invalid',
+      importPack: async () => {
+        steps.push('import')
+      },
+    })
+    expect(steps[0]).toBe('import')
+    expect(steps[1]).toContain('ORDER BY u.id')
+    expect(steps[2]).toContain('cognito_sub = NULL')
+    const refused: string[] = []
+    await expect(
+      restorePack({
+        ...good,
+        host: 'db.example',
+        conn: {
+          host: 'db.example',
+          query: async (sql) => {
+            refused.push(sql)
+            return []
+          },
+        },
+        devOperatorEmail: 'operator@example.invalid',
+        importPack: async () => {
+          refused.push('import')
+        },
+      }),
+    ).rejects.toThrow(/non-local/)
+    expect(refused).toEqual([])
+  })
+})

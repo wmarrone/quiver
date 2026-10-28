@@ -1,0 +1,69 @@
+output "job_role_arn" {
+  description = "Sanitize ECS task role ARN."
+  value       = aws_iam_role.job.arn
+}
+
+output "execution_role_arn" {
+  description = "Sanitize ECS execution role ARN."
+  value       = aws_iam_role.execution.arn
+}
+
+output "operator_role_arn" {
+  description = "Role a human assumes to start a run and presign a fetch."
+  value       = aws_iam_role.operator.arn
+}
+
+output "reaper_schedule_role_arn" {
+  description = "EventBridge Scheduler role that starts the hourly reap task."
+  value       = aws_iam_role.reaper.arn
+}
+
+output "pepper_secret_arn" {
+  description = "Pepper secret ARN. Null until pepper_kms_key_arn is set. No password."
+  value       = one(aws_secretsmanager_secret.pepper[*].arn)
+}
+
+output "distribution_bucket_name" {
+  description = "Pack bucket name."
+  value       = aws_s3_bucket.distribution.id
+}
+
+output "lock_table_name" {
+  description = "Lock table name. Null until audit_kms_key_arn is set."
+  value       = one(aws_dynamodb_table.lock[*].name)
+}
+
+output "audit_table_name" {
+  description = "Audit table name. Null until audit_kms_key_arn is set."
+  value       = one(aws_dynamodb_table.audit[*].name)
+}
+
+output "ecr_repository_url" {
+  description = "Sanitize image repository URL."
+  value       = module.ecr.repository_url
+}
+
+output "task_security_group_id" {
+  description = "Fargate task security group."
+  value       = aws_security_group.task.id
+}
+
+output "clone_security_group_id" {
+  description = "Security group the CLI attaches to the clone."
+  value       = aws_security_group.clone.id
+}
+
+output "cluster_arn" {
+  description = "Sanitize ECS cluster ARN. This is SANITIZE_ECS_CLUSTER."
+  value       = aws_ecs_cluster.sanitize.arn
+}
+
+output "task_definition_family" {
+  description = "Sanitize task definition family. This is SANITIZE_TASK_DEFINITION."
+  value       = aws_ecs_task_definition.sanitize.family
+}
+
+output "private_subnet_ids" {
+  description = "Private subnet ids for SANITIZE_SUBNETS. Join them with commas. Do not copy the ids into docs."
+  value       = data.aws_subnets.private.ids
+}

@@ -1,0 +1,7 @@
+determinations:
+  - map_version: 5
+    map_sha256: "8572ef9890d322f7268af182c39519fd1267042d207a4b171ab4b3c96943f23f"
+    date: 2026-10-28
+    determiner: Mark
+    role: privacy officer
+    rationale: "Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared."

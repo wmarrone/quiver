@@ -1,0 +1,212 @@
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
+import { ECSClient } from '@aws-sdk/client-ecs'
+import { RDSClient } from '@aws-sdk/client-rds'
+import { S3Client } from '@aws-sdk/client-s3'
+import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import mysql from 'mysql2/promise'
+import { readCensusDir } from './audit/census.js'
+import { connectMysql, mysqlTlsOptions } from './connectMysql.js'
+import { presignPack } from './aws/presign.js'
+import { reapExpiredClones } from './isolate/reaper.js'
+import { readMysqldumpVersion } from './isolate/preflight.js'
+import { logInfo, logSafeError } from './log.js'
+import { assertLocalHost } from './restore/devOperator.js'
+import { restorePack } from './restore/restorePack.js'
+import type { SqlConn } from './sqlConn.js'
+import { runPipeline, type StopAfter } from './runPipeline.js'
+import { startRun } from './start.js'
+
+function env(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`missing ${name}`)
+  return value
+}
+
+function envOr(name: string, fallback: string): string {
+  const value = process.env[name]
+  return value && value.length > 0 ? value : fallback
+}
+
+function envAny(primary: string, alias: string): string {
+  const value = process.env[primary] || process.env[alias]
+  if (!value) throw new Error(`missing ${primary}`)
+  return value
+}
+
+function packageRoot(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), '..')
+}
+
+function censusInputs(): { edition: string; sha256: string; populations: Record<string, number> } {
+  const dir = envOr('SANITIZE_CENSUS_DIR', join(packageRoot(), 'census'))
+  const loaded = readCensusDir(dir)
+  return {
+    edition: envOr('SANITIZE_CENSUS_EDITION', loaded.edition),
+    sha256: envOr('SANITIZE_CENSUS_SHA256', loaded.sha256),
+    populations: loaded.populations,
+  }
+}
+
+function databaseName(): string {
+  return envOr('SANITIZE_DATABASE', 'quiver')
+}
+
+function dbUser(): string {
+  return envOr('SANITIZE_DB_USER', 'quiver_admin')
+}
+
+function stopAfter(argv: readonly string[]): StopAfter | undefined {
+  const index = argv.indexOf('--stop-after')
+  const value = index === -1 ? undefined : argv[index + 1]
+  if (value === undefined) return undefined
+  if (value === 'gate' || value === 'probe' || value === 'coverage') return value
+  throw new Error('--stop-after must be gate, probe, or coverage')
+}
+
+export async function start(argv: readonly string[]): Promise<void> {
+  const phase = stopAfter(argv)
+  const started = await startRun({
+    ecs: new ECSClient({ region: 'us-east-2' }),
+    cluster: env('SANITIZE_ECS_CLUSTER'),
+    taskDefinition: env('SANITIZE_TASK_DEFINITION'),
+    subnets: env('SANITIZE_SUBNETS').split(','),
+    securityGroups: env('SANITIZE_SECURITY_GROUPS').split(','),
+    operatorArn: env('SANITIZE_OPERATOR_ARN'),
+    command: phase === undefined ? ['run'] : ['run', '--stop-after', phase],
+  })
+  logInfo('started', { runId: started.runId, taskArn: started.taskArn })
+}
+
+export async function run(argv: readonly string[]): Promise<void> {
+  const census = censusInputs()
+  const user = dbUser()
+  const database = databaseName()
+  await runPipeline(
+    {
+      rds: new RDSClient({ region: 'us-east-2' }),
+      dynamo: new DynamoDBClient({ region: 'us-east-2' }),
+      secrets: new SecretsManagerClient({ region: 'us-east-2' }),
+      s3: new S3Client({ region: 'us-east-2' }),
+      connect: (target) =>
+        connectMysql({ host: target.host, user, password: target.password, database }),
+      lockTable: env('SANITIZE_LOCK_TABLE'),
+      auditTable: env('SANITIZE_AUDIT_TABLE'),
+      pepperSecretId: env('SANITIZE_PEPPER_SECRET_ID'),
+      mapPath: envOr('SANITIZE_MAP_PATH', join(packageRoot(), 'classification-map.yaml')),
+      determinationPath: envOr(
+        'SANITIZE_DETERMINATION_PATH',
+        join(packageRoot(), 'expert-determination.yaml'),
+      ),
+      securityGroupId: envAny('SANITIZE_CLONE_SECURITY_GROUP_ID', 'SANITIZE_CLONE_SG'),
+      subnetGroupName: envAny('SANITIZE_DB_SUBNET_GROUP', 'SANITIZE_SUBNET_GROUP'),
+      bucket: envAny('SANITIZE_DISTRIBUTION_BUCKET', 'SANITIZE_BUCKET'),
+      kmsKeyId: envAny('SANITIZE_CENTRAL_CMK_ARN', 'SANITIZE_KMS_KEY_ID'),
+      sanitizerCommit: env('SANITIZE_COMMIT'),
+      operatorArn: env('SANITIZE_OPERATOR_ARN'),
+      censusEdition: census.edition,
+      censusSha256: census.sha256,
+      populations: census.populations,
+      mysqldumpVersion: readMysqldumpVersion,
+      database,
+      dbUser: user,
+    },
+    { runId: env('SANITIZE_RUN_ID'), stopAfter: stopAfter(argv) },
+  )
+}
+
+export async function presign(argv: readonly string[]): Promise<void> {
+  const purpose = argv[argv.indexOf('--purpose') + 1]
+  if (!purpose) throw new Error('presign requires --purpose')
+  const url = await presignPack({
+    s3: new S3Client({ region: 'us-east-2' }),
+    dynamo: new DynamoDBClient({ region: 'us-east-2' }),
+    auditTable: env('SANITIZE_AUDIT_TABLE'),
+    bucket: envAny('SANITIZE_DISTRIBUTION_BUCKET', 'SANITIZE_BUCKET'),
+    runId: env('SANITIZE_RUN_ID'),
+    operatorArn: env('SANITIZE_OPERATOR_ARN'),
+    purpose,
+    pepper: '',
+  })
+  process.stdout.write(`${url}\n`)
+  logInfo('presigned', { runId: env('SANITIZE_RUN_ID'), expiresIn: 900 })
+}
+
+export async function reap(): Promise<void> {
+  await reapExpiredClones(new RDSClient({ region: 'us-east-2' }))
+}
+
+async function openDevConn(host: string): Promise<SqlConn> {
+  assertLocalHost(host)
+  const opened = await mysql.createConnection({
+    host,
+    port: Number(process.env.SANITIZE_DB_PORT ?? '3306'),
+    user: dbUser(),
+    password: env('SANITIZE_DB_PASSWORD'),
+    database: databaseName(),
+    ssl: mysqlTlsOptions(),
+  })
+  return {
+    host,
+    query: async (sql, params) => {
+      const [rows] = await opened.query(sql, params as never[])
+      return Array.isArray(rows) ? rows : []
+    },
+  }
+}
+
+export async function restore(argv: readonly string[]): Promise<void> {
+  const verifyOnly = argv.includes('--verify-only')
+  const host = env('SANITIZE_RESTORE_HOST')
+  if (verifyOnly) {
+    return restorePack({
+      packPath: env('SANITIZE_PACK_PATH'),
+      manifestPath: env('SANITIZE_MANIFEST_PATH'),
+      host,
+      verifyOnly: true,
+    })
+  }
+  const devOperator = argv.includes('--dev-operator')
+    ? argv[argv.indexOf('--dev-operator') + 1]
+    : undefined
+  const conn = devOperator === undefined ? undefined : await openDevConn(host)
+  return restorePack({
+    packPath: env('SANITIZE_PACK_PATH'),
+    manifestPath: env('SANITIZE_MANIFEST_PATH'),
+    host,
+    devOperatorEmail: devOperator,
+    conn,
+    mysql: {
+      host,
+      port: Number(process.env.SANITIZE_DB_PORT ?? '3306'),
+      user: dbUser(),
+      password: env('SANITIZE_DB_PASSWORD'),
+      database: databaseName(),
+    },
+  })
+}
+
+async function dispatch(command: string, argv: readonly string[]): Promise<void> {
+  if (command === 'start') return start(argv)
+  if (command === 'run') return run(argv)
+  if (command === 'reap') return reap()
+  if (command === 'restore') return restore(argv)
+  if (command === 'presign') return presign(argv)
+  throw new Error('command must be start, run, reap, restore, or presign')
+}
+
+export async function main(argv: readonly string[]): Promise<void> {
+  const command = argv[0]
+  if (!command) throw new Error('command must be start, run, reap, restore, or presign')
+  await dispatch(command, argv.slice(1))
+}
+
+export function reportCommandFailure(error: unknown): void {
+  logSafeError('sanitize command failed', error)
+  process.exitCode = 1
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).catch(reportCommandFailure)
+}

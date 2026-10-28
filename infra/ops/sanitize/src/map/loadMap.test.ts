@@ -1,0 +1,82 @@
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { loadMap, loadMapBytes } from './loadMap.js'
+
+function fixture(generalizeLine: string): string {
+  const extra = generalizeLine === '' ? '' : `\n    ${generalizeLine}`
+  return `
+map_version: 1
+entries:
+  - table: cdr_patient
+    column: date_of_birth
+    action: keep
+    semantic_role: quasi_identifier
+    identifies: patient
+    notes: date of birth${extra}
+`
+}
+
+function nameFixture(action: string, extra: string): string {
+  const line = extra === '' ? '' : `\n    ${extra}`
+  return `
+map_version: 1
+entries:
+  - table: cdr_patient
+    column: given_name
+    action: ${action}
+    semantic_role: direct_identifier
+    identifies: patient
+    notes: person name${line}
+`
+}
+
+const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
+
+describe('loadMap', () => {
+  it('loads map v5 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
+    const loaded = loadMap(mapPath)
+    expect(loaded.map.map_version).toBe(5)
+    const fakes = loaded.map.entries.filter((entry) => entry.action === 'scrub_fake')
+    expect(fakes).toHaveLength(122)
+    for (const entry of fakes) expect(entry.fake_format).toBeTruthy()
+  })
+
+  it('exposes generalize on date of birth and drops it when the field is removed (QVR-19-AC11)', () => {
+    const loaded = loadMap(mapPath)
+    const dob = loaded.map.entries.find(
+      (entry) => entry.table === 'cdr_patient' && entry.column === 'date_of_birth',
+    )
+    expect(dob?.generalize).toBe('dob_month_cap90')
+    expect(dob?.action).toBe('keep')
+    const withField = loadMapBytes(Buffer.from(fixture('generalize: dob_month_cap90')))
+    const without = loadMapBytes(Buffer.from(fixture('')))
+    expect(withField.map.entries[0]?.generalize).toBe('dob_month_cap90')
+    expect(without.map.entries[0]?.generalize).toBeUndefined()
+  })
+
+  it('changes the loaded action for given_name only after the YAML flip (QVR-19-AC4)', () => {
+    const before = loadMap(mapPath).map.entries.find(
+      (entry) => entry.table === 'cdr_patient' && entry.column === 'given_name',
+    )
+    expect(before?.action).toBe('scrub_fake')
+    const scrubbed = loadMapBytes(Buffer.from(nameFixture('scrub_fake', 'fake_format: name_part')))
+    const kept = loadMapBytes(Buffer.from(nameFixture('keep', '')))
+    expect(scrubbed.map.entries[0]?.action).toBe('scrub_fake')
+    expect(kept.map.entries[0]?.action).toBe('keep')
+  })
+
+  it('rejects an unknown fake_format before any AWS call', () => {
+    const yaml = `
+map_version: 1
+entries:
+  - table: cdr_patient
+    column: email
+    action: scrub_fake
+    semantic_role: direct_identifier
+    identifies: patient
+    notes: bad format
+    fake_format: email2
+`
+    expect(() => loadMapBytes(Buffer.from(yaml))).toThrow()
+  })
+})

@@ -1,0 +1,142 @@
+import { z } from 'zod'
+
+export const actions = [
+  'keep',
+  'scrub_fake',
+  'structural_remap',
+  'secrets_null',
+  'non_phi',
+  'delete_rows',
+] as const
+
+export const semanticRoles = [
+  'direct_identifier',
+  'quasi_identifier',
+  'external_person_key',
+  'external_catalog_key',
+  'quiver_surrogate',
+  'clinical_measurement',
+  'clinical_chronology',
+  'free_text',
+  'secret',
+  'session_or_token',
+  'env_bound_config',
+  'already_non_phi',
+  'operational_metadata',
+  'audit_metadata',
+] as const
+
+export const identifiesValues = [
+  'patient',
+  'staff_user',
+  'contact_or_physician',
+  'organization',
+  'location',
+  'patient_device',
+  'inventory_device',
+  'environment',
+  'none',
+] as const
+
+export const generalizeValues = ['dob_month_cap90', 'zip3_min_pop'] as const
+
+export const guardValues = [
+  'min_count_5_or_fake',
+  'redact_error_line_200',
+  'plain_path_segments',
+  'errors_summary_counts',
+  'open_map_scalars_or_short_codes',
+  'vcp_monthly_override_map',
+  'option_weights_number_map',
+  'subscales_number_map',
+] as const
+
+export const rewriteValues = ['auth_domain_impersonation'] as const
+
+export const fakeFormats = [
+  'guid',
+  'email',
+  'email_org_domain',
+  'phone',
+  'phone_ext',
+  'name_part',
+  'short_label',
+  'name_full',
+  'address',
+  'city',
+  'free_text',
+  'ip',
+  'opaque',
+  'serial',
+  'tax_id',
+  'url',
+] as const
+
+export type FakeFormat = (typeof fakeFormats)[number]
+
+export const remapFormats = [
+  'surrogate_int',
+  'sentinel_location',
+  'slug',
+  'scope_key',
+  'trigger_key',
+  'idempotency_key',
+  'run_id',
+  'host_id',
+  'resource_id',
+] as const
+
+export const compositeRemapFormats = new Set<string>([
+  'scope_key',
+  'trigger_key',
+  'idempotency_key',
+  'run_id',
+])
+
+const EntryObject = z
+  .object({
+    table: z.string().min(1),
+    column: z.string().min(1).optional(),
+    path: z.string().min(1).optional(),
+    action: z.enum(actions),
+    semantic_role: z.enum(semanticRoles),
+    identifies: z.enum(identifiesValues),
+    notes: z.string().min(1),
+    generalize: z.enum(generalizeValues).optional(),
+    guard: z.enum(guardValues).optional(),
+    rewrite: z.enum(rewriteValues).optional(),
+    fake_format: z.enum(fakeFormats).optional(),
+    remap_format: z.enum(remapFormats).optional(),
+    remap_domain: z.string().min(1).optional(),
+  })
+  .strict()
+
+export type MapEntry = z.infer<typeof EntryObject>
+
+export const MapFile = z
+  .object({
+    map_version: z.number().int().positive(),
+    entries: z.array(EntryObject).min(1),
+  })
+  .strict()
+
+export type MapFile = z.infer<typeof MapFile>
+
+export const Determination = z
+  .object({
+    map_version: z.number().int().positive(),
+    map_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    determiner: z.string().min(1),
+    role: z.string().min(1),
+    rationale: z.string().min(20),
+  })
+  .strict()
+
+export const DeterminationFile = z
+  .object({
+    determinations: z.array(Determination).min(1),
+  })
+  .strict()
+
+export type DeterminationFile = z.infer<typeof DeterminationFile>

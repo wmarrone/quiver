@@ -1,0 +1,68 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { assertRunId, preflight, readMysqldumpVersion } from './preflight.js'
+
+const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
+const determinationPath = fileURLToPath(new URL('../../expert-determination.yaml', import.meta.url))
+const runId = '20261028-abcd1234'
+
+describe('preflight (QVR-20-AC21)', () => {
+  it('refuses mysqldump 8.4 and a run id that contains prod', async () => {
+    await expect(
+      preflight({
+        runId,
+        mapPath,
+        determinationPath,
+        mysqldumpVersion: async () => 'mysqldump  Ver 8.4.1',
+      }),
+    ).rejects.toThrow(/8\.0/)
+    expect(() => assertRunId('20261028-prod1234')).toThrow(/prod or test/)
+    expect(() => assertRunId('not-a-run')).toThrow(/run id/)
+  })
+
+  it('accepts mysqldump 8.0.39 and the checked-in determination', async () => {
+    const loaded = await preflight({
+      runId,
+      mapPath,
+      determinationPath,
+      mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
+    })
+    expect(loaded.map.map_version).toBe(5)
+    expect(loaded.mapSha256).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('throws when the map sha has no determination entry', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sanitize-preflight-'))
+    const file = join(dir, 'expert-determination.yaml')
+    writeFileSync(
+      file,
+      [
+        'determinations:',
+        '  - map_version: 5',
+        '    map_sha256: "0000000000000000000000000000000000000000000000000000000000000000"',
+        '    date: 2026-10-28',
+        '    determiner: Mark',
+        '    role: privacy officer',
+        '    rationale: This fixture determination does not match the map bytes.',
+        '',
+      ].join('\n'),
+    )
+    await expect(
+      preflight({
+        runId,
+        mapPath,
+        determinationPath: file,
+        mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39',
+      }),
+    ).rejects.toThrow(/no determination/)
+  })
+
+  it('reads the version through an injected exec', async () => {
+    await expect(
+      readMysqldumpVersion(async () => ({ stdout: 'mysqldump  Ver 8.0.39' })),
+    ).resolves.toContain('8.0.39')
+  })
+})

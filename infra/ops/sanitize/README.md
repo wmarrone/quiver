@@ -1,12 +1,14 @@
 # Sanitize classification map
 
-This directory is the Increment-001 inventory for an Expert Determination–style identity unlink of a sanitized production database clone. The map classifies every live physical column, and every known nested JSON path under a kept document. It does not contain scrub SQL, a pipeline, AWS layout, a pepper, or replacement hostnames.
+This directory is the classification map and the sanitize pipeline for an Expert Determination–style identity unlink of a production database clone. The map classifies every live physical column, and every known nested JSON path under a kept document. The command is `quiver-sanitize`. Consumer instructions are in `docs/dev/sanitized-data.md`. AWS layout is `infra/envs/sanitize`. The map does not contain a pepper or replacement hostnames.
+
+`quiver-sanitize start` needs `SANITIZE_ECS_CLUSTER` (output `cluster_arn`), `SANITIZE_TASK_DEFINITION` (output `task_definition_family`), `SANITIZE_SUBNETS` (output `private_subnet_ids`, comma-separated), `SANITIZE_SECURITY_GROUPS` (output `task_security_group_id`), and `SANITIZE_OPERATOR_ARN` (the starter's Identity Center session ARN). Do not paste subnet ids into docs.
 
 Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and test chronology stays once people are unlinked. This is not a Safe Harbor date wipe. Nested clinical JSON keeps the document and classifies nested fields on their own path entries.
 
 ## How to read an entry
 
-`classification-map.yaml` has `map_version` (integer; first publication was `1`, the NOAH re-inventory is `2`, Mark’s 2026-10-13 relaxation is `3`, and the assistant OAuth tables are `4`) and `entries`. A column or path entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`. A `delete_rows` entry names the `table` and has neither `column` nor `path`.
+`classification-map.yaml` has `map_version` (integer; first publication was `1`, the NOAH re-inventory is `2`, Mark’s 2026-10-13 relaxation is `3`, the assistant OAuth tables are `4`, and the sanitize pipeline is `5`) and `entries`. A column or path entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`. A `delete_rows` entry names the `table` and has neither `column` nor `path`.
 
 `column` is the TypeORM physical name: the decorator `name` when set, otherwise the TypeScript property name. There is no snake-case naming strategy. `path` is a dot path whose first segment is that physical column. Array elements use `[]`. Notes explain the role. They do not contain SQL, sample names, sample dates of birth, sample record numbers, ciphertext, or secrets.
 
@@ -41,11 +43,11 @@ A parent `scrub_fake` that still keeps child clinical paths is not a legal shape
 
 `platform_setting.value_json` stays parent `keep`. Scalar catalog keys have no nested keys. `bullseye.defaultChart` is a closed object, and its `rings` and `breakpoints` paths are entries. An unknown key under that object aborts in Increment-002.
 
-NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is parent `keep`. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits. The schema on this tree has no tombstone-guid table and no `merge_survivor_guid`, `reference_ids_json`, or `merged_into_guid` column.
+NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is parent `keep`. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits.
 
 ## Coverage fails closed
 
-Every live physical column from `apps/api/src/entities` is one `column` entry. Two generated columns that exist only in migration `1745644800002` are included: `org_relationship.active_flag` and `org_relationship.owner_active_target`. Tables created and later dropped (`org_feature_override`, `cdr_scheduled_harvest_lock`) are not entries.
+Every live physical column from `apps/api/src/entities` is one `column` entry. Six generated columns are included: `org_relationship.active_flag`, `org_relationship.owner_active_target`, `cdr_visit.visit_anchor_at`, `location_ehr_link.cdr_primary_ehr_id`, `scheduled_work_item.open_slot`, and `noah_es_guid_tombstone.event_at`. The writer skips a column whose `EXTRA` contains `GENERATED`. Tables created and later dropped (`org_feature_override`, `cdr_scheduled_harvest_lock`) are not entries.
 
 A column with no defensible role is still listed. Its `action` is `secrets_null` and its notes start with `FAIL CLOSED:`. This publication has no such row. Increment-002 must refuse to sanitize when the live schema and the map disagree in either direction: a column the map does not name, or a map entry whose column is gone.
 
@@ -75,7 +77,7 @@ Sex, gender, marital status, and the patient title code stay (`keep`, `operation
 
 Measure `measurementConditions`, the `conditions` maps under `curves[]`, `ears[]`, `sections[]`, `speechDiscrimination[]`, `speechReception[]`, and `uncomfortableLevel[]`, plus `tympanogram` and `usage`, are `keep`. Increment-002 keeps only numbers, booleans, and short code strings. It nulls anything else.
 
-`scenarios[].monthly` on `vcp_plan`, `vcp_plan_unit`, and `vcp_plan_revision` stays only when each key matches `^\d{4}-\d{2}$` and each value is a number or a boolean. Increment-002 nulls anything else. `workflow_definition` option-weight values must be numbers; anything else is nulled. `workflow_response` `scores[].subscales` stays only for number values whose keys are names taken from the questionnaire definition.
+`scenarios[].monthly` on `vcp_plan`, `vcp_plan_unit`, and `vcp_plan_revision` uses guard `vcp_monthly_override_map`. Keys must match `^\d{4}-\d{2}$`. Each value is an object with only `drivers` and `outputs`, either optional. `drivers` values are a number or a boolean. `outputs` values are a number or null, and the only keys are `revenuePriv`, `revenueTpa`, `unitsPriv`, `unitsTpa`, `newBuyersPriv`, `newBuyersTpa`, and `hoursAvailable`. Any other key or a string value is removed. A scalar monthly value is removed. `workflow_definition` option weights use `option_weights_number_map`: values must be numbers, and anything else is null. `workflow_response` `scores[].subscales` uses `subscales_number_map`: number values only, keys must be subscale names on the linked questionnaire definition, a key that is not on the definition is removed, and an unresolved definition becomes `{}`.
 
 Catalog text stays when the same value appears at least 5 times. Increment-002 fakes the rest. That rule covers `cdr_line_item.description`, `cdr_fee_mapping.description`, `assigned_tags` on `cdr_line_item` and `cdr_visit`, `cdr_payment.refund_reason`, and `cdr_visit.outcome_reason`.
 
@@ -90,4 +92,16 @@ Business phone, fax, and email are unchanged.
 
 ## Still open in the Spec Docs
 
-This increment does not decide: how many days a sanitized clone may live, which practice is the smoke seed, whether the pepper lives forever or rotates, what artifact proves the map was reviewed, how INFRA-48 hands off a shared production source cluster versus a snapshot, or which operators besides the named reviewer may run the job.
+This increment does not decide: which practice is the smoke seed, whether the pepper rotates, or which operators besides the named reviewer may run the job.
+
+## Production Protection Barriers (BH-19-13)
+
+Five layers stand between the job and production:
+
+1. **SG isolation.** The clone accepts MySQL only from the sanitize task security group. That task security group is not an ingress source on the production Aurora security group.
+2. **Secrets Manager Deny.** The job role is denied reads of production and test secrets. The clone's inherited master password is replaced with an ephemeral password before the first connection.
+3. **RDS Deny.** The job role is denied modify, delete, reboot, failover, and database connect on production and test clusters and instances. Clone writes require the sanitize-clone tag.
+4. **DescribeDBClusters gate.** Before any connection, the job describes clusters and refuses a target that is not a tagged sanitize clone.
+5. **identity probe.** The job reads `@@aurora_server_id` and requires it to equal the clone's instance id. That probe is what proves the connection is the clone. The watermark only pins later phases to that connection.
+
+CloneGroupId is not an independent barrier.

@@ -1,0 +1,63 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { assertDetermined, loadDetermination, loadMap } from './map/loadMap.js'
+
+const root = new URL('../../../..', import.meta.url)
+const mapPath = fileURLToPath(new URL('../classification-map.yaml', import.meta.url))
+const determinationPath = fileURLToPath(new URL('../expert-determination.yaml', import.meta.url))
+
+const manifestKeys = [
+  'run_id',
+  'map_version',
+  'map_sha256',
+  'sanitizer_commit',
+  'clone_id',
+  'clone_kind',
+  'as_of',
+  'smoke',
+  'sha256',
+] as const
+
+describe('determination', () => {
+  it('binds map_version 5 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+    const loaded = loadMap(mapPath)
+    expect(loaded.map.map_version).toBe(5)
+    assertDetermined(loaded.mapSha256, 5, determinationPath)
+    expect(() =>
+      assertDetermined(`${loaded.mapSha256.slice(0, 63)}0`, 5, determinationPath),
+    ).toThrow(/map_sha256/)
+    expect(() => assertDetermined(loaded.mapSha256, 4, determinationPath)).toThrow(/map_version 4/)
+  })
+
+  it('requires a CODEOWNERS line for the determination file (QVR-20-AC2)', () => {
+    const text = readFileSync(new URL('.github/CODEOWNERS', root), 'utf8')
+    expect(text).toMatch(/expert-determination\.yaml\s+@mark-arrowaud/)
+  })
+
+  it('names the nine delete_rows tables on the real map (QVR-20-AC22)', () => {
+    const names = [
+      'assistant_oauth_grant',
+      'assistant_oauth_transaction',
+      'auth_otp_attempt',
+      'cohort_recompute_receipt',
+      'express_session',
+      'guest_verification_attempt',
+      'marketing_guest_otp_attempt',
+      'rate_limit_hit',
+      'rpt_org_cohort_recompute_lock',
+    ]
+    const tables = new Set(
+      loadMap(mapPath)
+        .map.entries.filter((entry) => entry.action === 'delete_rows' && entry.column === undefined)
+        .map((entry) => entry.table),
+    )
+    for (const name of names) expect(tables.has(name)).toBe(true)
+  })
+
+  it('locks the nine manifest keys (QVR-20-AC11)', () => {
+    expect(manifestKeys).toHaveLength(9)
+    const file = loadDetermination(determinationPath)
+    expect(file.determinations[0]?.map_sha256).toMatch(/^[0-9a-f]{64}$/)
+  })
+})

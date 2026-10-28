@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('./runPipeline.js', () => ({ runPipeline: vi.fn(async () => undefined) }))
+vi.mock('./start.js', () => ({
+  startRun: vi.fn(async () => ({
+    runId: '20261028-abcd1234',
+    taskArn: 'arn:aws:ecs:us-east-2:1:task/sanitize/abc',
+  })),
+}))
+vi.mock('./isolate/reaper.js', () => ({ reapExpiredClones: vi.fn(async () => []) }))
+vi.mock('./restore/restorePack.js', () => ({ restorePack: vi.fn(async () => undefined) }))
+vi.mock('mysql2/promise', () => ({
+  default: { createConnection: async () => ({ query: async () => [[{ id: 1 }]] }) },
+}))
+vi.mock('./aws/presign.js', () => ({
+  presignPack: vi.fn(async () => 'https://example.invalid/pack'),
+}))
+vi.mock('./connectMysql.js', () => ({
+  connectMysql: vi.fn(async () => ({
+    host: 'h',
+    query: async () => [[], []],
+    streamQuery: async function* s() {},
+  })),
+  mysqlTlsOptions: () => undefined,
+}))
+vi.mock('./isolate/preflight.js', () => ({
+  readMysqldumpVersion: vi.fn(async () => 'mysqldump  Ver 8.0.39'),
+}))
+
+import { main, reportCommandFailure } from './cli.js'
+import { presignPack } from './aws/presign.js'
+import { restorePack } from './restore/restorePack.js'
+import { runPipeline } from './runPipeline.js'
+import { startRun } from './start.js'
+
+const env = {
+  SANITIZE_ECS_CLUSTER: 'quiver-sanitize',
+  SANITIZE_TASK_DEFINITION: 'quiver-sanitize',
+  SANITIZE_SUBNETS: 'subnet-a',
+  SANITIZE_SECURITY_GROUPS: 'sg-a',
+  SANITIZE_OPERATOR_ARN: 'arn:aws:iam::1:role/sanitize-operator',
+  SANITIZE_LOCK_TABLE: 'lock',
+  SANITIZE_AUDIT_TABLE: 'audit',
+  SANITIZE_PEPPER_SECRET_ID: 'pepper',
+  SANITIZE_MAP_PATH: 'map.yaml',
+  SANITIZE_DETERMINATION_PATH: 'expert.yaml',
+  SANITIZE_CLONE_SG: 'sg',
+  SANITIZE_SUBNET_GROUP: 'subnets',
+  SANITIZE_BUCKET: 'packs',
+  SANITIZE_KMS_KEY_ID: 'alias/central',
+  SANITIZE_COMMIT: 'b'.repeat(40),
+  SANITIZE_CENSUS_EDITION: '2020 Census',
+  SANITIZE_CENSUS_SHA256: 'c'.repeat(64),
+  SANITIZE_DATABASE: 'quiver_sanitize',
+  SANITIZE_DB_USER: 'sanitize',
+  SANITIZE_RUN_ID: '20261028-abcd1234',
+  SANITIZE_PACK_PATH: 'pack.sql.gz',
+  SANITIZE_MANIFEST_PATH: 'manifest.json',
+  SANITIZE_RESTORE_HOST: '127.0.0.1',
+  SANITIZE_DB_PASSWORD: 'root',
+}
+
+describe('cli (QVR-20-AC16)', () => {
+  beforeEach(() => {
+    for (const [key, value] of Object.entries(env)) process.env[key] = value
+  })
+
+  it('exports the five commands and refuses an unknown one', async () => {
+    await main(['start'])
+    await main(['start', '--stop-after', 'probe'])
+    await main(['run', '--stop-after', 'probe'])
+    await main(['reap'])
+    await main(['restore', '--verify-only'])
+    await main(['restore', '--dev-operator', 'operator@example.invalid'])
+    await main(['presign', '--purpose', 'QA walk of the audiology report'])
+    await expect(main(['nope'])).rejects.toThrow(/command must be/)
+    await expect(main([])).rejects.toThrow(/command must be/)
+    await expect(main(['run', '--stop-after', 'later'])).rejects.toThrow(/stop-after/)
+    await main(['run'])
+    await main(['run', '--stop-after'])
+    await main(['run', '--stop-after', 'gate'])
+    await main(['run', '--stop-after', 'coverage'])
+    await main(['restore'])
+    await expect(main(['presign'])).rejects.toThrow(/purpose/)
+    delete process.env.SANITIZE_ECS_CLUSTER
+    await expect(main(['start'])).rejects.toThrow(/missing SANITIZE_ECS_CLUSTER/)
+    expect(vi.mocked(runPipeline)).toHaveBeenCalled()
+    const devRestore = vi
+      .mocked(restorePack)
+      .mock.calls.map((call) => call[0])
+      .find((call) => call.devOperatorEmail === 'operator@example.invalid')
+    expect(devRestore?.conn?.host).toBe('127.0.0.1')
+    expect(devRestore?.mysql?.host).toBe('127.0.0.1')
+    expect(devRestore?.mysql?.database).toBe('quiver_sanitize')
+    expect(vi.mocked(presignPack)).toHaveBeenCalledWith(expect.objectContaining({ pepper: '' }))
+    expect(vi.mocked(startRun)).toHaveBeenCalledWith(
+      expect.objectContaining({ command: ['run', '--stop-after', 'probe'] }),
+    )
+  })
+
+  it('formats a command failure without writing the error message', () => {
+    const email = 'patient@example.com'
+    const stdout: string[] = []
+    const stderr: string[] = []
+    const out = process.stdout.write
+    const err = process.stderr.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      stdout.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      stderr.push(String(chunk))
+      return true
+    }) as typeof process.stderr.write
+    const previous = process.exitCode
+    try {
+      reportCommandFailure(new Error(`failed for ${email}`))
+    } finally {
+      process.stdout.write = out
+      process.stderr.write = err
+      process.exitCode = previous
+    }
+    expect(`${stdout.join('')}${stderr.join('')}`).not.toContain(email)
+    expect(stdout.join('')).toContain('sanitize command failed')
+  })
+})

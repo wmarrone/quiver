@@ -1,0 +1,84 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import type { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it, vi } from 'vitest'
+import { loadMap } from '../map/loadMap.js'
+import { packDump, spawnMysqldump } from './packDump.js'
+
+vi.mock('./uploadStream.js', () => ({
+  uploadStream: vi.fn(
+    async (_client: unknown, _bucket: string, _key: string, body: AsyncIterable<unknown>) => {
+      for await (const _chunk of body) {
+        /* drain */
+      }
+    },
+  ),
+  startUpload: vi.fn((_client: unknown, _bucket: string, _key: string, body: Readable) => ({
+    done: (async () => {
+      for await (const _chunk of body) {
+        /* drain */
+      }
+    })(),
+    abort: async () => {
+      body.destroy()
+    },
+  })),
+}))
+
+let spawns = 0
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = (await importOriginal()) as object
+  return {
+    ...actual,
+    spawn: () => {
+      spawns += 1
+      const stdout = new PassThrough()
+      const child = new EventEmitter() as EventEmitter & {
+        stdout: PassThrough | null
+        stderr: PassThrough
+      }
+      child.stdout = spawns > 2 ? null : stdout
+      child.stderr = new PassThrough()
+      const code = spawns > 2 ? 1 : 0
+      process.nextTick(() => {
+        if (code === 0) stdout.end('CREATE TABLE t (id INT);\n')
+        child.emit('close', code)
+      })
+      return child
+    },
+  }
+})
+
+const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
+const determinationPath = fileURLToPath(new URL('../../expert-determination.yaml', import.meta.url))
+
+describe('pack upload without an injected body', () => {
+  it('uploads through the S3 helper when putBody is omitted', async () => {
+    const loaded = loadMap(mapPath)
+    const manifest = await packDump({
+      conn: { host: 'clone.example', query: async () => [{ name: 'express_session' }] },
+      map: loaded.map,
+      mapSha256: loaded.mapSha256,
+      determinationPath,
+      smoke: 'pass',
+      runId: '20261028-abcd1234',
+      cloneId: 'quiver-sanitize-20261028-abcd1234',
+      cloneKind: 'clone',
+      asOf: '2026-10-28T12:00:00.000Z',
+      sanitizerCommit: 'b'.repeat(40),
+      bucket: 'packs',
+      kmsKeyId: 'alias/central',
+      mysql: {
+        host: 'clone.example',
+        user: 'sanitize',
+        password: 'secret-value',
+        database: 'quiver_sanitize',
+      },
+      s3: {} as never,
+    })
+    expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(() => spawnMysqldump(['--version'])).toThrow(/no stdout/)
+  })
+})

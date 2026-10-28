@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest'
+import type { MapEntry } from '../map/mapSchema.js'
+import type { SqlConn } from '../schema-coverage/liveSchema.js'
+import { matchesFakeFormat } from '../smoke/fakeFormatRegex.js'
+import { assertPathActions } from '../smoke/pathSmoke.js'
+import type { SqlConn as AppConn } from '../sqlConn.js'
+import { applyJsonWrites } from './applyJsonWrites.js'
+
+const note = 'fixture'
+function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
+  return { semantic_role: 'free_text', identifies: 'patient', notes: note, ...partial }
+}
+
+function script(pages: unknown[][]) {
+  const updates: unknown[] = []
+  let reads = 0
+  const conn: SqlConn = {
+    async query(sql: string, params?: unknown[]) {
+      if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+      if (sql.includes('workflow_definition')) {
+        return [[{ id: '4', schema: { scoring: [{ subscales: [{ name: 'physical' }] }] } }], []]
+      }
+      if (sql.startsWith('SELECT')) return [pages[reads++] ?? [], []]
+      updates.push(params?.[0])
+      return [[], []]
+    },
+  }
+  return { conn, updates }
+}
+
+describe('json path writes', () => {
+  it('scrubs path leaves and nulls a secrets path', async () => {
+    const doc = {
+      description: 'Jane Doe',
+      payload: { fit: true },
+      device: { serialNumber: 'SN-100' },
+      open: { note: '1234567' },
+    }
+    const { conn, updates } = script([[{ id: '4', doc }]])
+    await applyJsonWrites(
+      conn,
+      [
+        entry({
+          table: 'cdr_patient_measure',
+          path: 'data.description',
+          action: 'scrub_fake',
+          fake_format: 'free_text',
+        }),
+        entry({
+          table: 'cdr_patient_measure',
+          path: 'data.device.serialNumber',
+          action: 'scrub_fake',
+          fake_format: 'serial',
+        }),
+        entry({ table: 'cdr_patient_measure', path: 'data.payload', action: 'secrets_null' }),
+        entry({
+          table: 'cdr_patient_measure',
+          path: 'data.open',
+          action: 'keep',
+          guard: 'open_map_scalars_or_short_codes',
+        }),
+      ],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    const written = JSON.parse(String(updates[0])) as {
+      description: string
+      payload: unknown
+      device: { serialNumber: string }
+      open: { note: unknown }
+    }
+    expect(written.description).not.toBe('Jane Doe')
+    expect(matchesFakeFormat('free_text', written.description)).toBe(true)
+    expect(written.device.serialNumber).not.toBe('SN-100')
+    expect(matchesFakeFormat('serial', written.device.serialNumber)).toBe(true)
+    expect(written.payload).toBeNull()
+    expect(written.open).toEqual({ note: null })
+  })
+
+  it('keeps subscale names from the questionnaire definition', async () => {
+    const doc = [{ subscales: { physical: 1, phone: 2 } }]
+    const { conn, updates } = script([[{ id: '4', doc }]])
+    await applyJsonWrites(
+      conn,
+      [
+        entry({
+          table: 'workflow_response',
+          path: 'scores[].subscales',
+          action: 'keep',
+          guard: 'subscales_number_map',
+        }),
+      ],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    const written = JSON.parse(String(updates[0])) as { subscales: Record<string, number> }[]
+    expect(written[0]?.subscales).toEqual({ physical: 1 })
+  })
+
+  it('names the table and path when a scrub leaf has the wrong type', async () => {
+    const { conn } = script([[{ id: '4', doc: { description: 99 } }]])
+    const run = applyJsonWrites(
+      conn,
+      [
+        entry({
+          table: 'cdr_patient_measure',
+          path: 'data.description',
+          action: 'scrub_fake',
+          fake_format: 'free_text',
+        }),
+      ],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    await expect(run).rejects.toThrow(/^wrong json type cdr_patient_measure\.data\.description$/)
+  })
+
+  it('sets unparseable reference_ids_json to SQL NULL and still rejects other junk', async () => {
+    const writes: string[] = []
+    let reads = 0
+    const pages = [[{ id: '4', doc: 'not-json' }]]
+    const conn: SqlConn = {
+      async query(sql: string, params?: unknown[]) {
+        if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (sql.startsWith('SELECT')) return [pages[reads++] ?? [], []]
+        writes.push(sql)
+        expect(params).toEqual(['4'])
+        return [[], []]
+      },
+    }
+    await applyJsonWrites(
+      conn,
+      [
+        entry({
+          table: 'noah_es_event',
+          path: 'reference_ids_json[].resourceId',
+          action: 'scrub_fake',
+          fake_format: 'opaque',
+        }),
+      ],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    expect(writes).toEqual([
+      'UPDATE `noah_es_event` SET `reference_ids_json` = NULL WHERE `id` = ?',
+    ])
+    const other = script([[{ id: '9', doc: 'not-json' }]])
+    await expect(
+      applyJsonWrites(
+        other.conn,
+        [
+          entry({
+            table: 'cdr_patient_measure',
+            path: 'data.description',
+            action: 'scrub_fake',
+            fake_format: 'free_text',
+          }),
+        ],
+        'appendix-test-pepper',
+        new Date('2026-10-28T00:00:00Z'),
+        'run',
+      ),
+    ).rejects.toThrow(/unparseable json cdr_patient_measure\.data/)
+  })
+})
+
+describe('path smoke', () => {
+  it('fails a scrub path that still holds the original text', async () => {
+    const conn: AppConn = {
+      host: '127.0.0.1',
+      query: async () => [{ id: '1', doc: { description: 'Jane Doe' } }],
+    }
+    const entries = [
+      entry({
+        table: 'cdr_patient_measure',
+        path: 'data.description',
+        action: 'scrub_fake',
+        fake_format: 'free_text',
+      }),
+    ]
+    const failed = assertPathActions(conn, entries)
+    await expect(failed).rejects.toThrow(
+      /^smoke fail cdr_patient_measure\.data\.description count=1$/,
+    )
+  })
+})

@@ -1,0 +1,125 @@
+import type { FakeFormat, MapEntry } from '../map/mapSchema.js'
+import {
+  columnOn,
+  foreignKeyFor,
+  inUniqueIndex,
+  isGeneratedExtra,
+  isSingleIdPrimaryKey,
+  liveTables,
+  type LiveSchema,
+} from './liveSchema.js'
+
+const FAKE_MIN: Record<FakeFormat, number> = {
+  guid: 36,
+  email: 33,
+  email_org_domain: 54,
+  phone: 12,
+  phone_ext: 3,
+  name_part: 9,
+  short_label: 4,
+  name_full: 19,
+  address: 16,
+  city: 14,
+  free_text: 19,
+  ip: 9,
+  opaque: 8,
+  serial: 12,
+  tax_id: 10,
+  url: 40,
+}
+
+const HELPER = /^_sanitize_/
+
+function fail(message: string): never {
+  throw new Error(message)
+}
+
+function hasColumn(entry: MapEntry): entry is MapEntry & { column: string } {
+  return entry.column !== undefined
+}
+
+export function assertMapTablesLive(schema: LiveSchema, entries: MapEntry[]): void {
+  const live = new Set(liveTables(schema).filter((table) => !HELPER.test(table)))
+  for (const table of new Set(entries.map((entry) => entry.table))) {
+    if (!live.has(table)) fail(`map table absent ${table}`)
+  }
+}
+
+export function assertMapColumnsLive(schema: LiveSchema, entries: MapEntry[]): void {
+  for (const entry of entries.filter(hasColumn)) {
+    if (columnOn(schema, entry.table, entry.column) === undefined) {
+      fail(`map column absent ${entry.table}.${entry.column}`)
+    }
+  }
+}
+
+export function assertLiveTablesMapped(schema: LiveSchema, entries: MapEntry[]): void {
+  const mapped = new Set(entries.map((entry) => entry.table))
+  for (const table of liveTables(schema)) {
+    if (HELPER.test(table)) continue
+    if (!mapped.has(table)) fail(`unmapped table ${table}`)
+  }
+}
+
+export function assertLiveColumnsMapped(schema: LiveSchema, entries: MapEntry[]): void {
+  const mapped = new Set(
+    entries.filter(hasColumn).map((entry) => `${entry.table}\u0000${entry.column}`),
+  )
+  for (const column of schema.columns) {
+    if (HELPER.test(column.table)) continue
+    if (!mapped.has(`${column.table}\u0000${column.column}`)) {
+      fail(`unmapped column ${column.table}.${column.column}`)
+    }
+  }
+}
+
+function formatMinimum(format: FakeFormat): number {
+  return FAKE_MIN[format]
+}
+
+export function assertScrubLengths(schema: LiveSchema, entries: MapEntry[]): void {
+  for (const entry of entries.filter(hasColumn)) {
+    if (entry.action !== 'scrub_fake' || entry.fake_format === undefined) continue
+    const live = columnOn(schema, entry.table, entry.column)
+    if (live === undefined) continue
+    const length = live.characterMaximumLength ?? 0
+    const where = `${entry.table}.${entry.column}`
+    if (inUniqueIndex(schema, entry.table, entry.column) && length < 16) {
+      fail(`scrub_fake unique index shorter than 16 ${where}`)
+    }
+    if (length < formatMinimum(entry.fake_format)) fail(`scrub_fake shorter than format ${where}`)
+  }
+}
+
+export function assertSurrogateDomains(schema: LiveSchema, entries: MapEntry[]): void {
+  for (const entry of entries.filter(hasColumn)) {
+    if (entry.remap_format !== 'surrogate_int') continue
+    if (entry.remap_domain !== undefined) continue
+    if (foreignKeyFor(schema, entry.table, entry.column) !== undefined) continue
+    if (entry.column === 'id' && isSingleIdPrimaryKey(schema, entry.table)) continue
+    fail(`surrogate_int missing remap_domain ${entry.table}.${entry.column}`)
+  }
+}
+
+export function assertGeneratedActions(schema: LiveSchema, entries: MapEntry[]): void {
+  for (const column of schema.columns) {
+    if (HELPER.test(column.table) || !isGeneratedExtra(column.extra)) continue
+    const entry = entries
+      .filter(hasColumn)
+      .find((item) => item.table === column.table && item.column === column.column)
+    if (entry === undefined) continue
+    if (entry.action !== 'keep' && entry.action !== 'structural_remap') {
+      fail(`generated column action ${column.table}.${column.column}`)
+    }
+  }
+}
+
+export function coverageGate(schema: LiveSchema, entries: MapEntry[]): void {
+  assertMapTablesLive(schema, entries)
+  assertMapColumnsLive(schema, entries)
+  assertLiveTablesMapped(schema, entries)
+  assertLiveColumnsMapped(schema, entries)
+  assertScrubLengths(schema, entries)
+  assertSurrogateDomains(schema, entries)
+  assertGeneratedActions(schema, entries)
+}
