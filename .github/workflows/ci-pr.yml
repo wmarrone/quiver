@@ -246,6 +246,10 @@ jobs:
         run: pnpm exec turbo run build --filter=@quiver/sanitize^...
       - name: Sanitize MySQL integration tests
         run: pnpm --filter @quiver/sanitize test:integration
+      - name: Build workspace packages the API migration compiles against
+        # migration:run typechecks apps/api. That graph is definitions,
+        # email-branding, and the other API deps, not the sanitize deps above.
+        run: pnpm exec turbo run build --filter=@quiver/api^...
       - name: Migrate the real schema on MySQL 8.0
         run: pnpm --filter @quiver/api migration:run
       - name: Coverage gate and pack against the migrated schema
