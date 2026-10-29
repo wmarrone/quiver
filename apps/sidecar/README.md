@@ -11,7 +11,7 @@ This is not a Quiver client. Do not expect OAuth, a product overlay, or a store 
 3. Enable **Developer mode**.
 4. **Load unpacked** and select this folder: `apps/sidecar`.
 5. Open `https://app.suno.tech/login`.
-6. Expect a pane docked on the right, with the **SPIKE / not-for-PHI-sharing** banner and the classification JSON (`"session": "signed_out"`, `"route": "/login"`). **Right** and **Bottom** in the banner move the pane. Drag its inner edge to resize it. Suno's `.app-layout` width becomes `100vw` minus the pane when the dock is on the right. On the bottom, `.app-layout` and `[data-testid="layout-side-menu"]` each take `100vh` minus the pane, so the login UI stays beside or above the pane.
+6. Expect a pane docked on the right, with a Nightfall tab bar. The **Data** tab shows the classification JSON (`"session": "signed_out"`, `"route": "/login"`). Icon buttons on the right of that bar dock the pane to the side, dock it to the bottom, or minimize it. Drag the pane's inner edge to resize it. Minimize hides the pane and leaves a 44px Arrow mark at the bottom right; click the mark to open the pane again. Suno's `.app-layout` width becomes `100vw` minus the pane when the dock is on the side. On the bottom, `.app-layout` and `[data-testid="layout-side-menu"]` each take `100vh` minus the pane, so the login UI stays beside or above the pane.
 
 After a real clinician sign-in, reload the unpacked extension. The rail prints the classification JSON. Two sections are fixed. Every other path follows one id rule.
 
@@ -78,7 +78,7 @@ A Chrome / Edge **browser side pane** could render the same classification model
 - **Observe-only (Mark).** No writes of any kind. No forms that mutate Suno. No clicks, field fills, or autosubmit in the EHR. Live check = navigate existing tabs and read the spike panel.
 - No network I/O to any origin (including the app origin). No POST/PUT/PATCH/DELETE. Ask C denied.
 - No Quiver writes.
-- No cookie-jar or `chrome.storage`; nothing is persisted. Isolated may `getItem('selectedClinic')` only.
+- No cookie-jar or `chrome.storage`. Dock edge, size, and whether it is minimized are stored under the named page key `quiver-sidecar-dock`. Isolated may `getItem('selectedClinic')` only for clinic identity. No key iteration.
 - No patient EHR identifiers in the panel. Allowlisted practice/staff join fields may show.
 - MAIN script is a stub until a live pass names the in-memory staff-profile path. Do not scrape random `window` keys.
 - Not on `deploy-test` and not in root `pnpm dev`.

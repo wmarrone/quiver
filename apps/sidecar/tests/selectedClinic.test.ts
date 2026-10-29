@@ -96,13 +96,21 @@ describe('mapSelectedClinic', () => {
 })
 
 describe('localStorage access surface', () => {
-  it('mentions localStorage only in the named helper module', () => {
+  it('mentions localStorage only in the named helper modules', () => {
     const dir = path.join(process.cwd(), 'src')
     for (const name of readdirSync(dir).filter((file) => file.endsWith('.ts'))) {
       const text = readFileSync(path.join(dir, name), 'utf8')
       if (name === 'selectedClinic.ts') {
         expect(text).toContain('localStorage')
         expect(text).toContain('getItem(SELECTED_CLINIC_KEY)')
+        expect(text).not.toContain('setItem')
+        expect(text).not.toContain('Object.keys')
+        expect(text).not.toContain('.key(')
+      } else if (name === 'dockPreference.ts') {
+        expect(text).toContain('localStorage')
+        expect(text).toContain('getItem(DOCK_PREFERENCE_KEY)')
+        expect(text).toContain('setItem(DOCK_PREFERENCE_KEY')
+        expect(text).not.toContain('selectedClinic')
         expect(text).not.toContain('Object.keys')
         expect(text).not.toContain('.key(')
       } else {

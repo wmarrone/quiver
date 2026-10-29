@@ -1,3 +1,5 @@
+import { ARROW_MARK_SVG } from './arrowMark.js'
+import { readDockPreference, writeDockPreference } from './dockPreference.js'
 import type { PanelState } from './types.js'
 
 export const SIDECAR_HOST_ID = 'quiver-sidecar-host'
@@ -9,11 +11,16 @@ export const SIDECAR_DOCK_MAX_PX = 720
 const PAGE_GUTTER_PX = 160
 const DOCK_VAR = '--quiver-sidecar-dock'
 const DOCK_Z = 2147483646
-
-export const SPIKE_BANNER_TEXT =
-  'SPIKE · FEAT-54 Increment-001 · not-for-PHI-sharing · not for sharing PHI · not a production overlay · does not call Quiver'
+const LAUNCHER_PX = 44
 
 type DockEdge = 'right' | 'bottom'
+
+const SIDE_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.25"/><rect x="9.25" y="2" width="5.25" height="12" fill="currentColor"/></svg>'
+const BOTTOM_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.25"/><rect x="1.5" y="9.25" width="13" height="4.75" fill="currentColor"/></svg>'
+const MINIMIZE_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
 
 const PANEL_CSS = `
   :host {
@@ -26,7 +33,7 @@ const PANEL_CSS = `
     font-family: ui-sans-serif, system-ui, sans-serif;
     font-size: 13px;
     line-height: 1.4;
-    color: #111;
+    color: #2a364e;
   }
   :host([data-dock='right']) {
     top: 0;
@@ -38,20 +45,30 @@ const PANEL_CSS = `
     bottom: 0;
     width: 100vw;
   }
+  :host([data-dock='min']) {
+    right: 16px;
+    bottom: 16px;
+    width: ${LAUNCHER_PX}px;
+    height: ${LAUNCHER_PX}px;
+  }
   .rail {
     position: relative;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: #fff8e1;
+    background: #faf9f5;
+    color: #2a364e;
     overflow: hidden;
   }
+  :host([data-dock='min']) .rail {
+    display: none;
+  }
   :host([data-dock='right']) .rail {
-    border-left: 2px solid #b45309;
+    border-left: 1px solid #2a364e;
   }
   :host([data-dock='bottom']) .rail {
-    border-top: 2px solid #b45309;
+    border-top: 1px solid #2a364e;
   }
   .dock-resize {
     position: absolute;
@@ -72,41 +89,82 @@ const PANEL_CSS = `
     height: 8px;
     cursor: row-resize;
   }
-  .banner {
+  .tabbar {
     flex: none;
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    background: #b45309;
-    color: #fff;
-    font-weight: 700;
-    padding: 8px 10px 8px 14px;
-    letter-spacing: 0.01em;
+    align-items: stretch;
+    height: 28px;
+    background: #2a364e;
+    color: #e8ecf4;
   }
-  :host([data-dock='bottom']) .banner {
-    padding-top: 14px;
+  :host([data-dock='right']) .tabbar {
+    padding-left: 8px;
   }
-  .banner-text {
-    flex: 1;
+  :host([data-dock='bottom']) .tabbar {
+    margin-top: 8px;
+  }
+  .tabs {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+  }
+  .tab {
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    background: #faf9f5;
+    color: #2a364e;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 28px;
+    cursor: default;
   }
   .dock-edges {
+    margin-left: auto;
     display: flex;
-    flex: none;
-    gap: 4px;
+    align-items: center;
+    gap: 2px;
+    padding-right: 4px;
   }
   .dock-edges button {
-    font: inherit;
-    font-weight: 700;
-    color: #fff;
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.75);
+    width: 22px;
+    height: 22px;
+    padding: 3px;
+    border: 0;
     border-radius: 4px;
-    padding: 1px 6px;
+    background: transparent;
+    color: #e8ecf4;
     cursor: pointer;
   }
   .dock-edges button[aria-pressed='true'] {
-    background: #fff;
-    color: #b45309;
+    background: #ffbd27;
+    color: #2a364e;
+  }
+  .dock-edges svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .launcher {
+    display: none;
+    width: ${LAUNCHER_PX}px;
+    height: ${LAUNCHER_PX}px;
+    padding: 8px;
+    border: 0;
+    border-radius: 50%;
+    background: #2a364e;
+    color: #fff;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+  }
+  :host([data-dock='min']) .launcher {
+    display: block;
+  }
+  .launcher svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   pre {
     flex: 1;
@@ -119,17 +177,28 @@ const PANEL_CSS = `
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 12px;
     line-height: 1.45;
+    color: #2a364e;
+  }
+  .tabpanel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 `
 
 let dockEdge: DockEdge = 'right'
 let dockSizePx = SIDECAR_DOCK_DEFAULT_PX
-let stopDrag: (() => void) | null = null
+let dockMinimized = false
+let dockHydrated = false
+let stopDrag: ((save: boolean) => void) | null = null
 
 export function resetSidecarDock(): void {
   dockEdge = 'right'
   dockSizePx = SIDECAR_DOCK_DEFAULT_PX
-  stopDrag?.()
+  dockMinimized = false
+  dockHydrated = false
+  stopDrag?.(false)
 }
 
 function clampDockWidth(px: number, viewport: number): number {
@@ -139,10 +208,24 @@ function clampDockWidth(px: number, viewport: number): number {
   return Math.round(Math.min(max, Math.max(min, px)))
 }
 
-function viewportAxis(doc: Document): number {
+function viewportAxis(doc: Document, edge: DockEdge = dockEdge): number {
   const view = doc.defaultView
-  if (dockEdge === 'bottom') return view?.innerHeight ?? 0
+  if (edge === 'bottom') return view?.innerHeight ?? 0
   return view?.innerWidth ?? 0
+}
+
+function hydrateDock(doc: Document): void {
+  if (dockHydrated) return
+  dockHydrated = true
+  const saved = readDockPreference()
+  if (!saved) return
+  dockEdge = saved.edge
+  dockMinimized = saved.minimized
+  dockSizePx = clampDockWidth(saved.size, viewportAxis(doc, saved.edge))
+}
+
+function persistDock(): void {
+  writeDockPreference({ edge: dockEdge, size: dockSizePx, minimized: dockMinimized })
 }
 
 function reserveCss(): string {
@@ -158,11 +241,15 @@ function reserveCss(): string {
 function applyDockSize(doc: Document, px: number): void {
   dockSizePx = px
   doc.documentElement.style.setProperty(DOCK_VAR, `${px}px`)
-  doc.documentElement.dataset.quiverSidecarDock = dockEdge
+  const mode = dockMinimized ? 'min' : dockEdge
+  doc.documentElement.dataset.quiverSidecarDock = mode
   const host = doc.getElementById(SIDECAR_HOST_ID)
   if (!host) return
-  host.dataset.dock = dockEdge
-  if (dockEdge === 'right') {
+  host.dataset.dock = mode
+  if (dockMinimized) {
+    host.style.width = `${LAUNCHER_PX}px`
+    host.style.height = `${LAUNCHER_PX}px`
+  } else if (dockEdge === 'right') {
     host.style.width = `${px}px`
     host.style.removeProperty('height')
   } else {
@@ -175,7 +262,10 @@ function applyDockSize(doc: Document, px: number): void {
     ?.setAttribute('aria-orientation', dockEdge === 'right' ? 'vertical' : 'horizontal')
   for (const node of shadow?.querySelectorAll('[data-dock-edge]') ?? []) {
     if (!(node instanceof HTMLElement)) continue
-    node.setAttribute('aria-pressed', node.dataset.dockEdge === dockEdge ? 'true' : 'false')
+    node.setAttribute(
+      'aria-pressed',
+      !dockMinimized && node.dataset.dockEdge === dockEdge ? 'true' : 'false',
+    )
   }
 }
 
@@ -190,14 +280,22 @@ function ensurePageReserve(doc: Document): void {
 
 function setDockEdge(doc: Document, edge: DockEdge): void {
   dockEdge = edge
+  dockMinimized = false
   applyDockSize(doc, dockSizePx)
+  persistDock()
+}
+
+function setMinimized(doc: Document, minimized: boolean): void {
+  dockMinimized = minimized
+  applyDockSize(doc, dockSizePx)
+  persistDock()
 }
 
 function startResize(doc: Document, event: PointerEvent): void {
   if (event.button !== 0) return
   event.preventDefault()
   event.stopPropagation()
-  stopDrag?.()
+  stopDrag?.(false)
 
   const pointerId = event.pointerId
   const rootStyle = doc.documentElement.style
@@ -217,17 +315,18 @@ function startResize(doc: Document, event: PointerEvent): void {
     ev.preventDefault()
     resizeTo(ev.clientX, ev.clientY)
   }
-  const stop = () => {
+  const stop = (save: boolean) => {
     rootStyle.cursor = previousCursor
     rootStyle.userSelect = previousUserSelect
     doc.removeEventListener('pointermove', onMove, true)
     doc.removeEventListener('pointerup', onUp, true)
     doc.removeEventListener('pointercancel', onUp, true)
     if (stopDrag === stop) stopDrag = null
+    if (save) persistDock()
   }
   const onUp = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId) return
-    stop()
+    stop(true)
   }
   stopDrag = stop
   doc.addEventListener('pointermove', onMove, true)
@@ -258,12 +357,45 @@ function renderBody(doc: Document, state: PanelState): HTMLElement {
   return pre
 }
 
-function dockEdgeButton(doc: Document, edge: DockEdge, label: string): HTMLButtonElement {
+function minimizeButton(doc: Document): HTMLButtonElement {
+  const button = doc.createElement('button')
+  button.type = 'button'
+  button.dataset.dockEdge = 'min'
+  button.setAttribute('aria-label', 'Minimize')
+  button.innerHTML = MINIMIZE_ICON
+  button.addEventListener('click', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setMinimized(doc, true)
+  })
+  return button
+}
+
+function launcherButton(doc: Document): HTMLButtonElement {
+  const button = doc.createElement('button')
+  button.type = 'button'
+  button.className = 'launcher'
+  button.setAttribute('aria-label', 'Show sidecar')
+  button.innerHTML = ARROW_MARK_SVG
+  button.addEventListener('click', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setMinimized(doc, false)
+  })
+  return button
+}
+function dockEdgeButton(
+  doc: Document,
+  edge: DockEdge,
+  label: string,
+  icon: string,
+): HTMLButtonElement {
   const button = doc.createElement('button')
   button.type = 'button'
   button.dataset.dockEdge = edge
-  button.textContent = label
-  button.setAttribute('aria-pressed', edge === dockEdge ? 'true' : 'false')
+  button.setAttribute('aria-label', label)
+  button.innerHTML = icon
+  button.setAttribute('aria-pressed', edge === dockEdge && !dockMinimized ? 'true' : 'false')
   button.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
@@ -273,6 +405,7 @@ function dockEdgeButton(doc: Document, edge: DockEdge, label: string): HTMLButto
 }
 
 export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
+  hydrateDock(doc)
   let host = doc.getElementById(SIDECAR_HOST_ID)
   if (!host) {
     host = doc.createElement('div')
@@ -294,16 +427,31 @@ export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
   handle.addEventListener('pointerdown', (pointerEvent) => {
     startResize(doc, pointerEvent)
   })
-  const banner = doc.createElement('div')
-  banner.className = 'banner'
-  const bannerText = doc.createElement('span')
-  bannerText.className = 'banner-text'
-  bannerText.textContent = SPIKE_BANNER_TEXT
+  const tabbar = doc.createElement('div')
+  tabbar.className = 'tabbar'
+  const tabs = doc.createElement('div')
+  tabs.className = 'tabs'
+  tabs.setAttribute('role', 'tablist')
+  const dataTab = doc.createElement('button')
+  dataTab.type = 'button'
+  dataTab.className = 'tab'
+  dataTab.setAttribute('role', 'tab')
+  dataTab.setAttribute('aria-selected', 'true')
+  dataTab.textContent = 'Data'
+  tabs.append(dataTab)
   const edges = doc.createElement('div')
   edges.className = 'dock-edges'
-  edges.append(dockEdgeButton(doc, 'right', 'Right'), dockEdgeButton(doc, 'bottom', 'Bottom'))
-  banner.append(bannerText, edges)
-  rail.append(handle, banner, renderBody(doc, state))
-  shadow.append(style, rail)
+  edges.append(
+    dockEdgeButton(doc, 'right', 'Dock to side', SIDE_ICON),
+    dockEdgeButton(doc, 'bottom', 'Dock to bottom', BOTTOM_ICON),
+    minimizeButton(doc),
+  )
+  tabbar.append(tabs, edges)
+  const panel = doc.createElement('div')
+  panel.className = 'tabpanel'
+  panel.setAttribute('role', 'tabpanel')
+  panel.append(renderBody(doc, state))
+  rail.append(handle, tabbar, panel)
+  shadow.append(style, rail, launcherButton(doc))
   return host
 }

@@ -23,8 +23,8 @@ function pickScalar(
 }
 
 /**
- * Isolated world may read this one key only. No key iteration.
- * All localStorage access in this package goes through these helpers.
+ * Isolated world may read this one clinic key only. No key iteration.
+ * Dock edge and size use a separate named key in dockPreference.ts.
  */
 export function selectedClinicStorage(): Pick<Storage, 'getItem'> {
   return localStorage

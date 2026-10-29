@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { DOCK_PREFERENCE_KEY } from '../src/dockPreference.js'
 import {
   mountSpikePanel,
   resetSidecarDock,
@@ -9,7 +10,6 @@ import {
   SIDECAR_DOCK_MIN_PX,
   SIDECAR_HOST_ID,
   SIDECAR_RESERVE_STYLE_ID,
-  SPIKE_BANNER_TEXT,
 } from '../src/panel.js'
 import { createSpaHrefWatcher, syncSidecar, watchDocumentMarkup } from '../src/sync.js'
 import { CHART_NOTES } from './fixtures/unconfirmed-urls.js'
@@ -26,6 +26,7 @@ function panelSource(): string {
 }
 
 beforeEach(() => {
+  localStorage.removeItem(DOCK_PREFERENCE_KEY)
   resetSidecarDock()
   document.documentElement.innerHTML = '<head></head><body></body>'
 })
@@ -39,13 +40,11 @@ describe('mountSpikePanel', () => {
     expect(host.shadowRoot?.querySelector('style')).not.toBeNull()
   })
 
-  it('keeps the SPIKE / not-for-PHI-sharing banner on loading and error', () => {
+  it('shows loading and error', () => {
     const loading = mountSpikePanel(document, { kind: 'loading' })
-    expect(loading.shadowRoot?.textContent).toContain(SPIKE_BANNER_TEXT)
     expect(loading.shadowRoot?.textContent).toContain('"kind": "loading"')
 
     const errored = mountSpikePanel(document, { kind: 'error' })
-    expect(errored.shadowRoot?.textContent).toContain(SPIKE_BANNER_TEXT)
     expect(errored.shadowRoot?.textContent).toContain('"kind": "error"')
     expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
   })
@@ -61,7 +60,6 @@ describe('mountSpikePanel', () => {
       identity: { kind: 'not_observed' },
     })
     const text = host.shadowRoot?.textContent ?? ''
-    expect(text).toContain(SPIKE_BANNER_TEXT)
     expect(text).toContain('signed_out')
     expect(text).toContain('login')
     expect(host.shadowRoot?.querySelectorAll('input, textarea, select').length).toBe(0)
@@ -110,7 +108,7 @@ describe('dock', () => {
     document.dispatchEvent(new PointerEvent('pointerup', pointer))
   }
 
-  function chooseEdge(host: HTMLElement, edge: 'right' | 'bottom'): void {
+  function chooseEdge(host: HTMLElement, edge: 'right' | 'bottom' | 'min'): void {
     const button = host.shadowRoot?.querySelector(`[data-dock-edge="${edge}"]`)
     if (!(button instanceof HTMLElement)) throw new Error(`missing ${edge} dock button`)
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -124,6 +122,11 @@ describe('dock', () => {
     expect(css).toContain('right: 0')
     expect(css).toContain('height: 100vh')
     expect(host.style.width).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
+    const labels = [...(host.shadowRoot?.querySelectorAll('.dock-edges button') ?? [])].map(
+      (button) => button.getAttribute('aria-label'),
+    )
+    expect(labels).toEqual(['Dock to side', 'Dock to bottom', 'Minimize'])
+    expect(host.shadowRoot?.querySelector('[role="tab"]')?.textContent).toBe('Data')
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('right')
     const reserve = document.getElementById(SIDECAR_RESERVE_STYLE_ID)?.textContent ?? ''
     expect(reserve).toContain('.app-layout { width: calc(100vw - var(--quiver-sidecar-dock')
@@ -134,6 +137,7 @@ describe('dock', () => {
     expect(document.documentElement.style.getPropertyValue('--quiver-sidecar-dock').trim()).toBe(
       `${SIDECAR_DOCK_DEFAULT_PX}px`,
     )
+    expect(localStorage.getItem(DOCK_PREFERENCE_KEY)).toBeNull()
   })
 
   it('resizes from the inner edge and stays within min and max', () => {
@@ -177,6 +181,60 @@ describe('dock', () => {
     expect(host.style.height).toBe(`${SIDECAR_DOCK_MAX_PX}px`)
   })
 
+  it('saves and restores the dock edge and size from the named localStorage key', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    const host = mountSpikePanel(document, { kind: 'loading' })
+    dragDock(host, 480)
+    chooseEdge(host, 'bottom')
+    expect(JSON.parse(localStorage.getItem(DOCK_PREFERENCE_KEY) ?? '')).toEqual({
+      edge: 'bottom',
+      size: 480,
+      minimized: false,
+    })
+
+    resetSidecarDock()
+    const restored = mountSpikePanel(document, { kind: 'loading' })
+    expect(restored.style.height).toBe('480px')
+    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
+  })
+
+  it('minimizes to an Arrow launcher and restores the previous dock', () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    const host = mountSpikePanel(document, { kind: 'loading' })
+    chooseEdge(host, 'bottom')
+    chooseEdge(host, 'min')
+    expect(host.getAttribute('data-dock')).toBe('min')
+    expect(host.style.width).toBe('44px')
+    expect(host.style.height).toBe('44px')
+    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('min')
+    const launcher = host.shadowRoot?.querySelector('.launcher')
+    expect(launcher).toBeInstanceOf(HTMLButtonElement)
+    expect(launcher?.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 64 64')
+    expect(JSON.parse(localStorage.getItem(DOCK_PREFERENCE_KEY) ?? '')).toMatchObject({
+      edge: 'bottom',
+      minimized: true,
+    })
+
+    resetSidecarDock()
+    const minimized = mountSpikePanel(document, { kind: 'loading' })
+    expect(minimized.getAttribute('data-dock')).toBe('min')
+    minimized.shadowRoot
+      ?.querySelector('.launcher')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(minimized.getAttribute('data-dock')).toBe('bottom')
+    expect(minimized.style.height).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
+    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
+  })
+
+  it('ignores a dock preference that is not an edge and a size', () => {
+    localStorage.setItem(DOCK_PREFERENCE_KEY, JSON.stringify({ edge: 'left', size: 480 }))
+    resetSidecarDock()
+    const host = mountSpikePanel(document, { kind: 'loading' })
+    expect(host.style.width).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
+    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('right')
+  })
+
   it('does not treat the dock as page markup', async () => {
     let calls = 0
     const stop = watchDocumentMarkup(document, () => {
@@ -203,7 +261,7 @@ describe('PHI non-echo', () => {
     syncSidecar(document, LOGIN)
     const host = document.getElementById(SIDECAR_HOST_ID)
     const text = host?.shadowRoot?.textContent ?? ''
-    expect(text).toContain(SPIKE_BANNER_TEXT)
+    expect(text).toContain('signed_out')
     expect(text).not.toContain(PATIENT_NAME)
     expect(text).not.toContain(PATIENT_DOB)
     expect(text).not.toContain(PATIENT_NOTE)
