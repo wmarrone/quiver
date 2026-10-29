@@ -126,14 +126,20 @@ async function saveMembership(
 
 describeOrSkip('operating-unit access subdivision (set QUIVER_INTEGRATION_DB=1)', () => {
   let principal: Principal | undefined
+  let openedConnection = false
 
   beforeAll(async () => {
-    await AppDataSource.initialize()
-    await AppDataSource.runMigrations()
+    // The ci-pr integration runner already opens this connection in tests/integration/setup.ts.
+    // Opening it again throws. A unit-config run still has to open and migrate itself.
+    if (!AppDataSource.isInitialized) {
+      await AppDataSource.initialize()
+      await AppDataSource.runMigrations()
+      openedConnection = true
+    }
   })
 
   afterAll(async () => {
-    if (AppDataSource.isInitialized) {
+    if (openedConnection && AppDataSource.isInitialized) {
       await AppDataSource.destroy()
     }
   })
