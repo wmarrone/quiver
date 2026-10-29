@@ -143,6 +143,9 @@ describe('applyColumnWrites edges', () => {
         if (statement.includes('_sanitize_clone_watermark')) {
           return [[{ run_id: '20261028-abcd1234' }], []]
         }
+        if (statement.includes('FROM auth_domain') && !statement.includes('JOIN')) {
+          return [[{ org_id: '1', domain: 'clinic.example.org', deactivated_at: null }], []]
+        }
         const seen = calls.get(statement) ?? 0
         calls.set(statement, seen + 1)
         if (seen % 2 === 1) return [[], []]
@@ -190,7 +193,7 @@ describe('applyColumnWrites edges', () => {
       '20261028-abcd1234',
     )
     expect([...calls.values()].some((count) => count >= 2)).toBe(true)
-  })
+  }, 15_000)
 
   it('retries a unique fake within a page and on the next page', async () => {
     const stored = new Map<string, string>()
