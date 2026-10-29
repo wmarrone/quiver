@@ -1,7 +1,9 @@
+import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { LiveSchema, SqlConn } from './schema-coverage/liveSchema.js'
 import type { MapEntry } from './map/mapSchema.js'
 import { applyColumnWrites } from './transform/applyColumnWrites.js'
+import type { Digest } from './transform/fakeFormats.js'
 
 const notes = 'A fixture note long enough for the map schema.'
 function row(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
@@ -42,7 +44,7 @@ function page(sql: string, params: unknown[] | undefined): Record<string, unknow
     return [{ id: '2', domain: 'clinic.example.org', org_type: 1 }]
   if (sql.includes('FROM auth_domain'))
     return [{ org_id: '2', domain: 'clinic.example.org', deactivated_at: null }]
-  if (sql.includes('FROM user u')) {
+  if (sql.includes('FROM `user` u')) {
     if (params?.[0] !== '0') return []
     return [{ id: '3', email: null, org_id: '9', org_type: 1 }]
   }
@@ -188,5 +190,94 @@ describe('applyColumnWrites edges', () => {
       '20261028-abcd1234',
     )
     expect([...calls.values()].some((count) => count >= 2)).toBe(true)
+  })
+
+  it('retries a unique fake within a page and on the next page', async () => {
+    const stored = new Map<string, string>()
+    const digest: Digest = (pepper, parts) => {
+      if (parts.length === 3) return 'ab'.repeat(32)
+      return createHmac('sha256', pepper).update(parts.join('\u0000'), 'utf8').digest('hex')
+    }
+    const conn: SqlConn = {
+      query: async (statement, params) => {
+        if (statement.includes('_sanitize_clone_watermark')) {
+          return [[{ run_id: '20261028-abcd1234' }], []]
+        }
+        if (statement.startsWith('UPDATE')) {
+          const count = (params ?? []).length / 3
+          for (let index = 0; index < count; index += 1) {
+            const table = statement.includes('`person`') ? 'person' : 'user'
+            stored.set(`${table}:${String(params?.[index * 2])}`, String(params?.[index * 2 + 1]))
+          }
+          return [[], []]
+        }
+        if (statement.includes(' IN (')) return [[], []]
+        if (statement.includes('FROM auth_domain')) {
+          return [[{ org_id: '1', domain: 'rewritten.example.com', deactivated_at: null }], []]
+        }
+        if (statement.includes('`person`')) {
+          if (params?.[0] === '0') {
+            return [
+              [
+                { id: '1', value: 'A', org_id: 1 },
+                { id: '2', value: 'B', org_id: 1 },
+              ],
+              [],
+            ]
+          }
+          if (params?.[0] === '2') return [[{ id: '3', value: 'C', org_id: 1 }], []]
+          return [[], []]
+        }
+        if (statement.includes('`user`')) {
+          if (params?.[0] === '0') {
+            return [
+              [
+                { id: '1', email: 'a@clinic.test', org_id: '1', org_type: 1 },
+                { id: '2', email: 'b@clinic.test', org_id: '1', org_type: 1 },
+              ],
+              [],
+            ]
+          }
+          if (params?.[0] === '2') {
+            return [[{ id: '3', email: 'c@clinic.test', org_id: '1', org_type: 1 }], []]
+          }
+          return [[], []]
+        }
+        return [[], []]
+      },
+    }
+    const unique: LiveSchema = {
+      columns: [col('person', 'ehr_id', 64), col('user', 'email', 255)],
+      indexes: [
+        { table: 'person', indexName: 'PRIMARY', column: 'id', nonUnique: false, seq: 1 },
+        { table: 'person', indexName: 'uq', column: 'org_id', nonUnique: false, seq: 1 },
+        { table: 'person', indexName: 'uq', column: 'ehr_id', nonUnique: false, seq: 2 },
+        { table: 'user', indexName: 'PRIMARY', column: 'id', nonUnique: false, seq: 1 },
+        { table: 'user', indexName: 'uq_email', column: 'email', nonUnique: false, seq: 1 },
+      ],
+      foreignKeys: [],
+      triggers: [],
+    }
+    await applyColumnWrites(
+      conn,
+      unique,
+      [
+        row({ table: 'person', column: 'ehr_id', action: 'scrub_fake', fake_format: 'opaque' }),
+        row({
+          table: 'user',
+          column: 'email',
+          action: 'scrub_fake',
+          fake_format: 'email_org_domain',
+        }),
+      ],
+      'pepper-fixture-value',
+      new Date('2026-10-28T12:00:00Z'),
+      '20261028-abcd1234',
+      { digest, pageSize: 2 },
+    )
+    expect(stored.get('person:1')).not.toBe(stored.get('person:2'))
+    expect(stored.get('person:1')).not.toBe(stored.get('person:3'))
+    expect(stored.get('person:2')).not.toBe(stored.get('person:3'))
+    expect(new Set([stored.get('user:1'), stored.get('user:2'), stored.get('user:3')]).size).toBe(3)
   })
 })

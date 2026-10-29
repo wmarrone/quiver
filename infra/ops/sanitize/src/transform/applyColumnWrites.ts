@@ -14,26 +14,37 @@ import { generalizeDob } from './generalizeDob.js'
 import { generalizeZip } from './generalizeZip.js'
 import { replaceRareValue } from './guardFrequency.js'
 import { guardLeaf } from './guardLeaf.js'
+import type { Digest, FakeFormat } from './fakeFormats.js'
 import {
+  lookupEmailOrgDomain,
   rewriteAuthDomainRows,
-  scrubEmailOrgDomain,
   type EmailDomainRow,
 } from './rewriteAuthDomain.js'
-import { scrubBatch, updateScrubbedValues } from './scrubFake.js'
+import { updateScrubbedValues } from './scrubFake.js'
+import { assignWithCollisions, columnConflicts, scopeKey, uniqueScope } from './scrubUnique.js'
 import { loadZip3Population } from './zip3Table.js'
 
 const PAGE = 5000
 
-function pageStep(page: readonly { id: string }[]): { id: string; done: boolean } | undefined {
+function pageStep(
+  page: readonly { id: string }[],
+  pageSize = PAGE,
+): { id: string; done: boolean } | undefined {
   const last = page[page.length - 1]
   if (last === undefined) return undefined
-  return { id: last.id, done: page.length < PAGE }
+  return { id: last.id, done: page.length < pageSize }
 }
 
 interface PageRow {
   id: string
   value: unknown
   extra: unknown
+  scopeValues: unknown[]
+}
+
+export interface ApplyColumnWritesOptions {
+  digest?: Digest
+  pageSize?: number
 }
 
 async function readPage(
@@ -42,15 +53,23 @@ async function readPage(
   column: string,
   extra: string | undefined,
   afterId: string,
+  pageSize = PAGE,
+  companions: readonly string[] = [],
 ): Promise<PageRow[]> {
   const extraSql = extra === undefined ? '' : `, ${quoteIdent(extra)} AS extra`
+  const scopeSql = companions.map((name) => `, ${quoteIdent(name)} AS ${quoteIdent(name)}`).join('')
   const rows = await queryRows(
     conn,
-    `SELECT \`id\` AS id, ${quoteIdent(column)} AS value${extraSql} FROM ${quoteIdent(table)}
-      WHERE \`id\` > ? ORDER BY \`id\` LIMIT ${PAGE}`,
+    `SELECT \`id\` AS id, ${quoteIdent(column)} AS value${extraSql}${scopeSql} FROM ${quoteIdent(table)}
+      WHERE \`id\` > ? ORDER BY \`id\` LIMIT ${pageSize}`,
     [afterId],
   )
-  return rows.map((row) => ({ id: idText(row.id), value: row.value, extra: row.extra }))
+  return rows.map((row) => ({
+    id: idText(row.id),
+    value: row.value,
+    extra: row.extra,
+    scopeValues: companions.map((name) => row[name]),
+  }))
 }
 
 function sameText(current: unknown, next: unknown): boolean {
@@ -108,49 +127,10 @@ async function applyRewrite(conn: SqlConn, pepper: string): Promise<void> {
   }
 }
 
-async function scrubColumn(
-  conn: SqlConn,
-  entry: MapEntry & { column: string; fake_format: string },
-  pepper: string,
-  maxLength: number | null,
-): Promise<void> {
-  let after = '0'
-  for (;;) {
-    const page = await readPage(conn, entry.table, entry.column, undefined, after)
-    const assigned = scrubBatch({
-      pepper,
-      table: entry.table,
-      column: entry.column,
-      format: entry.fake_format,
-      maxLength,
-      rows: page.map((row) => ({ id: row.id, value: textOrNull(row.value) })),
-    })
-    const changed = [...assigned.entries()]
-      .filter(([id, value]) => !sameText(page.find((row) => row.id === id)?.value, value))
-      .map(([id, value]) => ({ id, value }))
-    await updateScrubbedValues(
-      async (sql, params) => {
-        await conn.query(sql, [...params])
-      },
-      entry.table,
-      entry.column,
-      'id',
-      changed,
-    )
-    const step = pageStep(page)
-    if (step === undefined || step.done) return
-    after = step.id
-  }
-}
-
-async function scrubOrgEmail(
-  conn: SqlConn,
-  pepper: string,
-  maxLength: number | null,
-): Promise<void> {
+async function loadEmailDomains(conn: SqlConn): Promise<Map<string, EmailDomainRow[]>> {
   const domains = await queryRows(
     conn,
-    `SELECT org_id AS org_id, domain AS domain, deactivated_at AS deactivated_at FROM auth_domain`,
+    'SELECT org_id AS org_id, domain AS domain, deactivated_at AS deactivated_at FROM auth_domain',
   )
   const byOrg = new Map<string, EmailDomainRow[]>()
   for (const row of domains) {
@@ -162,30 +142,121 @@ async function scrubOrgEmail(
     })
     byOrg.set(orgId, list)
   }
+  return byOrg
+}
+
+function scopeSelect(companions: readonly string[]): string {
+  return companions
+    .filter((name) => name !== 'id' && name !== 'email' && name !== 'org_id')
+    .map((name) => `, u.${quoteIdent(name)} AS ${quoteIdent(name)}`)
+    .join('')
+}
+
+async function scrubColumn(
+  conn: SqlConn,
+  schema: LiveSchema,
+  entry: MapEntry & { column: string; fake_format: FakeFormat },
+  pepper: string,
+  maxLength: number | null,
+  digest: Digest | undefined,
+  pageSize: number,
+): Promise<void> {
+  const scope = uniqueScope(schema, entry.table, entry.column)
+  const existingByScope = new Map<string, Set<string>>()
+  let after = '0'
+  for (;;) {
+    const page = await readPage(
+      conn,
+      entry.table,
+      entry.column,
+      undefined,
+      after,
+      pageSize,
+      scope.companions,
+    )
+    const rows = page.map((row) => ({
+      id: row.id,
+      value: textOrNull(row.value),
+      scopeKey: scopeKey(row.scopeValues),
+    }))
+    const assigned = await assignWithCollisions(
+      {
+        pepper,
+        table: entry.table,
+        column: entry.column,
+        format: entry.fake_format,
+        maxLength,
+        unique: scope.unique,
+        rows,
+        existingByScope,
+        digest,
+      },
+      (chosen) => columnConflicts(conn, entry.table, entry.column, scope.companions, chosen),
+    )
+    const changed = rows
+      .filter((row) => !sameText(row.value, assigned.get(row.id) ?? null))
+      .map((row) => ({ id: row.id, value: assigned.get(row.id) ?? null }))
+    await updateScrubbedValues(
+      async (sql, params) => {
+        await conn.query(sql, [...params])
+      },
+      entry.table,
+      entry.column,
+      'id',
+      changed,
+    )
+    const step = pageStep(page, pageSize)
+    if (step === undefined || step.done) return
+    after = step.id
+  }
+}
+
+async function scrubOrgEmail(
+  conn: SqlConn,
+  schema: LiveSchema,
+  pepper: string,
+  maxLength: number | null,
+  digest: Digest | undefined,
+  pageSize: number,
+): Promise<void> {
+  const byOrg = await loadEmailDomains(conn)
+  const scope = uniqueScope(schema, 'user', 'email')
+  const existingByScope = new Map<string, Set<string>>()
   let after = '0'
   for (;;) {
     const users = await queryRows(
       conn,
-      `SELECT u.id AS id, u.email AS email, u.org_id AS org_id, o.type AS org_type
-        FROM user u JOIN org o ON o.id = u.org_id
-        WHERE u.id > ? ORDER BY u.id LIMIT ${PAGE}`,
+      `SELECT u.id AS id, u.email AS email, u.org_id AS org_id, o.type AS org_type${scopeSelect(scope.companions)}
+        FROM ${quoteIdent('user')} u JOIN ${quoteIdent('org')} o ON o.id = u.org_id
+        WHERE u.id > ? ORDER BY u.id LIMIT ${pageSize}`,
       [after],
     )
-    const changed: { id: string; value: string | null }[] = []
-    for (const row of users) {
-      const current = textOrNull(row.email)
-      const next = scrubEmailOrgDomain({
+    const rows = users.map((row) => ({
+      id: idText(row.id),
+      value: textOrNull(row.email),
+      scopeKey: scopeKey(scope.companions.map((name) => row[name])),
+      emailDomain: lookupEmailOrgDomain(Number(row.org_type), byOrg.get(idText(row.org_id)) ?? []),
+    }))
+    const assigned = await assignWithCollisions(
+      {
         pepper,
-        email: current,
-        orgType: Number(row.org_type),
-        authDomains: byOrg.get(idText(row.org_id)) ?? [],
+        table: 'user',
+        column: 'email',
+        format: 'email_org_domain',
         maxLength,
-      })
-      if (next !== current) changed.push({ id: idText(row.id), value: next })
-    }
+        unique: scope.unique,
+        rows,
+        existingByScope,
+        digest,
+      },
+      (chosen) => columnConflicts(conn, 'user', 'email', scope.companions, chosen),
+    )
+    const changed = rows
+      .filter((row) => !sameText(row.value, assigned.get(row.id) ?? null))
+      .map((row) => ({ id: row.id, value: assigned.get(row.id) ?? null }))
     await writeChanged(conn, 'user', 'email', changed)
     const last = users[users.length - 1]
-    if (last === undefined || users.length < PAGE) return
+    if (last === undefined || users.length < pageSize) return
     after = idText(last.id)
   }
 }
@@ -306,10 +377,13 @@ export async function applyColumnWrites(
   pepper: string,
   asOf: Date,
   runId: string,
+  options?: ApplyColumnWritesOptions,
 ): Promise<void> {
   await assertWatermark(conn, runId)
   const asOfDate = asOf.toISOString().slice(0, 10)
   const populations = loadZip3Population().table
+  const pageSize = options?.pageSize ?? PAGE
+  const digest = options?.digest
   const scrubStarted = Date.now()
   if (
     entries.some(
@@ -327,13 +401,17 @@ export async function applyColumnWrites(
       continue
     const length = columnOn(schema, entry.table, entry.column)?.characterMaximumLength ?? null
     const format = entry.fake_format
-    if (format === 'email_org_domain') await scrubOrgEmail(conn, pepper, length)
+    if (format === 'email_org_domain')
+      await scrubOrgEmail(conn, schema, pepper, length, digest, pageSize)
     else
       await scrubColumn(
         conn,
+        schema,
         { ...entry, column: entry.column, fake_format: format },
         pepper,
         length,
+        digest,
+        pageSize,
       )
   }
   const scrubMs = Date.now() - scrubStarted
