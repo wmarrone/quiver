@@ -1,6 +1,6 @@
 # Quiver sidecar (FEAT-54 Increment-001 spike)
 
-Local observer for the locked Suno **app** origin (`https://app.suno.tech`). It classifies session and page in an **in-tab** floating panel. It is a spike. **Not for sharing PHI.** It does not call Quiver.
+Local observer for the locked Suno **app** origin (`https://app.suno.tech`). It classifies session and page in an **in-tab** pane docked to the right edge or the bottom edge. It is a spike. **Not for sharing PHI.** It does not call Quiver.
 
 This is not a Quiver client. Do not expect OAuth, a product overlay, or a store listing.
 
@@ -11,7 +11,7 @@ This is not a Quiver client. Do not expect OAuth, a product overlay, or a store 
 3. Enable **Developer mode**.
 4. **Load unpacked** and select this folder: `apps/sidecar`.
 5. Open `https://app.suno.tech/login`.
-6. Expect a right-edge rail with the **SPIKE / not-for-PHI-sharing** banner and the classification JSON (`"session": "signed_out"`, `"route": "/login"`). The rail must sit next to the login UI, not over the password field.
+6. Expect a pane docked on the right, with the **SPIKE / not-for-PHI-sharing** banner and the classification JSON (`"session": "signed_out"`, `"route": "/login"`). **Right** and **Bottom** in the banner move the pane. Drag its inner edge to resize it. Suno's `.app-layout` width becomes `100vw` minus the pane when the dock is on the right. On the bottom, `.app-layout` and `[data-testid="layout-side-menu"]` each take `100vh` minus the pane, so the login UI stays beside or above the pane.
 
 After a real clinician sign-in, reload the unpacked extension. The rail prints the classification JSON. Two sections are fixed. Every other path follows one id rule.
 
@@ -30,7 +30,7 @@ Practice/staff join fields may appear when Ask A / Ask B allowlists fill (see be
 
 ## Edge notes
 
-Same MV3 package. `edge://extensions` → Developer mode → Load unpacked → `apps/sidecar`. The spike UI is the in-tab rail, so a browser side-pane API is not required. If a managed build strips content scripts on the app origin, record that after a real check.
+Same MV3 package. `edge://extensions` → Developer mode → Load unpacked → `apps/sidecar`. The spike UI is the in-tab dock, so a browser side-pane API is not required. If a managed build strips content scripts on the app origin, record that after a real check.
 
 ## Managed browsers
 

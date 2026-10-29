@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { extractIdentity } from '../src/classify.js'
-import { mountSpikePanel, SPIKE_PANEL_HOST_ID } from '../src/panel.js'
+import { mountSpikePanel, SIDECAR_HOST_ID } from '../src/panel.js'
 import {
   mapSelectedClinic,
   readSelectedClinicRaw,
@@ -80,7 +80,7 @@ describe('mapSelectedClinic', () => {
       identity,
     })
     const text = host.shadowRoot?.textContent ?? ''
-    expect(host.id).toBe(SPIKE_PANEL_HOST_ID)
+    expect(host.id).toBe(SIDECAR_HOST_ID)
     expect(text).toContain('practice_only')
     expect(text).toContain('prac-syn-1')
     expect(text).toContain('Synthetic Practice Label')

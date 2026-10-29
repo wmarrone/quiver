@@ -1,8 +1,17 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { mountSpikePanel, SPIKE_BANNER_TEXT, SPIKE_PANEL_HOST_ID } from '../src/panel.js'
-import { createSpaHrefWatcher, syncSidecar } from '../src/sync.js'
+import {
+  mountSpikePanel,
+  resetSidecarDock,
+  SIDECAR_DOCK_DEFAULT_PX,
+  SIDECAR_DOCK_MAX_PX,
+  SIDECAR_DOCK_MIN_PX,
+  SIDECAR_HOST_ID,
+  SIDECAR_RESERVE_STYLE_ID,
+  SPIKE_BANNER_TEXT,
+} from '../src/panel.js'
+import { createSpaHrefWatcher, syncSidecar, watchDocumentMarkup } from '../src/sync.js'
 import { CHART_NOTES } from './fixtures/unconfirmed-urls.js'
 
 const LOGIN = 'https://app.suno.tech/login'
@@ -17,13 +26,14 @@ function panelSource(): string {
 }
 
 beforeEach(() => {
+  resetSidecarDock()
   document.documentElement.innerHTML = '<head></head><body></body>'
 })
 
 describe('mountSpikePanel', () => {
   it('uses the named host id and open shadow with CSS inside the shadow', () => {
     const host = mountSpikePanel(document, { kind: 'loading' })
-    expect(host.id).toBe(SPIKE_PANEL_HOST_ID)
+    expect(host.id).toBe(SIDECAR_HOST_ID)
     expect(host.shadowRoot).not.toBeNull()
     expect(host.querySelector('style')).toBeNull()
     expect(host.shadowRoot?.querySelector('style')).not.toBeNull()
@@ -37,7 +47,7 @@ describe('mountSpikePanel', () => {
     const errored = mountSpikePanel(document, { kind: 'error' })
     expect(errored.shadowRoot?.textContent).toContain(SPIKE_BANNER_TEXT)
     expect(errored.shadowRoot?.textContent).toContain('"kind": "error"')
-    expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
+    expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
   })
 
   it('shows signed_out and login on the login fixture without form controls', () => {
@@ -60,11 +70,124 @@ describe('mountSpikePanel', () => {
   it('does not create a second host on update', () => {
     mountSpikePanel(document, { kind: 'loading' })
     mountSpikePanel(document, { kind: 'error' })
-    expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
+    expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
   })
 
   it('does not call HTMLElement focus helpers', () => {
     expect(panelSource()).not.toContain('.foc' + 'us(')
+  })
+})
+
+describe('dock', () => {
+  function installPointerEvent(): void {
+    if (typeof globalThis.PointerEvent === 'function') return
+    class PointerEventPolyfill extends MouseEvent {
+      readonly pointerId: number
+      constructor(type: string, init: MouseEventInit & { pointerId?: number } = {}) {
+        super(type, init)
+        this.pointerId = init.pointerId ?? 0
+      }
+    }
+    globalThis.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent
+  }
+
+  function dragDock(host: HTMLElement, sizePx: number, axis: 'x' | 'y' = 'x'): void {
+    installPointerEvent()
+    const handle = host.shadowRoot?.querySelector('.dock-resize')
+    if (!(handle instanceof HTMLElement)) throw new Error('missing dock handle')
+    const clientX = axis === 'x' ? window.innerWidth - sizePx : 20
+    const clientY = axis === 'y' ? window.innerHeight - sizePx : 20
+    const pointer = {
+      button: 0,
+      clientX,
+      clientY,
+      pointerId: 1,
+      bubbles: true,
+      cancelable: true,
+    }
+    handle.dispatchEvent(new PointerEvent('pointerdown', pointer))
+    document.dispatchEvent(new PointerEvent('pointermove', pointer))
+    document.dispatchEvent(new PointerEvent('pointerup', pointer))
+  }
+
+  function chooseEdge(host: HTMLElement, edge: 'right' | 'bottom'): void {
+    const button = host.shadowRoot?.querySelector(`[data-dock-edge="${edge}"]`)
+    if (!(button instanceof HTMLElement)) throw new Error(`missing ${edge} dock button`)
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  }
+
+  it('docks full height on the right and narrows .app-layout by the pane width', () => {
+    const host = mountSpikePanel(document, { kind: 'loading' })
+    const css = host.shadowRoot?.querySelector('style')?.textContent ?? ''
+    expect(css).toContain('position: fixed')
+    expect(css).toContain('top: 0')
+    expect(css).toContain('right: 0')
+    expect(css).toContain('height: 100vh')
+    expect(host.style.width).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
+    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('right')
+    const reserve = document.getElementById(SIDECAR_RESERVE_STYLE_ID)?.textContent ?? ''
+    expect(reserve).toContain('.app-layout { width: calc(100vw - var(--quiver-sidecar-dock')
+    expect(reserve).toContain('.app-layout { height: calc(100vh - var(--quiver-sidecar-dock')
+    expect(reserve).toContain(
+      '[data-testid="layout-side-menu"] { height: calc(100vh - var(--quiver-sidecar-dock',
+    )
+    expect(document.documentElement.style.getPropertyValue('--quiver-sidecar-dock').trim()).toBe(
+      `${SIDECAR_DOCK_DEFAULT_PX}px`,
+    )
+  })
+
+  it('resizes from the inner edge and stays within min and max', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
+    const host = mountSpikePanel(document, { kind: 'loading' })
+
+    dragDock(host, 480)
+    expect(host.style.width).toBe('480px')
+    expect(document.documentElement.style.getPropertyValue('--quiver-sidecar-dock').trim()).toBe(
+      '480px',
+    )
+
+    const again = mountSpikePanel(document, { kind: 'error' })
+    expect(again.style.width).toBe('480px')
+
+    dragDock(again, 10)
+    expect(again.style.width).toBe(`${SIDECAR_DOCK_MIN_PX}px`)
+
+    dragDock(again, 5000)
+    expect(again.style.width).toBe(`${SIDECAR_DOCK_MAX_PX}px`)
+  })
+
+  it('docks to the bottom and shortens .app-layout by the pane height', () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    const host = mountSpikePanel(document, { kind: 'loading' })
+    chooseEdge(host, 'bottom')
+    expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
+    expect(host.getAttribute('data-dock')).toBe('bottom')
+    expect(host.style.height).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
+    expect(host.style.width).toBe('')
+
+    dragDock(host, 400, 'y')
+    expect(host.style.height).toBe('400px')
+    expect(document.documentElement.style.getPropertyValue('--quiver-sidecar-dock').trim()).toBe(
+      '400px',
+    )
+
+    dragDock(host, 10, 'y')
+    expect(host.style.height).toBe(`${SIDECAR_DOCK_MIN_PX}px`)
+    dragDock(host, 5000, 'y')
+    expect(host.style.height).toBe(`${SIDECAR_DOCK_MAX_PX}px`)
+  })
+
+  it('does not treat the dock as page markup', async () => {
+    let calls = 0
+    const stop = watchDocumentMarkup(document, () => {
+      calls += 1
+    })
+    syncSidecar(document, LOGIN)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    stop()
+    expect(calls).toBe(0)
+    expect(document.getElementById(SIDECAR_HOST_ID)).not.toBeNull()
+    expect(document.getElementById(SIDECAR_RESERVE_STYLE_ID)).not.toBeNull()
   })
 })
 
@@ -78,7 +201,7 @@ describe('PHI non-echo', () => {
       </main>
     `
     syncSidecar(document, LOGIN)
-    const host = document.getElementById(SPIKE_PANEL_HOST_ID)
+    const host = document.getElementById(SIDECAR_HOST_ID)
     const text = host?.shadowRoot?.textContent ?? ''
     expect(text).toContain(SPIKE_BANNER_TEXT)
     expect(text).not.toContain(PATIENT_NAME)
@@ -90,7 +213,7 @@ describe('PHI non-echo', () => {
 describe('route template on the rail', () => {
   it('prints the path template and the named id', () => {
     syncSidecar(document, CHART_NOTES)
-    const text = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    const text = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(text).toContain('"/patients/:patientId/chart-notes"')
     expect(text).toContain('"patientId": "9000001"')
   })
@@ -106,22 +229,21 @@ describe('SPA href watcher', () => {
       },
     )
     syncSidecar(document, href)
-    const first = document.getElementById(SPIKE_PANEL_HOST_ID)
+    const first = document.getElementById(SIDECAR_HOST_ID)
     expect(first?.shadowRoot?.textContent).toContain('login')
 
     href = OTHER_IN_ORIGIN
     watcher.notify()
-    expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
-    const otherText = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
+    const otherText = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(otherText).toContain('"/some-other-path"')
     expect(otherText).not.toContain('session: signed_out')
 
     document.body.innerHTML = '<nav><a href="/scheduling">Schedule</a></nav>'
     href = 'https://app.suno.tech/scheduling'
     watcher.notify()
-    expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
-    const schedulingText =
-      document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
+    const schedulingText = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(schedulingText).toContain('"/scheduling"')
     expect(schedulingText).toContain('signed_in')
     expect(schedulingText).toContain('not_observed')

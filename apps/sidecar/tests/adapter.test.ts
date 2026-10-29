@@ -3,7 +3,7 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mapIdentitySignals, mapSessionSignals } from '../src/adapter.js'
 import { classifyRoute, classifySession, extractIdentity } from '../src/classify.js'
-import { mountSpikePanel, SPIKE_PANEL_HOST_ID } from '../src/panel.js'
+import { mountSpikePanel, SIDECAR_HOST_ID } from '../src/panel.js'
 import { PATIENTS_LIST, SCHEDULING } from './fixtures/unconfirmed-urls.js'
 
 const LOGIN = 'https://app.suno.tech/login'
@@ -50,7 +50,7 @@ describe('mapSessionSignals', () => {
       extras: {},
       identity,
     })
-    expect(host.id).toBe(SPIKE_PANEL_HOST_ID)
+    expect(host.id).toBe(SIDECAR_HOST_ID)
     expect(host.shadowRoot?.textContent).not.toContain(SECRET)
   })
 

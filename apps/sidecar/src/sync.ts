@@ -1,7 +1,7 @@
 import { mapIdentitySignals, mapSessionSignals } from './adapter.js'
 import { classifyOrigin, classifyRoute, classifySession, extractIdentity } from './classify.js'
 import { collectExtras } from './extras.js'
-import { mountSpikePanel } from './panel.js'
+import { mountSpikePanel, SIDECAR_HOST_ID, SIDECAR_RESERVE_STYLE_ID } from './panel.js'
 import { selectedClinicStorage } from './selectedClinic.js'
 import type { IdentitySignals } from './types.js'
 
@@ -24,10 +24,32 @@ export function syncSidecar(
   })
 }
 
+function isSidecarChrome(node: Node): boolean {
+  return (
+    node instanceof Element && (node.id === SIDECAR_HOST_ID || node.id === SIDECAR_RESERVE_STYLE_ID)
+  )
+}
+
+function sidecarChromeRoot(node: Node): Element | null {
+  const el = node instanceof Element ? node : node.parentElement
+  if (!el) return null
+  if (el.id === SIDECAR_HOST_ID || el.id === SIDECAR_RESERVE_STYLE_ID) return el
+  return el.closest(`#${SIDECAR_HOST_ID}, #${SIDECAR_RESERVE_STYLE_ID}`)
+}
+
+function recordIsPageMarkup(record: MutationRecord): boolean {
+  if (sidecarChromeRoot(record.target)) return false
+  const pageNodes = [...record.addedNodes, ...record.removedNodes].filter(
+    (node) => !isSidecarChrome(node) && !sidecarChromeRoot(node),
+  )
+  const removedChrome = [...record.removedNodes].some(isSidecarChrome)
+  return removedChrome || pageNodes.length > 0
+}
+
 /** Re-read the page when nodes are added or removed, including when the URL is unchanged. */
 export function watchDocumentMarkup(doc: Document, onMarkup: () => void): () => void {
-  const observer = new MutationObserver(() => {
-    onMarkup()
+  const observer = new MutationObserver((records) => {
+    if (records.some(recordIsPageMarkup)) onMarkup()
   })
   observer.observe(doc.documentElement, { subtree: true, childList: true })
   return () => {

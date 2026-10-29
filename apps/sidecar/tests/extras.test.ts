@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { collectExtras, type ExtraExtractor } from '../src/extras.js'
-import { SPIKE_PANEL_HOST_ID } from '../src/panel.js'
+import { SIDECAR_HOST_ID } from '../src/panel.js'
 import { syncSidecar, watchDocumentMarkup } from '../src/sync.js'
 
 const NOAH_URL = 'https://app.suno.tech/patients/9000001/noah'
@@ -73,7 +73,7 @@ describe('collectExtras', () => {
 describe('markup resync', () => {
   it('fills noah extras when the inputs arrive without an href change', async () => {
     syncSidecar(document, NOAH_URL)
-    const before = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    const before = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(before).not.toContain(NOAH_ID)
 
     const stop = watchDocumentMarkup(document, () => {
@@ -83,10 +83,10 @@ describe('markup resync', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     stop()
 
-    const after = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    const after = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(after).toContain(`"noah_id": "${NOAH_ID}"`)
     expect(after).toContain(`"noah_es_id": "${NOAH_ES_ID}"`)
-    expect(document.querySelectorAll(`#${SPIKE_PANEL_HOST_ID}`).length).toBe(1)
+    expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
   })
 })
 
@@ -102,7 +102,7 @@ describe('inventory order number', () => {
     expect(collectExtras(document, '/inventory/:inventoryId')).toEqual({})
 
     syncSidecar(document, editUrl)
-    const text = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    const text = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(text).toContain('"/inventory/:inventoryId/edit"')
     expect(text).toContain(`"order_number": "${orderNumber}"`)
     expect(text).toContain('"inventoryId": "9000008"')
@@ -113,7 +113,7 @@ describe('noah extras on the rail', () => {
   it('prints noah ids only when the route is the noah page', () => {
     document.body.innerHTML = noahInputs()
     syncSidecar(document, NOAH_URL)
-    const onNoah = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    const onNoah = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(onNoah).toContain(`"noah_id": "${NOAH_ID}"`)
     expect(onNoah).toContain(`"noah_es_id": "${NOAH_ES_ID}"`)
     expect(onNoah).toContain('"/patients/:patientId/noah"')
@@ -121,7 +121,7 @@ describe('noah extras on the rail', () => {
     expect(onNoah).not.toContain(PATIENT_NAME)
 
     syncSidecar(document, PATIENT_URL)
-    const onPatient = document.getElementById(SPIKE_PANEL_HOST_ID)?.shadowRoot?.textContent ?? ''
+    const onPatient = document.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.textContent ?? ''
     expect(onPatient).toContain('"/patients/:patientId"')
     expect(onPatient).not.toContain(NOAH_ID)
     expect(onPatient).not.toContain(NOAH_ES_ID)
