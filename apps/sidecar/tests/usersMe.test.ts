@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { APP_ORIGIN } from '../src/classify.js'
 import { extractIdentity } from '../src/classify.js'
 import { staffFromBridgeEvent, USERS_ME_MESSAGE_TYPE } from '../src/bridge.js'
-import { mountSpikePanel } from '../src/panel.js'
+import { mountSidecarPanel } from '../src/panel.js'
 import { composeIdentitySignals, mapUsersMeCache } from '../src/usersMe.js'
 
 const BANNED_ROLE = 'synthetic-role-dump'
@@ -50,7 +50,7 @@ describe('mapUsersMeCache', () => {
 
   it('does not leak banned extras into the panel', () => {
     const identity = extractIdentity(mapUsersMeCache(dirtyUsersMe()))
-    const host = mountSpikePanel(document, {
+    const host = mountSidecarPanel(document, {
       kind: 'ready',
       originOk: true,
       session: 'signed_in',

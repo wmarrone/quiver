@@ -544,7 +544,7 @@ function dockEdgeButton(
   return button
 }
 
-export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
+export function mountSidecarPanel(doc: Document, state: PanelState): HTMLElement {
   hydrateDock(doc)
   let host = doc.getElementById(SIDECAR_HOST_ID)
   if (!host) {

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { extractIdentity } from '../src/classify.js'
-import { mountSpikePanel, SIDECAR_HOST_ID } from '../src/panel.js'
+import { mountSidecarPanel, SIDECAR_HOST_ID } from '../src/panel.js'
 import {
   mapSelectedClinic,
   readSelectedClinicRaw,
@@ -70,7 +70,7 @@ describe('mapSelectedClinic', () => {
 
   it('does not leak banned extras into the panel', () => {
     const identity = extractIdentity(mapSelectedClinic(dirtyClinicJson()))
-    const host = mountSpikePanel(document, {
+    const host = mountSidecarPanel(document, {
       kind: 'ready',
       originOk: true,
       session: 'signed_in',

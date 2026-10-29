@@ -3,7 +3,7 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DOCK_PREFERENCE_KEY } from '../src/dockPreference.js'
 import {
-  mountSpikePanel,
+  mountSidecarPanel,
   resetSidecarDock,
   SIDECAR_DOCK_DEFAULT_PX,
   SIDECAR_DOCK_MAX_PX,
@@ -31,9 +31,9 @@ beforeEach(() => {
   document.documentElement.innerHTML = '<head></head><body></body>'
 })
 
-describe('mountSpikePanel', () => {
+describe('mountSidecarPanel', () => {
   it('uses the named host id and open shadow with CSS inside the shadow', () => {
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
     expect(host.id).toBe(SIDECAR_HOST_ID)
     expect(host.shadowRoot).not.toBeNull()
     expect(host.querySelector('style')).toBeNull()
@@ -41,16 +41,16 @@ describe('mountSpikePanel', () => {
   })
 
   it('shows loading and error', () => {
-    const loading = mountSpikePanel(document, { kind: 'loading' })
+    const loading = mountSidecarPanel(document, { kind: 'loading' })
     expect(loading.shadowRoot?.textContent).toContain('"kind": "loading"')
 
-    const errored = mountSpikePanel(document, { kind: 'error' })
+    const errored = mountSidecarPanel(document, { kind: 'error' })
     expect(errored.shadowRoot?.textContent).toContain('"kind": "error"')
     expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
   })
 
   it('shows signed_out and login on the login fixture without form controls', () => {
-    const host = mountSpikePanel(document, {
+    const host = mountSidecarPanel(document, {
       kind: 'ready',
       originOk: true,
       session: 'signed_out',
@@ -66,8 +66,8 @@ describe('mountSpikePanel', () => {
   })
 
   it('does not create a second host on update', () => {
-    mountSpikePanel(document, { kind: 'loading' })
-    mountSpikePanel(document, { kind: 'error' })
+    mountSidecarPanel(document, { kind: 'loading' })
+    mountSidecarPanel(document, { kind: 'error' })
     expect(document.querySelectorAll(`#${SIDECAR_HOST_ID}`).length).toBe(1)
   })
 
@@ -115,7 +115,7 @@ describe('dock', () => {
   }
 
   it('docks full height on the right and narrows .app-layout by the pane width', () => {
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
     const css = host.shadowRoot?.querySelector('style')?.textContent ?? ''
     expect(css).toContain('position: fixed')
     expect(css).toContain('top: 0')
@@ -142,7 +142,7 @@ describe('dock', () => {
 
   it('resizes from the inner edge and stays within min and max', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
 
     dragDock(host, 480)
     expect(host.style.width).toBe('480px')
@@ -150,7 +150,7 @@ describe('dock', () => {
       '480px',
     )
 
-    const again = mountSpikePanel(document, { kind: 'error' })
+    const again = mountSidecarPanel(document, { kind: 'error' })
     expect(again.style.width).toBe('480px')
 
     dragDock(again, 10)
@@ -162,7 +162,7 @@ describe('dock', () => {
 
   it('docks to the bottom and shortens .app-layout by the pane height', () => {
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
     chooseEdge(host, 'bottom')
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
     expect(host.getAttribute('data-quiver-dock')).toBe('bottom')
@@ -184,7 +184,7 @@ describe('dock', () => {
   it('saves and restores the dock edge and size from the named localStorage key', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
     dragDock(host, 480)
     chooseEdge(host, 'bottom')
     expect(JSON.parse(localStorage.getItem(DOCK_PREFERENCE_KEY) ?? '')).toEqual({
@@ -194,14 +194,14 @@ describe('dock', () => {
     })
 
     resetSidecarDock()
-    const restored = mountSpikePanel(document, { kind: 'loading' })
+    const restored = mountSidecarPanel(document, { kind: 'loading' })
     expect(restored.style.height).toBe('480px')
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
   })
 
   it('minimizes to an Arrow launcher and restores the previous dock', () => {
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
     chooseEdge(host, 'bottom')
     chooseEdge(host, 'min')
     expect(host.getAttribute('data-quiver-dock')).toBe('min')
@@ -217,7 +217,7 @@ describe('dock', () => {
     })
 
     resetSidecarDock()
-    const minimized = mountSpikePanel(document, { kind: 'loading' })
+    const minimized = mountSidecarPanel(document, { kind: 'loading' })
     expect(minimized.getAttribute('data-quiver-dock')).toBe('min')
     minimized.shadowRoot
       ?.querySelector('.quiver-launcher')
@@ -230,7 +230,7 @@ describe('dock', () => {
   it('ignores a dock preference that is not an edge and a size', () => {
     localStorage.setItem(DOCK_PREFERENCE_KEY, JSON.stringify({ edge: 'left', size: 480 }))
     resetSidecarDock()
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
     expect(host.style.width).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('right')
   })

@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Quiver Suno sidecar (FEAT-54 spike)",
+  "name": "Quiver Suno sidecar",
   "version": "0.0.1",
   "description": "Suno sidecar. Reads the page and calls the local Arrow API with the signed-in session.",
   "permissions": [],

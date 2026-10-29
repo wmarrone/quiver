@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseArrowMatches, parseArrowViewer, parseExactEhrPatients } from '../src/arrowConfig.js'
-import { applyArrowView, mountSpikePanel } from '../src/panel.js'
+import { applyArrowView, mountSidecarPanel } from '../src/panel.js'
 
 describe('Arrow session parsing', () => {
   it('keeps the display name and slug and drops the rest of the session', () => {
@@ -73,7 +73,7 @@ describe('Arrow session parsing', () => {
   })
 
   it('shows sign-in when Arrow is signed out', () => {
-    const host = mountSpikePanel(document, { kind: 'loading' })
+    const host = mountSidecarPanel(document, { kind: 'loading' })
     applyArrowView(document, { kind: 'signed_out' })
     const text = host.shadowRoot?.textContent ?? ''
     expect(text).toContain('Sign in to Arrow')

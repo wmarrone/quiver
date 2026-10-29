@@ -1,7 +1,7 @@
 import { mapIdentitySignals, mapSessionSignals } from './adapter.js'
 import { classifyOrigin, classifyRoute, classifySession, extractIdentity } from './classify.js'
 import { collectExtras } from './extras.js'
-import { mountSpikePanel, SIDECAR_HOST_ID, SIDECAR_RESERVE_STYLE_ID } from './panel.js'
+import { mountSidecarPanel, SIDECAR_HOST_ID, SIDECAR_RESERVE_STYLE_ID } from './panel.js'
 import { selectedClinicStorage } from './selectedClinic.js'
 import type { IdentitySignals } from './types.js'
 
@@ -21,7 +21,7 @@ export function syncSidecar(
   const classified = classifyRoute(href)
   if (!origin.ok || !classified) return NO_IDS
   const identity = extractIdentity(mapIdentitySignals(doc, selectedClinicStorage(), staffFromMain))
-  mountSpikePanel(doc, {
+  mountSidecarPanel(doc, {
     kind: 'ready',
     originOk: true,
     session: classifySession(href, mapSessionSignals(doc)),

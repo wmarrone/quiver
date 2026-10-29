@@ -3,7 +3,7 @@ import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mapIdentitySignals, mapSessionSignals } from '../src/adapter.js'
 import { classifyRoute, classifySession, extractIdentity } from '../src/classify.js'
-import { mountSpikePanel, SIDECAR_HOST_ID } from '../src/panel.js'
+import { mountSidecarPanel, SIDECAR_HOST_ID } from '../src/panel.js'
 import { PATIENTS_LIST, SCHEDULING } from './fixtures/unconfirmed-urls.js'
 
 const LOGIN = 'https://app.suno.tech/login'
@@ -41,7 +41,7 @@ describe('mapSessionSignals', () => {
     expect(classifySession(LOGIN, signals)).toBe('signed_out')
 
     const identity = extractIdentity(mapIdentitySignals(document))
-    const host = mountSpikePanel(document, {
+    const host = mountSidecarPanel(document, {
       kind: 'ready',
       originOk: true,
       session: 'signed_out',
@@ -87,7 +87,7 @@ describe('mapSessionSignals', () => {
     const identity = extractIdentity(mapIdentitySignals(document))
     expect(identity).toEqual({ kind: 'not_observed' })
 
-    const host = mountSpikePanel(document, {
+    const host = mountSidecarPanel(document, {
       kind: 'ready',
       originOk: true,
       session: 'signed_in',

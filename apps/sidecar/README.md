@@ -1,6 +1,6 @@
-# Quiver sidecar (FEAT-54 Increment-001 spike)
+# Quiver sidecar
 
-Local observer for the locked Suno **app** origin (`https://app.suno.tech`). It classifies session and page in an **in-tab** pane, and the **Arrow** tab looks up the clinic on the local Arrow API (`http://localhost:3000`) with the signed-in session. It is a spike. **Not for sharing PHI.**
+Local observer for the locked Suno **app** origin (`https://app.suno.tech`). It classifies session and page in an **in-tab** pane, and the **Arrow** tab looks up the clinic on the local Arrow API (`http://localhost:3000`) with the signed-in session. **Not for sharing PHI.**
 
 This is not a Quiver client. Do not expect OAuth, a product overlay, or a store listing.
 
@@ -30,7 +30,7 @@ Practice/staff join fields may appear when Ask A / Ask B allowlists fill (see be
 
 ## Edge notes
 
-Same MV3 package. `edge://extensions` → Developer mode → Load unpacked → `apps/sidecar`. The spike UI is the in-tab dock, so a browser side-pane API is not required. If a managed build strips content scripts on the app origin, record that after a real check.
+Same MV3 package. `edge://extensions` → Developer mode → Load unpacked → `apps/sidecar`. The sidecar UI is the in-tab dock, so a browser side-pane API is not required. If a managed build strips content scripts on the app origin, record that after a real check.
 
 ## Managed browsers
 
@@ -59,7 +59,7 @@ Practice-only from A is shown as `practice_only` (staff still `not_observed`). I
 
 ## Later path (not this increment)
 
-A Chrome / Edge **browser side pane** could render the same classification model. That needs a new permission and a Mark re-lock. Do not ship it in the spike.
+A Chrome / Edge **browser side pane** could render the same classification model. That needs a new permission and a Mark re-lock. Do not ship it in this extension.
 
 ## Permission justification
 
@@ -76,7 +76,7 @@ A Chrome / Edge **browser side pane** could render the same classification model
 
 ## What this increment does not do
 
-- **Observe-only (Mark).** No writes of any kind. No forms that mutate Suno. No clicks, field fills, or autosubmit in the EHR. Live check = navigate existing tabs and read the spike panel.
+- **Observe-only (Mark).** No writes of any kind. No forms that mutate Suno. No clicks, field fills, or autosubmit in the EHR. Live check = navigate existing tabs and read the sidecar pane.
 - No network I/O from the content script or the MAIN script, including to the app origin. The service worker may call the local Arrow API only. No POST/PUT/PATCH/DELETE. Ask C denied.
 - No Quiver writes.
 - No cookie-jar or `chrome.storage`. Dock edge, size, and whether it is minimized are stored under the named page key `quiver-sidecar-dock`. Isolated may `getItem('selectedClinic')` only for clinic identity. No key iteration.
