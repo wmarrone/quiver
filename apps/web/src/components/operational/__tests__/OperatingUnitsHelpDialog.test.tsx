@@ -66,6 +66,7 @@ describe('OperatingUnitsHelpDialog', () => {
     expect(await screen.findByTestId('ou-help-diagram')).toBeInTheDocument()
     expect(screen.getByText('Riverton')).toBeInTheDocument()
     expect(screen.getByText(/This practice group/i)).toBeInTheDocument()
+    expect(screen.getByText(/\(preferred\)/)).toBeInTheDocument()
     expect(screen.getByText(/may or may not belong to a unit/i)).toBeInTheDocument()
     expect(screen.queryByText(/does not have a unit yet/i)).toBeNull()
     expect(screen.queryByText(/yet/i)).toBeNull()

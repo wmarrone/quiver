@@ -5,9 +5,9 @@ import {
 } from '@/components/operational/OwnerPracticePicker'
 import {
   LocationOperatingUnitField,
+  locationUnitSubmitBlockMessage,
   readLocationUnitListStatus,
   readLocationUnitSessionStatus,
-  refuseLocationSubmitWithoutUnit,
 } from '@/components/locations/LocationOperatingUnitField'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useLocationTagsList } from '@/hooks/useLocationTags'
@@ -426,17 +426,23 @@ export function LocationForm({
   )
 
   async function onSubmit(values: LocationFormOutput) {
-    if (
-      refuseLocationSubmitWithoutUnit({
-        sessionStatus,
-        scopeKind,
-        unitsStatus,
-        slug: values.operatingUnitSlug,
-        grantedSlugs: operatingUnitsForPractice.map((unit) => unit.slug),
-      })
-    ) {
+    const unitBlock = locationUnitSubmitBlockMessage({
+      sessionStatus,
+      scopeKind,
+      unitsStatus,
+      slug: values.operatingUnitSlug,
+      grantedSlugs: operatingUnitsForPractice.map((unit) => unit.slug),
+      practiceSelected: practiceSlugForGrouping.length > 0,
+    })
+    if (unitBlock != null) {
+      form.setError(
+        'operatingUnitSlug',
+        { type: 'manual', message: unitBlock },
+        { shouldFocus: true },
+      )
       return
     }
+    form.clearErrors('operatingUnitSlug')
     if (!isEdit) {
       const ownerSlug = values.ownerPracticeSlug?.trim() ?? ''
       if (ownerSlug.length === 0) {

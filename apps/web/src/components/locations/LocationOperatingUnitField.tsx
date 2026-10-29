@@ -1,5 +1,10 @@
 import { FieldSelectTrigger } from '@/components/forms/fieldControls'
-import { Field, FieldDescription, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
 import {
   Select,
   SelectContent,
@@ -110,7 +115,7 @@ function locationOperatingUnitFieldModel(input: FieldModelInput): FieldModel {
   }
 }
 
-/** True when the form must not call create or update. The helper on the field is the visible reason. */
+/** True when the form must not call create or update. */
 export function refuseLocationSubmitWithoutUnit(input: {
   sessionStatus: LocationUnitSessionStatus
   scopeKind: string | null | undefined
@@ -124,6 +129,25 @@ export function refuseLocationSubmitWithoutUnit(input: {
   const trimmed = input.slug?.trim() ?? ''
   if (trimmed.length === 0) return true
   return !input.grantedSlugs.includes(trimmed)
+}
+
+/** Field-error sentence when submit is blocked. Null when the write may proceed. */
+export function locationUnitSubmitBlockMessage(input: {
+  sessionStatus: LocationUnitSessionStatus
+  scopeKind: string | null | undefined
+  unitsStatus: LocationUnitListStatus
+  slug: string | null | undefined
+  grantedSlugs: readonly string[]
+  practiceSelected: boolean
+}): string | null {
+  if (!refuseLocationSubmitWithoutUnit(input)) return null
+  if (input.sessionStatus === 'loading') return SESSION_LOADING
+  if (input.sessionStatus !== 'ready') return SESSION_UNKNOWN
+  if (!input.practiceSelected) return SELECT_PRACTICE
+  if (input.unitsStatus === 'loading') return LOADING_UNITS
+  if (input.unitsStatus === 'error') return UNITS_ERROR
+  if (input.grantedSlugs.length === 0) return EMPTY_GRANT
+  return CHOOSE_HELPER
 }
 
 type LocationOperatingUnitFieldProps = {
@@ -156,15 +180,15 @@ export function LocationOperatingUnitField({
     <Controller
       name="operatingUnitSlug"
       control={control}
-      render={({ field }) => (
-        <Field>
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid}>
           <FieldLabel>{model.label}</FieldLabel>
           <Select
             value={selectValue(field.value, model.offerUnassigned)}
             onValueChange={(next) => field.onChange(next === UNSET ? '' : next)}
             disabled={disabled}
           >
-            <FieldSelectTrigger className="w-full">
+            <FieldSelectTrigger className="w-full" ref={field.ref}>
               <SelectValue placeholder={model.placeholder} />
             </FieldSelectTrigger>
             <SelectContent>
@@ -177,6 +201,7 @@ export function LocationOperatingUnitField({
             </SelectContent>
           </Select>
           <FieldDescription>{model.helper}</FieldDescription>
+          <FieldError errors={fieldState.error ? [fieldState.error] : []} />
         </Field>
       )}
     />

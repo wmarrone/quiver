@@ -125,7 +125,9 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
       </div>
       <div>
         <p className="text-sm font-medium">Sites not in a unit</p>
-        <p className="text-muted-foreground mb-2 text-xs">Sites that are not in a practice unit.</p>
+        <p className="text-muted-foreground mb-2 text-xs">
+          Adding a site directly is the exception. Prefer a matching unit on each practice.
+        </p>
         <div className="flex max-h-36 flex-col gap-2 overflow-y-auto rounded-md border p-3">
           {unassignedLocations.length === 0 ? (
             <p className="text-muted-foreground text-sm">No unassigned locations.</p>

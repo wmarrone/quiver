@@ -110,8 +110,8 @@ export function OperatingUnitsHelpDialog({
                 <p>
                   Create a unit with owner{' '}
                   <strong className="text-foreground">This practice group</strong> to span EHR
-                  practices. Assign the matching unit on each EHR practice, or a site. A site may or
-                  may not belong to a unit.
+                  practices. Assign the matching unit on each EHR practice (preferred), or a site. A
+                  site may or may not belong to a unit.
                 </p>
                 <p>A location or matching practice unit belongs to at most one group unit.</p>
               </>
