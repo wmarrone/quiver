@@ -170,6 +170,14 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(pepperKey).toContain('secretsmanager.${var.aws_region}.amazonaws.com')
   })
 
+  it('keeps sanitize state on its own key', () => {
+    const backend = read(sanitizeDir + 'backend.hcl')
+    expect(backend).toContain('key          = "envs/sanitize/terraform.tfstate"')
+    expect(backend).not.toContain('envs/prod/')
+    expect(backend).not.toContain('envs/test/')
+    expect(backend).not.toContain('envs/dev/')
+  })
+
   it('allows Resource * only for the registered ECR auth token action', () => {
     const starFiles = identityFiles.filter((file) => read(file).includes('resources = ["*"]'))
     expect(starFiles).toEqual([sanitizeDir + 'cluster.tf'])

@@ -8,6 +8,8 @@ Prod Aurora account id, region, and the central CMK ARN are copied from `infra/e
 
 ## Apply order
 
+Initialize with `terraform init -backend-config=backend.hcl`. The state key is `envs/sanitize/terraform.tfstate` in the management state bucket.
+
 1. Set `operator_trust_role_arns` to the Identity Center permission-set role that may start a run. Leave `pepper_kms_key_arn` and `audit_kms_key_arn` empty.
 2. Apply this directory far enough to create the job role (`quiver-sanitize-task`), the execution role, the operator role, the ECR repository, the security groups, and the cluster. The pepper secret and the DynamoDB tables stay absent while those key ARNs are empty.
 3. Apply `infra/security-audit` with `sanitize_apply_role_arns` set to the Identity Center role that applies this directory. The key policies name the job role, the operator role, and those apply roles, next to the audit-account root statement. Copy `sanitize_pepper_key_arn` and `sanitize_audit_key_arn` into this directory's tfvars. Use the key ARN, not the alias.
