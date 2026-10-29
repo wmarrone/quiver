@@ -251,7 +251,13 @@ jobs:
         # email-branding, and the other API deps, not the sanitize deps above.
         run: pnpm exec turbo run build --filter=@quiver/api^...
       - name: Migrate the real schema on MySQL 8.0
-        run: pnpm --filter @quiver/api migration:run
+        # Other integration files still share this database and can leave a
+        # fixture table behind. migration:run does not drop tables it did not
+        # create, so the coverage gate would treat the leftover as live.
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
+            -e "DROP DATABASE IF EXISTS quiver_sanitize; CREATE DATABASE quiver_sanitize;"
+          pnpm --filter @quiver/api migration:run
       - name: Coverage gate and pack against the migrated schema
         # A name after `--` is forwarded with the `--`, so vitest runs the whole
         # suite. Tests in that suite drop DB_NAME, which is the migrated schema.

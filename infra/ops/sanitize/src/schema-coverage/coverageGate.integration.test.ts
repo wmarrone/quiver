@@ -4,12 +4,9 @@ import type { MapEntry } from '../map/mapSchema.js'
 import { coverageGate } from './coverageGate.js'
 import { loadLiveSchema, type SqlConn } from './liveSchema.js'
 
-function databaseName(): string {
-  return process.env.DB_NAME ?? 'quiver_sanitize'
-}
+const database = 'sanitize_coverage_gate'
 
 async function open(): Promise<Connection> {
-  const database = databaseName()
   const conn = await mysql.createConnection({
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: Number(process.env.DB_PORT ?? '3306'),
@@ -17,7 +14,8 @@ async function open(): Promise<Connection> {
     password: process.env.DB_PASSWORD ?? 'root',
     multipleStatements: true,
   })
-  await conn.query(`CREATE DATABASE IF NOT EXISTS \`${database}\``)
+  await conn.query(`DROP DATABASE IF EXISTS \`${database}\``)
+  await conn.query(`CREATE DATABASE \`${database}\``)
   await conn.query(`USE \`${database}\``)
   return conn
 }
@@ -57,6 +55,7 @@ describe('coverage gate on MySQL', () => {
   })
 
   afterAll(async () => {
+    await conn.query(`DROP DATABASE IF EXISTS \`${database}\``)
     await conn.end()
   })
 
