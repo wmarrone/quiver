@@ -2,9 +2,12 @@
   "manifest_version": 3,
   "name": "Quiver Suno sidecar (FEAT-54 spike)",
   "version": "0.0.1",
-  "description": "FEAT-54 Increment-001 observer spike. Not for sharing PHI. Does not call Quiver.",
+  "description": "Suno sidecar. Reads the page and calls the local Arrow API with the signed-in session.",
   "permissions": [],
-  "host_permissions": ["https://app.suno.tech/*"],
+  "host_permissions": ["https://app.suno.tech/*", "http://localhost:3000/*"],
+  "background": {
+    "service_worker": "dist/worker.js"
+  },
   "content_scripts": [
     {
       "matches": ["https://app.suno.tech/*"],

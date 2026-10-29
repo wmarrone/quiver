@@ -121,13 +121,20 @@ describe('staffFromBridgeEvent', () => {
 describe('Ask B source bans', () => {
   it('does not mention the Partner API host, secret-vendor keys, or network constructors', () => {
     const dir = path.join(process.cwd(), 'src')
-    const joined = readdirSync(dir)
-      .filter((name) => name.endsWith('.ts'))
-      .map((name) => readFileSync(path.join(dir, name), 'utf8'))
+    const files = readdirSync(dir).filter((name) => name.endsWith('.ts'))
+    const read = (name: string) => readFileSync(path.join(dir, name), 'utf8')
+    const worker = read('worker.ts')
+    const rest = files
+      .filter((name) => name !== 'worker.ts')
+      .map((name) => read(name))
       .join('\n')
+    const joined = `${worker}\n${rest}`
     expect(joined).not.toContain(['prod', 'suno', 'tech'].join('.'))
     expect(joined.toLowerCase()).not.toContain(['docu', 'mo'].join(''))
-    expect(joined).not.toContain('fet' + 'ch(')
+    expect(rest).not.toContain('fet' + 'ch(')
+    expect(worker).toContain('fet' + 'ch(')
+    expect(worker).toContain('ARROW_API_ORIGIN')
+    expect(read('arrowConfig.ts')).toContain('http://localhost:3000')
     expect(joined).not.toContain('XMLHttp' + 'Request')
     expect(joined).not.toContain('Web' + 'Socket')
     expect(joined).not.toContain('Event' + 'Source')

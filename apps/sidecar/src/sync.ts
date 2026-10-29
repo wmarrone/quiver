@@ -9,10 +9,11 @@ export function syncSidecar(
   doc: Document,
   href: string,
   staffFromMain: IdentitySignals = {},
-): void {
+): string {
   const origin = classifyOrigin(href)
   const classified = classifyRoute(href)
-  if (!origin.ok || !classified) return
+  if (!origin.ok || !classified) return ''
+  const identity = extractIdentity(mapIdentitySignals(doc, selectedClinicStorage(), staffFromMain))
   mountSpikePanel(doc, {
     kind: 'ready',
     originOk: true,
@@ -20,8 +21,10 @@ export function syncSidecar(
     route: classified.route,
     params: classified.params,
     extras: collectExtras(doc, classified.route),
-    identity: extractIdentity(mapIdentitySignals(doc, selectedClinicStorage(), staffFromMain)),
+    identity,
   })
+  if (identity.kind === 'not_observed') return ''
+  return identity.clinicId ?? ''
 }
 
 function isSidecarChrome(node: Node): boolean {

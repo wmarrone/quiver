@@ -9,7 +9,11 @@ const outdir = path.join(__dirname, 'dist')
 await rm(outdir, { recursive: true, force: true })
 
 await esbuild.build({
-  entryPoints: [path.join(__dirname, 'src/content.ts'), path.join(__dirname, 'src/main.ts')],
+  entryPoints: [
+    path.join(__dirname, 'src/content.ts'),
+    path.join(__dirname, 'src/main.ts'),
+    path.join(__dirname, 'src/worker.ts'),
+  ],
   outdir,
   entryNames: '[name]',
   bundle: true,
@@ -20,7 +24,7 @@ await esbuild.build({
   logLevel: 'info',
 })
 
-for (const name of ['content.js', 'main.js']) {
+for (const name of ['content.js', 'main.js', 'worker.js']) {
   const emitted = await readFile(path.join(outdir, name), 'utf8')
   if (/(?:^|\n)\s*(?:import|export)\b/.test(emitted)) {
     throw new Error(

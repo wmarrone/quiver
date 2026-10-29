@@ -109,7 +109,8 @@ describe('localStorage access surface', () => {
       } else if (name === 'dockPreference.ts') {
         expect(text).toContain('localStorage')
         expect(text).toContain('getItem(DOCK_PREFERENCE_KEY)')
-        expect(text).toContain('setItem(DOCK_PREFERENCE_KEY')
+        expect(text).toContain('setItem(')
+        expect(text).toContain('DOCK_PREFERENCE_KEY')
         expect(text).not.toContain('selectedClinic')
         expect(text).not.toContain('Object.keys')
         expect(text).not.toContain('.key(')

@@ -1,3 +1,4 @@
+import { ARROW_SIGN_IN_URL, type ArrowView } from './arrowConfig.js'
 import { ARROW_MARK_SVG } from './arrowMark.js'
 import { readDockPreference, writeDockPreference } from './dockPreference.js'
 import type { PanelState } from './types.js'
@@ -118,7 +119,30 @@ const PANEL_CSS = `
     font-size: 12px;
     font-weight: 600;
     line-height: 28px;
-    cursor: default;
+    cursor: pointer;
+  }
+  .tab[aria-selected='false'] {
+    background: transparent;
+    color: #e8ecf4;
+  }
+  .tabpanel[hidden] {
+    display: none;
+  }
+  .arrow-body {
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+  .arrow-sign-in {
+    display: inline-block;
+    margin-top: 8px;
+    font: inherit;
+    font-weight: 600;
+    color: #2a364e;
+    background: #ffbd27;
+    border: 0;
+    border-radius: 4px;
+    padding: 4px 8px;
+    cursor: pointer;
   }
   .dock-edges {
     margin-left: auto;
@@ -187,6 +211,36 @@ const PANEL_CSS = `
   }
 `
 
+let arrowTabListener: (() => void) | null = null
+let arrowView: ArrowView = { kind: 'loading' }
+let arrowTab: 'data' | 'arrow' = 'data'
+
+export function setArrowTabListener(listener: () => void): void {
+  arrowTabListener = listener
+}
+
+export function applyArrowView(doc: Document, view: ArrowView): void {
+  arrowView = view
+  const slot = doc.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.querySelector('[data-arrow-slot]')
+  if (!(slot instanceof HTMLElement)) return
+  slot.replaceChildren(renderArrowBody(doc, view))
+}
+
+function selectTab(doc: Document, tab: 'data' | 'arrow'): void {
+  arrowTab = tab
+  const root = doc.getElementById(SIDECAR_HOST_ID)?.shadowRoot
+  if (root == null) return
+  for (const node of root.querySelectorAll('[data-sidecar-tab]')) {
+    if (!(node instanceof HTMLElement)) continue
+    const selected = node.dataset.sidecarTab === tab
+    node.setAttribute('aria-selected', selected ? 'true' : 'false')
+  }
+  for (const node of root.querySelectorAll('[data-sidecar-panel]')) {
+    if (!(node instanceof HTMLElement)) continue
+    node.hidden = node.dataset.sidecarPanel !== tab
+  }
+  if (tab === 'arrow') arrowTabListener?.()
+}
 let dockEdge: DockEdge = 'right'
 let dockSizePx = SIDECAR_DOCK_DEFAULT_PX
 let dockMinimized = false
@@ -357,6 +411,76 @@ function renderBody(doc: Document, state: PanelState): HTMLElement {
   return pre
 }
 
+function renderArrowBody(doc: Document, view: ArrowView): HTMLElement {
+  const body = doc.createElement('div')
+  body.className = 'arrow-body'
+  const line = (text: string) => {
+    const p = doc.createElement('p')
+    p.textContent = text
+    body.append(p)
+    return p
+  }
+  if (view.kind === 'loading') {
+    line('Checking Arrow session…')
+    return body
+  }
+  if (view.kind === 'unavailable') {
+    line('Arrow is unavailable in this tab.')
+    return body
+  }
+  if (view.kind === 'error') {
+    line('Arrow could not be reached.')
+    return body
+  }
+  if (view.kind === 'signed_out') {
+    line('Sign in to Arrow to look up this clinic.')
+    const button = doc.createElement('button')
+    button.type = 'button'
+    button.className = 'arrow-sign-in'
+    button.textContent = 'Sign in to Arrow'
+    button.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      window.open(ARROW_SIGN_IN_URL, '_blank', 'noopener')
+    })
+    body.append(button)
+    return body
+  }
+  line(view.viewer.displayName)
+  if (view.kind === 'missing_clinic') {
+    line('No clinic id on this page.')
+    return body
+  }
+  if (view.kind === 'not_linked') {
+    line('No Arrow location is linked to this clinic.')
+    return body
+  }
+  if (view.kind === 'no_access') {
+    line("You can't open the org linked to this clinic.")
+    return body
+  }
+  for (const match of view.matches) {
+    line(`${match.locationName} · ${match.orgName}`)
+  }
+  return body
+}
+
+function tabButton(doc: Document, tab: 'data' | 'arrow', label: string): HTMLButtonElement {
+  const button = doc.createElement('button')
+  button.type = 'button'
+  button.className = 'tab'
+  button.dataset.sidecarTab = tab
+  button.setAttribute('role', 'tab')
+  button.setAttribute('aria-selected', arrowTab === tab ? 'true' : 'false')
+  button.textContent = label
+  button.addEventListener('click', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    selectTab(doc, tab)
+  })
+  return button
+}
+
 function minimizeButton(doc: Document): HTMLButtonElement {
   const button = doc.createElement('button')
   button.type = 'button'
@@ -432,13 +556,7 @@ export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
   const tabs = doc.createElement('div')
   tabs.className = 'tabs'
   tabs.setAttribute('role', 'tablist')
-  const dataTab = doc.createElement('button')
-  dataTab.type = 'button'
-  dataTab.className = 'tab'
-  dataTab.setAttribute('role', 'tab')
-  dataTab.setAttribute('aria-selected', 'true')
-  dataTab.textContent = 'Data'
-  tabs.append(dataTab)
+  tabs.append(tabButton(doc, 'data', 'Data'), tabButton(doc, 'arrow', 'Arrow'))
   const edges = doc.createElement('div')
   edges.className = 'dock-edges'
   edges.append(
@@ -447,11 +565,22 @@ export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
     minimizeButton(doc),
   )
   tabbar.append(tabs, edges)
-  const panel = doc.createElement('div')
-  panel.className = 'tabpanel'
-  panel.setAttribute('role', 'tabpanel')
-  panel.append(renderBody(doc, state))
-  rail.append(handle, tabbar, panel)
+  const dataPanel = doc.createElement('div')
+  dataPanel.className = 'tabpanel'
+  dataPanel.dataset.sidecarPanel = 'data'
+  dataPanel.setAttribute('role', 'tabpanel')
+  dataPanel.hidden = arrowTab !== 'data'
+  dataPanel.append(renderBody(doc, state))
+  const arrowPanel = doc.createElement('div')
+  arrowPanel.className = 'tabpanel'
+  arrowPanel.dataset.sidecarPanel = 'arrow'
+  arrowPanel.setAttribute('role', 'tabpanel')
+  arrowPanel.hidden = arrowTab !== 'arrow'
+  const slot = doc.createElement('div')
+  slot.dataset.arrowSlot = ''
+  slot.append(renderArrowBody(doc, arrowView))
+  arrowPanel.append(slot)
+  rail.append(handle, tabbar, dataPanel, arrowPanel)
   shadow.append(style, rail, launcherButton(doc))
   return host
 }

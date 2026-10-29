@@ -1,38 +1,105 @@
 import { staffFromBridgeEvent } from './bridge.js'
+import { ARROW_REFRESH_TYPE, type ArrowView } from './arrowConfig.js'
+import { applyArrowView, setArrowTabListener } from './panel.js'
 import { createSpaHrefWatcher, syncSidecar, watchDocumentMarkup } from './sync.js'
 import type { IdentitySignals } from './types.js'
 
-// Observe-only (Mark): classify the tab the clinician already opened.
-// Do not click, fill, submit, or write to Suno or Quiver.
+// Classify the tab the clinician already opened. Do not click, fill, or write to Suno.
+// Arrow calls go through the extension service worker.
 
 let staffFromMain: IdentitySignals = {}
+let lastArrowClinic = '\0'
 
 function currentHref(): string {
   return window.location.href
 }
 
-function run(): void {
-  syncSidecar(document, currentHref(), staffFromMain)
+function chromeRuntime(): {
+  sendMessage: (message: unknown, callback?: (response: unknown) => void) => void
+  lastError?: { message?: string }
+} | null {
+  const runtime = (
+    globalThis as {
+      chrome?: { runtime?: { sendMessage?: unknown; lastError?: { message?: string } } }
+    }
+  ).chrome?.runtime
+  if (runtime == null || typeof runtime.sendMessage !== 'function') return null
+  return runtime as {
+    sendMessage: (message: unknown, callback?: (response: unknown) => void) => void
+    lastError?: { message?: string }
+  }
+}
+
+function isArrowView(value: unknown): value is ArrowView {
+  if (value == null || typeof value !== 'object') return false
+  const kind = (value as { kind?: unknown }).kind
+  return (
+    kind === 'loading' ||
+    kind === 'unavailable' ||
+    kind === 'signed_out' ||
+    kind === 'error' ||
+    kind === 'missing_clinic' ||
+    kind === 'not_linked' ||
+    kind === 'no_access' ||
+    kind === 'linked'
+  )
+}
+
+function requestArrow(clinicId: string): void {
+  const runtime = chromeRuntime()
+  if (runtime == null) {
+    applyArrowView(document, { kind: 'unavailable' })
+    return
+  }
+  runtime.sendMessage({ type: ARROW_REFRESH_TYPE, clinicId }, (response: unknown) => {
+    if (isArrowView(response)) {
+      applyArrowView(document, response)
+      return
+    }
+    void runtime.lastError
+    applyArrowView(document, { kind: 'error' })
+  })
+}
+
+function publishArrow(clinicId: string, force: boolean): void {
+  if (!force && clinicId === lastArrowClinic) return
+  lastArrowClinic = clinicId
+  requestArrow(clinicId)
+}
+
+function run(forceArrow: boolean): void {
+  publishArrow(syncSidecar(document, currentHref(), staffFromMain), forceArrow)
 }
 
 window.addEventListener('message', (event) => {
   const next = staffFromBridgeEvent(event)
   if (next === null) return
   staffFromMain = next
-  run()
+  run(false)
 })
 
-run()
+setArrowTabListener(() => {
+  requestArrow(lastArrowClinic === '\0' ? '' : lastArrowClinic)
+})
 
-const watcher = createSpaHrefWatcher(currentHref, run)
+run(true)
+
+const watcher = createSpaHrefWatcher(currentHref, () => {
+  run(false)
+})
 window.addEventListener('popstate', () => {
   watcher.notify()
 })
 window.addEventListener('hashchange', () => {
   watcher.notify()
 })
+window.addEventListener('focus', () => {
+  run(true)
+})
 
-const stopMarkupWatch = watchDocumentMarkup(document, run)
+const stopMarkupWatch = watchDocumentMarkup(document, () => {
+  run(false)
+})
 window.addEventListener('pagehide', () => {
   stopMarkupWatch()
 })
