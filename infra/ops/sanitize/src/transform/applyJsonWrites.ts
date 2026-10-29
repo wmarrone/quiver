@@ -12,7 +12,7 @@ import { loadZip3Population } from './zip3Table.js'
 
 const PAGE = 5000
 
-export const SUBSCALE_SQL = `SELECT r.\`id\` AS id, d.\`schema\` AS schema
+export const SUBSCALE_SQL = `SELECT r.\`id\` AS id, d.\`schema\` AS \`schema\`
   FROM \`workflow_response\` r
   INNER JOIN \`workflow_assignment_item\` i ON i.\`id\` = r.\`workflow_assignment_item_id\`
   INNER JOIN \`workflow_definition\` d ON d.\`id\` = i.\`workflow_definition_id\``

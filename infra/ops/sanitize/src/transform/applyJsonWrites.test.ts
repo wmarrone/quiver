@@ -4,7 +4,7 @@ import type { SqlConn } from '../schema-coverage/liveSchema.js'
 import { matchesFakeFormat } from '../smoke/fakeFormatRegex.js'
 import { assertPathActions } from '../smoke/pathSmoke.js'
 import type { SqlConn as AppConn } from '../sqlConn.js'
-import { applyJsonWrites } from './applyJsonWrites.js'
+import { SUBSCALE_SQL, applyJsonWrites } from './applyJsonWrites.js'
 
 const note = 'fixture'
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
@@ -37,6 +37,10 @@ function script(pages: unknown[][]) {
 }
 
 describe('json path writes', () => {
+  it('quotes the schema alias because SCHEMA is reserved in MySQL', () => {
+    expect(SUBSCALE_SQL).toContain('AS `schema`')
+  })
+
   it('scrubs path leaves and nulls a secrets path', async () => {
     const doc = {
       description: 'Jane Doe',

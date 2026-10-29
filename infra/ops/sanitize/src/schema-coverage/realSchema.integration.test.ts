@@ -13,7 +13,8 @@ import { IDMAP_SQL } from '../remap/assignSurrogates.js'
 import { SLUGMAP_SQL } from '../remap/slugRemap.js'
 import { assertSmokeRules, captureSmokePreimage } from '../smoke/smokeRules.js'
 import type { SqlConn } from '../sqlConn.js'
-import { WATERMARK_SQL } from '../sql/watermark.js'
+import { WATERMARK_SQL, createWatermark } from '../sql/watermark.js'
+import { applyJsonWrites } from '../transform/applyJsonWrites.js'
 import { loadZip3Population } from '../transform/zip3Table.js'
 import { coverageGate } from './coverageGate.js'
 import { loadLiveSchema, type SqlConn as CoverageConn } from './liveSchema.js'
@@ -26,6 +27,8 @@ const NO_ID_TABLES = [
   'typeorm_metadata',
 ]
 
+const SUBSCALE_SLUG = 'subscale-sec05'
+const SUBSCALE_RUN = '20261029-subscale05'
 const enabled = process.env.SANITIZE_REAL_SCHEMA === '1'
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
 const determinationPath = fileURLToPath(new URL('../../expert-determination.yaml', import.meta.url))
@@ -193,6 +196,105 @@ async function negativeGate(): Promise<void> {
   }
 }
 
+async function insertedId(conn: CoverageConn): Promise<number> {
+  const [rows] = await conn.query('SELECT LAST_INSERT_ID() AS id')
+  const id = (rows as { id: number }[])[0]?.id
+  if (!id) throw new Error('insert did not return an id')
+  return Number(id)
+}
+
+async function clearSubscaleFixture(conn: CoverageConn): Promise<void> {
+  await conn.query('SET FOREIGN_KEY_CHECKS = 0')
+  await conn.query(
+    `DELETE r FROM \`workflow_response\` r
+      INNER JOIN \`workflow_assignment_item\` i ON i.\`id\` = r.\`workflow_assignment_item_id\`
+      INNER JOIN \`workflow_definition\` d ON d.\`id\` = i.\`workflow_definition_id\`
+      WHERE d.\`slug\` = ?`,
+    [SUBSCALE_SLUG],
+  )
+  await conn.query(
+    `DELETE i FROM \`workflow_assignment_item\` i
+      INNER JOIN \`workflow_definition\` d ON d.\`id\` = i.\`workflow_definition_id\`
+      WHERE d.\`slug\` = ?`,
+    [SUBSCALE_SLUG],
+  )
+  await conn.query('DELETE FROM `workflow_definition` WHERE `slug` = ?', [SUBSCALE_SLUG])
+  await conn.query('DELETE FROM `_sanitize_clone_watermark` WHERE `run_id` = ?', [SUBSCALE_RUN])
+  await conn.query('SET FOREIGN_KEY_CHECKS = 1')
+}
+
+async function seedSubscaleRow(conn: CoverageConn): Promise<void> {
+  const definition = JSON.stringify({ scoring: [{ subscales: [{ name: 'physical' }] }] })
+  const scores = JSON.stringify([{ subscales: { physical: 1, phone: 2 } }])
+  await conn.query('SET FOREIGN_KEY_CHECKS = 0')
+  await conn.query(
+    'INSERT INTO `workflow_definition` (`slug`, `version`, `title`, `schema`) VALUES (?, 1, ?, ?)',
+    [SUBSCALE_SLUG, 'Fixture definition', definition],
+  )
+  const definitionId = await insertedId(conn)
+  await conn.query(
+    'INSERT INTO `workflow_assignment_item` (`workflow_assignment_id`, `workflow_definition_id`, `definition_version`) VALUES (1, ?, 1)',
+    [definitionId],
+  )
+  const itemId = await insertedId(conn)
+  await conn.query(
+    'INSERT INTO `workflow_response` (`workflow_assignment_item_id`, `answers`, `scores`) VALUES (?, ?, ?)',
+    [itemId, '{}', scores],
+  )
+  await conn.query('SET FOREIGN_KEY_CHECKS = 1')
+}
+
+function subscaleGuard(entries: readonly MapEntry[]): MapEntry {
+  const found = entries.find(
+    (entry) => entry.table === 'workflow_response' && entry.path === 'scores[].subscales',
+  )
+  if (found?.guard !== 'subscales_number_map') throw new Error('missing subscales guard')
+  return found
+}
+
+async function storedScores(conn: CoverageConn): Promise<unknown> {
+  const [rows] = await conn.query(
+    `SELECT r.\`scores\` AS scores
+      FROM \`workflow_response\` r
+      INNER JOIN \`workflow_assignment_item\` i ON i.\`id\` = r.\`workflow_assignment_item_id\`
+      INNER JOIN \`workflow_definition\` d ON d.\`id\` = i.\`workflow_definition_id\`
+      WHERE d.\`slug\` = ?`,
+    [SUBSCALE_SLUG],
+  )
+  const stored = (rows as { scores: unknown }[])[0]?.scores
+  return typeof stored === 'string' ? (JSON.parse(stored) as unknown) : stored
+}
+
+async function rewriteSubscales(): Promise<void> {
+  const opened = await openMysql()
+  try {
+    await createHelpers(opened.coverage)
+    await clearSubscaleFixture(opened.coverage)
+    await seedSubscaleRow(opened.coverage)
+    await createWatermark(
+      opened.coverage,
+      SUBSCALE_RUN,
+      'quiver-sanitize-fixture',
+      new Date('2026-10-28T00:00:00Z'),
+    )
+    const loaded = loadMap(mapPath)
+    await applyJsonWrites(
+      opened.coverage,
+      [subscaleGuard(loaded.map.entries)],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      SUBSCALE_RUN,
+    )
+    expect(await storedScores(opened.coverage)).toEqual([{ subscales: { physical: 1 } }])
+  } finally {
+    try {
+      await clearSubscaleFixture(opened.coverage)
+    } finally {
+      await opened.close()
+    }
+  }
+}
+
 async function generatedMetadata(): Promise<void> {
   const opened = await openMysql()
   try {
@@ -208,4 +310,5 @@ describe.skipIf(!enabled)('real schema round trip', () => {
   it('runs the smoke pre-image and the smoke assert on the migrated schema', smokeMigrated)
   it('fails the gate when a live column or a surrogate domain is removed', negativeGate)
   it('rejects a typeorm_metadata row that is not a generated column', generatedMetadata)
+  it('rewrites a subscales map on the migrated schema', rewriteSubscales)
 })
