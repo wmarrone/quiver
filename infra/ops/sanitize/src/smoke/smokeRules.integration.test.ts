@@ -1,7 +1,23 @@
 import type { MapEntry, MapFile } from '../map/mapSchema.js'
+import type { LiveSchema } from '../schema-coverage/liveSchema.js'
 import type { SqlConn } from '../sqlConn.js'
 import { describe, expect, it } from 'vitest'
 import { assertSmokeRules, captureSmokePreimage } from './smokeRules.js'
+
+function idSchema(tables: readonly string[]): LiveSchema {
+  return {
+    columns: [],
+    indexes: tables.map((table) => ({
+      table,
+      indexName: 'PRIMARY',
+      column: 'id',
+      nonUnique: false,
+      seq: 1,
+    })),
+    foreignKeys: [],
+    triggers: [],
+  }
+}
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
   return {
@@ -98,7 +114,7 @@ describe('smokeRules (QVR-19-AC6, QVR-19-AC7, QVR-19-AC27)', () => {
         return []
       },
     }
-    const preimage = await captureSmokePreimage(conn, map, 50)
+    const preimage = await captureSmokePreimage(conn, map, idSchema(['patient', 'doc']), 50)
     await assertSmokeRules({
       conn,
       map,
@@ -124,6 +140,7 @@ describe('smokeRules (QVR-19-AC6, QVR-19-AC7, QVR-19-AC27)', () => {
     const empty = await captureSmokePreimage(
       bad,
       mapOf([entry({ table: 'session_row', action: 'delete_rows' })]),
+      idSchema([]),
       null,
     )
     await expect(

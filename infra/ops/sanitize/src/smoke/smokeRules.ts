@@ -1,5 +1,6 @@
 import { quoteIdent } from '../ident.js'
 import type { MapEntry, MapFile } from '../map/mapSchema.js'
+import { isSingleIdPrimaryKey, type LiveSchema } from '../schema-coverage/liveSchema.js'
 import { asRow, cellText, type SqlConn } from '../sqlConn.js'
 import type { FakeFormat } from '../transform/fakeFormats.js'
 import { FAKE_FORMAT_REGEX } from '../transform/fakeFormats.js'
@@ -70,12 +71,17 @@ function cellKey(table: string, column: string, id: unknown): string {
   return `${table}\u0000${column}\u0000${String(id)}`
 }
 
-function extractParents(map: MapFile): { table: string; column: string }[] {
-  const sampled = new Set(byteSampleColumns(map).map((item) => `${item.table}.${item.column}`))
+function extractParents(
+  map: MapFile,
+  includeTable: (table: string) => boolean,
+): { table: string; column: string }[] {
+  const sampled = new Set(
+    byteSampleColumns(map, includeTable).map((item) => `${item.table}.${item.column}`),
+  )
   const seen = new Set<string>()
   const out: { table: string; column: string }[] = []
   for (const entry of map.entries) {
-    if (!entry.path) continue
+    if (!entry.path || !includeTable(entry.table)) continue
     const column = parentColumn(entry.path)
     const key = `${entry.table}.${column}`
     if (sampled.has(key) || seen.has(key)) continue
@@ -88,10 +94,11 @@ function extractParents(map: MapFile): { table: string; column: string }[] {
 async function readBytes(
   conn: SqlConn,
   map: MapFile,
+  includeTable: (table: string) => boolean,
   sampleLimit: number | null,
   into: SmokeImage['bytes'],
 ): Promise<void> {
-  for (const item of byteSampleColumns(map)) {
+  for (const item of byteSampleColumns(map, includeTable)) {
     const sql = `SELECT \`id\` AS id, ${quoteIdent(item.column)} AS value FROM ${quoteIdent(item.table)} ORDER BY \`id\`${limitSql(sampleLimit)}`
     for (const row of await rowsOf(conn, sql))
       into[cellKey(item.table, item.column, row.id)] = cellText(row.value)
@@ -101,10 +108,11 @@ async function readBytes(
 async function readPaths(
   conn: SqlConn,
   map: MapFile,
+  includeTable: (table: string) => boolean,
   sampleLimit: number | null,
   into: SmokeImage['paths'],
 ): Promise<void> {
-  for (const parent of extractParents(map)) {
+  for (const parent of extractParents(map, includeTable)) {
     for (const entry of innerKeepPaths(map, parent.table, parent.column)) {
       const path = entry.path ?? ''
       const sql = `SELECT \`id\` AS id, JSON_EXTRACT(${quoteIdent(parent.column)}, ?) AS value FROM ${quoteIdent(parent.table)} ORDER BY \`id\`${limitSql(sampleLimit)}`
@@ -118,11 +126,13 @@ async function readPaths(
 export async function captureSmokePreimage(
   conn: SqlConn,
   map: MapFile,
+  schema: LiveSchema,
   sampleLimit: number | null,
 ): Promise<SmokeImage> {
+  const includeTable = (table: string) => isSingleIdPrimaryKey(schema, table)
   const image: SmokeImage = { bytes: {}, paths: {} }
-  await readBytes(conn, map, sampleLimit, image.bytes)
-  await readPaths(conn, map, sampleLimit, image.paths)
+  await readBytes(conn, map, includeTable, sampleLimit, image.bytes)
+  await readPaths(conn, map, includeTable, sampleLimit, image.paths)
   return image
 }
 

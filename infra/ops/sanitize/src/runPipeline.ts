@@ -127,7 +127,7 @@ async function afterConnect(
   const practice = await capturePracticeWalk(appOf(conn))
   const head = await migrationHead(appOf(conn))
   state.pepper = await fetchPepper(env.secrets, env.pepperSecretId)
-  const preimage = await captureSmokePreimage(appOf(conn), loaded.map, 50)
+  const preimage = await captureSmokePreimage(appOf(conn), loaded.map, schema, 50)
   await writePhases(coverageOf(conn), schema, loaded.map.entries, state.pepper, input.runId, asOf)
   await assertPracticeWalk(appOf(conn), practice)
   await assertSmokeRules({

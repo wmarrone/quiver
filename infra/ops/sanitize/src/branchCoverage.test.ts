@@ -22,11 +22,27 @@ import {
 } from './smoke/practiceWalk.js'
 import { migrationHead, schemaCheck } from './smoke/schemaCheck.js'
 import { assertSmokeRules, captureSmokePreimage } from './smoke/smokeRules.js'
+import type { LiveSchema } from './schema-coverage/liveSchema.js'
 import type { SqlConn } from './sqlConn.js'
 import type { MapEntry, MapFile } from './map/mapSchema.js'
 import { generateRunId } from './start.js'
 
 const note = 'fixture note for a branch'
+function idSchema(tables: readonly string[]): LiveSchema {
+  return {
+    columns: [],
+    indexes: tables.map((table) => ({
+      table,
+      indexName: 'PRIMARY',
+      column: 'id',
+      nonUnique: false,
+      seq: 1,
+    })),
+    foreignKeys: [],
+    triggers: [],
+  }
+}
+
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
   return { semantic_role: 'operational_metadata', identifies: 'none', notes: note, ...partial }
 }
@@ -164,7 +180,7 @@ describe('remaining branches', () => {
         ]
       },
     }
-    const image = await captureSmokePreimage(conn, map, null)
+    const image = await captureSmokePreimage(conn, map, idSchema(['doc', 'patient']), null)
     await expect(
       assertSmokeRules({
         conn,

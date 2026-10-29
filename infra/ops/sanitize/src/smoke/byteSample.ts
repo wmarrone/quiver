@@ -34,7 +34,10 @@ function columnChanges(entries: readonly MapEntry[], table: string, column: stri
   })
 }
 
-export function byteSampleColumns(map: MapFile): { table: string; column: string }[] {
+export function byteSampleColumns(
+  map: MapFile,
+  includeTable: (table: string) => boolean = () => true,
+): { table: string; column: string }[] {
   return map.entries.flatMap((entry) => {
     if (
       !entry.column ||
@@ -44,6 +47,7 @@ export function byteSampleColumns(map: MapFile): { table: string; column: string
       entry.rewrite
     )
       return []
+    if (!includeTable(entry.table)) return []
     if (columnChanges(map.entries, entry.table, entry.column)) return []
     return [{ table: entry.table, column: entry.column }]
   })

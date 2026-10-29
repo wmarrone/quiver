@@ -6,14 +6,25 @@ import { fileURLToPath } from 'node:url'
 import type { S3Client } from '@aws-sdk/client-s3'
 import mysql from 'mysql2/promise'
 import { describe, expect, it } from 'vitest'
-import { coverageGate } from './coverageGate.js'
-import { loadLiveSchema, type SqlConn as CoverageConn } from './liveSchema.js'
+import type { MapEntry } from '../map/mapSchema.js'
 import { loadMap } from '../map/loadMap.js'
 import { packDump } from '../pack/packDump.js'
 import { IDMAP_SQL } from '../remap/assignSurrogates.js'
 import { SLUGMAP_SQL } from '../remap/slugRemap.js'
+import { assertSmokeRules, captureSmokePreimage } from '../smoke/smokeRules.js'
 import type { SqlConn } from '../sqlConn.js'
 import { WATERMARK_SQL } from '../sql/watermark.js'
+import { loadZip3Population } from '../transform/zip3Table.js'
+import { coverageGate } from './coverageGate.js'
+import { loadLiveSchema, type SqlConn as CoverageConn } from './liveSchema.js'
+
+const NO_ID_TABLES = [
+  'user_org_membership',
+  'auth_domain_org_membership',
+  'cdr_org_ingest_lease',
+  'platform_setting',
+  'typeorm_metadata',
+]
 
 const enabled = process.env.SANITIZE_REAL_SCHEMA === '1'
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
@@ -87,18 +98,114 @@ async function writePack(app: SqlConn, outDir: string): Promise<void> {
   })
 }
 
-describe.skipIf(!enabled)('real schema round trip', () => {
-  it('gates the migrated schema and writes the pack', async () => {
-    const opened = await openMysql()
-    try {
-      await createHelpers(opened.coverage)
-      const schema = await loadLiveSchema(opened.coverage)
-      const loaded = loadMap(mapPath)
-      expect(schema.columns.some((column) => column.table.startsWith('_sanitize_'))).toBe(true)
-      coverageGate(schema, loaded.map.entries)
-      await writePack(opened.app, required('SANITIZE_PACK_OUT'))
-    } finally {
-      await opened.close()
+async function gateAndPack(): Promise<void> {
+  const opened = await openMysql()
+  try {
+    await createHelpers(opened.coverage)
+    const schema = await loadLiveSchema(opened.coverage)
+    const loaded = loadMap(mapPath)
+    expect(schema.columns.some((column) => column.table.startsWith('_sanitize_'))).toBe(true)
+    coverageGate(schema, loaded.map.entries)
+    await writePack(opened.app, required('SANITIZE_PACK_OUT'))
+  } finally {
+    await opened.close()
+  }
+}
+
+function preimageEntries(entries: readonly MapEntry[]): MapEntry[] {
+  // A migrated database is not a sanitized copy. The assert still reads every
+  // sampled id; shape checks run after a write pass, which this step does not do.
+  return entries.filter(
+    (entry) =>
+      entry.action === 'keep' &&
+      entry.path === undefined &&
+      entry.generalize === undefined &&
+      entry.guard === undefined &&
+      entry.rewrite === undefined,
+  )
+}
+
+async function smokeMigrated(): Promise<void> {
+  const opened = await openMysql()
+  await createHelpers(opened.coverage)
+  const captured: string[] = []
+  const recording: SqlConn = {
+    host: opened.app.host,
+    query: async (sql, params) => {
+      captured.push(sql)
+      return opened.app.query(sql, params)
+    },
+  }
+  try {
+    const schema = await loadLiveSchema(opened.coverage)
+    const loaded = loadMap(mapPath)
+    const preimage = await captureSmokePreimage(recording, loaded.map, schema, 50)
+    const assertMap = { ...loaded.map, entries: preimageEntries(loaded.map.entries) }
+    await assertSmokeRules({
+      conn: opened.app,
+      map: assertMap,
+      asOf: '2026-10-28T00:00:00.000Z',
+      populations: loadZip3Population().table,
+      preimage,
+      sampleLimit: 50,
+    })
+    expect(captured.some((sql) => sql.includes('FROM `org`'))).toBe(true)
+    for (const table of NO_ID_TABLES) {
+      expect(
+        captured.some((sql) => sql.includes(`\`${table}\``)),
+        table,
+      ).toBe(false)
     }
+  } finally {
+    await opened.close()
+  }
+}
+
+function withoutDefinition(entries: readonly MapEntry[]): MapEntry[] {
+  return entries.filter(
+    (entry) =>
+      !(entry.table === 'rpt_org_planner_metric_snapshot' && entry.column === 'definition_version'),
+  )
+}
+
+function withoutOrgDomain(entries: readonly MapEntry[]): MapEntry[] {
+  return entries.map((entry) => {
+    if (entry.table !== 'scheduled_work_item' || entry.column !== 'org_id') return entry
+    const copy: MapEntry = { ...entry }
+    delete copy.remap_domain
+    return copy
   })
+}
+
+async function negativeGate(): Promise<void> {
+  const opened = await openMysql()
+  try {
+    const schema = await loadLiveSchema(opened.coverage)
+    const entries = loadMap(mapPath).map.entries
+    expect(() => coverageGate(schema, withoutDefinition(entries))).toThrow(
+      'unmapped column rpt_org_planner_metric_snapshot.definition_version',
+    )
+    expect(() => coverageGate(schema, withoutOrgDomain(entries))).toThrow(
+      'surrogate_int missing remap_domain scheduled_work_item.org_id',
+    )
+  } finally {
+    await opened.close()
+  }
+}
+
+async function generatedMetadata(): Promise<void> {
+  const opened = await openMysql()
+  try {
+    const rows = await opened.app.query('SELECT `type` AS type FROM `typeorm_metadata`')
+    for (const row of rows) expect((row as { type: unknown }).type).toBe('GENERATED_COLUMN')
+  } finally {
+    await opened.close()
+  }
+}
+
+describe.skipIf(!enabled)('real schema round trip', () => {
+  it('gates the migrated schema and writes the pack', gateAndPack)
+  it('runs the smoke pre-image and the smoke assert on the migrated schema', smokeMigrated)
+  it('fails the gate when a live column or a surrogate domain is removed', negativeGate)
+  it('rejects a typeorm_metadata row that is not a generated column', generatedMetadata)
 })
